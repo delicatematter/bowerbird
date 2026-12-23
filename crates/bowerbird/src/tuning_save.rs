@@ -8,12 +8,13 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::title::name_and_year;
-use bowerbird_core::{ConfigKind, Kind, OperationError, Profile, Scoring, date};
+use bowerbird_core::{Caller, ConfigKind, Kind, OperationError, Profile, Scoring, date};
 use bowerbird_engine::{Engine, EngineSettings, RankedRelease, ScoringSettings, Tuning};
 use bowerbird_indexers::{Indexers, Tracker};
 use bowerbird_settings::SettingsSection;
 use bowerbird_settings::config::{
-    ItemNote, Joint, JointCheck, JointSave, LikelyReplacement, ReplacementFile, SaveNote,
+    ItemNote, Joint, JointCheck, JointSave, LikelyReplacement, ReplacementFile, SaveFieldError,
+    SaveNote,
 };
 use serde_json::{Map, Value};
 
@@ -29,6 +30,7 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
             };
             let mut changed = numbers_changed(&save.before, &save.after);
             tuning.numbers = !changed.is_empty();
+            let mut rule_out = BTreeSet::new();
             for change in &save.changes {
                 if change.kind == Tracker::KEY {
                     let id = IndexerId::from(change.id.clone());
@@ -64,6 +66,7 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
                 let ruled_out = engine.ruled_out_by_edit(&id, &edited).await?;
                 tuning.profiles.insert(id, edited);
                 if ruled_out > 0 {
+                    rule_out.insert(ProfileId::from(change.id.clone()));
                     joint.notes.push(ItemNote {
                         kind: change.kind.clone(),
                         id: change.id.clone(),
@@ -75,6 +78,15 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
                 }
             }
             if tuning.profiles.is_empty() && !tuning.numbers {
+                return Ok(joint);
+            }
+            if save.search && matches!(save.caller, Caller::Token { .. }) {
+                joint.refused.push(SaveFieldError::new(
+                    None,
+                    None,
+                    "search",
+                    "a Tuner save by an agent starts no search",
+                ));
                 return Ok(joint);
             }
             engine.library_search_lets_tune().await?;
@@ -91,9 +103,16 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
                     searched_at: date::timestamp(one.searched_at),
                 })
                 .collect();
+            let by = save.caller.to_string();
             joint.then.push(Box::pin(async move {
-                if let Err(error) = engine.offer_library_search(changed, work.searches).await {
-                    tracing::error!(%error, "offering a tuning save's search of the Library");
+                let titles = work.searches;
+                let done = if save.search {
+                    engine.search_tuned(titles, rule_out, &by).await
+                } else {
+                    engine.offer_library_search(changed, titles).await
+                };
+                if let Err(error) = done {
+                    tracing::error!(%error, "searching the Library after a tuning save");
                 }
             }));
             Ok::<_, OperationError>(joint)
@@ -133,7 +152,7 @@ fn numbers_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> B
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::{
-        IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, UserId,
+        IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, TokenId, UserId,
     };
     use bowerbird_core::{
         Access, CallContext, Caller, DownloadLink, EventBus, ExternalIds, FileNumbering, Kind,
@@ -555,6 +574,32 @@ mod tests {
             (&json!(4), &json!(3)),
             "{levels}"
         );
+    }
+
+    /// With `search`, a save queues a search of each Title it judges anew and offers none; an
+    /// agent's is refused whole.
+    #[tokio::test]
+    async fn a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = films(dir.path()).await;
+        let edit = json!({"config": [mine(&["2160p", "1080p"])], "search": true});
+        let context = CallContext {
+            caller: Caller::Token {
+                user: UserId::generate(),
+                token: TokenId::generate(),
+            },
+        };
+        let agents = app.registry.call(context, "settings_save", edit.clone());
+        let refused = agents.await.expect("operation answers");
+        assert_eq!(refused["errors"][0]["field"], "search", "{refused}");
+        assert_eq!(offered(&app).await, Vec::<String>::new(), "nothing saved");
+
+        let saved = call(&app, "settings_save", edit).await;
+        assert_eq!(saved["searches"], 2, "{saved}");
+        let listed = call(&app, "task_list", json!({})).await;
+        assert_eq!(listed["queued"], 2, "{listed}");
+        let search = call(&app, "library_search_get", json!({})).await;
+        assert_eq!(search["state"], "none", "{search}");
     }
 
     /// While the Library is searched no value it judges by is saved, and every other one is.

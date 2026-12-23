@@ -950,6 +950,9 @@ pub fn match_title_in(
     }
     let mut record = read_want(transaction, id)?;
     record.matched_at = Some(date::timestamp(now));
+    if std::mem::take(&mut record.imported) && by.is_none() {
+        found_missing(transaction, &missing_of(transaction, &want.title.id)?)?;
+    }
     write_want(transaction, &record)?;
     let matched = get(transaction, id)?;
     let mut logged = merged_titles;
@@ -1625,46 +1628,46 @@ impl StoredParts {
         Ok(Self(parts))
     }
 
-    /// [`missing`], [`available`] and [`available_done`], each Part from here: its row is not
-    /// decoded again.
-    pub fn wanted(&self, connection: &Connection) -> Result<[Vec<WantedPart>; 3], StoreError> {
+    /// [`missing`], each Part from here: its row is not decoded again.
+    pub fn missing(&self, connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
         let by_id: HashMap<&PartId, &Part> = (self.0.values().flatten())
             .map(|record| (&record.part.id, &record.part))
             .collect();
-        let read = |(state, condition): (PartState, String)| -> Result<_, StoreError> {
-            let sql = wanted_rows("part.id", &condition);
-            let mut statement = connection.prepare(&sql)?;
-            let rows = statement.query_map([state.as_str()], |row| {
-                Ok((ProfileId::new(row.get::<_, String>(0)?), row.get(1)?))
-            })?;
-            let mut wanted = Vec::new();
-            for row in rows {
-                let (profile_id, id): (ProfileId, PartId) = row?;
-                // One added since is read when these are: its table changed.
-                if let Some(part) = by_id.get(&id) {
-                    let part = (*part).clone();
-                    wanted.push(WantedPart { profile_id, part });
-                }
+        let (state, condition) = missing_parts();
+        let mut statement = connection.prepare(&wanted_rows("part.id", &condition))?;
+        let rows = statement.query_map([state.as_str()], |row| {
+            Ok((ProfileId::new(row.get::<_, String>(0)?), row.get(1)?))
+        })?;
+        let mut missing = Vec::new();
+        for row in rows {
+            let (profile_id, id): (ProfileId, PartId) = row?;
+            // One added since is read when these are: its table changed.
+            if let Some(part) = by_id.get(&id) {
+                let part = (*part).clone();
+                missing.push(WantedPart { profile_id, part });
             }
-            Ok(wanted)
-        };
-        Ok([
-            read(missing_parts())?,
-            read((PartState::Available, AVAILABLE.to_owned()))?,
-            read((PartState::Available, AVAILABLE_DONE.to_owned()))?,
-        ])
+        }
+        Ok(missing)
     }
 
     /// Those of the Parts still [`PartRecord::asked`], as [`asked`] reads them.
-    pub fn asked<'a>(&self, parts: impl Iterator<Item = &'a WantedPart>) -> HashSet<PartId> {
-        let asked: HashSet<&PartId> = (self.0.values().flatten())
+    pub fn asked(&self, parts: &[WantedPart]) -> HashSet<PartId> {
+        (self.records(parts))
             .filter(|record| record.asked)
-            .map(|record| &record.part.id)
-            .collect();
-        parts
-            .filter(|wanted| asked.contains(&wanted.part.id))
-            .map(|wanted| wanted.part.id.clone())
+            .map(|record| record.part.id.clone())
             .collect()
+    }
+
+    /// [`PartRecord::found_missing_at`] of the Parts that have one.
+    pub fn found_missing(&self, parts: &[WantedPart]) -> HashMap<PartId, i64> {
+        (self.records(parts))
+            .filter_map(|record| Some((record.part.id.clone(), record.found_missing_at?)))
+            .collect()
+    }
+
+    fn records<'a>(&'a self, parts: &[WantedPart]) -> impl Iterator<Item = &'a PartRecord> {
+        let ids: HashSet<PartId> = parts.iter().map(|w| w.part.id.clone()).collect();
+        (self.0.values().flatten()).filter(move |record| ids.contains(&record.part.id))
     }
 
     fn of(&self, title_id: &TitleId) -> &[PartRecord] {
@@ -3451,6 +3454,7 @@ fn set_scope(
     want.selection = scope.selection.clone();
     want.specials = scope.specials;
     want.future = Some(scope.future);
+    want.imported = false;
     write_want(connection, &want)?;
     if !want.matched(&read_title(connection, &want.title_id)?) {
         return Ok((Vec::new(), Vec::new()));
@@ -3492,6 +3496,32 @@ pub fn set_asked(connection: &Connection, id: &PartId, asked: bool) -> Result<()
         write_part(connection, &part)?;
     }
     Ok(())
+}
+
+/// An import or a scan found the Parts missing ([`PartRecord::found_missing_at`]).
+pub fn found_missing<'a>(
+    connection: &Connection,
+    ids: impl IntoIterator<Item = &'a PartId>,
+) -> Result<(), StoreError> {
+    let now = date::now_seconds();
+    for id in ids {
+        let mut part = read_part(connection, id)?;
+        part.asked = false;
+        part.found_missing_at = Some(now);
+        write_part(connection, &part)?;
+    }
+    Ok(())
+}
+
+/// What a new Want of an import finds missing is [`found_missing`], at its match when it is
+/// not matched yet.
+pub fn set_imported(connection: &Connection, id: &WantId) -> Result<(), StoreError> {
+    let mut want = read_want(connection, id)?;
+    if want.matched(&read_title(connection, &want.title_id)?) {
+        return found_missing(connection, &missing_of(connection, &want.title_id)?);
+    }
+    want.imported = true;
+    write_want(connection, &want)
 }
 
 /// A Part a person picked for: no better copy is looked for ([`PartRecord::picked`]).
@@ -5683,9 +5713,8 @@ pub fn missing_of(connection: &Connection, title_id: &TitleId) -> Result<Vec<Par
     Ok(records.into_iter().map(|record| record.part.id).collect())
 }
 
-/// Every `available` Part whose Title's Want is matched and open: what the backlog search
-/// and a Feed may upgrade. Only a Want looks for better. Not while the Title's `file_gone`
-/// is open: the gone file reopened the Want, and nothing downloads until a person answers
+/// Every `available` Part whose Title's Want is matched and open: what a Feed may upgrade. Only
+/// a Want looks for better. Not while the Title's `file_gone` is open: the gone file reopened the Want, and nothing downloads until a person answers
 /// (BEHAVIORS.md 8.4).
 pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(connection, PartState::Available, AVAILABLE)
@@ -5705,7 +5734,7 @@ const AVAILABLE: &str = concat!(
 );
 
 /// Every `available` Part of a matched, fulfilled Want. A Feed Release or an ask may still
-/// replace its file, and the backlog search takes only the off-target ones, last (#2142).
+/// replace its file.
 pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(connection, PartState::Available, AVAILABLE_DONE)
 }
@@ -5721,7 +5750,7 @@ const AVAILABLE_DONE: &str = concat!(
     kept_as_is!()
 );
 
-/// Whether the Title's Want is open: then its held files are upgraded and searched for.
+/// Whether the Title's Want is open: then a Feed and an ask upgrade its held files.
 pub fn is_open(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         concat!(
@@ -7380,6 +7409,14 @@ pub(crate) struct PartRecord {
     /// meanwhile.
     #[serde(default)]
     pub asked: bool,
+    /// When an import or a scan last found it missing: it counts as searched then, so only the
+    /// daily search takes it and nothing sooner. An ask searches it all the same.
+    #[serde(
+        default,
+        with = "date::stored_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub found_missing_at: Option<i64>,
     /// A person picked the Release for it (Pick Release): its file is their choice, so no
     /// better Release replaces it until the person asks again: Search now, another pick, or a Profile change.
     #[serde(default)]
@@ -7397,6 +7434,7 @@ impl PartRecord {
             listed: false,
             dropped: false,
             asked: false,
+            found_missing_at: None,
             picked: false,
         }
     }
@@ -7491,6 +7529,10 @@ pub(crate) struct WantRecord {
     /// only adds. A record from before #2184 reads false: a person's Scope.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held_scope: bool,
+    /// An import made it and its Title is not matched yet: what the match finds missing is
+    /// [`found_missing`]. A person's change of its Scope or match clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub imported: bool,
 }
 
 impl WantRecord {
@@ -7515,6 +7557,7 @@ impl WantRecord {
             done_at: None,
             canceled_scope: None,
             held_scope: false,
+            imported: false,
         }
     }
 

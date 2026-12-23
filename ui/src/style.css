@@ -2578,6 +2578,7 @@ td .field-error {
 }
 
 .locked-line,
+.start-searches,
 .suggested {
   display: inline-flex;
   flex-wrap: wrap;

@@ -968,7 +968,8 @@ text_enum! {
 
 impl WantState {
     /// No Tracker, Read-only and No place only while it has something to search: a Want
-    /// that only waits shows its waiting word. A done Want searches only for a file off target.
+    /// that only waits shows its waiting word. A done Want looks for better only over a
+    /// file off target.
     /// A complete Download waits for a place too.
     pub fn of(facts: &WantFacts, progress: &WantProgress) -> Self {
         let (f, p) = (facts, progress);

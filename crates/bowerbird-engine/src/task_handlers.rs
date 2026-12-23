@@ -2,7 +2,6 @@
 //! Task's handler up by its kind, and a Task whose kind has none is ignored. Each handler
 //! quits by its own rule, a constant with its reason (#2690).
 
-use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -289,7 +288,7 @@ impl TaskHandler for TitleSetProfile {
                 locked: None,
             };
             let paced = || engine.inner.tracker_lines.paced(&set.title_id);
-            let setting = set_and_wait(engine, set.title_id.clone(), change, &task.by);
+            let setting = set_and_wait(engine, set.title_id.clone(), change, task);
             within_paced(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT, paced, setting).await
         })
     }
@@ -301,11 +300,14 @@ async fn set_and_wait(
     engine: &Engine,
     title_id: TitleId,
     change: want::TitleChange,
-    by: &str,
+    task: &TaskRecord,
 ) -> Result<Option<String>, String> {
-    (engine.set_title(title_id.clone(), change, by.to_owned()))
+    (engine.change_title(title_id.clone(), change, !task.unsearched, task.by.clone()))
         .await
         .map_err(|error| error.message)?;
+    if task.unsearched {
+        return Ok(None);
+    }
     searched(engine, title_id).await
 }
 
@@ -400,7 +402,7 @@ impl TaskHandler for TitleSetLocked {
                 locked: Some(set.locked),
             };
             let paced = || engine.inner.tracker_lines.paced(&set.title_id);
-            let setting = set_and_wait(engine, set.title_id.clone(), change, &task.by);
+            let setting = set_and_wait(engine, set.title_id.clone(), change, task);
             within_paced(SET_LOCKED_QUIT_AFTER, SET_LOCKED_QUIT, paced, setting).await
         })
     }
@@ -520,9 +522,9 @@ impl TaskHandler for FileReplace {
     ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
         Box::pin(async move {
             let replacing: FileReplaceChange = read(change).map_err(invalid)?;
-            Ok(vec![
-                held_file(engine, change, &replacing.media_file_id, by).await?,
-            ])
+            let mut task = held_file(engine, change, &replacing.media_file_id, by).await?;
+            task.searches = Some(1);
+            Ok(vec![task])
         })
     }
 
@@ -534,9 +536,12 @@ impl TaskHandler for FileReplace {
         Box::pin(async move {
             let replacing: FileReplaceChange = read(&task.change)?;
             let work = async {
-                let title_id = replace(engine, replacing.media_file_id, &task.by)
+                let title_id = replace(engine, replacing.media_file_id, task)
                     .await
                     .map_err(|error| error.message)?;
+                if task.unsearched {
+                    return Ok(None);
+                }
                 match engine.not_searched(&title_id).await {
                     Ok(Some(why)) => {
                         (engine.owe_title(&title_id, why).await)
@@ -559,15 +564,16 @@ impl TaskHandler for FileReplace {
 }
 
 /// The file's Parts wanted again under the Title's Profile, else the default one, the file
-/// marked as asked to Replace; safe to run again.
+/// marked as asked to Replace; safe to run again. A Task that searches nothing leaves them to
+/// the daily missing search.
 async fn replace(
     engine: &Engine,
     media_file_id: MediaFileId,
-    by: &str,
+    task: &TaskRecord,
 ) -> Result<TitleId, OperationError> {
     let inner = &engine.inner;
     let unplaceable_of = unplaceable_of(inner.library_config.clone(), inner.mode);
-    let by = by.to_owned();
+    let (by, unsearched) = (task.by.clone(), task.unsearched);
     let profiles = inner.plugins.profiles.clone();
     let (title_id, logged) = (inner.store)
         .call(move |c| {
@@ -585,6 +591,9 @@ async fn replace(
             };
             let (_, logged) =
                 warning::want_parts_again(&transaction, &title, &parts, asked, &unplaceable_of)?;
+            if unsearched {
+                want::found_missing(&transaction, parts.iter().map(|part| &part.id))?;
+            }
             transaction.commit()?;
             Ok((title_id, logged))
         })
@@ -861,9 +870,6 @@ pub(crate) fn search_change(title_id: TitleId) -> TaskChange {
     }
 }
 
-/// What a scan Task keeps: the searches it queued for the Titles it adopted.
-pub(crate) const SEARCHES_QUEUED: &str = "searches queued";
-
 pub(crate) const MEDIA_PATH_SCAN: &str = "media_path.scan";
 
 /// How long a scan may read no folder entry and no file header before it quits.
@@ -888,8 +894,10 @@ struct MediaPathScanChange {
     /// The scan's `add_files_found_on_disk`, under the name stored Tasks hold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auto_adopt: Option<bool>,
-    /// The Media path was just added or moved: the scan searches for nothing.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// In Tasks an older build queued.
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    #[allow(dead_code, reason = "a stored Task still names it")]
     path_changed: bool,
 }
 
@@ -924,31 +932,13 @@ impl TaskHandler for MediaPathScanTask {
                 add_files_found_on_disk: scanning.auto_adopt,
             };
             let by = (task.by != OWN).then(|| task.by.clone());
-            let scanned = match unless_quiet(engine.library_scan().scan_by(input, by)).await {
-                Some(Ok(scanned)) => scanned,
-                Some(Err(error)) => return Err(error.message),
-                None => return Err(SCAN_QUIET.to_owned()),
-            };
-            // Changing a Media path starts no search (BEHAVIORS 8.2).
-            if scanning.path_changed {
-                return Ok(None);
+            // It searches for nothing: a file or Title it takes in waits for a Feed, and what it
+            // finds missing for the daily missing search (BEHAVIORS 8.8).
+            match unless_quiet(engine.library_scan().scan_by(input, by)).await {
+                Some(Ok(_)) => Ok(None),
+                Some(Err(error)) => Err(error.message),
+                None => Err(SCAN_QUIET.to_owned()),
             }
-            // An adopted Title is searched once it has a Want: `profile_for_files_found_on_disk` gives it one
-            // only once matched, at a later scan.
-            let adopted: BTreeSet<TitleId> = (scanned.media_paths.into_values())
-                .flat_map(|scan| {
-                    let adopted = scan.adopted_list.into_iter().map(|a| a.title_id);
-                    adopted.chain(scan.wanted)
-                })
-                .collect();
-            let searching = async {
-                let searching = engine
-                    .searching_titles(adopted.into_iter().collect())
-                    .await?;
-                engine.queue_searches(searching, OWN).await
-            };
-            let queued = searching.await.map_err(|error| error.message)?;
-            Ok((queued > 0).then(|| format!("{SEARCHES_QUEUED} {queued}")))
         })
     }
 }
@@ -984,27 +974,6 @@ impl Engine {
         input: LibraryScanInput,
         by: &str,
     ) -> Result<Vec<MediaPathId>, OperationError> {
-        self.queue_scans_as(input, by, false).await
-    }
-
-    /// [`Engine::queue_scans`] for a Media path just added or moved: it searches for nothing.
-    pub(crate) async fn queue_changed_path_scan(
-        &self,
-        media_path_id: MediaPathId,
-    ) -> Result<(), OperationError> {
-        let input = LibraryScanInput {
-            media_path_id: Some(media_path_id),
-            ..LibraryScanInput::default()
-        };
-        self.queue_scans_as(input, OWN, true).await.map(|_| ())
-    }
-
-    async fn queue_scans_as(
-        &self,
-        input: LibraryScanInput,
-        by: &str,
-        path_changed: bool,
-    ) -> Result<Vec<MediaPathId>, OperationError> {
         let scan = self.library_scan();
         let media_paths = scan.media_paths(input.media_path_id.as_ref())?;
         if input.media_path_id.is_none() {
@@ -1019,9 +988,6 @@ impl Engine {
                 }
                 if let Some(add_files_found_on_disk) = input.add_files_found_on_disk {
                     fields.insert("auto_adopt".into(), add_files_found_on_disk.into());
-                }
-                if path_changed {
-                    fields.insert("path_changed".into(), true.into());
                 }
                 let change = TaskChange {
                     kind: MEDIA_PATH_SCAN.into(),
@@ -1038,6 +1004,18 @@ impl Engine {
             .filter(|(_, task)| queued.contains(&task.id))
             .map(|(media_path_id, _)| media_path_id)
             .collect())
+    }
+
+    /// [`Engine::queue_scans`] for a Media path just added or moved.
+    pub(crate) async fn queue_added_path_scan(
+        &self,
+        media_path_id: MediaPathId,
+    ) -> Result<(), OperationError> {
+        let input = LibraryScanInput {
+            media_path_id: Some(media_path_id),
+            ..LibraryScanInput::default()
+        };
+        self.queue_scans(input, OWN).await.map(|_| ())
     }
 
     /// Queues a `title.refresh` Task for each of `title_ids`; one waiting already is left out.
@@ -1092,6 +1070,21 @@ impl Engine {
             .collect();
         let queued = self.queue_tasks(tasks).await?;
         Ok(u32::try_from(queued.len()).unwrap_or(u32::MAX))
+    }
+
+    /// Search for Upgrades: a `title.search` Task for each of `title_ids` a search would search
+    /// now, for what is missing and for better files. With `plan` it queues none. How many.
+    pub async fn search_for_upgrades(
+        &self,
+        title_ids: Vec<TitleId>,
+        plan: bool,
+        by: &str,
+    ) -> Result<u32, OperationError> {
+        let searching = self.searching_titles(title_ids).await?;
+        if plan {
+            return Ok(u32::try_from(searching.len()).unwrap_or(u32::MAX));
+        }
+        self.queue_searches(searching, by).await
     }
 
     /// What `title_refresh` without a `title_id` queues through.

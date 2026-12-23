@@ -126,5 +126,6 @@ Paths are under `ui/src/`.
 | Agent Instructions | The text that tells an agent how to add or change an Adapter, selected, with Copy and Close | `AgentInstructions` from `agent-instructions.tsx` | as above |
 | Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` | as above |
 | Preview | What a save would change, estimated, asked before it is saved; it reads Calculating… until the numbers are known. Only the Tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
+| Start searches switch | Whether a change of many Titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` | `Checkbox` tokens, `--dim` |
 | Title Preview | What a Title page's save will do, and nothing it will not; red Save and delete when files go | `TitlePreviewDialog` from `title-preview.tsx` | `Dialog` tokens, `--error` |
 | Go Active | Shadow's plan before the switch to Active | `GoActive`, `GoActiveDialog` from `go-active.tsx` | `Dialog` tokens, `ActionList` tokens |

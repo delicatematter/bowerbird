@@ -276,7 +276,7 @@ async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() 
 const PREFERRED: &str = "Glass.Orchard.S01E01.1080p.WEB-DL.x264-A";
 const OTHER: &str = "Glass.Orchard.S01E01.1080p.WEB-DL.x264-B";
 
-/// What two days of searches download for an episode whose 6 GB file, off the 8 GB target,
+/// What a search asked for downloads for an episode whose 6 GB file, off the 8 GB target,
 /// came from the Tracker `held_from` (`None`: adopted) as `held_name`. `liked` is preferred
 /// for shows; each Tracker offers its `(name, GB)`.
 async fn replacing(
@@ -292,11 +292,12 @@ async fn replacing(
         ("liked", Arc::clone(&liked) as _),
         ("general", Arc::clone(&general) as _),
     ];
+    let profiles = common::profiles(json!({"t": {
+        "levels": [{ "resolution": "1080p", "target": "4GB/h" }],
+    }}));
     let plugins = Plugins {
         indexers: common::indexers(indexers),
-        profiles: common::profiles(json!({"t": {
-            "levels": [{ "resolution": "1080p", "target": "4GB/h" }],
-        }})),
+        profiles: profiles.clone(),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
@@ -306,6 +307,7 @@ async fn replacing(
         .matched_show("Glass Orchard", 2019, "t", &[(1, 1)], Some(120))
         .await;
     let title_id = want.title.id.clone();
+    let asked = json!({ "title_id": title_id });
     let part = world
         .store
         .call(move |c| want::parts(c, &title_id))
@@ -343,8 +345,9 @@ async fn replacing(
         general_offers.1,
         50,
     )]);
-    for at in (0..2 * 24 * 3600).step_by(common::LOOK) {
-        engine.pace_at(start + at).await;
+    let registry = world.registry_with(&profiles, &engine);
+    common::call(&registry, "want_search", asked).await;
+    for at in (0..3600).step_by(common::LOOK) {
         engine.tick_at(start + at).await.unwrap();
     }
     world.client.added().into_iter().map(|r| r.name).collect()

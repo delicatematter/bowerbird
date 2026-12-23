@@ -83,7 +83,7 @@ pub(crate) enum Asks {
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct MissingRuns {
     pub last: Option<i64>,
-    /// The last one a person or the first Tracker started.
+    /// The last one a person or an agent started.
     pub asked: Option<i64>,
 }
 
@@ -92,12 +92,21 @@ pub(crate) struct SearchClock<'a> {
     pub history: HashMap<PartId, Vec<PastJob>>,
     /// [`bowerbird_wants::want::asked`].
     pub asked: &'a HashSet<PartId>,
+    /// [`bowerbird_wants::want::StoredParts::found_missing`].
+    pub found_missing: &'a HashMap<PartId, i64>,
     pub runs: MissingRuns,
 }
 
 impl SearchClock<'_> {
+    /// A Part an import or a scan found missing counts as searched then: neither starts a
+    /// search, and the daily one takes it a day later (BEHAVIORS.md 3.2).
     pub fn searched(&self, id: &PartId) -> Searched {
-        Searched::of(self.history.get(id).map_or(&[][..], Vec::as_slice))
+        let searched = Searched::of(self.history.get(id).map_or(&[][..], Vec::as_slice));
+        match (searched, self.found_missing.get(id)) {
+            (Searched::Never, Some(found)) => Searched::At(*found),
+            (Searched::At(at), Some(found)) => Searched::At(at.max(*found)),
+            (searched, _) => searched,
+        }
     }
 
     /// [`search_due_at`], for a missing Part.
@@ -237,15 +246,14 @@ impl BacklogSearch {
     /// When the backlog search starts each group's first search from `now`, if nothing else
     /// changes: the Parts [`BacklogSearch::next_alone`] holds first, then [`backlog_queue`]'s order, one search
     /// per `spacing`, a group's Parts due by then in one search. `parts` gives each Part its
-    /// group, as [`search_groups`] would join it; `last` are queued after all of them. `usual`
-    /// as for [`BacklogSearch::next_alone`].
+    /// group, as [`search_groups`] would join it. `usual` as for [`BacklogSearch::next_alone`].
     pub fn starts<G: Clone + Eq + std::hash::Hash>(
         &self,
         now: i64,
         (spacing, usual): (i64, Option<i64>),
         min_interval: i64,
         gap_opened_at: Option<i64>,
-        (parts, last): (&[GroupedPart<G>], &[GroupedPart<G>]),
+        parts: &[GroupedPart<G>],
     ) -> HashMap<G, i64> {
         let mut starts: HashMap<G, i64> = HashMap::new();
         let mut slot = match self.last {
@@ -257,7 +265,7 @@ impl BacklogSearch {
             _ => slot,
         };
         for left in &self.after_season {
-            let searched = (parts.iter().chain(last)).find(|(_, id, _)| *id == left.part_id);
+            let searched = (parts.iter()).find(|(_, id, _)| *id == left.part_id);
             let Some((group, _, searched)) = searched else {
                 continue;
             };
@@ -276,12 +284,10 @@ impl BacklogSearch {
                 }
             }
         }
-        let tiers =
-            (parts.iter().map(|part| (false, part))).chain(last.iter().map(|part| (true, part)));
-        let mut queue: Vec<((bool, i64), i64, &G)> = tiers
-            .filter_map(|(last, (group, _, searched))| {
+        let mut queue: Vec<(i64, i64, &G)> = (parts.iter())
+            .filter_map(|(group, _, searched)| {
                 let (order, due) = backlog_due(*searched, now, min_interval, gap_opened_at)?;
-                Some(((last, order), due, group))
+                Some((order, due, group))
             })
             .collect();
         queue.sort_by_key(|(at, _, _)| *at);
@@ -667,7 +673,7 @@ mod tests {
             ("d", part_id(5), Searched::Running),
         ];
         let starts = |backlog: &BacklogSearch, gap| {
-            let starts = backlog.starts(now, (spacing, None), rest, gap, (&parts, &[]));
+            let starts = backlog.starts(now, (spacing, None), rest, gap, &parts);
             let mut starts: Vec<(&str, i64)> = starts.into_iter().collect();
             starts.sort_unstable();
             starts
@@ -709,7 +715,7 @@ mod tests {
             ("b", part_id(2), Searched::At(1000)),
             ("c", part_id(3), Searched::Never),
         ];
-        let starts = backlog.starts(1000, (120, Some(900)), 86_400, Some(0), (&parts, &[]));
+        let starts = backlog.starts(1000, (120, Some(900)), 86_400, Some(0), &parts);
         assert_eq!(starts.get("a"), Some(&1900));
         assert_eq!(starts.get("b"), Some(&2800));
         assert_eq!(
@@ -717,17 +723,6 @@ mod tests {
             Some(&1000),
             "the queue keeps the hurried pace"
         );
-    }
-
-    /// #2142: a done Want's off-target Part, never searched, still waits behind a Part
-    /// searched yesterday.
-    #[test]
-    fn the_backlog_search_foresees_the_last_parts_after_every_other() {
-        let parts = [("a", part_id(1), Searched::At(0))];
-        let last = [("off", part_id(2), Searched::Never)];
-        let starts = BacklogSearch::default().starts(1000, (100, None), 500, None, (&parts, &last));
-        assert_eq!(starts.get("a"), Some(&1000));
-        assert_eq!(starts.get("off"), Some(&1100));
     }
 
     #[test]

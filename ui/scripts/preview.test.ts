@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { previewRows } from "../src/preview.ts";
+import { previewRows, startsSomething } from "../src/preview.ts";
 import { numbersIn } from "./numbers-in.ts";
 
 const file = { name: "A", bytes: 1, score: 1 };
@@ -13,4 +13,8 @@ test("a plan reads as estimates, the Titles never searched apart, and an empty o
   assert.deepEqual(said({ searches: 1 }), [["searches", "1"], ["replacements", "0"]]);
   assert.deepEqual(said({ ruled_out: 2 }), [["ruled_out", "2"]]);
   assert.deepEqual(said({}), []);
+});
+
+test("the switch that starts the searches shows only for a save that searches or rules out a download", () => {
+  assert.deepEqual([{}, { unknown: 3 }, { searches: 1 }, { ruled_out: 1 }].map(startsSomething), [false, false, true, true]);
 });

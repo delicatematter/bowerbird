@@ -117,9 +117,7 @@ fn missing_search(e: Engine) -> Work {
     work(move |run: Run| {
         let engine = e.clone();
         async move {
-            // The first Tracker's Feed brings nothing wanted before it: that run searches.
-            let searches = run.asked || run.cause.is_some();
-            match engine.search_missing(run.started_at, searches).await {
+            match engine.search_missing(run.started_at, run.asked).await {
                 Ok(MissingSearch::NoTracker) => Ok(Outcome::nothing_if(true, "no Tracker")),
                 Ok(MissingSearch::NoFeed) => Ok(Outcome::nothing_if(true, "no Feed")),
                 Ok(MissingSearch::Fed) => Ok(Outcome::nothing_if(true, "skipped: no Feed failed")),
@@ -417,10 +415,9 @@ mod tests {
         missing.and_then(|s| s["runs"].as_array().cloned()).unwrap()
     }
 
-    /// #2216: the first Tracker on runs `missing_search` once, on the test clock; a
-    /// second Tracker and a restart run nothing.
+    /// Adding a Tracker, the first or another, starts no `missing_search`; neither does a restart.
     #[tokio::test]
-    async fn the_first_tracker_on_runs_the_missing_search_once() {
+    async fn no_tracker_added_runs_the_missing_search() {
         let dir = tempfile::tempdir().unwrap();
         let now = bowerbird_core::date::now_seconds();
         let app = crate::app_in(dir.path());
@@ -439,30 +436,17 @@ mod tests {
         app.schedules.run_due_at(now + 60).await.unwrap();
         assert_eq!(missing_search_runs(registry).await.len(), 1, "none before");
 
-        add_tracker(registry, "one").await;
-        app.schedules.run_due_at(now + 120).await.unwrap();
-        let runs = missing_search_runs(registry).await;
-        assert_eq!(runs.len(), 2, "{runs:?}");
-        assert_eq!(
-            (&runs[0]["outcome"], &runs[0]["cause"], &runs[0]["by"]),
-            (
-                &json!("0 missing Parts"),
-                &json!("first_tracker"),
-                &json!(null)
-            )
-        );
-        app.schedules.run_due_at(now + 180).await.unwrap();
-        assert_eq!(missing_search_runs(registry).await.len(), 2, "once");
-
-        add_tracker(registry, "two").await;
-        app.schedules.run_due_at(now + 240).await.unwrap();
-        assert_eq!(missing_search_runs(registry).await.len(), 2, "not again");
+        for (tracker, at) in [("one", now + 120), ("two", now + 240)] {
+            add_tracker(registry, tracker).await;
+            app.schedules.run_due_at(at).await.unwrap();
+            assert_eq!(missing_search_runs(registry).await.len(), 1, "{tracker}");
+        }
         drop(app);
 
         let app = crate::app_in(dir.path());
         app.schedules.run_due_at(now + 300).await.unwrap();
         let runs = missing_search_runs(&app.registry).await;
-        assert_eq!(runs.len(), 2, "a restart runs nothing: {runs:?}");
+        assert_eq!(runs.len(), 1, "a restart runs nothing: {runs:?}");
     }
 
     /// #2654: a start resumes the last Run now of `title_refresh`. The film it left due is

@@ -113,8 +113,6 @@ pub struct Adoption {
     pub unmatched: Vec<Unmatched>,
     /// Each `extra_video` by the Parts already holding its film or episode.
     pub held_parts: HashMap<LibraryPath, Vec<PartId>>,
-    /// Titles `profile_for_files_found_on_disk` gave their Want.
-    pub wanted: Vec<TitleId>,
 }
 
 /// Records each file as a media file of an existing or new Title, and marks its Parts

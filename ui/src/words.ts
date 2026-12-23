@@ -2324,7 +2324,8 @@ export const PREVIEW_WORDS = {
   replacements: "Replacements",
   unknown: "Never searched, not in this estimate",
   nothing: "Nothing is searched or replaced.",
-  noDownloads: "Does not trigger downloads.",
+  /** The switch of a change of many Titles. */
+  start: "Start searches and replacements",
   files: "Existing file and likely replacement",
   searched: "searched",
 };

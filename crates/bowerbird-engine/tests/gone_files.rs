@@ -382,23 +382,18 @@ async fn profile_for_files_found_on_disk_gives_a_done_want_from_a_scan_that_a_fe
     assert_eq!(h.taken(), [HIGHER]);
 }
 
-/// #2792: the scan Task whose `profile_for_files_found_on_disk` gives an adopted, matched film its Want
-/// queues one `title.search` for it, which asks the Tracker once; a second scan of the same
-/// file queues none.
+/// The scan Task whose `profile_for_files_found_on_disk` gives an adopted, matched film its Want
+/// starts no search, and neither does the next.
 #[tokio::test(start_paused = true)]
-async fn an_adopted_film_is_searched_once_through_the_queue_and_a_second_scan_queues_none() {
+async fn a_scan_that_gives_an_adopted_film_its_want_searches_nothing() {
     let h = Harness::new();
-    h.adopted_film().await;
+    let title_id = h.adopted_film().await;
     h.profile_for_files_found_on_disk("two");
-
-    assert_eq!(
-        h.scan_tasks().await,
-        ["media_path.scan done", "title.search done"]
-    );
-    assert_eq!(h.indexer.searches(), 1);
-
-    assert_eq!(h.scan_tasks().await, ["media_path.scan done"]);
-    assert_eq!(h.indexer.searches(), 1, "no second search");
+    for scan in 0..2 {
+        assert_eq!(h.scan_tasks().await, ["media_path.scan done"], "{scan}");
+    }
+    assert_eq!(h.state(&title_id).await, Some(WantState::Available));
+    assert_eq!(h.indexer.searches(), 0);
 }
 
 /// BEHAVIORS.md 8.2: the scan of a Media path given another path gives the film its Want as any

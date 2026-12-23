@@ -145,7 +145,7 @@ Otherwise the largest is the film and the rest are `extra_video`. Each scan spli
 **Because:**
 - One pass covers new and earlier Titles. `want_add`, `title_set` and an Import each set a Profile or Locked, so a person's choice is never replaced.
 - An unmatched or `needs_pick` Title has only a name guessed from its folder, so a Release for another film could fit it and replace the file. It waits until it is matched, and the scan after that gives it its Want.
-- An adopted film's Want is done at once and searched only when its file is off target. A show's stays open while more may come.
+- An adopted film's Want is done at once, and only a Feed or an ask replaces its file. A show's stays open while more may come.
 
 A changed setting applies within one scan interval, or at once with `library_scan`. A Title that already got a Want keeps its Profile.
 **Revisit if:** people want a changed `profile_for_files_found_on_disk` to reach Titles an earlier one gave a Profile.

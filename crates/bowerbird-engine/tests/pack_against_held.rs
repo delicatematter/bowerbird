@@ -43,7 +43,7 @@ const PACK: &str = "Reed.Hollow.S01.2160p.WEB-DL.x265-GRP";
 const ALTERNATE_PACK: &str = "Reed.Hollow.S02.2160p.WEB-DL.x265-GRP";
 
 /// What an episode's file holds.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum File {
     /// 2160p HDR10+.
     Hdr,
@@ -194,6 +194,11 @@ impl Harness {
             mode,
         };
         h.start();
+        // Held files that want better are searched for only once asked.
+        if !files.contains(&File::Missing) {
+            let ask = json!({ "title_id": h.title_id().await });
+            h.call("want_search", ask).await;
+        }
         h
     }
 

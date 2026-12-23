@@ -393,8 +393,14 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     assert_eq!(clicked["id"], life.want_id);
     assert_eq!(clicked["existed"], true);
     assert_eq!(clicked["scope"], seasons(&[1, 2]));
-    assert_eq!(life.word().await, "searching", "reopened, searched at once");
+    assert_eq!(life.word().await, "missing", "reopened");
+    let searches = life.feed.searches();
     life.run().await;
+    assert_eq!(
+        life.feed.searches(),
+        searches + 1,
+        "season 2 alone, at once"
+    );
     life.complete().await;
     assert_eq!(life.media().len(), 3, "{:?}", life.media());
     assert_eq!(life.word().await, "may_return", "season 2 may still grow");

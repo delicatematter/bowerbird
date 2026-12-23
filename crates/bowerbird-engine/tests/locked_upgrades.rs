@@ -346,6 +346,7 @@ async fn a_pack_is_taken_for_every_episode_unless_the_show_is_locked() {
         if locked {
             h.lock().await;
         }
+        h.want_search().await;
         h.hours(now(), 6).await;
         assert_eq!(h.taken(), [PACK], "locked: {locked}");
         assert_eq!(h.held_by(PACK).await, taken_for, "locked: {locked}");
@@ -358,6 +359,7 @@ async fn a_pack_is_taken_for_every_episode_unless_the_show_is_locked() {
 async fn an_upgrade_running_when_its_show_is_locked_ends() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
     h.import().await;
+    h.want_search().await;
     h.hours(now(), 6).await;
     assert_eq!(h.taken(), [SINGLE], "upgrading");
     assert_eq!(h.jobs().await[0].0, "running");
@@ -405,7 +407,7 @@ async fn unlocking_a_show_searches_for_no_episode_a_person_picked() {
 
 /// One `title_set` with a Profile and Locked off is an ask, as a new Profile is (#1790): it
 /// searches a held show at once with one season search, whether it had that Profile and a Want
-/// or neither (#2163), and each episode that left wanting goes at the backlog search's spacing.
+/// or neither (#2163).
 /// Its answer says a search started and names the Want a Profile gave a Title with none
 /// (#2220); `want_get` and Activity say so alike. Called again it changes and searches nothing.
 #[tokio::test(start_paused = true)]
@@ -447,10 +449,10 @@ async fn upgrades_turned_on_with_a_profile_search_once_with_a_want_or_none() {
         let asked = (queries[0].season, queries[0].number);
         assert_eq!(asked, (Some(1), None), "{case}, at once");
         h.hours(now(), 1).await;
-        // Its last season may gain episodes, so either Want stays open.
         let searches = h.tracker.searches();
         let got = h.call("want_get", json!({ "want_id": want_id })).await;
-        assert!(got["want"]["search_at"].is_string(), "{case}: {got:#}");
+        // Every file is held, so no timer searches it.
+        assert_eq!(got["want"]["search_at"], Value::Null, "{case}: {got:#}");
 
         let again = h.call("title_set", on).await;
         assert_eq!(again["jobs"], json!([]), "{case}, again: {again:#}");

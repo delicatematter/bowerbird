@@ -66,7 +66,7 @@ export const HINTS: Record<string, string> = {
   "tmdb.rate_limit.at_once": "How many calls may go out at once after a quiet spell.",
   "tmdb.rate_limit.calls": "The most calls on average.",
   "tmdb.rate_limit.daily": "The most calls a day, counted from midnight UTC.",
-  "schedules.search_every": "Time between searches for missing or better files.",
+  "schedules.search_every": "Time between searches for missing files.",
   "tvdb.api_key": "On TheTVDB: Dashboard → API Keys.",
   "tvdb.pin": "Your subscriber PIN, needed only for some TheTVDB keys.",
   "schedules.ask_if_still_wanted_after": "Asks if you still want something not found for this long.",
@@ -249,7 +249,7 @@ export const HINTS: Record<string, string> = {
   "column.used_by": "The Trackers that use this Adapter.",
   "column.won_on": "What put it above the other Releases.",
   // Preview
-  "preview.searches": "The Titles a Library search would ask about.",
+  "preview.searches": "The Titles whose files the new values may replace.",
   "preview.replacements": "Estimated from each Title's last search.",
   "preview.ruled_out": "Running downloads the new Levels turn down.",
   // Compare

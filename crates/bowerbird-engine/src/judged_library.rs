@@ -1,7 +1,7 @@
 //! Every Want's held files judged by their Profiles, once for the next-search forecast, the
 //! backlog search and the Want list, and kept until something it was read from changes.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::{PartId, ProfileId, TitleId};
@@ -12,30 +12,17 @@ use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, StoredParts, WantedPart, WantedTitles};
 
 use crate::Engine;
-use crate::engine::{HeldJudgment, JudgedTitle, Looking, TitleFiles, judge_titles_with};
+use crate::engine::{JudgedTitle, TitleFiles, judge_titles_with};
 
 #[derive(Debug)]
 pub(crate) struct JudgedLibrary {
-    /// Each matched Want's missing Parts, and each open one's held Parts whose Profile wants
-    /// better.
-    pub wanted: Vec<WantedPart>,
-    /// Each fulfilled Want's Parts whose file is off target: searched last (#2142).
-    pub off_target: Vec<WantedPart>,
-    /// [`want::asked`] of all those.
+    /// Each matched Want's missing Parts: all a search nobody asked for looks for.
+    pub missing: Vec<WantedPart>,
+    /// Those of them still [`want::asked`].
     pub asked: HashSet<PartId>,
+    /// [`StoredParts::found_missing`] of them.
+    pub found_missing: HashMap<PartId, i64>,
     pub titles: Arc<WantedTitles>,
-}
-
-impl JudgedLibrary {
-    /// What the backlog search works over, in its order. While catching up after a gap the
-    /// off-target ones are left out, so the catch-up pace never takes them.
-    pub fn backlog(&self, catch_up: Option<i64>) -> (Vec<WantedPart>, Vec<WantedPart>) {
-        let last = match catch_up {
-            Some(_) => Vec::new(),
-            None => self.off_target.clone(),
-        };
-        (self.wanted.clone(), last)
-    }
 }
 
 /// What the judging reads that is not in the store, and what it reads kept on its own: a Tag
@@ -143,19 +130,11 @@ fn judge(
             .map(|(id, files)| (id, Arc::new(files)))
             .collect())
     })?;
-    let of = |part: &WantedPart| -> Option<&HeldJudgment> {
-        judged.get(&part.part.title_id)?.parts.get(&part.part.id)
-    };
-    let [mut wanted, open, mut off_target] = parts.wanted(connection)?;
-    wanted.extend(
-        (open.into_iter())
-            .filter(|part| of(part).is_some_and(|judged| judged.wants_better(Looking::Open))),
-    );
-    off_target.retain(|part| of(part).is_some_and(|judged| judged.off_target));
+    let missing = parts.missing(connection)?;
     Ok(JudgedLibrary {
-        asked: parts.asked(wanted.iter().chain(&off_target)),
-        wanted,
-        off_target,
+        asked: parts.asked(&missing),
+        found_missing: parts.found_missing(&missing),
+        missing,
         titles: Arc::new(WantedTitles {
             figures: want::TitleFigures::read(connection, &ids)?,
             judged: (judged.into_iter())

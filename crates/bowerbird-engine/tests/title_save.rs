@@ -8,6 +8,7 @@
 
 use crate::common;
 
+use std::collections::BTreeSet;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ use bowerbird_core::{ErrorKind, Mode, OperationError, PartState, WarningKind};
 use bowerbird_core::{Kind, PlacementRule, Tag};
 use bowerbird_library::LibraryConfig;
 use bowerbird_wants::want;
-use common::{Rig, World, levels};
+use common::{Rig, World, levels, now};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
@@ -598,6 +599,43 @@ impl Page {
             .await
             .unwrap();
     }
+}
+
+/// Turning a season on searches that season alone, though the others' files want better; a new
+/// Profile searches every season (BEHAVIORS 2.8).
+#[tokio::test(start_paused = true)]
+async fn a_season_turned_on_is_searched_alone_and_a_new_profile_searches_every_season() {
+    let page = Page::new().await;
+    page.save(json!({"profile_id": "uhd", "seasons_unwanted": [3]}))
+        .await
+        .unwrap();
+    page.pace(now()).await;
+    let seasons = |from: usize| {
+        let asked = page.tracker.queries();
+        let seasons: BTreeSet<_> = asked[from..].iter().filter_map(|q| q.season).collect();
+        seasons.into_iter().collect::<Vec<_>>()
+    };
+    assert_eq!(seasons(0), [1, 2], "a new Profile");
+
+    let before = page.tracker.queries().len();
+    let on = json!({"seasons_wanted": [3]});
+    assert_eq!(page.plan(on.clone()).await["search"]["seasons"], json!([3]));
+    page.save(on).await.unwrap();
+    page.pace(now()).await;
+    assert_eq!(seasons(before), [3], "season 3 turned on");
+
+    let off = json!({"title_id": page.title, "seasons_unwanted": [3], "new_episodes": false});
+    page.save(off).await.unwrap();
+    page.pace(now()).await;
+    let want = page.got().await["want"]["state"].clone();
+    assert_eq!(want, "available", "done without season 3");
+    let before = page.tracker.queries().len();
+    let mut ask = json!({"kind": "show", "name": "Marrow", "year": 2024});
+    ask["ids"] = json!({"tmdb_id": SHOW});
+    ask["scope"] = json!({"selection": {"seasons": [3]}, "future": false});
+    page.call("want_add", ask).await;
+    page.pace(now()).await;
+    assert_eq!(seasons(before), [3], "season 3 asked for by want_add");
 }
 
 #[tokio::test(start_paused = true)]

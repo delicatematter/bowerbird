@@ -200,7 +200,9 @@ impl Library {
 
     /// Queues `changes` and runs the queue to its end.
     async fn apply(&self, changes: Value) -> Value {
-        let added = self.call("task_add", json!({ "changes": changes })).await;
+        let added = self
+            .call("task_add", json!({ "changes": changes, "search": true }))
+            .await;
         self.engine.run_tasks().await;
         added
     }
@@ -373,6 +375,32 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
         .await;
     assert_eq!(got["title"]["locked"], true, "still Locked");
     assert_eq!(library.findings(&title_id).await, Vec::<Value>::new());
+}
+
+/// Replace with its searches off: the file counts as missing and nothing is searched that day;
+/// the next day's search takes it.
+#[tokio::test(start_paused = true)]
+async fn replace_with_its_searches_off_waits_for_the_daily_search() {
+    let library = Library::new(vec![release_gb(
+        "Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-AAA",
+        4,
+    )]);
+    let name = "Nora Quill: Paper Harbor";
+    let video = mkv(95 * MINUTE);
+    let title_id = library.film(name, 2018, 57, PAPER_HARBOR, video).await;
+    library.scan().await;
+    let file = library.finding_file(&title_id).await;
+    let changes = json!([{ "kind": "file.replace", "media_file_id": file }]);
+    let off = json!({ "changes": changes, "search": false });
+    library.call("task_add", off).await;
+    library.engine.run_tasks().await;
+    let start = common::now();
+    for at in (0..common::DAY - 60).step_by(common::LOOK) {
+        library.pace(start + at).await;
+    }
+    assert_eq!(library.taken(), Vec::<String>::new(), "the same day");
+    library.pace(start + common::DAY + 60).await;
+    assert_eq!(library.taken().len(), 1, "a day later");
 }
 
 const TIDE: &str = "Tide and Timber (2003)/Tide and Timber (2003).mkv";

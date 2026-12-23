@@ -16,9 +16,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, TitleId};
+use bowerbird_core::id::{IndexerId, TitleId, TokenId, UserId};
 use bowerbird_core::{
-    ErrorKind, ExternalIds, Frequency, Kind, Nudge, OperationError, PartState, Registry, Span,
+    CallContext, Caller, ErrorKind, ExternalIds, Frequency, Kind, Nudge, OperationError, PartState,
+    Registry, Span,
 };
 use bowerbird_engine::{Engine, OWN};
 use bowerbird_files::placer::FilePlacer;
@@ -278,7 +279,8 @@ async fn a_profile_change_over_many_titles_searches_each_within_the_rate_limit()
     assert_eq!(lib.planned(&changes).await, vec![1; 30]);
     assert!(lib.states().await.is_empty(), "a plan queues nothing");
 
-    lib.call("task_add", json!({"changes": changes})).await;
+    lib.call("task_add", json!({"changes": changes, "search": true}))
+        .await;
     lib.run_queue().await;
 
     assert_eq!(lib.states().await, vec!["done"; 30]);
@@ -307,8 +309,11 @@ async fn a_restart_mid_search_runs_the_task_again_and_loses_no_search() {
     for (n, name) in names.iter().enumerate() {
         titles.push(lib.film(name, n).await);
     }
-    lib.call("task_add", json!({"changes": set_uhd(&titles)}))
-        .await;
+    lib.call(
+        "task_add",
+        json!({"changes": set_uhd(&titles), "search": true}),
+    )
+    .await;
     let mut nudges = lib.bus.subscribe_nudges();
     let first = lib.engine.clone();
     // No worker runs, so the search does not end.
@@ -369,8 +374,11 @@ async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_runnin
     let removed = lib.held("Birch Lane", 101).await;
     lib.tracker.shut();
     let mut events = lib.bus.subscribe();
-    lib.call("task_add", json!({"changes": set_uhd(&titles)}))
-        .await;
+    lib.call(
+        "task_add",
+        json!({"changes": set_uhd(&titles), "search": true}),
+    )
+    .await;
     let worker = work(&lib.engine, 1);
     let engine = lib.engine.clone();
     let running = tokio::spawn(async move { engine.run_tasks().await });
@@ -411,12 +419,99 @@ async fn the_plan_counts_the_search_apply_starts_for_a_held_film() {
     let changes = set_uhd(&[title_id]);
     assert_eq!(lib.planned(&changes).await, [1]);
 
-    lib.call("task_add", json!({"changes": changes})).await;
+    lib.call("task_add", json!({"changes": changes, "search": true}))
+        .await;
     lib.run_queue().await;
 
     assert_eq!(lib.states().await, ["done"]);
     assert_eq!(lib.jobs_made().await, 1);
     assert_eq!(lib.tracker.calls_for("Amber Field"), 2);
+}
+
+/// BEHAVIORS 8.40: the switch off, a Profile change and an unlock of many films change them and
+/// search nothing, then or in the day after.
+#[tokio::test(start_paused = true)]
+async fn a_change_of_many_titles_with_its_searches_off_searches_nothing() {
+    let lib = Lib::new();
+    let profiled = lib.held("Amber Field", 0).await;
+    let unlocked = lib.held_at("Birch Lane", 1, "720p").await;
+    let lock = json!({"title_id": unlocked, "locked": true});
+    lib.call("title_set", lock).await;
+    let changes = json!([
+        {"kind": "title.set_profile", "title_id": profiled, "profile_id": "uhd"},
+        {"kind": "title.set_locked", "title_id": unlocked, "locked": false},
+    ]);
+    assert_eq!(lib.planned(&changes).await, [1, 1]);
+
+    let off = json!({"changes": changes, "search": false});
+    lib.call("task_add", off).await;
+    lib.run_queue().await;
+
+    assert_eq!(lib.states().await, ["done"; 2]);
+    let title = |title_id: TitleId| {
+        let lib = &lib;
+        async move { lib.call("title_get", json!({"title_id": title_id})).await["title"].clone() }
+    };
+    assert_eq!(title(profiled).await["profile_id"], "uhd");
+    assert_eq!(title(unlocked).await["locked"], false);
+    let start = common::now();
+    for at in (0..common::DAY).step_by(common::LOOK) {
+        lib.pace(start + at).await;
+    }
+    assert_eq!(lib.jobs_made().await, 0);
+    assert_eq!(lib.tracker.calls().len(), 0);
+}
+
+/// An agent's change of many films starts no search: it may not ask for one, and without it the
+/// change is made and nothing is searched.
+#[tokio::test(start_paused = true)]
+async fn an_agents_change_of_many_titles_starts_no_search() {
+    let lib = Lib::new();
+    let title_id = lib.held("Amber Field", 0).await;
+    let ask = |search: bool| {
+        let context = CallContext {
+            caller: Caller::Token {
+                user: UserId::generate(),
+                token: TokenId::generate(),
+            },
+        };
+        let changes = set_uhd(std::slice::from_ref(&title_id));
+        let input = json!({"changes": changes, "search": search});
+        lib.registry.call(context, "task_add", input)
+    };
+    let refused = ask(true).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Forbidden);
+    assert!(lib.states().await.is_empty(), "nothing queued");
+
+    ask(false).await.unwrap();
+    lib.run_queue().await;
+    assert_eq!(lib.states().await, ["done"]);
+    assert_eq!(lib.jobs_made().await, 0);
+}
+
+/// Search for Upgrades: each film whose file a better Release may replace is searched once, and a
+/// Locked one is not. A plan counts them and queues nothing.
+#[tokio::test(start_paused = true)]
+async fn search_for_upgrades_searches_each_unlocked_title_once() {
+    let lib = Lib::new();
+    let met = lib.held("Amber Field", 0).await;
+    let below = lib.held_at("Birch Lane", 1, "720p").await;
+    let locked = lib.held_at("Cedar Point", 2, "720p").await;
+    lib.call("title_set", json!({"title_id": locked, "locked": true}))
+        .await;
+    let titles = vec![met, below, locked];
+    let planned = lib
+        .engine
+        .search_for_upgrades(titles.clone(), true, "local");
+    assert_eq!(planned.await.unwrap(), 2);
+    assert!(lib.states().await.is_empty(), "a plan queues nothing");
+
+    let queued = lib.engine.search_for_upgrades(titles, false, "local");
+    assert_eq!(queued.await.unwrap(), 2);
+    lib.run_queue().await;
+    assert_eq!(lib.states().await, ["done"; 2]);
+    assert_eq!(lib.tracker.calls().len(), 4, "two calls a film");
+    assert_eq!(lib.tracker.calls_for("Cedar Point"), 0);
 }
 
 /// #2744: a Profile change `title_set` refuses, here for a Title with no Want and no file. The
@@ -442,7 +537,9 @@ async fn the_plan_and_the_queue_refuse_what_title_set_refuses_in_its_words() {
     assert_eq!(item["refused"], refusal, "planned: {planned}");
     assert_eq!(item["searches"], Value::Null, "planned: {planned}");
 
-    let added = lib.call("task_add", json!({"changes": changes})).await;
+    let added = lib
+        .call("task_add", json!({"changes": changes, "search": true}))
+        .await;
     lib.engine.run_tasks().await;
     let item = &added["items"][0];
     assert_eq!(item["refused"], refusal, "asked: {added}");
@@ -474,7 +571,8 @@ async fn unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned()
     let unlock = set(false);
     assert_eq!(lib.planned(&unlock).await, vec![1; 3]);
 
-    lib.call("task_add", json!({"changes": unlock})).await;
+    lib.call("task_add", json!({"changes": unlock, "search": true}))
+        .await;
     lib.run_queue().await;
 
     assert_eq!(lib.states().await, vec!["done"; 3]);
@@ -574,7 +672,8 @@ async fn with_tinker_comet_waiting_on_a_paced_tracker_the_tasks_behind_it_finish
         {"kind": "title.set_locked", "title_id": locked, "locked": true},
         {"kind": "title.set_profile", "title_id": searched, "profile_id": "uhd"},
     ]);
-    lib.call("task_add", json!({"changes": changes})).await;
+    lib.call("task_add", json!({"changes": changes, "search": true}))
+        .await;
     let worker = work(&lib.engine, 1);
     let engine = lib.engine.clone();
     let running = tokio::spawn(async move { engine.run_tasks().await });

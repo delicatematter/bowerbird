@@ -438,6 +438,7 @@ impl WantAdd {
             None if want.scope.is_empty() => Some(Scope::default()),
             asked => asked,
         };
+        let mut joined = false;
         if let Some(asked) = asked {
             let (bus, id, asker) = (self.bus.clone(), want_id.clone(), by.clone());
             let widened = self
@@ -447,6 +448,7 @@ impl WantAdd {
                 })
                 .await?;
             said.extend(widened.change());
+            joined = !widened.unskipped.is_empty();
             want = widened.want;
         }
         let new_profile = match input.profile_id {
@@ -458,15 +460,17 @@ impl WantAdd {
         // Asking is the sign it is wanted now: a reopened Want's held files its Profile wants
         // better are searched at once (#1365), as a new Profile's are. So are those of a
         // canceled one that what it holds makes done at once (#2437), as for a held film given
-        // a Profile (BEHAVIORS 2.11); its missing Parts are `asked` and searched anyway.
-        let search_held = (was_done || was_canceled) && want.state != WantState::Canceled && {
-            let read = want.clone();
-            let done = self
-                .store
-                .call(move |connection| want::reads_done(connection, &read))
-                .await?;
-            if was_canceled { done } else { !done }
-        };
+        // a Profile (BEHAVIORS 2.11); its missing Parts are `asked` and searched anyway. A season
+        // turned on searches that season alone.
+        let search_held =
+            (was_canceled || (was_done && !joined)) && want.state != WantState::Canceled && {
+                let read = want.clone();
+                let done = self
+                    .store
+                    .call(move |connection| want::reads_done(connection, &read))
+                    .await?;
+                if was_canceled { done } else { !done }
+            };
         // A Scope with nothing missing fulfills the Want: its Title takes the Profile all the same.
         if new_profile.is_some() || search_held {
             let (set, change) = (self.ask_again_of)(want.id.clone(), new_profile, by).await?;

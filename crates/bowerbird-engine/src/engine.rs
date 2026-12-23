@@ -24,7 +24,7 @@ use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
-    FileFacts, Frequency, Incomplete, Kind, LanguagePoints, Languages, Level, Library, LibraryPath,
+    FileFacts, Frequency, Incomplete, Kind, LanguagePoints, Languages, Library, LibraryPath,
     MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
     Percent, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken,
     Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
@@ -54,8 +54,10 @@ use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
 use crate::job::{
     self, Alternatives, DownloadCancel, Job, JobRow, JobState, NewSeedingOut, NewStepResult,
-    OtherTitleHolds, Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome, Transition,
+    OtherTitleHolds, ProfileCheck, Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome,
+    Transition,
 };
+use crate::judged_library::JudgedLibrary;
 use crate::last_search;
 use crate::live_progress::{self, Fetching};
 use crate::match_attempt;
@@ -174,8 +176,6 @@ pub(crate) struct Inner {
     run_now_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
-    /// What the Title's Profile last said of each running Download's Release, by Job.
-    judgments: Mutex<HashMap<JobId, ProfileJudgment>>,
     pub(crate) judged_library: crate::judged_library::KeptLibrary,
     pub(crate) stored_parts: bowerbird_core::store::Kept<(), want::StoredParts>,
     pub(crate) on_disk: bowerbird_core::store::Kept<(), media_file::OnDisk>,
@@ -528,30 +528,42 @@ impl StuckFor {
 struct GivingWay {
     cause: RefusalCause,
     reason: String,
-    /// Search for another now, not when the daily search is due: the Profile just changed,
-    /// which is an ask.
+    /// Search for another now: a Profile change that asked for it.
     search_now: bool,
 }
 
-/// What the Title's Profile says of a running Download's Release.
-#[derive(Debug, Clone)]
-enum ProfileJudgment {
-    /// The Profile changed: judged at the next poll, searching at once if it is out.
-    Asked,
-    /// Judged under `profile_id` with `levels`: why that Profile rules it out, if it does. An
-    /// edit to its Levels is a Profile change (#2777).
-    Judged {
-        profile_id: ProfileId,
-        levels: Vec<Level>,
-        out: Option<String>,
-    },
+/// A running Download no person picked, and its Title.
+struct DownloadingUnder {
+    row: JobRow,
+    release: Release,
+    title: Title,
+    parts: Vec<Part>,
 }
 
-/// Whether the running Download was last judged to fit `profile_id` with `levels`. One judged
-/// before Levels were kept reads as unedited.
-fn fits_unedited(running: &JobRow, profile_id: &ProfileId, levels: &[Level]) -> bool {
-    running.judged_under.as_ref() == Some(profile_id)
-        && (running.judged_levels.as_deref()).is_none_or(|judged| judged == levels)
+/// Those of the Titles under `profile_id`.
+fn downloading_under(
+    connection: &rusqlite::Connection,
+    profile_id: &ProfileId,
+) -> Result<Vec<DownloadingUnder>, StoreError> {
+    let mut under = Vec::new();
+    for row in job::running(connection)? {
+        if row.job.stage != Stage::Fetch || row.job.picked {
+            continue;
+        }
+        let Some(release) = row.release.clone() else {
+            continue;
+        };
+        let title = want::title(connection, &row.job.title_id)?;
+        if title.profile_id.as_ref() == Some(profile_id) {
+            under.push(DownloadingUnder {
+                parts: want::parts(connection, &title.id)?,
+                row,
+                release,
+                title,
+            });
+        }
+    }
+    Ok(under)
 }
 
 /// The ids of `parts` not skipped: what a running Download is judged for.
@@ -562,8 +574,7 @@ fn unskipped<'a>(parts: impl Iterator<Item = &'a Part>) -> Vec<PartId> {
 }
 
 /// What a waiting Shadow choice is judged from besides the Releases: its Title's Profile and
-/// the files its Parts hold. A change to either judges it again. Unlike `judged_under` (stored,
-/// Profile only, #1998) it is in memory and reads files too: see compare.md.
+/// the files its Parts hold. A change to either judges it again. In memory: see compare.md.
 #[derive(Debug, PartialEq)]
 struct JudgedFrom {
     profile: Option<(ProfileId, Profile)>,
@@ -735,7 +746,6 @@ impl Engine {
                 refresh_since: Mutex::default(),
                 run_now_since: Mutex::default(),
                 watches: Mutex::default(),
-                judgments: Mutex::default(),
                 judged_from: Mutex::default(),
                 stuck: Mutex::default(),
                 put_back: AtomicBool::new(false),
@@ -1043,7 +1053,7 @@ impl Engine {
         }
         // A refusal also raises a Warning; either way the Media path waits for the next scan.
         for media_path_id in added {
-            if let Err(error) = self.queue_changed_path_scan(media_path_id.clone()).await {
+            if let Err(error) = self.queue_added_path_scan(media_path_id.clone()).await {
                 tracing::info!(media_path = %media_path_id, %error,
                     "an added Media path was not queued for a scan; it waits for the next Library scan");
             }
@@ -1405,7 +1415,6 @@ impl Engine {
         let running = self.inner.store.call(|c| job::running(c)).await?;
         let runs = |id: &JobId| running.iter().any(|row| row.job.id == *id);
         self.inner.watches.lock().await.retain(|id, _| runs(id));
-        self.inner.judgments.lock().await.retain(|id, _| runs(id));
         self.inner.judged_from.lock().await.retain(|id, _| runs(id));
         self.searches().retain(|id, work| {
             if !runs(id) {
@@ -1925,24 +1934,12 @@ impl Engine {
         let catch_up = self.catch_up(now).await?;
         let runs = *self.inner.missing_runs.lock().await;
         let library = self.judged_library().await?;
-        let (wanted, last) = library.backlog(catch_up);
-        let parts: Vec<PartId> = (wanted.iter().chain(&last))
-            .map(|w| w.part.id.clone())
-            .collect();
-        let history = (self.inner.store)
-            .read(move |c| job::history(c, &parts))
-            .await?;
-        let clock = SearchClock {
-            history,
-            asked: &library.asked,
-            runs,
-        };
-        let (wanted, last, spent) =
-            (self.searchable(&library.titles, (wanted, last), &clock)).await?;
+        let clock = self.search_clock(&library, runs).await?;
+        let (missing, spent) = (self.searchable(&library, &clock)).await?;
         let group = |part: &Part| (part.title_id.clone(), part.season, part.state);
         // The missing path: each group's soonest due Part, as the search pacer hands them out.
         let mut due: HashMap<_, i64> = HashMap::new();
-        for w in wanted.iter().filter(|w| w.part.state == PartState::Missing) {
+        for w in &missing {
             if let Some(at) = clock.due_at(&w.part.id) {
                 let soonest = due.entry(group(&w.part)).or_insert(at);
                 *soonest = (*soonest).min(at);
@@ -1963,28 +1960,16 @@ impl Engine {
             sooner(title_id, at);
         }
         if let Some(spacing) = settings.backlog_spacing(catch_up.is_some()) {
-            let grouped = |parts: &[WantedPart]| -> Vec<_> {
-                (parts.iter())
-                    .map(|w| {
-                        (
-                            group(&w.part),
-                            w.part.id.clone(),
-                            clock.searched(&w.part.id),
-                        )
-                    })
-                    .collect()
-            };
-            let (parts, last) = (grouped(&wanted), grouped(&last));
+            let parts: Vec<_> = (missing.iter())
+                .map(|w| {
+                    let searched = clock.searched(&w.part.id);
+                    (group(&w.part), w.part.id.clone(), searched)
+                })
+                .collect();
             let min_interval = settings.backlog_min_interval();
             let backlog = self.backlog_state().await?;
             let usual = alone_spacing(&settings, catch_up);
-            let backlogged = backlog.starts(
-                now,
-                (spacing, usual),
-                min_interval,
-                catch_up,
-                (&parts, &last),
-            );
+            let backlogged = backlog.starts(now, (spacing, usual), min_interval, catch_up, &parts);
             drop(backlog);
             for ((title_id, _, _), at) in backlogged {
                 sooner(title_id, at);
@@ -2415,23 +2400,10 @@ impl Engine {
         }
         let runs = *self.inner.missing_runs.lock().await;
         let library = self.judged_library().await?;
-        let missing: Vec<WantedPart> = (library.wanted.iter())
-            .filter(|wanted| wanted.part.state == PartState::Missing)
-            .cloned()
-            .collect();
-        let of_missing = missing.len();
-        let parts: Vec<PartId> = missing.iter().map(|w| w.part.id.clone()).collect();
-        let clock = SearchClock {
-            history: (self.inner.store)
-                .read(move |c| job::history(c, &parts))
-                .await?,
-            asked: &library.asked,
-            runs,
-        };
+        let clock = self.search_clock(&library, runs).await?;
         // Before pacing, so Parts no Job may start for never spend the searches others could use.
-        let (missing, _, _) =
-            (self.searchable(&library.titles, (missing, Vec::new()), &clock)).await?;
-        let left_out = of_missing - missing.len();
+        let (missing, _) = (self.searchable(&library, &clock)).await?;
+        let left_out = library.missing.len() - missing.len();
         let due = pacing::due(
             now,
             missing.into_iter().map(|wanted| {
@@ -2469,9 +2441,27 @@ impl Engine {
         Ok(())
     }
 
-    /// One search per backlog search spacing over what is missing or wanting better, oldest
-    /// searched first; faster while a gap is open. Each Part a season search left wanting
-    /// goes first, alone (BEHAVIORS.md 3.4).
+    async fn search_clock<'a>(
+        &self,
+        library: &'a JudgedLibrary,
+        runs: MissingRuns,
+    ) -> Result<SearchClock<'a>, StoreError> {
+        let parts: Vec<PartId> = (library.missing.iter())
+            .map(|w| w.part.id.clone())
+            .collect();
+        Ok(SearchClock {
+            history: (self.inner.store)
+                .read(move |c| job::history(c, &parts))
+                .await?,
+            asked: &library.asked,
+            found_missing: &library.found_missing,
+            runs,
+        })
+    }
+
+    /// One search per backlog search spacing over what is missing, oldest searched first; faster
+    /// while a gap is open. Each Part a season search left missing goes first, alone
+    /// (BEHAVIORS.md 3.4).
     async fn backlog_search(&self, now: i64) -> Result<(), StoreError> {
         let settings = self.inner.schedule_settings.get();
         let catch_up = self.catch_up(now).await?;
@@ -2507,41 +2497,23 @@ impl Engine {
         catch_up: Option<i64>,
     ) -> Result<Option<(TitleId, Vec<PartId>, Asks)>, StoreError> {
         let library = self.judged_library().await?;
-        let (wanted, last) = library.backlog(catch_up);
-        let parts: Vec<PartId> = (wanted.iter().chain(&last))
-            .map(|w| w.part.id.clone())
-            .collect();
-        let history = (self.inner.store)
-            .read(move |c| job::history(c, &parts))
-            .await?;
-        let clock = SearchClock {
-            history,
-            asked: &library.asked,
-            runs: *self.inner.missing_runs.lock().await,
-        };
-        let (wanted, last, _) = (self.searchable(&library.titles, (wanted, last), &clock)).await?;
+        let runs = *self.inner.missing_runs.lock().await;
+        let clock = self.search_clock(&library, runs).await?;
+        let (missing, _) = (self.searchable(&library, &clock)).await?;
         let alone = |w: &WantedPart| {
             let numbering = (library.titles.titles.get(&w.part.title_id)).map(Title::numbering);
             !numbering.is_some_and(|numbering| by_year(numbering, w.part.season))
         };
         let left = backlog.next_alone(now, (min_interval, usual), |id| {
-            (wanted
-                .iter()
-                .chain(&last)
-                .any(|w| w.part.id == *id && alone(w)))
-            .then(|| clock.searched(id))
+            (missing.iter().any(|w| w.part.id == *id && alone(w))).then(|| clock.searched(id))
         });
-        let mut queue = Vec::new();
-        for parts in [&wanted, &last] {
-            queue.extend(pacing::backlog_queue(
-                now,
-                (parts.iter()).map(|w| (w, clock.searched(&w.part.id))),
-                min_interval,
-                catch_up,
-            ));
-        }
-        let wanted: Vec<&WantedPart> = wanted.iter().chain(&last).collect();
-        let start = match (left.as_ref()).and_then(|id| wanted.iter().find(|w| w.part.id == *id)) {
+        let queue = pacing::backlog_queue(
+            now,
+            (missing.iter()).map(|w| (w, clock.searched(&w.part.id))),
+            min_interval,
+            catch_up,
+        );
+        let start = match (left.as_ref()).and_then(|id| missing.iter().find(|w| w.part.id == *id)) {
             Some(left) => (left.part.title_id.clone(), vec![left.part.id.clone()]),
             None => {
                 let Some(first) = queue.first() else {
@@ -2571,7 +2543,7 @@ impl Engine {
         }
         let (title_id, parts) = start;
         backlog.searched_season(now, &parts);
-        let asks = group_asks(&clock, wanted.iter().copied(), &parts);
+        let asks = group_asks(&clock, &missing, &parts);
         tracing::debug!(
             %title_id,
             ?asks,
@@ -2770,24 +2742,16 @@ impl Engine {
             .collect())
     }
 
-    /// The two lists of [`JudgedLibrary::backlog`](crate::judged_library::JudgedLibrary::backlog)
-    /// without the Parts of a Title [`Engine::unplaceable`] names, or [`Engine::untracked`] does
-    /// for whom `clock` has their search ask: else one searched longest ago heads the queue every
+    /// [`JudgedLibrary::missing`] without the Parts of a Title [`Engine::unplaceable`] names, or
+    /// [`Engine::untracked`] does for whom `clock` has their search ask: else one searched longest ago heads the queue every
     /// time. Last, the Titles left out whole while their Trackers wait, and the first wait to end.
     async fn searchable(
         &self,
-        titles: &Arc<want::WantedTitles>,
-        (wanted, last): (Vec<WantedPart>, Vec<WantedPart>),
+        library: &JudgedLibrary,
         clock: &SearchClock<'_>,
-    ) -> Result<
-        (
-            Vec<WantedPart>,
-            Vec<WantedPart>,
-            BTreeMap<TitleId, SearchWait>,
-        ),
-        StoreError,
-    > {
-        let title_ids: BTreeSet<TitleId> = (wanted.iter().chain(&last))
+    ) -> Result<(Vec<WantedPart>, BTreeMap<TitleId, SearchWait>), StoreError> {
+        let titles = &library.titles;
+        let title_ids: BTreeSet<TitleId> = (library.missing.iter())
             .map(|w| w.part.title_id.clone())
             .collect();
         let listed = || title_ids.iter().filter_map(|id| titles.titles.get(id));
@@ -2814,27 +2778,25 @@ impl Engine {
             HashMap::new()
         };
         let mut spent: BTreeMap<TitleId, SearchWait> = BTreeMap::new();
-        let mut keep = |parts: Vec<WantedPart>| -> Vec<WantedPart> {
-            (parts.into_iter())
-                .filter(|w| !unplaceable.contains_key(&w.part.title_id))
-                .filter(|w| match untracked(&w.part) {
-                    None => true,
-                    Some(Untracked::NoTracker) => false,
-                    Some(Untracked::Waits(wait)) => {
-                        let first = spent.entry(w.part.title_id.clone()).or_insert(*wait);
-                        if wait.until < first.until {
-                            *first = *wait;
-                        }
-                        false
+        let missing: Vec<WantedPart> = (library.missing.iter())
+            .filter(|w| !unplaceable.contains_key(&w.part.title_id))
+            .filter(|w| match untracked(&w.part) {
+                None => true,
+                Some(Untracked::NoTracker) => false,
+                Some(Untracked::Waits(wait)) => {
+                    let first = spent.entry(w.part.title_id.clone()).or_insert(*wait);
+                    if wait.until < first.until {
+                        *first = *wait;
                     }
-                })
-                .collect()
-        };
-        let (wanted, last) = (keep(wanted), keep(last));
-        for kept in wanted.iter().chain(&last) {
+                    false
+                }
+            })
+            .cloned()
+            .collect();
+        for kept in &missing {
             spent.remove(&kept.part.title_id);
         }
-        Ok((wanted, last, spent))
+        Ok((missing, spent))
     }
 
     /// [`media_path_storage::unplaceable`]: the Titles no Job may start for.
@@ -3378,12 +3340,28 @@ impl Engine {
         change: TitleChange,
         by: String,
     ) -> Result<(Title, Changed, Option<WantId>), OperationError> {
+        self.change_title(title_id, change, true, by).await
+    }
+
+    /// [`Engine::set_title`], and with `searching` off it searches for nothing and leaves each
+    /// running Download to its end: a change of many Titles whose Preview said so.
+    pub(crate) async fn change_title(
+        &self,
+        title_id: TitleId,
+        change: TitleChange,
+        searching: bool,
+        by: String,
+    ) -> Result<(Title, Changed, Option<WantId>), OperationError> {
         if let Some(profile_id) = change.profile_id.clone() {
             bowerbird_wants::check_profile(&self.inner.plugins.profiles, &profile_id)?;
             // The Profile is the Want's: only a Want looks for better. A Title with none
             // gets one over what it holds, as a scan's adopted Profile gives it, and is
             // searched at once as a new Profile on a Want is (#2163).
-            let unsearched = self.not_searched(&title_id).await?;
+            let unsearched = if searching {
+                self.not_searched(&title_id).await?
+            } else {
+                None
+            };
             let id = title_id.clone();
             let (change, by) = (change.clone(), by.clone());
             let profiles = self.inner.plugins.profiles.clone();
@@ -3407,6 +3385,7 @@ impl Engine {
                     let mut said = vec![format!("profile {from} → {profile_id}")];
                     said.extend(settings_words(&before, &title));
                     let started = match unsearched {
+                        None if !searching => Vec::new(),
                         None => {
                             let parts = want::parts(&transaction, &id)?;
                             let started = start_search_now(&transaction, &profiles, &title)?;
@@ -3456,7 +3435,7 @@ impl Engine {
             }
         }
         loop {
-            let set = self.try_set_title(title_id.clone(), change.clone(), by.clone());
+            let set = self.try_set_title(title_id.clone(), change.clone(), searching, by.clone());
             if let Some((title, changed)) = set.await? {
                 if let Some(why) = changed.not_searched {
                     self.owe_title(&title.id, why).await?;
@@ -3521,6 +3500,7 @@ impl Engine {
         &self,
         title_id: TitleId,
         change: TitleChange,
+        searching: bool,
         by: String,
     ) -> Result<Option<(Title, Changed)>, OperationError> {
         let now = date::now_seconds();
@@ -3568,7 +3548,7 @@ impl Engine {
         }
         // Turning locked off is an ask, as a new Profile is (#1790).
         let unlocked = before.locked && change.locked == Some(false);
-        let asked = new_profile.is_some() || unlocked;
+        let asked = searching && (new_profile.is_some() || unlocked);
         let unsearched = if asked {
             self.not_searched(&title_id).await?
         } else {
@@ -3627,6 +3607,9 @@ impl Engine {
                     Default::default()
                 };
                 let downloading: Vec<JobId> = downloading.into_iter().map(|r| r.job.id).collect();
+                if searching {
+                    job::ask_profile_check(&transaction, &downloading)?;
+                }
                 let kept = unchanged.iter().filter(|row| row.job.picked).count();
                 let unchanged = unchanged.len() - kept;
                 let mut did = Vec::new();
@@ -3672,7 +3655,12 @@ impl Engine {
                         did.splice(0..0, settings.clone());
                         if !downloading.is_empty() {
                             let n = downloading.len();
-                            did.push(format!("{n} downloading, judged again"));
+                            let judged = if searching {
+                                "judged again"
+                            } else {
+                                "unchanged"
+                            };
+                            did.push(format!("{n} downloading, {judged}"));
                         }
                         if kept > 0 {
                             did.push(format!("{kept} downloading, pick kept"));
@@ -3720,25 +3708,12 @@ impl Engine {
                     events.push(event_log::append(&transaction, &event)?);
                 }
                 transaction.commit()?;
-                Ok(Some((
-                    title,
-                    changed,
-                    events,
-                    nudges,
-                    searched,
-                    downloading,
-                )))
+                Ok(Some((title, changed, events, nudges, searched)))
             })
             .await?;
-        let Some((title, changed, events, nudges, searched, downloading)) = set else {
+        let Some((title, changed, events, nudges, searched)) = set else {
             return Ok(None);
         };
-        {
-            let mut judgments = self.inner.judgments.lock().await;
-            for job_id in downloading {
-                judgments.insert(job_id, ProfileJudgment::Asked);
-            }
-        }
         self.searched_seasons(&searched).await;
         for event in events {
             self.inner.bus.publish(event);
@@ -6074,10 +6049,10 @@ impl Engine {
 
     /// Replaces a Download stuck past its time, or one the Profile rules out, with another
     /// Release that fits the Profile and is not refused: from the Job's `alternatives` as soon as
-    /// one is there, else from a search once its Parts' daily search is due and the backlog
-    /// search gives one, so it costs what a missing Part's search costs; at once just after a
-    /// Profile change. Nothing found leaves it as it was (Searching for a Job waiting on another
-    /// Title's Download) and refuses nothing; it looks again a day later.
+    /// one is there, else from a search: at once just after a Profile change, and for a Part with
+    /// no file once its daily search is due and the backlog search gives one, so it costs what a
+    /// missing Part's search costs. Nothing found leaves it as it
+    /// was (Searching for a Job waiting on another Title's Download) and refuses nothing.
     async fn replace(
         &self,
         running: &JobRow,
@@ -6129,7 +6104,11 @@ impl Engine {
             return None;
         }
         let mut steps = Vec::new();
-        let Gathered { found, .. } = self
+        let Gathered {
+            found,
+            answered,
+            held: held_back,
+        } = self
             .gather(
                 title,
                 held,
@@ -6146,6 +6125,14 @@ impl Engine {
                 },
             )
             .await;
+        if giving_way.search_now {
+            // Asked still, so the poll after their limits end searches.
+            if answered.is_empty() && !held_back.is_empty() {
+                return None;
+            }
+            self.set_profile_check(job, release, Some(ProfileCheck::Out))
+                .await;
+        }
         let mut releases: Vec<Release> = found.into_iter().filter_map(Result::ok).collect();
         for known in known {
             if !releases.iter().any(|found| found.id == known.id) {
@@ -6199,8 +6186,8 @@ impl Engine {
         })
     }
 
-    /// Why the Title's Profile rules out the running Download's Release, judged once per Profile
-    /// and Levels a Job runs under. The first judgment after a change searches at once for
+    /// Why the Title's Profile rules out the running Download's Release, once a change of it
+    /// asked ([`ProfileCheck`]): judged at the first poll after, which searches at once for
     /// another.
     async fn ruled_out(
         &self,
@@ -6210,47 +6197,7 @@ impl Engine {
         release: &Release,
     ) -> Option<GivingWay> {
         let job = &running.job;
-        let profile_id = title.profile_id.clone()?;
-        let levels = match self.inner.plugins.profiles.get(&profile_id) {
-            Ok(profile) => profile.levels,
-            Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "reading a Download's Profile");
-                return None;
-            }
-        };
-        let last = self.inner.judgments.lock().await.get(&job.id).cloned();
-        let search_now = match last {
-            Some(ProfileJudgment::Judged {
-                profile_id: judged,
-                levels: judged_levels,
-                out,
-            }) if judged == profile_id && judged_levels == levels => {
-                return out.map(|reason| GivingWay {
-                    cause: RefusalCause::RuledOut,
-                    reason,
-                    search_now: false,
-                });
-            }
-            Some(_) => true,
-            // First seen in this run, under the Profile it last fit: nothing changed. A pick may
-            // have shrunk its Parts since, which judging would hold against it (#1998).
-            None if fits_unedited(running, &profile_id, &levels) => {
-                let kept = ProfileJudgment::Judged {
-                    profile_id,
-                    levels,
-                    out: None,
-                };
-                self.inner
-                    .judgments
-                    .lock()
-                    .await
-                    .insert(job.id.clone(), kept);
-                return None;
-            }
-            // First seen in this run under another Profile or Levels: judged, but the ask was
-            // lost.
-            None => false,
-        };
+        let asked = running.profile_check? == ProfileCheck::Asked;
         let wanted = unskipped(held.iter());
         if wanted.is_empty() {
             return None;
@@ -6273,31 +6220,44 @@ impl Engine {
                 return None;
             }
         };
-        let kept_as = running.judged_under.as_ref() == Some(&profile_id)
-            && running.judged_levels.as_deref() == Some(&levels[..]);
-        if out.is_none() && !kept_as {
-            let (job_id, release_id) = (job.id.clone(), release.id.clone());
-            let (kept, kept_levels) = (profile_id.clone(), levels.clone());
-            let write = self.inner.store.call(move |c| {
-                job::keep_judged_under(c, &job_id, &release_id, &kept, &kept_levels)
-            });
-            if let Err(error) = write.await {
-                tracing::warn!(job_id = %job.id, %error, "keeping the Profile a Download fits");
-            }
+        if out.is_none() {
+            self.set_profile_check(job, release, None).await;
         }
-        self.inner.judgments.lock().await.insert(
-            job.id.clone(),
-            ProfileJudgment::Judged {
-                profile_id,
-                levels,
-                out: out.clone(),
-            },
-        );
         out.map(|reason| GivingWay {
             cause: RefusalCause::RuledOut,
             reason,
-            search_now,
+            search_now: asked,
         })
+    }
+
+    async fn set_profile_check(&self, job: &Job, release: &Release, check: Option<ProfileCheck>) {
+        let (job_id, release_id) = (job.id.clone(), release.id.clone());
+        let write = (self.inner.store)
+            .call(move |c| job::set_profile_check(c, &job_id, &release_id, check));
+        if let Err(error) = write.await {
+            tracing::warn!(job_id = %job.id, %error, "keeping what a Profile says of a Download");
+        }
+    }
+
+    /// The running Downloads under the Profiles are judged again and, where these rule them
+    /// out, replaced: what a save of their Levels asks for when it may search.
+    pub(crate) async fn recheck_downloads(
+        &self,
+        profile_ids: BTreeSet<ProfileId>,
+    ) -> Result<(), StoreError> {
+        (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let mut ids = Vec::new();
+                for profile_id in &profile_ids {
+                    let under = downloading_under(&transaction, profile_id)?;
+                    ids.extend(under.into_iter().map(|one| one.row.job.id));
+                }
+                job::ask_profile_check(&transaction, &ids)?;
+                transaction.commit()?;
+                Ok(())
+            })
+            .await
     }
 
     /// Whether saving `edited` as Profile `profile_id` changes how it judges a file: its Levels
@@ -6328,41 +6288,20 @@ impl Engine {
             return Ok(0);
         };
         let id = profile_id.clone();
-        let running = self
-            .inner
-            .store
-            .call(move |c| {
-                let mut under = Vec::new();
-                for row in job::running(c)? {
-                    let job = &row.job;
-                    if job.stage != Stage::Fetch || job.picked {
-                        continue;
-                    }
-                    let Some(release) = row.release else {
-                        continue;
-                    };
-                    let title = want::title(c, &job.title_id)?;
-                    if title.profile_id.as_ref() == Some(&id) {
-                        let parts = want::parts(c, &title.id)?;
-                        under.push((job.clone(), release, title, parts));
-                    }
-                }
-                Ok(under)
-            })
+        let running = (self.inner.store)
+            .call(move |c| downloading_under(c, &id))
             .await?;
         let mut out = 0u32;
-        for (job, release, title, parts) in running {
-            let ruled_out = self
-                .inner
-                .judgments
-                .lock()
-                .await
-                .get(&job.id)
-                .is_some_and(|judged| {
-                    matches!(judged, ProfileJudgment::Judged { out: Some(_), .. })
-                });
-            let wanted = unskipped(parts.iter().filter(|part| job.part_ids.contains(&part.id)));
-            if ruled_out || wanted.is_empty() {
+        for DownloadingUnder {
+            row,
+            release,
+            title,
+            parts,
+        } in running
+        {
+            let part_ids = &row.job.part_ids;
+            let wanted = unskipped(parts.iter().filter(|part| part_ids.contains(&part.id)));
+            if matches!(row.profile_check, Some(ProfileCheck::Out)) || wanted.is_empty() {
                 continue;
             }
             let judged = self
@@ -6387,19 +6326,23 @@ impl Engine {
         Ok(out)
     }
 
-    /// Whether the Job's Parts were last searched a backlog search interval ago or longer and the
-    /// backlog search gives a search now.
+    /// Whether some Part of the Job has no file, they were last searched a backlog search interval
+    /// ago or longer, and the backlog search gives a search now.
     async fn replace_search_due(&self, job: &Job, now: i64) -> bool {
         let parts = job.part_ids.clone();
         let searched = self
             .inner
             .store
-            .call(move |c| want::searched_at(c, &parts))
+            .call(move |c| {
+                let missing = !job::fileless(c, &parts)?.is_empty();
+                Ok(missing.then_some(want::searched_at(c, &parts)?))
+            })
             .await;
         let settings = self.inner.schedule_settings.get();
         let rested = match searched {
-            Ok(Some(at)) => at.saturating_add(settings.backlog_min_interval()) <= now,
-            Ok(None) => true,
+            Ok(None) => return false,
+            Ok(Some(Some(at))) => at.saturating_add(settings.backlog_min_interval()) <= now,
+            Ok(Some(None)) => true,
             Err(error) => {
                 tracing::warn!(job_id = %job.id, %error, "reading when Parts were searched");
                 false
@@ -6543,8 +6486,6 @@ impl Engine {
         if let Some(id) = &job.client_download_id {
             self.inner.stuck.lock().await.remove(id);
         }
-        // The verdict was the old Release's; the new one is judged at its next poll.
-        self.inner.judgments.lock().await.remove(&job.id);
         let removed = (self.let_go_refused(job, release, cause, Stage::Fetch).await)
             .unwrap_or_else(|error| left_in_client(Stage::Fetch, job, release, &error));
         let mut steps: Vec<NewStepResult> = removed.step.into_iter().collect();
@@ -10200,8 +10141,8 @@ fn alone_spacing(settings: &ScheduleSettings, catch_up: Option<i64>) -> Option<i
 }
 
 /// Every Part of an open or a done Want whose held file a Profile judges: what a Feed Release
-/// may replace, by Level and then score (#2756). A search looks only for
-/// [`JudgedLibrary::backlog`](crate::judged_library::JudgedLibrary::backlog).
+/// may replace, by Level and then score (#2756). A search nobody asked for looks only for
+/// what is missing.
 pub(crate) fn feed_replaceable(
     connection: &rusqlite::Connection,
     profiles: &Profiles,

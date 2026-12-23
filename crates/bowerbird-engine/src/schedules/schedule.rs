@@ -175,7 +175,6 @@ struct Inner {
     wake: Notify,
     trackers_on: TrackersOn,
     follows: Follows,
-    first_tracker: Mutex<FirstTracker>,
     new_feeds: Mutex<NewFeeds>,
 }
 
@@ -185,13 +184,6 @@ pub type TrackersOn = Arc<dyn Fn() -> BTreeMap<IndexerId, bool> + Send + Sync>;
 /// Whether the feature a Schedule follows ([`ScheduleDefault::follows`]) is set up now; `None` for a
 /// Schedule that follows none.
 pub type Follows = Arc<dyn Fn(ScheduleName) -> Option<bool> + Send + Sync>;
-
-/// `missing_search` runs once when no Tracker is on and then one is (#2216). `were` starts
-/// as the start found it, so a restart runs nothing.
-struct FirstTracker {
-    were: bool,
-    due: bool,
-}
 
 /// `new_releases` runs at once when a Feed is on that was not at the last look (#2636).
 /// `seen` starts empty, so a start reads every Feed.
@@ -222,10 +214,6 @@ impl Schedules {
                 defaults,
                 running: Mutex::default(),
                 wake: Notify::new(),
-                first_tracker: Mutex::new(FirstTracker {
-                    were: !trackers_on().is_empty(),
-                    due: false,
-                }),
                 new_feeds: Mutex::default(),
                 trackers_on,
                 follows,
@@ -284,29 +272,30 @@ impl Schedules {
     ) -> Result<(Vec<JoinHandle<ScheduleRun>>, Option<i64>), StoreError> {
         let rows = self.records(now).await?;
         let trackers = (self.inner.trackers_on)();
-        let first_tracker = self.first_tracker_due(!trackers.is_empty());
         let new_feed = self.new_feed_due(&trackers);
         let mut started = Vec::new();
         let mut next = None::<i64>;
         for (record, (_, work)) in rows {
-            let cause = (first_tracker && record.name == ScheduleName::MissingSearch)
-                .then_some(RunCause::FirstTracker);
             let feed = new_feed && record.name == ScheduleName::NewReleases;
             let Some(at) = record.next_run_at.filter(|_| record.on) else {
-                self.at_once_ran(cause, feed);
+                if feed {
+                    self.new_feed_ran();
+                }
                 continue;
             };
             // Kept due: it starts once the run going on ends.
             if self.is_running(record.name) {
                 continue;
             }
-            if at > now && cause.is_none() && !feed {
+            if at > now && !feed {
                 next = Some(next.map_or(at, |next| next.min(at)));
                 continue;
             }
-            match self.begin(&record, work, now, None, cause).await {
+            match self.begin(&record, work, now, None, None).await {
                 Ok((_, handle)) => {
-                    self.at_once_ran(cause, feed);
+                    if feed {
+                        self.new_feed_ran();
+                    }
                     started.push(handle);
                 }
                 // `schedule_run` started it since `is_running`; looked at again within `LOOK_AGAIN`.
@@ -317,17 +306,6 @@ impl Schedules {
             }
         }
         Ok((started, next))
-    }
-
-    /// Whether `missing_search` is owed its first Tracker's run. A Tracker gone again
-    /// before it starts owes none.
-    fn first_tracker_due(&self, any: bool) -> bool {
-        let Ok(mut first) = self.inner.first_tracker.lock() else {
-            return false;
-        };
-        first.due = any && (first.due || !first.were);
-        first.were = any;
-        first.due
     }
 
     /// Whether `new_releases` is owed a run for a Feed on since the last look. Every Feed gone
@@ -345,15 +323,9 @@ impl Schedules {
         new.due
     }
 
-    /// The first Tracker's `missing_search` run (`cause`) or a new Feed's `new_releases` run
-    /// (`feed`) started, or is owed no more: that Schedule is off.
-    fn at_once_ran(&self, cause: Option<RunCause>, feed: bool) {
-        if cause.is_some()
-            && let Ok(mut first) = self.inner.first_tracker.lock()
-        {
-            first.due = false;
-        }
-        if feed && let Ok(mut new) = self.inner.new_feeds.lock() {
+    /// A new Feed's run started, or is owed no more: that Schedule is off.
+    fn new_feed_ran(&self) {
+        if let Ok(mut new) = self.inner.new_feeds.lock() {
             new.due = false;
         }
     }

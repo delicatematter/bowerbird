@@ -224,7 +224,7 @@ async fn a_download_finished_while_a_move_is_planned_waits_and_lands_with_the_re
                 title_id: Some(gap.title_id.clone()),
                 fields: serde_json::Map::from_iter([("media_path_id".into(), "archive".into())]),
             };
-            let added = (gap.engine).add_tasks(vec![change], "ada".into(), false);
+            let added = (gap.engine).add_tasks(vec![change], "ada".into(), false, true);
             assert_eq!(added.await.unwrap()[0].refused, None, "{planner}");
         }
         assert!(

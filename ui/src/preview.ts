@@ -8,6 +8,9 @@ type Plan = Pick<SettingsSaveOutput, "searches" | "replacements" | "unknown" | "
 
 const about = (n: number) => `${PREVIEW_WORDS.about} ${n}`;
 
+/** Whether the save has anything to search for or replace. */
+export const startsSomething = ({ searches = 0, ruled_out = 0 }: Plan) => searches > 0 || ruled_out > 0;
+
 /** One row per thing the plan would do or offer; none when there is nothing. */
 export function previewRows(plan: Plan): PreviewRow[] {
   const { searches = 0, replacements = [], unknown = 0, ruled_out = 0 } = plan;

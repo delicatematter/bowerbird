@@ -14,6 +14,7 @@ import { HitAndRuns } from "../hit-and-runs";
 import { HINTS } from "../hints";
 import { Modal } from "../modal";
 import { SaveButton, useSaving } from "../save-cancel";
+import { StartSearches } from "../start-searches";
 import { useSettings } from "./SettingsBlocks";
 import {
   applyWords,
@@ -775,19 +776,21 @@ function Foot({ footer, pending }: { footer: ReturnType<typeof footerOf>; pendin
   );
 }
 
-const searchCount = (items: TaskAdded[] | undefined) =>
-  items && countOf(items.reduce((sum, item) => sum + (item.searches ?? 0), 0), "search", "searches");
+const searchesOf = (items: TaskAdded[]) => items.reduce((sum, item) => sum + (item.searches ?? 0), 0);
+
+const searchCount = (items: TaskAdded[] | undefined) => items && countOf(searchesOf(items), "search", "searches");
 
 /** The one list of everything Apply does, in groups, and the one confirmation, which covers the removals. */
 function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting: boolean; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
   const saving = useSaving("Apply", true); // `onQueued` says what was queued.
   const busy = saving.now === "running";
   const [error, setError] = useState<OperationError>();
+  const [search, setSearch] = useState(true);
   const removals = plan.removals.length;
   const apply = () => {
     const changes = changesOf(plan);
     setError(undefined);
-    return call<TaskAddOutput>("task_add", { changes }).then(
+    return call<TaskAddOutput>("task_add", { changes, search }).then(
       (answer) => {
         onQueued(answer, changes);
         return {};
@@ -801,6 +804,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   const moved = plan.moves.reduce((sum, { row }) => sum + row.bytes, 0);
   const { planned, failed } = usePlanned(plan);
   const shown = error ?? failed;
+  const searches = planned ? searchesOf(Object.values(planned).flat()) : 0;
   const deletes = (i: number) => planned?.removals[i]?.deletes_files;
   const bytesWhere = (deleting: boolean) => plan.removals.reduce((sum, row, i) => sum + (deletes(i) === deleting ? row.bytes : 0), 0);
   // Until the plan says, and for one it refuses, the setting does.
@@ -834,6 +838,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
         />
       </div>
       <HitAndRuns lines={[...(planned?.locks ?? []), ...(planned?.removals ?? [])].flatMap((one) => one.hit_and_run ?? [])} />
+      {searches > 0 && <StartSearches on={search} count={countOf(searches, "search", "searches")} disabled={busy} onChange={setSearch} />}
       {shown && <ErrorBox error={shown} />}
       <div className="apply-actions">
         {removals > 0 ? (

@@ -1433,12 +1433,18 @@ impl Offered {
 
     /// Makes `change`, which rules out the running first Release. An edit's save says it rules
     /// out one.
-    async fn rule_out(&self, change: Change) {
+    async fn rule_out(&mut self, change: Change) {
         match change {
             Change::Switch => self.set_profile("low").await,
             Change::Edit => {
                 let ruled_out = self.edit_profile("up", cut(), None).await;
                 assert_eq!(ruled_out, 1, "the save rules out one");
+                let _ = self.replaced();
+                self.round().await;
+                assert_eq!(self.replaced(), [], "saved without its searches");
+                let ids = [ProfileId::new("up")].into();
+                let searched = self.engine.search_tuned(Vec::new(), ids, "local").await;
+                searched.unwrap();
             }
         }
     }
@@ -1461,8 +1467,8 @@ impl Offered {
     }
 }
 
-/// BEHAVIORS.md 2.13: a Profile change, by a switch or a saved edit of its Levels, judges a
-/// running Download again. One ruled out is replaced at once by one known that fits, and
+/// BEHAVIORS.md 2.13: a Profile change, by a switch or a saved edit of its Levels that starts its
+/// searches, judges a running Download again; one saved without them leaves it. One ruled out is replaced at once by one known that fits, and
 /// refused. That one is judged afresh, not by the verdict on the one it replaced.
 #[tokio::test]
 async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known() {
@@ -1502,9 +1508,8 @@ async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_kno
 }
 
 /// With nothing else that fits, the ruled-out Download keeps running: the change searches
-/// once at once, then the daily search looks. Once one fits, it is replaced. A restart forgets
-/// the verdict but not the Profile and Levels the Download last fit, so it is still ruled out
-/// (#1998).
+/// once at once, then the daily search looks. Once one fits, it is replaced. A restart keeps
+/// the verdict (#1998).
 #[tokio::test]
 async fn a_ruled_out_download_with_nothing_else_stays_until_a_search_finds_one() {
     for of in BOTH {

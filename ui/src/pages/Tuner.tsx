@@ -135,7 +135,12 @@ function Board({ live, fields, band, removeRefused, shipped }: BoardProps) {
   };
 
   const changed = () => ({ ...changesOf(draft, saved), reset: [], secrets: {} });
-  const before = () => previewed(changed());
+  const starts = useRef(false);
+  const before = async () => {
+    const going = await previewed(changed());
+    starts.current = going?.search ?? false;
+    return going !== undefined;
+  };
   const apply = async (): Promise<Outcome> => {
     const refused = (reason: ReactNode): Outcome => {
       setTimeout(stopAt); // Once React has drawn it.
@@ -143,8 +148,8 @@ function Board({ live, fields, band, removeRefused, shipped }: BoardProps) {
     };
     setFailed(undefined);
     try {
-      const answer = await saveSettings(changed());
-      const ruledOut = answer.ruled_out ?? 0;
+      const answer = await saveSettings({ ...changed(), search: starts.current });
+      const ruledOut = starts.current ? (answer.ruled_out ?? 0) : 0;
       setRefusals([]);
       // After the save: it may name a Profile that save made.
       if (draft.default !== saved.draft.default) {

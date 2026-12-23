@@ -79,12 +79,6 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Because:** `new_releases` keeps one run at a time, so a run at once never overlaps a timed one, and one pass reads a Feed's cursor. An edit that adds no Feed costs the site nothing. A start costs one Feed read per Tracker.
 **Revisit if:** restarts come so often that their Feed reads count against a site's limit.
 
-### The first Tracker on starts `missing_search` once
-**Chose:** when no Tracker is on and then one is, `missing_search` runs with `cause` `first_tracker` ([#2216]). It searches as `schedule_run` does. The change is read against the Trackers the process started with, in memory, so a restart or a second Tracker starts nothing. An off Schedule stays off.
-**Over:** a search outside the Schedule; leaving it to the next daily run; a stored flag.
-**Because:** one path keeps the grouping, the pacing and the page's Last run. The next run counts from this one, so the day is not searched twice. Parts never searched are searched at once anyway. This run adds the Parts searched before, under a Tracker since gone.
-**Revisit if:** another event should start a Schedule. Then add to `RunCause`, not a second trigger.
-
 ## What each run does
 
 ### One `new_releases` for every Tracker
@@ -93,7 +87,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Because:** Schedules are fixed and Trackers are Config. A slow Tracker says so in its own Rate limit.
 
 ### `missing_search` skips unless a Feed failed
-**Chose:** an on-time run does nothing unless the last poll of a Feed that is on failed (`skipped: no Feed failed`, or `no Feed` with every Feed off). It asks no Tracker whose Feed is off. `schedule_run` and the first Tracker's run always search, and ask every Tracker. With no Tracker, none does (`no Tracker`). A run sets a mark in memory: a missing Part last searched before the run started is due, and the worker starts those at its own pace.
+**Chose:** an on-time run does nothing unless the last poll of a Feed that is on failed (`skipped: no Feed failed`, or `no Feed` with every Feed off). It asks no Tracker whose Feed is off. `schedule_run` always searches, and asks every Tracker. Adding a Tracker starts no run: `RunCause::FirstTracker` is only in runs an older build stored. With no Tracker, none does (`no Tracker`). A run sets a mark in memory: a missing Part last searched before the run started is due, and the worker starts those at its own pace.
 **Over:** queuing every missing Part at each run.
 **Because:** with Feeds, timed searches only cost requests ([searching.md](searching.md#follow-feeds-search-on-add-and-in-the-backlog-search)). The mark is lost at a restart, and the next run sets it again.
 
@@ -146,7 +140,6 @@ An open Want does not make lookups more frequent.
 [#520]: https://github.com/delicatematter/bowerbird/issues/520
 [#1524]: https://github.com/delicatematter/bowerbird/issues/1524
 [#1910]: https://github.com/delicatematter/bowerbird/issues/1910
-[#2216]: https://github.com/delicatematter/bowerbird/issues/2216
 [#2245]: https://github.com/delicatematter/bowerbird/issues/2245
 [#2260]: https://github.com/delicatematter/bowerbird/issues/2260
 [#2500]: https://github.com/delicatematter/bowerbird/issues/2500

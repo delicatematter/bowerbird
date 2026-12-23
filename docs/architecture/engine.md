@@ -69,7 +69,7 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 ### A missing plugin fails its Step, not the start
 **Chose:** the download client is an `Option` in `Plugins`. Without one, Fetch fails and says so. With no Tracker, neither the worker nor `want_search` starts a search.
 **Over:** refusing to start `serve` until both exist; starting Jobs that fail at once.
-**Because:** Trackers come from Config, which can be empty at start, and `serve` must be up for a person to add them. Pacing reads Job history, where a Job that failed at once looks like a search. Wants imported before the first Tracker would then wait for the backlog search instead of being searched at once ([#535]).
+**Because:** Trackers come from Config, which can be empty at start, and `serve` must be up for a person to add them. Pacing reads Job history, where a Job that failed at once looks like a search. Wants asked for before the first Tracker would then wait for the backlog search instead of being searched at once ([#535]).
 
 ### Tests fake Indexers, so only Indexers are a plugin
 **Chose:** `Plugins.indexers` is a closure over `bowerbird_indexers::Indexers::indexers`, set in `main.rs`. Profiles, media files, the Matcher and the Parsers are concrete crates the engine depends on. `bowerbird_profiles::parser::for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`.

@@ -6,7 +6,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use bowerbird_core::comparison::episode_runs;
-use bowerbird_core::id::{IndexerId, PartId, TaskId, TitleId};
+use bowerbird_core::id::{IndexerId, PartId, ProfileId, TaskId, TitleId};
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::title::name_and_year;
 use bowerbird_core::want::SearchWait;
@@ -320,6 +320,38 @@ impl Engine {
                 Ok(())
             })
             .await?;
+        self.tasks_changed();
+        Ok(())
+    }
+
+    /// Searches `title_ids`, which a save judges anew, and judges the running Downloads under
+    /// `profile_ids` again: what the person switched on in its Preview. A search offered for
+    /// those Titles before is made with it.
+    pub async fn search_tuned(
+        &self,
+        title_ids: Vec<TitleId>,
+        profile_ids: BTreeSet<ProfileId>,
+        by: &str,
+    ) -> Result<(), OperationError> {
+        self.recheck_downloads(profile_ids).await?;
+        let searched = title_ids.clone();
+        (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                for title_id in searched {
+                    transaction.execute(
+                        "DELETE FROM library_search_title WHERE title_id = ?1",
+                        [title_id],
+                    )?;
+                }
+                if titles(&transaction)?.is_empty() {
+                    forget(&transaction)?;
+                }
+                transaction.commit()?;
+                Ok(())
+            })
+            .await?;
+        self.queue_searches(title_ids, by).await?;
         self.tasks_changed();
         Ok(())
     }

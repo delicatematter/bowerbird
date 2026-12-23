@@ -24,7 +24,7 @@ text_enum! {
 text_enum! {
     /// What started a run that neither its time nor a Caller started.
     pub enum RunCause ("run cause") {
-        /// The first Tracker on: `missing_search` runs once (#2216).
+        /// Only in runs an older build stored: the first Tracker on ran `missing_search`.
         FirstTracker = "first_tracker",
         /// A Jellyfin or Plex connection's `sync_watch_data` turned on: `watch_sync` runs at once.
         WatchSyncOn = "watch_sync_on",

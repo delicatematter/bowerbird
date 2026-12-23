@@ -80,9 +80,13 @@ async fn searched(video: u64, feed: bool) -> (MediaFile, usize, usize) {
     let on_disk = rig.path("films").join(PATH);
     std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
     std::fs::write(&on_disk, b"").unwrap();
-    let (_, part_id) = adopted_film(&rig).await;
+    let (want, part_id) = adopted_film(&rig).await;
+    let ask = json!({ "title_id": want.title.id });
     let start = now();
     for at in (0..=2 * DAY).step_by(common::LOOK) {
+        if !feed && at % DAY == 0 {
+            rig.call("want_search", ask.clone()).await;
+        }
         if feed && at == DAY {
             tracker.publish([release.clone()]);
             rig.engine.follow(start + at).await;
@@ -158,8 +162,10 @@ async fn a_season_pack_names_each_adopted_episode_it_holds() {
         })
         .await
         .unwrap();
+    let ask = json!({ "title_id": show.title.id });
+    rig.call("want_search", ask).await;
     let start = now();
-    for at in (0..=2 * DAY).step_by(common::LOOK) {
+    for at in (0..3_600).step_by(60) {
         rig.pace(start + at).await;
     }
     let title_id = show.title.id;

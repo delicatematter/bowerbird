@@ -1,7 +1,7 @@
-//! Held episodes of one season that want better (#1641): the backlog search asks for the season
-//! once, as it does for missing episodes (BEHAVIORS.md 3.4). It then asks alone, at its own pace,
-//! for each episode that season search left unsettled. A search you ask for (`want_search`) or a
-//! new Profile groups them the same way (#1645). A restart repeats none of these searches (#1784).
+//! Ten episodes of one season. Held and wanting better, a search you ask for (`want_search`) or a
+//! new Profile asks for the season once (#1645). Missing, the backlog search does too, then asks
+//! alone, at its own pace, for each episode that season search left (BEHAVIORS.md 3.4). A restart
+//! repeats none of these searches (#1784).
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -55,6 +55,15 @@ impl Harness {
     /// `pack` by a season search and nothing by an episode's, as a site that lists a season pack
     /// under the season alone.
     async fn new(pack: &str, profile: &str) -> Self {
+        Self::of(pack, profile, true).await
+    }
+
+    /// [`Harness::new`], the episodes missing, as an Import found them: due a day later.
+    async fn missing(pack: &str) -> Self {
+        Self::of(pack, "uhd", false).await
+    }
+
+    async fn of(pack: &str, profile: &str, held: bool) -> Self {
         let pack = unsized_release(pack);
         let tracker = Answering::over(FakeFeed::new(true), move |query| {
             let found = query.number.is_none().then(|| pack.clone());
@@ -75,7 +84,10 @@ impl Harness {
             .store
             .call(move |c| {
                 let parts = want::parts(c, &id)?;
-                for part in &parts {
+                if !held {
+                    want::found_missing(c, parts.iter().map(|part| &part.id))?;
+                }
+                for part in parts.iter().filter(|_| held) {
                     want::set_part_state(c, &part.id, PartState::Available)?;
                     let number = part.number.unwrap();
                     let path = format!("Quiet Harbor (2024)/Season 01/S01E{number:02}.mkv");
@@ -144,39 +156,42 @@ impl Harness {
     }
 }
 
-/// The backlog search, or one a person asks for, is one season search and one pick for all ten.
+/// No timer searches them; a search a person asks for is one season search and one pick for all
+/// ten.
 #[tokio::test(start_paused = true)]
-async fn ten_held_episodes_wanting_better_are_one_season_search() {
-    for by_hand in [false, true] {
-        let h = Harness::new(FULL, "uhd").await;
-        if by_hand {
-            h.call("want_search", json!({ "title_id": h.title_id }))
-                .await;
-        }
-        h.backlog_search(now(), 6).await;
-        assert_eq!(h.asked(), [(Some(1), None)], "asked by hand: {by_hand}");
-        assert_eq!(h.taken(), [FULL], "asked by hand: {by_hand}");
-        let mut all = h.parts.clone();
-        all.sort();
-        assert_eq!(h.held_by(FULL).await, all, "asked by hand: {by_hand}");
-    }
+async fn ten_held_episodes_wanting_better_are_one_season_search_once_asked_for() {
+    let h = Harness::new(FULL, "uhd").await;
+    let start = now();
+    h.backlog_search(start, 6).await;
+    assert_eq!(h.asked(), [], "not asked for");
+
+    h.call("want_search", json!({ "title_id": h.title_id }))
+        .await;
+    h.backlog_search(start + 6 * HOUR, 6).await;
+    assert_eq!(h.asked(), [(Some(1), None)]);
+    assert_eq!(h.taken(), [FULL]);
+    let mut all = h.parts.clone();
+    all.sort();
+    assert_eq!(h.held_by(FULL).await, all);
 }
 
-/// The backlog search's or a new Profile's.
+/// Missing episodes the season's pack leaves are searched alone. Held ones, searched for under a
+/// new Profile, wait for a Feed.
 #[tokio::test(start_paused = true)]
-async fn episodes_a_season_search_leaves_are_then_searched_alone() {
-    for new_profile in [false, true] {
-        let profile = if new_profile { "hd" } else { "uhd" };
-        let h = Harness::new(MOST, profile).await;
-        if new_profile {
+async fn missing_episodes_a_season_search_leaves_are_then_searched_alone_and_held_ones_are_not() {
+    for (held, asked) in [(false, &ASKED[..]), (true, &ASKED[..1])] {
+        let h = if held {
+            let h = Harness::new(MOST, "hd").await;
             let input = json!({ "title_id": h.title_id, "profile_id": "uhd" });
             h.call("title_set", input).await;
-        }
-        h.backlog_search(now(), 6).await;
-        assert_eq!(h.asked(), ASKED, "a new Profile: {new_profile}");
-        assert_eq!(h.taken(), [MOST], "a new Profile: {new_profile}");
-        let held = h.held_by(MOST).await.len();
-        assert_eq!(held, 8, "a new Profile: {new_profile}");
+            h
+        } else {
+            Harness::missing(MOST).await
+        };
+        h.backlog_search(now() + 25 * HOUR, 6).await;
+        assert_eq!(h.asked(), asked, "held: {held}");
+        assert_eq!(h.taken(), [MOST], "held: {held}");
+        assert_eq!(h.held_by(MOST).await.len(), 8, "held: {held}");
     }
 }
 
@@ -185,8 +200,8 @@ async fn episodes_a_season_search_leaves_are_then_searched_alone() {
 /// The season holds only a 720p pack, which fits no Level.
 #[tokio::test(start_paused = true)]
 async fn while_hurrying_after_a_gap_the_episodes_a_season_left_keep_the_usual_pace() {
-    let h = Harness::new("Quiet.Harbor.S01.720p.WEB-DL-X", "uhd").await;
-    let start = now();
+    let h = Harness::missing("Quiet.Harbor.S01.720p.WEB-DL-X").await;
+    let start = now() + 25 * HOUR;
     h.engine.follow(start).await;
     let opened = bowerbird_core::date::timestamp(start);
     (h.store)
@@ -218,10 +233,10 @@ async fn while_hurrying_after_a_gap_the_episodes_a_season_left_keep_the_usual_pa
 /// backlog search asks the Tracker what it asks with no restart, at the same times (#1784).
 #[tokio::test(start_paused = true)]
 async fn a_restart_repeats_no_backlog_search() {
-    let start = now();
-    let kept = Harness::new(MOST, "uhd").await;
+    let start = now() + 25 * HOUR;
+    let kept = Harness::missing(MOST).await;
     let unbroken = kept.calls(start, 0..6 * 60).await;
-    let mut h = Harness::new(MOST, "uhd").await;
+    let mut h = Harness::missing(MOST).await;
     let mut calls = h.calls(start, 0..10).await;
     h.restart();
     calls.extend(h.calls(start, 10..6 * 60).await);

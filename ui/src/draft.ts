@@ -167,7 +167,7 @@ export function draftSchedule(schedules: SchedulesDraft, id: string, edit: Sched
 }
 
 /** The one settings_save a Save sends. */
-export function saveInput(settings: SettingsDraft, items: ItemsDraft, secrets: Record<string, string>): Required<Omit<SettingsSaveInput, "plan">> {
+export function saveInput(settings: SettingsDraft, items: ItemsDraft, secrets: Record<string, string>): Required<Omit<SettingsSaveInput, "plan" | "search">> {
   return {
     values: Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)),
     reset: Object.keys(settings).filter((key) => settings[key] === undefined),

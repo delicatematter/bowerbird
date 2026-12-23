@@ -11,9 +11,9 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
-    Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, Level, LoggedEvent,
-    Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score, TitleFlag, Word,
-    date, text_enum,
+    Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, LoggedEvent, Missed,
+    OperationError, PartState, Quality, Release, ReplacedFile, Score, TitleFlag, Word, date,
+    text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison};
 use bowerbird_library::LibraryConfig;
@@ -216,14 +216,21 @@ pub(crate) struct JobRecord {
     /// The name inside the torrent file Fetch read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torrent_name: Option<String>,
-    /// The Profile its running Download was last judged to fit; cleared when the Release
-    /// changes. A start judges it again only under another Profile (#1998).
+    /// Set by a Profile change that asks for another Release than its running Download's;
+    /// cleared when that one fits, or the Release changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub judged_under: Option<ProfileId>,
-    /// That Profile's Levels then: a start judges it again once they were edited (#2777).
-    /// Absent on one judged before, read as unedited.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub judged_levels: Option<Vec<Level>>,
+    pub profile_check: Option<ProfileCheck>,
+}
+
+/// Where a running Download stands with a Profile changed under it. Without one it runs to
+/// its end: only a change that asked judges it, never a start (#1998).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ProfileCheck {
+    /// To be judged under its Title's Profile, and searched for at once when that rules it out.
+    Asked,
+    /// Ruled out, and searched for: replaced once a Feed brings a Release that fits.
+    Out,
 }
 
 /// A cancel a person asked for, of the one Download it names: a Job that has since moved
@@ -437,8 +444,7 @@ impl JobRecord {
             cancel: self.cancel,
             put_off: self.put_off,
             listed: self.listed,
-            judged_under: self.judged_under,
-            judged_levels: self.judged_levels,
+            profile_check: self.profile_check,
         }
     }
 }
@@ -697,8 +703,7 @@ pub(crate) struct JobRow {
     pub cancel: Option<DownloadCancel>,
     pub put_off: Option<ClientDownloadId>,
     pub listed: Option<ClientDownloadId>,
-    pub judged_under: Option<ProfileId>,
-    pub judged_levels: Option<Vec<Level>>,
+    pub profile_check: Option<ProfileCheck>,
 }
 
 /// A Release a choosing Job keeps for one of its Parts until it chooses.
@@ -994,8 +999,7 @@ pub(crate) fn start_in(
                 put_off: None,
                 listed: None,
                 torrent_name: None,
-                judged_under: None,
-                judged_levels: None,
+                profile_check: None,
             },
         )?;
         for (part_id, state) in parts {
@@ -1096,8 +1100,7 @@ pub(crate) fn start_picked(
             put_off: None,
             listed: None,
             torrent_name: None,
-            judged_under: None,
-            judged_levels: None,
+            profile_check: None,
         },
     )?;
     for part_id in parts {
@@ -1140,7 +1143,10 @@ fn live_files(connection: &Connection, parts: &[PartId]) -> Result<Vec<MediaFile
 }
 
 /// The Parts with no live file: those `live_files` finds nothing for.
-fn fileless(connection: &Connection, parts: &[PartId]) -> Result<Vec<PartId>, StoreError> {
+pub(crate) fn fileless(
+    connection: &Connection,
+    parts: &[PartId],
+) -> Result<Vec<PartId>, StoreError> {
     let mut ids = Vec::new();
     for part_id in parts {
         if media_file::live(connection, part_id)?.is_empty() {
@@ -1292,8 +1298,7 @@ pub(crate) fn apply(
     if let Some(release) = &transition.release {
         record.release = Some(release.clone());
         record.offered.clear();
-        record.judged_under = None;
-        record.judged_levels = None;
+        record.profile_check = None;
     }
     if searched {
         record.from_feed.clear();
@@ -1711,36 +1716,38 @@ pub(crate) fn add_replaced(replaced: &mut Vec<ReplacedFile>, file: ReplacedFile)
     }
 }
 
-/// Keeps that the Job's Release, while it is still `release_id`, fits `profile_id` with
-/// `levels`. A replace may land between the judgment and this write.
-pub(crate) fn keep_judged_under(
+/// Asks each running Job of `ids` to judge its Download again ([`ProfileCheck::Asked`]).
+pub(crate) fn ask_profile_check(connection: &Connection, ids: &[JobId]) -> Result<(), StoreError> {
+    for id in ids {
+        let mut record = read(connection, id)?;
+        record.profile_check = Some(ProfileCheck::Asked);
+        write(connection, &record)?;
+    }
+    Ok(())
+}
+
+/// Keeps what the Job's Release, while it is still `release_id`, was judged. A replace may land
+/// between the judgment and this write.
+pub(crate) fn set_profile_check(
     connection: &Connection,
     job_id: &JobId,
     release_id: &ReleaseId,
-    profile_id: &ProfileId,
-    levels: &[Level],
+    check: Option<ProfileCheck>,
 ) -> Result<(), StoreError> {
     let mut record = read(connection, job_id)?;
     if record.release.as_ref().map(|release| &release.id) != Some(release_id) {
         return Ok(());
     }
-    record.judged_under = Some(profile_id.clone());
-    record.judged_levels = Some(levels.to_vec());
+    record.profile_check = check;
     write(connection, &record)
 }
 
-/// A renamed Profile judged what it judged: without this, a restart would judge those Downloads
-/// again, and rule out a pack a pick shrank. A queued Task that sets it sets the new name.
+/// A queued Task that sets a renamed Profile sets the new name.
 pub fn rename_profile(
     connection: &Connection,
     from: &ProfileId,
     to: &ProfileId,
 ) -> Result<(), StoreError> {
-    connection.execute(
-        "UPDATE job SET body = json_set(body, '$.judged_under', ?2)
-         WHERE json_extract(body, '$.judged_under') = ?1",
-        [from.as_str(), to.as_str()],
-    )?;
     connection.execute(
         "UPDATE task SET body = json_set(body, '$.change.profile_id', ?2)
          WHERE json_extract(body, '$.state') = 'queued'
@@ -1752,8 +1759,7 @@ pub fn rename_profile(
 
 /// Whether a Decide judged on `job` under `profile_id` no longer holds: the Title's Profile
 /// id or the Job's `choose_at` changed since (#397). Read in the writing transaction. An
-/// edit to the same Profile's contents is not seen; a running Download's Levels are a
-/// separate check (`judged_levels`, #2777).
+/// edit to the same Profile's contents is not seen.
 pub(crate) fn judged_stale(
     transaction: &Connection,
     job: &Job,

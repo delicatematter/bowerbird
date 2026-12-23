@@ -6,25 +6,29 @@ import type { OperationError } from "./api";
 import { ErrorBox, ReleaseName, toOperationError, When } from "./common";
 import { Help, tipText } from "./help";
 import { Modal } from "./modal";
-import { previewRows, type LikelyReplacement, type Plan } from "./preview";
+import { previewRows, startsSomething, type LikelyReplacement, type Plan } from "./preview";
 import { refusedFields, saveSettings } from "./settings-save";
+import { StartSearches } from "./start-searches";
 import { TableRow } from "./table-row";
 import type { SettingsSaveInput } from "./types";
 import { dotJoined, PREVIEW_WORDS, RELEASE_ROW_LABEL, sizeLabel } from "./words";
 
 /** The one Preview open: its plan, once known, and the person's answer. */
-type Asked = { plan?: Plan; error?: OperationError; answer: (go: boolean) => void };
+type Asked = { plan?: Plan; error?: OperationError; answer: (go: Going | undefined) => void };
+
+/** The person saves; `search` starts what the plan counts. */
+type Going = { search: boolean };
 
 let show: (asked: Asked | undefined) => void = () => undefined;
 
 /**
- * Whether the person goes on with a Tuner save, once they see its plan. A save the server would refuse goes on, to be
- * refused at its fields; a failed plan shows why.
+ * How the person goes on with a Tuner save once they see its plan; undefined when they do not. A save the server would
+ * refuse goes on, to be refused at its fields; a failed plan shows why.
  */
-export function previewed(input: SettingsSaveInput): Promise<boolean> {
+export function previewed(input: SettingsSaveInput): Promise<Going | undefined> {
   return new Promise((resolve) => {
     let answered = false;
-    const answer = (go: boolean) => {
+    const answer = (go: Going | undefined) => {
       answered = true;
       show(undefined);
       resolve(go);
@@ -37,7 +41,7 @@ export function previewed(input: SettingsSaveInput): Promise<boolean> {
       (plan) => known({ plan }),
       (error: unknown) => {
         if (refusedFields(error).length === 0) known({ error: toOperationError(error) });
-        else if (!answered) answer(true);
+        else if (!answered) answer({ search: false });
       },
     );
   });
@@ -52,11 +56,13 @@ export function Preview() {
       show = () => undefined;
     };
   }, []);
-  return asked ? <PreviewDialog plan={asked.plan} error={asked.error} onSave={() => asked.answer(true)} onCancel={() => asked.answer(false)} /> : null;
+  return asked ? <PreviewDialog plan={asked.plan} error={asked.error} onSave={(search) => asked.answer({ search })} onCancel={() => asked.answer(undefined)} /> : null;
 }
 
 /** The dialog alone; without `plan` it is still calculating. */
-export function PreviewDialog({ plan, error, onSave, onCancel }: { plan?: Plan; error?: OperationError; onSave: () => void; onCancel: () => void }) {
+export function PreviewDialog({ plan, error, onSave, onCancel }: { plan?: Plan; error?: OperationError; onSave: (search: boolean) => void; onCancel: () => void }) {
+  const [search, setSearch] = useState(true);
+  const starts = plan !== undefined && startsSomething(plan);
   const rows = plan && previewRows(plan);
   const replacements = plan?.replacements ?? [];
   return (
@@ -89,15 +95,15 @@ export function PreviewDialog({ plan, error, onSave, onCancel }: { plan?: Plan; 
         </p>
       )}
       {replacements.length > 0 && <Replacements replacements={replacements} />}
+      {starts && <StartSearches on={search} onChange={setSearch} />}
       <div className="actions">
-        <ButtonPrimary disabled={!plan} onClick={onSave}>
+        <ButtonPrimary disabled={!plan} onClick={() => onSave(starts && search)}>
           Save
         </ButtonPrimary>
         <button type="button" onClick={onCancel}>
           Cancel
         </button>
       </div>
-      {(plan?.searches ?? 0) > 0 && <p className="tone-info">{PREVIEW_WORDS.noDownloads}</p>}
     </Modal>
   );
 }

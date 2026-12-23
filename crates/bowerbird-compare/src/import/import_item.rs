@@ -320,7 +320,11 @@ pub fn import_item(
     } else {
         return Ok(Brought::skipped(SkipReason::NothingWanted));
     };
+    let was_missing = want::missing_of(connection, &title_id)?;
     let (moved, renumbered) = adopt(connection, item, files, &title_id, &mut brought.counts)?;
+    let mut emptied = want::missing_of(connection, &title_id)?;
+    emptied.retain(|id| !was_missing.contains(id));
+    want::found_missing(connection, &emptied)?;
     brought.counts.tags_added = add_tags(connection, &title_id, &item.tags)?;
     if let Some(media_path_id) = &item.media_path_id {
         want::pick_media_path_unless_picked(connection, &title_id, media_path_id)?;
@@ -386,7 +390,11 @@ pub fn import_item(
         Some(held) if held.state == WantState::Canceled => {}
         Some(held) => {
             let today = date::today();
-            let (_, logged) = want::widen_in(connection, &held.id, &scope, &today, by)?;
+            let (widened, logged) = want::widen_in(connection, &held.id, &scope, &today, by)?;
+            let missing = (widened.unskipped.iter())
+                .filter(|change| change.to == PartState::Missing)
+                .map(|change| &change.part.id);
+            want::found_missing(connection, missing)?;
             brought.logged.extend(logged);
         }
         None => {
@@ -399,7 +407,7 @@ pub fn import_item(
                 // A Profile a person chose stands.
                 profile_id: title.profile_id.unwrap_or_else(|| profile_id.clone()),
             };
-            let (_, logged) = want::add_in(
+            let (want_id, logged) = want::add_in(
                 connection,
                 new,
                 Some(title_id.clone()),
@@ -409,6 +417,7 @@ pub fn import_item(
                 &want::adopts_nothing(),
                 by,
             )?;
+            want::set_imported(connection, &want_id)?;
             brought.logged.extend(logged);
             brought.counts.wants_added = 1;
         }

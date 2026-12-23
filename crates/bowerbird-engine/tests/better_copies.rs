@@ -132,6 +132,15 @@ impl Harness {
         (want, parts.collect())
     }
 
+    /// [`Harness::show`], its episodes missing as an Import found them: due a day later.
+    async fn imported_show(&self, episodes: &[(u32, u32)]) {
+        let (_, parts) = self.show(episodes).await;
+        (self.store)
+            .call(move |c| want::found_missing(c, &parts))
+            .await
+            .unwrap();
+    }
+
     async fn state(&self, title_id: &TitleId) -> WantState {
         let title_id = title_id.clone();
         let want = self.store.call(move |c| want::of_title(c, &title_id));
@@ -220,11 +229,6 @@ impl Harness {
             title["want_state"].clone(),
             titles["items"][0]["want_state"].clone(),
         ]
-    }
-
-    /// The names of the films and shows searched for, in order.
-    fn searched(&self) -> Vec<String> {
-        self.indexer.queries().into_iter().map(|q| q.name).collect()
     }
 }
 
@@ -343,10 +347,10 @@ async fn a_canceled_wants_running_upgrade_stops_and_its_held_file_stays() {
     assert_eq!(h.state(&title_id).await, WantState::Canceled);
 }
 
-/// An open Want chases the target within a Level too: the backlog search searches its held episode,
-/// and a Feed's copy on target replaces the one off it.
+/// An open Want chases the target within a Level too, by its Feeds alone: a copy on target
+/// replaces the one off it.
 #[tokio::test(start_paused = true)]
-async fn an_open_wants_file_is_searched_and_taken_on_target() {
+async fn an_open_wants_file_off_target_is_never_searched_and_a_feed_replaces_it() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
@@ -356,11 +360,7 @@ async fn an_open_wants_file_is_searched_and_taken_on_target() {
     assert_eq!(h.state(&want.title.id).await, WantState::MayReturn);
 
     h.backlog_search_a_day(start).await;
-    assert_eq!(
-        h.indexer.searches(),
-        2,
-        "once a day: the episode, then its season"
-    );
+    assert_eq!(h.indexer.searches(), 0, "no timer looks for better");
 
     let on_target = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
     h.feed(start + DAY, vec![release(on_target, 8)]).await;
@@ -369,11 +369,11 @@ async fn an_open_wants_file_is_searched_and_taken_on_target() {
 
 const STREET: &str = "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv";
 
-/// BEHAVIORS.md 3.3: the backlog search, not a Feed, finds an open Want's held episode a better
-/// copy: the first day's search finds none, the next day's does. A file that meets no Level takes
-/// a Release meeting any, never one meeting none (#1057).
+/// BEHAVIORS.md 3.3: two days of the backlog search and the daily one leave an open Want's held
+/// episode alone, however much better a copy there is; an ask finds it. A file that meets no
+/// Level takes a Release meeting any, never one meeting none (#1057).
 #[tokio::test(start_paused = true)]
-async fn the_backlog_search_finds_an_open_wants_held_episode_a_better_copy() {
+async fn no_timer_finds_a_held_episode_a_better_copy_and_an_ask_does() {
     let [low, fitting, higher] = ["720p", "1080p", "2160p"]
         .map(|resolution| format!("Copper.Street.S01E01.{resolution}.WEB-DL-GROUP"));
     for (resolution, first, better) in [
@@ -391,19 +391,24 @@ async fn the_backlog_search_finds_an_open_wants_held_episode_a_better_copy() {
         let listed = h.judged(&want.title.id).await.2;
         assert!(listed, "{resolution} held: title_list lists it");
 
+        h.indexer.find(vec![better.clone()]);
+        for day in 0..2 {
+            h.backlog_search_a_day(start + day * DAY).await;
+            let missing = h.engine.search_missing(start + (day + 1) * DAY, true);
+            missing.await.unwrap();
+        }
+        assert_eq!(h.indexer.searches(), 0, "{resolution}: no timer");
+
         h.indexer.find(first);
-        h.backlog_search_a_day(start).await;
-        assert_eq!(
-            h.indexer.searches(),
-            2,
-            "{resolution}, day one: the episode, then its season"
-        );
-        assert!(h.taken().is_empty(), "{resolution}, day one: none better");
+        h.ask(&want.title.id).await;
+        h.pace(start + 2 * DAY).await;
+        assert!(h.indexer.searches() > 0, "{resolution}: asked");
+        assert!(h.taken().is_empty(), "{resolution}: none better");
 
         h.indexer.find(vec![better.clone()]);
-        h.backlog_search_a_day(start + DAY).await;
-        assert_eq!(h.indexer.searches(), 3, "{resolution}, day two: once a day");
-        assert_eq!(h.taken(), [better.name], "{resolution}, day two");
+        h.ask(&want.title.id).await;
+        h.pace(start + 2 * DAY + MINUTE).await;
+        assert_eq!(h.taken(), [better.name], "{resolution}: asked again");
     }
 }
 
@@ -437,20 +442,16 @@ async fn the_backlog_search_never_searches_a_title_with_no_want() {
     assert_eq!(h.indexer.searches(), 0);
 }
 
-/// The backlog search's pace does not rise with the Library: ten or forty held episodes wanting
-/// better, it searches four an hour.
+/// The backlog search's pace does not rise with the Library: ten or forty missing episodes, it
+/// searches four an hour.
 #[tokio::test(start_paused = true)]
 async fn the_backlog_search_hour_is_four_searches_whatever_the_librarys_size() {
     for episodes in [10, 40] {
         let h = Harness::new();
-        let start = now();
+        let start = now() + DAY + MINUTE;
         h.engine.follow(start).await;
         let numbers: Vec<(u32, u32)> = (1..=episodes).map(|number| (1, number)).collect();
-        let (_, parts) = h.show(&numbers).await;
-        for (part, (_, number)) in parts.into_iter().zip(numbers) {
-            h.hold(part, &format!("Copper Street/S01E{number:03}.mkv"))
-                .await;
-        }
+        h.imported_show(&numbers).await;
         for at in (0..HOUR).step_by(60) {
             h.pace(start + at).await;
         }
@@ -483,23 +484,18 @@ async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
     assert_eq!(h.indexer.searches(), 0);
 }
 
-/// The backlog search's pace is unchanged by upgrades: 32 held episodes wanting better across four
-/// seasons are searched at most 4 an hour, and an episode at most twice: with its season, then
+/// The backlog search keeps its pace: 32 missing episodes across four seasons are searched at most 4 an hour, and an episode at most twice: with its season, then
 /// alone when that search found nothing for it (#1641). Half a day has room for 48 searches, more
 /// than the 36 there are, so one made again would show.
 #[tokio::test(start_paused = true)]
-async fn many_episodes_wanting_better_keep_the_backlog_search_pace() {
+async fn many_missing_episodes_keep_the_backlog_search_pace() {
     let h = Harness::new();
-    let start = now();
+    let start = now() + DAY + MINUTE;
     h.engine.follow(start).await;
     let episodes: Vec<(u32, u32)> = (1..=4)
         .flat_map(|season| (1..=8).map(move |number| (season, number)))
         .collect();
-    let (_, parts) = h.show(&episodes).await;
-    for (part, (season, number)) in parts.into_iter().zip(episodes) {
-        let path = format!("Copper Street/S{season:02}E{number:02}.mkv");
-        h.hold(part, &path).await;
-    }
+    h.imported_show(&episodes).await;
 
     let mut before = 0;
     for hour in 0..12 {
@@ -632,32 +628,8 @@ async fn a_done_film_on_target_or_with_no_target_is_done_and_never_searched() {
     }
 }
 
-/// #2142: the backlog search takes a missing Part searched a day ago before a done Want's
-/// file off target never searched, and that file a spacing later.
-#[tokio::test(start_paused = true)]
-async fn the_backlog_search_takes_a_missing_part_before_an_off_target_one() {
-    let h = Harness::new();
-    let start = now();
-    h.engine.follow(start).await;
-    h.show(&[(1, 1)]).await;
-    h.pace(start).await;
-    // Each search of the episode also asks its season (#2784).
-    let street = ["Copper Street"; 2];
-    assert_eq!(h.searched(), street, "a new Want, at once");
-    h.held_film("1080p", 6).await;
-
-    let later = start + DAY + MINUTE;
-    h.pace(later).await;
-    assert_eq!(h.searched(), [street, street].concat());
-    h.pace(later + 15 * MINUTE).await;
-    assert_eq!(
-        h.searched(),
-        [&street[..], &street, &["Arrow Lake"]].concat()
-    );
-}
-
-/// #2142: while the backlog search catches up after a gap in a Feed, a search every two
-/// minutes, it never takes a file off target; once caught up it does.
+/// #2142: the backlog search never takes a file off target, neither while it catches up after a
+/// gap in a Feed, a search every two minutes, nor after.
 #[tokio::test(start_paused = true)]
 async fn catching_up_after_a_gap_never_searches_a_file_off_target() {
     let h = Harness::new();
@@ -678,7 +650,6 @@ async fn catching_up_after_a_gap_never_searches_a_file_off_target() {
     for at in (0..12 * HOUR).step_by(common::LOOK) {
         h.pace(start + at).await;
     }
-    assert_eq!(h.indexer.searches(), 0, "catching up");
     h.pace(start + 12 * HOUR + MINUTE).await;
-    assert_eq!(h.searched(), ["Arrow Lake"]);
+    assert_eq!(h.indexer.searches(), 0);
 }

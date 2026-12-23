@@ -4218,8 +4218,6 @@ export type TaskChange = {
   confirm_gone?: boolean;
   kind: "media_path.scan";
   media_path_id: MediaPathId;
-  /** The Media path was just added or moved: the scan searches for nothing. */
-  path_changed?: boolean;
 };
 
 /** A `task_` id. */
@@ -5854,7 +5852,7 @@ export type SettingsSaveOutput = {
   restarting: boolean;
   /** Running Downloads its Profiles rule out, each replaced once another that fits is found. */
   ruled_out?: number;
-  /** Titles the save judges anew. It searches for none: `library_search` does. */
+  /** Titles the save judges anew: with `search` each is searched, else `library_search` may. */
   searches?: number;
   /** The Secrets whose value changed. */
   secrets: SecretName[];
@@ -7109,6 +7107,8 @@ export type SettingsSaveInput = {
   plan?: boolean;
   /** Dotted keys to return to their default. */
   reset?: string[];
+  /** Start what the plan counts, its searches and replacements: only a person may. */
+  search?: boolean;
   /**
    * By name: lower case letters, digits, `.`, `_` and `-`, e.g.
    * `tracker.one.api_key`. Trailing line endings are dropped; never shown again.
@@ -7153,6 +7153,8 @@ export type TaskAddInput = {
   changes: AddedChange[];
   /** Say what each change would do, queue nothing. */
   plan?: boolean;
+  /** Start the searches the plan counts: only a person may. */
+  search?: boolean;
 };
 
 export type TaskCancelInput = {

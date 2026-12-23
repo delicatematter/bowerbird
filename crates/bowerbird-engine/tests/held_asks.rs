@@ -336,7 +336,8 @@ async fn an_ask_changes_the_profile_only_when_it_names_another_and_keeps_locked(
 }
 
 /// #2014: an Import whose source holds season 1 but monitors only season 2 asks for
-/// season 2 alone, and the held three still read in the Library.
+/// season 2 alone, and the held three still read in the Library. The Import searches nothing; the
+/// missing episode is searched for a day later.
 #[tokio::test(start_paused = true)]
 async fn an_import_asking_one_season_leaves_the_held_ones_in_the_library() {
     let (h, title_id) = Harness::new().await;
@@ -394,7 +395,12 @@ async fn an_import_asking_one_season_leaves_the_held_ones_in_the_library() {
         .await
         .unwrap();
     assert_eq!(brought.counts.wants_added, 1, "{brought:?}");
-    h.run_a_day(now()).await;
+    let start = now();
+    for at in (0..DAY - 60).step_by(common::LOOK) {
+        h.pace(start + at).await;
+    }
+    assert_eq!(h.tracker.searches(), 0, "the day of the Import");
+    h.run_a_day(start + DAY).await;
 
     let title = h.title(&title_id).await;
     assert_eq!(title["want"]["progress"]["parts"], 1, "{title:#}");

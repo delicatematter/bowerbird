@@ -216,11 +216,6 @@
   },
   {
     "file": "src/words.ts",
-    "text": "Does not trigger downloads.",
-    "reason": "The words of the agreed Library search design."
-  },
-  {
-    "file": "src/words.ts",
     "text": "Search library",
     "reason": "The words of the agreed Library search design."
   },

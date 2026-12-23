@@ -52,6 +52,8 @@ pub struct JointSave {
     pub caller: Caller,
     /// Nothing will be written: `then` is dropped.
     pub plan: bool,
+    /// Its searches and replacements are to start.
+    pub search: bool,
 }
 
 /// What a [`JointCheck`] says of a save.
@@ -253,6 +255,9 @@ pub struct SettingsSaveInput {
     /// Check only: answers `errors` and what the save would start, writing nothing.
     #[serde(default)]
     pub plan: bool,
+    /// Start what the plan counts, its searches and replacements: only a person may.
+    #[serde(default)]
+    pub search: bool,
 }
 
 /// Why one value was refused: a setting, a Config item's field or a Secret.
@@ -331,7 +336,7 @@ pub struct SettingsSaveOutput {
     /// What it saved, e.g. `2 settings · 1 Config item · 1 Secret`; null when it saved
     /// nothing.
     pub change: Option<String>,
-    /// Titles the save judges anew. It searches for none: `library_search` does.
+    /// Titles the save judges anew: with `search` each is searched, else `library_search` may.
     #[serde(skip_serializing_if = "is_zero")]
     pub searches: u32,
     /// With `plan`, an estimate from each Title's last search, however old: the held files a
@@ -533,6 +538,7 @@ impl Operation for SettingsSave {
                 refused: !errors.is_empty(),
                 caller: context.caller.clone(),
                 plan: input.plan,
+                search: input.search,
             };
             for joint in joints {
                 let Joint {

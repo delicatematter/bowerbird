@@ -14,8 +14,8 @@ use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, TaskId, TitleId}
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::want::{NotSearched, SearchWait};
 use bowerbird_core::{
-    CallContext, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError, Page,
-    date, text_enum,
+    CallContext, Caller, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError,
+    Page, date, text_enum,
 };
 use bowerbird_library::guard::Identity;
 use bowerbird_wants::want;
@@ -182,6 +182,9 @@ pub(crate) struct TaskRecord {
     /// What its plan says before it stops a Download: only `task_add` answers it.
     #[serde(skip)]
     pub hit_and_run: Vec<String>,
+    /// Its change starts no search: the person who queued it switched that off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsearched: bool,
     /// A `title.search` whose Trackers take no search now: it is queued, and starts no
     /// sooner. Read again as their limits end ([`Engine::wake_searches`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -276,6 +279,7 @@ impl TaskRecord {
             deletes_files: None,
             searches: None,
             hit_and_run: Vec::new(),
+            unsearched: false,
             waits: None,
             owed: Vec::new(),
         }
@@ -1101,12 +1105,13 @@ impl Engine {
 
     /// Queues each change its kind's handler plans, or with `plan` only plans it; a refused
     /// one says why. Each Task keeps what its plan read, so it refuses at its run when that
-    /// changed.
+    /// changed. Without `search` none starts a search; a plan counts them all the same.
     pub async fn add_tasks(
         &self,
         changes: Vec<TaskChange>,
         by: String,
         plan: bool,
+        search: bool,
     ) -> Result<Vec<TaskAdded>, OperationError> {
         let mut handlers = Vec::new();
         for change in &changes {
@@ -1125,6 +1130,12 @@ impl Engine {
             planned.push(handler.plan(self, change, &by).await);
         }
         self.refuse_moves_without_room(&mut planned).await?;
+        if !search && !plan {
+            for task in planned.iter_mut().flatten().flatten() {
+                task.searches = None;
+                task.unsearched = true;
+            }
+        }
         let tasks: Vec<TaskRecord> = (planned.iter().flatten().flatten().cloned()).collect();
         let queued = if plan {
             Vec::new()
@@ -1608,6 +1619,9 @@ pub struct TaskAddInput {
     /// Say what each change would do, queue nothing.
     #[serde(default)]
     pub plan: bool,
+    /// Start the searches the plan counts: only a person may.
+    #[serde(default)]
+    pub search: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -1633,12 +1647,20 @@ impl Operation for TaskAdd {
         context: CallContext,
         input: TaskAddInput,
     ) -> Result<TaskAddOutput, OperationError> {
+        if input.search && matches!(context.caller, Caller::Token { .. }) {
+            return Err(OperationError::new(
+                ErrorKind::Forbidden,
+                "a change of many Titles by an agent starts no search",
+            )
+            .with_hint("title_set and want_search each search one Title"));
+        }
         let items = self
             .engine
             .add_tasks(
                 input.changes.into_iter().map(|change| change.0).collect(),
                 context.caller.to_string(),
                 input.plan,
+                input.search,
             )
             .await?;
         Ok(TaskAddOutput { items })
@@ -1986,7 +2008,7 @@ mod tests {
         async fn add(&self, n: usize) -> Vec<TaskAdded> {
             let changes = (0..n).map(|_| self.change(PROBE)).collect();
             self.engine()
-                .add_tasks(changes, "ada".into(), false)
+                .add_tasks(changes, "ada".into(), false, true)
                 .await
                 .unwrap()
         }
@@ -2020,7 +2042,7 @@ mod tests {
                     fields: Map::new(),
                 })
                 .collect();
-            let added = (self.engine().add_tasks(changes, "ada".into(), false))
+            let added = (self.engine().add_tasks(changes, "ada".into(), false, true))
                 .await
                 .unwrap();
             assert!(added.iter().all(|a| a.task_ids.len() == 1), "{added:?}");
