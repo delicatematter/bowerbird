@@ -1,6 +1,6 @@
 # Writing
 
-This page keeps Bowerbird's text easy to read. Read it before you write anything a person will read: page text, tooltips, descriptions of settings and operations, errors, docs, issues, pull requests and commits. Text written without it grows long, repeats itself and explains the code instead of helping the reader, and page text that breaks it fails CI.
+This page keeps Bowerbird's text easy to read. Read it before you write anything a person will read: page text, tooltips, descriptions of settings and operations, errors, docs, issues, pull requests, commits, questions and reports. Text written without it grows long, repeats itself and explains the code instead of helping the reader, and page text that breaks it fails CI.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/writing-dark.svg">
@@ -35,6 +35,17 @@ File names and text are in American English: behavior, color, catalog.
 - When a value comes from another program, it says where to find it: "In Sonarr: Settings → General → API key."
 - Page tooltips live in `ui/src/hints.ts`.
 - A Rust doc comment on a setting or an operation is for agents. Its first paragraph is one short sentence, which the page may show. Detail goes in a later paragraph, after a blank `///` line.
+
+## READMEs and diagrams
+
+- A README holds what a reader needs to start, and no more.
+- It states nothing that will go out of date, such as what is not released yet.
+- A diagram is flat, and its labels are a few words. [The diagram](../architecture/README.md#the-diagram) says how to draw one.
+
+## Questions and reports
+
+- The text alone is enough to understand a report, and to answer a question or a card. It says what it is about and what each number and term means.
+- Every question has its own code, like Q12, and no other question ever gets that code.
 
 ## Before and after
 

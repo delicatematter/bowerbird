@@ -34,6 +34,12 @@ First look for a component in [components.md](components.md). If none draws the 
 
 Code and reviews cite a rule below by its number, and a number never changes. A number that is missing was merged into another rule. The rules are grouped by topic, so the numbers are out of order: search for `**34.`. After each rule comes the code that carries it out, under `ui/src/` unless the path says otherwise.
 
+## Making a UI change
+
+- **68. A new page or a redesign starts as a sketch,** and is built once an option is agreed. The sketch offers several options, uses real titles and draws the states the page can be in.
+- **69. An agreed design is built as drawn, and nothing else changes.** A reviewer compares the result with the sketch.
+- **70. A fault is fixed on every page that has it,** in the same pull request.
+
 ## Every page
 
 - **22. A page names its settings by key or in words,** never both.
@@ -49,16 +55,17 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `TrackersAndAdapters` (`pages/Adapters.tsx`).
 - **31. No page scrolls sideways,** unless a rule here allows it for that page.
   Checked: what may scroll sideways is listed.
-- **32. No dead space.** A row, a field or a section leaves no empty room beside it. Tighten the layout instead. The gap between two groups (first rule 7) stays.
+- **32. No dead space, and nothing floats, is cut off or sits crooked.** A row, a field or a section leaves no empty room beside it: tighten the layout. A thing lines up with its neighbors and covers none of them. The gap between two groups (first rule 7) stays.
   Code: every box on a Settings page spans the page, and its settings columns fill the box (`.settings-form`, `style.css`).
 - **34. Pressing a control never moves, resizes or restyles another element.**
   Code: the Settings Save bar stays, idle, beside head actions (`DraftProvider`, `fields.tsx`); a Title page's, on a phone, at the bottom of the window (`style.css`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`.
-- **58. No page is busy.** Count:
+- **58. No page is busy or squeezed.** Rows, controls and lines of text keep room between them. Count:
   - A settings group has at most 10 setting rows. More is two groups.
   - A table row has at most 5 fields to edit, its order arrows and bin not counted.
   - A word that every row of a table repeats stands once, in the head. A field keeps its unit (rule 43).
 
   Not checked.
+- **66. A page is dense, so it takes little scrolling.** A page's main list uses the height the window has. First rule 8 says what shows with no scrolling at all.
 - **26. What keeps Bowerbird from working shows in one banner,** under the menu and above the page, on every page. It has one row per page it sends to, and one per Config file that does not load. A row the page itself says is left out there: Downloads heads with the client's state, and Warnings lists its Warnings. A row raised while a page is open waits for the next page, so the page never moves down.
   Code: `HardErrors` (`hard-errors.tsx`).
 
@@ -100,7 +107,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `FeatureSwitch` in `SignInMethods`, `LetsEncrypt` (`pages/SettingsBlocks.tsx`) and a Tracker's `Seeding` (`pages/TrackerPage.tsx`). Checked but for the Tracker's, together with `form_order.rs`, which lists the switches that are no feature: one behavior, with no settings of its own.
 - **14. A control that depends on a feature is drawn disabled** and follows the feature.
   Code: `Checkbox` with `disabled`, its `?` saying why.
-- **5. A setting row is its full key, its control and at most one `?`.** The key has a base and a name that says what the setting does (`library.ask_when_missing_more_than`). A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App. One exception: Matching's always-on checks are named as keys, like the checks beside them that can be turned off.
+- **5. A setting row is its full key, its control and at most one `?`.** The key has a base and a name that says what the setting does (`library.ask_when_missing_more_than`). Settings that do the same kind of thing use the same word for it. A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App. One exception: Matching's always-on checks are named as keys, like the checks beside them that can be turned off.
   Code: `FieldEditor`, `FieldKey` (`fields.tsx`).
 - **23. Beside a key stand its control and its `?` and nothing else:** no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`). A name says what the thing does (`pruning`, not `retention`).
   Code: `FieldKey`, `StateMarks` (`fields.tsx`). A pinned key, one read from a file and one a save restarts for say so in the key's `?`.
@@ -143,7 +150,9 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `enterStays` (`modal.tsx`). Checked.
 - **38. In a view that collects changes (Organizer, Tuner), a click only marks.** `Apply` carries the marks out; on the Tuner it is `Preview`, then `Save`. Leaving the view drops them.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
-- **15. No dialog opens for a reversible action,** other than a delete (rule 59), or for a single field. The field is edited in its row.
+- **67. A big change says what it will do before it starts,** such as one that searches for many Titles. Its Preview lists what will happen and nothing that will not.
+  Code: `previewed` (`preview-dialog.tsx`) for the Tuner, `TitlePreviewDialog` (`title-preview.tsx`), `ApplyList` (`pages/Organizer.tsx`).
+- **15. No dialog opens for a reversible action,** other than a delete (rule 59) or a big change (rule 67), or for a single field. The field is edited in its row.
   Code: `FieldEditor`.
 
 ## Buttons and actions
@@ -163,13 +172,13 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 - **10. A list of things (connections, Media paths, rules) is the shared table.** Lists share their columns, and columns never change over time. The add control reads `Add`. The delete control is the `--dim` bin that turns `--error` on hover or press.
   Code: `ColumnTable` (`columns.tsx`); one connection table: `CONNECTION_COLUMNS` (`columns.tsx`), `AddressCell` (`address-cell.tsx`) under Name, Address, State; `ButtonPrimary` (`button.tsx`); `BinButton` (`bin.tsx`). The bin is checked.
-- **51. Every table is one table,** and behaves the same: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, two grays that barely differ, and the same rows (rule 63). No page has its own table look.
+- **51. Every table is one table,** and behaves the same: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, two grays that barely differ, and the same rows (rule 63). What stands in a column lines up from row to row. No page has its own table look.
   Code: the Tables block in `style.css` styles bare `table`, so every table gets it; a bad value is `.tone-bad`. The Organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
 - **63. Every table row has exactly one style from [Row styles](#row-styles),** `plain` included.
   Code: `TableRow` for a table, `GridRow` for the Organizer and the Compare list (`table-row.tsx`): `rowStyle` is required and typed by `row-styles.ts`. Checked: a `<tr>` drawn anywhere else fails, and so does a look given to `tr` that is no row style.
-- **37. A click on a row only expands or selects it;** an action is a labeled button inside. No mark stays after a row is unselected.
-  Code: a row opens by its name's link, never by a click on the row.
-- **47. A list to choose from marks what is held and what would be taken by the row's look.** It has no column for that.
+- **37. A click anywhere on a row opens or selects it,** and does nothing more. An action is a labeled button inside. No mark stays after a row is unselected.
+  Code: `onClick` on the row, as in `ReleaseTable` (`release-table.tsx`). Many lists still open only from the link or chevron in the row (#35).
+- **47. A list to choose from marks the current one and the recommended one by the row's color.** It has no column for that.
   Code: `ReleaseTable` (`release-table.tsx`).
 - **48. A ruled-out row always shows its reason,** a `.tone-bad` tag. One ruled out for a number shows that number red in its column too.
   Code: `ReleaseTable`: the Seeders column.
