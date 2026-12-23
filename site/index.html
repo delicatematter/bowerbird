@@ -27,51 +27,66 @@
 
       <h2>Install</h2>
       <!-- The code blocks are the README's, letter for letter (.github/site-test.sh). -->
-      <p>Docker Compose:</p>
+      <p>
+        Make four folders for Bowerbird first, as the user that owns your media. If Docker makes them, they belong to
+        root and Bowerbird does not start.
+      </p>
+      <pre tabindex="0"><code>mkdir state secrets cache key
+</code></pre>
+      <p>Docker Compose, in the same place:</p>
       <pre tabindex="0"><code>services:
   bowerbird:
     image: ghcr.io/delicatematter/bowerbird:latest
-    user: "0:0"
-    # Bowerbird writes only to the folders below. It keeps one right: to reach files of other users.
+    # The user and group Bowerbird runs as: the ones that own your media.
+    user: "1000:1000"
+    # The container can change only the folders below.
     read_only: true
+    # Bowerbird gets no special Linux rights.
     cap_drop: [ALL]
-    cap_add: [DAC_OVERRIDE]
+    # It cannot gain rights later.
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     ports:
       - "7979:7979"
+    # What Bowerbird keeps, and your media.
     volumes:
-      # The database and your settings: what is in your library and what you asked for.
-      # Back it up.
-      - state:/state
-      # Your passwords and API keys, one encrypted file each.
-      - secrets:/secrets
-      # Copies of answers from other services, so they are not asked again.
-      # Safe to delete.
-      - cache:/cache
-      # The key that opens the secrets, made on the first start.
-      # Bowerbird cannot start without it. Back it up apart from the secrets.
-      - key:/key
-      # Your films and shows. qBittorrent must see this folder at the same path.
-      # Give it its own folder here, like /media/incoming, outside the library folders:
-      # if they overlap, removing an item in qBittorrent could remove a library file.
+      # The database and your settings. Back it up.
+      - ./state:/state
+      # Your passwords and API keys, encrypted. Back it up.
+      - ./secrets:/secrets
+      # Copies of answers from other services. Safe to delete.
+      - ./cache:/cache
+      # The key that opens the secrets. Back it up apart from them.
+      - ./key:/key
+      # Your films and shows. qBittorrent must see it at the same path.
       - /path/to/media:/media
-
-volumes:
-  state:
-  secrets:
-  cache:
-  key:
 </code></pre>
       <p>Or <code>docker run</code>:</p>
-      <pre tabindex="0"><code>docker run -d --name bowerbird --user 0:0 --restart unless-stopped \
-  --read-only --cap-drop ALL --cap-add DAC_OVERRIDE --security-opt no-new-privileges \
+      <pre tabindex="0"><code>docker run -d --name bowerbird --restart unless-stopped \
+  --user 1000:1000 \
+  --read-only \
+  --cap-drop ALL \
+  --security-opt no-new-privileges \
   -p 7979:7979 \
-  -v bowerbird-state:/state -v bowerbird-secrets:/secrets \
-  -v bowerbird-cache:/cache -v bowerbird-key:/key \
+  -v "$PWD/state:/state" \
+  -v "$PWD/secrets:/secrets" \
+  -v "$PWD/cache:/cache" \
+  -v "$PWD/key:/key" \
   -v /path/to/media:/media \
   ghcr.io/delicatematter/bowerbird:latest
 </code></pre>
+      <ul>
+        <li><code>-d --name bowerbird</code>: Bowerbird runs in the background, under this name.</li>
+        <li><code>--user</code>: The user and group Bowerbird runs as: the ones that own your media.</li>
+        <li><code>--read-only</code>: The container can change only the folders below.</li>
+        <li><code>--cap-drop ALL</code>: Bowerbird gets no special Linux rights.</li>
+        <li><code>--security-opt no-new-privileges</code>: It cannot gain rights later.</li>
+        <li><code>/state</code>: The database and your settings. Back it up.</li>
+        <li><code>/secrets</code>: Your passwords and API keys, encrypted. Back it up.</li>
+        <li><code>/cache</code>: Copies of answers from other services. Safe to delete.</li>
+        <li><code>/key</code>: The key that opens the secrets. Back it up apart from them.</li>
+        <li><code>/media</code>: Your films and shows. qBittorrent must see it at the same path.</li>
+      </ul>
     </main>
     <footer>
       <a href="https://github.com/delicatematter/bowerbird" aria-label="Bowerbird on GitHub">
