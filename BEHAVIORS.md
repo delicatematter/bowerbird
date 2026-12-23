@@ -1414,6 +1414,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   You can filter the rows by All, Matched or Differed, each with its count. There is no other filter. The rows go back a week.
 
+  With neither Sonarr nor Radarr connected and no row to show, the page says so and links to Settings > Connections.
+
   The page follows new choices as they come and reads again after each poll of Sonarr and Radarr. For each of the two that is stored, it says how far its history is read and when, like `Sonarr read to 06:30, 4 min ago`. One not read for over two polls reads Late, on an open page too. A poll that fails keeps the times of the last one that answered.
   - Tests: `ui/scripts/compare.test.ts`; `every_poll_nudges_whether_it_keeps_records_keeps_none_or_fails`; `compare_list_serves_how_far_each_source_is_read_and_which_is_late`; `a_source_that_never_answered_is_late_from_its_first_poll`
   - Waits on #456: a local run, by hand

@@ -375,6 +375,7 @@ What `design-check` lets through, each with its reason.
 | `row` | `.organizer-row[data-keyed]` | The keyboard's place, an outline over any row style |
 | `row` | `.organizer-row[data-remove] (3)` | A mark on the name, dots and tick, over any row style |
 | `table` | `.rows (4)` | A list field's rows of inputs, no table to a reader |
+| `table` | `.schedules (3)` | On a narrow window the last run goes under its row, so the row takes two lines |
 | `table` | `.stack (2)` | At a phone's width a row is a block of labeled lines |
 | `table` | `.tuner-levels (5)` | Too narrow for eleven columns, a Level takes two lines |
 | `table` | `.tuner-table (2)` | The Tuner's table keeps its own frame inside its box |

@@ -95,6 +95,12 @@ export function theirHead(connected: CompareConnected): string {
 
 export const NOT_CONNECTED = "Not connected";
 
+/** What a list with no row shows. A filter comes first: rows may stand behind it, connected or not. */
+export function emptyOf(connected: CompareConnected, filter: CompareFilter): "no_matches" | "not_connected" | "no_rows" {
+  if (filter.outcome) return "no_matches";
+  return SOURCES.some((source) => connected[source]) ? "no_rows" : "not_connected";
+}
+
 export const LATE = "Late";
 
 /** Two polls, as the server's `late`: an open page turns Late without a re-read. */

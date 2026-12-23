@@ -5945,6 +5945,52 @@ td.row-actions {
   padding-right: var(--space-7);
 }
 
+/* Too narrow for the Last run column: it goes under its row, whole width. A phone stacks every cell instead. */
+@media (40rem < width <= 64rem) {
+  .schedules,
+  .schedules :is(thead, tbody) {
+    display: block;
+  }
+
+  .schedules {
+    overflow: clip;
+  }
+
+  .schedules tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 3.5rem 10.25rem 7.5rem 6.75rem;
+  }
+
+  .schedules th:nth-child(4) {
+    display: none;
+  }
+
+  /* A grid cell's height is no minimum, as a table cell's is. */
+  .schedules td {
+    align-content: center;
+    width: auto;
+    height: auto;
+    min-height: var(--row-height);
+  }
+
+  .schedules td[data-label="Last run"] {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    min-height: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  /* The last run is the frame's bottom edge now; the frame clips its corners. */
+  .schedules tbody > tr:last-child > :is(:first-child, :last-child) {
+    border-radius: 0;
+  }
+
+  .schedules tr.changed > td[data-label="Last run"] {
+    box-shadow: inset 2px 0 0 var(--pending);
+  }
+}
+
 .table-scroll:has(> .schedules) {
   margin-bottom: var(--space-6);
 }

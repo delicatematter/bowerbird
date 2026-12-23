@@ -11,6 +11,7 @@ import {
   OUTCOMES,
   addressOf,
   comparedLines,
+  emptyOf,
   filterOf,
   firstWords,
   hdrWords,
@@ -141,7 +142,7 @@ function Listed(props: {
         </Link>
       </div>
       {list.total === 0 ? (
-        filter.outcome ? <NoMatches clear={() => onFilter({ outcome: null })} /> : <Empty title="No Compare rows" />
+        <Nothing empty={emptyOf(list.connected, filter)} clear={() => onFilter({ outcome: null })} />
       ) : (
         <div className="compare-rows">
           <GridRow grid="compare-row" rowStyle="head" aria-hidden="true">
@@ -156,6 +157,18 @@ function Listed(props: {
       )}
       <MoreOnScroll list={scroll} />
     </>
+  );
+}
+
+function Nothing({ empty, clear }: { empty: ReturnType<typeof emptyOf>; clear: () => void }) {
+  if (empty === "no_matches") return <NoMatches clear={clear} />;
+  if (empty === "no_rows") return <Empty title="No Compare rows" />;
+  return (
+    <Empty title="Sonarr and Radarr are not connected">
+      <Link className="button" to="/settings/connections">
+        Settings › Connections
+      </Link>
+    </Empty>
   );
 }
 

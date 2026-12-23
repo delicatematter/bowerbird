@@ -175,6 +175,7 @@ A download's size and its file's size may differ. The download counts the whole 
 | Case | Shows |
 | --- | --- |
 | nothing in the list | `Empty`: "No" and what it lists, with at most one action |
+| nothing, because what feeds the list is not set up | `Empty`: what is missing, linked to where it is set (Compare) |
 | filters hide everything | `NoMatches`: "Nothing matches" and Clear filters |
 | a search with no answer | "Nothing found" |
 

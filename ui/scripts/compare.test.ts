@@ -6,6 +6,7 @@ import {
   LATE,
   addressOf,
   comparedLines,
+  emptyOf,
   filterOf,
   namedWords,
   openedJob,
@@ -176,6 +177,14 @@ test("with no source stored the right side reads Not connected", () => {
   assert.equal(theirHead({ sonarr: false, radarr: true }), "Radarr");
   assert.equal(theirSides(ROWS.release), "Sonarr");
   assert.equal(theirSides(ROWS.theirNothing), "");
+});
+
+test("an empty list blames the connections only with neither stored and no filter set", () => {
+  const all = { outcome: null };
+  assert.equal(emptyOf({ sonarr: false, radarr: false }, all), "not_connected");
+  assert.equal(emptyOf({ sonarr: true, radarr: false }, all), "no_rows");
+  assert.equal(emptyOf({ sonarr: false, radarr: true }, all), "no_rows");
+  assert.equal(emptyOf({ sonarr: false, radarr: false }, { outcome: "matched" }), "no_matches");
 });
 
 test("opening a row shows the Job behind Bowerbird's nothing, else behind its latest pick", () => {

@@ -318,5 +318,10 @@
     "file": "src/pages/ProfilesStep.tsx",
     "text": "Allow x until x is out",
     "reason": "This setup step explains more than a page does (BEHAVIORS.md 8.12)."
+  },
+  {
+    "file": "src/pages/Compare.tsx",
+    "text": "Sonarr and Radarr are not connected",
+    "reason": "A cause a person must act on, with a link to the fix."
   }
 ]
