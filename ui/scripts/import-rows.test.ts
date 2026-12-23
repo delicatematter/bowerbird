@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adoptInput, asked, matchOf, needsMatch, saysSeasons, seasonAsked, seasonAsks, shortPaths, startsTicked, unsureWords, waitingFirst, withSeason, type Ask, type Listed, type Match, type SeasonAsk } from "../src/import-rows.ts";
+import { adoptInput, asked, isTicked, matchOf, needsMatch, noneUnticks, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withSeason, type Ask, type Listed, type Match, type SeasonAsk } from "../src/import-rows.ts";
 import type { TitleMetadata, TitleSearchOutput } from "../src/types.ts";
 
 const title = (kind: TitleMetadata["kind"], name: string, year: number, tmdb_id: number) => ({ kind, name, year, ids: { tmdb_id }, parts: [] }) as unknown as TitleMetadata;
@@ -14,16 +14,26 @@ const row = (name: string, year?: number): Listed => ({
 const heat = title("film", "Heat", 1995, 949);
 const other = title("film", "The Heat", 2013, 136795);
 
-test("only a sure match starts ticked; an unsure one, several or none wait on a person", () => {
+test("a row with one match starts ticked, sure or not; several or none do not", () => {
   const sure = matchOf({ titles: answer(other, heat), fit: { sure: "yes", ids: [{ tmdb_id: 949 }] } });
   assert.equal(sure.title, heat, "the one that fits, not the first");
   const unsure = matchOf({ titles: answer(heat), fit: { sure: "no", ids: [{ tmdb_id: 949 }] } });
   const several = matchOf({ titles: answer(heat, other), fit: { sure: "several", ids: [{ tmdb_id: 949 }, { tmdb_id: 136795 }] } });
   const none = matchOf({ titles: answer(), fit: { sure: "none", ids: [] } });
-  assert.deepEqual([sure, unsure, several, none].map(startsTicked), [true, false, false, false]);
+  assert.deepEqual([sure, unsure, several, none].map((one) => isTicked(one)), [true, true, false, false]);
   assert.deepEqual([sure, unsure, several, none].map(needsMatch), [false, true, true, true]);
-  assert.deepEqual([startsTicked({}), needsMatch({})], [false, false], "not answered yet");
+  assert.deepEqual([isTicked({}), needsMatch({})], [false, false], "not answered yet");
   assert.equal(several.title, undefined, "nothing is taken as the first of several");
+});
+
+test("a match a person gives ticks the row, unless they unticked it by hand", () => {
+  const given: Match = { sure: "picked", title: heat };
+  const without: Match[] = [{ sure: "several", several: 2 }, { sure: "none" }];
+  assert.deepEqual(without.map((one) => isTicked(one, true)), [false, false], "nothing to import it as");
+  assert.equal(isTicked(given), true);
+  assert.equal(isTicked(given, false), false);
+  assert.deepEqual(without.map(noneUnticks), [false, false], "None leaves them to tick once matched");
+  assert.deepEqual([given, {}].map(noneUnticks), [true, true], "None holds for one not answered yet");
 });
 
 test("rows that wait on a person come first, each part in its order", () => {

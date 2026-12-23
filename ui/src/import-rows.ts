@@ -63,12 +63,15 @@ export function matchOf({ titles, fit }: Pick<TitleSearchOutput, "titles" | "fit
 /** It waits on a person: nothing to take it as, or not surely. */
 export const needsMatch = (match: Match) => match.sure === "no" || match.sure === "several" || match.sure === "none";
 
-/** A sure or chosen match starts ticked; one a person has to look at does not. */
-export const startsTicked = (match: Match) => match.sure === "yes" || match.sure === "picked";
+/** A row with a match is ticked, the suggested one or one a person gave, unless a person ticked it otherwise by hand. */
+export const isTicked = (match: Match, byHand?: boolean) => !!match.title && (byHand ?? true);
+
+/** None passes over a row with no match, so it still ticks once a person gives it one. It holds for one not answered yet. */
+export const noneUnticks = (match: Match) => !!match.title || match.sure === undefined;
 
 /** Rows that wait on a person first: with no sure suggestion, or whose import failed. Each part keeps its order. */
 export function waitingFirst<T extends Listed>(rows: T[], suggested: (row: T) => Match, failed: (row: T) => boolean): T[] {
-  const waits = (row: T) => failed(row) || !startsTicked(suggested(row));
+  const waits = (row: T) => failed(row) || suggested(row).sure === undefined || needsMatch(suggested(row));
   return [...rows.filter(waits), ...rows.filter((row) => !waits(row))];
 }
 
