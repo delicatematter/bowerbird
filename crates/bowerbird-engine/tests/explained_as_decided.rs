@@ -13,7 +13,7 @@ use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
 use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
 use common::World;
 use serde_json::{Value, json};

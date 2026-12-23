@@ -41,7 +41,7 @@ async fn surface() -> Surface {
         &mut registry,
         &store,
         &bus,
-        &bowerbird_rules::Profiles::shipped(),
+        &bowerbird_profiles::Profiles::shipped(),
         &libraries,
         &bowerbird_wants::want::Served {
             // These tests place nothing, and want_add needs a Media path (#2496).
@@ -49,7 +49,7 @@ async fn surface() -> Surface {
             has_indexer: Arc::new(|_| true),
             judged_of: bowerbird_wants::testing::nothing_judged(),
         },
-        &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
+        &(Arc::new(|_: &bowerbird_core::Title| bowerbird_profiles::TrackerOrder::default())
             as bowerbird_wants::want::TrackerOrderOf),
         &bowerbird_wants::testing::default_languages(),
         &bowerbird_wants::testing::no_ask_again(),
@@ -168,7 +168,8 @@ async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
         title.tags
     );
     let first: Part = serde_json::from_value(matched["parts"][0].clone()).unwrap();
-    let parsed = bowerbird_rules::parser::ShowParser.parse("Chernobyl.S01E01.1080p.WEB-DL-GROUP");
+    let parsed =
+        bowerbird_profiles::parser::ShowParser.parse("Chernobyl.S01E01.1080p.WEB-DL-GROUP");
     let path = placed_path(&title, &[&first], &parsed, "mkv", None).unwrap();
     assert!(
         path.as_str().starts_with("Chernobyl (2019)/Season 01/"),

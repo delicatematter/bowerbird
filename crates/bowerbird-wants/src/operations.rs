@@ -9,7 +9,7 @@ use bowerbird_core::{
     PartState, Registry, RegistryError, Scope, Span, Tag, Want, WantDetail, WantState, Warning,
     WarningDetail, date,
 };
-use bowerbird_rules::{LanguagesOf, ProfileSummary, Profiles};
+use bowerbird_profiles::{LanguagesOf, ProfileSummary, Profiles};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -537,7 +537,7 @@ impl Operation for ProfileList {
             new_want_profile_id,
             titles,
             remove_refused,
-            shipped: bowerbird_rules::shipped_profiles(),
+            shipped: bowerbird_profiles::shipped_profiles(),
         })
     }
 }
@@ -1364,7 +1364,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let kept = ProfileId::new("kept");
-        let profile = bowerbird_rules::shipped_profiles()
+        let profile = bowerbird_profiles::shipped_profiles()
             .into_values()
             .next()
             .unwrap();

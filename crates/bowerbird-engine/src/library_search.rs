@@ -14,7 +14,7 @@ use bowerbird_core::{
     CallContext, ComparisonReason, ErrorKind, Operation, OperationError, PartState, Release, Word,
     date,
 };
-use bowerbird_rules::CompiledProfile;
+use bowerbird_profiles::CompiledProfile;
 use bowerbird_wants::want;
 use futures::future::BoxFuture;
 use rusqlite::{Connection, OptionalExtension};

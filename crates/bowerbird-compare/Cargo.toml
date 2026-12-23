@@ -12,7 +12,7 @@ bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-engine.workspace = true
 bowerbird-http.workspace = true
 bowerbird-library.workspace = true
-bowerbird-rules.workspace = true
+bowerbird-profiles.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
 bowerbird-wants.workspace = true

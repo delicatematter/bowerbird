@@ -15,7 +15,7 @@ use bowerbird_core::id::UserId;
 use bowerbird_core::plugin::{IndexerProtocol, MetadataSource};
 use bowerbird_core::{CallContext, Caller, Language, PartState, Release, RuledOut, Tag, TagOrigin};
 use bowerbird_engine::Plugins;
-use bowerbird_rules::{LANGUAGES, NAME_RULES};
+use bowerbird_profiles::{LANGUAGES, NAME_RULES};
 use bowerbird_wants::{tag, want};
 use common::{Uncached, World};
 use serde_json::{Value, json};

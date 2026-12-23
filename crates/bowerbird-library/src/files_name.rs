@@ -5,7 +5,7 @@ use std::path::Path;
 use bowerbird_core::plugin::Parser;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Kind, ParsedRelease};
-use bowerbird_rules::parser::{FilmParser, ShowParser};
+use bowerbird_profiles::parser::{FilmParser, ShowParser};
 
 /// What the names of a Title's video files say it is called.
 #[derive(Debug, Clone, PartialEq, Eq)]

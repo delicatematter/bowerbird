@@ -83,7 +83,7 @@ impl MetadataSource for Source {
 }
 
 /// `hd` (1080p, then 720p) and `uhd` (2160p, then 1080p), both choosing at once.
-fn profiles() -> bowerbird_rules::Profiles {
+fn profiles() -> bowerbird_profiles::Profiles {
     common::profiles(json!({
         "hd": {"levels": [{"resolution": "1080p"}, {"resolution": "720p"}]},
         "uhd": {"levels": [{"resolution": "2160p"}, {"resolution": "1080p"}]},

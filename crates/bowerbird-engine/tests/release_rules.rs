@@ -170,7 +170,7 @@ async fn no_seeders_is_refused_and_unknown_seeders_pass() {
     assert_eq!(decided.judged(unknown)["ruled_out"], Value::Null);
 }
 
-/// Seeders rank by order of magnitude; the cases live in bowerbird-rules' `rank`.
+/// Seeders rank by order of magnitude; the cases live in bowerbird-profiles' `rank`.
 #[tokio::test]
 async fn seeders_rank_by_order_of_magnitude() {
     let (a, b) = ("Dune.2021.1080p.WEB-DL-AAA", "Dune.2021.1080p.WEB-DL-BBB");

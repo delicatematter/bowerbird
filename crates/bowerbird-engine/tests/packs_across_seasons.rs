@@ -17,7 +17,7 @@ use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, Mode, OperationError, Release, Title,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use common::{World, now};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};

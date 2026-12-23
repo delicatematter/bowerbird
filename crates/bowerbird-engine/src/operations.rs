@@ -25,7 +25,7 @@ use bowerbird_library::doctor::{self, Finding};
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_settings::Live;
 use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
 use bowerbird_wants::{DatedPart, PartGroup, by_season, want, warning};
@@ -1886,7 +1886,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
     } in rows
     {
         let title = title_of(connection, &mut titles, &job.title_id)?;
-        let parser = bowerbird_rules::parser::for_kind(title.kind);
+        let parser = bowerbird_profiles::parser::for_kind(title.kind);
         let last_step = job::last_step(connection, &job.id)?;
         let outcome = outcome(connection, &job)?;
         summaries.push(JobSummary {

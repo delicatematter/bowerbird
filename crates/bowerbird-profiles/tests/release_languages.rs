@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::UserId;
 use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Registry};
-use bowerbird_rules::{ChainSettings, Profiles};
+use bowerbird_profiles::{ChainSettings, Profiles};
 use serde_json::{Value, json};
 
 const GB: u64 = 1_000_000_000;
@@ -18,7 +18,7 @@ const GB: u64 = 1_000_000_000;
 fn registry() -> Registry {
     let profiles = Profiles::shipped();
     let mut registry = Registry::default();
-    bowerbird_rules::register(
+    bowerbird_profiles::register(
         &mut registry,
         &profiles,
         Arc::new(ChainSettings::default),

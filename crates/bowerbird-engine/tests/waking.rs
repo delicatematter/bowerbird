@@ -14,7 +14,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{CallContext, Caller, Event, ExternalIds, Kind, PartState};
 use bowerbird_engine::{EngineSettings, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use common::World;
 use serde_json::json;
 

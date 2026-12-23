@@ -53,7 +53,7 @@ fn config(dir: &Path, store: &Store) -> Config {
     );
     let own_folders =
         bowerbird_library::OwnFolders::state(dir).with("the Config folder", config_dir);
-    let profiles = bowerbird_rules::Profiles::new(config.kind().unwrap());
+    let profiles = bowerbird_profiles::Profiles::new(config.kind().unwrap());
     config
         .kind_checked(
             bowerbird_library::validate_library(&own_folders, profiles),

@@ -31,7 +31,7 @@ use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, Mode, PartState, Profile, Release, Scoring,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use common::{World, now};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;

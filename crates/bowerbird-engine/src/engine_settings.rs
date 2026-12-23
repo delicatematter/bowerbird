@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bowerbird_core::{Frequency, Language, LanguagePoints, Span, ValidationError, language_words};
-use bowerbird_rules::{ChainSettings, ChainSettingsOf, LanguagesOf};
+use bowerbird_profiles::{ChainSettings, ChainSettingsOf, LanguagesOf};
 use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

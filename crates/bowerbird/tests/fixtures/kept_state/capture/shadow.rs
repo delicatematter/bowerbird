@@ -14,7 +14,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakePlacer};
 use bowerbird_core::{EventBus, Mode, PartState, Release};
 use bowerbird_engine::{Engine, Plugins, TrackerSettings};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use common::World;
 use tokio::sync::watch;
 
@@ -55,7 +55,7 @@ async fn capture() {
     let tracker = FakeFeed::new(true);
     let plugins = Plugins {
         indexers: common::indexers(vec![("example", tracker.clone())]),
-        profiles: Profiles::new(watch::channel(Arc::new(bowerbird_rules::shipped_profiles())).1),
+        profiles: Profiles::new(watch::channel(Arc::new(bowerbird_profiles::shipped_profiles())).1),
         download_client: None,
         ..world.plugins()
     };

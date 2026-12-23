@@ -223,7 +223,7 @@ fn registry(
         &mut registry,
         store,
         &bus,
-        &bowerbird_rules::Profiles::shipped(),
+        &bowerbird_profiles::Profiles::shipped(),
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         &bowerbird_wants::want::Served {
             // These tests place nothing, and want_add needs a Media path (#2496).
@@ -231,7 +231,7 @@ fn registry(
             has_indexer: Arc::new(|_| true),
             judged_of: bowerbird_wants::testing::nothing_judged(),
         },
-        &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
+        &(Arc::new(|_: &bowerbird_core::Title| bowerbird_profiles::TrackerOrder::default())
             as bowerbird_wants::want::TrackerOrderOf),
         &bowerbird_wants::testing::default_languages(),
         &bowerbird_wants::testing::no_ask_again(),

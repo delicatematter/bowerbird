@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata};
 use bowerbird_core::store::event_log;
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
 use common::{ChangingSource, Uncached, WEEK, World, now};
 use serde_json::{Value, json};

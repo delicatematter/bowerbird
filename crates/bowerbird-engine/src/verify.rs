@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{Container, Tracks, Unchecked};
 use bowerbird_core::{Incomplete, Kind, Quality, RefusalCause, duration_words};
-use bowerbird_rules::{CompiledProfile, Measured, Running};
+use bowerbird_profiles::{CompiledProfile, Measured, Running};
 
 /// The Quality to record, what it was measured at, and why it passed.
 #[derive(Debug, PartialEq, Eq)]

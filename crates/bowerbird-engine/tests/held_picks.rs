@@ -26,7 +26,7 @@ use bowerbird_core::{
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::OwnFolders;
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
 use common::{World, now, read, release_from};
 use serde_json::{Value, json};

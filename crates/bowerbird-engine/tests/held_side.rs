@@ -14,7 +14,7 @@ use bowerbird_core::plugin::{Parser as _, Unchecked};
 use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release};
 use bowerbird_engine::Plugins;
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_rules::parser::FilmParser;
+use bowerbird_profiles::parser::FilmParser;
 use bowerbird_wants::want;
 use common::World;
 use serde_json::{Value, json};
@@ -58,7 +58,7 @@ async fn hold(world: &World, part_id: PartId, held: HeldFile) {
 async fn served(
     world: &World,
     engine: &bowerbird_engine::Engine,
-    profiles: &bowerbird_rules::Profiles,
+    profiles: &bowerbird_profiles::Profiles,
     (title_id, list_input): (TitleId, Value),
     offered: &Release,
     explain_input: Value,

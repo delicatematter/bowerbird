@@ -306,8 +306,8 @@ dependencies = [
  "bowerbird-indexers",
  "bowerbird-library",
  "bowerbird-metadata",
+ "bowerbird-profiles",
  "bowerbird-relay",
- "bowerbird-rules",
  "bowerbird-secrets",
  "bowerbird-settings",
  "bowerbird-ui",
@@ -382,7 +382,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-library",
  "bowerbird-metadata",
- "bowerbird-rules",
+ "bowerbird-profiles",
  "bowerbird-secrets",
  "bowerbird-settings",
  "bowerbird-wants",
@@ -435,7 +435,7 @@ dependencies = [
  "bowerbird-indexers",
  "bowerbird-library",
  "bowerbird-metadata",
- "bowerbird-rules",
+ "bowerbird-profiles",
  "bowerbird-secrets",
  "bowerbird-settings",
  "bowerbird-wants",
@@ -536,7 +536,7 @@ name = "bowerbird-library"
 version = "0.4.0"
 dependencies = [
  "bowerbird-core",
- "bowerbird-rules",
+ "bowerbird-profiles",
  "bowerbird-wants",
  "metrics",
  "regex",
@@ -562,7 +562,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-library",
  "bowerbird-metadata",
- "bowerbird-rules",
+ "bowerbird-profiles",
  "bowerbird-secrets",
  "bowerbird-settings",
  "bowerbird-upstream",
@@ -577,6 +577,19 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "bowerbird-profiles"
+version = "0.4.0"
+dependencies = [
+ "bowerbird-core",
+ "regex",
+ "schemars",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -601,19 +614,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "toml",
-]
-
-[[package]]
-name = "bowerbird-rules"
-version = "0.4.0"
-dependencies = [
- "bowerbird-core",
- "regex",
- "schemars",
- "serde",
- "serde-saphyr",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -678,7 +678,7 @@ version = "0.4.0"
 dependencies = [
  "bowerbird-auth",
  "bowerbird-core",
- "bowerbird-rules",
+ "bowerbird-profiles",
  "bowerbird-settings",
  "futures",
  "metrics",

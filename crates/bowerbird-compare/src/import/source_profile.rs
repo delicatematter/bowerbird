@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use bowerbird_core::LevelResolution::{self, Any, P720, P1080, P2160, Sd};
 use bowerbird_core::id::ProfileId;
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -300,7 +300,7 @@ mod tests {
     /// The item then takes the import's own Profile.
     #[test]
     fn one_whose_profile_was_renamed_or_removed_maps_to_none() {
-        let mut saved = bowerbird_rules::shipped_profiles();
+        let mut saved = bowerbird_profiles::shipped_profiles();
         saved.remove(&ProfileId::new("2160p-compressed"));
         let (_, config) = tokio::sync::watch::channel(std::sync::Arc::new(saved));
         let mapped = profile("Ultra Only", &[19, 31], 19, true).mapped(&Profiles::new(config));
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn every_profile_it_names_is_shipped() {
-        let shipped = bowerbird_rules::shipped_profiles();
+        let shipped = bowerbird_profiles::shipped_profiles();
         for on in [&[1][..], &[7, 19], &[19], &[7]] {
             let (id, _) = profile("Some", on, 7, false).mapped(&Profiles::shipped());
             let id = id.unwrap();

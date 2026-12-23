@@ -24,7 +24,7 @@ use bowerbird_core::{
 use bowerbird_engine::{Engine, OWN, Plugins};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use futures::FutureExt;

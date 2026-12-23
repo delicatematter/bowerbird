@@ -12,7 +12,7 @@ use bowerbird_core::{
 use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body, refuses_the_key,
 };
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use futures::{Stream, StreamExt};
 use reqwest::{Method, Url};
 use schemars::JsonSchema;

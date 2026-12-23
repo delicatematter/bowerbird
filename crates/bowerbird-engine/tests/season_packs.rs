@@ -22,7 +22,7 @@ use bowerbird_core::{
     ExternalIds, Kind, PartState, Release, Scope, Selection, Span, WantDetail, WantState,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use serde_json::{Value, json};

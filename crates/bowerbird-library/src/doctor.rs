@@ -14,7 +14,7 @@ use bowerbird_core::{
     Facts, HdrSeen, Incomplete, Language, Library, LibraryPath, LoggedEvent, MediaPath, PartState,
     Resolution, text_enum,
 };
-use bowerbird_rules::parser::{FilmParser, ShowParser};
+use bowerbird_profiles::parser::{FilmParser, ShowParser};
 use bowerbird_wants::{want, warning};
 use rusqlite::{Connection, OptionalExtension as _};
 use schemars::JsonSchema;

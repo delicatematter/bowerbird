@@ -53,7 +53,7 @@ impl World {
         let (settings_dir, _saved, live) = bowerbird_settings::testing::started(&settings);
         let mut registry = Registry::default();
         let http = HttpClient::new().unwrap();
-        let profiles = bowerbird_rules::Profiles::shipped();
+        let profiles = bowerbird_profiles::Profiles::shipped();
         let engine_settings =
             bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default());
         bowerbird_compare::register(

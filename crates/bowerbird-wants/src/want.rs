@@ -26,7 +26,7 @@ use bowerbird_core::{
     SeasonChange, Selection, Size, Tag, TagOrigin, Title, Want, WantDetail, WantFacts,
     WantProgress, WantState, Warning, WarningKind, counts_toward_done, date,
 };
-use bowerbird_rules::{Fit, Profiles, Rank, TrackerOrder};
+use bowerbird_profiles::{Fit, Profiles, Rank, TrackerOrder};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Params, ToSql, params};
 use schemars::JsonSchema;
@@ -4237,7 +4237,7 @@ pub fn same_named(connection: &Connection, title: &Title) -> Result<Vec<Title>, 
 }
 
 /// The Title and its [`same_named`] Titles, as Decide reads them, for `release_explain`.
-pub fn title_of(store: bowerbird_core::store::Store) -> bowerbird_rules::TitleOf {
+pub fn title_of(store: bowerbird_core::store::Store) -> bowerbird_profiles::TitleOf {
     Arc::new(move |id| {
         let store = store.clone();
         Box::pin(async move {
@@ -8907,7 +8907,7 @@ mod tests {
                 &removed,
                 WarningAnswer::Remove,
                 None,
-                bowerbird_rules::Profiles::shipped().default_profile(),
+                bowerbird_profiles::Profiles::shipped().default_profile(),
                 &all_placeable(),
                 &testing::keep_nowhere(),
                 "user_ada",
@@ -8986,7 +8986,7 @@ mod tests {
                 &open[0].id,
                 WarningAnswer::Keep,
                 None,
-                bowerbird_rules::Profiles::shipped().default_profile(),
+                bowerbird_profiles::Profiles::shipped().default_profile(),
                 &all_placeable(),
                 &testing::keep_nowhere(),
                 "local",
@@ -9015,7 +9015,7 @@ mod tests {
                 &open[0].id,
                 WarningAnswer::Cancel,
                 None,
-                bowerbird_rules::Profiles::shipped().default_profile(),
+                bowerbird_profiles::Profiles::shipped().default_profile(),
                 &all_placeable(),
                 &testing::keep_nowhere(),
                 "local",

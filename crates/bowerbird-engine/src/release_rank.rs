@@ -26,7 +26,7 @@ use crate::last_search;
 use crate::pick::{RankedBy, Subject, judge, ruled_out_words, ruling_rule, stored};
 use crate::{EngineSettings, ScoringSettings};
 use bowerbird_library::media_file;
-use bowerbird_rules::{CompiledProfile, Fit, Scored};
+use bowerbird_profiles::{CompiledProfile, Fit, Scored};
 use bowerbird_settings::SettingsSection;
 use bowerbird_wants::want;
 
@@ -487,7 +487,7 @@ impl Engine {
         input: &Tried,
         profile_id: &ProfileId,
         title: &bowerbird_core::Title,
-    ) -> Result<(bowerbird_rules::CompiledProfile, RankedBy), OperationError> {
+    ) -> Result<(bowerbird_profiles::CompiledProfile, RankedBy), OperationError> {
         let settings: EngineSettings = overlaid(
             &*self.inner.settings.get(),
             &input.engine,

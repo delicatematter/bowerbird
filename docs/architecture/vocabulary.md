@@ -55,7 +55,7 @@ Text a person reads is in sentence case. A product noun keeps its capital wherev
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is, `film` or `show`. It decides how names are parsed and files are named. |
 | Season | `PartGroup`, `DatedPart`, `TitleSeason` | `season`, `seasons` | The season number on a show's Part; `0` holds specials. `PartGroup` is a season in `want_get`, `TitleSeason` one in `title_get`. |
-| Year season | `engine::by_year`, `bowerbird_rules::parser::YEARS` | | A Season numbered by its year (1900 or later), such as `S1933`. It is searched whole, even for one episode, since Releases give no episode number. |
+| Year season | `engine::by_year`, `bowerbird_profiles::parser::YEARS` | | A Season numbered by its year (1900 or later), such as `S1933`. It is searched whole, even for one episode, since Releases give no episode number. |
 | Number | | `number`, `numbers` | A Part's place within its season (the `05` of `S02E05`). |
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04, before the Part exists. |
 | Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection, `future` and `specials`. Parts outside it are `skipped`. |
@@ -480,7 +480,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release and the Title. |
 | Decision | `Decision` | `decision` | One Rule's Verdict and reason for one Release. |
 | Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
-| Rule chain | `RULE_CHAIN` | | The fixed Rules every Release passes. Crate `bowerbird-rules`. |
+| Rule chain | `RULE_CHAIN` | | The fixed Rules every Release passes. Crate `bowerbird-profiles`. |
 | Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release. |
 | Chain settings | `ChainSettings`, `ChainSettingsOf` | `engine.languages`, `storage.allow_unchecked_files`, `matching.skip_names_in_other_languages`, `matching.refuse_unrelated_name` | The settings the Rule chain reads, all taken at one moment. |
 | Name checks | `NameChecks`, `MatchingSettings::names`, `NAME_NOT_THE_TITLES`, `ALIAS_WITHOUT_YEAR` | `matching.skip_names_in_other_languages`, `matching.refuse_unrelated_name` | The `matching` switches a Release's name is judged by, all on unless set: which names count by language, and refusing a Release whose name is none of the Title's though its id agrees. |
@@ -583,7 +583,7 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Shadow plan | `ShadowPlanOutput`, `PlannedChoice`, `PlanTotal`, `TrackerTotal`, `planGroups`, `storageChange` | `shadow_plan`, `choices`, `replaced_bytes`, `trackers` | What going Active would download: every waiting Shadow choice, with its size and what it replaces. A forecast, since Active searches each one again first. |
 | Their nothing | `TheirNothing`, `FileCutoff`, `their_nothing` | `nothing`, `compare_cutoff`, `compare_cutoff_read`, `met`, `not_met`, `no_file`, `not_read`, `not_connected` | Why Sonarr or Radarr chose nothing where Bowerbird chose, from what the last Import read of their file: its cutoff `met` or `not_met`, `no_file`, `not_read` or `not_connected`. |
 | Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, a Feed or a Compare search. Not the Rules' `RuledOut`. |
-| Compare verdict | `CompareVerdict`, `bowerbird_rules::judge`, `OnDisk`, `compareVerdictWords` | `verdict`, `takes`, `turned_down` (`by`), `other_title`, `other_part`, `size_unknown` | What Bowerbird makes of a Not seen row's Release, judged now by its name: Takes, Turned down, Other Title, Other episode or Size unknown. Not the Rules' Verdict. |
+| Compare verdict | `CompareVerdict`, `bowerbird_profiles::judge`, `OnDisk`, `compareVerdictWords` | `verdict`, `takes`, `turned_down` (`by`), `other_title`, `other_part`, `size_unknown` | What Bowerbird makes of a Not seen row's Release, judged now by its name: Takes, Turned down, Other Title, Other episode or Size unknown. Not the Rules' Verdict. |
 
 | Outcome | snake_case | When |
 |---|---|---|

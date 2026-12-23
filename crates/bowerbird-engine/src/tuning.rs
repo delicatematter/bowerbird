@@ -9,7 +9,7 @@ use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{ErrorKind, OperationError, Profile, Release, Scoring, Title};
 use bowerbird_library::media_file;
-use bowerbird_rules::{CompiledProfile, Provenance};
+use bowerbird_profiles::{CompiledProfile, Provenance};
 use bowerbird_wants::want;
 use futures::StreamExt;
 use rusqlite::Connection;

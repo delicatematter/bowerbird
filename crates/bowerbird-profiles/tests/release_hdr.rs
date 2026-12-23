@@ -3,7 +3,7 @@
 
 use bowerbird_core::plugin::Parser;
 use bowerbird_core::{Hdr, HdrFrom};
-use bowerbird_rules::parser::{FilmParser, ShowParser};
+use bowerbird_profiles::parser::{FilmParser, ShowParser};
 
 fn hdr(name: &str) -> (Option<Hdr>, Option<HdrFrom>) {
     let quality = FilmParser.parse(name).quality;

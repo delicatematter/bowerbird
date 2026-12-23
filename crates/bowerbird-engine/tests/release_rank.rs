@@ -20,7 +20,7 @@ use bowerbird_core::{
     Title,
 };
 use bowerbird_engine::{Engine, Plugins, scoring_of};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::tag;
 use common::{Saving, World, now};
 use futures::FutureExt as _;

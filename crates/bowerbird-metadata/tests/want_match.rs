@@ -71,7 +71,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let store = bowerbird_wants::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
-    let profiles = bowerbird_rules::Profiles::shipped();
+    let profiles = bowerbird_profiles::Profiles::shipped();
     bowerbird_wants::register(
         &mut registry,
         &store,
@@ -84,7 +84,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
             has_indexer: Arc::new(|_| true),
             judged_of: bowerbird_wants::testing::nothing_judged(),
         },
-        &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
+        &(Arc::new(|_: &bowerbird_core::Title| bowerbird_profiles::TrackerOrder::default())
             as bowerbird_wants::want::TrackerOrderOf),
         &bowerbird_wants::testing::default_languages(),
         &bowerbird_wants::testing::no_ask_again(),

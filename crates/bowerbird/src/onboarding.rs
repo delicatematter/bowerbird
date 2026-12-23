@@ -13,7 +13,7 @@ use bowerbird_core::{
     OperationError, Profile, Registry, RegistryError,
 };
 use bowerbird_library::onboarding;
-use bowerbird_rules::{Asked, LevelSummary, asked_at_setup};
+use bowerbird_profiles::{Asked, LevelSummary, asked_at_setup};
 use bowerbird_settings::config::{Change, Config, ConfigError, Item};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

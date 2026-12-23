@@ -8,7 +8,7 @@ use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{
     Kind, Library, MediaPath, PlacementRule, SaveItems, Tag, Title, ValidationError,
 };
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 pub use bowerbird_wants::want::TitleMediaPaths;
 use schemars::JsonSchema;
 use serde::Serialize;

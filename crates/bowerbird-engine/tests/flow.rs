@@ -24,7 +24,7 @@ use bowerbird_core::{
 use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, Stage, StepOutcome, StepResult,
 };
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::{Uncached, WEEK, World};
 use rusqlite::OptionalExtension;
@@ -2654,7 +2654,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
                     bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default()),
                 ),
             },
-            &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
+            &(Arc::new(|_: &bowerbird_core::Title| bowerbird_profiles::TrackerOrder::default())
                 as bowerbird_wants::want::TrackerOrderOf),
             &bowerbird_wants::testing::default_languages(),
             &bowerbird_wants::testing::no_ask_again(),

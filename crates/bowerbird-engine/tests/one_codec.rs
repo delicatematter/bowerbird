@@ -5,7 +5,7 @@ use bowerbird_core::{Audio, Codec};
 use bowerbird_files::process::HeaderReader;
 use bowerbird_files::process::testing::sequence_header::Hevc;
 use bowerbird_files::process::testing::{self, Track, Video};
-use bowerbird_rules::parser::FilmParser;
+use bowerbird_profiles::parser::FilmParser;
 
 #[tokio::test]
 async fn a_track_and_a_release_naming_the_same_codec_are_equal() {

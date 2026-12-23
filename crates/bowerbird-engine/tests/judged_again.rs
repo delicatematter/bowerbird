@@ -15,7 +15,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, ProfileId, UserId};
 use bowerbird_core::{CallContext, Caller, Mode, PartState, Profile, Release};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use common::{World, now};
 use serde_json::{Value, json};
 use tokio::sync::watch;

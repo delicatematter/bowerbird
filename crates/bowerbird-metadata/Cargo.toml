@@ -46,7 +46,7 @@ tokio = { workspace = true, features = ["test-util"] }
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-library.workspace = true
-bowerbird-rules.workspace = true
+bowerbird-profiles.workspace = true
 axum.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
 bowerbird-metadata = { path = ".", features = ["testing"] }

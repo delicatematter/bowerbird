@@ -15,7 +15,7 @@ use bowerbird_core::{
     WantState, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::{DAY, World, now};
 use futures::FutureExt as _;

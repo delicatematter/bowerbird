@@ -11,7 +11,7 @@ use crate::common;
 use bowerbird_core::id::UserId;
 use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Registry};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use common::World;
 use serde_json::{Value, json};
 

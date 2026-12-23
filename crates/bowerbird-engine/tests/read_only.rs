@@ -48,7 +48,7 @@ async fn probed(world: &World, media_path: &str, read_only: bool) -> Vec<Event> 
         .collect()
 }
 
-fn hd() -> bowerbird_rules::Profiles {
+fn hd() -> bowerbird_profiles::Profiles {
     common::profiles(json!({"hd": {
         "levels": [{"resolution": "1080p"}],
     }}))
@@ -248,7 +248,7 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
                 &id,
                 WarningAnswer::Keep,
                 None,
-                bowerbird_rules::Profiles::shipped().default_profile(),
+                bowerbird_profiles::Profiles::shipped().default_profile(),
                 &want::all_placeable(),
                 &media_path_storage::keep_read_only(),
                 "someone",
@@ -296,7 +296,7 @@ async fn a_kept_read_only_warning_stays_closed_until_the_root_turns_read_only_ag
                 &id,
                 WarningAnswer::Keep,
                 None,
-                bowerbird_rules::Profiles::shipped().default_profile(),
+                bowerbird_profiles::Profiles::shipped().default_profile(),
                 &want::all_placeable(),
                 &media_path_storage::keep_read_only(),
                 "someone",
@@ -327,7 +327,7 @@ async fn keep(world: &World) {
                 &id,
                 WarningAnswer::Keep,
                 None,
-                bowerbird_rules::Profiles::shipped().default_profile(),
+                bowerbird_profiles::Profiles::shipped().default_profile(),
                 &want::all_placeable(),
                 &media_path_storage::keep_read_only(),
                 "someone",

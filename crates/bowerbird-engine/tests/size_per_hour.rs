@@ -21,7 +21,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{CallContext, Caller, PartState, Release};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
 use common::World;
 use futures::FutureExt as _;

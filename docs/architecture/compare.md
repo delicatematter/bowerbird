@@ -207,7 +207,7 @@ The first cause that holds is given. A kept search that would take nothing then 
 **Because:** the store keeps no listing time, and a new field would be empty on every Part already stored. A Title made after their grab, as after the first read mostly, is judged instead: Bowerbird did not know it then. The cost: a Part made again under a new id reads the newer time.
 
 ### A Not seen row carries a verdict on their Release
-**Chose:** `compare_list` judges each Not seen row's Release through `bowerbird_rules::judge`, the path `release_explain` uses. It gives the stored Title with its aliases and Tags, the other Titles of the same name, their grab's size, the row's Part count and the file held at their grab. It judges every such row, off the store.
+**Chose:** `compare_list` judges each Not seen row's Release through `bowerbird_profiles::judge`, the path `release_explain` uses. It gives the stored Title with its aliases and Tags, the other Titles of the same name, their grab's size, the row's Part count and the file held at their grab. It judges every such row, off the store.
 **Over:** a judge of Compare's own; judging only the rows served; asking a Tracker.
 **Because:** one path keeps one set of rules (#1771). The held file is measured by `bowerbird_engine::held_measured`, Decide's measure: a multi-episode file's bytes split across its Parts, over its own running time when its container gives one.
 **Revisit if:** a verdict and Decide disagree.

@@ -13,7 +13,7 @@ use bowerbird_core::{
     PartState, Quality, Release, SearchTerms, Spoken, Title, language_words,
 };
 use bowerbird_core::{Comparison, ComparisonReason, DecidedBy, Fact, Score, words};
-use bowerbird_rules::{
+use bowerbird_profiles::{
     ChainDecision, CompiledProfile, Fit, Measured, OnDisk, Provenance, Rank, Running, Scored,
     TrackerOrder, Unmet,
 };
@@ -1267,7 +1267,7 @@ pub(crate) fn held(
 ) -> Result<HeldParts, (RuledOut, String)> {
     let not_held = |reason: String| (RuledOut::Parts, reason);
     if parsed.extras {
-        return Err(not_held(bowerbird_rules::EXTRAS_REFUSED.into()));
+        return Err(not_held(bowerbird_profiles::EXTRAS_REFUSED.into()));
     }
     let own: Vec<&Part> = parts.iter().filter(|p| job_parts.contains(&p.id)).collect();
     if own.iter().all(|part| part.season.is_none()) {
@@ -1528,7 +1528,7 @@ mod tests {
     use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
     use bowerbird_core::plugin::ReleaseDates;
     use bowerbird_core::{DownloadLink, ExternalIds, Kind, Profile};
-    use bowerbird_rules::parser::{FilmParser, ShowParser};
+    use bowerbird_profiles::parser::{FilmParser, ShowParser};
     use serde_json::{Value, json};
 
     use bowerbird_core::plugin::DownloadFile;
@@ -1614,7 +1614,7 @@ mod tests {
 
     fn older(id: &str) -> CompiledProfile {
         let id = ProfileId::new(id);
-        let older = bowerbird_rules::older_profiles().remove(&id).unwrap();
+        let older = bowerbird_profiles::older_profiles().remove(&id).unwrap();
         CompiledProfile::new(&id, &older).unwrap()
     }
 
@@ -2713,7 +2713,7 @@ mod tests {
         assert_eq!(judged[4].outcome, StepOutcome::Rejected);
         assert_eq!(
             judged[4].decision.as_ref().map(|d| d.rules.len()),
-            Some(bowerbird_rules::RULE_CHAIN.len()),
+            Some(bowerbird_profiles::RULE_CHAIN.len()),
             "every Rule runs after a reject"
         );
         assert_eq!(judged[5].reason, "Level 2, 720p, revision 2");

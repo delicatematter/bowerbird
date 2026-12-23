@@ -24,7 +24,7 @@ async fn call(
     registry.call(context, name, input).await.unwrap()
 }
 
-fn uhd() -> bowerbird_rules::Profiles {
+fn uhd() -> bowerbird_profiles::Profiles {
     common::profiles(serde_json::json!({ "uhd": {
         "levels": [{ "resolution": "2160p" }],
     }}))

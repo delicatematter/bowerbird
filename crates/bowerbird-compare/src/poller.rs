@@ -7,7 +7,7 @@ use bowerbird_core::store::Store;
 use bowerbird_core::{ErrorKind, EventBus, Nudge, Reached, date};
 use bowerbird_engine::Engine;
 use bowerbird_http::HttpClient;
-use bowerbird_rules::{LanguagesOf, Profiles};
+use bowerbird_profiles::{LanguagesOf, Profiles};
 use bowerbird_secrets::{SecretUse, Secrets};
 use bowerbird_settings::Live;
 use bowerbird_wants::warning;

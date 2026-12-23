@@ -60,7 +60,7 @@ fn engine(world: &World, feed: &Arc<FakeFeed>) -> Engine {
     world.engine(world.settings(), plugins)
 }
 
-fn hd() -> bowerbird_rules::Profiles {
+fn hd() -> bowerbird_profiles::Profiles {
     common::profiles(json!({"hd": {
         "levels": [{"resolution": "1080p"}],
     }}))

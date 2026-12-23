@@ -61,7 +61,7 @@ fn one_each(wants: u32) -> Vec<(i64, u32, u32)> {
         .collect()
 }
 
-fn profiles() -> bowerbird_rules::Profiles {
+fn profiles() -> bowerbird_profiles::Profiles {
     common::profiles(json!({"hd": {"levels": [{"resolution": "1080p"}]}}))
 }
 

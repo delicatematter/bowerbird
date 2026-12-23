@@ -1404,7 +1404,7 @@ pub(crate) mod testing {
         EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, Revision, Scope, Storage,
     };
     use bowerbird_library::{LibraryConfig, NewMediaFile};
-    use bowerbird_rules::Profiles;
+    use bowerbird_profiles::Profiles;
     use bowerbird_settings::Live;
     use bowerbird_wants::want::NewWant;
 

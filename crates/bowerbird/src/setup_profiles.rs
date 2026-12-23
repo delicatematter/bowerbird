@@ -8,7 +8,7 @@ use std::path::Path;
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{Library, Profile};
-use bowerbird_rules::{RETIRED, older_profiles, shipped_profiles};
+use bowerbird_profiles::{RETIRED, older_profiles, shipped_profiles};
 use bowerbird_settings::config::{
     ids_before_load, is_set_up, mark_set_up, rename_before_load, rewrite_before_load,
     write_before_load,

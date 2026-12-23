@@ -19,7 +19,7 @@ bowerbird-library = { path = "crates/bowerbird-library" }
 bowerbird-metadata = { path = "crates/bowerbird-metadata" }
 bowerbird-files = { path = "crates/bowerbird-files" }
 bowerbird-relay = { path = "crates/bowerbird-relay" }
-bowerbird-rules = { path = "crates/bowerbird-rules" }
+bowerbird-profiles = { path = "crates/bowerbird-profiles" }
 bowerbird-secrets = { path = "crates/bowerbird-secrets" }
 bowerbird-settings = { path = "crates/bowerbird-settings" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }

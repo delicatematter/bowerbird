@@ -11,7 +11,7 @@ use bowerbird_core::id::{IndexerId, ProfileId, TitleId, UserId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, PartState, Release, Scope};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::{World, now};
 use serde_json::json;

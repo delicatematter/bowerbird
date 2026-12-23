@@ -11,7 +11,7 @@ use bowerbird_core::{
 };
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
 use bowerbird_library::{LibraryConfig, media_file, media_path_storage};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

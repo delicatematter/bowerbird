@@ -14,7 +14,7 @@ use bowerbird_core::plugin::{IndexerProtocol, StorageProbe};
 use bowerbird_core::{CallContext, Caller, Library, PartState, Registry, WantState, WarningKind};
 use bowerbird_engine::{Indexers, Plugins};
 use bowerbird_library::{LibraryConfig, media_path_storage};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::{want, warning};
 use common::World;
 use serde_json::{Value, json};

@@ -14,7 +14,7 @@ use bowerbird_core::plugin::Parser as _;
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{ErrorKind, EventBus, Library, LibraryPath, OperationError, Part, Title};
-use bowerbird_rules::parser::ShowParser;
+use bowerbird_profiles::parser::ShowParser;
 use bowerbird_wants::{want, warning};
 use rusqlite::Connection;
 

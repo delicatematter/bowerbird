@@ -45,7 +45,7 @@ pub fn no_refresh_queue() -> crate::want::RefreshQueueOf {
 }
 
 /// `engine.languages` at its default: for a test with no engine, whose setting it is.
-pub fn default_languages() -> bowerbird_rules::LanguagesOf {
+pub fn default_languages() -> bowerbird_profiles::LanguagesOf {
     Arc::new(|| vec![bowerbird_core::Language::Original.into()])
 }
 

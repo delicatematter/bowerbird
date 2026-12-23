@@ -17,7 +17,7 @@ use bowerbird_core::{
     PartState, Quality, Release, SearchTerms, Size, Tag, Title, date, languages_words,
 };
 use bowerbird_library::media_file;
-use bowerbird_rules::{
+use bowerbird_profiles::{
     CompiledProfile, DecideOf, Decided, Profiles, REJECT_DISC, TITLE_MATCH, TrackerOrder, Unmet,
 };
 use bowerbird_settings::Live;
@@ -475,7 +475,7 @@ fn named(
     orders: &[EpisodeOrder],
     name: &str,
 ) -> Result<(Vec<PartId>, Vec<PartId>), OperationError> {
-    let parsed = bowerbird_rules::parser::for_kind(title.kind).parse(name);
+    let parsed = bowerbird_profiles::parser::for_kind(title.kind).parse(name);
     let names_none = parsed.seasons.is_empty()
         && parsed.numbers.is_empty()
         && parsed.absolute_numbers.is_empty()
@@ -578,7 +578,7 @@ pub(crate) fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<Stri
         RuledOut::Rules => {
             let rule = ruling_rule(judged);
             // The row names the language nowhere else; `audio` reads it as the reason, not a fact.
-            if rule == Some(bowerbird_rules::LANGUAGES) {
+            if rule == Some(bowerbird_profiles::LANGUAGES) {
                 return Some(format!("{} audio", languages_words(&judged.audio)));
             }
             ruled_out.short(rule)
@@ -637,7 +637,7 @@ fn judge_for(
     let order = &by.order;
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let wanted = subject.wanted(&by.read, &orders, pack_for, job_parts);
-    let parser = bowerbird_rules::parser::for_kind(subject.title.kind);
+    let parser = bowerbird_profiles::parser::for_kind(subject.title.kind);
     let (judged, best) = decide::decide(parser, profile, &wanted, order, &by.used, releases);
     let mut sequence: Vec<usize> = (0..judged.len()).collect();
     // Best first, then the rest Decide accepts, then those ruled out, each by Decide's rank.
@@ -668,7 +668,7 @@ fn pick_parts(
     job_parts: &[PartId],
 ) -> Result<Vec<PartId>, String> {
     let parsed =
-        bowerbird_rules::parser::for_kind(subject.title.kind).parse_release(&judged.release);
+        bowerbird_profiles::parser::for_kind(subject.title.kind).parse_release(&judged.release);
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = judged.release.published_at.as_deref();
     let named = decide::named(&parsed, published_at, &subject.parts, &orders, asked);
@@ -731,7 +731,7 @@ fn own_parts(job_parts: &[PartId], asked: &[PartId], covered: &[PartId]) -> Opti
 
 /// Whether its name holds a whole season.
 fn is_pack(subject: &Subject, release: &Release) -> bool {
-    let parsed = bowerbird_rules::parser::for_kind(subject.title.kind).parse_release(release);
+    let parsed = bowerbird_profiles::parser::for_kind(subject.title.kind).parse_release(release);
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = release.published_at.as_deref();
     let named = decide::named(&parsed, published_at, &subject.parts, &orders, &[]);
@@ -745,7 +745,7 @@ fn held_word(subject: &Subject, judged: &Judged, asked: &[PartId]) -> Option<&'s
         return None;
     }
     let parsed =
-        bowerbird_rules::parser::for_kind(subject.title.kind).parse_release(&judged.release);
+        bowerbird_profiles::parser::for_kind(subject.title.kind).parse_release(&judged.release);
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = judged.release.published_at.as_deref();
     let named: Vec<&Part> =
@@ -907,7 +907,7 @@ fn explained(
     read: DecideSettings,
     offered: Vec<Release>,
 ) -> Vec<Decided> {
-    let parser = bowerbird_rules::parser::for_kind(subject.title.kind);
+    let parser = bowerbird_profiles::parser::for_kind(subject.title.kind);
     // A running Download does not change what Decide makes of a Release: the Parts it holds
     // are judged as the Job's own.
     subject.elsewhere.clear();
@@ -1369,7 +1369,7 @@ impl Engine {
                 "release_name needs the Title's ids",
             ));
         }
-        let parsed = bowerbird_rules::parser::for_kind(kind).parse(&name);
+        let parsed = bowerbird_profiles::parser::for_kind(kind).parse(&name);
         let mut subject = self
             .unsaved(kind, &ids, tags, |part| {
                 (parsed.seasons.is_empty()

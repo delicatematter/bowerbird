@@ -11,7 +11,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{ReleaseListInput, ReleaseListOutput};
 use bowerbird_library::media_file;
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
 use rusqlite::{Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};

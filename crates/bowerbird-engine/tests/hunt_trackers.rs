@@ -170,7 +170,7 @@ const BEST: &str = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
 const NEXT: &str = "Glass.Orchard.2019.1080p.WEB-DL.x265-B";
 
 /// `p` takes 2160p, else 1080p, at once.
-fn at_once() -> bowerbird_rules::Profiles {
+fn at_once() -> bowerbird_profiles::Profiles {
     common::profiles(json!({"p": {
         "levels": [{"resolution": "2160p"}, {"resolution": "1080p"}],
     }}))

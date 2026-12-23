@@ -61,7 +61,7 @@ fn offer(indexer: &str, name: &str, gb: u64, seeders: u32) -> Release {
 }
 
 /// Two Levels, 2160p first, chosen at once; no size range, so the larger wins in a Level.
-fn profiles() -> bowerbird_rules::Profiles {
+fn profiles() -> bowerbird_profiles::Profiles {
     common::profiles(serde_json::json!({"p": {
         "levels": [{"resolution": "2160p"}, {"resolution": "1080p"}],
     }}))

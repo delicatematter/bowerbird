@@ -17,7 +17,7 @@ use bowerbird_core::{
     Limit, Offset, Operation, OperationError, Page, Part, PartState, Quality, Span, Title, date,
 };
 use bowerbird_library::media_file;
-use bowerbird_rules::{
+use bowerbird_profiles::{
     ChainSettings, CompiledProfile, HeldFiles, OnDisk, Profiles, ReleaseExplain,
     ReleaseExplainInput, ReleaseInput, TITLE_MATCH, Unmet,
 };
@@ -333,7 +333,7 @@ struct NamedNumbers {
 impl NamedNumbers {
     /// `named`, the numbers `named_differs` reads, and the quality the name reads to.
     fn read(kind: Kind, release: &str) -> (Option<String>, Self, Quality) {
-        let parsed = bowerbird_rules::parser::for_kind(kind).parse(release);
+        let parsed = bowerbird_profiles::parser::for_kind(kind).parse(release);
         let span = |values: &[u32]| Some((*values.iter().min()?, *values.iter().max()?));
         let named = match (span(&parsed.seasons), span(&parsed.numbers)) {
             (Some((season, _)), Some((first, last))) => Some(episode_span(season, first, last)),
@@ -825,7 +825,7 @@ fn compare(
         };
         let step = chosen.get(&(job_id.clone(), release_name.clone()));
         let taken = !gone.contains(&(job_id.clone(), release_name.clone()));
-        let read = bowerbird_rules::parser::for_kind(title.kind)
+        let read = bowerbird_profiles::parser::for_kind(title.kind)
             .parse(&release_name)
             .quality;
         let held = held_by_job.get(&job_id);
@@ -883,7 +883,9 @@ fn compare(
             let took = (search.took.as_ref())
                 .filter(|took| !chosen_by_us.contains(&(key.clone(), took.to_lowercase())));
             if let Some(took) = took {
-                let took_read = bowerbird_rules::parser::for_kind(kind).parse(took).quality;
+                let took_read = bowerbird_profiles::parser::for_kind(kind)
+                    .parse(took)
+                    .quality;
                 entry.bowerbird.push((
                     record.at,
                     BowerbirdLine {
@@ -1730,7 +1732,7 @@ fn verdict(
             named: named.clone(),
         });
     }
-    let judged = bowerbird_rules::judge(
+    let judged = bowerbird_profiles::judge(
         profile,
         chain,
         (&judging.title, &judging.same_named),

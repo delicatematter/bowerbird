@@ -21,7 +21,7 @@ use bowerbird_core::{
     CallContext, Caller, Nudge, PartState, Release, RemoveWhen, SeedingRule, date,
 };
 use bowerbird_engine::{DownloadSettings, Engine, Plugins, SeedingRules};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_settings::Live;
 use bowerbird_wants::want;
 use common::{Saved, World, fixed, managed};

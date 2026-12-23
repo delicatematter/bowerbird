@@ -6,11 +6,11 @@ use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
     ContainerReader, DownloadClient, IndexerProtocol, MetadataSource, Placer, Processor,
 };
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 
 /// The plugins a Job runs over. Built once in `main.rs`. A missing download client fails
 /// Fetch with the reason recorded. The Parser is not one:
-/// `bowerbird_rules::parser::for_kind` picks it by the Title's Kind.
+/// `bowerbird_profiles::parser::for_kind` picks it by the Title's Kind.
 #[derive(Clone)]
 pub struct Plugins {
     /// Matches pending Wants as the worker paces them.

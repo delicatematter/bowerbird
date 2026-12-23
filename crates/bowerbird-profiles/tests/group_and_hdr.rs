@@ -4,7 +4,7 @@ use bowerbird_core::plugin::Parser;
 use bowerbird_core::{
     Audio, Codec, HardcodedSubs, Hdr, ParsedRelease, Resolution, Revision, Source,
 };
-use bowerbird_rules::parser::{FilmParser, ShowParser};
+use bowerbird_profiles::parser::{FilmParser, ShowParser};
 
 fn film(name: &str) -> ParsedRelease {
     FilmParser.parse(name)

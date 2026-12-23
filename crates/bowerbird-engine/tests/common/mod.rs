@@ -36,7 +36,7 @@ use bowerbird_engine::{
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::{LibraryConfig, media_path_storage};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_settings::{Live, SavedSettings, Settings};
 use bowerbird_wants::want::{self, NewWant};
 use bowerbird_wants::warning;
@@ -300,7 +300,7 @@ impl World {
             engine.served().judged_of,
         );
         bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
-        bowerbird_rules::register(
+        bowerbird_profiles::register(
             &mut registry,
             profiles,
             engine.chain_settings_of(),
@@ -335,7 +335,7 @@ impl World {
                 has_indexer: Arc::new(|_| true),
                 judged_of,
             },
-            &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
+            &(Arc::new(|_: &bowerbird_core::Title| bowerbird_profiles::TrackerOrder::default())
                 as want::TrackerOrderOf),
             &bowerbird_wants::testing::default_languages(),
             ask_again_of,

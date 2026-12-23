@@ -36,7 +36,7 @@ use bowerbird_library::{
     media_path_storage, missing_from_disk, naming, onboarding,
 };
 use bowerbird_metadata::{Matched, NoMatch};
-use bowerbird_rules::{
+use bowerbird_profiles::{
     CompiledProfile, Measured, OnDisk, Profiles, Provenance, Running, TrackerOrder,
 };
 use bowerbird_settings::Live;
@@ -3597,7 +3597,7 @@ impl Engine {
     }
 
     /// The settings the Rule chain reads, for `release_explain` and the Check.
-    pub fn chain_settings_of(&self) -> bowerbird_rules::ChainSettingsOf {
+    pub fn chain_settings_of(&self) -> bowerbird_profiles::ChainSettingsOf {
         crate::engine_settings::chain_settings_of(
             self.inner.settings.clone(),
             self.inner.storage.clone(),
@@ -4172,7 +4172,7 @@ impl Engine {
             }
         };
         let found = releases.len();
-        let parser = bowerbird_rules::parser::for_kind(title.kind);
+        let parser = bowerbird_profiles::parser::for_kind(title.kind);
         let (decide_title, job_parts) = (title.clone(), job.part_ids.clone());
         let missed_job = job.id.clone();
         let terms = asked_terms(&steps);
@@ -5399,7 +5399,7 @@ impl Engine {
         files: &[DownloadFile],
         now: i64,
     ) -> Option<FileList> {
-        let parsed = bowerbird_rules::parser::for_kind(title.kind).parse_release(release);
+        let parsed = bowerbird_profiles::parser::for_kind(title.kind).parse_release(release);
         if title.kind != Kind::Show || !parsed.is_season_pack() {
             return Some(FileList::Holds);
         }
@@ -6146,7 +6146,7 @@ impl Engine {
                 same_named: &inputs.same_named,
                 file_lists: &inputs.file_lists,
             };
-            let parser = bowerbird_rules::parser::for_kind(title.kind);
+            let parser = bowerbird_profiles::parser::for_kind(title.kind);
             let (judged, _) = decide::decide(parser, &profile, &wanted, &order, &used, releases);
             (judged, profile, order)
         })
@@ -7402,7 +7402,7 @@ impl Engine {
         // The Release names quality and edition better than a file inside it; Verify
         // corrects the resolution from the container. Every video is verified before any
         // is placed, so a refused Release leaves nothing in the Library.
-        let parser = bowerbird_rules::parser::for_kind(title.kind);
+        let parser = bowerbird_profiles::parser::for_kind(title.kind);
         // Every Part of the Title, so the Release's running time is Decide's (#2395).
         let parts = all_parts.clone();
         let wanted_ids: Vec<PartId> = wanted.iter().map(|part| part.id.clone()).collect();
@@ -9044,7 +9044,7 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
 /// searched whole, even for one episode (BEHAVIORS.md 3.35).
 fn by_year(numbering: Numbering, season: Option<u32>) -> bool {
     numbering == Numbering::Seasons
-        && season.is_some_and(|season| bowerbird_rules::parser::YEARS.contains(&season))
+        && season.is_some_and(|season| bowerbird_profiles::parser::YEARS.contains(&season))
 }
 
 /// A season pack Decide took under another Episode order's season (#1743): its aired
@@ -9053,7 +9053,7 @@ fn under_another_order(title: &Title, release: &Release, held: &[Part]) -> bool 
     if title.kind != Kind::Show {
         return false;
     }
-    let parsed = bowerbird_rules::parser::for_kind(title.kind).parse_release(release);
+    let parsed = bowerbird_profiles::parser::for_kind(title.kind).parse_release(release);
     let in_pack = |part: &Part| part.season.is_some_and(|s| parsed.seasons.contains(&s));
     parsed.is_season_pack()
         && held.iter().any(|part| part.season.is_some())
@@ -9073,7 +9073,7 @@ fn read_as(
     orders: &[EpisodeOrder],
     files: &[DownloadFile],
 ) -> Vec<(PartId, PartNumber)> {
-    let parsed = bowerbird_rules::parser::for_kind(title.kind).parse_release(release);
+    let parsed = bowerbird_profiles::parser::for_kind(title.kind).parse_release(release);
     let evidence = Evidence::of(&parsed, release.published_at.as_deref());
     let orders = Orders::new(orders, parts);
     if title.kind == Kind::Show && parsed.is_season_pack() {
@@ -9336,7 +9336,7 @@ async fn any_held(
     orders: &[EpisodeOrder],
     releases: &[Release],
 ) -> bool {
-    let parser = bowerbird_rules::parser::for_kind(title.kind);
+    let parser = bowerbird_profiles::parser::for_kind(title.kind);
     let job_parts: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
     let parts = parts.to_vec();
     let orders = orders.to_vec();
@@ -9728,7 +9728,7 @@ fn held_file(
             let recognized = file.recognized.as_ref();
             let name = (file.from_release())
                 .unwrap_or_else(|| file.path.as_str().rsplit('/').next().unwrap_or_default());
-            let parsed = bowerbird_rules::parser::for_kind(kind)
+            let parsed = bowerbird_profiles::parser::for_kind(kind)
                 .parse(name)
                 .listed_as(
                     (file.category_language).or_else(|| recognized?.category_language),
@@ -9955,7 +9955,7 @@ impl HeldJudgment {
     pub(crate) fn of(profile: &CompiledProfile, file: &Held, held_in: Spoken) -> Self {
         let (level, unmet) = match profile.fit(&file.quality, file.measured) {
             Ok(fit) => (Some(fit.level), None),
-            Err(bowerbird_rules::Unmet::PreRelease(_)) => (None, None),
+            Err(bowerbird_profiles::Unmet::PreRelease(_)) => (None, None),
             Err(unmet) => (None, Some(profile.unmet_words(unmet, file.measured))),
         };
         Self {
@@ -10831,7 +10831,7 @@ fn shadowed(
         _ => (None, None),
     };
     let parts = held.len().max(1) as u64;
-    let quality = bowerbird_rules::parser::for_kind(title.kind)
+    let quality = bowerbird_profiles::parser::for_kind(title.kind)
         .parse_release(release)
         .quality
         .with_size(size.or(release.bytes.map(|bytes| bytes / parts)));

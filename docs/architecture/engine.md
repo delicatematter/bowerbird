@@ -72,7 +72,7 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 **Because:** Trackers come from Config, which can be empty at start, and `serve` must be up for a person to add them. Pacing reads Job history, where a Job that failed at once looks like a search. Wants imported before the first Tracker would then wait for the backlog search instead of being searched at once ([#535]).
 
 ### Tests fake Indexers, so only Indexers are a plugin
-**Chose:** `Plugins.indexers` is a closure over `bowerbird_indexers::Indexers::indexers`, set in `main.rs`. Profiles, media files, the Matcher and the Parsers are concrete crates the engine depends on. `bowerbird_rules::parser::for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`.
+**Chose:** `Plugins.indexers` is a closure over `bowerbird_indexers::Indexers::indexers`, set in `main.rs`. Profiles, media files, the Matcher and the Parsers are concrete crates the engine depends on. `bowerbird_profiles::parser::for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`.
 **Over:** one pattern for all: every piece a plugin, or every piece a direct dependency.
 **Because:** the closure keeps the engine off `bowerbird_indexers` and its protocols, and tests hand it fake Indexers. The others have one implementation each and no test fakes them, so a trait would only hide it. A new piece per Kind follows the same test: a plugin if tests fake it, else a `for_kind` function.
 **Revisit if:** a Kind needs a Parser or Matcher that tests must fake.
@@ -82,7 +82,7 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 [choosing.md](choosing.md) holds the rule for which Release is better. These entries hold how a Job applies it.
 
 ### Among equals: the Revision, seeders, the Release id
-**Chose:** `bowerbird_rules::Rank` compares the score, then the larger size per hour. When both are equal it takes, in order:
+**Chose:** `bowerbird_profiles::Rank` compares the score, then the larger size per hour. When both are equal it takes, in order:
 
 1. the higher Revision (PROPER, REPACK)
 2. more seeders, by order of magnitude

@@ -101,7 +101,7 @@ impl World {
             &HttpClient::new().unwrap(),
             &store,
             &EventBus::default(),
-            &bowerbird_rules::Profiles::shipped(),
+            &bowerbird_profiles::Profiles::shipped(),
             &LibraryConfig::new(libraries),
         );
         let served = root.clone();

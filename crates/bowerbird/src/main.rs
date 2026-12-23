@@ -84,7 +84,7 @@ use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{DownloadClientNow, Engine, Indexers, Plugins, SeedingRules};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::ScriptHost;
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::{Live, Settings};
 use bowerbird_wants::Retention;
@@ -137,7 +137,7 @@ fn app(
     // Restarts on a change: read once.
     let mode = server.get().mode;
     let mut registry = Registry::default();
-    bowerbird_rules::parser::register(&mut registry)?;
+    bowerbird_profiles::parser::register(&mut registry)?;
     let mut script_host = ScriptHost::new(bowerbird_indexers::script::ScriptLimits::default());
     bowerbird_indexers::register_host_functions(script_host.engine_mut());
     let scripts = Arc::new(script_host);
@@ -338,7 +338,7 @@ fn app(
         Arc::clone(&indexers),
         profiles.clone(),
     );
-    bowerbird_rules::register(
+    bowerbird_profiles::register(
         &mut registry,
         &profiles,
         bowerbird_engine::chain_settings_of(

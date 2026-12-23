@@ -10,7 +10,7 @@ use crate::common;
 
 use bowerbird_core::id::UserId;
 use bowerbird_core::{CallContext, Caller};
-use bowerbird_rules::LANGUAGES;
+use bowerbird_profiles::LANGUAGES;
 use common::World;
 use serde_json::json;
 

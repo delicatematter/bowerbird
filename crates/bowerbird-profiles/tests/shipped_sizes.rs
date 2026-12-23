@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{ProfileId, UserId};
 use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Profile, Registry};
-use bowerbird_rules::{ChainSettings, Profiles};
+use bowerbird_profiles::{ChainSettings, Profiles};
 use serde_json::{Value, json};
 
 const MB: u64 = 1_000_000;
@@ -19,12 +19,12 @@ const GB: u64 = 1_000_000_000;
 /// The shipped and the older Profiles, with `stored` in place of those of the same id.
 fn registry(stored: Value) -> Registry {
     let stored: BTreeMap<ProfileId, Profile> = serde_json::from_value(stored).unwrap();
-    let mut saved = bowerbird_rules::older_profiles();
-    saved.extend(bowerbird_rules::shipped_profiles());
+    let mut saved = bowerbird_profiles::older_profiles();
+    saved.extend(bowerbird_profiles::shipped_profiles());
     saved.extend(stored);
     let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(saved)).1);
     let mut registry = Registry::default();
-    bowerbird_rules::register(
+    bowerbird_profiles::register(
         &mut registry,
         &profiles,
         Arc::new(ChainSettings::default),

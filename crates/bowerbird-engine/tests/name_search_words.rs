@@ -13,7 +13,7 @@ use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, OperationError, PartState, Release, Scope, Title,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::{World, now};
 use futures::FutureExt as _;

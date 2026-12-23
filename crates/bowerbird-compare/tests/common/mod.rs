@@ -27,7 +27,7 @@ use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, Schedu
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
 use bowerbird_library::LibraryConfig;
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_secrets::{SecretName, Secrets};
 use bowerbird_settings::Live;
 use bowerbird_settings::SavedSettings;
@@ -267,14 +267,14 @@ impl World {
             &self.secrets,
             &self.store,
             (
-                &bowerbird_rules::Profiles::shipped(),
+                &bowerbird_profiles::Profiles::shipped(),
                 bowerbird_engine::decide_of(
                     self.store.clone(),
                     engine_settings.clone(),
                     bowerbird_settings::Live::fixed(Default::default()),
                     bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
                     std::sync::Arc::new(std::collections::BTreeMap::new),
-                    bowerbird_rules::Profiles::shipped().clone(),
+                    bowerbird_profiles::Profiles::shipped().clone(),
                 ),
                 bowerbird_engine::tracker_order_of(std::sync::Arc::new(
                     std::collections::BTreeMap::new,

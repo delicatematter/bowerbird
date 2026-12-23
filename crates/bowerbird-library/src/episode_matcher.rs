@@ -5,7 +5,7 @@ use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::{DownloadFile, Parser};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{AbsoluteNumbers, Numbering, ParsedRelease, Part, PartNumber, Title};
-use bowerbird_rules::parser::ShowParser;
+use bowerbird_profiles::parser::ShowParser;
 
 use crate::FileMatch;
 use crate::film_matcher::{Unmatchable, is_main_video, largest_or_pieces};

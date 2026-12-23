@@ -23,7 +23,7 @@ use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, UserId};
 use bowerbird_core::plugin::{SearchQuery, ShowStatus};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, LibraryPath, PartNumber};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
 use common::{World, now};
 use serde_json::{Value, json};

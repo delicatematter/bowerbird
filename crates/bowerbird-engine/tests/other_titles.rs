@@ -11,7 +11,7 @@ use bowerbird_core::id::UserId;
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Mode, Release};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use common::{World, now};
 use serde_json::{Value, json};
 

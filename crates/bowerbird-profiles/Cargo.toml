@@ -1,5 +1,5 @@
 [package]
-name = "bowerbird-rules"
+name = "bowerbird-profiles"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

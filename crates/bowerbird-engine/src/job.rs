@@ -20,7 +20,7 @@ use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
 use bowerbird_library::{file_longer, in_flight, media_file};
-use bowerbird_rules::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
+use bowerbird_profiles::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
 use rusqlite::types::Type;
@@ -3030,7 +3030,7 @@ mod tests {
     }
 
     fn ranking() -> Ranking {
-        let (id, profile) = bowerbird_rules::shipped_profiles()
+        let (id, profile) = bowerbird_profiles::shipped_profiles()
             .into_iter()
             .next()
             .unwrap();
@@ -3482,11 +3482,12 @@ mod tests {
                 let job = get(c, &id)?.job;
                 let search =
                     NewStepResult::new(Stage::Search, "indexer tracker", StepOutcome::Ok, "2");
-                let (profile_id, profile) = bowerbird_rules::shipped_profiles()
+                let (profile_id, profile) = bowerbird_profiles::shipped_profiles()
                     .into_iter()
                     .next()
                     .unwrap();
-                let profile = bowerbird_rules::CompiledProfile::new(&profile_id, &profile).unwrap();
+                let profile =
+                    bowerbird_profiles::CompiledProfile::new(&profile_id, &profile).unwrap();
                 let judged = |name: &str, outcome| {
                     let judged = crate::decide::Judged {
                         release: release(name),
@@ -3508,9 +3509,9 @@ mod tests {
                         },
                         audio: vec![bowerbird_core::Language::Original],
                         quality: Quality::default(),
-                        measured: bowerbird_rules::Measured {
+                        measured: bowerbird_profiles::Measured {
                             bytes: None,
-                            running: bowerbird_rules::Running::known(120),
+                            running: bowerbird_profiles::Running::known(120),
                             hdr_unread: false,
                         },
                         compared: Vec::new(),

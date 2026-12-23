@@ -19,7 +19,7 @@ use bowerbird_core::{
 use bowerbird_engine::{
     Engine, EngineSettings, Feed, Indexers, MissingSearch, Plugins, ScheduleSettings,
 };
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
 use common::{World, now};
 use serde_json::{Value, json};

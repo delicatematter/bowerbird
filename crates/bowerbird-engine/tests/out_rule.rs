@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, PartState, Registry, date};
 use bowerbird_engine::Plugins;
 use bowerbird_library::media_path_storage;
-use bowerbird_rules::Profiles;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
 use common::World;
 use serde_json::{Value, json};
