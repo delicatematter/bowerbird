@@ -110,7 +110,8 @@ The error lists every one, with its file or variable and the known key it resemb
 | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days` | each Tracker's `seeding` | rewritten at start |
 | A Rate limit's `per_minute`, `per_day`, and `burst` beside them | `calls`, `daily`, `at_once` | rewritten at start |
 | `engine.points`, `engine.min_increase`, and names alone in `engine.languages` | `scoring`, and points per language | rewritten at start |
-| `schedules.search_every`, `compare.lock_never_upgraded` | nothing: no such setting now | dropped at start |
+| `schedules.search_every`, `compare.lock_never_upgraded`, `downloads.replace_not_started_after` | nothing: no such setting now | dropped at start |
+| `downloads.replace_stalled_after` | `downloads.stuck_after` | rewritten at start |
 | A Profile's `min_gb_per_hour`, `max_gb_per_hour`, `target_gb_per_hour`, `tolerance_percent` | `min`, `max`, `target`, `tolerance` | rewritten at start |
 | A stored Schedule named `feed_poll`, or with `when: {every, unit}` | `new_releases`, a Span | when read |
 | A stored scan refusal's `max_gone_percent` | `max_gone` | when read |

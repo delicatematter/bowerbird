@@ -221,10 +221,11 @@ impl Schedules {
     }
 
     /// For the life of the process; only `serve` starts it, before it answers a call. A
-    /// Schedule due while Bowerbird was down runs once now, not once per slot it missed.
+    /// Schedule due while Bowerbird was down runs once, not once per slot it missed: now, or
+    /// one `when` from now ([`ScheduleDefault::waits_at_launch`]).
     pub async fn start(&self) {
-        if let Err(error) = self.end_interrupted().await {
-            tracing::error!(%error, "ending interrupted Schedule runs");
+        if let Err(error) = self.launch(date::now_seconds()).await {
+            tracing::error!(%error, "readying the Schedules at launch");
         }
         let schedules = self.clone();
         tokio::spawn(async move {
@@ -527,19 +528,23 @@ impl Schedules {
     }
 
     /// Before any run starts, so an unfinished run is one the last process stopped in the
-    /// middle of: ended as failed, so none shows running.
-    async fn end_interrupted(&self) -> Result<(), StoreError> {
-        let ids: Vec<ScheduleId> = (self.records(date::now_seconds()).await?)
+    /// middle of: ended as failed, so none shows running. Also times the first run of each
+    /// Schedule that waits at launch.
+    async fn launch(&self, now: i64) -> Result<(), StoreError> {
+        let schedules: Vec<(ScheduleRecord, bool)> = (self.records(now).await?)
             .into_iter()
-            .map(|(schedule, _)| schedule.id)
+            .map(|(schedule, (default, _))| (schedule, default.waits_at_launch))
             .collect();
-        let now = date::now_seconds();
         self.inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                for id in &ids {
-                    end_unfinished(&transaction, id, now)?;
+                for (mut schedule, waits) in schedules {
+                    end_unfinished(&transaction, &schedule.id, now)?;
+                    if waits && schedule.on {
+                        schedule.next_run_at = Some(schedule::next_after(schedule.when, now));
+                        write_schedule(&transaction, &schedule)?;
+                    }
                 }
                 transaction.commit()?;
                 Ok(())

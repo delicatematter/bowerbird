@@ -7301,6 +7301,17 @@ pub fn flags(connection: &Connection, id: &TitleId) -> Result<Vec<TitleFlag>, St
     Ok(read_title(connection, id)?.flags.into_keys().collect())
 }
 
+/// Whether one of `parts` of the Title carries `flag`.
+pub fn is_flagged(
+    connection: &Connection,
+    id: &TitleId,
+    flag: TitleFlag,
+    parts: &[PartId],
+) -> Result<bool, StoreError> {
+    let title = read_title(connection, id)?;
+    Ok((title.flags.get(&flag)).is_some_and(|flagged| parts.iter().any(|p| flagged.contains(p))))
+}
+
 /// Sets `flag` for `parts` of the Title; answers whether some of them lacked it.
 pub fn set_flag(
     connection: &Connection,

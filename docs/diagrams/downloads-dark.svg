@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" width="880" height="440" role="img" aria-label="A Release is added to the client. If the client is down or at fault, the Job waits and refuses nothing. A running Download that is stuck or ruled out by its Profile is replaced only once another Release fits. A canceled one is removed and its Release is not refused. A complete one cannot be canceled. It is placed, or its Release is refused and the next one tried. Either way it then seeds until its Tracker&#x27;s rule removes it.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" width="880" height="440" role="img" aria-label="A Release is added to the client. If the client is down or at fault, the Job waits and refuses nothing. A stuck Download is removed and its Release refused. One ruled out by its Profile is removed only once another Release fits, and its Release is not refused. A canceled one is removed and its Release is not refused. A complete one cannot be canceled. It is placed, or its Release is refused and the next one tried. Either way it then seeds until its Tracker&#x27;s rule removes it.">
 <style>
 .b{fill:none;stroke:#e6edf3;stroke-width:1}
 .z{fill:none;stroke:#8b949e;stroke-width:1}
@@ -46,12 +46,12 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="250" y="298.5" class="t" text-anchor="middle">refused</text>
 <path d="M350,156L350,240" class="l r"/>
 <path d="M342,240H358" class="l rs"/>
-<text x="360" y="184" class="t">stuck or ruled out</text>
+<text x="360" y="184" class="t">stuck, or ruled out</text>
 <text x="360" y="198" class="t">and another fits</text>
 <rect x="340" y="250" width="140" height="60" rx="2" class="b"/>
-<text x="410" y="268.5" class="n" text-anchor="middle">refused</text>
-<text x="410" y="284.5" class="t" text-anchor="middle">removed now, the</text>
-<text x="410" y="298.5" class="t" text-anchor="middle">other one taken</text>
+<text x="410" y="268.5" class="n" text-anchor="middle">removed now</text>
+<text x="410" y="284.5" class="t" text-anchor="middle">stuck: refused</text>
+<text x="410" y="298.5" class="t" text-anchor="middle">next one taken</text>
 <path d="M575,156L575,240" class="l r"/>
 <path d="M567,240H583" class="l rs"/>
 <text x="585" y="200" class="t">wrong file</text>

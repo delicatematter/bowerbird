@@ -419,7 +419,7 @@ export function stateNote(got: Running & Pick<TitleGetOutput, "title">, parts: D
     const missing = parts.filter((part) => !coming.has(part.id) && (part.state === "missing" || part.state === "searching")).length;
     return [countOf(coming.size, "episode"), missing > 0 && `${missing} missing`].filter(Boolean).join(", ");
   }
-  if (first.stuck) return `No data for ${durationLabel(Math.max(1, (now - new Date(first.stuck.since).getTime()) / 1000))}`;
+  if (first.stuck) return `For ${durationLabel(Math.max(1, (now - new Date(first.stuck.since).getTime()) / 1000))}`;
   if (first.state !== "downloading") return undefined;
   return [percent(first.progress), first.seconds_left != null && `${durationLabel(Math.max(1, first.seconds_left))} left`].filter(Boolean).join(", ");
 }
@@ -2110,7 +2110,7 @@ export const REACHED_WORDS: Record<Reached, string> = {
   wrong_app: "Wrong app",
 };
 
-/** "Not started for 5 hrs", "Stalled for 3 days 2 hrs": how long a running Download has had no byte, or no new one. */
+/** "Not started for 5 hrs", "Stalled for 3 days 2 hrs": how long a running Download has had no byte, no new one, or too few. */
 export function stuckWords(stuck: Stuck, now: number): string {
   const seconds = Math.max(1, (now - new Date(stuck.since).getTime()) / 1000);
   return `${STATES[stuck.kind].word} for ${durationLabel(seconds)}`;

@@ -15,7 +15,7 @@ A Release reaches a Job in one of three ways:
 2. **An ask, or a Part that just became missing,** is searched once, at once.
 3. **An added Tracker, or a Feed gap,** starts one staggered search of what is missing, on that Tracker alone.
 
-No timer searches for what is missing, and none looks for a better file but the `needs_upgrading` Schedule, for a Title whose Download had to finish first ([downloads.md](downloads.md)). Otherwise a Feed brings one, or a search a person or an agent starts finds it.
+No timer searches for what is missing, and none looks for a better file but the `needs_upgrading` Schedule, for a Title whose Download had to finish first, or no longer fits its Profile ([downloads.md](downloads.md)). Otherwise a Feed brings one, or a search a person or an agent starts finds it.
 
 Release dates start no search, except that a Part becomes missing on the day it is out.
 

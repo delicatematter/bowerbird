@@ -68,7 +68,7 @@ struct Setup {
     allow_unchecked_files: bool,
     reader: Option<Arc<dyn ContainerReader>>,
     processor: Option<Arc<dyn Processor>>,
-    /// A stuck Download is replaced at the next round.
+    /// A stuck Download is canceled at the next check.
     impatient: bool,
     rules: Arc<SeedingRules>,
 }
@@ -103,8 +103,8 @@ fn rig(mut world: World, setup: Setup) -> Rig {
     });
     if setup.impatient {
         let downloads = DownloadSettings {
-            replace_not_started_after: Span::ZERO,
-            replace_stalled_after: Span::ZERO,
+            stuck_after: Span::ZERO,
+            ..DownloadSettings::default()
         };
         rig.engine = Engine::new(
             Live::fixed(rig.settings.clone()),
@@ -387,15 +387,16 @@ async fn stall(rig: &Rig, done: u64) {
     };
     let part = done as f32 / 100.0;
     (rig.client).set_status(&id(), DownloadState::Downloading, part, figures);
-    // The first tick starts the clock; the next finds it past the zero limit.
+    // The first tick starts the clock; the check finds it past the zero limit.
     tokio::time::pause();
     rig.engine.tick_at(common::now()).await.unwrap();
     tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    rig.engine.give_up_stuck().await.unwrap();
     rig.engine.tick_at(common::now()).await.unwrap();
     tokio::time::resume();
 }
 
-/// Canceled, or stuck at nothing or part way and replaced: an incomplete Download cannot seed,
+/// Canceled, or stuck at nothing or part way: an incomplete Download cannot seed,
 /// so it goes at once, whatever its Tracker's rule.
 #[tokio::test]
 async fn an_incomplete_download_let_go_is_removed_at_once_under_every_rule() {

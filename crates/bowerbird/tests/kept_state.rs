@@ -1034,15 +1034,15 @@ async fn a_newer_build_reads_every_kept_row() {
     );
 
     // Its one saved setting, `downloads.give_up_after_minutes`, went with #1055: the file
-    // still starts, and the settings that replaced it read their defaults.
+    // still starts, and the settings there now read their defaults.
     let settings = bowerbird.call("settings_get", json!({})).await;
     let downloads = &settings["values"]["downloads"];
     assert!(
         downloads.get("give_up_after_minutes").is_none(),
         "{settings}"
     );
-    assert_eq!(downloads["replace_not_started_after"], "1d");
-    assert_eq!(downloads["replace_stalled_after"], "7d");
+    assert_eq!(downloads["stuck_after"], "7d");
+    assert_eq!(downloads["least_daily_progress"], "1%");
     // Invariant 7: a store from before the mode runs Active.
     assert_eq!(settings["values"]["server"]["mode"], "active", "{settings}");
     let info = bowerbird.call("system_info", json!({})).await;

@@ -926,6 +926,11 @@ export type DownloadProgress = {
   seconds_left: number | null;
   /** Connected peers that have every piece. */
   seeders: number | null;
+  /**
+   * The day it is measured over for `downloads.stuck_after`. Absent while the client does
+   * not say it downloads.
+   */
+  slow?: Slow | null;
   /** `queued` waits in the client's queue; the Parts are `downloading` either way. */
   state: DownloadState;
   /** No Part it is for is wanted any more: its Job lets go of it at the worker's next round. */
@@ -3298,7 +3303,7 @@ export type RefreshedTitle = {
 
 export type Refusal = {
   /**
-   * Blocked: who canceled its Download, or picked another over it. Best Release skips it
+   * Blocked: who canceled its Download, or picked another over it; `bowerbird` when stuck. Best Release skips it
    * for the whole Title, and a pick may still take it.
    */
   blocked_by?: string | null;
@@ -3602,7 +3607,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of Bowerbird's timed jobs. */
-export type ScheduleName = "new_releases" | "needs_upgrading" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate" | "missing_search";
+export type ScheduleName = "new_releases" | "needs_upgrading" | "stuck_downloads" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate" | "missing_search";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -3936,6 +3941,16 @@ export type SkippedItem = {
   year: number | null;
 };
 
+/** How long a Download gains less than `downloads.least_daily_progress`. */
+export type Slow = {
+  /** How far it was then: bytes, or millionths of a Download whose client gives no bytes. */
+  day_done: number;
+  /** RFC 3339, UTC: when the day measured now began. */
+  day_from: string;
+  /** RFC 3339, UTC: when it last gained that much. */
+  since: string;
+};
+
 export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv" | "web_dl" | "web_rip" | "blu_ray";
 
 /** What one source holds. */
@@ -4134,7 +4149,8 @@ export type StorageProbe = {
 };
 
 /**
- * A Download the client says is downloading that has made no progress since `since`.
+ * A Download the client says is downloading that has made no progress, or less than
+ * `downloads.least_daily_progress` for `downloads.stuck_after`, since `since`.
  * Time queued or paused in the client does not count.
  */
 export type Stuck = {
@@ -6134,8 +6150,9 @@ export type TitleGetOutput = {
   /** Its open `file_longer` Warnings: the films that run half again their listed time. */
   file_longer?: Warning[];
   /**
-   * `needs_upgrading`: a better Release came while a download had to finish. It is searched
-   * for once that is done, by the Schedule of that name.
+   * `needs_upgrading`: a better Release came while a download had to finish, or its Profile
+   * rules the running one out. It is searched for once that is done, by the Schedule of
+   * that name.
    */
   flags?: TitleFlag[];
   /**

@@ -70,15 +70,20 @@ impl Downloading {
         }
         this.feed(FIRST).await;
         assert_eq!(this.taken(), [FIRST], "sent");
+        this.reaches(1, whole_gb, done_gb).await;
+        this
+    }
+
+    /// `done_gb` of the `n`th Download is down, of a torrent of `whole_gb`.
+    async fn reaches(&self, n: usize, whole_gb: u64, done_gb: f64) {
         let figures = DownloadFigures {
             bytes: Some(8 * GB),
             total_bytes: Some(whole_gb * GB),
             bytes_done: Some((done_gb * 1e9) as u64),
             ..DownloadFigures::default()
         };
-        (this.client).set_status(&id(1), DownloadState::Downloading, 0.0, figures);
-        this.tick().await;
-        this
+        (self.client).set_status(&id(n), DownloadState::Downloading, 0.0, figures);
+        self.tick().await;
     }
 
     async fn hold_720p(&self) {
@@ -198,6 +203,62 @@ async fn a_ruled_out_download_past_the_share_finishes() {
         assert_eq!(d.taken(), taken, "{done_gb} GB down");
         let kept = d.flags().await == json!(["needs_upgrading"]);
         assert_eq!(kept, taken.len() == 1, "{done_gb} GB down");
+    }
+}
+
+/// BEHAVIORS.md 5.2: a stuck Download is canceled only while its Tracker lets it go, also a
+/// pick and one that would replace a held file. Past the share it stays and reads Stalled.
+#[tokio::test]
+async fn a_stuck_download_is_canceled_only_under_the_share() {
+    for (case, share, done_gb, held, picked, canceled) in [
+        ("no share", None, 7.9, false, false, true),
+        ("under", Some("10%"), 0.7, false, false, true),
+        (
+            "under, over a held file",
+            Some("10%"),
+            0.7,
+            true,
+            false,
+            true,
+        ),
+        ("under, a pick", Some("10%"), 0.7, false, true, true),
+        ("at the share", Some("10%"), 0.8, false, false, false),
+        ("past, a pick", Some("10%"), 4.0, false, true, false),
+    ] {
+        let d = Downloading::new(share, 8, done_gb, held).await;
+        let mut gone = Vec::new();
+        if picked {
+            d.tracker.find(vec![release_gb(BETTER, 8)]);
+            let input = json!({ "title_id": d.title_id, "release_names": [BETTER] });
+            d.call("title_save", input).await;
+            d.tick().await;
+            gone.push(id(1));
+        }
+        tokio::time::pause();
+        let running = 1 + gone.len();
+        d.reaches(running, 8, done_gb).await;
+        tokio::time::advance(std::time::Duration::from_secs(7 * 24 * 3_600)).await;
+        d.tick().await;
+        d.engine.give_up_stuck().await.unwrap();
+        d.tick().await;
+        if canceled {
+            gone.push(id(running));
+        }
+        assert_eq!(d.client.removed(), gone, "{case}");
+        assert_eq!(d.flags().await, Value::Null, "{case}");
+        assert_eq!(d.live().await.len(), usize::from(held), "{case}: the file");
+        let input = json!({ "title_id": d.title_id });
+        let refused = d.call("refusal_list", input).await;
+        let stuck = (refused["refusals"].as_array().unwrap().iter())
+            .filter(|refusal| refusal["blocked_by"] == "bowerbird")
+            .count();
+        assert_eq!(stuck, usize::from(canceled), "{case}: Blocked");
+        if !canceled {
+            let listed = d.call("download_list", json!({})).await;
+            let kind = &listed["items"][0]["stuck"]["kind"];
+            assert_eq!(kind, "stalled", "{case}");
+        }
+        tokio::time::resume();
     }
 }
 

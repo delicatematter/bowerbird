@@ -109,13 +109,14 @@ impl Engine {
                         continue;
                     };
                     let stored = want::download_of(c, &job.part_ids)?;
-                    if stored.is_some_and(|stored| {
-                        stored.client_download_id == download.client_download_id
-                            && stored.state == download.state
-                    }) {
+                    let stored = stored
+                        .filter(|stored| stored.client_download_id == download.client_download_id);
+                    if (stored.as_ref()).is_some_and(|stored| stored.state == download.state) {
                         continue;
                     }
-                    let progress = progress(&job.part_ids, download, &reported_at, &stuck);
+                    let mut progress = progress(&job.part_ids, download, &reported_at, &stuck);
+                    // The round's watch measures it.
+                    progress.slow = stored.and_then(|stored| stored.slow);
                     if want::set_download(c, &progress)? {
                         kept.push(progress);
                     }

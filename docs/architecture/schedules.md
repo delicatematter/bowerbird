@@ -13,6 +13,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 |---|---|---|
 | `new_releases` | 15m | reads every Tracker's Feed |
 | `needs_upgrading` | 1d | searches again for each Title flagged `needs_upgrading` whose Download is done |
+| `stuck_downloads` | 1h | cancels each [stuck](downloads.md#a-stuck-download-is-canceled-by-a-schedule) Download |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
 | `title_refresh` | 1d | looks Titles up again |
 | `pruning` | 1d | deletes old Events and finished Jobs |
@@ -56,7 +57,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Because:** every row then reads the same way. The cost: a daily job has no fixed hour.
 
 - It slips by up to a second a run, about six minutes a year.
-- A restart before it is due moves nothing. When it came due while Bowerbird was down, it runs at start, and its hour moves to then.
+- A restart before it is due moves nothing. When it came due while Bowerbird was down, it runs at start or one `when` later ([below](#no-overlap-one-catch-up-run-now-regardless)), and its hour moves to then.
 - Run now, turning it on and retiming it all count the next run from then.
 
 **Revisit if:** something needs a fixed hour of the day.
@@ -65,12 +66,13 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Chose:**
 
 - A Schedule that runs is not started again. `schedule_run` answers Conflict, and an on-time run waits.
-- Due while Bowerbird was down, it runs once at start.
+- `stuck_downloads`, `library_scan` and `watch_sync` first run one `when` after a launch (`ScheduleDefault::waits_at_launch`).
+- Any other Schedule due while Bowerbird was down, or new, runs once at start.
 - An off Schedule never runs by itself. `schedule_run` runs it and leaves it off.
-- A new Schedule runs at first start.
 
-**Over:** queuing a second run; running every missed slot.
-**Because:** each run covers everything due, so a second one does the same work twice.
+**Over:** queuing a second run; running every missed slot; waiting at launch for every Schedule.
+**Because:** each run covers everything due, so a second one does the same work twice. A launch is the worst time to judge or read other programs, which may have started with it. `new_releases` reads what came while Bowerbird was down. A daily Schedule that waited would never run where Bowerbird restarts every day.
+**Revisit if:** restarts come more often than every 6 hours, so scans never run.
 
 ### A new Feed starts `new_releases` at once
 **Chose:** each look compares the Trackers whose Feed is on with the last look. One more starts `new_releases` at once ([#2636]). The first look after a start counts every Feed as new.

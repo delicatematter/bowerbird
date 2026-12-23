@@ -3,8 +3,10 @@
 
 use std::time::Duration;
 
-use bowerbird_core::date;
-use bowerbird_core::plugin::{ClientDownload, DownloadState, Stuck, StuckKind};
+use bowerbird_core::plugin::{
+    ClientDownload, DownloadProgress, DownloadState, Slow, Stuck, StuckKind,
+};
+use bowerbird_core::{Percent, date};
 use tokio::time::Instant;
 
 /// How long a Download the client has never listed may stay unlisted before it counts as
@@ -16,6 +18,42 @@ pub(crate) const UNLISTED_GRACE: Duration = Duration::from_secs(60);
 /// no piece between two polls, and the word would flicker.
 const SHOWN_AFTER: Duration = Duration::from_secs(10 * 60);
 
+const DAY: Duration = Duration::from_secs(24 * 3_600);
+
+/// One moment on both clocks: waits are measured on the first, which nobody can set, and
+/// stored by the second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct At {
+    pub instant: Instant,
+    /// Unix seconds.
+    pub wall: i64,
+}
+
+impl At {
+    /// Now, with `wall` as the wall clock.
+    pub fn now(wall: i64) -> Self {
+        Self {
+            instant: Instant::now(),
+            wall,
+        }
+    }
+
+    fn until(self, now: Self) -> Duration {
+        now.instant.saturating_duration_since(self.instant)
+    }
+
+    /// The stored `at` as seen from `now`; `None` when that is longer ago than the monotonic
+    /// clock can go back (macOS counts from boot).
+    fn stored(at: &str, now: Self) -> Option<Self> {
+        let wall = date::seconds(at)?;
+        let ago = Duration::from_secs(now.wall.saturating_sub(wall).max(0).unsigned_abs());
+        Some(Self {
+            instant: now.instant.checked_sub(ago)?,
+            wall,
+        })
+    }
+}
+
 /// What the worker remembers of a Download between polls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Watch {
@@ -24,26 +62,92 @@ pub(crate) enum Watch {
     Listed {
         done: u64,
         got_data: bool,
-        progressed_at: Instant,
+        progressed_at: At,
+        pace: Pace,
     },
 }
 
-/// How long a stuck Download waits before another Release replaces it.
+/// Whether the Download gains `least` a day, measured one day after another, so a trickle
+/// never adds up to progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Pace {
+    /// When it last gained that much.
+    since: At,
+    /// The day measured now, and how far the Download was as it began.
+    day_from: At,
+    day_done: u64,
+    /// In the units of [`done`].
+    least: u64,
+}
+
+impl Pace {
+    fn new(done: u64, least: u64, now: At) -> Self {
+        Self {
+            since: now,
+            day_from: now,
+            day_done: done,
+            least,
+        }
+    }
+
+    /// Whether `gained` over `days` is less than its least for them.
+    fn short(self, done: u64, days: Duration) -> bool {
+        let gained = done.saturating_sub(self.day_done);
+        let asked = u128::from(self.least) * days.as_millis();
+        gained == 0 || u128::from(gained) * DAY.as_millis() < asked
+    }
+
+    fn after(self, done: u64, least: u64, now: At) -> Self {
+        let pace = Self { least, ..self };
+        let day = pace.day_from.until(now);
+        if !pace.short(done, day.max(DAY)) {
+            Self::new(done, least, now)
+        } else if day >= DAY {
+            Self {
+                day_from: now,
+                day_done: done,
+                ..pace
+            }
+        } else {
+            pace
+        }
+    }
+
+    pub fn stored(self) -> Slow {
+        Slow {
+            since: date::timestamp(self.since.wall),
+            day_from: date::timestamp(self.day_from.wall),
+            day_done: self.day_done,
+        }
+    }
+}
+
+/// When a Download is stuck: it gains less than `least` of itself a day, for `after`.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Limits {
-    pub not_started: Duration,
-    pub stalled: Duration,
+    pub after: Duration,
+    pub least: Percent,
 }
 
 impl Limits {
-    pub fn up(&self, kind: StuckKind, waited: Duration) -> bool {
-        waited
-            >= match kind {
-                StuckKind::NotStarted => self.not_started,
-                StuckKind::Stalled => self.stalled,
-            }
+    /// `least` of the Download in the units of [`done`]; with its size unknown, any byte.
+    fn least_of(&self, status: &ClientDownload) -> u64 {
+        let figures = &status.figures;
+        let whole = match figures.bytes_done {
+            Some(_) => figures.bytes.or(figures.total_bytes).unwrap_or(0),
+            None => MILLIONTHS,
+        };
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a share of a size, never negative; a cast past u64 saturates"
+        )]
+        let least = (whole as f64 * self.least.value() / 100.0).ceil() as u64;
+        least.max(1)
     }
 }
+
+const MILLIONTHS: u64 = 1_000_000;
 
 /// How far the Download is, comparable between polls: bytes when the client says,
 /// otherwise millionths of its progress.
@@ -60,31 +164,49 @@ pub(crate) fn done(status: &ClientDownload) -> u64 {
             clippy::cast_sign_loss,
             reason = "clamped to 0 to 1_000_000"
         )]
-        let millionths = (fraction * 1_000_000.0) as u64;
+        let millionths = (fraction * MILLIONTHS as f64) as u64;
         millionths
     })
 }
 
-/// The clock runs only while the client says `downloading`: a Download queued or paused
+/// The clocks run only while the client says `downloading`: a Download queued or paused
 /// in the client waits on the client, not on its peers.
-pub(crate) fn observe(last: Option<Watch>, state: DownloadState, done: u64, now: Instant) -> Watch {
-    let Some(Watch::Listed {
-        done: last_done,
-        got_data,
-        progressed_at,
-    }) = last
-    else {
-        return Watch::Listed {
+pub(crate) fn observe(
+    last: Option<Watch>,
+    status: &ClientDownload,
+    limits: &Limits,
+    now: At,
+) -> Watch {
+    let (done, least) = (done(status), limits.least_of(status));
+    let downloading = status.state == DownloadState::Downloading;
+    match last {
+        Some(Watch::Listed {
+            done: last_done,
+            got_data,
+            progressed_at,
+            pace,
+        }) if downloading => Watch::Listed {
+            done: last_done.max(done),
+            got_data: got_data || done > 0,
+            progressed_at: if done > last_done { now } else { progressed_at },
+            pace: pace.after(done, least, now),
+        },
+        Some(Watch::Listed {
+            done: last_done,
+            got_data,
+            ..
+        }) => Watch::Listed {
+            done: last_done.max(done),
+            got_data: got_data || done > 0,
+            progressed_at: now,
+            pace: Pace::new(done, least, now),
+        },
+        Some(Watch::Unlisted { .. }) | None => Watch::Listed {
             done,
             got_data: done > 0,
             progressed_at: now,
-        };
-    };
-    let progressed = state != DownloadState::Downloading || done > last_done;
-    Watch::Listed {
-        done: last_done.max(done),
-        got_data: got_data || done > 0,
-        progressed_at: if progressed { now } else { progressed_at },
+            pace: Pace::new(done, least, now),
+        },
     }
 }
 
@@ -100,55 +222,94 @@ pub(crate) fn unlisted(last: Option<Watch>, now: Instant) -> Option<Watch> {
     (now.saturating_duration_since(since) < UNLISTED_GRACE).then_some(Watch::Unlisted { since })
 }
 
-/// Whether a Download stuck `waited` is shown so: see [`SHOWN_AFTER`].
-pub(crate) fn shown(waited: Duration) -> bool {
-    waited >= SHOWN_AFTER
+/// How a Download makes no progress, and since when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StuckFor {
+    pub kind: StuckKind,
+    since: At,
+    pub waited: Duration,
+    /// Stuck as [`Limits`] says, not only without a byte for a while.
+    pub up: bool,
 }
 
-/// How long the Download has gone without progress while downloading, however short: the
-/// replace limits are compared with this, so a limit under [`SHOWN_AFTER`] still holds.
-pub(crate) fn waiting(watch: &Watch, now: Instant) -> Option<(StuckKind, Duration)> {
+impl StuckFor {
+    /// Whether pages read it: see [`SHOWN_AFTER`].
+    pub fn shown(&self) -> bool {
+        self.up || self.waited >= SHOWN_AFTER
+    }
+
+    pub fn served(&self, reason: Option<String>) -> Stuck {
+        Stuck {
+            kind: self.kind,
+            since: date::timestamp(self.since.wall),
+            reason,
+        }
+    }
+}
+
+/// How long the Download has gone without a byte while downloading, however short, or without
+/// enough of them once that is past the limit.
+pub(crate) fn waiting(watch: &Watch, limits: &Limits, now: At) -> Option<StuckFor> {
     let Watch::Listed {
+        done,
         got_data,
         progressed_at,
-        ..
+        pace,
     } = *watch
     else {
         return None;
     };
-    let waited = now.saturating_duration_since(progressed_at);
+    // The day not over yet counts by its pace so far: one that came back after an outage is
+    // not given up on for the days before.
+    let up = pace.since.until(now) >= limits.after && pace.short(done, pace.day_from.until(now));
+    let since = if up { pace.since } else { progressed_at };
+    let waited = since.until(now);
     let kind = if got_data {
         StuckKind::Stalled
     } else {
         StuckKind::NotStarted
     };
-    (!waited.is_zero()).then_some((kind, waited))
-}
-
-/// A stuck Download as pages read it, dated on the wall clock at `wall_now`, Unix seconds.
-pub(crate) fn served(kind: StuckKind, waited: Duration, wall_now: i64) -> Stuck {
-    let waited = i64::try_from(waited.as_secs()).unwrap_or(i64::MAX);
-    Stuck {
+    (up || !waited.is_zero()).then_some(StuckFor {
         kind,
-        since: date::timestamp(wall_now.saturating_sub(waited)),
-        reason: None,
-    }
-}
-
-/// The Watch a restart picks up from the stored `stuck`, so its time keeps counting; `None`
-/// starts the clock again, as it does when the wait is longer than the monotonic clock can
-/// go back (macOS counts from boot).
-pub(crate) fn resumed(stuck: &Stuck, done: u64, now: Instant, wall_now: i64) -> Option<Watch> {
-    let since = date::seconds(&stuck.since)?;
-    let waited = Duration::from_secs(wall_now.saturating_sub(since).max(0).unsigned_abs());
-    Some(Watch::Listed {
-        done,
-        got_data: stuck.kind == StuckKind::Stalled || done > 0,
-        progressed_at: now.checked_sub(waited)?,
+        since,
+        waited,
+        up,
     })
 }
 
-/// The Refusal's reason when another Release replaces it.
+/// The pace to store: only while it downloads, as its clock starts again at every other poll.
+pub(crate) fn slow(watch: &Watch, status: &ClientDownload) -> Option<Slow> {
+    match watch {
+        Watch::Listed { pace, .. } if status.state == DownloadState::Downloading => {
+            Some(pace.stored())
+        }
+        _ => None,
+    }
+}
+
+/// The Watch a restart picks up from the `stored` progress, so its time keeps counting; `None`
+/// starts the clocks again. An older build stored no `slow`: its `stuck` stands in.
+pub(crate) fn resumed(stored: &DownloadProgress, done: u64, now: At) -> Option<Watch> {
+    let stuck = stored.stuck.as_ref();
+    let stuck_at = stuck.and_then(|stuck| At::stored(&stuck.since, now));
+    let pace = match (&stored.slow, stuck_at) {
+        (Some(slow), _) => Pace {
+            since: At::stored(&slow.since, now)?,
+            day_from: At::stored(&slow.day_from, now)?,
+            day_done: slow.day_done,
+            least: 1,
+        },
+        (None, at) => Pace::new(done, 1, at?),
+    };
+    Some(Watch::Listed {
+        done,
+        got_data: stuck.is_some_and(|stuck| stuck.kind == StuckKind::Stalled) || done > 0,
+        progressed_at: stuck_at.unwrap_or(now),
+        pace,
+    })
+}
+
+/// The Refusal's reason once it is given up on.
 pub(crate) fn reason(kind: StuckKind, waited: Duration) -> String {
     match kind {
         StuckKind::NotStarted => format!("did not start in {}", span(waited)),
@@ -173,64 +334,119 @@ fn span(duration: Duration) -> String {
 mod tests {
     use super::*;
     use DownloadState::{Downloading, Paused, Queued};
+    use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures};
 
+    const GB: u64 = 1_000_000_000;
     const LIMITS: Limits = Limits {
-        not_started: Duration::from_secs(24 * 3_600),
-        stalled: Duration::from_secs(7 * 24 * 3_600),
+        after: Duration::from_secs(7 * 24 * 3_600),
+        least: Percent::whole(1),
     };
-
-    /// Whether pages read the Download as stuck, and for how long.
-    fn stuck(watch: &Watch, now: Instant) -> Option<(StuckKind, Duration)> {
-        waiting(watch, now).filter(|&(_, waited)| shown(waited))
-    }
 
     fn hours(hours: u64) -> Duration {
         Duration::from_secs(hours * 3_600)
     }
 
-    /// Polls once an hour through `history` (state, done): the last poll's stuck state,
-    /// and whether its time is up.
+    fn at(start: Instant, after: Duration) -> At {
+        At {
+            instant: start + after,
+            wall: 1_800_000_000 + i64::try_from(after.as_secs()).unwrap(),
+        }
+    }
+
+    /// A Download of 10 GB: 1% is 100 MB.
+    fn status(state: DownloadState, done: u64) -> ClientDownload {
+        ClientDownload {
+            client_download_id: ClientDownloadId::new("a"),
+            name: "a".to_owned(),
+            state,
+            progress: 0.0,
+            message: None,
+            figures: DownloadFigures {
+                bytes: Some(10 * GB),
+                bytes_done: Some(done),
+                ..DownloadFigures::default()
+            },
+        }
+    }
+
+    /// Polls once an hour through `history` (state, done): the last poll's stuck state as
+    /// pages read it, and whether it is up.
     fn run(history: &[(DownloadState, u64)]) -> Option<(StuckKind, bool)> {
         let start = Instant::now();
         let mut watch = None;
-        let mut now = start;
+        let mut now = at(start, Duration::ZERO);
         for (hour, &(state, done)) in history.iter().enumerate() {
-            now = start + hours(hour as u64);
-            watch = Some(observe(watch, state, done, now));
+            now = at(start, hours(hour as u64));
+            watch = Some(observe(watch, &status(state, done), &LIMITS, now));
         }
-        let (kind, waited) = stuck(&watch.unwrap(), now)?;
-        Some((kind, LIMITS.up(kind, waited)))
+        let stuck = waiting(&watch.unwrap(), &LIMITS, now).filter(StuckFor::shown)?;
+        Some((stuck.kind, stuck.up))
     }
 
-    #[test]
-    fn a_download_that_never_got_a_byte_is_up_after_a_day() {
-        let nothing: Vec<_> = (0..=24).map(|_| (Downloading, 0)).collect();
-        assert_eq!(run(&nothing[..24]), Some((StuckKind::NotStarted, false)));
-        assert_eq!(run(&nothing), Some((StuckKind::NotStarted, true)));
+    /// `done` after each hour of `days`, gaining `a_day` evenly from `from`.
+    fn downloading(days: u64, from: u64, a_day: u64) -> Vec<(DownloadState, u64)> {
+        (0..=days * 24)
+            .map(|hour| (Downloading, from + a_day * hour / 24))
+            .collect()
     }
 
+    /// BEHAVIORS 5.2: stuck is less than 1% of the download a day, for 7 days.
     #[test]
-    fn a_download_that_stopped_part_way_is_up_after_seven_days() {
-        let moving: Vec<_> = (0..90).map(|h| (Downloading, h * 10)).collect();
-        assert_eq!(run(&moving), None, "progress every hour");
-
-        let mut stalled: Vec<_> = (1..10).map(|h| (Downloading, h * 10)).collect();
-        stalled.extend((0..6 * 24).map(|_| (Downloading, 90)));
-        assert_eq!(run(&stalled), Some((StuckKind::Stalled, false)), "6 days");
-        stalled.extend((0..24).map(|_| (Downloading, 90)));
-        assert_eq!(run(&stalled), Some((StuckKind::Stalled, true)), "7 days");
+    fn a_download_is_up_after_seven_days_under_its_least_a_day() {
+        use StuckKind::{NotStarted, Stalled};
+        let up = |kind| Some((kind, true));
+        let not_yet = |kind| Some((kind, false));
+        let mb = GB / 1_000;
+        for (case, history, expected) in [
+            ("no byte, 6 days", downloading(6, 0, 0), not_yet(NotStarted)),
+            ("no byte, 7 days", downloading(7, 0, 0), up(NotStarted)),
+            ("stopped, 6 days", downloading(6, GB, 0), not_yet(Stalled)),
+            ("stopped, 7 days", downloading(7, GB, 0), up(Stalled)),
+            ("under 1% a day", downloading(7, GB, 90 * mb), up(Stalled)),
+            ("over 1% a day", downloading(30, GB, 110 * mb), None),
+            (
+                "queued, then 6 days",
+                [vec![(Queued, 0); 200], downloading(6, 0, 0)].concat(),
+                not_yet(NotStarted),
+            ),
+            (
+                "paused, then 7 days",
+                [vec![(Paused, GB); 200], downloading(7, GB, 0)].concat(),
+                up(Stalled),
+            ),
+            (
+                "5% on day 6, then nothing",
+                [downloading(6, GB, 0), downloading(3, GB + 500 * mb, 0)].concat(),
+                not_yet(Stalled),
+            ),
+        ] {
+            assert_eq!(run(&history), expected, "{case}");
+        }
     }
 
+    /// A trickling Download that gained enough lately is not up, however long before it did not:
+    /// the days an outage took say nothing of the Download.
     #[test]
-    fn queued_or_paused_in_the_client_does_not_count() {
-        let mut waiting: Vec<_> = (0..48).map(|_| (Queued, 0)).collect();
-        waiting.extend((0..48).map(|_| (Paused, 0)));
-        assert_eq!(run(&waiting), None);
-        // The clock starts at the last poll that found it waiting.
-        waiting.extend((0..23).map(|_| (Downloading, 0)));
-        assert_eq!(run(&waiting), Some((StuckKind::NotStarted, false)));
-        waiting.push((Downloading, 0));
-        assert_eq!(run(&waiting), Some((StuckKind::NotStarted, true)));
+    fn a_download_back_at_pace_after_an_outage_is_not_up() {
+        let start = Instant::now();
+        let first = observe(
+            None,
+            &status(Downloading, GB),
+            &LIMITS,
+            at(start, Duration::ZERO),
+        );
+        let back = at(start, hours(9 * 24));
+        let watch = observe(Some(first), &status(Downloading, GB), &LIMITS, back);
+        assert!(waiting(&watch, &LIMITS, back).unwrap().up);
+        let later = at(start, hours(9 * 24 + 1));
+        let watch = observe(
+            Some(watch),
+            &status(Downloading, GB + GB / 100),
+            &LIMITS,
+            later,
+        );
+        let stuck = waiting(&watch, &LIMITS, later);
+        assert!(stuck.is_none_or(|stuck| !stuck.up), "{stuck:?}");
     }
 
     /// BEHAVIORS 5.32: the word stays Downloading for the first
@@ -238,27 +454,47 @@ mod tests {
     #[test]
     fn a_download_reads_stuck_only_after_ten_minutes_without_a_byte() {
         let start = Instant::now();
-        let watch = observe(None, Downloading, 0, start);
-        let at = |minutes: u64| start + Duration::from_secs(minutes * 60);
-        let watch = observe(Some(watch), Downloading, 0, at(5));
-        assert_eq!(stuck(&watch, at(5)), None, "5 minutes");
+        let minutes = |minutes: u64| at(start, Duration::from_secs(minutes * 60));
+        let watch = observe(None, &status(Downloading, 0), &LIMITS, minutes(0));
+        let shown = |now| waiting(&watch, &LIMITS, now).filter(StuckFor::shown);
+        assert_eq!(shown(minutes(9)), None, "9 minutes");
+        let stuck = shown(minutes(10)).unwrap();
         assert_eq!(
-            stuck(&watch, at(10)),
-            Some((StuckKind::NotStarted, Duration::from_secs(600)))
+            (stuck.kind, stuck.waited),
+            (StuckKind::NotStarted, Duration::from_secs(600))
         );
     }
 
+    /// Also from what a build before `slow` stored: `stuck` alone.
     #[test]
     fn a_restart_keeps_counting_from_the_stored_time() {
-        let now = Instant::now() + hours(200);
-        let wall_now = 1_800_000_000;
-        let served = served(StuckKind::Stalled, hours(150), wall_now);
-        let watch = resumed(&served, 90, now, wall_now).unwrap();
-        let (kind, waited) = stuck(&watch, now + hours(18)).unwrap();
-        assert_eq!(kind, StuckKind::Stalled);
-        assert!(LIMITS.up(kind, waited), "150 hours before, 18 after");
-        let moved = observe(Some(watch), Downloading, 91, now + hours(18));
-        assert_eq!(stuck(&moved, now + hours(18)), None);
+        let start = Instant::now();
+        let polled = status(Downloading, GB);
+        let first = observe(None, &polled, &LIMITS, at(start, Duration::ZERO));
+        let stopped = at(start, hours(150));
+        let watch = observe(Some(first), &polled, &LIMITS, stopped);
+        let mut stored = DownloadProgress::new(Vec::new(), &polled, String::new());
+        stored.stuck = waiting(&watch, &LIMITS, stopped).map(|stuck| stuck.served(None));
+        stored.slow = slow(&watch, &polled);
+        let mut older = stored.clone();
+        older.slow = None;
+        for (build, stored) in [("this", stored), ("an older", older)] {
+            let resumed = resumed(&stored, GB, at(start, hours(151))).unwrap();
+            for (hour, up) in [(167, false), (168, true)] {
+                let now = at(start, hours(hour));
+                let watch = observe(Some(resumed), &polled, &LIMITS, now);
+                let stuck = waiting(&watch, &LIMITS, now).unwrap();
+                assert_eq!((stuck.kind, stuck.up), (StuckKind::Stalled, up), "{build}");
+            }
+            let now = at(start, hours(152));
+            let moved = observe(
+                Some(resumed),
+                &status(Downloading, GB + GB / 100),
+                &LIMITS,
+                now,
+            );
+            assert_eq!(waiting(&moved, &LIMITS, now), None, "{build}");
+        }
     }
 
     #[test]
@@ -279,7 +515,12 @@ mod tests {
         let waiting = unlisted(None, start);
         assert!(unlisted(waiting, start + Duration::from_secs(59)).is_some());
         assert_eq!(unlisted(waiting, start + UNLISTED_GRACE), None);
-        let listed = observe(waiting, Downloading, 0, start);
+        let listed = observe(
+            waiting,
+            &status(Downloading, 0),
+            &LIMITS,
+            at(start, Duration::ZERO),
+        );
         assert_eq!(unlisted(Some(listed), start), None);
     }
 }

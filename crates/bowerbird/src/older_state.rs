@@ -8,7 +8,7 @@ pub(crate) struct Rewritten {
     renamed: tracker_rename::Renamed,
     frequencies: frequency_rewrite::Rewritten,
     scoring: bool,
-    dropped: bool,
+    gone: bool,
 }
 
 impl Rewritten {
@@ -20,8 +20,8 @@ impl Rewritten {
                 "the older ranking settings rewritten: points per language, and scoring"
             );
         }
-        if self.dropped {
-            tracing::info!("settings no longer there dropped from settings.yaml");
+        if self.gone {
+            tracing::info!("settings.yaml rewritten: settings removed or renamed since");
         }
     }
 }
@@ -33,7 +33,7 @@ pub(crate) fn rewrite(folders: &Folders) -> anyhow::Result<Rewritten> {
         renamed: tracker_rename::run(folders)?,
         frequencies: frequency_rewrite::run(folders)?,
         scoring: scoring_rewrite::run(folders)?,
-        dropped: gone_settings::run(folders)?,
+        gone: gone_settings::run(folders)?,
     })
 }
 

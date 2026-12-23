@@ -171,7 +171,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
     let settings = world.settings();
     // The stall check reads the real clock, so the stall case waits out a short limit.
     let downloads = DownloadSettings {
-        replace_not_started_after: "1s".parse().unwrap(),
+        stuck_after: "1s".parse().unwrap(),
         ..DownloadSettings::default()
     };
     let engine = Engine::new(
@@ -308,6 +308,7 @@ impl Lib {
                 while self.client.added().len() == 1 {
                     assert!(std::time::Instant::now() < deadline, "never given up on");
                     self.engine.tick().await.unwrap();
+                    self.engine.give_up_stuck().await.unwrap();
                 }
             }
             Failure::Full | Failure::ReadOnly => {

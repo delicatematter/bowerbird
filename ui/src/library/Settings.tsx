@@ -25,7 +25,7 @@ const CONTROLS = [
   "qbittorrent.password",
   "tmdb.rate_limit.at_once",
   "tmdb.rate_limit.calls",
-  "downloads.replace_stalled_after",
+  "downloads.stuck_after",
   "storage.delete_files_of_removed_titles",
   "server.log_level",
   "engine.languages",
@@ -33,7 +33,7 @@ const CONTROLS = [
 ];
 
 /** The keys drawn in a state, by what puts them there. */
-const EDITED = { "downloads.replace_stalled_after": "3d", "storage.allow_unchecked_files": true };
+const EDITED = { "downloads.stuck_after": "3d", "storage.allow_unchecked_files": true };
 const REFUSED = [{ field: "qbittorrent.url", message: "not an http or https address" }];
 const STATES = [...Object.keys(EDITED), "qbittorrent.url", "server.listen"];
 

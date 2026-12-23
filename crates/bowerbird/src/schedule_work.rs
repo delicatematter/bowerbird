@@ -25,6 +25,7 @@ pub fn works(
             work(|_: Run| async { Err("no longer a Schedule".to_owned()) })
         }
         ScheduleName::NeedsUpgrading => needs_upgrading(engine.clone()),
+        ScheduleName::StuckDownloads => stuck_downloads(engine.clone()),
         ScheduleName::LibraryScan => library_scan(engine.clone()),
         ScheduleName::TitleRefresh => title_refresh(engine.clone()),
         ScheduleName::Pruning => prune(retention.clone()),
@@ -122,6 +123,21 @@ fn needs_upgrading(e: Engine) -> Work {
             let titles = engine.search_flagged().await.map_err(|e| e.to_string())?;
             let said = format!("{} searched", count(titles, "Title"));
             Ok(Outcome::nothing_if(titles == 0, said))
+        }
+    })
+}
+
+fn stuck_downloads(e: Engine) -> Work {
+    work(move |_: Run| {
+        let engine = e.clone();
+        async move {
+            let canceled = engine.give_up_stuck().await.map_err(|e| e.to_string())?;
+            Ok(match canceled {
+                Some(n) => {
+                    Outcome::nothing_if(n == 0, format!("{} canceled", count(n, "Download")))
+                }
+                None => Outcome::nothing_if(true, "no download client answered"),
+            })
         }
     })
 }
@@ -352,6 +368,7 @@ mod tests {
         };
         assert_eq!(outcome("new_releases"), "no Feed");
         assert_eq!(outcome("library_scan"), "1 Media path queued");
+        assert_eq!(outcome("stuck_downloads"), "no download client answered");
         assert_eq!(outcome("title_refresh"), "0 Titles due");
         assert_eq!(outcome("pruning"), "0 Events and 0 Jobs pruned");
         assert_eq!(outcome("watch_sync"), super::NO_WATCH_SYNC);

@@ -1423,8 +1423,9 @@ pub struct TitleGetOutput {
     /// Another Media path whose placement rule its Tags match: a move to offer. Null when its
     /// files are there, or where a person put them.
     pub suggested_media_path_id: Option<MediaPathId>,
-    /// `needs_upgrading`: a better Release came while a download had to finish. It is searched
-    /// for once that is done, by the Schedule of that name.
+    /// `needs_upgrading`: a better Release came while a download had to finish, or its Profile
+    /// rules the running one out. It is searched for once that is done, by the Schedule of
+    /// that name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub flags: Vec<TitleFlag>,
 }

@@ -14,6 +14,7 @@ text_enum! {
         /// Only in what an older build stored: it is no Schedule now.
         MissingSearch = "missing_search",
         NeedsUpgrading = "needs_upgrading",
+        StuckDownloads = "stuck_downloads",
         LibraryScan = "library_scan",
         TitleRefresh = "title_refresh",
         Pruning = "pruning",

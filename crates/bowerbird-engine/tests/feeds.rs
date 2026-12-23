@@ -701,23 +701,32 @@ async fn a_download_another_titles_job_lets_go_of_is_taken_after_the_wait() {
     }
 }
 
-/// #1679: the 1984 Job's Download never gets a byte, and nothing else is found for the
-/// 1984 film, so it stays (5.2). The 2021 Job's best Release is the same torrent, so it
-/// waits. After a day without a byte, a Job holding that torrent would replace it, and so does
-/// the waiting Job when the 2021 film has another Release. With none it refuses nothing and
-/// waits on.
+/// #1679: the 1984 Job's Download never gets a byte, and the 2021 Job waits on it, as its best
+/// Release is the same torrent. Once stuck, both give it up and neither adds it again. Past
+/// the share its Tracker sets the 1984 Job keeps it, and the 2021 Job still moves on.
 #[tokio::test(start_paused = true)]
-async fn a_job_waiting_on_another_titles_stuck_download_moves_on_when_it_can() {
+async fn a_job_waiting_on_another_titles_stuck_download_gives_it_up_too() {
     let other = "Glass.Harbor.2021.720p.WEB-DL.x264-ELSE";
-    for elsewhere in [Some(release(other)), None] {
-        let what = format!("elsewhere {}", elsewhere.is_some());
-        let h = harness();
+    for (elsewhere, share) in [
+        (Some(release(other)), None),
+        (None, None),
+        (Some(release(other)), Some("0%")),
+    ] {
+        let what = format!("elsewhere {}, share {share:?}", elsewhere.is_some());
+        let h = harness_with(FakeFeed::new(true), |plugins| {
+            plugins.must_finish_at = Arc::new(move |_| {
+                Some(bowerbird_engine::MustFinish {
+                    at: share?.parse().unwrap(),
+                    tracker: "Tracker One".to_owned(),
+                })
+            });
+        });
         let start = h.namesakes().await;
         h.brings(carrying(OLD, 8000), start + 15 * MINUTE, 2).await;
         assert_eq!(h.client.added().len(), 1, "{what}: the 1984 Job fetched it");
         let moves_on = elsewhere.is_some();
-        h.indexer
-            .publish(std::iter::once(carrying(NEW, 8000)).chain(elsewhere));
+        h.indexer.find(elsewhere.into_iter().collect());
+        h.indexer.publish([carrying(NEW, 8000)]);
         h.engine.follow(start + 30 * MINUTE).await;
         h.ticks(4).await;
         assert_eq!(h.waiting_steps().await, 1, "{what}: the 2021 Job waits");
@@ -729,27 +738,29 @@ async fn a_job_waiting_on_another_titles_stuck_download_moves_on_when_it_can() {
         };
         h.client
             .set_status(&fake_1(), DownloadState::Downloading, 0.0, stuck);
-        for hour in 1..=72 {
+        for hour in 1..=8 * 24 {
             tokio::time::advance(std::time::Duration::from_secs(3600)).await;
             h.engine.tick_at(start + hour * HOUR).await.unwrap();
+            h.engine.give_up_stuck().await.unwrap();
         }
-        assert_eq!(h.client.removed(), [], "{what}: the 1984 Job keeps it");
+        let kept = share.is_some();
+        let removed = if kept { vec![] } else { vec![fake_1()] };
+        assert_eq!(h.client.removed(), removed, "{what}: the 1984 Job's");
+        let mut refused = h.refusals().await;
+        refused.sort();
+        let stuck = |name: &str| (name.to_owned(), "did not start in 7 days".to_owned());
+        let both = if kept {
+            vec![stuck(NEW)]
+        } else {
+            vec![stuck(OLD), stuck(NEW)]
+        };
+        assert_eq!(refused, both, "{what}");
         if moves_on {
             let taken = h.taken();
             assert!(taken.contains(&other.to_owned()), "{what}: {taken:?}");
-            let refused = [(NEW.to_owned(), "did not start in 24 hrs".to_owned())];
-            assert_eq!(
-                h.refusals().await,
-                refused,
-                "{what}: for the 2021 film only"
-            );
-        } else {
-            assert_eq!(h.refusals().await, [], "{what}");
-            assert_eq!(h.client.added().len(), 2, "{what}: nothing else is added");
-            let downloading = "SELECT count(*) FROM part
-                 WHERE json_extract(body, '$.state') = 'downloading'";
-            assert_eq!(h.count(downloading).await, 1, "{what}: only the 1984 film");
         }
+        let added = 2 + usize::from(moves_on);
+        assert_eq!(h.client.added().len(), added, "{what}: not added again");
     }
 }
 

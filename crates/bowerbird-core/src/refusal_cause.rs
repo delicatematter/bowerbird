@@ -8,8 +8,8 @@ text_enum! {
         NotAdded = "not_added",
         /// The client reported the Download failed. Only stored Refusals say it (#1115).
         Failed = "failed",
-        /// No progress for `downloads.replace_stalled_after` after some bytes, and
-        /// another Release was found.
+        /// Some bytes, then less than `downloads.least_daily_progress` a day for
+        /// `downloads.stuck_after`. A pick may still take it.
         Stalled = "stalled",
         /// The client no longer has the Download.
         Vanished = "vanished",
@@ -42,7 +42,7 @@ text_enum! {
         Unchecked = "unchecked",
         /// The fetched torrent file's info hash is not the one its Indexer listed.
         WrongTorrent = "wrong_torrent",
-        /// No byte in `downloads.replace_not_started_after`, and another Release was found.
+        /// No byte in `downloads.stuck_after`. A pick may still take it.
         NotStarted = "not_started",
         /// A Job of another Title placed from its Download: one Download is placed as one
         /// Title (#1459).
@@ -53,7 +53,7 @@ text_enum! {
         /// fits none. A pick may still take it.
         Unsure = "unsure",
         /// The Title's Profile, changed while it downloaded, rules it out, and another
-        /// Release was found.
+        /// Release was found. The Release itself is refused only in what an older build stored.
         RuledOut = "ruled_out",
         /// Another Release its Title's Profile counts as better was found while it
         /// downloaded. The Release itself is not refused.

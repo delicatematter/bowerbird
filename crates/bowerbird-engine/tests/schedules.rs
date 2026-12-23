@@ -189,6 +189,28 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
     assert_eq!(next, Some(week_later + 6 * 3600), "a week down");
 }
 
+/// A launch leaves a due Schedule due, but one that waits runs one length later, however long
+/// Bowerbird was down.
+#[tokio::test]
+async fn a_schedule_that_waits_at_launch_first_runs_one_length_after_it() {
+    let h = harness();
+    let launched = date::now_seconds();
+    h.schedules.start().await;
+    for default in SCHEDULE_DEFAULTS.iter().filter(|s| s.waits_at_launch) {
+        let name = default.name;
+        let Some(next) = h.next_run(name).await else {
+            assert!(default.follows.is_some(), "{name}: only its feature is off");
+            continue;
+        };
+        let after = next - launched - default.when.as_i64();
+        assert!((0..60).contains(&after), "{name}: {after}");
+        assert_eq!(h.runs_of(name), 0, "{name}");
+        h.schedules.run_due_at(next).await.unwrap();
+        assert_eq!(h.runs_of(name), 1, "{name}");
+    }
+    assert!(h.runs_of(ScheduleName::NewReleases) > 0, "due at once");
+}
+
 #[tokio::test]
 async fn an_off_schedule_never_runs_but_run_now_still_does() {
     let h = harness();

@@ -28,7 +28,7 @@ pub struct Refusal {
     pub reason: String,
     /// RFC 3339, UTC.
     pub refused_at: String,
-    /// Blocked: who canceled its Download, or picked another over it. Best Release skips it
+    /// Blocked: who canceled its Download, or picked another over it; `bowerbird` when stuck. Best Release skips it
     /// for the whole Title, and a pick may still take it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<String>,
@@ -60,7 +60,7 @@ pub(crate) struct NewRefusal {
 pub(crate) struct Refused {
     pub release_name: String,
     pub reason: String,
-    /// A person canceled its Download, or picked another over it: a pick may still take it.
+    /// Its Download was canceled, stuck, or picked over: a pick may still take it.
     pub blocked: bool,
     /// Its file list is Unsure: a pick may still take it.
     pub unsure: bool,
@@ -113,8 +113,8 @@ fn write(connection: &Connection, refusal: &Refusal) -> Result<(), StoreError> {
 }
 
 /// Each Part's Refusals, newest first; a Part with none is left out. `parts` are one Title's.
-/// A Blocked one counts for each of them: a person turned the Release down, not what it held
-/// for one Part.
+/// A Blocked one counts for each of them: the Release was turned down, not what it held for
+/// one Part.
 pub(crate) fn refused(
     connection: &Connection,
     parts: &[PartId],

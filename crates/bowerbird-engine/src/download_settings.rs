@@ -1,4 +1,4 @@
-use bowerbird_core::{Span, ValidationError};
+use bowerbird_core::{Percent, Span, ValidationError};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -8,19 +8,20 @@ use crate::stall::Limits;
 /// Bowerbird only ever removes a Download it added, in its own client category.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["replace_not_started_after", "replace_stalled_after"]))]
+#[schemars(extend("x-order" = ["stuck_after", "least_daily_progress"]))]
 pub struct DownloadSettings {
-    /// How long to wait for data before trying another Release.
-    pub replace_not_started_after: Span,
-    /// How long a download can stall before trying another Release.
-    pub replace_stalled_after: Span,
+    /// How long a download may be stuck before it is canceled.
+    pub stuck_after: Span,
+    /// A download gaining less of its size a day is stuck.
+    #[schemars(extend("maximum" = 100))]
+    pub least_daily_progress: Percent,
 }
 
 impl Default for DownloadSettings {
     fn default() -> Self {
         Self {
-            replace_not_started_after: Span::days(1),
-            replace_stalled_after: Span::days(7),
+            stuck_after: Span::days(7),
+            least_daily_progress: Percent::whole(1),
         }
     }
 }
@@ -30,32 +31,27 @@ impl SettingsSection for DownloadSettings {
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
-        for (key, span) in [
-            (
-                "downloads.replace_not_started_after",
-                self.replace_not_started_after,
-            ),
-            (
-                "downloads.replace_stalled_after",
-                self.replace_stalled_after,
-            ),
-        ] {
-            if span.is_zero() {
-                errors.push(ValidationError::new(
-                    key,
-                    "a length of time over 0s, like 6h",
-                ));
-            }
+        if self.stuck_after.is_zero() {
+            errors.push(ValidationError::new(
+                "downloads.stuck_after",
+                "a length of time over 0s, like 6h",
+            ));
+        }
+        if self.least_daily_progress > Percent::whole(100) {
+            errors.push(ValidationError::new(
+                "downloads.least_daily_progress",
+                "a percentage, at most 100%",
+            ));
         }
         errors
     }
 }
 
 impl DownloadSettings {
-    pub(crate) fn replace_limits(&self) -> Limits {
+    pub(crate) fn stuck(&self) -> Limits {
         Limits {
-            not_started: self.replace_not_started_after.to_std(),
-            stalled: self.replace_stalled_after.to_std(),
+            after: self.stuck_after.to_std(),
+            least: self.least_daily_progress,
         }
     }
 }

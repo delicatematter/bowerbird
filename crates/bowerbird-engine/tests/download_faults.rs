@@ -1,7 +1,6 @@
 //! BEHAVIORS.md 5.2: a Release the client will not take, or a Download that fails, disappears or
 //! arrives far smaller than promised, is refused, never chosen again, and the next best
-//! tried at once, however many were refused before. A Download stuck past its time is
-//! replaced once another is found (#1055). Each case for a film and for a show's episode.
+//! tried at once, however many were refused before. So is one stuck past its time. Each case for a film and for a show's episode.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -290,6 +289,47 @@ impl Offered {
         search.await.unwrap();
     }
 
+    /// One round, then the `stuck_downloads` check, then the rounds that carry it out.
+    /// What the check answers.
+    async fn check_stuck(&self) -> Option<usize> {
+        self.check_stuck_after(Duration::ZERO).await
+    }
+
+    /// [`Self::check_stuck`] with the wall clock `time` on, which a restart counts by.
+    async fn check_stuck_after(&self, time: Duration) -> Option<usize> {
+        self.round_after(time.as_secs().try_into().unwrap()).await;
+        let canceled = self.engine.give_up_stuck().await.unwrap();
+        self.round().await;
+        self.round().await;
+        canceled
+    }
+
+    /// The first Release added, with no byte for `time` on the clock this pauses.
+    async fn stuck_for(&self, time: Duration) {
+        tokio::time::pause();
+        self.round().await;
+        self.status(DownloadState::Downloading, 0);
+        self.round().await;
+        tokio::time::advance(time).await;
+        self.round().await;
+    }
+
+    /// A Feed, read before, brings `name`.
+    async fn feed_brings(&self, name: &str) {
+        let start = common::now();
+        self.engine.follow(start).await;
+        self.feed.publish([release(name, None)]);
+        self.engine.follow(start + 60).await;
+        self.round().await;
+        self.round().await;
+    }
+
+    /// The Title's flags, as `title_get` serves them.
+    async fn flags(&self) -> Value {
+        let input = json!({ "title_id": self.title_id });
+        self.call("title_get", input).await["flags"].clone()
+    }
+
     /// Both Releases of [`names`] now found.
     fn find_both(&self) {
         let both = self.names.map(|name| release(name, None));
@@ -345,6 +385,8 @@ fn refused(events: Vec<Event>) -> Vec<(String, RefusalCause, String)> {
 
 const BOTH: [Of; 2] = [Of::Film, Of::Episode];
 const HOUR: Duration = Duration::from_secs(3_600);
+/// `downloads.stuck_after` by default.
+const LIMIT: Duration = Duration::from_secs(7 * 24 * 3_600);
 const VANISHED: &str = "the Download is gone from the client";
 
 /// How the first Release fails.
@@ -494,33 +536,30 @@ async fn a_release_waits_out_a_client_that_does_not_answer() {
     }
 }
 
-/// A Download that never got a byte in a day, or part way and still for seven, is replaced by
-/// another fitting Release known from its search, and refused. Time queued or paused in the
-/// client does not count; a restart keeps how long it has been stuck.
+/// BEHAVIORS.md 5.2: a Download with no byte or stopped part way for 7 days is canceled and
+/// Blocked at the next check, and the next Release tried. Time queued or paused in the client
+/// does not count; a restart keeps how long it has been stuck.
 #[tokio::test]
-async fn a_stuck_download_is_replaced_at_its_limit_by_one_known() {
+async fn a_stuck_download_is_canceled_at_its_limit_and_the_next_tried() {
     let part_way = [GB, 16 * GB / 10];
     for of in BOTH {
-        for (cause, restart, got, limit, reason) in [
+        for (cause, restart, got, reason) in [
             (
                 RefusalCause::NotStarted,
                 false,
                 &[0][..],
-                24,
-                "did not start in 24 hrs",
+                "did not start in 7 days",
             ),
             (
                 RefusalCause::NotStarted,
                 true,
                 &[0][..],
-                24,
-                "did not start in 24 hrs",
+                "did not start in 7 days",
             ),
             (
                 RefusalCause::Stalled,
                 false,
                 &part_way[..],
-                7 * 24,
                 "stalled for 7 days",
             ),
         ] {
@@ -540,36 +579,28 @@ async fn a_stuck_download_is_replaced_at_its_limit_by_one_known() {
                 offered.status(DownloadState::Downloading, *bytes);
                 offered.round().await;
             }
-            tokio::time::advance((limit - 1) * HOUR).await;
-            offered.round().await;
-            assert_eq!(offered.replaced(), [], "{case}: an hour short");
-            assert_eq!(offered.client.removed(), [], "{case}: an hour short");
+            tokio::time::advance(LIMIT - HOUR).await;
+            assert_eq!(
+                offered.check_stuck().await,
+                Some(0),
+                "{case}: an hour short"
+            );
+            assert_eq!(offered.refused(), [], "{case}: an hour short");
             assert_eq!(offered.taken(), [first], "{case}: an hour short");
-            let state = offered.part_state().await;
-            assert_eq!(state, PartState::Downloading, "{case}: an hour short");
 
             if restart {
                 offered.rig.restart();
             }
             tokio::time::advance(HOUR).await;
-            offered.round_after(3_600).await;
-            assert_eq!(
-                offered.replaced(),
-                [(
-                    first.to_owned(),
-                    second.to_owned(),
-                    cause,
-                    reason.to_owned()
-                )],
-                "{case}: at its limit"
-            );
+            let canceled = offered.check_stuck_after(LIMIT).await;
+            assert_eq!(canceled, Some(1), "{case}: at its limit");
+            let refused = [(first.to_owned(), cause, reason.to_owned())];
+            assert_eq!(offered.refused(), refused, "{case}: at its limit");
             assert_eq!(offered.client.removed(), [id(1)], "{case}: at its limit");
             assert_eq!(offered.taken(), [first, second], "{case}: at its limit");
-            assert_eq!(
-                offered.refusal_list().await,
-                [(first.to_owned(), reason.to_owned())],
-                "{case}: at its limit"
-            );
+            let listed = json!({ "title_id": offered.title_id });
+            let listed = offered.call("refusal_list", listed).await;
+            assert_eq!(listed["refusals"][0]["blocked_by"], "bowerbird", "{case}");
             let state = offered.part_state().await;
             assert_eq!(state, PartState::Downloading, "{case}: the next");
             tokio::time::resume();
@@ -577,48 +608,52 @@ async fn a_stuck_download_is_replaced_at_its_limit_by_one_known() {
     }
 }
 
-/// Nothing else anywhere: the stuck Download stays past its limit and nothing is refused. Its
-/// daily search looks again, and once that finds another, it is replaced.
+/// With nothing else anywhere the stuck Download goes all the same: the film or episode reads
+/// Missing after the one search, and waits for a Feed.
 #[tokio::test]
-async fn a_stuck_download_with_nothing_else_stays_until_a_search_finds_one() {
+async fn a_stuck_download_with_nothing_else_is_canceled_and_searched_for_once() {
     for of in BOTH {
-        for (cause, bytes, stuck) in [
-            (RefusalCause::NotStarted, 0, 30 * HOUR),
-            (RefusalCause::Stalled, GB, 8 * 24 * HOUR),
-        ] {
-            let case = format!("{of:?}, {cause:?}");
-            let only = vec![release(names(of)[0], None)];
-            let mut offered = offered_with(of, World::new(), only).await;
-            let [first, second] = offered.names;
-            tokio::time::pause();
-            offered.round().await;
-            offered.status(DownloadState::Downloading, bytes);
-            offered.round().await;
-            tokio::time::advance(stuck).await;
-            offered.round().await;
-            assert_eq!(offered.feed.searches(), 1, "{case}: searched today already");
+        let only = vec![release(names(of)[0], None)];
+        let offered = offered_with(of, World::new(), only).await;
+        let [first, second] = offered.names;
+        offered.stuck_for(LIMIT).await;
+        assert_eq!(offered.feed.searches(), 1, "{of:?}: until its check");
+        assert_eq!(offered.check_stuck().await, Some(1), "{of:?}");
+        assert_eq!(offered.client.removed(), [id(1)], "{of:?}");
+        assert_eq!(offered.part_state().await, PartState::Missing, "{of:?}");
+        assert_eq!(offered.feed.searches(), 2, "{of:?}: at once");
 
-            offered.round_after(25 * 3_600).await;
-            assert_eq!(offered.feed.searches(), 2, "{case}: the next day's search");
-            assert_eq!(offered.replaced(), [], "{case}: nothing else");
-            assert_eq!(offered.client.removed(), [], "{case}: nothing else");
-            assert_eq!(offered.refusal_list().await, [], "{case}: nothing else");
-            assert_eq!(offered.taken(), [first], "{case}: nothing else");
-
-            offered.find_both();
-            offered.round_after(30 * 3_600).await;
-            assert_eq!(offered.feed.searches(), 2, "{case}: once a day");
-            assert_eq!(offered.taken(), [first], "{case}: once a day");
-
-            offered.round_after(50 * 3_600).await;
-            assert_eq!(offered.feed.searches(), 3, "{case}: the third day");
-            let replaced = offered.replaced_by();
-            assert_eq!(replaced, offered.first_by_second(cause), "{case}: found");
-            assert_eq!(offered.client.removed(), [id(1)], "{case}: found");
-            assert_eq!(offered.taken(), [first, second], "{case}: found");
-            tokio::time::resume();
+        offered.find_both();
+        for day in 1..=3 {
+            offered.round_after(day * 25 * 3_600).await;
         }
+        assert_eq!(offered.feed.searches(), 2, "{of:?}: no daily retry");
+        offered.feed_brings(second).await;
+        assert_eq!(offered.taken(), [first, second], "{of:?}: from a Feed");
+        tokio::time::resume();
     }
+}
+
+/// While the client does not answer, the check is skipped: nothing is known of its Downloads.
+/// Back, one that gained again is kept however long it was away.
+#[tokio::test]
+async fn a_client_that_does_not_answer_skips_the_check() {
+    let mut offered = offered(Of::Film, World::new(), None).await;
+    offered.stuck_for(LIMIT - HOUR).await;
+    let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
+    offered.client.set_down(Some(down));
+    tokio::time::advance(2 * LIMIT).await;
+    assert_eq!(offered.check_stuck().await, None);
+
+    offered.client.set_down(None);
+    offered.round().await;
+    tokio::time::advance(HOUR).await;
+    offered.status(DownloadState::Downloading, GB);
+    offered.round().await;
+    assert_eq!(offered.check_stuck().await, Some(0), "back and downloading");
+    assert_eq!(offered.refused(), []);
+    assert_eq!(offered.client.removed(), []);
+    tokio::time::resume();
 }
 
 /// A Release given up on is not taken when a Feed brings it again; a fresh one from the
@@ -930,12 +965,12 @@ async fn a_part_an_old_build_stopped_after_refusals_goes_back_to_work() {
     }
 }
 
-/// A season pack not started in a day is replaced only by singles covering every episode it
-/// still owes. Singles for two of three replace nothing; once the third is found, the pack
-/// is refused and all three start.
+/// A season pack its Profile rules out is replaced only by singles covering every episode it
+/// still owes. Singles for two of three replace nothing; once a Feed brings the third, all
+/// three start.
 #[tokio::test]
-async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
-    let single = |n: u32| format!("Ferrowind.S01E0{n}.1080p.WEB-DL-GROUP");
+async fn a_ruled_out_pack_is_replaced_once_singles_cover_every_episode() {
+    let single = |n: u32| format!("Ferrowind.S01E0{n}.720p.WEB-DL-GROUP");
     let pack = names(Of::Season)[0];
     let two = [
         release(pack, None),
@@ -943,26 +978,19 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
         release(&single(2), None),
     ];
     let mut offered = offered_with(Of::Season, World::new(), two.to_vec()).await;
-    tokio::time::pause();
+    offered.downloading_first().await;
+    offered.set_profile("low").await;
     offered.round().await;
-    assert_eq!(offered.taken(), [pack], "a full season wins");
-    offered.status(DownloadState::Downloading, 0);
-    offered.round().await;
-    tokio::time::advance(30 * HOUR).await;
-    offered.round_after(25 * 3_600).await;
-    assert_eq!(offered.feed.searches(), 2, "the next day's search");
+    assert_eq!(offered.feed.searches(), 2, "searched at once");
     assert_eq!(offered.replaced(), [], "two of three");
     assert_eq!(offered.client.removed(), []);
     assert_eq!(offered.refusal_list().await, []);
 
-    let mut three = two.to_vec();
-    three.push(release(&single(3), None));
-    offered.feed.find(three);
-    offered.round_after(50 * 3_600).await;
+    offered.feed_brings(&single(3)).await;
     let replaced: Vec<_> = (offered.replaced().into_iter())
         .map(|(what, _, cause, _)| (what, cause))
         .collect();
-    assert_eq!(replaced, [(pack.to_owned(), RefusalCause::NotStarted)]);
+    assert_eq!(replaced, [(pack.to_owned(), RefusalCause::RuledOut)]);
     assert_eq!(offered.client.removed(), [id(1)]);
     // The episodes the replacement does not hold start in Jobs of their own, next round.
     offered.round().await;
@@ -989,7 +1017,6 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
         assert!(step.starts_with("job "), "{step}");
         assert_eq!((reason.as_str(), feed), ("3 Releases found before", false));
     }
-    tokio::time::resume();
 }
 
 impl Offered {
@@ -1031,10 +1058,10 @@ async fn a_download_the_client_stops_on_its_own_error_waits() {
         let (raised, state, reason) = offered.client_warning().await.unwrap();
         assert_eq!(state, Some(ClientState::Error), "{of:?}");
         assert!(reason.contains(offered.names[0]), "{of:?}: {reason}");
-        // Far past both replace limits: time stopped in the client is not stuck.
+        // Far past the limit: time stopped in the client is not stuck.
         for _ in 0..3 {
             tokio::time::advance(10 * 24 * HOUR).await;
-            offered.round().await;
+            assert_eq!(offered.check_stuck().await, Some(0), "{of:?}");
         }
         assert_eq!(offered.refused(), [], "{of:?}");
         assert_eq!(offered.client.removed(), [], "{of:?}");
@@ -1335,7 +1362,7 @@ async fn a_download_that_completes_is_placed_whether_its_cancel_came_before_or_a
     }
 }
 
-/// What happens after a stuck Download was replaced while the client did not answer.
+/// What happens after a stuck Download was canceled while the client did not answer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum After {
     Answers,
@@ -1343,29 +1370,25 @@ enum After {
     RemovedByHand,
 }
 
-/// A stuck Download is replaced while the client does not answer its removal. Once the client
+/// A stuck Download is given up on while the client does not answer its removal. Once the client
 /// answers, it is still removed, as no Job holds it (#1681); the hold is stored, so a restart
 /// in between changes nothing. One a person removed by hand meanwhile asks for no removal.
 #[tokio::test]
-async fn a_stuck_download_replaced_while_the_client_is_down_is_removed_later() {
+async fn a_stuck_download_canceled_while_the_client_is_down_is_removed_later() {
     for after in [
         After::Answers,
         After::RestartThenAnswers,
         After::RemovedByHand,
     ] {
         let mut offered = offered(Of::Film, World::new(), None).await;
-        tokio::time::pause();
-        offered.round().await;
-        offered.status(DownloadState::Downloading, 0);
-        offered.round().await;
-        tokio::time::advance(24 * HOUR).await;
+        offered.stuck_for(LIMIT).await;
         // The removal's first call does not get an answer.
         offered.client.fail_files(Some(OperationError::new(
             ErrorKind::Unavailable,
             "connection reset",
         )));
-        offered.round().await;
-        assert_eq!(offered.replaced().len(), 1, "{after:?}: replaced");
+        assert_eq!(offered.check_stuck().await, Some(1), "{after:?}");
+        assert_eq!(offered.refused().len(), 1, "{after:?}: given up on");
         assert_eq!(offered.client.removed(), [], "{after:?}: not answered");
 
         match after {
@@ -1385,7 +1408,7 @@ async fn a_stuck_download_replaced_while_the_client_is_down_is_removed_later() {
             _ => vec![id(1)],
         };
         assert_eq!(offered.client.removed(), removed, "{after:?}: answered");
-        assert_eq!(offered.replaced(), [], "{after:?}: answered");
+        assert_eq!(offered.refused(), [], "{after:?}: answered");
         tokio::time::resume();
     }
 }
@@ -1468,15 +1491,13 @@ impl Offered {
 }
 
 /// BEHAVIORS.md 2.13: a Profile change, by a switch or a saved edit of its Levels that starts its
-/// searches, judges a running Download again; one saved without them leaves it. One ruled out is replaced at once by one known that fits, and
-/// refused. That one is judged afresh, not by the verdict on the one it replaced.
+/// searches, judges a running Download again; one saved without them leaves it. One ruled out is
+/// replaced at once by one known that fits, and not refused. That one is judged afresh, not by
+/// the verdict on the one it replaced.
 #[tokio::test]
 async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known() {
     for of in BOTH {
-        for (change, reason) in [
-            (Change::Switch, "profile changed: meets no Level of low"),
-            (Change::Edit, "profile changed: "),
-        ] {
+        for change in [Change::Switch, Change::Edit] {
             let case = format!("{of:?}, {change:?}");
             let mut offered = offered(of, World::new(), None).await;
             let [first, second] = offered.names;
@@ -1491,10 +1512,8 @@ async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_kno
             assert_eq!(offered.taken(), [first, second], "{case}: ruled out");
             let state = offered.part_state().await;
             assert_eq!(state, PartState::Downloading, "{case}: ruled out");
-            let refused = offered.refusal_list().await;
-            assert_eq!(refused.len(), 1, "{case}: ruled out");
-            assert_eq!(refused[0].0, first, "{case}: ruled out");
-            assert!(refused[0].1.starts_with(reason), "{case}: {}", refused[0].1);
+            assert_eq!(offered.refusal_list().await, [], "{case}: not refused");
+            assert_eq!(offered.flags().await, Value::Null, "{case}: replaced");
 
             offered.status_of(2, DownloadState::Downloading, GB);
             let other = second.replace("GROUP", "OTHER");
@@ -1507,11 +1526,11 @@ async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_kno
     }
 }
 
-/// With nothing else that fits, the ruled-out Download keeps running: the change searches
-/// once at once, then the daily search looks. Once one fits, it is replaced. A restart keeps
-/// the verdict (#1998).
+/// With nothing else that fits, the ruled-out Download keeps running and its Title is flagged:
+/// the change searches once, and then a Feed's Release that fits takes its place. A restart
+/// keeps the flag (#1998).
 #[tokio::test]
-async fn a_ruled_out_download_with_nothing_else_stays_until_a_search_finds_one() {
+async fn a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_brings_one() {
     for of in BOTH {
         for (change, restart) in [
             (Change::Switch, false),
@@ -1529,7 +1548,9 @@ async fn a_ruled_out_download_with_nothing_else_stays_until_a_search_finds_one()
             offered.round().await;
             assert_eq!(offered.feed.searches(), 2, "{case}: searched at once");
             offered.round().await;
-            assert_eq!(offered.feed.searches(), 2, "{case}: then once a day");
+            assert_eq!(offered.feed.searches(), 2, "{case}: once");
+            let flags = json!(["needs_upgrading"]);
+            assert_eq!(offered.flags().await, flags, "{case}: flagged");
             assert_eq!(offered.replaced(), [], "{case}: nothing else");
             assert_eq!(offered.client.removed(), [], "{case}: nothing else");
             assert_eq!(offered.refusal_list().await, [], "{case}: nothing else");
@@ -1551,11 +1572,14 @@ async fn a_ruled_out_download_with_nothing_else_stays_until_a_search_finds_one()
             }
             offered.find_both();
             offered.round_after(25 * 3_600).await;
-            assert_eq!(offered.feed.searches(), 3, "{case}: the next day's search");
+            assert_eq!(offered.feed.searches(), 2, "{case}: no daily search");
+            offered.feed_brings(second).await;
             let replaced = offered.replaced_by();
             let expected = offered.first_by_second(RefusalCause::RuledOut);
-            assert_eq!(replaced, expected, "{case}: found");
-            assert_eq!(offered.taken(), [first, second], "{case}: found");
+            assert_eq!(replaced, expected, "{case}: from a Feed");
+            assert_eq!(offered.taken(), [first, second], "{case}: from a Feed");
+            assert_eq!(offered.refusal_list().await, [], "{case}: not refused");
+            assert_eq!(offered.flags().await, Value::Null, "{case}: replaced");
         }
     }
 }
@@ -1619,9 +1643,9 @@ async fn a_restart_judges_a_replacement_under_the_profile_its_release_never_fit(
         offered.rig.restart();
         offered.status_of(2, DownloadState::Downloading, GB);
         let other = first.replace("GROUP", "OTHER");
-        let found = [first, second, &other].map(|name| release(name, None));
+        let found = [second, &other].map(|name| release(name, None));
         offered.feed.find(found.to_vec());
-        offered.round_after(25 * 3_600).await;
+        offered.round().await;
         assert_eq!(
             offered.replaced_by(),
             [(second.to_owned(), other, RefusalCause::RuledOut)],

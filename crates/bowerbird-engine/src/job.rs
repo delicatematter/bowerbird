@@ -189,7 +189,7 @@ pub(crate) struct JobRecord {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seeding_out: Vec<SeedingOut>,
     /// While it downloads or places: other Releases its Profile accepted for its Parts, from
-    /// its own Decide and the Feeds since. A stuck Download looks here before it searches.
+    /// its own Decide and the Feeds since. A ruled-out Download looks here before it searches.
     /// Kept past a placing end until judged against what it placed (#1469).
     #[serde(default)]
     pub alternatives: Vec<Release>,
@@ -217,20 +217,20 @@ pub(crate) struct JobRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torrent_name: Option<String>,
     /// Set by a Profile change that asks for another Release than its running Download's;
-    /// cleared when that one fits, or the Release changes.
+    /// cleared when that one fits, nothing else does, or the Release changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_check: Option<ProfileCheck>,
 }
 
-/// Where a running Download stands with a Profile changed under it. Without one it runs to
-/// its end: only a change that asked judges it, never a start (#1998).
+/// A Profile changed under a running Download. Without one it runs to its end: only a change
+/// that asked judges it, never a start (#1998).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ProfileCheck {
     /// To be judged under its Title's Profile, and searched for at once when that rules it out.
+    /// `out`: an older build searched for that one every day.
+    #[serde(alias = "out")]
     Asked,
-    /// Ruled out, and searched for: replaced once a Feed brings a Release that fits.
-    Out,
 }
 
 /// A cancel a person asked for, of the one Download it names: a Job that has since moved
@@ -1715,19 +1715,18 @@ pub(crate) fn ask_profile_check(connection: &Connection, ids: &[JobId]) -> Resul
     Ok(())
 }
 
-/// Keeps what the Job's Release, while it is still `release_id`, was judged. A replace may land
-/// between the judgment and this write.
-pub(crate) fn set_profile_check(
+/// Its Profile's check of the Job's Release is over, while that is still `release_id`: a
+/// replace may land in between.
+pub(crate) fn profile_checked(
     connection: &Connection,
     job_id: &JobId,
     release_id: &ReleaseId,
-    check: Option<ProfileCheck>,
 ) -> Result<(), StoreError> {
     let mut record = read(connection, job_id)?;
     if record.release.as_ref().map(|release| &release.id) != Some(release_id) {
         return Ok(());
     }
-    record.profile_check = check;
+    record.profile_check = None;
     write(connection, &record)
 }
 

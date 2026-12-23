@@ -102,13 +102,13 @@ async fn allow_unchecked_files_applies_to_the_next_release() {
     assert_eq!(world.live().await.len(), 1, "placed");
 }
 
-/// The Download stalled two days before the save, or got no data in the two hours before it:
-/// the next check judges it by the new limit.
+/// The Download got no data for two days, or 4% a day: a check judges it by the setting just
+/// saved.
 #[tokio::test]
-async fn replace_stalled_and_not_started_after_apply_at_the_next_check() {
-    for (setting, done, waited, limit) in [
-        ("replace_stalled_after", 50, 2 * 86_400, "1d"),
-        ("replace_not_started_after", 0, 2 * 3_600, "1h"),
+async fn stuck_after_and_least_progress_apply_at_the_next_check() {
+    for (setting, a_day, before, saved, after) in [
+        ("stuck_after", 0, 2, "1d", 0),
+        ("least_daily_progress", 4, 8, "5%", 7),
     ] {
         let world = World::new();
         let (engine, saving) = world.saving_engine(plugins(&world, dune()));
@@ -118,25 +118,28 @@ async fn replace_stalled_and_not_started_after_apply_at_the_next_check() {
         engine.tick_at(now()).await.unwrap();
         let id = ClientDownloadId::new("fake-1");
         assert_eq!(world.client.added().len(), 1, "added");
-        let figures = DownloadFigures {
-            bytes: Some(100),
-            bytes_done: Some(done),
-            ..DownloadFigures::default()
+        let poll = async |day: u64| {
+            let figures = DownloadFigures {
+                bytes: Some(100),
+                bytes_done: Some(10 + a_day * day),
+                ..DownloadFigures::default()
+            };
+            (world.client).set_status(&id, DownloadState::Downloading, 0.0, figures);
+            engine.tick_at(now()).await.unwrap();
         };
-        world.client.set_status(
-            &id,
-            DownloadState::Downloading,
-            done as f32 / 100.0,
-            figures,
-        );
         tokio::time::pause();
-        engine.tick_at(now()).await.unwrap();
-        tokio::time::advance(Duration::from_secs(waited)).await;
-        engine.tick_at(now()).await.unwrap();
-        assert!(world.client.removed().is_empty(), "{setting}: the default");
-        saving.save(&format!("downloads.{setting}"), json!(limit));
-        engine.tick_at(now()).await.unwrap();
-        assert_eq!(world.client.removed(), [id], "{setting}: past {limit}");
+        poll(0).await;
+        for day in 1..=before {
+            tokio::time::advance(Duration::from_secs(86_400)).await;
+            poll(day).await;
+        }
+        assert_eq!(engine.give_up_stuck().await.unwrap(), Some(0), "{setting}");
+        saving.save(&format!("downloads.{setting}"), json!(saved));
+        for day in before + 1..=before + after {
+            tokio::time::advance(Duration::from_secs(86_400)).await;
+            poll(day).await;
+        }
+        assert_eq!(engine.give_up_stuck().await.unwrap(), Some(1), "{setting}");
         tokio::time::resume();
     }
 }

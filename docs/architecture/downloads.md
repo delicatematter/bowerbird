@@ -6,7 +6,7 @@ How a Release is chosen is in [engine.md](engine.md) and [choosing.md](choosing.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/downloads-dark.svg">
-  <img src="../diagrams/downloads-light.svg" alt="A Release is added to the client. If the client is down or at fault, the Job waits and refuses nothing. A running Download that is stuck or ruled out by its Profile is replaced only once another Release fits. A canceled one is removed and its Release is not refused. A complete one cannot be canceled. It is placed, or its Release is refused and the next one tried. Either way it then seeds until its Tracker's rule removes it.">
+  <img src="../diagrams/downloads-light.svg" alt="A Release is added to the client. If the client is down or at fault, the Job waits and refuses nothing. A stuck Download is removed and its Release refused. One ruled out by its Profile is removed only once another Release fits, and its Release is not refused. A canceled one is removed and its Release is not refused. A complete one cannot be canceled. It is placed, or its Release is refused and the next one tried. Either way it then seeds until its Tracker's rule removes it.">
 </picture>
 
 Three questions settle most cases:
@@ -71,30 +71,27 @@ A Download missing from the answer is gone. The exception is one just added that
 ## Stuck or ruled out
 
 ### Stall clocks live in memory, their start in the stored progress
-**Chose:** the worker keeps each running Download's last progress, and when it last moved, in memory. The clock runs only while the client says `downloading`. After 10 minutes stuck, its kind and start go into the stored `DownloadProgress.stuck`, and a restart resumes the clock from there.
+**Chose:** the worker keeps each running Download's last progress, and when it last moved, in memory. The clock runs only while the client says `downloading`. After 10 minutes without a byte, its kind and start go into the stored `DownloadProgress.stuck`. The day it is measured over, and since when it gains too little, go into `DownloadProgress.slow`. A restart resumes both clocks from there.
 **Over:** a column per Download; starting the clock again at each start.
 **Because:** a limit counted in days would never be reached on a server restarted weekly. A Download queued or paused in the client waits on the client, not on its peers. The 10 minutes keep the word off a Download that pauses between pieces.
 **Revisit if:** a client reports `downloading` for a torrent it is not trying to fetch.
 
-### No limit on refusals; a stuck Download is replaced only by one found
-**Chose:** there is no cap on refusals ([#1055]). A Download is stuck after no byte for `downloads.replace_not_started_after` (`1d`), or none new for `downloads.replace_stalled_after` (`7d`). It is then removed only once another fitting Release is found, by a search no more often than for a missing Part. A stuck season pack is replaced only by Releases that cover every Part it still owes. A stuck pick is refused at its limit and waits for no other.
-**Over:** stopping after a set number of refusals; one 60-minute limit for both kinds of stuck.
-**Because:** a slow torrent is still the best source until a better one exists. Giving up left Parts waiting on a person for no cause they could fix. The limits are days, so a torrent waiting on its one seeder is kept.
-**Revisit if:** a stuck pack waits long on singles that cover all but one episode.
+### A stuck Download is canceled by a Schedule
+**Chose:** a Download is stuck once it gained less than `downloads.least_daily_progress` (`1%`) of its size a day for `downloads.stuck_after` (`7d`). Each day is measured on its own, and the day not over yet by its pace so far. The `stuck_downloads` Schedule looks hourly and marks each one in memory (`Engine::give_up_stuck`). At its next look the worker removes a marked one, refuses its Release with `blocked_by: bowerbird`, and the Job takes the next. Past the Tracker's `must_finish_at` it goes on and reads Stalled. A client that does not answer skips the check. There is no cap on refusals ([#1055]).
+**Over:** keeping it until another Release is found; a limit for each kind of stuck; two checks in a row before a cancel; canceling at any poll of the worker.
+**Because:** a week under the least is not a slow torrent but a dead one, and one rule for every Download is easy to say. A trickle of bytes would reset a clock that waits for no byte at all. The Schedule's first run comes an hour after a launch, so a client that just came back has time to go on first.
+**Revisit if:** outages of the network, with the client up, cancel healthy Downloads.
 
-### A Download the Profile rules out gives way as a stuck one does
-**Chose:** a Download that no longer fits its Profile goes through the stuck path: replaced once another fitting Release is found, and then refused ([#1859]). The first judgment after a Profile change, or a saved edit to its Levels ([#2777]), searches at once. Later searches are daily.
-
-The worker judges a Download's Release once per Profile id and Levels, and keeps the verdict in memory. A Release that fits also stores them on its Job (`judged_under`, `judged_levels`), until the Release changes. A start judges again only a Download with neither, or with another Profile or other Levels. A save counts what its edit rules out with the same Decide, before the write.
-**Over:** stopping it at once; judging at every poll; storing a ruled-out verdict; judging every Download again at a start; keying on the whole Profile.
-**Because:** stopping it at once can leave the Part with nothing. The Release does not change, so judging at every poll repeats the same Decide. Judged again at a start, a season pack that a pick shrank to one episode reads as a pack for one episode, and is ruled out with no Profile change ([#1998]). A ruled-out verdict is not stored, so a start rules it out again and only loses the search at once. Only Levels decide what a Profile takes. Its other fields rank.
+### A Download the Profile rules out is searched for once
+**Chose:** a Download that no longer fits its Profile is replaced by another fitting one ([#1859]), and its Release is not refused. A Profile change, or a saved edit to its Levels ([#2777]), marks the Job (`profile_check`). The worker's next look judges the Release, then looks at the Job's alternatives, then searches once. With nothing found the Download goes on and its Parts are flagged `needs_upgrading`, like one that must finish. A Feed's Release can still replace it. A season pack is replaced only by Releases that cover every Part it still owes. A save counts what its edit rules out with the same Decide, before the write.
+**Over:** stopping it at once; a daily search of its own; judging at every poll or start; keying on the whole Profile.
+**Because:** stopping it at once can leave the Part with nothing. The Release does not change, so judging at every poll repeats the same Decide. Judged again at a start, a season pack that a pick shrank to one episode reads as a pack for one episode, and is ruled out with no Profile change ([#1998]). The flag's daily run already searches for what a Download left short, so a second timer would do the same work. Only Levels decide what a Profile takes. Its other fields rank.
 **Revisit if:** Profile fields other than Levels start ruling Releases out.
 
 ### A better Release replaces a running Download, unless its Tracker makes it finish
 **Chose:** the worker judges the Releases offered to a Job since its choice (`JobRecord::newly_offered`) against the one downloading. A better one that holds every Part replaces it, with cause `bettered` and no Refusal. Past the Tracker's `must_finish_at`, a share of the whole torrent, nothing Bowerbird chose stops it. The Parts are flagged `needs_upgrading`, and the Schedule of that name searches for them once no Job holds them.
 **Over:** keeping every better Release until the running one is placed; keeping the found Release and fetching it afterwards.
 **Because:** a Download just begun costs little to drop, and one a site counts as a hit and run costs the person's account. By the time the Download is done, a new search knows more than the Release kept.
-**Except:** a stuck Download gives way whatever its share.
 
 ## Refusals
 
@@ -103,7 +100,7 @@ The worker judges a Download's Release once per Profile id and Levels, and keeps
 
 | Cause | Result |
 |---|---|
-| **The Release.** The client cannot read it, or holds it outside the category. It vanished. It came out under a quarter of its listed size. It held no video for a Part, or one named for another episode or show. A Processor or Verify refused the file. It was stuck or ruled out, and another replaces it. | The Release is refused and the next is tried. |
+| **The Release.** The client cannot read it, or holds it outside the category. It vanished. It came out under a quarter of its listed size. It held no video for a Part, or one named for another episode or show. A Processor or Verify refused the file. It was stuck. | The Release is refused and the next is tried. |
 | **The Title or the disk.** A naming, Placer, Guard or Processor error. | The Job ends and nothing is refused. The Part is `missing` again, or keeps its file, and waits for a Feed or an ask. |
 | **The client.** No answer, a refused login, an add it would not take though it read the file, or a Download it stopped on its own error: a full disk, a save path it cannot write, files gone. | The Job waits, the client's Warning says why, and work goes on once the client does ([#1115]). Nothing is refused. |
 

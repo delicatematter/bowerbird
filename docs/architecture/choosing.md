@@ -222,7 +222,7 @@ A cancel blocks its Release ([why](downloads.md#a-canceled-download-blocks-its-r
 
 | Rule | Why |
 |---|---|
-| The block is a Refusal with `blocked_by` set and the cause `canceled` | Decide, the stuck-Download replacement, `refusal_list`, `refusal_clear` and Compare already handle Refusals. A second table would have to be taught to each |
+| The block is a Refusal with `blocked_by` set and the cause `canceled` | Decide, `refusal_list`, `refusal_clear` and Compare already handle Refusals. A second table would have to be taught to each |
 | `download_cancel` only stores the ask on the Job (`JobRecord::cancel`). The worker removes the Download at its next round | the worker owns a running Job. Canceling from the operation would race its round. A stored ask survives a restart |
 | The ask names its Download. The Job ignores it once it holds another | a refusal in between moves the Job on, and the ask must not cancel the next Download |
 | The Download is removed with its files at once and not seeded out. A complete one is refused ([why](downloads.md#nothing-cancels-a-complete-download-on-its-way-into-the-library)) | the person asked for it gone. The confirm names the Tracker and what came down, so they see the cost first |

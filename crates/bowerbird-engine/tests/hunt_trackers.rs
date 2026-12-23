@@ -55,7 +55,11 @@ impl Switched {
     ) -> Self {
         let on = Arc::new(AtomicBool::new(true));
         let (is_on, tracker) = (Arc::clone(&on), Arc::clone(tracker));
-        let profiles = json!({ "p": levels(&["2160p", "1080p"]) });
+        let profiles = json!({
+            "p": levels(&["2160p", "1080p"]),
+            "hd": levels(&["1080p"]),
+            "also-hd": levels(&["1080p"]),
+        });
         let rig = Rig::with(World::new(), profiles, |plugins| {
             plugins.indexers = Arc::new(move || {
                 let on = is_on.load(Ordering::SeqCst);
@@ -140,17 +144,21 @@ async fn a_release_collected_before_its_tracker_was_switched_waits_until_it_is_b
     }
 }
 
-/// A stuck Download's kept alternative from a Tracker switched off since does not replace
-/// it and is not refused: switched on again, it does.
+/// A ruled-out Download's kept alternative from a Tracker switched off since does not replace
+/// it and is not refused: with it switched on again, the next change does.
 #[tokio::test]
-async fn a_kept_alternative_replaces_a_stuck_download_only_while_its_tracker_is_on() {
+async fn a_kept_alternative_replaces_a_ruled_out_download_only_while_its_tracker_is_on() {
     let a = FakeFeed::finding(vec![offer("a", BEST, 20)]);
     let b = FakeFeed::finding(vec![offer("b", NEXT, 8)]);
     let h = Switched::new("b", &b, Some(("a", a))).await;
     h.search().await;
-    tokio::time::pause();
     h.engine.tick().await.unwrap();
     assert_eq!(h.taken(), [BEST]);
+    let set_profile = async |profile_id: &str| {
+        let input = json!({ "title_id": h.title, "profile_id": profile_id });
+        h.call("title_set", input).await;
+        h.engine.tick().await.unwrap();
+    };
 
     h.switch(false);
     let figures = DownloadFigures {
@@ -160,17 +168,14 @@ async fn a_kept_alternative_replaces_a_stuck_download_only_while_its_tracker_is_
     };
     let first = ClientDownloadId::new("fake-1");
     (h.client).set_status(&first, DownloadState::Downloading, 0.0, figures);
-    h.engine.tick().await.unwrap();
-    tokio::time::advance(std::time::Duration::from_secs(25 * HOUR.unsigned_abs())).await;
-    h.engine.tick().await.unwrap();
+    set_profile("hd").await;
     assert_eq!(h.taken(), [BEST], "nothing taken from an off Tracker");
-    assert!(h.client.removed().is_empty(), "the stuck one stays");
+    assert!(h.client.removed().is_empty(), "the ruled-out one stays");
     assert_eq!(h.refusals().await, 0, "nothing refused");
 
     h.switch(true);
-    h.engine.tick().await.unwrap();
-    assert_eq!(h.taken(), [BEST, NEXT], "on, it replaces the stuck one");
-    tokio::time::resume();
+    set_profile("also-hd").await;
+    assert_eq!(h.taken(), [BEST, NEXT], "on, it replaces the ruled-out one");
 }
 
 /// A pick from the kept list whose Tracker was switched off since finds no copy, and

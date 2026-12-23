@@ -160,6 +160,10 @@ pub struct DownloadProgress {
     /// Downloading without progress for a while.
     #[serde(default)]
     pub stuck: Option<Stuck>,
+    /// The day it is measured over for `downloads.stuck_after`. Absent while the client does
+    /// not say it downloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slow: Option<Slow>,
     /// No Part it is for is wanted any more: its Job lets go of it at the worker's next round.
     #[serde(default)]
     pub stopping: bool,
@@ -174,7 +178,8 @@ text_enum! {
     }
 }
 
-/// A Download the client says is downloading that has made no progress since `since`.
+/// A Download the client says is downloading that has made no progress, or less than
+/// `downloads.least_daily_progress` for `downloads.stuck_after`, since `since`.
 /// Time queued or paused in the client does not count.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Stuck {
@@ -184,6 +189,17 @@ pub struct Stuck {
     /// Why, in the download client's words, such as its Tracker's error.
     #[serde(default)]
     pub reason: Option<String>,
+}
+
+/// How long a Download gains less than `downloads.least_daily_progress`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Slow {
+    /// RFC 3339, UTC: when it last gained that much.
+    pub since: String,
+    /// RFC 3339, UTC: when the day measured now began.
+    pub day_from: String,
+    /// How far it was then: bytes, or millionths of a Download whose client gives no bytes.
+    pub day_done: u64,
 }
 
 impl DownloadProgress {
@@ -202,6 +218,7 @@ impl DownloadProgress {
             figures: download.figures.clone(),
             reported_at,
             stuck: None,
+            slow: None,
             stopping: false,
         }
     }
@@ -215,6 +232,7 @@ impl DownloadProgress {
             && self.message == other.message
             && self.figures == other.figures
             && self.stuck == other.stuck
+            && self.slow == other.slow
     }
 }
 

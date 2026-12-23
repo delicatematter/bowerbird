@@ -1,5 +1,5 @@
 //! Every path that could reach the download client in Shadow (invariant 7, #1437). Design
-//! #1234: a stuck download added while Active is replaced under the same rule,
+//! #1234: a stuck download added while Active is given up on under the same rule,
 //! and its replacement is only recorded. A download added while Active finishes as in
 //! Active, so a seeding rule or a cancel still removes it. Nothing new is ever added.
 #![allow(
@@ -165,11 +165,11 @@ impl Harness {
     }
 }
 
-/// #1234: a download added while Active that never starts is replaced in Shadow once
-/// another Release is known, as in Active. The stuck one is removed and refused; its
-/// replacement is recorded and never added. Back in Active the replacement is added once.
+/// #1234: a download added while Active that never starts is given up on in Shadow, as in
+/// Active. The stuck one is removed and refused; the next Release is recorded and never added.
+/// Back in Active that one is added once.
 #[tokio::test(start_paused = true)]
-async fn a_stuck_download_from_active_is_replaced_in_shadow_by_a_recorded_choice() {
+async fn a_stuck_download_from_active_has_its_next_try_recorded_in_shadow() {
     let unmanaged = common::fixed(SeedingRule::UNMANAGED);
     let mut h = Harness::downloading(unmanaged).await;
     h.downloading_at(0);
@@ -178,21 +178,16 @@ async fn a_stuck_download_from_active_is_replaced_in_shadow_by_a_recorded_choice
 
     // How long it has been stuck survives the restart.
     h.restart(Mode::Shadow);
-    h.after(21 * HOUR).await;
-    let replaced = h.logged("download_replaced", "replacement").await;
-    assert!(
-        replaced.is_empty(),
-        "not yet stuck 24 h at 23 h, counting the 2 h before the restart: {replaced:?}"
-    );
+    h.after(7 * DAY - 3 * HOUR).await;
+    let canceled = h.engine.give_up_stuck().await.unwrap();
+    assert_eq!(canceled, Some(0), "an hour short of 7 days");
     h.after(HOUR).await;
+    let canceled = h.engine.give_up_stuck().await.unwrap();
+    assert_eq!(canceled, Some(1), "counting the 2 h before the restart");
     h.rounds(3).await;
-    assert_eq!(
-        h.logged("download_replaced", "replacement").await,
-        [SECOND],
-        "replaced under the same rule"
-    );
+    assert_eq!(h.logged("release_refused", "release_name").await, [FIRST]);
     assert_eq!(h.world.client.removed(), [fake(1)], "the stuck one goes");
-    assert_eq!(h.choices().await, [SECOND], "the replacement is recorded");
+    assert_eq!(h.choices().await, [SECOND], "the next try is recorded");
     assert_eq!(h.taken(), [FIRST], "nothing added in Shadow");
     assert_eq!(h.fetched(), [FIRST], "nothing fetched in Shadow");
     assert_eq!(h.state().await, "missing");
