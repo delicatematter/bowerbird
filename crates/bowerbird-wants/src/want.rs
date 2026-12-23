@@ -5478,12 +5478,12 @@ pub fn wanted_titles(connection: &Connection) -> Result<Vec<Title>, StoreError> 
 
 /// The Title of every matched Want, oldest Want first.
 pub fn matched_titles(connection: &Connection) -> Result<Vec<Title>, StoreError> {
-    let wants = wants_where(
+    let wants = records_where(
         connection,
         concat!(matched_want!(), " ORDER BY want.id"),
         [],
     )?;
-    Ok(wants.into_iter().map(|want| want.title).collect())
+    Ok(wants.into_iter().map(|(_, title)| title.title()).collect())
 }
 
 /// A Part to search for, with its Title's Profile.

@@ -244,3 +244,31 @@ async fn a_clean_restart_keeps_the_count_and_a_crash_loses_the_calls_counted_ahe
     let fourth = start(&world, &url, true);
     assert_eq!(fourth.quota().await, (4, 5, PER_DAY - 9), "still lost");
 }
+
+/// A Want's next search asks each Tracker's Rate limit, which leaves the Feed its calls.
+#[tokio::test]
+async fn the_want_list_and_the_feeds_answer_while_the_writer_is_busy() {
+    let world = World::new();
+    let started = start(&world, &site(Asked::default()).await, true);
+    let answers = async || {
+        for name in ["want_list", "feed_list", "task_list"] {
+            let context = CallContext {
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
+            };
+            (started.registry.call(context, name, json!({})).await).unwrap();
+        }
+    };
+    answers().await;
+    let (entered, inside) = tokio::sync::oneshot::channel();
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let writer = tokio::spawn(world.store.call(move |_| {
+        entered.send(()).unwrap();
+        gate.recv().unwrap();
+        Ok(())
+    }));
+    inside.await.unwrap();
+    (tokio::time::timeout(std::time::Duration::from_secs(10), answers()).await)
+        .expect("a page waits for no writer");
+    release.send(()).unwrap();
+    writer.await.unwrap().unwrap();
+}

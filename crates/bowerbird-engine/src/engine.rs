@@ -175,6 +175,7 @@ pub(crate) struct Inner {
     pub(crate) on_disk: bowerbird_core::store::Kept<(), media_file::OnDisk>,
     /// [`Engine::settle_wants`]'s last run, by the day and `ask_if_still_wanted_after_days`.
     settled: bowerbird_core::store::Kept<(String, u32), ()>,
+    warned_no_media_path: bowerbird_core::store::Kept<Library, ()>,
     /// What each waiting Shadow choice was last judged from in this process. Empty at start,
     /// so a new build judges every choice once.
     judged_from: Mutex<HashMap<JobId, JudgedFrom>>,
@@ -724,6 +725,7 @@ impl Engine {
                 stored_parts: Default::default(),
                 on_disk: Default::default(),
                 settled: Default::default(),
+                warned_no_media_path: Default::default(),
                 refresh_since: Mutex::default(),
                 run_now_since: Mutex::default(),
                 watches: Mutex::default(),
@@ -2510,19 +2512,22 @@ impl Engine {
         let Some(library) = self.inner.library_config.library() else {
             return Ok(());
         };
-        let logged = self
-            .inner
-            .store
-            .call(move |c| {
-                let transaction = c.transaction()?;
-                let logged = media_path_storage::warn_no_media_path(&transaction, &library)?;
-                transaction.commit()?;
-                Ok(logged)
-            })
+        let bus = self.inner.bus.clone();
+        (self.inner.store)
+            .call_kept(
+                &self.inner.warned_no_media_path,
+                library.clone(),
+                move |c| {
+                    let transaction = c.transaction()?;
+                    let logged = media_path_storage::warn_no_media_path(&transaction, &library)?;
+                    transaction.commit()?;
+                    for event in logged {
+                        bus.publish(event);
+                    }
+                    Ok(())
+                },
+            )
             .await?;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         Ok(())
     }
 

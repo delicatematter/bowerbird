@@ -1214,7 +1214,7 @@ impl Engine {
         Ok(self
             .inner
             .store
-            .call(move |c| list(c, &kinds, offset, limit, titles))
+            .read(move |c| list(c, &kinds, offset, limit, titles))
             .await?)
     }
 

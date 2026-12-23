@@ -149,7 +149,7 @@ impl FeedPaces for StoredFeedPaces {
         let id = indexer.clone();
         Box::pin(async move {
             let pace = (self.store)
-                .call(move |c| {
+                .read(move |c| {
                     let Some(every) = schedules::new_releases_every(c)? else {
                         return Ok(None);
                     };
@@ -894,7 +894,7 @@ impl Engine {
     }
     pub async fn feeds(&self) -> Result<Vec<Feed>, StoreError> {
         let indexers = (self.inner.plugins.indexers)();
-        let rows = self.inner.store.call(|c| feed::all(c)).await?;
+        let rows = self.inner.store.read(|c| feed::all(c)).await?;
         let now = bowerbird_core::date::now_seconds();
         let window = self.inner.schedule_settings.get().catch_up();
         let mut feeds = Vec::new();
