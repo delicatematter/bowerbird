@@ -147,14 +147,8 @@ impl AdapterIndexer {
         &self,
         next: Option<&PageToken>,
     ) -> Result<(Checked, Option<PageToken>), OperationError> {
-        let input = FeedInput {
-            url: self.indexer.url.clone(),
-            next: next.map(|token| token.0.clone()),
-            categories: self.adapter.site_categories(),
-            variables: self.variables.clone(),
-        };
         let (checked, next) = self
-            .page("feed_request", to_input(&input)?, For::Feed)
+            .page("feed_request", self.feed_input(next)?, For::Feed)
             .await
             .map_err(|e| self.redacted(e))?;
         let mut newer: Option<String> = None;
@@ -176,6 +170,15 @@ impl AdapterIndexer {
             newer.clone_from(&release.published_at);
         }
         Ok((checked, next.map(PageToken)))
+    }
+
+    fn feed_input(&self, next: Option<&PageToken>) -> Result<Value, OperationError> {
+        to_input(&FeedInput {
+            url: self.indexer.url.clone(),
+            next: next.map(|token| token.0.clone()),
+            categories: self.adapter.site_categories(),
+            variables: self.variables.clone(),
+        })
     }
 
     async fn search_pages(
@@ -574,6 +577,19 @@ impl AdapterIndexer {
             return Ok(None);
         }
         self.session(purpose).await.map(Some)
+    }
+
+    /// The Cookie header a link fetch carries: the Site session's, or, without a form, the
+    /// one the Adapter gives its Feed request, such as a cookie a person pasted.
+    async fn link_cookie(&self, access: &Access) -> Result<Option<String>, OperationError> {
+        if self.signs_in {
+            return Ok(self.session(For::Link).await?.header());
+        }
+        let request: SiteRequest = self.call("feed_request", self.feed_input(None)?).await?;
+        (request.headers.iter())
+            .find(|(name, _)| name.eq_ignore_ascii_case(COOKIE.as_str()))
+            .map(|(_, value)| access.fill_text(value))
+            .transpose()
     }
 
     async fn session(&self, purpose: For) -> Result<Jar, OperationError> {
@@ -1246,11 +1262,8 @@ impl IndexerProtocol for AdapterIndexer {
             self.link_access_known(release.link.as_str(), &access)?;
             let within = |url: &Url| self.hosts.allow(url);
             let mut headers = HeaderMap::new();
-            let signed = self
-                .cookies(For::Link)
-                .await
-                .map_err(|e| self.redacted(e))?;
-            if let Some(cookie) = signed.as_ref().and_then(Jar::header)
+            let cookie = (self.link_cookie(&access).await).map_err(|e| self.redacted(e))?;
+            if let Some(cookie) = cookie
                 && let Ok(mut value) = HeaderValue::from_str(&cookie)
             {
                 value.set_sensitive(true);

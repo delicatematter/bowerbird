@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::routing::get;
+use bowerbird_core::plugin::{FetchedLink, IndexerProtocol};
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
@@ -78,6 +79,148 @@ async fn the_example_of_add_tracker_reads_its_pages() {
     let shown = serde_json::from_str(block_of(ADD_TRACKER, "adapter_check answer"))
         .expect("the answer is JSON");
     assert!(holds(&answer, &shown), "{answer:#}");
+}
+
+/// Example Harbor as a site only a person can sign in to: its example Adapter with the
+/// guide's cookie blocks in place of the form.
+fn cookie_adapter() -> Value {
+    let mut adapter: Value =
+        serde_saphyr::from_str(block_of(ADD_TRACKER, "adapter")).expect("the Adapter is YAML");
+    let variable: Value = serde_json::from_str(block_of(ADD_TRACKER, "cookie variable"))
+        .expect("the variable is JSON");
+    adapter["variables"] = json!([variable]);
+    let fields = adapter.as_object_mut().expect("an object");
+    fields.remove("sign_in");
+    fields.remove("session_cookie");
+    let source = adapter["source"].as_str().expect("source");
+    let state = "state: #{ page: page, feed: words == \"\" },";
+    let stranger = "throw signed_out(\"the site sent its sign-in page\");";
+    for part in [state, stranger] {
+        assert_eq!(source.matches(part).count(), 1, "{part}");
+    }
+    let source = source
+        .replace(
+            state,
+            &format!("{state}\n{}", block_of(ADD_TRACKER, "cookie header")),
+        )
+        .replace(stranger, block_of(ADD_TRACKER, "cookie expired"));
+    adapter["source"] = json!(source);
+    adapter
+}
+
+/// The guide's way for a site with a CAPTCHA at every sign-in: the cookie a person pastes goes
+/// with the list, a search and the torrent file, is never shown, and once it expires the
+/// Tracker is refused with the Adapter's words until a new one is saved.
+#[tokio::test]
+async fn a_cookie_a_person_pastes_reads_a_site_until_it_expires() {
+    const FIRST: &str = "made-up-cookie-one";
+    const SECOND: &str = "made-up-cookie-two";
+    let recorded = block_of(ADD_TRACKER, "adapter_check").replace("ADAPTER", "null");
+    let recorded: Value = serde_json::from_str(&recorded).expect("the input is JSON");
+    let list = recorded["responses"][1]["response"]["body"].as_str();
+    let list = list.expect("a body").replace("berths?page=2", "berths");
+    let good = Arc::new(Mutex::new(FIRST));
+    let site = Arc::clone(&good);
+    let answer = move |headers: HeaderMap, uri: Uri| async move {
+        let good = *site.lock().expect("not poisoned");
+        let cookie = headers.get("cookie").and_then(|value| value.to_str().ok());
+        if cookie != Some(format!("harbor={good}").as_str()) {
+            let to = [("location", "/sign-in")];
+            return (StatusCode::FOUND, to, String::new());
+        }
+        let body = if uri.path() == "/haul" {
+            "d8:announce0:e".to_owned()
+        } else {
+            // The site repeats the cookie, and gives a key in a link.
+            format!(
+                "{list}<i data-session='{good}'></i><a href='/haul?id=1&key=made-up-link-key'></a>"
+            )
+        };
+        (StatusCode::OK, [("location", "")], body)
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let url = format!("http://{}/", listener.local_addr().expect("its address"));
+    let site = Router::new().fallback(get(answer));
+    tokio::spawn(async move { axum::serve(listener, site).await });
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = crate::app_in(dir.path());
+    let saved = call(
+        &app,
+        "settings_save",
+        json!({
+            "config": [
+                {"kind": "adapter", "id": "harbor", "item": cookie_adapter()},
+                {"kind": "tracker", "id": "harbor", "item": {
+                    "adapter": "harbor", "url": url, "cookie": "tracker.harbor.cookie",
+                    "rate_limit": {"calls": "6000/m", "at_once": 100}, "pages_per_search": 1,
+                }},
+            ],
+            "secrets": {"tracker.harbor.cookie": FIRST},
+        }),
+    )
+    .await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+
+    let query = json!({"kind": "show", "name": "Made Up Show", "ids": {}, "season": 1});
+    for asked in [json!({"feed": true}), json!({"query": query})] {
+        let mut input = asked;
+        input["indexer_id"] = json!("harbor");
+        let tested = call(&app, "indexer_test", input).await;
+        assert!(
+            !tested["releases"].as_array().expect("releases").is_empty(),
+            "{tested}"
+        );
+        assert_eq!(tested["dropped"], json!({}), "{tested}");
+    }
+    let held = call(&app, "indexer_response", json!({"indexer_id": "harbor"})).await;
+    let held = held.to_string();
+    assert!(held.contains("harbor=⟦access:cookie⟧"), "{held}");
+    assert!(held.contains("data-session='⟦access:cookie⟧'"), "{held}");
+    assert!(!held.contains(FIRST), "{held}");
+
+    // The torrent file asks for the cookie too.
+    let id = bowerbird_core::id::IndexerId::new("harbor");
+    let built = app
+        .indexers
+        .adapter_indexer(&id, &app.indexers.get(&id).expect("the Tracker"))
+        .expect("it is built");
+    let page = built.feed_page(None).await.expect("a page");
+    let file = built.fetch_link(&page.releases[0]).await;
+    assert!(matches!(file, Ok(FetchedLink::Torrent(_))), "{file:?}");
+
+    let poll = async || {
+        let started = call(&app, "schedule_run", json!({"schedule_id": "new_releases"})).await;
+        crate::ended(&app, &started).await["failed"].clone()
+    };
+    let shown = async || {
+        let trackers = call(&app, "tracker_list", json!({})).await;
+        let warnings = call(&app, "warning_list", json!({})).await;
+        let warnings = warnings["items"].as_array().expect("items").clone();
+        let failing = (warnings.into_iter()).find(|one| one["kind"] == "indexer_failing");
+        (trackers["trackers"][0]["standing"].clone(), failing)
+    };
+    assert_eq!(poll().await, false);
+    assert_eq!(shown().await, (json!("working"), None));
+
+    *good.lock().expect("not poisoned") = SECOND;
+    poll().await;
+    let (standing, warning) = shown().await;
+    assert_eq!(standing, "refused");
+    let warning = warning.expect("a Warning");
+    let words = "signed out: the cookie has expired. Sign in to the site in your browser, and copy it again";
+    assert_eq!(warning["reason"], "signed out");
+    assert_eq!(warning["message"], format!("harbor: {words}"));
+    let feeds = call(&app, "feed_list", json!({})).await;
+    assert_eq!(feeds["feeds"][0]["error"], words, "{feeds}");
+
+    let secrets = json!({"secrets": {"tracker.harbor.cookie": SECOND}});
+    let saved = call(&app, "settings_save", secrets).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    assert_eq!(poll().await, false);
+    assert_eq!(shown().await, (json!("working"), None));
 }
 
 #[tokio::test]

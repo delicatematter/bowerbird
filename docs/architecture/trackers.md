@@ -75,7 +75,7 @@ How a sign-in ends decides what it costs:
 | No HTTP answer: connection, TLS, proxy or timeout | no | reads Not answering; tried at the next poll or search, at most `UNANSWERED_SIGN_INS_PER_HOUR` (4) an hour |
 | Cut off by a stop or restart | no | nothing recorded |
 
-**Over:** a cookie jar per HTTP client; letting `login` read the cookies; trying a refused sign-in again at the next poll; a cookie pasted from a browser.
+**Over:** a cookie jar per HTTP client; letting `login` read the cookies; trying a refused sign-in again at the next poll.
 **Because:**
 
 - A jar in reqwest would follow the client, not the Tracker, and send one site's session to another site on the same host.
@@ -83,7 +83,8 @@ How a sign-in ends decides what it costs:
 - Sites lock an account after a few failed sign-ins. So a wrong password is tried once, and a sign-in the site may have counted is held like a refusal ([#599](https://github.com/delicatematter/bowerbird/issues/599)).
 - A second factor or a CAPTCHA asks for a person, so Bowerbird never tries one.
 - The day's limit stops a site that ends every session from turning each poll into a sign-in.
-- A pasted cookie is a second way in that a person must renew by hand.
+
+A site that asks for a CAPTCHA at every sign-in gets no form. A person signs in with their own browser and pastes the cookie into a secret variable, which the Adapter sends in its Cookie header. They renew it by hand when it expires, so it is only for a site with no other way in.
 
 `sign_in` stays a list because stored Adapters hold one ([rust.md](../conventions/rust.md#stored-records)).
 **Revisit if:** a site sets its session through script on the page, or needs a field that `login` cannot see, such as a token worked out in JavaScript.
@@ -265,12 +266,12 @@ Metadata sources and Import sources stay in memory. A site's Retry-After is obey
 
 - Every hop is on the Hosts or is a magnet, and goes under the Tracker's Rate limit.
 - Markers are filled on the first hop only.
-- The Tracker's headers go only to the link's own origin.
+- The Tracker's Cookie header goes only to the link's own origin: the Site session's, or, without a form, the one in the Adapter's Feed request. No other header goes.
 - No `Referer` is sent anywhere.
 
 A Release whose Tracker left Config is refused.
 **Over:** the Download client getting the link itself; reqwest's own redirects.
-**Because:** a site that wants its cookie or a header on the download works only this way, and the keys stay with the Indexer. reqwest keeps custom headers across hosts, and sends the previous address, key and all, as `Referer`. Without its Tracker, a marked link cannot be filled, and a Job waiting for it would wait for good.
+**Because:** a site that wants its cookie on the download works only this way, and the keys stay with the Indexer. reqwest keeps custom headers across hosts, and sends the previous address, key and all, as `Referer`. Without its Tracker, a marked link cannot be filled, and a Job waiting for it would wait for good.
 **Revisit if:** people often remove a Tracker and add it back while its Jobs are fetching.
 
 ### A fetched torrent file is checked against the listed hash

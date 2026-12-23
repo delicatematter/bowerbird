@@ -362,4 +362,4 @@ Bowerbird never answers one.
 5. They clear the hold: Clear hold on the Tracker's page in Settings > Trackers, or `sign_in_hold_clear`. Changing the Tracker's password clears it too.
 6. The next poll or search signs in once.
 
-A wrong password is held the same way, after one try. If the site asks for a CAPTCHA at every sign-in, Bowerbird cannot use it.
+A wrong password is held the same way, after one try. If the site asks for a CAPTCHA at every sign-in, a person can sign in with their own browser and give the Tracker the cookie: [A site where only a person can sign in](../ADD_TRACKER.md#a-site-where-only-a-person-can-sign-in).

@@ -762,6 +762,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The session is kept in memory only and is never stored, not even encrypted. So Bowerbird signs in again after every restart, when a call first needs the site. For a tracker with a feed, that is the feed read at start (3.1). Calls that wait for the same sign-in share it, so ten waiting calls sign in once.
 
+  A site that asks for a CAPTCHA at every sign-in needs no form. You sign in with your own browser and paste its cookie into the tracker's page, where the Adapter asks for it. Bowerbird sends that cookie with every call to the site, the torrent file's too. When it expires, the tracker reads Refused (3.26) and raises a Warning (7.4) until you paste a new one.
+
   A session ends in these cases:
   - The site no longer accepts it. Bowerbird drops it and signs in once.
   - You change the user name or password. The day's count of sign-ins made with the old ones goes too (3.22).
@@ -769,7 +771,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The tracker is removed. Its stored count of sign-ins goes too, at the save or at the next start.
 
   A tracker whose settings file is there but does not load keeps its session. Once the file is fixed, the tracker works with no new sign-in.
-  - Tests: `a_restart_signs_in_once_at_first_need_however_many_wait` (`crates/bowerbird-indexers/tests/site_session.rs`); `a_session_the_site_ended_costs_one_sign_in`; `a_session_made_with_another_password_is_dropped`; `a_tracker_left_out_of_config_loses_its_days_sign_ins`, `a_tracker_deleted_by_a_save_loses_its_session`; `a_tracker_file_that_fails_to_load_keeps_its_session` (`crates/bowerbird-indexers/tests/site_session.rs`); `ids_on_disk_counts_a_file_that_fails_to_load`
+  - Tests: `a_cookie_a_person_pastes_reads_a_site_until_it_expires` (`crates/bowerbird/src/adding_an_adapter.rs`); `a_restart_signs_in_once_at_first_need_however_many_wait` (`crates/bowerbird-indexers/tests/site_session.rs`); `a_session_the_site_ended_costs_one_sign_in`; `a_session_made_with_another_password_is_dropped`; `a_tracker_left_out_of_config_loses_its_days_sign_ins`, `a_tracker_deleted_by_a_save_loses_its_session`; `a_tracker_file_that_fails_to_load_keeps_its_session` (`crates/bowerbird-indexers/tests/site_session.rs`); `ids_on_disk_counts_a_file_that_fails_to_load`
   - Code: `SiteSessions::settle`, `SiteSessions::of` (`bowerbird-indexers/src/sign_in.rs`); `AdapterIndexer::session_ended` (`bowerbird-indexers/src/script_protocol.rs`); `SiteSessions::settle` (`bowerbird-indexers/src/sign_in.rs`), `days_sign_ins::associated` (`bowerbird-indexers/src/days_sign_ins.rs`); `DaysSignIns::seal` (`bowerbird-indexers/src/days_sign_ins.rs`); `SiteSessions::forget_all_but`, `follow_config` (`bowerbird-indexers/src/indexers.rs`), `Config::ids_on_disk`; `follow_config`, `TrackersOnDisk` (`bowerbird-indexers/src/indexers.rs`), `Config::ids_on_disk` (`bowerbird-settings/src/config/items.rs`)
 - **3.22** Sites lock accounts that sign in too often, so Bowerbird limits its sign-ins.
 
