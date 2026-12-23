@@ -36,7 +36,7 @@ A start merges the sources and builds each crate's section from them. A save doe
 - a `BOWERBIRD_*` variable with `__` that sets no key;
 - a setting's name typed with one `_` where `__` belongs.
 
-The error lists every one, with its file or variable and the known key it resembles: the nearest by letters changed, at most a third of them. `settings_save` refuses such a key the same way. A Config item edited by hand while Bowerbird runs works on without the key, logged, until the next start or save.
+The error lists every one, with its file or variable and the known key it resembles: the nearest by letters changed, at most a third of them. `settings_save` refuses such a key in its input. One that gets into a file while Bowerbird runs has no effect, and the next save of that file drops it.
 **Over:** leaving the key out with a Warning (#1805); a table of old names; refusing every `BOWERBIRD_*` name, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
 **Because:** a key left out reads as unset, and that can act on the library. An old `serve.mode: shadow` read as unset started Active. A Warning is seen only after. The cost: an upgrade that removes or renames a key does not start until the file is edited.
 

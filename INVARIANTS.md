@@ -16,6 +16,7 @@ Only the owner changes this file. A change that breaks one of these is wrong, wh
 10. **An unknown setting stops the start.**
 11. **Every dependency is justified.** Each one is written down with what it is for and why it is worth the risk.
 12. **Removing a download in qBittorrent never removes a library file.** Bowerbird gives the library its own copy or hard link. Downloads need a folder outside the library.
+13. **Operations are not kept backwards compatible.** An agent always works from the current operation list. There is no official machine API.
 
 ## Aims
 

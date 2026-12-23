@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use crate::field::{Field, Shape, fields_of};
+use crate::field::{Field, Shape, drop_unknown, fields_of};
 use crate::settings::{Effective, Origin, SETTINGS_FILE, SettingsError};
 
 /// The refusal of a key no setting has.
@@ -203,7 +203,15 @@ impl SavedSettings {
             return Err(errors);
         }
         let base = next.read_file().map_err(|error| refused(error.into()))?;
+        // A name no setting has, in the file since the start, goes. One in `set` is refused.
         let mut file = base.clone();
+        file.retain(|key, section| {
+            let field = all.iter().find(|field| field.key == *key);
+            if let Some(field) = field {
+                drop_unknown(&field.fields, key, section);
+            }
+            field.is_some()
+        });
         for (key, value) in set {
             set_path(&mut file, &key, value);
         }
@@ -947,20 +955,20 @@ mod tests {
         assert_eq!(view.values["radarr"]["workers"], 2);
     }
 
-    /// A save over a file edited by hand to hold one writes nothing: the next start would
-    /// refuse that file.
+    /// The next start would refuse the file with either name still in it.
     #[test]
-    fn an_unknown_key_edited_in_refuses_a_save_by_its_key() {
+    fn a_save_drops_an_unknown_key_from_the_file_and_keeps_the_rest() {
         let (dir, saved) = started("");
-        let edited = "gone_section:\n  key: 1\nradarr:\n  limit:\n    dayly: 3\n";
-        write(dir.path(), edited);
-        let errors = save(&saved, json!({"radarr.workers": 5}), &[]).unwrap_err();
-        assert_eq!(
-            fields_with_errors(errors),
-            ["radarr.limit.dayly", "gone_section.key"]
+        write(
+            dir.path(),
+            "gone_section:\n  key: 1\nradarr:\n  url: http://file\n  nmae: x\n  limit:\n    dayly: 3\n",
         );
-        assert_eq!(text(dir.path()), edited);
         assert!(start(dir.path()).is_err());
+        save(&saved, json!({"radarr.workers": 5}), &[]).unwrap();
+        let view = start(dir.path()).unwrap().view().unwrap();
+        assert_eq!(view.values["radarr"]["workers"], 5);
+        assert_eq!(view.values["radarr"]["url"], "http://file");
+        assert_eq!(view.values["radarr"]["limit"]["daily"], 1000);
     }
 
     /// The Settings page saves each changed key alone (#1375).
