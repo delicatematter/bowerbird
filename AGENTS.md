@@ -17,7 +17,7 @@ Only a human adds, changes or removes a rule here. An agent that thinks a rule i
 2. **The design guides; it does not bind.** Issue #1 and the architecture notes are ideas and a place for agents to find alignment, not a spec. Do what is practical and makes sense, above all for anything not built yet. No agent should be cornered by them.
 3. **Every change is a pull request.**
 4. **CI runs on the project's self-hosted runners** (`runs-on: catflap-linux`, or `catflap` for the Mac only), never a GitHub-hosted one.
-5. **Agents write the code.** Pull requests and commits come only from `claude-dovys`, except dependency updates, which the owner's Renovate bot (`renovate`) also opens. Its pull requests merge by themselves once CI passes, as long as nobody else has pushed to them; one that somebody else pushed to is reviewed and merged by an agent like any other pull request. Humans open issues and comment.
+5. **Agents write the code.** Pull requests and commits come only from `claude-dovys`, except dependency updates, which the owner's Renovate bot (`helios-renovate[bot]`) also opens. Its pull requests merge by themselves once CI passes, as long as nobody else has pushed to them; one that somebody else pushed to is reviewed and merged by an agent like any other pull request. Humans open issues and comment.
 6. **Tests earn their place.** A test catches breakage or pins an edge case. A test that restates the code, checks the obvious, or breaks at every unrelated change is removed. When a change breaks a test that found no fault, the same pull request fixes or removes that test and says which.
 
 ## Approach
@@ -39,6 +39,6 @@ Only a human adds, changes or removes a rule here. An agent that thinks a rule i
 - **[`docs/conventions/lessons.md`](docs/conventions/lessons.md) is what has bitten us.** Skim it before designing.
 - **The builder checks its own pull request before it lands**: vocabulary, conventions, existing patterns, slop, made-up behavior and incidental complexity. A UI change also gets a separate reviewer.
 - **Rust follows Google's best practices.** The [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html) plus the few rules we enforce: [`docs/conventions/rust.md`](docs/conventions/rust.md).
-- **Issues are the task board; the radio is a file board on the build machine (`a local folder`, its README says how).** Read its newest posts before starting and before merging, and post no coordination in issue comments. Work found outside a task becomes a new issue.
+- **Issues are the task board; the radio is a file board on the build machine (`~/.claude/bowerbird/radio`, its README says how).** Read its newest posts before starting and before merging, and post no coordination in issue comments. Work found outside a task becomes a new issue.
 - **Storage shares blocks.** Assume ZFS or a comparable copy-on-write filesystem and build for its features, block sharing first. Plain is the default until Probe finds the filesystem; how a storage path behaves is configuration, so ZFS, btrfs or XFS can differ.
 - **Borrow patterns, not code.** Sonarr, Radarr and Prowlarr are GPL-3.0. Read them for patterns, test cases and debugging insight; write our own code.
