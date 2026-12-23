@@ -7,16 +7,36 @@ These are the rules every page of the web UI follows. Read them before you chang
   <img src="diagrams/design-language-light.svg" alt="How a thing on a page gets its look. The questions: does a component draw it, is it held, recommended, edited, wrong, deleting or on, or finished well. A thing that is none of these is plain. A new look with its line in this doc passes design-check; a look this doc does not list is refused.">
 </picture>
 
-Use a look that exists. First look for a component in [components.md](components.md). If none draws the thing, ask what the thing says, such as held, edited or wrong: that has one look already. Red and green are never decoration. A red fill deletes or is on, and a green check says that something finished well.
+## The first rules
+
+These twelve come first. Cite one as "first rule 6"; "rule 6" alone is a numbered rule further down.
+
+0. **Be consistent above all.** The same thing looks and reads the same on every page. Build from the components and CSS classes already there wherever you can.
+1. **Show only text a person needs in order to act.** Keep explanations short, and put none in a sub-label.
+2. **Use words anyone understands.** The UI has no jargon and shows nothing of how the code is built.
+3. **A tooltip holds the tip or the explanation,** when there is one worth giving.
+4. **Write plain, literal English.** Say what a thing is. Leave out the contrast with what it is not, and leave out prose.
+5. **Take a fact off the page when it says little and a person can do nothing with it.** The same goes for text that explains too much.
+6. **Draw no glow and no gradient.** The curtain in the header is the one existing exception.
+7. **Let distance show what belongs together.** Things that are related stand near each other. More space between groups breaks up the page.
+8. **A 14-inch laptop shows a page's main content without scrolling.**
+9. **Input fields line up at the same width.**
+10. **A row under the pointer is highlighted from edge to edge.**
+11. **After a page refresh, the same tab is open and the same filters are on.**
+
+What carries them out: the shared components in [components.md](components.md) for 0, `copy-check` (`ui/scripts/copy-check.mjs`) and the words in `words.ts` for 1 and 2, `Help` (`help.tsx`) for 3, rule 44's widths for 9, and `tbody tr:hover` (`style.css`) for 10.
+
+## How to pick a look
+
+First look for a component in [components.md](components.md). If none draws the thing, ask what the thing says, such as held, edited or wrong: that has one look already. Red and green are never decoration. A red fill deletes or is on, and a green check says that something finished well.
 
 `design-check` (`ui/scripts/design-check.test.ts`, run by `pnpm check`) fails on a break of what a rule marks as checked. What it lets through is under [Exceptions](#exceptions).
 
-Code and reviews cite a rule by its number, and a number never changes. The rules are grouped by topic, so the numbers are out of order: search for `**34.`. After each rule comes the code that carries it out, under `ui/src/` unless the path says otherwise.
+Code and reviews cite a rule below by its number, and a number never changes. A number that is missing was merged into another rule. The rules are grouped by topic, so the numbers are out of order: search for `**34.`. After each rule comes the code that carries it out, under `ui/src/` unless the path says otherwise.
 
 ## Every page
 
-- **22. One thing looks and reads the same on every page.** There is one field for a Secret, one word for a state, one control that adds and one that deletes. A page names its settings by key or in words, never both.
-  Code: the shared components of rules 6, 10, 11 and 19.
+- **22. A page names its settings by key or in words,** never both.
 - **18. Every rule holds for the Organizer and the Tuner,** their tables included.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
 - **1. A page has one h1,** its name, with the page's actions at its right.
@@ -29,7 +49,7 @@ Code and reviews cite a rule by its number, and a number never changes. The rule
   Code: `TrackersAndAdapters` (`pages/Adapters.tsx`).
 - **31. No page scrolls sideways,** unless a rule here allows it for that page.
   Checked: what may scroll sideways is listed.
-- **32. No dead space.** A row, a field or a section leaves no empty room beside it. Tighten the layout instead.
+- **32. No dead space.** A row, a field or a section leaves no empty room beside it. Tighten the layout instead. The gap between two groups (first rule 7) stays.
   Code: every box on a Settings page spans the page, and its settings columns fill the box (`.settings-form`, `style.css`).
 - **34. Pressing a control never moves, resizes or restyles another element.**
   Code: the Settings Save bar stays, idle, beside head actions (`DraftProvider`, `fields.tsx`); a Title page's, on a phone, at the bottom of the window (`style.css`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`.
@@ -44,11 +64,7 @@ Code and reviews cite a rule by its number, and a number never changes. The rule
 
 ## Words, hints and states
 
-- **9. The page surface holds no explanatory text.**
-  Code: `copy-check` (`ui/scripts/copy-check.mjs`).
-- **39. A page uses no internal term.**
-  Code: the words in `words.ts`; `copy-check`.
-- **30. A `?` is only for a place with no room,** like a key in a settings row. Where there is room (a panel, a banner, a dialog, an expansion), the text is shown. An error message is shown in full as text. A `?` with no text is never drawn.
+- **30. A tip stands behind a `?` everywhere,** also where there is room for its text. An error message is shown in full as text. A `?` with no text is never drawn.
   Code: `Help` (`help.tsx`) draws nothing without text; `ErrorBox` (`common.tsx`) shows the whole message.
 - **8. A hint is one plain sentence behind a `?`.** A line has at most one `?`. A hint never mentions a default or that nothing is saved.
 - **8a. A hint says what the key does not say.** A key that explains itself has no `?`.
@@ -151,8 +167,8 @@ Code and reviews cite a rule by its number, and a number never changes. The rule
   Code: the Tables block in `style.css` styles bare `table`, so every table gets it; a bad value is `.tone-bad`. The Organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
 - **63. Every table row has exactly one style from [Row styles](#row-styles),** `plain` included.
   Code: `TableRow` for a table, `GridRow` for the Organizer and the Compare list (`table-row.tsx`): `rowStyle` is required and typed by `row-styles.ts`. Checked: a `<tr>` drawn anywhere else fails, and so does a look given to `tr` that is no row style.
-- **37. The whole row highlights.** A click on a row only expands or selects it; an action is a labeled button inside. No mark stays after a row is unselected.
-  Code: `tbody tr:hover` (`style.css`); a row opens by its name's link, never by a click on the row.
+- **37. A click on a row only expands or selects it;** an action is a labeled button inside. No mark stays after a row is unselected.
+  Code: a row opens by its name's link, never by a click on the row.
 - **47. A list to choose from marks what is held and what would be taken by the row's look.** It has no column for that.
   Code: `ReleaseTable` (`release-table.tsx`).
 - **48. A ruled-out row always shows its reason,** a `.tone-bad` tag. One ruled out for a number shows that number red in its column too.
@@ -319,7 +335,7 @@ The classes that change a thing's look. Rule 64.
 
 ## Fills
 
-The fills that say something, the text on them, and what wears them. A surface (`--panel`, `--raised`) needs no line. Rule 65.
+The fills that say something, the text on them, and what wears them. A surface (`--panel`, `--raised`) needs no line. Rule 65. The `gradient` line lists what the stylesheet still draws against first rule 6; add nothing to it.
 
 | Fill | Text on it | On |
 |---|---|---|

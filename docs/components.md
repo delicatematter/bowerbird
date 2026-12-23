@@ -82,7 +82,7 @@ Paths are under `ui/src/`.
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Hint `?` | One sentence where there is no room; text by id in `hints.ts` | `Help` from `help.tsx` | `--line-hover` `--radius-round` `--faint` `--type-xs` |
+| Hint `?` | A tip or explanation, in one sentence ([first rule 3](design-language.md#the-first-rules)); text by id in `hints.ts` | `Help` from `help.tsx` | `--line-hover` `--radius-round` `--faint` `--type-xs` |
 | Hint on a key | The `?` beside a settings key | `HelpMark` from `fields.tsx` | as `Help` |
 | Hint on a column | The `?` beside a column head | `Th` (`tip`) from `columns.tsx` | as `Help` |
 | Error box | A refusal, its whole message as text; `children` for lines that are not one error | `ErrorBox` from `common.tsx` | `--red-ground` `--red` `--red-dim` `--radius` |
