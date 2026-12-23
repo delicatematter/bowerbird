@@ -90,3 +90,18 @@ CREATE TABLE IF NOT EXISTS import_title (
     path TEXT,
     PRIMARY KEY (source, external_id)
 ) STRICT;
+
+-- Setup's Import from when it has read its sources until all of it is in, so a restart goes on
+-- with it; `body` is its `Kept`. No API key is in it.
+CREATE TABLE IF NOT EXISTS import_waiting (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+-- Each film or show that Import read, in the source's order; `body` is its `SourceItem`.
+CREATE TABLE IF NOT EXISTS import_waiting_item (
+    source TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    PRIMARY KEY (source, position)
+) STRICT;

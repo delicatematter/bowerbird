@@ -5,9 +5,10 @@ use std::path::PathBuf;
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{ExternalIds, Kind, PartNumber, Scope, Selection};
+use serde::{Deserialize, Serialize};
 
-/// One film or show as its source holds it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One film or show as its source holds it. Setup keeps it in `import_waiting_item`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceItem {
     pub kind: Kind,
     pub name: String,
@@ -37,7 +38,7 @@ impl SourceItem {
 }
 
 /// A file the source recorded, at the path the source sees.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceFile {
     pub path: PathBuf,
     /// Its size as the source recorded it.
@@ -74,7 +75,7 @@ impl FileCutoff {
 }
 
 /// Which of a show's seasons and episodes its source monitors.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShowMonitoring {
     pub seasons: Vec<SeasonMonitoring>,
     /// Sonarr's "monitor new items": seasons announced later are monitored.
@@ -83,14 +84,14 @@ pub struct ShowMonitoring {
     pub ended: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeasonMonitoring {
     pub number: u32,
     pub monitored: bool,
     pub episodes: Vec<EpisodeMonitoring>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpisodeMonitoring {
     pub number: u32,
     pub monitored: bool,

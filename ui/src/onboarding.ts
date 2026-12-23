@@ -40,7 +40,7 @@ export function stepAt(query: URLSearchParams, done: StepsDone, passed: Readonly
   return ended ? "arr" : nextStep(done, passed);
 }
 
-/** `failed`: the download client is set and does not answer. */
+/** `failed`: the download client is set and does not answer, or the import waits for folders. */
 export type StepMark = "done" | "skipped" | "failed";
 
 /**
@@ -55,10 +55,22 @@ export function stepMark(done: boolean | undefined, passed: boolean): Exclude<St
 /** A step gone on from by a save (`finished`) waits for the read that has it, so a read from before the save never marks it Skipped. */
 export const awaitSaved = (done: boolean | undefined, finished: boolean): boolean | undefined => done || (finished ? undefined : done);
 
-/** Radarr and Sonarr are done once a run finished. Runs are forgotten at a restart, what one read whole (`compared.read`) is not. With a Radarr or Sonarr `kept`, Shadow runs it by itself, so until then it is not known, never Skipped. */
-export function importDone(run: Pick<ImportGetOutput, "finished_at" | "error" | "compared">, kept: boolean): boolean | undefined {
+type Run = Pick<ImportGetOutput, "running" | "unseen" | "finished_at" | "error" | "compared">;
+
+/** Setup's import brings nothing in while a person has a folder to confirm. */
+export const importWaits = ({ unseen }: Pick<ImportGetOutput, "unseen">): boolean => unseen.length > 0;
+
+/** Radarr and Sonarr are done once a run finished, or has read both and waits. While one runs it is not known. Runs are forgotten at a restart, what one read whole (`compared.read`) is not. With a Radarr or Sonarr `kept`, Shadow runs it by itself, so until then it is not known, never Skipped. */
+export function importDone(run: Run, kept: boolean): boolean | undefined {
+  if (importWaits(run)) return true;
+  if (run.running) return undefined;
   if (run.error === null && (run.finished_at !== null || run.compared?.read === true)) return true;
   return kept ? undefined : false;
+}
+
+/** What the import makes of two steps' own answers: a folder to confirm holds the Media paths step, and what is left on disk to import is not known before the import ends. */
+export function heldByImport(run: Run, paths: boolean | undefined, nothingLeft: boolean | undefined): { paths?: boolean; import?: boolean } {
+  return { paths: paths && !importWaits(run), import: run.running || importWaits(run) ? undefined : nothingLeft };
 }
 
 /** Pages stay closed to a person until setup is ended. A state that cannot be read closes none. */

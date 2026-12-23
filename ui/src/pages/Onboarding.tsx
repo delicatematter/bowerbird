@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { ErrorBox, type Loaded, useAction, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, Loading, type Loaded, useAction, useLoad, useMediaPaths } from "../common";
 import type { LiveMessage } from "../live";
 import { DraftProvider, SecretNamesUnder, useDraft } from "../fields";
 import { SubmitButton } from "../form-hold";
@@ -9,7 +9,7 @@ import { Refusals } from "../form";
 import { hardlinkRefusals, hardlinksSettled } from "../hardlink-check";
 import { IMPORTABLE } from "../import-rows";
 import { ImportScreen, importChanged } from "../import-screen";
-import { ARR_STEP_PATH, ASKED, STEPS, awaitSaved, importDone, nextStep, stepAt, stepMark, stepPath, type Step } from "../onboarding";
+import { ARR_STEP_PATH, ASKED, STEPS, awaitSaved, heldByImport, importDone, importWaits, nextStep, stepAt, stepMark, stepPath, type Step } from "../onboarding";
 import { enterStays } from "../modal";
 import { navigate, redirect, useLocation } from "../router";
 import { say, sayDone } from "../notice";
@@ -17,9 +17,9 @@ import { NO_ARR, allScanned, type Arr } from "../setup-arr";
 import { ButtonPrimary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
 import { at } from "../tree";
-import type { ClientState, DownloadListOutput, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep } from "../types";
+import type { ClientState, DownloadListOutput, ImportGetOutput, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep } from "../types";
 import { HintScope } from "../help";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, countOf, trackerOn, trackerState } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, FOLDERS_TO_CONFIRM, SKIPPED_LABEL, countOf, trackerOn, trackerState } from "../words";
 import { ARR_SOURCES, ArrStep, importRunChanged, loadImport } from "./ArrStep";
 import { ClientHeadOf, useClientState } from "./Downloads";
 import { HardlinkChecks, useHardlinks } from "./HardlinkChecks";
@@ -59,14 +59,17 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   // Gone on from here, before the read that says so.
   const [left, setLeft] = useState<ReadonlySet<Step>>(new Set());
   const passed: ReadonlySet<Step> = new Set([...left, ...(state.status === "ready" ? state.value.passed : [])]);
-  const done = useStepsDone(state, client, arr, passed);
+  const imported = useLoad("import_get", loadImport, importRunChanged);
+  const { done, read: known } = useStepsDone(state, imported, client, arr, passed);
   const step = stepAt(query, done, passed, ended);
   const title = STEPS.find((one) => one.step === step)?.title;
   // Named in the address, so a setting read or saved while the step is open never moves the page to another.
   const named = query.get("step") === step;
+  // Until every answer is read, the first step still to do is not known.
+  const opens = named || known;
   useEffect(() => {
-    if (!named) redirect(stepPath(step));
-  }, [named, step]);
+    if (opens && !named) redirect(stepPath(step));
+  }, [opens, named, step]);
   const go = (next: Step) => navigate(stepPath(next));
   const leaving = useAction();
   /** Records the step as gone on from, then opens `next`, or after the last asked step the first one still to do. */
@@ -114,11 +117,13 @@ export function Onboarding({ mode }: { mode?: Mode }) {
       Skip
     </button>
   );
+  if (!opens) return <Loading />;
   const open = ended || nextStep(done, passed) === "complete";
   const steps = STEPS.map(({ step: one, title: name }): SetupStep => {
     const to = stepPath(one);
     if (one === "complete") return { title: name, to, closed: !open };
-    const failed = one === "client" && client && client !== "ready" && client !== "off" ? CLIENT_STATE_WORDS[client] : undefined;
+    const failed =
+      one === "client" && client && client !== "ready" && client !== "off" ? CLIENT_STATE_WORDS[client] : one === "paths" && imported.status === "ready" && importWaits(imported.value) ? FOLDERS_TO_CONFIRM : undefined;
     const gone = passed.has(one) || (state.status === "ready" && state.value.skipped);
     return { title: name, to, mark: failed ? "failed" : stepMark(awaitSaved(done[one], finished.has(one)), gone), word: failed };
   });
@@ -171,26 +176,29 @@ function CompleteStep({ ended }: { ended: boolean }) {
   );
 }
 
-/** Each step's setting, read from the operation that serves it; undefined until it is read. */
-function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | undefined, arr: Arr, passed: ReadonlySet<Step>): Record<OnboardingStep, boolean | undefined> {
-  const imported = useLoad("import_get", loadImport, importRunChanged);
+/** Each step's setting, read from the operation that serves it; undefined until it is read. `read` once all are, the client aside, which may be slow to answer. */
+function useStepsDone(state: Loaded<OnboardingGetOutput>, imported: Loaded<ImportGetOutput>, client: ClientState | undefined, arr: Arr, passed: ReadonlySet<Step>): { done: Record<OnboardingStep, boolean | undefined>; read: boolean } {
   const settings = useSettings();
   const media = useMediaPaths();
   const waiting = useLoad("library_unmatched:waiting", () => call<LibraryUnmatchedOutput>("library_unmatched", { reasons: [...IMPORTABLE], limit: 1 }), importChanged);
   const from = <T,>(loaded: Loaded<T>, holds: (value: T) => boolean | undefined) => (loaded.status === "ready" ? holds(loaded.value) : undefined);
-  return {
-    paths: from(state, (onboarding) => onboarding.media_paths > 0),
+  const paths = from(state, (onboarding) => onboarding.media_paths > 0);
+  // Nothing waits once every scan succeeded: Done without a visit.
+  const nothingLeft = from(media, ({ media_paths }) => (allScanned(media_paths) ? from(waiting, ({ total }) => total === 0) : undefined));
+  const held = imported.status === "ready" ? heldByImport(imported.value, paths, nothingLeft) : { paths };
+  const done = {
+    paths: held.paths,
     // An older install, or one whose Profiles were all edited, has nothing to answer.
     profiles: from(state, (onboarding) => onboarding.profiles_answered || onboarding.profiles.length === 0),
     tracker: from(state, (onboarding) => onboarding.trackers > 0),
     // Read by Check, it is brought in once the Media paths are saved.
     arr: arr.found ? true : from(imported, (run) => from(settings, ({ values }) => importDone(run, ARR_SOURCES.some(({ source }) => !!at(values, `compare.${source}.url`))))),
-    // Nothing waits once every scan succeeded: Done without a visit.
-    import: from(media, ({ media_paths }) => (allScanned(media_paths) ? from(waiting, ({ total }) => total === 0) : undefined)),
+    import: held.import,
     // It asks for nothing, so seen is done.
     missing: passed.has("missing") || undefined,
     client: client === undefined ? undefined : client === "ready",
   };
+  return { done, read: [state, imported, settings, media, waiting].every(({ status }) => status !== "loading") };
 }
 
 /** Each Tracker saved, with its state, then Settings > Trackers' Site form to add one more. */

@@ -4936,11 +4936,15 @@ export type UnseenFolder = {
   files: number;
   /** As the source gave it. */
   folder: string;
+  /** Whether that draft leaves its files out. */
+  left_out: boolean;
   source: ImportSource;
   /** The same folder here, once enough of its files prove it; null when none do. */
   suggested: FolderLooked | null;
   /** Films or shows with a file in it. */
   titles: number;
+  /** A folder here import_rescan kept as `draft`. */
+  typed: string | null;
 };
 
 export type User = {
@@ -7075,6 +7079,8 @@ export type ImportFolderCheckInput = {
 export type ImportGetInput = Record<string, never>;
 
 export type ImportRescanInput = {
+  /** Only keep them, as typed and not confirmed; nothing is looked for. */
+  draft?: boolean;
   /** Those to answer; one not named is looked for again as it is. */
   folders?: FolderAnswer[];
 };

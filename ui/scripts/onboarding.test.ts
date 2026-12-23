@@ -1,7 +1,9 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKED, STEPS, awaitSaved, closedBySetup, importDone, nextStep, stepAt, stepMark, type Step } from "../src/onboarding.ts";
+import { ASKED, STEPS, awaitSaved, closedBySetup, heldByImport, importDone, nextStep, stepAt, stepMark, type Step } from "../src/onboarding.ts";
+
+const unseen = [{ source: "radarr" as const, folder: "/data/movies", titles: 2, files: 2, suggested: null, typed: null, left_out: false }];
 
 const PAGES = ["/", "/wants", "/downloads", "/activity", "/compare", "/settings", "/settings/storage", "/titles/title_1", "/started", "/start/x"];
 const passed = (...steps: Step[]): ReadonlySet<Step> => new Set(steps);
@@ -48,15 +50,29 @@ test("a Radarr or Sonarr kept with no import run yet leaves its step unmarked, n
   const at = "2026-12-23T10:00:00Z";
   const compared = (read: boolean) => ({ media_paths: [], not_matched: 0, read });
   const failed = { kind: "unavailable" as const, message: "no answer" };
+  const idle = { running: false, unseen: [] };
   const cases: [string, Parameters<typeof importDone>, string | undefined][] = [
-    ["nothing given", [{ finished_at: null, error: null, compared: compared(false) }, false], "skipped"],
-    ["kept, not run", [{ finished_at: null, error: null, compared: compared(false) }, true], undefined],
-    ["kept, stopped short", [{ finished_at: at, error: failed, compared: compared(false) }, true], undefined],
-    ["stopped short", [{ finished_at: at, error: failed, compared: compared(false) }, false], "skipped"],
-    ["finished", [{ finished_at: at, error: null, compared: compared(false) }, false], "done"],
-    ["finished before a restart", [{ finished_at: null, error: null, compared: compared(true) }, true], "done"],
+    ["nothing given", [{ ...idle, finished_at: null, error: null, compared: compared(false) }, false], "skipped"],
+    ["kept, not run", [{ ...idle, finished_at: null, error: null, compared: compared(false) }, true], undefined],
+    ["kept, stopped short", [{ ...idle, finished_at: at, error: failed, compared: compared(false) }, true], undefined],
+    ["stopped short", [{ ...idle, finished_at: at, error: failed, compared: compared(false) }, false], "skipped"],
+    ["finished", [{ ...idle, finished_at: at, error: null, compared: compared(false) }, false], "done"],
+    ["finished before a restart", [{ ...idle, finished_at: null, error: null, compared: compared(true) }, true], "done"],
+    ["running, nothing kept", [{ ...idle, running: true, finished_at: null, error: null, compared: null }, false], undefined],
+    ["read, waits for a folder", [{ ...idle, unseen, finished_at: null, error: null, compared: compared(false) }, false], "done"],
   ];
   for (const [name, given, mark] of cases) assert.equal(stepMark(importDone(...given), true), mark, name);
+});
+
+test("while the import waits for a folder, setup is held at the Media paths and Import is not done", () => {
+  const run = (running: boolean, waits: boolean) => ({ running, unseen: waits ? unseen : [], finished_at: null, error: null, compared: null });
+  const others = { arr: true, profiles: true, missing: true, client: true, tracker: true };
+  const next = (running: boolean, waits: boolean) => nextStep({ ...others, ...heldByImport(run(running, waits), true, true) }, passed("paths"));
+  assert.equal(next(false, true), "paths", "waits, though passed and on disk");
+  assert.equal(next(true, false), "import", "runs");
+  assert.equal(next(false, false), "complete", "ended");
+  assert.equal(stepMark(heldByImport(run(false, true), true, true).import, true), undefined, "neither Done nor Skipped");
+  assert.equal(heldByImport(run(false, false), false, undefined).paths, false, "no Media path");
 });
 
 test("setup shows what is missing before a Tracker starts a search for it", () => {

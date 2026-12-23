@@ -1073,6 +1073,10 @@ async fn a_newer_build_reads_every_kept_row() {
         bowerbird.call(operation, input).await;
     }
 
+    let import = bowerbird.call("import_get", json!({})).await;
+    let read = (&import["counts"]["films"], &import["counts"]["shows"]);
+    assert_eq!(read, (&json!(2), &json!(1)), "the import goes on: {import}");
+
     let (mut offset, mut read, mut total) = (json!(0), 0, 0);
     while !offset.is_null() {
         let page = json!({"offset": offset, "limit": 500});
@@ -1094,12 +1098,13 @@ async fn a_newer_build_reads_every_kept_row() {
     let unread: Vec<&String> = log
         .iter()
         // The Store's (store.rs), the Event log's (event_log.rs) and a Rate limit's
-        // (rate_limiter.rs) messages for a row they cannot read.
+        // (rate_limiter.rs) messages for a row they cannot read, and main.rs's for an import's.
         .filter(|line| {
             [
                 "the store needs a wipe",
                 "does not decode",
                 "stored Rate limit cannot be read",
+                "the import a restart stopped cannot go on",
             ]
             .iter()
             .any(|message| line.contains(message))

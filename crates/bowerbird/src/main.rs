@@ -119,6 +119,7 @@ struct App {
     schedules: Schedules,
     store: Store,
     saved: Arc<bowerbird_settings::SavedSettings>,
+    importer: bowerbird_compare::import::Importer,
     /// Shadow's poller; none in Active.
     compare: Option<bowerbird_compare::Poller>,
     /// What MCP's tool list says in place of an embedded Config item.
@@ -400,7 +401,14 @@ fn app(
     );
     let compare = mode.is_shadow().then(|| {
         bowerbird_compare::Poller::new(
-            compare, &http, &secrets, &store, &bus, importer, &engine, &profiles,
+            compare,
+            &http,
+            &secrets,
+            &store,
+            &bus,
+            importer.clone(),
+            &engine,
+            &profiles,
         )
     });
     let served = engine.served();
@@ -566,6 +574,7 @@ fn app(
         schedules,
         store,
         saved,
+        importer,
         compare,
         config_pointers,
         secrets_left_out,
@@ -847,6 +856,7 @@ async fn run() -> anyhow::Result<Exit> {
         schedules,
         store,
         saved,
+        importer,
         compare,
         config_pointers,
         secrets_left_out,
@@ -871,6 +881,10 @@ async fn run() -> anyhow::Result<Exit> {
     secrets_left_out.start().await;
     save_path_overlap.start().await;
     password_sign_in.start().await;
+    // Before Shadow's poller, which leaves it alone.
+    if let Err(error) = importer.resume().await {
+        tracing::error!(%error, "the import a restart stopped cannot go on");
+    }
     if let Some(poller) = compare {
         poller.start();
     }

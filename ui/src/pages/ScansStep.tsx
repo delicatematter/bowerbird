@@ -7,6 +7,7 @@ import { ErrorBox, Loading, Spinner, useAction, useLoad, useMediaPaths } from ".
 import { Help } from "../help";
 import { IMPORTABLE } from "../import-rows";
 import { Progress, everyListed, importChanged } from "../import-screen";
+import { importWaits } from "../onboarding";
 import { libraryWithout } from "../placement-rules";
 import { ScanButton, refusalWords } from "../scan";
 import { saveSettings } from "../settings-save";
@@ -21,7 +22,7 @@ import { UnseenFolders } from "./UnseenFolders";
 const COLUMNS: Columns = { name: "setup-scans", widths: [null, "150px", "190px", "170px", "240px", "72px"] };
 const ALONE: Columns = { name: "setup-scans-alone", widths: [null, "150px", "170px", "240px", "72px"] };
 
-/** `names`: the Media paths just saved, waited for until they are listed. `saved`: the Library item. `onImport`: there is a Radarr or Sonarr to import from again. */
+/** `names`: the Media paths just saved, waited for until they are listed. `saved`: the Library item. `onImport`: imports again, while the page has the addresses and keys. */
 export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (id: string) => void; onPlaced: ComponentProps<typeof UnseenFolders>["onPlaced"]; error?: OperationError; onImport?: () => Promise<void>; onNext: () => void; onBack: () => void }) {
   const { names, onImport } = props;
   const media = useMediaPaths();
@@ -36,6 +37,8 @@ export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (
   const { running, counts, compared, unseen } = run.value;
   const waiting = listed.value.rows.filter((row) => IMPORTABLE.includes(row.reason));
   const busy = running || again.pending;
+  // Radarr's and Sonarr's keys are gone once the page is opened again; their import is not.
+  const theirs = !!onImport || running || importWaits(run.value) || run.value.finished_at !== null;
   const item = (props.saved ?? {}) as Record<string, unknown>;
   const remove = async (id: string, defaults: Record<string, string>) => {
     await saveSettings({ config: [{ kind: "library", id: "library", item: libraryWithout(item, id, defaults), was: item }] });
@@ -45,17 +48,17 @@ export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (
   const error = props.error ?? run.value.error;
   return (
     <div className="paths-step">
-      {onImport && running && (
+      {running && (
         <div className="import-band">
           <Progress label="Importing" done={counts.done} total={Math.max(1, counts.films + counts.shows)} />
         </div>
       )}
-      <ColumnTable columns={onImport ? COLUMNS : ALONE} className="stack import-table">
+      <ColumnTable columns={theirs ? COLUMNS : ALONE} className="stack import-table">
         <thead>
           <TableRow rowStyle="head">
             <th>Media path</th>
             <th className="num">Files</th>
-            {onImport && <th className="num">In Radarr and Sonarr</th>}
+            {theirs && <th className="num">In Radarr and Sonarr</th>}
             <Th tip="import.to_import" className="num">
               To import
             </Th>
@@ -66,7 +69,7 @@ export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (
         <tbody>
           {paths.map((one) => {
             const found = waiting.filter((row) => row.media_path_id === one.media_path_id);
-            const theirs = compared?.media_paths.find((row) => row.media_path_id === one.media_path_id)?.theirs;
+            const files = compared?.media_paths.find((row) => row.media_path_id === one.media_path_id)?.theirs;
             const done = scanSucceeded(one);
             return (
               <TableRow key={one.media_path_id} rowStyle="plain">
@@ -81,9 +84,9 @@ export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (
                 <td className="num" data-label="Files">
                   {done && count(one.held.files + found.reduce((sum, row) => sum + (row.found?.files ?? 1), 0))}
                 </td>
-                {onImport && (
+                {theirs && (
                   <td className="num" data-label="In Radarr and Sonarr">
-                    {compared && count(theirs ?? 0)}
+                    {compared?.read && count(files ?? 0)}
                   </td>
                 )}
                 <td className="num" data-label="To import">
@@ -129,9 +132,9 @@ export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (
         <ErrorBox error={error}>{onImport && <ButtonSecondary onClick={() => void again.run(onImport)}>Import again</ButtonSecondary>}</ErrorBox>
       )}
       {again.error && <ErrorBox error={again.error} />}
-      {onImport && !running && <ImportRan state={run.value} />}
+      {!running && <ImportRan state={run.value} />}
       <p className="actions">
-        <ButtonPrimary disabled={busy || unseen.length > 0 || !allScanned(paths, names)} onClick={props.onNext}>
+        <ButtonPrimary disabled={busy || importWaits(run.value) || !allScanned(paths, names)} onClick={props.onNext}>
           Next
         </ButtonPrimary>
         <ButtonSecondary disabled={busy || paths.some((one) => !scanSucceeded(one) && !one.refused)} onClick={props.onBack}>

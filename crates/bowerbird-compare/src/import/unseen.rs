@@ -44,6 +44,10 @@ pub struct UnseenFolder {
     pub files: u32,
     /// The same folder here, once enough of its files prove it; null when none do.
     pub suggested: Option<FolderLooked>,
+    /// A folder here import_rescan kept as `draft`.
+    pub typed: Option<String>,
+    /// Whether that draft leaves its files out.
+    pub left_out: bool,
 }
 
 /// What a folder here holds of an [`UnseenFolder`]'s files.
@@ -99,6 +103,8 @@ impl Group {
             titles: count(self.items.len()),
             files: count(files.map(Iterator::count).sum()),
             suggested: self.suggested.as_ref().map(|(looked, _)| looked.clone()),
+            typed: None,
+            left_out: false,
         }
     }
 

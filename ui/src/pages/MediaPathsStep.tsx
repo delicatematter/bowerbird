@@ -6,6 +6,7 @@ import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-chec
 import { FieldError, RequiredMark } from "../fields";
 import { Help } from "../help";
 import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
+import { importWaits } from "../onboarding";
 import { atFields, saveSettings } from "../settings-save";
 import { Checkbox } from "../checkbox";
 import { arrInput, foldersPlaced, foldersWithout, type Arr, type SavedPath } from "../setup-arr";
@@ -47,8 +48,8 @@ export function MediaPathsStep({ arr, onArr, onNext, kinds = RULE_KINDS }: { arr
     setScanned((names) => names?.filter((name) => name !== id));
     onArr((now) => ({ ...now, folders: foldersWithout(now.folders, id) }));
   };
-  // An import waits for its folders on the scans' view, also once the page was opened again.
-  if (!scanned && !changing && run.value.unseen.length > 0) setScanned([]);
+  // An import runs, or waits for its folders, on the scans' view, also once the page was opened again.
+  if (!scanned && !changing && (run.value.running || importWaits(run.value))) setScanned([]);
   const back = () => {
     setScanned(undefined);
     setChanging(true);

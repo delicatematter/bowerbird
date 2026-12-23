@@ -20,6 +20,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::import::import_source::ImportSource;
 use crate::import::monitored::{SourceFile, SourceItem};
 
 /// What a run did, or has done so far.
@@ -50,6 +51,15 @@ pub struct ImportCounts {
 }
 
 impl ImportCounts {
+    /// Counts what a source lists.
+    pub(crate) fn list(&mut self, source: ImportSource, titles: usize) {
+        let titles = u32::try_from(titles).unwrap_or(u32::MAX);
+        match source {
+            ImportSource::Radarr => self.films += titles,
+            ImportSource::Sonarr => self.shows += titles,
+        }
+    }
+
     pub fn add(&mut self, other: &Self) {
         self.titles_added += other.titles_added;
         self.wants_added += other.wants_added;
