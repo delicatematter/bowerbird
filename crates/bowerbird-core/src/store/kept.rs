@@ -53,7 +53,12 @@ impl Changes {
 
 /// The last answer of one read, for [`Store::read_kept`] and [`Store::call_kept`].
 #[derive(Debug)]
-pub struct Kept<K, T>(tokio::sync::Mutex<Option<Answer<K, T>>>);
+pub struct Kept<K, T> {
+    /// Held only to copy it out or in: [`Store::kept`] waits for no read.
+    answer: Mutex<Option<Arc<Answer<K, T>>>>,
+    /// Held through a read, so callers at once share one.
+    reading: tokio::sync::Mutex<()>,
+}
 
 #[derive(Debug)]
 struct Answer<K, T> {
@@ -65,13 +70,19 @@ struct Answer<K, T> {
 
 impl<K, T> Default for Kept<K, T> {
     fn default() -> Self {
-        Self(tokio::sync::Mutex::new(None))
+        Self {
+            answer: Mutex::new(None),
+            reading: tokio::sync::Mutex::new(()),
+        }
     }
 }
 
 impl<K: PartialEq, T> Kept<K, T> {
-    fn fresh(answer: Option<&Answer<K, T>>, key: &K, changes: &Changes) -> Option<Arc<T>> {
-        let answer = answer.filter(|answer| answer.key == *key)?;
+    fn fresh(&self, key: &K, changes: &Changes) -> Option<Arc<T>> {
+        let answer = (self.answer.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .filter(|answer| answer.key == *key)?;
         let now = changes.now();
         (answer.tables.iter())
             .all(|(table, count)| now.get(table).copied().unwrap_or(0) == *count)
@@ -82,8 +93,7 @@ impl<K: PartialEq, T> Kept<K, T> {
 impl Store {
     /// The last answer of [`Store::read_kept`] while it is still good; never reads, never waits.
     pub fn kept<K: PartialEq, T>(&self, kept: &Kept<K, T>, key: &K) -> Option<Arc<T>> {
-        let answer = kept.0.try_lock().ok()?;
-        Kept::fresh(answer.as_ref(), key, self.changes())
+        kept.fresh(key, self.changes())
     }
 
     /// [`Store::read`], or its last answer while `key` and every table it read are as they
@@ -129,9 +139,9 @@ impl Store {
         key: K,
         read: impl Future<Output = Result<(T, BTreeSet<String>), StoreError>>,
     ) -> Result<Arc<T>, StoreError> {
-        let mut answer = kept.0.lock().await;
+        let _reading = kept.reading.lock().await;
         let changes = self.changes();
-        if let Some(value) = Kept::fresh(answer.as_ref(), &key, changes) {
+        if let Some(value) = kept.fresh(&key, changes) {
             return Ok(value);
         }
         // Before the read: a write beside it makes the answer old, never missed.
@@ -144,11 +154,12 @@ impl Store {
                 (table, count)
             })
             .collect();
-        *answer = Some(Answer {
+        let answer = Arc::new(Answer {
             key,
             tables,
             value: Arc::clone(&value),
         });
+        *(kept.answer.lock()).unwrap_or_else(PoisonError::into_inner) = Some(answer);
         Ok(value)
     }
 }
@@ -200,6 +211,20 @@ mod tests {
             .call(move |connection| Ok(connection.execute(sql, [])?))
             .await
             .unwrap();
+    }
+
+    /// The Library asks for its pages side by side.
+    #[tokio::test]
+    async fn answers_asked_for_at_once_are_all_kept() {
+        let dir = TempDir::new().unwrap();
+        let store = opened(&dir);
+        let kept = Kept::default();
+        store.read_kept(&kept, (), |_| Ok(1)).await.unwrap();
+        let found = || (0..20_000).all(|_| store.kept(&kept, &()).is_some());
+        std::thread::scope(|scope| {
+            let threads = [scope.spawn(found), scope.spawn(found)];
+            assert!(threads.into_iter().all(|thread| thread.join().unwrap()));
+        });
     }
 
     #[tokio::test]
