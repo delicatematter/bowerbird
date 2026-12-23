@@ -263,13 +263,14 @@ It returns `#{ listings: [...], next: ... }`, or [throws](#when-the-site-says-no
 
 Write `access("api_key")` where the key belongs: in the URL, a header, `form` or `json`. It gives a marker, `⟦access:api_key⟧`. Bowerbird puts the real value in as the request leaves. In the answer, it turns every copy of the value back into the marker before `parse` and `login` read it. So you never see a key, and cannot leak one.
 
-A link to a torrent file often holds a key. There are three cases:
+A link to a torrent file often holds a key. There are four cases:
 
 | The link | What to do |
 |---|---|
 | `/get/4411/<passkey>.torrent`, and the person can see the passkey in their profile | A secret variable `passkey`. Build the link: `url(base, "get/" + id + "/" + access("passkey") + ".torrent")` |
 | `/get?id=4411&key=<key>`, on every list page | `"link_access": ["key"]`. No person has to enter it. Bowerbird learns it from the page. Build the link with `access("key")`, or use the page's own |
-| `/get?id=4411`, and the cookie is enough | Nothing more. The cookie goes with the link too. No other header does |
+| `/get?id=4411`, and the cookie is enough | Nothing more. The cookie goes with the link too |
+| `/get?id=4411`, and the site wants the key in a header, like `X-Api-Key` | Nothing more. Each header of `feed_request` that holds an `access(...)` goes with the link too, as long as the link holds none. Other headers do not |
 
 In every link, each parameter after `?` must be a marker or be named in `plain_params`. Any other is taken for a key you missed, and the torrent is dropped as `bad_link`. Put `id` and the like in `plain_params`. Never put a key's name there. Copy a parameter you do not understand, like `v=2`, from the page's own link.
 

@@ -272,12 +272,12 @@ Metadata sources and Import sources stay in memory. A site's Retry-After is obey
 
 - Every hop is on the Hosts or is a magnet, and goes under the Tracker's Rate limit.
 - Markers are filled on the first hop only.
-- The Tracker's Cookie header goes only to the link's own origin: the Site session's, or, without a form, the one in the Adapter's Feed request. No other header goes.
+- The Tracker's Cookie header goes only to the link's own origin: the Site session's, or, without a form, the one in the Adapter's Feed request. With a link that holds no marker, the Feed request's other headers that hold one go there too. No other header goes.
 - No `Referer` is sent anywhere.
 
 A Release whose Tracker left Config is refused.
-**Over:** the Download client getting the link itself; reqwest's own redirects.
-**Because:** a site that wants its cookie on the download works only this way, and the keys stay with the Indexer. reqwest keeps custom headers across hosts, and sends the previous address, key and all, as `Referer`. Without its Tracker, a marked link cannot be filled, and a Job waiting for it would wait for good.
+**Over:** the Download client getting the link itself; reqwest's own redirects; sending the Feed request's key headers with every link.
+**Because:** a site that wants its cookie on the download works only this way, and the keys stay with the Indexer. A link that holds a key needs no header, so a site gets each key in one place. reqwest keeps custom headers across hosts, and sends the previous address, key and all, as `Referer`. Without its Tracker, a marked link cannot be filled, and a Job waiting for it would wait for good.
 **Revisit if:** people often remove a Tracker and add it back while its Jobs are fetching.
 
 ### A fetched torrent file is checked against the listed hash

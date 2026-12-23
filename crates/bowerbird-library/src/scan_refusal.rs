@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn counts_only_on_the_causes_that_have_them() {
-        // The kept-state fixture's row, as 4ae39ba5 wrote it: every cause carried the counts,
+        // The kept-state fixture's row, as 9e687df6 wrote it: every cause carried the counts,
         // zero where unused. Its `max_gone_percent` is rewritten too, then ignored.
         let missing = decoded(&json!({
             "path": "/tmp/bowerbird-kept-state/library/standup", "at": "2026-12-13T20:46:06Z",

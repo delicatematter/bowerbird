@@ -20,7 +20,7 @@ use bowerbird_http::{
 use bowerbird_secrets::Plaintext;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, SET_COOKIE};
+use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderName, HeaderValue, SET_COOKIE};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -609,17 +609,33 @@ impl AdapterIndexer {
         self.session(purpose).await.map(Some)
     }
 
-    /// The Cookie header a link fetch carries: the Site session's, or, without a form, the
-    /// one the Adapter gives its Feed request, such as a cookie a person pasted.
-    async fn link_cookie(&self, access: &Access) -> Result<Option<String>, OperationError> {
-        if self.signs_in {
-            return Ok(self.session(For::Link).await?.header());
+    /// The headers a link fetch carries: the Site session's Cookie, or, without a form, the
+    /// one the Adapter gives its Feed request, such as a cookie a person pasted. A link with
+    /// no marker also gets that request's headers that hold one: its key travels there.
+    async fn link_headers(&self, link: &str, access: &Access) -> Result<HeaderMap, OperationError> {
+        let mut headers = HeaderMap::new();
+        if self.signs_in
+            && let Some(cookie) = self.session(For::Link).await?.header()
+        {
+            insert_secret(&mut headers, COOKIE, &cookie);
+        }
+        let keyless = SecretMarker::names_in(link).next().is_none();
+        if self.signs_in && !keyless {
+            return Ok(headers);
         }
         let request: SiteRequest = self.call("feed_request", self.feed_input(None)?).await?;
-        (request.headers.iter())
-            .find(|(name, _)| name.eq_ignore_ascii_case(COOKIE.as_str()))
-            .map(|(_, value)| access.fill_text(value))
-            .transpose()
+        well_formed(&request)?;
+        for (name, value) in &request.headers {
+            let sent = if name.eq_ignore_ascii_case(COOKIE.as_str()) {
+                !self.signs_in
+            } else {
+                keyless && SecretMarker::names_in(value).next().is_some()
+            };
+            if sent && let Ok(name) = HeaderName::from_bytes(name.as_bytes()) {
+                insert_secret(&mut headers, name, &access.fill_text(value)?);
+            }
+        }
+        Ok(headers)
     }
 
     async fn session(&self, purpose: For) -> Result<Jar, OperationError> {
@@ -1340,14 +1356,8 @@ impl IndexerProtocol for AdapterIndexer {
             let access = self.access_now();
             self.link_access_known(release.link.as_str(), &access)?;
             let within = |url: &Url| self.hosts.allow(url);
-            let mut headers = HeaderMap::new();
-            let cookie = (self.link_cookie(&access).await).map_err(|e| self.redacted(e))?;
-            if let Some(cookie) = cookie
-                && let Ok(mut value) = HeaderValue::from_str(&cookie)
-            {
-                value.set_sensitive(true);
-                headers.insert(COOKIE, value);
-            }
+            let headers = (self.link_headers(release.link.as_str(), &access).await)
+                .map_err(|e| self.redacted(e))?;
             self.http
                 .fetch_link(
                     &self.rate_limit_key,
@@ -1359,6 +1369,13 @@ impl IndexerProtocol for AdapterIndexer {
                 .await
         }
         .boxed()
+    }
+}
+
+fn insert_secret(headers: &mut HeaderMap, name: HeaderName, value: &str) {
+    if let Ok(mut value) = HeaderValue::from_str(value) {
+        value.set_sensitive(true);
+        headers.insert(name, value);
     }
 }
 

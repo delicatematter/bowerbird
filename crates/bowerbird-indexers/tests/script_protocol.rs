@@ -1309,6 +1309,101 @@ async fn a_link_redirect_off_the_hosts_is_not_followed() {
     );
 }
 
+/// A site with its key in a header, and links with and without one.
+const KEY_IN_HEADER: &str = r#"
+source: |
+  fn feed_request(feed) {
+      #{ url: url(feed.url, "api/latest"),
+         headers: #{ "X-Api-Key": access("api_key"), Accept: "application/json" } }
+  }
+  fn parse(response) {
+      let base = response.url.split("api/")[0];
+      #{ listings: ["file", "hop/home", "hop/away", "file?key=" + access("api_key")].map(|to| #{
+          name: "Film.2024.1080p-GRP", link: base + to,
+          published_at: "2024-12-06T18:43:40Z" }) }
+  }
+"#;
+
+/// A bare link gets the Feed request's key header, on the Tracker's own hosts alone, and
+/// a link with its own key does not.
+#[tokio::test]
+async fn a_key_in_a_header_goes_with_a_link_that_holds_none() {
+    let run = Run::new(&[("other", KEY_IN_HEADER)]).await;
+    let other = run.indexer("other");
+    let page = other.feed_page(None).await.unwrap();
+    let mut sent = Vec::new();
+    for release in &page.releases {
+        run.asked.lock().unwrap().clear();
+        let fetched = other.fetch_link(release).await.is_ok();
+        let asked = run.asked.lock().unwrap();
+        let hops: Vec<_> = (asked.iter())
+            .map(|(path, _, key)| (path.clone(), key.as_deref() == Some(KEY)))
+            .collect();
+        sent.push((fetched, hops));
+    }
+    let hop = |path: &str, keyed| (path.to_owned(), keyed);
+    assert_eq!(
+        sent,
+        [
+            (true, vec![hop("file", true)]),
+            (true, vec![hop("hop home", true), hop("file", true)]),
+            (false, vec![hop("hop away", true)]),
+            (true, vec![hop("file", false)]),
+        ]
+    );
+
+    let unmarked =
+        KEY_IN_HEADER.replace(r#""X-Api-Key": access("api_key")"#, r#""X-Api-Key": "7""#);
+    let run = Run::new(&[("other", &unmarked)]).await;
+    let other = run.indexer("other");
+    let page = other.feed_page(None).await.unwrap();
+    other.fetch_link(&page.releases[0]).await.unwrap();
+    let last = run.asked.lock().unwrap().pop().unwrap();
+    assert_eq!((last.0.as_str(), last.2), ("file", None), "holds no marker");
+}
+
+/// A site with a form that also wants a value in a header.
+const FORM_AND_HEADER: &str = r#"
+sign_in: [form]
+source: |
+  fn login(sign_in) {
+      let response = sign_in.response;
+      if response == () { return #{ url: url(sign_in.url, "token"), state: "form" }; }
+      if response.state == "form" {
+          let fk = response.html().first("input[name=fk]").attr("value");
+          return #{ method: "POST", url: url(sign_in.url, "token"), form: #{ fk: fk }, state: "sent" };
+      }
+      ()
+  }
+  fn feed_request(feed) {
+      #{ url: url(feed.url, "api/latest"), headers: #{ "X-Api-Key": access("password") } }
+  }
+  fn parse(response) {
+      let base = response.url.split("api/")[0];
+      #{ listings: ["file", "signed"].map(|to| #{
+          name: "Film.2024.1080p-GRP", link: base + to,
+          published_at: "2024-12-06T18:43:40Z" }) }
+  }
+"#;
+
+#[tokio::test]
+async fn a_link_on_a_site_with_a_form_gets_the_session_and_the_header() {
+    let run = Run::new(&[("token", FORM_AND_HEADER)]).await;
+    let tokened = run.indexer("tokened");
+    let page = tokened.feed_page(None).await.unwrap();
+    run.asked.lock().unwrap().clear();
+    for release in &page.releases {
+        // `signed` answers no torrent file; what it was sent is what counts.
+        let _ = tokened.fetch_link(release).await;
+    }
+    let asked = run.asked.lock().unwrap();
+    let sent: Vec<_> = (asked.iter())
+        .map(|(path, _, value)| (path.as_str(), value.is_some()))
+        .collect();
+    assert_eq!(sent, [("file", true), ("signed", true)]);
+    assert_eq!(asked[0].2.as_deref(), Some("correct horse"));
+}
+
 /// A form sign-in, a search with a next page, a Feed that is always busy, and a link
 /// that redirects once to the torrent file.
 const PACED: &str = r#"

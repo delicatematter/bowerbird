@@ -13,7 +13,7 @@ use bowerbird_wants::want;
 use common::{GB, Rig, World, levels, release_gb};
 use serde_json::{Value, json};
 
-/// Salt Meridian's Job in the kept-state fixture, whose steps f35596956 wrote with
+/// Salt Meridian's Job in the kept-state fixture, whose steps 3f9ee31e wrote with
 /// `hdr_loss`, `hdr_gain`, `nearer_target`, `not_nearer_target` and `distance`.
 const RETIRED_WORDS_JOB: &str = "job_0VdiYHxQU2XywSZjz";
 

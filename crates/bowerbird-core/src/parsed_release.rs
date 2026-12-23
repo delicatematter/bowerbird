@@ -408,7 +408,7 @@ mod tests {
         );
     }
 
-    /// The row is the kept-state fixture's, written by 4ae39ba5; the spellings are
+    /// The row is the kept-state fixture's, written by 9e687df6; the spellings are
     /// every codec and audio main stored by an older build.
     #[test]
     fn a_stored_quality_from_before_reads() {
