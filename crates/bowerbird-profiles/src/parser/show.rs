@@ -28,7 +28,10 @@ impl Parser for ShowParser {
             body,
             words: split_hyphens(name::words(body)),
             anime: leading_group.is_some(),
-            special: leading_group.is_some_and(is_special),
+            special: leading_group.is_some_and(is_special)
+                || name::words(body)
+                    .first()
+                    .is_some_and(|w| is_special(w.text)),
         };
         // A show name with no numbering reads like a film's: title, year, tags.
         let Some(found) = numbering(&words) else {
@@ -52,12 +55,10 @@ impl Parser for ShowParser {
             || !found.absolute_numbers.is_empty()
             || found.air_date.is_some();
         // An episode may be named `Bonus`, so only a name with no numbers is extras.
-        // `S02 OVA - 01` is one OVA, not season 2.
         let extras = !numbered
-            && (episode_name.as_deref()).is_some_and(|n| {
-                name::names_extras(n.split_whitespace())
-                    || n.split_whitespace().next().is_some_and(is_special)
-            });
+            && ((episode_name.as_deref())
+                .is_some_and(|n| name::names_extras(n.split_whitespace()))
+                || special_of_a_season(&words, &found));
         ParsedRelease {
             titles,
             year,
@@ -85,7 +86,7 @@ struct Words<'a> {
     words: Vec<Word<'a>>,
     /// The name starts with a `[Group]`, the anime convention: bare numbers are absolute.
     anime: bool,
-    /// The leading bracket says what it is, `[OVA]`.
+    /// It starts by saying what it is: `[OVA] Show - 01`, `OVA - 01`.
     special: bool,
 }
 
@@ -121,9 +122,19 @@ impl Words<'_> {
         }
     }
 
-    /// Word `i` is in the name beside the episodes, not in place of them: `01-12 + OVAs`.
+    /// Word `i` is in the name beside the episodes, not in place of them: `01-12 + 2 OVAs`,
+    /// `Season 1, OVA`.
     fn added(&self, i: usize) -> bool {
-        i > 0 && (self.is(i - 1, "+") || self.is(i - 1, "&"))
+        const JOINS: [&str; 7] = ["+", "&", "and", "with", "plus", "incl", "including"];
+        let joins = |at: usize| JOINS.iter().any(|j| self.is(at, j));
+        let counted = || i > 1 && self.text(i - 1).and_then(small).is_some() && joins(i - 2);
+        self.is(i + 1, "included")
+            || (i > 0 && (self.gap(i - 1).contains(',') || joins(i - 1) || counted()))
+    }
+
+    /// Word `i` says the name is an OVA or the like.
+    fn special_at(&self, i: usize) -> bool {
+        self.text(i).is_some_and(is_special) && !self.added(i)
     }
 
     /// Words `i` and `i + 1` are a decimal, `12.5`: a recap between Parts, not a Part.
@@ -147,12 +158,25 @@ impl Words<'_> {
     }
 }
 
-static SPECIAL: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"(?i)^(?:(?:ova|oav|ovd|oad)s?|ncop|nced)\d{0,2}(?:v\d)?$"));
+static SPECIAL: LazyLock<Regex> = LazyLock::new(|| {
+    regex(r"(?i)^(?:(?:ova|oav|ovd|oad)s?|ncop|nced)(?:\d{1,2}[a-z]?(?:-\d{1,2})?)?(?:v\d)?$")
+});
 
 /// `OVA`, `OADs`, `OVA2`, or a creditless opening or ending: outside the show's episodes.
 fn is_special(word: &str) -> bool {
     SPECIAL.is_match(word)
+}
+
+/// `S02 OVA - 01` and `S02 - Hot Spring OVA` are one OVA, not season 2. After several seasons
+/// the OVAs are there too: `S01-S03 OVA`.
+fn special_of_a_season(words: &Words<'_>, found: &Numbering) -> bool {
+    let start = found.end + usize::from(words.dash(found.end));
+    found.seasons.len() == 1
+        && (words.special_at(start)
+            || (start > found.end
+                && (start..words.len())
+                    .take_while(|&i| !words.text(i).is_some_and(film::is_tag))
+                    .any(|i| words.special_at(i))))
 }
 
 static KEEP_HYPHEN: LazyLock<Regex> = LazyLock::new(|| {
@@ -337,9 +361,11 @@ fn numbering(words: &Words<'_>) -> Option<Numbering> {
     };
     // `EP01 OVA`: the number counts the OVAs, so it is kept and names no episode.
     let seasonless = found.seasons.is_empty() || found.season_guessed;
-    let special = words.special
-        || (found.end..words.len())
-            .any(|i| words.text(i).is_some_and(is_special) && !words.added(i));
+    // A batch may hold its OVAs too, so there only a word right after the numbers counts.
+    let batch = found.numbers.len() + found.absolute_numbers.len() > 1;
+    let next = found.end + usize::from(words.dash(found.end));
+    let tail = found.end..if batch { next + 1 } else { words.len() };
+    let special = words.special || tail.into_iter().any(|i| words.special_at(i));
     if seasonless && found.air_date.is_none() && !found.is_empty() && special {
         found.seasons = vec![0];
         found.absolute_numbers.append(&mut found.numbers);
@@ -486,9 +512,10 @@ fn marked(words: &Words<'_>, i: usize) -> Option<Numbering> {
     }
     let tags_follow =
         words.text(i + 1).is_none_or(film::is_tag) || words.gap(i).contains(['[', '(']);
-    // A plain `OVA` counts even after a `+`, unlike the other spellings (#32).
+    // A plain `OVA` counts even after a `+` or a number (#32). For the other spellings the
+    // number before them is read first, and `numbering` then sees the word.
     let special = matches!(lower.as_str(), "ova" | "ovd" | "oav" | "ncop" | "nced")
-        || (is_special(text) && !words.added(i))
+        || (words.special_at(i) && (1..i).all(|j| absolute_at(words, j).is_none()))
         || (words.dash(i.wrapping_sub(1))
             && tags_follow
             && matches!(lower.as_str(), "special" | "specials"));
@@ -1073,6 +1100,7 @@ mod tests {
             "Some.Show.S01.Behind.the.Scenes.1080p.WEB.h264-GRP",
             "Some.Show.Season.4.Special.Features.DVDRip.x264-GRP",
             "[Grp] Some Show S2 OVA - 01 [1080p]",
+            "[Grp] Some Show S2 - Hot Spring OVA [1080p]",
             "Some.Show.S02.OADs.1080p.BluRay.x264-GRP",
         ] {
             let parsed = ShowParser.parse(name);
@@ -1084,6 +1112,10 @@ mod tests {
             "Some.Show.S01-S05.+.Extras.1080p.BluRay.x264-GRP",
             "Some.Show.S01.incl.Extras.1080p.BluRay.x264-GRP",
             "[Grp] Some Show S1 + OVA [BD 1080p]",
+            "[Grp] Some Show (Season 1, OVA) [1080p]",
+            "[Grp] Some Show S1 - TV + OVA [1080p]",
+            "[Grp] Some Show S1 - TV + 2 OVAs [1080p]",
+            "Some.Show.S01-S03.OVA.1080p.BluRay.x264-GRP",
         ] {
             let parsed = ShowParser.parse(name);
             assert!(!parsed.extras, "{name}: {parsed:?}");

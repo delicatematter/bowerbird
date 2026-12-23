@@ -2694,7 +2694,7 @@ fn show_numbering(files: &[EpisodeFile]) -> Numbering {
     if unnumbered.clone().any(|f| f.parsed.air_date.is_some()) {
         return Numbering::AirDate;
     }
-    if unnumbered.any(|f| !f.parsed.absolute_numbers.is_empty()) {
+    if unnumbered.any(|f| !f.parsed.matchable_absolutes().is_empty()) {
         return Numbering::Absolute;
     }
     Numbering::Seasons
@@ -5984,6 +5984,11 @@ mod tests {
             (
                 "Frieren (2023)/Season 01/Frieren - S01E06 - 006 - Title [HDTV-1080p].mkv",
                 Ok(("Frieren", Some(2023), vec![numbered(1, 6)])),
+            ),
+            // An OVA's number does not make the show an anime.
+            (
+                "Severance (2022)/Season 01/[Grp] Severance - 11 - OVA [1080p].mkv",
+                Err(Unmatchable::NoEpisode),
             ),
             // Beside season 0, a number counts the specials.
             (
