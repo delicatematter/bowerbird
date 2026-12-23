@@ -303,6 +303,7 @@ fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
         .and_then(|file| {
             Some(SourceFile {
                 path: PathBuf::from(file.path?),
+                bytes: file.size,
                 episodes: Vec::new(),
                 cutoff_met: file.quality_cutoff_not_met.map(|not_met| !not_met),
             })
@@ -322,7 +323,8 @@ fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
         show: None,
         files,
         tags,
-        root_folder: root_folder(movie.root_folder_path),
+        root_folder: folder(movie.root_folder_path),
+        folder: folder(movie.path),
         media_path_id: None,
         quality_profile: movie.quality_profile_id,
     }
@@ -377,6 +379,7 @@ fn show(
         .filter_map(|file| {
             Some(SourceFile {
                 path: PathBuf::from(file.path?),
+                bytes: file.size,
                 episodes: in_file.remove(&file.id)?,
                 cutoff_met: file.quality_cutoff_not_met.map(|not_met| !not_met),
             })
@@ -415,7 +418,8 @@ fn show(
         }),
         files,
         tags,
-        root_folder: root_folder(series.root_folder_path),
+        root_folder: folder(series.root_folder_path),
+        folder: folder(series.path),
         media_path_id: None,
         quality_profile: series.quality_profile_id,
     }
@@ -430,7 +434,7 @@ fn year(year: Option<u32>) -> Option<u16> {
     year.filter(|y| *y > 0).and_then(|y| u16::try_from(y).ok())
 }
 
-fn root_folder(path: Option<String>) -> Option<PathBuf> {
+fn folder(path: Option<String>) -> Option<PathBuf> {
     path.filter(|path| !path.is_empty()).map(PathBuf::from)
 }
 
@@ -460,6 +464,7 @@ struct Movie {
     imdb_id: Option<String>,
     monitored: bool,
     movie_file: Option<MovieFile>,
+    path: Option<String>,
     root_folder_path: Option<String>,
     quality_profile_id: Option<u64>,
     #[serde(default)]
@@ -472,6 +477,7 @@ struct Movie {
 #[serde(rename_all = "camelCase")]
 struct MovieFile {
     path: Option<String>,
+    size: Option<u64>,
     quality_cutoff_not_met: Option<bool>,
 }
 
@@ -490,6 +496,7 @@ struct Series {
     monitor_new_items: Option<String>,
     /// `continuing`, `ended`, `upcoming` or `deleted`.
     status: Option<String>,
+    path: Option<String>,
     root_folder_path: Option<String>,
     quality_profile_id: Option<u64>,
     #[serde(default)]
@@ -531,6 +538,7 @@ struct Episode {
 struct EpisodeFile {
     id: u64,
     path: Option<String>,
+    size: Option<u64>,
     quality_cutoff_not_met: Option<bool>,
 }
 

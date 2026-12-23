@@ -73,6 +73,7 @@ fn sonarr_item() -> SourceItem {
         files: Vec::new(),
         tags: Vec::new(),
         root_folder: None,
+        folder: None,
         media_path_id: None,
         quality_profile: None,
     }

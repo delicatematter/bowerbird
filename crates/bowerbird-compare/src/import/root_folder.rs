@@ -1,6 +1,6 @@
 //! A source's root folders, each matched to the Media path its Titles are picked for.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -15,11 +15,19 @@ use serde::Serialize;
 use crate::import::import_source::ImportSource;
 use crate::import::monitored::{SourceFile, SourceItem};
 
-/// The Library's Media paths, and the Media path the input names for a source root folder.
+/// The Library's Media paths, and where here a person said a source's folder is.
 #[derive(Debug, Clone)]
 pub struct RootFolders {
     media_paths: BTreeMap<MediaPathId, PathBuf>,
-    given: BTreeMap<PathBuf, MediaPathId>,
+    given: BTreeMap<PathBuf, Place>,
+}
+
+/// A folder here: a Media path, or one inside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub media_path_id: MediaPathId,
+    /// Empty for the Media path itself.
+    pub inside: PathBuf,
 }
 
 /// One root folder of a source, as `import_check` shows it.
@@ -43,11 +51,7 @@ impl RootFolders {
         field: &str,
     ) -> Result<Self, OperationError> {
         let refused = |message: String| OperationError::new(ErrorKind::InvalidInput, message);
-        let media_paths: BTreeMap<MediaPathId, PathBuf> = library
-            .into_iter()
-            .flat_map(|library| &library.media_paths)
-            .map(|media_path| (media_path.id.clone(), media_path.path.clone()))
-            .collect();
+        let media_paths = paths_of(library);
         let mut folders = BTreeMap::new();
         for (folder, media_path_id) in given {
             if !media_paths.contains_key(&media_path_id) {
@@ -55,10 +59,11 @@ impl RootFolders {
                     "{field}: {folder}: no Media path {media_path_id}"
                 )));
             }
-            if folders
-                .insert(PathBuf::from(&folder), media_path_id)
-                .is_some()
-            {
+            let place = Place {
+                media_path_id,
+                inside: PathBuf::new(),
+            };
+            if folders.insert(PathBuf::from(&folder), place).is_some() {
                 return Err(refused(format!("{field}: {folder}: named twice")));
             }
         }
@@ -68,62 +73,84 @@ impl RootFolders {
         })
     }
 
-    /// Adds what an earlier run kept for the folders the input does not name; one whose Media
-    /// path is gone is passed over.
-    pub fn with_kept(&mut self, kept: Vec<(PathBuf, MediaPathId)>) {
-        for (folder, media_path_id) in kept {
-            if self.media_paths.contains_key(&media_path_id) {
-                self.given.entry(folder).or_insert(media_path_id);
+    /// Adds what was kept for the folders the input does not name, and where inside its Media
+    /// path one it does name lies; one whose Media path is gone is passed over.
+    pub fn with_kept(&mut self, kept: Vec<(PathBuf, Place)>) {
+        for (folder, place) in kept {
+            if !self.media_paths.contains_key(&place.media_path_id) {
+                continue;
+            }
+            let given = self.given.entry(folder).or_insert_with(|| place.clone());
+            if given.media_path_id == place.media_path_id {
+                *given = place;
             }
         }
     }
 
+    /// Takes the Library's Media paths as they are now.
+    pub fn see(&mut self, library: Option<&Library>) {
+        self.media_paths = paths_of(library);
+    }
+
+    /// Takes the source's `folder` as the folder at `place`.
+    pub fn place(&mut self, folder: PathBuf, place: Place) {
+        self.given.insert(folder, place);
+    }
+
     /// Keeps the folders the input named, for the Imports Shadow runs by itself.
     pub fn keep(&self, connection: &Connection, source: ImportSource) -> Result<(), StoreError> {
-        for (folder, media_path_id) in &self.given {
+        for (folder, place) in &self.given {
+            let (folder, media_path_id) = (folder.display().to_string(), &place.media_path_id);
+            // Where inside another Media path it was says nothing of this one.
+            connection.execute(
+                "DELETE FROM import_unseen_folder
+                 WHERE source = ?1 AND folder = ?2 AND inside IS NOT NULL AND NOT EXISTS (
+                     SELECT 1 FROM import_root_folder
+                     WHERE source = ?1 AND folder = ?2 AND media_path_id = ?3)",
+                (source.as_str(), &folder, media_path_id.as_str()),
+            )?;
             connection.execute(
                 "INSERT INTO import_root_folder (source, folder, media_path_id) VALUES (?1, ?2, ?3)
                  ON CONFLICT (source, folder) DO UPDATE SET media_path_id = excluded.media_path_id",
-                (
-                    source.as_str(),
-                    folder.display().to_string(),
-                    media_path_id.as_str(),
-                ),
+                (source.as_str(), &folder, media_path_id.as_str()),
             )?;
         }
         Ok(())
     }
 
-    /// The item's files, each at its place in this Bowerbird: one under a root folder that a
-    /// person named a Media path for, and found at the same place under that Media path, is
-    /// taken to lie there. Any other keeps the source's path. Blocks on file I/O.
+    /// The item's files, each at its place in this Bowerbird: one under a folder a person placed
+    /// here, and found at the same place under it, is taken to lie there. Any other keeps the
+    /// source's path. Blocks on file I/O.
     pub fn here(&self, item: &SourceItem) -> Vec<SourceFile> {
-        let mounted = item.root_folder.as_deref().and_then(|folder| {
-            let media_path = self.media_paths.get(self.given.get(folder)?)?;
-            (media_path != folder).then_some((folder, media_path))
-        });
         let mut files = item.files.clone();
-        let Some((folder, media_path)) = mounted else {
-            return files;
-        };
         for file in &mut files {
-            let under = |path: &PathBuf| file.path.starts_with(path);
-            if self.media_paths.values().any(under) {
+            let Some(here) = self.placed(&file.path) else {
                 continue;
-            }
-            if let Ok(inside) = file.path.strip_prefix(folder) {
-                let here = media_path.join(inside);
-                if here.is_file() {
-                    file.path = here;
-                }
+            };
+            let under = |path: &PathBuf| file.path.starts_with(path);
+            let both_see = self.media_paths.values().any(under) && file.path.is_file();
+            if !both_see && here.is_file() {
+                file.path = here;
             }
         }
         files
     }
 
+    /// Where `path` would lie here, by the nearest folder above it that a person placed.
+    fn placed(&self, path: &Path) -> Option<PathBuf> {
+        let (folder, place) = path
+            .ancestors()
+            .skip(1)
+            .find_map(|folder| Some((folder, self.given.get(folder)?)))?;
+        let media_path = self.media_paths.get(&place.media_path_id)?;
+        let inside = path.strip_prefix(folder).ok()?;
+        Some(media_path.join(&place.inside).join(inside))
+    }
+
     /// The Media path named for `folder`, else the one at its path (a trailing `/` aside).
     fn media_path(&self, folder: &Path) -> Option<&MediaPathId> {
-        self.given.get(folder).or_else(|| {
+        let given = self.given.get(folder).map(|place| &place.media_path_id);
+        given.or_else(|| {
             self.media_paths
                 .iter()
                 .find(|(_, path)| *path == folder)
@@ -157,20 +184,82 @@ impl RootFolders {
     }
 }
 
+fn paths_of(library: Option<&Library>) -> BTreeMap<MediaPathId, PathBuf> {
+    library
+        .into_iter()
+        .flat_map(|library| &library.media_paths)
+        .map(|media_path| (media_path.id.clone(), media_path.path.clone()))
+        .collect()
+}
+
 pub(crate) fn kept(
     connection: &Connection,
     source: ImportSource,
-) -> Result<Vec<(PathBuf, MediaPathId)>, StoreError> {
-    let mut statement = connection
-        .prepare("SELECT folder, media_path_id FROM import_root_folder WHERE source = ?1")?;
+) -> Result<Vec<(PathBuf, Place)>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT folder, media_path_id, coalesce(inside, '')
+         FROM import_root_folder LEFT JOIN import_unseen_folder USING (source, folder)
+         WHERE source = ?1",
+    )?;
     let rows = statement.query_map([source.as_str()], |row| {
-        let folder: String = row.get(0)?;
-        Ok((
-            PathBuf::from(folder),
-            MediaPathId::new(row.get::<_, String>(1)?),
-        ))
+        let (folder, inside): (String, String) = (row.get(0)?, row.get(2)?);
+        let place = Place {
+            media_path_id: MediaPathId::new(row.get::<_, String>(1)?),
+            inside: PathBuf::from(inside),
+        };
+        Ok((PathBuf::from(folder), place))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Keeps what a person said in setup of a folder no file of which is found: where it is here,
+/// or none to set it aside.
+pub(crate) fn answer(
+    connection: &Connection,
+    source: ImportSource,
+    folder: &Path,
+    place: Option<&Place>,
+) -> Result<(), StoreError> {
+    let (source, folder) = (source.as_str(), folder.display().to_string());
+    if let Some(place) = place {
+        connection.execute(
+            "INSERT INTO import_root_folder (source, folder, media_path_id) VALUES (?1, ?2, ?3)
+             ON CONFLICT (source, folder) DO UPDATE SET media_path_id = excluded.media_path_id",
+            (source, &folder, place.media_path_id.as_str()),
+        )?;
+    }
+    connection.execute(
+        "INSERT INTO import_unseen_folder (source, folder, inside) VALUES (?1, ?2, ?3)
+         ON CONFLICT (source, folder) DO UPDATE SET inside = excluded.inside",
+        (
+            source,
+            &folder,
+            place.map(|place| place.inside.display().to_string()),
+        ),
+    )?;
+    Ok(())
+}
+
+/// The folders of `source` a person set aside.
+pub(crate) fn set_aside(
+    connection: &Connection,
+    source: ImportSource,
+) -> Result<BTreeSet<PathBuf>, StoreError> {
+    let mut statement = connection
+        .prepare("SELECT folder FROM import_unseen_folder WHERE source = ?1 AND inside IS NULL")?;
+    let rows = statement.query_map([source.as_str()], |row| row.get::<_, String>(0))?;
+    Ok(rows
+        .map(|row| row.map(PathBuf::from))
+        .collect::<Result<_, _>>()?)
+}
+
+/// An import a person starts asks again about what they set aside.
+pub(crate) fn ask_again(connection: &Connection, source: ImportSource) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM import_unseen_folder WHERE source = ?1 AND inside IS NULL",
+        [source.as_str()],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -216,6 +305,7 @@ pub(crate) mod tests {
             files: Vec::new(),
             tags: Vec::new(),
             root_folder: Some(root_folder.into()),
+            folder: None,
             media_path_id: None,
             quality_profile: None,
         }
@@ -316,6 +406,7 @@ pub(crate) mod tests {
             let mut item = wanted("Heat", 949, root);
             item.files = vec![SourceFile {
                 path: path.into(),
+                bytes: None,
                 episodes: Vec::new(),
                 cutoff_met: None,
             }];
@@ -355,7 +446,11 @@ pub(crate) mod tests {
             .unwrap();
         assert!(kept.1.is_empty(), "each source its own");
         let mut later = folders(&[("/live", "comedy")]);
-        let gone = (PathBuf::from("/old"), MediaPathId::new("removed"));
+        let removed = Place {
+            media_path_id: MediaPathId::new("removed"),
+            inside: PathBuf::new(),
+        };
+        let gone = (PathBuf::from("/old"), removed);
         later.with_kept(kept.0.into_iter().chain([gone]).collect());
         let picks = |folder: &str| later.media_path(Path::new(folder)).map(MediaPathId::as_str);
         assert_eq!(picks("/data"), Some("movies"));

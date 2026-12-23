@@ -72,6 +72,16 @@ CREATE TABLE IF NOT EXISTS import_root_folder (
     PRIMARY KEY (source, folder)
 ) STRICT;
 
+-- What a person said in setup of a source's folder none of whose files was found: `inside` is
+-- where it is in its `import_root_folder` Media path, empty for the Media path itself, and null
+-- when they set it aside. A folder with no row here is the Media path itself.
+CREATE TABLE IF NOT EXISTS import_unseen_folder (
+    source TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    inside TEXT,
+    PRIMARY KEY (source, folder)
+) STRICT;
+
 -- Every film or show a source held at its last whole read, by its TMDB or TVDB id, and the
 -- folder or file its files lie at there, if it has any.
 CREATE TABLE IF NOT EXISTS import_title (

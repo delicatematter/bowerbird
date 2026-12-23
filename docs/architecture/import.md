@@ -33,6 +33,13 @@ A run lists each source's films and shows, then takes them one at a time through
 **Over:** scanning only after the Import step, which spares each file Radarr or Sonarr knows a place on the list of what waits.
 **Because:** adding a Media path starts a scan everywhere else. Waiting left a Library empty until its Schedule ran.
 
+### In setup, a run waits while a source's folder is not seen here
+**Chose:** in setup a run reads every item first, then groups the files not found by the highest folder where none is found (`unseen::groups`). With such a folder it brings nothing in and holds what it read in memory until `import_rescan` answers each: the folder here, kept beside the root folders (`import_root_folder`, and `import_unseen_folder` for the place inside the Media path), or none. It then goes on with what it read, so it needs no key again. `unseen::suggest` proposes a folder only on file sizes, never on names alone. The exact rule is in BEHAVIORS.md 8.7.
+**Over:** a list to fix after the import; matching after each scan ends; a mapping setting kept after setup.
+**Because:** before the first item, nothing has to be undone: no Want for a held film, no second Title. The wait is in the server, so an agent is held as a page is. Walking the disk does not depend on when a scan ends. After setup a run may be Shadow's, with no one to ask, so it never waits.
+**Cost:** a restart loses what waits, and the import is run again. Setup's run holds every item in memory.
+**Revisit if:** people move their disks after setup and ask for the same help.
+
 ### Each item commits alone; the run's state is in memory
 **Chose:** one transaction per film or show, counts and the first files outside kept in memory (`import_get`), a Nudge every 10 items, one `import_finished` per run that changed something. A restart stops the run; running it again finishes it.
 **Over:** one transaction for the whole run, or a stored run that resumes after a restart.
@@ -49,6 +56,7 @@ A run lists each source's films and shows, then takes them one at a time through
 
 ### A file counts where the source says it is, or at the same place under a root folder's Media path
 **Chose:** a file is adopted only when the path Radarr or Sonarr reports lies under a Media path as Bowerbird sees it, and is on disk there. A file under a root folder a person named a Media path for is looked for at the same place under that Media path, and is taken from there when it is on disk. One that is not keeps its reported path, so it is outside and held, not missing: a wrong folder would else ask for a whole library again. Others are counted and the first 20 outside are listed (`outside`, `files_not_found`), never moved.
+In setup a folder not seen is asked about ([above](#in-setup-a-run-waits-while-a-sources-folder-is-not-seen-here)).
 **Over:** a setting for path mappings, as `qbittorrent.path_mappings` has; moving or copying files into a Media path.
 **Because:** both usually mount the library at the same paths, and Bowerbird never moves what a library holds (BEHAVIORS.md 8.11).
 **Revisit if:** files a mapped root folder lacks should read missing, as those under a Media path do.

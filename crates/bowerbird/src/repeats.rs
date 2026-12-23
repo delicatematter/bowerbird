@@ -25,6 +25,7 @@ const EXEMPT: &[(&str, &[&str])] = &[
         "each call does it again",
         &[
             "cache_clear",
+            "import_rescan",
             "import_run",
             "indexer_test",
             "install_rotate",

@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::Arc;
 
@@ -10,9 +10,9 @@ use bowerbird_core::{
     RegistryError, date,
 };
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_library::{LibraryConfig, media_file, media_path_storage};
+use bowerbird_library::{LibraryConfig, media_file, media_path_storage, onboarding};
 use bowerbird_profiles::Profiles;
-use futures::StreamExt;
+use futures::{StreamExt, TryStreamExt};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -26,6 +26,7 @@ use crate::import::library_compared::{LibraryCompared, library_compared};
 use crate::import::monitored::{SourceFile, SourceItem};
 use crate::import::root_folder::{self, RootFolderFound, RootFolders};
 use crate::import::source_profile::{self, Confirmed, ProfileMapped};
+use crate::import::unseen::{FolderLooked, Looked, Read, Tried, UnseenFolder};
 use crate::their_nothing::{self, TheirRead};
 
 /// Radarr and Sonarr are the person's own, on their network: each call is a local database
@@ -42,7 +43,9 @@ pub fn register(registry: &mut Registry, importer: &Importer) -> Result<(), Regi
     registry
         .register(ImportCheck(Arc::clone(&importer.0)))?
         .register(ImportRun(Arc::clone(&importer.0)))?
-        .register(ImportGet(Arc::clone(&importer.0)))?;
+        .register(ImportGet(Arc::clone(&importer.0)))?
+        .register(ImportFolderCheck(Arc::clone(&importer.0)))?
+        .register(ImportRescan(Arc::clone(&importer.0)))?;
     Ok(())
 }
 
@@ -71,12 +74,14 @@ impl Importer {
             profiles: profiles.clone(),
             library_config: library_config.clone(),
             state: Mutex::default(),
+            waiting: Mutex::default(),
         }))
     }
 
-    /// Runs it to the end as Bowerbird, naming no one; refused while one runs.
+    /// Runs it to the end as Bowerbird, naming no one; refused while one runs, or in setup while
+    /// one waits on `unseen` folders.
     pub async fn run(&self, input: ImportInput) -> Result<ImportState, OperationError> {
-        let (sources, profile_id, _) = self.0.claim(input).await?;
+        let (sources, profile_id, _) = self.0.claim(input, Asked::Shadow).await?;
         Arc::clone(&self.0).run(sources, profile_id, None).await;
         Ok(self.0.state.lock().await.clone())
     }
@@ -102,10 +107,11 @@ impl Importer {
         if sources.is_empty() {
             return Ok(None);
         }
-        self.0.start().await?;
+        self.0.start(Asked::Shadow).await?;
         self.0.count(&sources).await;
+        let incoming = self.0.incoming(sources, &profile_id);
         Arc::clone(&self.0)
-            .bring_in(Ok(sources), profile_id, None, false)
+            .bring_in(Ok(incoming), profile_id, None, false)
             .await;
         Ok(Some(self.0.state.lock().await.clone()))
     }
@@ -118,6 +124,39 @@ struct Source {
     confirmed: Confirmed,
 }
 
+/// A source's films or shows on their way in.
+struct Incoming {
+    source: ImportSource,
+    root_folders: RootFolders,
+    /// By the source's own id.
+    profiles: BTreeMap<u64, ProfileMapped>,
+    items: Items,
+}
+
+enum Items {
+    /// Each show still to be read.
+    Listed(Box<Arr>, Listed),
+    Read(Vec<SourceItem>),
+}
+
+/// A setup's run that stopped before it brought anything in, until a person says where the
+/// folders it does not see are.
+struct Waiting {
+    reads: Arc<Vec<Read>>,
+    /// Each read's, in the same order.
+    profiles: Vec<BTreeMap<u64, ProfileMapped>>,
+    looked: Arc<Looked>,
+    profile_id: ProfileId,
+    by: Option<String>,
+}
+
+/// Who started a run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    Person,
+    Shadow,
+}
+
 struct Shared {
     http: HttpClient,
     store: Store,
@@ -125,6 +164,8 @@ struct Shared {
     profiles: Profiles,
     library_config: LibraryConfig,
     state: Mutex<ImportState>,
+    /// Locked before `state` where both are.
+    waiting: Mutex<Option<Waiting>>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -200,6 +241,9 @@ pub struct ImportState {
     pub outside: Vec<String>,
     /// The first films and shows left out, and why; `counts.skipped_by` has the totals.
     pub skipped: Vec<SkippedItem>,
+    /// In setup alone: the folders none of whose files are found. The run waits, and nothing is
+    /// brought in, until import_rescan has an answer for each.
+    pub unseen: Vec<UnseenFolder>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
     /// Why the run stopped short, its message led by the input field to fix.
@@ -310,10 +354,11 @@ impl Shared {
     async fn claim(
         &self,
         input: ImportInput,
+        asked: Asked,
     ) -> Result<(Vec<Source>, ProfileId, ImportState), OperationError> {
         self.refuse_with_no_media_path()?;
         let (sources, profile_id) = self.sources(input)?;
-        let started = self.start().await?;
+        let started = self.start(asked).await?;
         Ok((sources, profile_id, started))
     }
 
@@ -328,7 +373,16 @@ impl Shared {
         Ok(())
     }
 
-    async fn start(&self) -> Result<ImportState, OperationError> {
+    /// A person's run takes the place of one that waits.
+    async fn start(&self, asked: Asked) -> Result<ImportState, OperationError> {
+        let mut waiting = self.waiting.lock().await;
+        if waiting.is_some() && asked == Asked::Shadow && self.in_setup().await? {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                "an import waits for its folders",
+            )
+            .with_hint("import_get lists them as `unseen`; answer with import_rescan"));
+        }
         let mut state = self.state.lock().await;
         if state.running {
             return Err(
@@ -341,6 +395,7 @@ impl Shared {
             started_at: Some(date::timestamp(date::now_seconds())),
             ..ImportState::default()
         };
+        *waiting = None;
         let started = state.clone();
         drop(state);
         self.bus.nudge(Nudge::Import { running: true });
@@ -354,15 +409,223 @@ impl Shared {
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it
     /// did, and running it again finishes the rest.
     async fn run(self: Arc<Self>, sources: Vec<Source>, profile_id: ProfileId, by: Option<String>) {
-        let listed = self.list(sources).await;
-        self.bring_in(listed, profile_id, by, true).await;
+        let incoming = match self.list(sources).await {
+            Ok(listed) => self.incoming_seen(listed, &profile_id, &by).await,
+            Err(failed) => Err(failed),
+        };
+        match incoming {
+            Ok(None) => self.bus.nudge(Nudge::Import { running: false }),
+            Ok(Some(incoming)) => self.bring_in(Ok(incoming), profile_id, by, true).await,
+            Err(failed) => self.bring_in(Err(failed), profile_id, by, true).await,
+        }
+    }
+
+    fn incoming(&self, listed: Vec<(Source, Listed)>, profile_id: &ProfileId) -> Vec<Incoming> {
+        let each = listed.into_iter().map(|(source, listed)| Incoming {
+            source: source.arr.source(),
+            profiles: self.mapped(&source, &listed, profile_id),
+            root_folders: source.root_folders,
+            items: Items::Listed(Box::new(source.arr), listed),
+        });
+        each.collect()
+    }
+
+    /// A person's import asks again about the folders they set aside.
+    async fn ask_again(&self, sources: &[Source]) {
+        let sources: Vec<_> = sources.iter().map(|source| source.arr.source()).collect();
+        let forget = move |connection: &mut _| {
+            let mut each = sources.into_iter();
+            each.try_for_each(|source| root_folder::ask_again(connection, source))
+        };
+        if let Err(error) = self.store.call(forget).await {
+            tracing::warn!(%error, "forgetting the folders set aside failed");
+        }
+    }
+
+    async fn in_setup(&self) -> Result<bool, OperationError> {
+        Ok(self
+            .store
+            .call(|connection| onboarding::asking(connection))
+            .await?)
+    }
+
+    /// What was listed. In setup it is read whole first, and none of it comes in while a folder is
+    /// not seen: the run waits, and this is none.
+    async fn incoming_seen(
+        &self,
+        listed: Vec<(Source, Listed)>,
+        profile_id: &ProfileId,
+        by: &Option<String>,
+    ) -> Result<Option<Vec<Incoming>>, OperationError> {
+        let incoming = self.incoming(listed, profile_id);
+        if !self.in_setup().await? {
+            return Ok(Some(incoming));
+        }
+        let (mut reads, mut profiles) = (Vec::new(), Vec::new());
+        for one in incoming {
+            let items = match one.items {
+                Items::Listed(arr, listed) => arr.items(listed).try_collect().await?,
+                Items::Read(items) => items,
+            };
+            profiles.push(one.profiles);
+            reads.push(Read {
+                source: one.source,
+                root_folders: one.root_folders,
+                items,
+            });
+        }
+        let reads = Arc::new(reads);
+        let looked = self.look(&reads).await?;
+        let waiting = Waiting {
+            reads,
+            profiles,
+            looked: Arc::new(looked),
+            profile_id: profile_id.clone(),
+            by: by.clone(),
+        };
+        if waiting.looked.groups.is_empty() {
+            return Ok(Some(waiting.incoming()));
+        }
+        let mut held = self.waiting.lock().await;
+        let mut state = self.state.lock().await;
+        state.unseen = waiting.shown();
+        state.running = false;
+        *held = Some(waiting);
+        Ok(None)
+    }
+
+    /// Looks for every file of `reads` on disk, and for where the folders not seen may be.
+    async fn look(&self, reads: &Arc<Vec<Read>>) -> Result<Looked, OperationError> {
+        let sources: Vec<ImportSource> = reads.iter().map(|read| read.source).collect();
+        let aside = move |connection: &mut _| {
+            let mut aside = BTreeSet::new();
+            for source in sources {
+                let folders = root_folder::set_aside(connection, source)?.into_iter();
+                aside.extend(folders.map(|folder| (source, folder)));
+            }
+            Ok(aside)
+        };
+        let aside = self.store.call(aside).await?;
+        let media_paths = self.media_paths();
+        let read = Arc::clone(reads);
+        let mut looked = blocking(move || Looked::of(&read, &aside, &media_paths)).await?;
+        let read = Arc::clone(reads);
+        let settle = move |connection: &mut _| {
+            for group in &mut looked.groups {
+                group.settle(connection, items_of(&read, group.source))?;
+            }
+            Ok(looked)
+        };
+        Ok(self.store.call(settle).await?)
+    }
+
+    /// Answers folders of the run that waits, then looks again; with none left unseen it goes on.
+    async fn rescan(
+        self: Arc<Self>,
+        folders: Vec<FolderAnswer>,
+    ) -> Result<ImportState, OperationError> {
+        let mut held = self.waiting.lock().await;
+        let waiting = held.as_mut().ok_or_else(nothing_waits)?;
+        let library = self.library_config.library();
+        // One refused leaves what waits as it was.
+        let mut looked = Arc::clone(&waiting.looked);
+        let mut answers = Vec::new();
+        for (at, answer) in folders.into_iter().enumerate() {
+            let FolderAnswer {
+                source,
+                folder,
+                path,
+            } = answer;
+            let folder = PathBuf::from(folder);
+            let Some(path) = path else {
+                looked.known(source, &folder)?;
+                answers.push((source, folder, None));
+                continue;
+            };
+            let tried = self
+                .try_folder(&waiting.reads, &looked, source, &folder, &path)
+                .await?;
+            let place = match (&tried.looked.refused, &tried.place) {
+                (None, Some(place)) => place.clone(),
+                (why, _) => {
+                    let why = why.as_deref().unwrap_or_default();
+                    return Err(OperationError::new(
+                        ErrorKind::InvalidInput,
+                        format!("folders.{at}.path: {why}"),
+                    ));
+                }
+            };
+            Arc::make_mut(&mut looked).take(&tried);
+            answers.push((source, folder, Some(place)));
+        }
+        let kept = answers.clone();
+        let keep = move |connection: &mut rusqlite::Connection| {
+            let transaction = connection.transaction()?;
+            for (source, folder, place) in &kept {
+                root_folder::answer(&transaction, *source, folder, place.as_ref())?;
+            }
+            Ok(transaction.commit()?)
+        };
+        self.store.call(keep).await?;
+        for read in Arc::make_mut(&mut waiting.reads) {
+            read.root_folders.see(library.as_ref());
+            for (source, folder, place) in &answers {
+                if let Some(place) = place.as_ref().filter(|_| *source == read.source) {
+                    read.root_folders.place(folder.clone(), place.clone());
+                }
+            }
+        }
+        waiting.looked = Arc::new(self.look(&waiting.reads).await?);
+        let unseen = waiting.shown();
+        let mut state = self.state.lock().await;
+        state.running = unseen.is_empty();
+        state.unseen = unseen;
+        let answered = state.clone();
+        drop(state);
+        self.bus.nudge(Nudge::Import {
+            running: answered.running,
+        });
+        if answered.running
+            && let Some(waiting) = held.take()
+        {
+            let (profile_id, by) = (waiting.profile_id.clone(), waiting.by.clone());
+            let run = Arc::clone(&self);
+            tokio::spawn(run.bring_in(Ok(waiting.incoming()), profile_id, by, true));
+        }
+        Ok(answered)
+    }
+
+    /// What the folder at `path` here holds of an unseen one's files.
+    async fn try_folder(
+        &self,
+        reads: &Arc<Vec<Read>>,
+        looked: &Arc<Looked>,
+        source: ImportSource,
+        folder: &Path,
+        path: &str,
+    ) -> Result<Tried, OperationError> {
+        let group = looked.known(source, folder)?.clone();
+        let (read, seen) = (Arc::clone(reads), Arc::clone(looked));
+        let (path, library) = (PathBuf::from(path.trim()), self.library_config.library());
+        let mut tried = blocking(move || {
+            // Without a trailing `/`.
+            let path: PathBuf = path.components().collect();
+            seen.try_at(items_of(&read, source), &group, &path, library.as_ref())
+        })
+        .await?;
+        let read = Arc::clone(reads);
+        let settle = move |connection: &mut _| {
+            tried.settle(connection, items_of(&read, source))?;
+            Ok(tried)
+        };
+        Ok(self.store.call(settle).await?)
     }
 
     /// The rest of a run once its sources are listed and counted; `all` when it lists all they
     /// hold.
     async fn bring_in(
         self: Arc<Self>,
-        listed: Result<Vec<(Source, Listed)>, OperationError>,
+        incoming: Result<Vec<Incoming>, OperationError>,
         profile_id: ProfileId,
         by: Option<String>,
         all: bool,
@@ -370,9 +633,9 @@ impl Shared {
         let media_paths = self.media_paths();
         let mut held_absent = BTreeMap::new();
         let mut read = TheirRead::default();
-        let error = match listed {
+        let error = match incoming {
             Ok(sources) => {
-                let names: Vec<_> = sources.iter().map(|(s, _)| s.arr.source()).collect();
+                let names: Vec<_> = sources.iter().map(|one| one.source).collect();
                 let brought = self.bring_all(
                     sources,
                     &media_paths,
@@ -484,7 +747,7 @@ impl Shared {
     /// held under one that may not be mounted; `read` gains each item.
     async fn bring_all(
         &self,
-        sources: Vec<(Source, Listed)>,
+        sources: Vec<Incoming>,
         media_paths: &MediaPaths,
         profile_id: &ProfileId,
         by: Option<&str>,
@@ -497,17 +760,29 @@ impl Shared {
                 return Some(OperationError::new(ErrorKind::Internal, failed.to_string()));
             }
         };
-        for (source, listed) in sources {
-            let profiles = self.mapped(&source, &listed, profile_id);
-            let mut items = pin!(source.arr.items(listed));
+        for Incoming {
+            root_folders,
+            profiles,
+            items,
+            ..
+        } in sources
+        {
+            let arr;
+            let mut items = match items {
+                Items::Listed(of, listed) => {
+                    arr = of;
+                    arr.items(listed).boxed()
+                }
+                Items::Read(items) => futures::stream::iter(items.into_iter().map(Ok)).boxed(),
+            };
             while let Some(item) = items.next().await {
                 let brought = match item {
                     Ok(mut item) => {
                         read.add(&item);
-                        source.root_folders.pick_for(&mut item);
+                        root_folders.pick_for(&mut item);
                         let theirs = item.quality_profile.and_then(|id| profiles.get(&id));
                         let profile_id = theirs.map_or(profile_id, |theirs| &theirs.profile_id);
-                        let folders = &source.root_folders;
+                        let folders = &root_folders;
                         let brought =
                             self.bring(item, folders, media_paths, &absent, profile_id, by);
                         brought.await.map(|held| {
@@ -644,6 +919,44 @@ impl Shared {
     }
 }
 
+impl Waiting {
+    fn shown(&self) -> Vec<UnseenFolder> {
+        let groups = self.looked.groups.iter();
+        groups
+            .map(|group| group.shown(items_of(&self.reads, group.source)))
+            .collect()
+    }
+
+    fn incoming(self) -> Vec<Incoming> {
+        let reads = Arc::try_unwrap(self.reads).unwrap_or_else(|reads| (*reads).clone());
+        let each = reads.into_iter().zip(self.profiles);
+        each.map(|(read, profiles)| Incoming {
+            source: read.source,
+            root_folders: read.root_folders,
+            profiles,
+            items: Items::Read(read.items),
+        })
+        .collect()
+    }
+}
+
+fn items_of(reads: &[Read], source: ImportSource) -> &[SourceItem] {
+    let read = reads.iter().find(|read| read.source == source);
+    read.map_or(&[], |read| &read.items)
+}
+
+fn nothing_waits() -> OperationError {
+    OperationError::new(ErrorKind::Conflict, "no import waits for a folder")
+        .with_hint("run import_run; in setup import_get lists the folders it waits for as `unseen`")
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, OperationError> {
+    let done = tokio::task::spawn_blocking(work).await;
+    done.map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))
+}
+
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
@@ -752,7 +1065,8 @@ impl Operation for ImportRun {
         Title or file a scan already took in is matched to the imported ids, not doubled. \
         Answers at once; import_get shows its counts and each skipped item with its reason. \
         Running it again adds only what is new and finishes a run a restart stopped; refused \
-        while one runs. The API key is not kept.";
+        while one runs. The API key is not kept. In setup it brings nothing in while import_get \
+        lists `unseen` folders: import_rescan answers them.";
     type Input = ImportInput;
     type Output = ImportState;
 
@@ -761,11 +1075,15 @@ impl Operation for ImportRun {
         context: CallContext,
         input: ImportInput,
     ) -> Result<ImportState, OperationError> {
-        let (sources, profile_id, state) = self.0.claim(input).await?;
+        let (sources, profile_id, state) = self.0.claim(input, Asked::Person).await?;
         // Nothing is awaited between `claim` and the spawn: a dropped call would otherwise
         // leave `running` set with no run behind it.
         let by = Some(context.caller.to_string());
-        tokio::spawn(Arc::clone(&self.0).run(sources, profile_id, by));
+        let run = Arc::clone(&self.0);
+        tokio::spawn(async move {
+            run.ask_again(&sources).await;
+            run.run(sources, profile_id, by).await;
+        });
         Ok(state)
     }
 }
@@ -791,5 +1109,85 @@ impl Operation for ImportGet {
             state.compared = Some(self.0.store.call(read).await?);
         }
         Ok(state)
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportFolderCheckInput {
+    pub source: ImportSource,
+    /// One of import_get's `unseen`.
+    pub folder: String,
+    /// The folder here that may be the same.
+    pub path: String,
+}
+
+pub struct ImportFolderCheck(Arc<Shared>);
+
+impl Operation for ImportFolderCheck {
+    const NAME: &'static str = "import_folder_check";
+    const DESCRIPTION: &'static str = "How many files of a folder in import_get's `unseen` a \
+        folder here holds, and why it is not the same folder, if it is not. Changes nothing.";
+    const READ_ONLY: bool = true;
+    type Input = ImportFolderCheckInput;
+    type Output = FolderLooked;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: ImportFolderCheckInput,
+    ) -> Result<FolderLooked, OperationError> {
+        let (reads, looked) = {
+            let waiting = self.0.waiting.lock().await;
+            let waiting = waiting.as_ref().ok_or_else(nothing_waits)?;
+            (Arc::clone(&waiting.reads), Arc::clone(&waiting.looked))
+        };
+        let folder = PathBuf::from(input.folder);
+        let tried = (self.0)
+            .try_folder(&reads, &looked, input.source, &folder, &input.path)
+            .await?;
+        Ok(tried.looked)
+    }
+}
+
+/// Where a folder of import_get's `unseen` is here.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FolderAnswer {
+    pub source: ImportSource,
+    pub folder: String,
+    /// The same folder here: a Media path, or a folder in one. Always given: null imports without its files.
+    // Required, so one forgotten leaves no files out.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportRescanInput {
+    /// Those to answer; one not named is looked for again as it is.
+    #[serde(default)]
+    pub folders: Vec<FolderAnswer>,
+}
+
+pub struct ImportRescan(Arc<Shared>);
+
+impl Operation for ImportRescan {
+    const NAME: &'static str = "import_rescan";
+    const DESCRIPTION: &'static str = "In setup: say where the folders in import_get's `unseen` \
+        are here, and look again. Take a `suggested` path, or one import_folder_check finds the \
+        files in. Later Imports keep it. Once none is left the import goes on by itself.";
+    type Input = ImportRescanInput;
+    type Output = ImportState;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: ImportRescanInput,
+    ) -> Result<ImportState, OperationError> {
+        // In a task of its own: a dropped call would else keep an answer and not go on.
+        let rescan = Arc::clone(&self.0).rescan(input.folders);
+        let done = tokio::spawn(rescan).await;
+        done.map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
     }
 }

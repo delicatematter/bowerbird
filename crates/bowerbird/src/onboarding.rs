@@ -272,7 +272,8 @@ impl Operation for OnboardingGet {
     const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: nobody ended it with \
         onboarding_skip. Its steps: Radarr and Sonarr (import_check); Profiles \
         (new_want_profile_set, onboarding_profiles); Media paths (the library Config item's \
-        media_paths, with settings_save, which scans each, then import_run); Import \
+        media_paths, with settings_save, which scans each, then import_run, and import_rescan \
+        while import_get lists `unseen` folders); Import \
         (library_unmatched, then library_adopt or library_ignore for each); Missing \
         (import_get's `compared`); Download client (qbittorrent.url, .username and .password, \
         with settings_save; download_list's `client` tests it); \

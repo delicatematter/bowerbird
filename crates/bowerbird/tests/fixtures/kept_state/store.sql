@@ -398,6 +398,13 @@ CREATE TABLE import_root_folder (
     PRIMARY KEY (source, folder)
 ) STRICT;
 INSERT INTO import_root_folder VALUES('radarr','/data/movies','standup');
+CREATE TABLE import_unseen_folder (
+    source TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    inside TEXT,
+    PRIMARY KEY (source, folder)
+) STRICT;
+INSERT INTO import_unseen_folder VALUES('radarr','/data/movies','specials');
 CREATE TABLE import_title (
     source TEXT NOT NULL,
     external_id INTEGER NOT NULL,

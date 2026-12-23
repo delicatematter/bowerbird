@@ -1,7 +1,7 @@
 // What setup read from Radarr and Sonarr, kept while the page is open, and the Media paths it fills in.
 import type { Given, Source } from "./compare-connection";
 import { defaultKey } from "./placement-rules.ts";
-import type { ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus } from "./types";
+import type { FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, UnseenFolder } from "./types";
 import { typedName } from "./words.ts";
 
 /** The addresses and keys as typed, what Check found, and what a person confirmed: a source's root folder to a Media path, its quality profile to a Profile. */
@@ -98,6 +98,37 @@ export function foldersConfirmed(rows: FolderRow[], names: Map<string, string>):
 export function foldersWithout(folders: Arr["folders"], id: string): Arr["folders"] {
   const kept = (source: Source) => Object.fromEntries(Object.entries(folders[source]).filter(([, to]) => to !== id));
   return { radarr: kept("radarr"), sonarr: kept("sonarr") };
+}
+
+/** What a person typed for each folder Bowerbird cannot see, by `unseenKey`; `out` leaves its files out. */
+export type UnseenTyped = Record<string, { path?: string; out?: boolean }>;
+
+export const unseenKey = ({ source, folder }: Pick<UnseenFolder, "source" | "folder">) => `${source} ${folder}`;
+
+/** What Rescan answers: each folder left out, or at the typed folder, else the suggested one. One with neither is only looked for again. */
+export function unseenAnswers(unseen: UnseenFolder[], typed: UnseenTyped): FolderAnswer[] {
+  return unseen.flatMap((one): FolderAnswer[] => {
+    const { source, folder } = one;
+    const { path = one.suggested?.path ?? "", out = false } = typed[unseenKey(one)] ?? {};
+    return out ? [{ source, folder, path: null }] : path.trim() ? [{ source, folder, path: path.trim() }] : [];
+  });
+}
+
+/** The folder a refused Rescan names, by `unseenKey`, and why. */
+export function answerRefused(message: string | undefined, sent: FolderAnswer[]): { key: string; why: string } | undefined {
+  const [, at, why] = /^folders\.(\d+)\.path: (.+)$/.exec(message ?? "") ?? [];
+  const answer = at === undefined ? undefined : sent[Number(at)];
+  return answer && why !== undefined ? { key: unseenKey(answer), why } : undefined;
+}
+
+/** The confirmed root folders with those just placed, each at the Media path that holds it: a later import names them again. */
+export function foldersPlaced(folders: Arr["folders"], placed: { source: Source; folder: string; path: string }[], saved: SavedPath[]): Arr["folders"] {
+  const next = { radarr: { ...folders.radarr }, sonarr: { ...folders.sonarr } };
+  for (const { source, folder, path } of placed) {
+    const holder = saved.find((one) => `${path}/`.startsWith(`${one.path}/`));
+    if (holder) next[source][folder] = holder.id;
+  }
+  return next;
 }
 
 /** What is missing in all, how much of it Radarr and Sonarr miss too, and how many of their files are not found here. */

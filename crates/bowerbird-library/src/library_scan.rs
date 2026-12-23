@@ -2766,6 +2766,17 @@ pub(crate) fn entries(media_path: &Path, dir: &Path, reads: &ReadCount) -> io::R
     Ok(entries)
 }
 
+/// The folders in `dir`, as the scan's walk reads them: neither hidden, nor a symlink leading out
+/// of `media_path`. Blocks on file I/O.
+pub fn folders_in(media_path: &Path, dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let entries = entries(media_path, dir, &ReadCount::default())?;
+    Ok(entries
+        .into_iter()
+        .filter(|entry| entry.is_dir && !entry.leads_outside)
+        .map(|entry| dir.join(entry.name))
+        .collect())
+}
+
 #[cfg(test)]
 #[allow(
     clippy::disallowed_methods,

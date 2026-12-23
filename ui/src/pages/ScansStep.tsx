@@ -1,4 +1,5 @@
 // The Media paths step once they are saved: each one's scan, beside the import from Radarr and Sonarr.
+import type { ComponentProps } from "react";
 import type { OperationError } from "../api";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
@@ -15,12 +16,13 @@ import { SCANNED_LABEL, WARNING_KIND_LABEL } from "../words";
 import { ImportRan, importRunChanged, loadImport } from "./ArrStep";
 import { entriesOf } from "./MediaPathsStep";
 import { RemovePath } from "./SettingsBlocks";
+import { UnseenFolders } from "./UnseenFolders";
 
 const COLUMNS: Columns = { name: "setup-scans", widths: [null, "150px", "190px", "170px", "240px", "72px"] };
 const ALONE: Columns = { name: "setup-scans-alone", widths: [null, "150px", "170px", "240px", "72px"] };
 
 /** `names`: the Media paths just saved, waited for until they are listed. `saved`: the Library item. `onImport`: there is a Radarr or Sonarr to import from again. */
-export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (id: string) => void; error?: OperationError; onImport?: () => Promise<void>; onNext: () => void; onBack: () => void }) {
+export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (id: string) => void; onPlaced: ComponentProps<typeof UnseenFolders>["onPlaced"]; error?: OperationError; onImport?: () => Promise<void>; onNext: () => void; onBack: () => void }) {
   const { names, onImport } = props;
   const media = useMediaPaths();
   const run = useLoad("import_get", loadImport, (change) => importRunChanged(change) || importChanged(change));
@@ -31,7 +33,7 @@ export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;
   if (media.status !== "ready" || run.status !== "ready" || listed.status !== "ready") return <Loading />;
   const paths = media.value.media_paths;
-  const { running, counts, compared } = run.value;
+  const { running, counts, compared, unseen } = run.value;
   const waiting = listed.value.rows.filter((row) => IMPORTABLE.includes(row.reason));
   const busy = running || again.pending;
   const item = (props.saved ?? {}) as Record<string, unknown>;
@@ -122,13 +124,14 @@ export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (
           })}
         </tbody>
       </ColumnTable>
+      <UnseenFolders unseen={unseen} onPlaced={props.onPlaced} />
       {error && (
         <ErrorBox error={error}>{onImport && <ButtonSecondary onClick={() => void again.run(onImport)}>Import again</ButtonSecondary>}</ErrorBox>
       )}
       {again.error && <ErrorBox error={again.error} />}
       {onImport && !running && <ImportRan state={run.value} />}
       <p className="actions">
-        <ButtonPrimary disabled={busy || !allScanned(paths, names)} onClick={props.onNext}>
+        <ButtonPrimary disabled={busy || unseen.length > 0 || !allScanned(paths, names)} onClick={props.onNext}>
           Next
         </ButtonPrimary>
         <ButtonSecondary disabled={busy || paths.some((one) => !scanSucceeded(one) && !one.refused)} onClick={props.onBack}>
