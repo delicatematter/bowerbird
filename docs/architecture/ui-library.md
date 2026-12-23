@@ -76,7 +76,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### A show counts held episodes of those that are out
 **Chose:** the card, the Complete filter, the page's head and each season show `parts_available` of `parts_out_all`, both from the server.
 
-- An episode is out the day after it airs (BEHAVIORS.md 6.2), wanted or not.
+- An episode is out the day after it airs (BEHAVIORS.md 6.1), wanted or not.
 - A special counts once it is held, or wanted and out.
 - A season with none out counts every Part it has.
 - A Wants card counts only its Want's Scope (#2212), and only what is out. Later episodes show as upcoming frames (#2865).

@@ -86,7 +86,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Canceling one download without canceling the request is a different action (5.15).
   - Tests: `canceling_leaves_the_library_alone`; `a_cancel_stops_the_download_and_keeps_the_held_files`; `a_scope_narrowed_to_nothing_reads_canceled`; `a_start_spells_cancelled_as_canceled_once` (`crates/bowerbird/tests/kept_state.rs`); `a_canceled_wants_download_leaves_the_client_at_once`; `a_canceled_wants_download_reads_stopping_until_it_leaves_the_client`; `a_canceled_wants_running_upgrade_stops_and_its_held_file_stays`; `a_canceled_wants_upgrade_reads_stopping_until_asked_again`; `narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_file` (`crates/bowerbird-engine/tests/better_copies.rs`)
   - Code: `want::cancel_in`, `Scope::nothing`; `wakes_worker`; `want::set_part_state` (`DownloadProgress::stopping`); `stop_reason` (`want::is_canceled`), `want::set_download`; `stop_reason` (`bowerbird-engine/src/engine.rs`)
-- **1.6** A request stays after everything it asked for is in your library. It is then done, and no schedule searches for it (3.3). No page shows the word Done.
+- **1.6** A request stays after everything it asked for is in your library. It is then done. A better file still comes as 3.3 says. No page shows the word Done.
 
   A request is done when all of these are true:
   - Bowerbird has confirmed which film or show it is.
@@ -96,13 +96,13 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Two kinds of episode do not keep a request open. One is an episode the metadata source no longer lists. The other is an episode of an ended show with no air date, unless 6.1 counts it as out. A done show's request opens again when new episodes join it.
 
-  A request that holds everything it asks for reads In Library, even while it looks for better files. So does a show while later episodes may still join, on its Library card and on its own page. Only its card on Wants says why it is still there: May return, or Not out yet when a later episode is already listed.
+  A request that holds everything it asks for reads In Library, even while a file wants better (2.9). So does a show while later episodes may still join, on its Library card and on its own page. Only its card on Wants says why it is still there: May return, or Not out yet when a later episode is already listed.
 
-  The Wants page gives one reason when a request looks for better files. When its files have different reasons, it shows the first of these:
+  The Wants page gives one reason when a request has a file that wants better. When its files have different reasons, it shows the first of these:
   - `below_top_level`: a file is below the profile's top level.
   - `off_target`: a file is off its size target.
 
-  A request that looks for nothing better shows no reason. That is so when its files are at the top level near the target, or when it is Locked. The Library's Wants better filter lists exactly the films and shows that have a reason.
+  A request with no such file shows no reason. That is so when its files are at the top level near the target, or when it is Locked. The Library's Wants better filter lists exactly the films and shows that have a reason.
   - Tests: `a_fulfilled_want_stays_done_and_is_logged_once`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_one`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `a_dropped_part_raises_no_still_wanted_and_settles_an_open_one`; `a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay`; one core test per row of #1057's done table, `a_film_held_is_done_at_once_whatever_its_quality` to `a_dropped_part_counts_only_with_a_file`; `a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; #2437: `a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at_once` (`crates/bowerbird-engine/tests/held_below_profile.rs`), `the_wants_page_and_wants_better_agree_for_each_cause` (`crates/bowerbird-engine/tests/in_library_reason.rs`), `a_want_reads_the_first_reason_among_its_held_files`, "Off target lists under In Library, from either address" (`ui/scripts/wants-filter.test.ts`); #2885: `a_done_want_on_a_title_with_no_id_reads_open_and_is_tried_for_a_match`, `a_title_kept_apart_from_the_wanted_one_reads_refused_and_not_merged` (`crates/bowerbird-engine/tests/no_match.rs`); `an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_empty_answer` (`crates/bowerbird-engine/tests/flow.rs`); `a_canceled_or_removed_film_asked_again_comes_back_on_its_want` (`crates/bowerbird-engine/tests/asked_again.rs`)
   - Code: `want::fulfill`, `want::wanting_better_titles` (`bowerbird-wants/src/want.rs`); `WantProgress::done`, `Scope::closed`, `counts_toward_done`, `WantsBetterReason` (`bowerbird-core/src/want.rs`); `HeldJudgment::judged` (`bowerbird-engine/src/engine.rs`); #2885: `open_want!`, `done_want!`, `want::wants_waiting` (`bowerbird-wants/src/want.rs`)
 - **1.7** Removing a film or show takes it out of the library. Neither a scan nor an import brings it back. A setting decides if its files are deleted too (8.5). Files that stay on disk no longer count in the library's number of files and size.
@@ -264,9 +264,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Wanted, for a film with no file. Turning it off cancels the request (1.5).
   - New episodes, for a show that has not ended.
 
-  Media path shows where the files are: the whole path of a film's file, or a show's folder. With no file it shows where the next one goes. You can always change it (8.33). A show also has its list of seasons (1.3).
+  Media path shows where the files are: the whole path of a film's file, or a show's folder. With no file it shows where the next one goes. You can always change it (8.33). A show also has its list of seasons (1.3). There, a held episode that wants better shows the quality it has now, such as `720p TV`.
 
-  Changes wait on the page, marked as changed, until you press Preview and then Save (1.40). Search now, Cancel on a download, Remove, Forget on a refused release, and Want it again beside an incomplete file act at once.
+  Changes wait on the page, marked as changed, until you press Preview and then Save (1.40). On a phone, the bar with these buttons stays at the bottom of the screen. Search now, Cancel on a download, Remove, Forget on a refused release, and Want it again beside an incomplete file act at once.
 
   The page offers only what works for the request as it stands. When a search starts nothing, it says why. It says Already running only when nothing else stopped the search. While a film downloads, the page names the release.
 
@@ -449,7 +449,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Wanting better decides what Bowerbird searches for (3.3). It does not decide what may replace the file. For an open or a done request, a feed's release is judged by its score, whether the file wants better or not (2.3). So a copy in a language with fewer points can still replace a file, when its other points put it far enough ahead.
 
-  A file off target keeps its request from being done (1.6). The request then reads In Library but keeps looking (3.3).
+  A file off target keeps its request from being done (1.6). The request then reads In Library but stays open.
 
   Bowerbird never replaces a file whose request was canceled, or one never requested, unless you ask for it.
   - Tests: `a_file_in_a_language_with_fewer_points_is_bettered_by_the_most`; `a_file_is_replaced_for_its_language_by_points_alone` (`crates/bowerbird-profiles/src/compiled_profile.rs`); `a_start_drops_the_language_switch_of_an_older_build` (`crates/bowerbird/src/scoring_rewrite.rs`); `an_open_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a_feed`, `a_done_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a_feed` (`crates/bowerbird-engine/tests/choice_readers.rs`); `a_held_file_is_replaced_for_its_language_by_points_inside_its_level` (`crates/bowerbird-engine/src/decide/choice.rs`)
@@ -631,10 +631,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `feed::Read::page` (`bowerbird-engine/src/feed.rs`), `Schedules::new_feed_due` (`bowerbird-engine/src/schedules/schedule.rs`); `RUN_CAUSE_LABEL` (`ui/src/words.ts`); `Engine::poll_feed` (`bowerbird-engine/src/follow.rs`), `Feeds` (`ui/src/pages/Activity.tsx`)
 - **3.2** A missing film or episode is searched for at once when it comes out, and when you ask for it. A search you ask for, in the web UI or through an agent, does not wait for a schedule. It waits only for the trackers' limits (3.38).
 
-  An import and a scan start no search. No timer searches for what is missing either: after its first search, a missing film or episode comes from a feed, or from a search you ask for.
+  An import and a scan start no search. No timer searches for what is missing either: after its first search, a missing film or episode comes from a feed, or from a search you ask for. The one exception is a film or episode with no file whose download is stuck (5.2) or ruled out (2.13). Bowerbird searches for another release for it, at most once a day.
 
   Two things start one search of everything missing, on that tracker alone:
-  - You add a tracker whose feed is on. The search starts after the first good read of its feed. The first tracker, at setup, counts too.
+  - You add a tracker whose feed is on, or turn its feed on for the first time. The search starts after the first good read of its feed. The first tracker, at setup, counts too.
   - A gap of at least 2 hours. A poll reads back to the newest release it saw last time, 20 pages at most. When it does not get that far, some releases may have been missed. The gap runs from the last good poll to the oldest release this poll read. When the tracker gives no dates, it runs to this poll. A tracker's gaps start this search at most once a day.
 
   This search never takes a file you hold. The page that adds a tracker names Organize Library, where you can search again for what you hold.
@@ -650,7 +650,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `Engine::search`, what `want_search` runs; `Engine::missing_searches` (`bowerbird-engine/src/engine.rs`); `queue_missing` (`bowerbird-engine/src/task.rs`); `TitleSearchTask` (`bowerbird-engine/src/task_handlers.rs`); `Engine::feed_read` (`bowerbird-engine/src/follow.rs`)
 - **3.3** Bowerbird takes better copies of files you have from the feeds. It searches for them only when you or an agent start that. One schedule does too: `needs_upgrading`, for a film or show whose download had to finish first (5.47). Whether a copy is better is decided in 2.3.
 
-  A search looks for better only where a file wants better. A file wants better when it is one of these:
+  A search takes in the held files that want better. A file wants better when it is one of these:
   - at no level of its profile, or below the profile's top level
   - off target (2.9)
 
@@ -664,6 +664,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Search in Organize Library searches the films and shows you picked (8.40).
   - You can start a search of the library from the Tuner (3.43).
   - Replace in Library Doctor searches for another file (8.48).
+
+  Some of these searches also take in a held file that does not want better, when a release could replace it by its score (2.3). They are Search in Organize Library, a save on the Tuner, a search of the library from the Tuner, and `needs_upgrading`.
 
   A feed costs no extra call to a tracker. So Bowerbird judges a feed's release against every held file, wanting better or not, for an open or a done request. Picked files (4.9) and Locked ones (2.10) are left out.
 
@@ -885,13 +887,13 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - its next free call is over 5 minutes away
   - the site asked Bowerbird to slow down, with a 429 or a 503
 
-  When every tracker for a film or show is held back, no search starts for it, by schedule or because you ask. A search you ask for and a profile change wait in the queue, and run by themselves once a tracker can be asked. The queued task reads Waiting, with the time it goes on. The request reads Waiting or Quota spent, with that time as its next search.
+  When every tracker for a film or show is held back, no search starts for it, not even one you ask for. A search you ask for and a profile change wait in the queue, and run by themselves once a tracker can be asked. The queued task reads Waiting, with the time it goes on. The request reads Waiting or Quota spent, with that time as its next search.
 
   When only some trackers are held back, the releases of the others are judged at once. Only the held trackers are asked later. What they bring starts a new choice, or joins the running download as another release to fall back on.
 
   Waiting is no failure and no warning. A search that started but could then ask no tracker ends canceled, with the reason and the time. It does not count as a search: the last search, the next search time and the failed searches stay as they were.
 
-  A restart keeps every waiting search. A search made meanwhile, such as a schedule's, answers for the waiting one. Time spent waiting for a tracker's turn does not count toward the hour a task has to finish.
+  A restart keeps every waiting search. A search made meanwhile answers for the waiting one. Time spent waiting for a tracker's turn does not count toward the hour a task has to finish.
 
   After a 429 or a 503, Bowerbird leaves the tracker alone for as long as the site says, or a minute if it does not say. Each refusal after that doubles the wait. No wait is over an hour. A good answer makes the wait short again.
   - Tests: `a_spent_quota_starts_no_search_and_the_want_reads_it_until_the_reset`, `a_job_that_meets_spent_quotas_ends_canceled_and_counts_as_no_search`, `one_spent_tracker_beside_one_that_answers_is_the_usual_search` (`crates/bowerbird-engine/tests/quota_spent.rs`); `a_spent_quota_says_when_it_resets` (`crates/bowerbird-indexers/tests/script_protocol.rs`); `ui/scripts/words.test.ts`; `the_queue_waits_for_a_held_tracker_and_goes_on`, `a_job_that_meets_a_pause_is_searched_again_after_it`, `a_search_with_one_tracker_held_asks_only_that_one_later`, `a_late_answer_joins_the_job_that_downloads`, `a_persons_search_waits_for_a_held_tracker`, `a_search_made_meanwhile_answers_for_the_waiting_one` (`crates/bowerbird-engine/tests/rate_wait.rs`); `an_hour_waiting_for_a_trackers_turn_is_not_stuck` (`crates/bowerbird-engine/src/task_handlers.rs`); `a_refusal_after_a_pause_waits_longer_and_a_good_answer_resets_it`, `a_turn_past_the_longest_wait_holds_a_search` (`crates/bowerbird-http/src/rate_limiter.rs`); `a_503_pauses_the_tracker` (`crates/bowerbird-indexers/tests/script_protocol.rs`)
@@ -1012,7 +1014,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `decide::fill`, `PackParts`, `any_season_takes_two`, `narrower_first`, `served_by_a_needed_pack`, `Holder::Unsearched` (`decide.rs`); `job::unsearched_beside`, `Transition::waits_with` (`job.rs`); `decide::held` (`bowerbird-engine/src/decide.rs`); `counts_toward_done` (`bowerbird-core/src/want.rs`); `job::take_from` takes the episodes from Jobs that have not chosen; `let_go_starts` (`bowerbird-engine/src/engine.rs`)
 - **4.6** A search chooses at once among what it finds. Only a release from a feed waits, so that something better can appear. Bowerbird waits `scoring.wait_for_better`, counted from when the first better release was published. That is one hour unless you set it, and one number serves every profile. It collects what else appears, then chooses among all of it. A release published longer ago than that is chosen at once. A wait survives a restart.
   - A search you ask for ends the wait, and so does a profile change. Search now stays on during the wait. Bowerbird then judges what the feed brought together with what the search finds.
-  - The schedule never ends a wait.
+  - A search Bowerbird starts by itself never ends a wait.
   - A season pack taken for other episodes also takes an episode that waits (4.5).
   - A feed may bring a release for something whose own search has not run yet. That search keeps the release, also through a restart. It judges the release with what it finds and chooses at once.
   - Tests: `a_want_added_takes_a_release_published_a_minute_ago_at_once`; `it_collects_until_the_wait_ends_from_the_first_better_release`; `a_search_by_hand_during_a_wait_chooses_at_once`; `a_scheduled_search_during_a_wait_leaves_it`; `no_wait_chooses_at_once`; #1489: `a_feed_release_waits_for_the_search_job_that_holds_its_part`, `a_search_job_judges_a_feed_release_with_what_it_finds`; #1669: `a_search_asked_before_a_feeds_job_judges_keeps_the_feeds_release` (`crates/bowerbird-engine/tests/choosing.rs`); `ui/scripts/want-actions.test.ts`
@@ -1170,7 +1172,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   There is no limit on how many releases it tries in a row. Bowerbird does not choose a release it gave up on again, unless you clear the refusal with Forget (7.11).
 
-  A download that gets no data for a day, or stalls part way for 7 days, is replaced only once another acceptable release is known. Until then it keeps going. A release you picked does not wait for another one: Bowerbird gives up on it at that limit (4.9). The settings `downloads.replace_not_started_after` and `downloads.replace_stalled_after` hold these times.
+  A download that gets no data for a day, or stalls part way for 7 days, is replaced only once another acceptable release is known. Until then it keeps going. While you hold no file, Bowerbird searches for another release at most once a day. Over a file you hold, only a feed brings one. A release you picked does not wait for another one: Bowerbird gives up on it at that limit (4.9). The settings `downloads.replace_not_started_after` and `downloads.replace_stalled_after` hold these times.
 
   If qBittorrent does not answer when a download should be removed, Bowerbird removes it once qBittorrent answers. It stays if another request still uses it.
 
@@ -1242,7 +1244,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - one whose request you canceled while it read No place (1.5)
   - one whose files could not be read or placed.
 
-  When the release is not to blame, the download stays while the film or episode is still wanted, even past its rule. The next search can then place it with no second download.
+  When the release is not to blame, the download stays while the film or episode is still wanted, even past its rule. A later search can then place it with no second download.
 
   Two cases do not follow the rule. A download that never finished is removed at once. So is a download you cancel directly (5.15).
 
@@ -1334,7 +1336,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A download that finishes just after you cancel it is placed.
 
-  When the move fails, Moving… ends. A refused release gives way to the next best. After any other fault, the film or episode reads Missing, or keeps the file it had, until the next search (5.8).
+  When the move fails, Moving… ends. A refused release gives way to the next best. After any other fault, the film or episode reads Missing, or keeps the file it had, until a feed or a later search brings a release (5.8).
 
   When no media path takes the film or show, nothing moves. The download then reads No place and can still be canceled.
 
@@ -1344,7 +1346,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Nothing takes the download's place at once. The release is blocked for that film or show: Bowerbird never chooses it again, from a feed or from any search. Pick Release still lists it. It reads Blocked there, with the reason `canceled · download stopped by hand`. You and your agents can still pick it (4.8). It is also in the Refused list, where Forget lets Bowerbird choose it again (7.11). A release you had picked no longer counts as your pick.
 
-  Only a cancel of the download blocks a release. These block nothing:
+  Picking another release over a running download blocks the old one in the same way (1.24). These block nothing:
   - Bowerbird stops a download for a better release (3.3).
   - You cancel the request (1.5), or uncheck a season.
 
@@ -1660,7 +1662,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `refusal::back_to_work`, `Blame`
 - **7.2** A failed upgrade never costs you the file you already have.
   - Tests: `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `a_failed_upgrade_under_the_same_name_keeps_the_held_file` (`crates/bowerbird-files/src/placer/placement.rs`); `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `it_collects_until_the_wait_ends_from_the_first_better_release`; `an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_keeps_it` (`crates/bowerbird-engine/tests/file_safety.rs`)
-- **7.3** A request for which nothing acceptable is ever found stays active, and Bowerbird keeps looking. The request says why its last search took nothing:
+- **7.3** A request for which nothing acceptable is ever found stays open, and Bowerbird takes a release that fits when a feed brings one (3.2). The request says why its last search took nothing:
   - how many releases there were, and why they were turned down
   - the best of them, and what it lacked
   - each tracker that could not be asked, named once
@@ -1680,7 +1682,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - At a start, qBittorrent and each metadata source get time to come up. A first call with no answer is tried again after 5, 10, 20 and 40 seconds, and only then raises a Warning. A refusal, a missing key or a request to wait raises it at once.
   - Tests: the rate limiter's, as for invariant 4 in [docs/invariants-tests.md](docs/invariants-tests.md); `a_script_error_is_failing`; `a_failing_indexer_leaves_the_others_working`; `a_page_failing_the_contract_fails_closed_with_its_reason`; `a_release_waits_out_a_client_that_does_not_answer`; `a_download_the_client_stops_on_its_own_error_waits`; `a_refusing_source_raises_one_warning_that_its_next_answer_closes`; `a_client_down_at_each_call_is_waited_out_and_loses_nothing`; `a_tracker_unanswered_for_an_hour_raises_one_warning_its_first_answer_closes`; `a_tracker_with_no_feed_whose_searches_fail_reads_unanswered`, `a_tracker_that_refuses_every_search_for_a_day_raises_one_warning`, `a_feed_whose_site_asks_for_a_pause_waits_and_warns_after_a_day` (`crates/bowerbird-engine/tests/unanswered.rs`); `a_refused_connection_names_its_cause_but_not_the_key` (`crates/bowerbird-http/src/http_client.rs`), `a_search_cut_mid_body_is_a_failed_call` (`crates/bowerbird-indexers/tests/example_token.rs`), `ui/scripts/words.test.ts`; `a_4xx_page_is_an_answer`; `a_sign_in_steps_4xx_page_is_an_answer`, `a_challenge_page_reads_as_challenge_not_a_refused_key`, `a_sign_in_answered_with_a_challenge_page_stops_as_a_challenge` (`crates/bowerbird-indexers/tests/script_protocol.rs`); `a_link_answering_a_challenge_is_retried_not_refused` (`crates/bowerbird-http/src/http_client.rs`); #1739: `a_metadata_source_down_at_a_start_warns_only_after_the_tries` (`crates/bowerbird-engine/tests/metadata_at_start.rs`), `a_refusal_at_start_is_a_warning_at_once`, `only_the_first_call_after_a_start_is_tried_again`, `an_unusable_source_at_start_is_tried_once`, #2311: `a_source_asking_to_wait_at_start_is_a_warning_at_once` (`crates/bowerbird-metadata/tests/watched.rs`), `a_first_search_at_a_busy_relay_is_refused_at_once` (`crates/bowerbird/src/relay_source.rs`); #1738: `a_client_that_answers_a_moment_after_a_start_raises_no_warning`, `a_client_that_never_answers_after_a_start_is_one_warning_after_the_tries`, `a_refused_login_at_start_is_a_warning_without_the_tries` (`crates/bowerbird-engine/tests/client.rs`), `an_unreadable_list_is_an_answer_marked_down` (`crates/bowerbird-indexers/src/qbittorrent/client.rs`); `an_open_failing_warning_follows_the_latest_failure` (`crates/bowerbird-engine/tests/script_errors.rs`); `a_film_goes_from_wanted_to_placed_across_a_restart`, `a_turned_down_link_marks_the_indexer_failing_until_it_is_removed` (`crates/bowerbird-engine/tests/flow.rs`); `one_warning_follows_the_client_from_off_to_down_to_refused_until_it_answers` (`crates/bowerbird-engine/tests/client.rs`)
   - Code: `Engine::indexer_failed`, `Engine::indexer_worked`, `Engine::tracker_unanswered`, `Engine::tracker_refused`; Fetch's `Unavailable` arm waits; `Watched::watch`, `start::tried`, `Engine::wait_for_client`; `warning::indexer_failing`, `raise_or_reword` (`bowerbird-wants/src/warning.rs`)
-- **7.5** When nothing has been found long after a film or episode came out, Bowerbird asks if you still want it. It keeps looking until you answer.
+- **7.5** When nothing has been found long after a film or episode came out, Bowerbird asks if you still want it. The request stays open until you answer.
   - Long is 180 days unless you change `schedules.ask_if_still_wanted_after`. That time must also have passed since the request was matched, and since you last chose Keep looking.
   - The question goes away by itself if the film or episode turns up.
   - Tests: `a_want_long_out_with_nothing_found_asks_if_still_wanted`; `a_still_wanted_warning_closes_when_it_no_longer_applies`; `a_search_under_an_unknown_profile_sends_the_part_back_to_missing`; `a_month_of_finding_nothing_keeps_one_job_per_part`
@@ -1757,7 +1759,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A Longer file also stays and holds its film, and nothing is searched. It is most likely another film under this film's name. Its warning gives both times, such as "60 min listed, 95 min found". It is raised when Bowerbird places a file and at every scan. An extended cut stays under the line: Kingdom of Heaven's Director's Cut runs 35% over.
 
-  Every other wrong file counts as missing. While its film or episode is requested, Bowerbird searches for it again: a day after the scan that found it (3.2). Any release that fits replaces the file, since it is no copy to better. The file goes only once the new one is in place.
+  Every other wrong file counts as missing. While its film or episode is requested, it comes again from a feed, or from a search you ask for (3.2). Any release that fits replaces the file, since it is no copy to better. The file goes only once the new one is in place.
 
   An episode is never judged too short or Longer.
 
@@ -2015,7 +2017,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   With no save path set, Bowerbird asks qBittorrent which folder it would use, and checks that one. It does so when you set up qBittorrent, when you add or move a media path, at start and after a scan. If qBittorrent does not answer, the form says so and still saves. A save signs in to qBittorrent once, so a wrong password counts once toward its ban.
 
-  Settings written by hand that break the rule still start. Each media path concerned then raises one warning that names both paths. It closes when a start, a save or a scan finds the two apart.
+  The two can also come to overlap without a save, as when a folder becomes a link. Bowerbird still starts. Each media path concerned then raises one warning that names both paths. It closes when a start, a save or a scan finds the two apart.
 
   A download that was still saved inside a media path is not placed, and its file is not deleted. Its job fails and says to set qBittorrent's save path outside every media path.
   - Tests: `a_download_inside_the_library_or_out_of_sight_keeps_its_files` (`crates/bowerbird-engine/tests/file_safety.rs`); `a_media_path_overlapping_the_save_path_is_refused_under_its_path`, `the_folder_check_names_the_save_path_before_a_library_exists`, `a_save_path_inside_a_media_path_is_refused_under_its_key`, `a_refused_folder_says_what_it_takes_and_names_the_folder_in_the_way`, `an_overlap_in_the_files_warns_once_at_start_and_a_fix_closes_it` (`crates/bowerbird/src/save_path_overlap.rs`); `with_no_save_path_set_qbittorrents_own_folder_is_held_apart`, `a_qbittorrent_that_does_not_answer_is_told`, `an_overlap_qbittorrent_picked_warns_and_leaves_other_saves_alone`, `a_save_signs_in_to_qbittorrent_once` (`crates/bowerbird/src/save_path_overlap.rs`); `with_no_save_path_set_qbittorrent_says_its_own` (`crates/bowerbird-indexers/tests/qbittorrent_flow.rs`); `a_save_path_reached_through_a_symlink_or_not_made_yet_is_held`
@@ -2204,9 +2206,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - `media_path.scan`: one per media path, for a scan you ask for, the scan schedule or an added media path (8.2).
   - `title.refresh`: one per show, when you ask to look up every show again.
   - `title.search`: one per film or show, for Search in Organize Library (8.40) and a save on the Tuner that starts its searches (2.20).
+  - `title.search_missing`: one per film or season, for the search of everything missing after a tracker is added or a gap (3.2). Each has a time before which it does not start.
   - `title.preview`: one per film or show, for a search of the Library after a change on the Tuner (3.43).
 
-  A film, show or media path has at most one Task of a bulk kind queued or running. So a schedule that fires while its Tasks still wait queues none twice. Anything else you ask for waits only for what already runs, not for the bulk work queued.
+  A film, show or media path has at most one Task of a bulk kind queued or running. Only `title.search_missing` can have several for a show, one per season. So a schedule that fires while its Tasks still wait queues none twice. Anything else you ask for waits only for what already runs, not for the bulk work queued.
 
   Each kind quits by its own rule, and then fails and says why:
   - A copy that writes nothing for 10 minutes.
