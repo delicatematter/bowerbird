@@ -54,11 +54,12 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 
 ## MCP
 
-### MCP: one protocol revision
-**Chose:** only MCP `2026-07-28` (`bowerbird::mcp::SERVED`), over stateless Streamable HTTP. Any other revision is refused with `-32022` and `supported: ["2026-07-28"]`. `initialize` is refused the same way, whatever revision it names, and the message says this revision has none: rmcp's own refusal called the served revision unsupported.
-**Over:** rmcp's default: every revision it knows, with `initialize` and sessions for the older ones.
-**Because:** only the specification's current revision is supported, never a legacy one. The cost: a client that knows only `2025-11-25` or older cannot connect.
-**Revisit if:** the specification names a newer current revision: move `SERVED` to it.
+### MCP: two protocol revisions
+**Chose:** MCP `2026-07-28` (`bowerbird::mcp::SERVED`) and `2025-11-25` (`OLDER`), over stateless Streamable HTTP. Both have the same tools and the same Token check, and neither has a session. `initialize` is answered with `2025-11-25`, whatever revision it names. A request whose `_meta` names any other revision is refused with `-32022` and both in `supported`. rmcp does not refuse an older-style request, one without that `_meta`, for a missing header or an older revision it knows: it is answered like `2025-11-25`.
+**Over:** `2026-07-28` alone; rmcp's default, which is every revision it knows, with sessions for the older ones.
+**Because:** the Claude app must be able to connect. Anthropic's [connector documentation](https://claude.com/docs/connectors/building/elicitation) says some Claude connections open with the older `initialize` without asking first, and that a server with only `2026-07-28` cannot answer them.
+**Cost:** a second revision to test at each rmcp update.
+**Revisit if:** Claude's clients no longer send `initialize`: go back to one. Or the specification names a newer current revision: move `SERVED` to it.
 
 ### MCP: unknown tool is a protocol error, failures are tool results
 **Chose:**
