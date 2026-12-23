@@ -647,50 +647,11 @@ async fn a_release_given_up_on_is_not_taken_from_a_feed() {
     }
 }
 
-/// A Download with no byte for over an hour: its Want reads `not_started` in want_get, and
-/// `stalled` once it got some bytes and stopped again.
+/// #1878: a Download with no byte for over an hour reads `not_started`, and `stalled` once it
+/// got some bytes and stopped again: on its Want, whose Parts count under that word and never
+/// as downloading, and in `download_list`'s `stuck`.
 #[tokio::test]
-async fn a_want_whose_download_has_no_byte_reads_not_started() {
-    for of in BOTH {
-        let offered = offered(of, World::new(), None).await;
-        let registry = (offered.world).registry_with(&offered.plugins.profiles, &offered.engine);
-        let title_id = offered.title_id.clone();
-        let want = (offered.world.store)
-            .call(move |c| want::of_title(c, &title_id))
-            .await
-            .unwrap()
-            .unwrap();
-        let state = async || {
-            let context = CallContext {
-                caller: Caller::User(UserId::generate()),
-            };
-            let input = serde_json::json!({ "want_id": want.id });
-            let got = registry.call(context, "want_get", input).await.unwrap();
-            got["want"]["state"].as_str().unwrap().to_owned()
-        };
-        tokio::time::pause();
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, 0);
-        offered.tick().await;
-        assert_eq!(state().await, "downloading", "{of:?}");
-        tokio::time::advance(HOUR + HOUR / 2).await;
-        offered.tick().await;
-        assert_eq!(state().await, "not_started", "{of:?}");
-
-        offered.status(DownloadState::Downloading, GB);
-        offered.tick().await;
-        assert_eq!(state().await, "downloading", "{of:?}: bytes came");
-        tokio::time::advance(2 * HOUR).await;
-        offered.tick().await;
-        assert_eq!(state().await, "stalled", "{of:?}");
-        tokio::time::resume();
-    }
-}
-
-/// #1878: a stuck Download's Parts count under its word, never as downloading, and
-/// `download_list` serves its `stuck`, so every page reads one word.
-#[tokio::test]
-async fn a_stuck_downloads_parts_count_under_its_word_and_download_list_serves_it() {
+async fn a_stuck_downloads_want_and_parts_read_its_word_and_download_list_serves_it() {
     for of in BOTH {
         let offered = offered(of, World::new(), None).await;
         let registry = (offered.world).registry_with(&offered.plugins.profiles, &offered.engine);
@@ -706,39 +667,36 @@ async fn a_stuck_downloads_parts_count_under_its_word_and_download_list_serves_i
             };
             registry.call(context, name, input).await.unwrap()
         };
-        let read = async || {
+        let reads = async |word: &str, stuck: Option<&str>| {
             let got = call("want_get", serde_json::json!({ "want_id": want.id })).await;
-            let progress = &got["want"]["progress"];
+            assert_eq!(got["want"]["state"], word, "{of:?}");
+            for counted in ["downloading", "not_started", "stalled"] {
+                let count = &got["want"]["progress"][counted];
+                assert_eq!(
+                    *count,
+                    u64::from(counted == word),
+                    "{of:?} {word}: {counted}"
+                );
+            }
             let listed = call("download_list", serde_json::json!({})).await;
-            (
-                progress["downloading"].as_u64(),
-                progress["not_started"].as_u64(),
-                progress["stalled"].as_u64(),
-                listed["items"][0]["stuck"]["kind"]
-                    .as_str()
-                    .map(str::to_owned),
-            )
+            let kind = listed["items"][0]["stuck"]["kind"].as_str();
+            assert_eq!(kind, stuck, "{of:?} {word}");
         };
         tokio::time::pause();
         offered.tick().await;
         offered.status(DownloadState::Downloading, 0);
         offered.tick().await;
-        assert_eq!(read().await, (Some(1), Some(0), Some(0), None), "{of:?}");
+        reads("downloading", None).await;
         tokio::time::advance(HOUR + HOUR / 2).await;
         offered.tick().await;
-        let not_started = Some("not_started".to_owned());
-        assert_eq!(
-            read().await,
-            (Some(0), Some(1), Some(0), not_started),
-            "{of:?}"
-        );
+        reads("not_started", Some("not_started")).await;
 
         offered.status(DownloadState::Downloading, GB);
         offered.tick().await;
+        reads("downloading", None).await;
         tokio::time::advance(2 * HOUR).await;
         offered.tick().await;
-        let stalled = Some("stalled".to_owned());
-        assert_eq!(read().await, (Some(0), Some(0), Some(1), stalled), "{of:?}");
+        reads("stalled", Some("stalled")).await;
         tokio::time::resume();
     }
 }

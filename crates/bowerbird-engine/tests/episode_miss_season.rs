@@ -319,27 +319,19 @@ async fn a_want_leaving_nothing_out_takes_the_pack_the_season_search_finds() {
     assert_eq!(h.taken(), [PACK]);
 }
 
-/// A Tracker that answers the episode search with its own Release is asked once.
+/// Another episode's Release comes from a word search matching a word in its name.
 #[tokio::test(start_paused = true)]
-async fn a_tracker_that_finds_the_episode_is_asked_once() {
-    let h = Harness::new(&[E2, PACK]);
-    let added = h.add(&[2], &[]).await;
-    let got = h.searched(&added).await;
-    assert_eq!(h.tracker.asked(), [(Some(1), Some(2))]);
-    assert_eq!(h.taken(), [E2], "{got:#}");
-}
-
-/// A Tracker that answers the episode search with a Release of another episode, its word
-/// search matching a word in the name, is asked once too.
-#[tokio::test(start_paused = true)]
-async fn a_tracker_that_answers_with_another_episode_is_asked_once() {
-    let h = Harness::new(&[
-        "Amber.Station.S01E05.2160p.WEB-DL-GRP.S01E02.sample",
-        PACK,
-    ]);
-    let added = h.add(&[2], &[]).await;
-    h.searched(&added).await;
-    assert_eq!(h.tracker.asked(), [(Some(1), Some(2))]);
+async fn a_tracker_that_answers_with_the_episode_or_another_is_asked_once() {
+    let another = "Amber.Station.S01E05.2160p.WEB-DL-GRP.S01E02.sample";
+    for answer in [E2, another] {
+        let h = Harness::new(&[answer, PACK]);
+        let added = h.add(&[2], &[]).await;
+        let got = h.searched(&added).await;
+        assert_eq!(h.tracker.asked(), [(Some(1), Some(2))], "{answer}");
+        if answer == E2 {
+            assert_eq!(h.taken(), [E2], "{got:#}");
+        }
+    }
 }
 
 /// A Tracker that holds nothing is asked twice, and the Want reads Nothing found.

@@ -72,17 +72,13 @@ impl Harness {
 }
 
 #[tokio::test(start_paused = true)]
-async fn three_missing_episodes_of_a_year_season_are_asked_as_the_season_only() {
-    let h = Harness::new(&[(1933, 21), (1933, 22), (1933, 23)], &[]).await;
-    h.search().await;
-    assert_eq!(h.asked(), [(Some(1933), None), (Some(1933), None)]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn one_missing_episode_of_a_year_season_is_asked_as_the_season() {
-    let h = Harness::new(&[(1933, 22)], &[]).await;
-    h.search().await;
-    assert_eq!(h.asked(), [(Some(1933), None), (Some(1933), None)]);
+async fn missing_episodes_of_a_year_season_are_asked_as_the_season_only() {
+    for missing in [&[(1933, 22)][..], &[(1933, 21), (1933, 22), (1933, 23)]] {
+        let h = Harness::new(missing, &[]).await;
+        h.search().await;
+        let asked = [(Some(1933), None), (Some(1933), None)];
+        assert_eq!(h.asked(), asked, "{missing:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -197,17 +197,9 @@ async fn bluray_explain(releases: Value, on_disk: Option<(&str, u64)>) -> Value 
 }
 
 #[tokio::test]
-async fn a_4k_release_of_12_gb_an_hour_meets_4k_bluray_level_2() {
+async fn a_4k_release_meets_4k_bluray_level_1_from_18_gb_an_hour_and_level_2_below() {
     assert_eq!(bluray_level(24).await, (json!(2), json!(true)));
-}
-
-#[tokio::test]
-async fn a_4k_release_of_exactly_18_gb_an_hour_meets_4k_bluray_level_1() {
-    assert_eq!(bluray_level(36).await.0, json!(1));
-}
-
-#[tokio::test]
-async fn a_4k_release_of_30_gb_an_hour_meets_4k_bluray_level_1_on_target() {
+    assert_eq!(bluray_level(36).await.0, json!(1), "exactly 18");
     assert_eq!(bluray_level(60).await, (json!(1), json!(true)));
 }
 

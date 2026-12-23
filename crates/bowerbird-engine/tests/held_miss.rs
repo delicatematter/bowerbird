@@ -92,17 +92,14 @@ async fn closest(from: Option<&str>) -> Value {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_closest_release_a_held_file_came_from_is_held() {
-    let best = closest(Some(CLOSEST)).await;
-    assert_eq!(best["release_name"], CLOSEST, "{best}");
-    assert_eq!(best["held"], true, "{best}");
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_closest_release_no_held_file_came_from_is_not() {
-    for from in [Some(OTHER), None] {
+async fn the_closest_release_is_held_only_when_a_held_file_came_from_it() {
+    for (from, held) in [
+        (Some(CLOSEST), Some(json!(true))),
+        (Some(OTHER), None),
+        (None, None),
+    ] {
         let best = closest(from).await;
         assert_eq!(best["release_name"], CLOSEST, "{best}");
-        assert_eq!(best.get("held"), None, "{best}");
+        assert_eq!(best.get("held"), held.as_ref(), "{best}");
     }
 }

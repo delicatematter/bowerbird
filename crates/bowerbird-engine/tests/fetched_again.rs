@@ -350,12 +350,8 @@ async fn a_broken_film_is_fetched_again(profile: Option<&str>) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_imported_film_that_never_finished_is_fetched_again_under_its_profile() {
+async fn an_imported_film_that_never_finished_is_fetched_again_under_its_profile_or_the_askers() {
     a_broken_film_is_fetched_again(Some("hd")).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_imported_film_with_no_profile_is_fetched_again_under_the_askers_default() {
     a_broken_film_is_fetched_again(None).await;
 }
 

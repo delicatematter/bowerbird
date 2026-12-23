@@ -189,9 +189,9 @@ async fn episode(name: &str, year: u16, episode: (u32, u32), scene: Scene) {
     run(&world, &engine, want.id, &scene).await;
 }
 
-/// RAR 4 in the old naming: `.rar`, `.r00`, `.r01`.
 #[tokio::test(start_paused = true)]
-async fn a_rar4_film_in_r00_volumes_is_placed_and_verified() {
+async fn a_film_in_rar4_or_rar5_volumes_is_placed_and_verified() {
+    // RAR 4 in the old naming: `.rar`, `.r00`, `.r01`.
     film(
         "Copper Meadow",
         2019,
@@ -202,6 +202,20 @@ async fn a_rar4_film_in_r00_volumes_is_placed_and_verified() {
             running_seconds: 117 * 60,
             width: 1280,
             height: 720,
+        },
+    )
+    .await;
+    // RAR 5, `.partNN.rar`, a scope picture that is still 1080p.
+    film(
+        "Tin Lighthouse",
+        2016,
+        Scene {
+            release: "Tin.Lighthouse.2016.1080p.BluRay.x264-PLOVER",
+            placed: "Tin Lighthouse (2016)/Tin Lighthouse (2016) [Bluray-1080p].mkv",
+            bytes: 12_451,
+            running_seconds: 101 * 60,
+            width: 1920,
+            height: 800,
         },
     )
     .await;
@@ -221,24 +235,6 @@ async fn a_rar4_episode_in_part_volumes_is_placed_and_verified() {
             running_seconds: 22 * 60,
             width: 1920,
             height: 1080,
-        },
-    )
-    .await;
-}
-
-/// RAR 5, `.partNN.rar`, a scope picture that is still 1080p.
-#[tokio::test(start_paused = true)]
-async fn a_rar5_film_in_part_volumes_is_placed_and_verified() {
-    film(
-        "Tin Lighthouse",
-        2016,
-        Scene {
-            release: "Tin.Lighthouse.2016.1080p.BluRay.x264-PLOVER",
-            placed: "Tin Lighthouse (2016)/Tin Lighthouse (2016) [Bluray-1080p].mkv",
-            bytes: 12_451,
-            running_seconds: 101 * 60,
-            width: 1920,
-            height: 800,
         },
     )
     .await;

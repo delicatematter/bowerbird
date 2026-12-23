@@ -1900,20 +1900,27 @@ mod tests {
         Some((rate.into(), "20%".into()))
     }
 
-    /// #2889: a 1080p file at 4 GB/h against a 2160p Release at 9.5 GB/h
-    /// under `4k-web`: 3 GB/h on the held side, 10 GB/h on the Release's.
+    /// #2889: a 1080p file against a 2160p Release under `4k-web`, and Quiet Meadow,
+    /// both sides at one Level.
     #[test]
     fn each_side_reads_against_its_own_levels_target() {
-        assert_eq!(
-            targets(
+        for (held, release, read) in [
+            (
                 ("Cinder.Coast.S01E01.1080p.WEB-DL.H.264-GRP", 4.0),
                 (
-                    "Cinder.Coast.S01E01.Low.Tide.DV.HDR.2160p.HMAX.WEB-DL.DDPA5.1.H.265-NTb",
-                    9.998
+                    "Cinder.Coast.S01E01.Low.Tide.DV.HDR.2160p.HMAX.WEB-DL.DDPA5.1.H.265-GRP",
+                    9.5,
                 ),
+                ["3GB/h", "10GB/h"],
             ),
-            [target("3GB/h"), target("10GB/h")]
-        );
+            (
+                ("Quiet.Meadow.2019.2160p.WEB-DL.H.265-GRP", 7.0),
+                ("Quiet Meadow 2019 HDR 2160p WEB h265-OTHER", 11.0),
+                ["10GB/h", "10GB/h"],
+            ),
+        ] {
+            assert_eq!(targets(held, release), read.map(target), "{release:?}");
+        }
     }
 
     /// #2889, Paper Boats: an incomplete file meets no Level, so it has no target; the Release
@@ -1929,18 +1936,6 @@ mod tests {
                 ),
             ),
             [None, target("3GB/h")]
-        );
-    }
-
-    /// #2889, Quiet Meadow: at one Level both sides read the same target.
-    #[test]
-    fn a_same_level_comparison_shows_one_target_on_both_sides() {
-        assert_eq!(
-            targets(
-                ("Quiet.Meadow.2019.2160p.WEB-DL.H.265-GRP", 7.0),
-                ("Quiet Meadow 2019 HDR 2160p WEB h265-OTHER", 11.0),
-            ),
-            [target("10GB/h"), target("10GB/h")]
         );
     }
 }

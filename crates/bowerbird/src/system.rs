@@ -598,16 +598,14 @@ mod tests {
     }
 
     #[test]
-    fn no_tracker_switched_on_reads_none_on() {
-        let errors = hard_errors(&[], &paths(&["films"]), &BTreeSet::new(), &[], false);
-        assert_eq!(kinds(&errors), [HardErrorKind::Trackers]);
-        assert_eq!(errors[0].trackers, Some(TrackersCause::NoneOn));
-    }
-
-    #[test]
-    fn every_tracker_on_invalid_reads_none_working() {
-        let errors = hard_errors(&[], &paths(&["films"]), &BTreeSet::new(), &[], true);
-        assert_eq!(kinds(&errors), [HardErrorKind::Trackers]);
-        assert_eq!(errors[0].trackers, Some(TrackersCause::NoneWorking));
+    fn no_tracker_on_and_every_tracker_invalid_are_different_errors() {
+        for (any_on, cause) in [
+            (false, TrackersCause::NoneOn),
+            (true, TrackersCause::NoneWorking),
+        ] {
+            let errors = hard_errors(&[], &paths(&["films"]), &BTreeSet::new(), &[], any_on);
+            assert_eq!(kinds(&errors), [HardErrorKind::Trackers]);
+            assert_eq!(errors[0].trackers, Some(cause));
+        }
     }
 }

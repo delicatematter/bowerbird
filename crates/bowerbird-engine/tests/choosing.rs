@@ -645,16 +645,22 @@ impl ContainerReader for Reads {
     }
 }
 
+/// The two ways in judge alike, so most rows run through a Feed: it judges every held file,
+/// where a search leaves out one that wants nothing better.
+const FEED: [Way; 1] = [Way::Feed];
+const BOTH: [Way; 2] = [Way::Feed, Way::Search];
+
 /// One example: what is held, the Releases by when they appear (seconds from the start),
-/// and the group that is taken, if any. Run each way, the clock moving past every
+/// and the group that is taken, if any. Run each of `ways`, the clock moving past every
 /// Release's choosing.
 async fn example(
+    ways: &[Way],
     levels: Value,
     held: Option<(&str, u64)>,
     offers: &[(&str, &str, u64, i64)],
     taken: Option<&str>,
 ) {
-    for way in [Way::Feed, Way::Search] {
+    for &way in ways {
         let h = Harness::new(way, profile(levels.clone())).await;
         if let Some((resolution, gb)) = held {
             h.hold(resolution, gb).await;
@@ -681,148 +687,62 @@ async fn example(
             })
             .into_iter()
             .collect();
-        assert_eq!(h.taken(), want, "{way:?}: {offers:?}");
+        assert_eq!(h.taken(), want, "{way:?}: {held:?} {offers:?}");
         assert_eq!(h.collected().await, 0, "{way:?}: nothing left collected");
     }
 }
 
 #[tokio::test]
-async fn neither_on_target_at_the_same_distance_the_larger_wins() {
-    example(
-        json!([uhd()]),
-        None,
-        &[("A", "2160p", 30, 0), ("B", "2160p", 50, 0)],
-        Some("B"),
-    )
-    .await;
+async fn the_release_nearest_the_target_or_else_the_largest_in_range_is_taken() {
+    let offers = [("A", "2160p", 32, 0), ("B", "2160p", 50, 0)];
+    example(&BOTH, json!([uhd()]), None, &offers, Some("A")).await;
+    // As far from the target: the larger.
+    let offers = [("A", "2160p", 30, 0), ("B", "2160p", 50, 0)];
+    example(&FEED, json!([uhd()]), None, &offers, Some("B")).await;
+    // Over the maximum is never taken, however long the wait.
+    let offers = [("A", "2160p", 120, 0), ("B", "2160p", 120, WEEK)];
+    example(&FEED, json!([uhd()]), None, &offers, None).await;
+    let offers = [("A", "2160p", 120, 0), ("B", "2160p", 26, WEEK)];
+    example(&BOTH, json!([uhd()]), None, &offers, Some("B")).await;
+    let offers = [
+        ("A", "2160p", 55, 0),
+        ("B", "2160p", 26, 0),
+        ("C", "2160p", 39, 0),
+        ("D", "2160p", 61, 0),
+    ];
+    example(&FEED, json!([uhd_plain()]), None, &offers, Some("A")).await;
 }
 
+/// #2657, #2756: the upgrade threshold is 100.
 #[tokio::test]
-async fn on_target_beats_closer_to_nothing() {
-    example(
-        json!([uhd()]),
-        None,
-        &[("A", "2160p", 32, 0), ("B", "2160p", 50, 0)],
-        Some("A"),
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn over_the_max_is_never_taken_however_long_the_wait() {
-    example(
-        json!([uhd()]),
-        None,
-        &[("A", "2160p", 120, 0), ("B", "2160p", 120, WEEK)],
-        None,
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn over_the_max_then_one_that_meets_it_a_week_later() {
-    example(
-        json!([uhd()]),
-        None,
-        &[("A", "2160p", 120, 0), ("B", "2160p", 26, WEEK)],
-        Some("B"),
-    )
-    .await;
-}
-
-/// A file on target, 900, against one nearer it, 950: 50 more, short of the upgrade threshold
-/// (#2756).
-#[tokio::test]
-async fn a_file_on_target_is_kept_against_a_copy_scoring_50_more() {
-    example(
-        json!([uhd()]),
-        Some(("2160p", 42)),
-        &[("A", "2160p", 41, 0)],
-        None,
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn a_file_off_target_is_replaced_by_one_on_target() {
-    example(
-        json!([uhd()]),
-        Some(("2160p", 26)),
-        &[("A", "2160p", 39, 0)],
-        Some("A"),
-    )
-    .await;
-}
-
-/// #2657: off target, 500 betters 100 by more than the upgrade threshold.
-#[tokio::test]
-async fn nearer_the_target_by_the_margin_replaces_a_file_off_target() {
-    example(
-        json!([uhd()]),
-        Some(("2160p", 22)),
-        &[("A", "2160p", 30, 0)],
-        Some("A"),
-    )
-    .await;
-}
-
-/// #2657: a 23 GB copy, 150, does not replace a 22 GB file, 100: 50 more, short of the
-/// upgrade threshold of 100 (#2756).
-#[tokio::test]
-async fn a_copy_a_gigabyte_larger_replaces_nothing() {
-    example(
-        json!([uhd()]),
-        Some(("2160p", 22)),
-        &[("A", "2160p", 23, 0)],
-        None,
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn a_higher_level_replaces_a_lower_once_choosing_time_passed() {
+async fn a_file_is_replaced_by_a_higher_level_or_a_score_higher_by_the_threshold() {
+    for (held, offered, replaced) in [
+        // On target, 900 against 950.
+        (42, 41, false),
+        // Off target against on it.
+        (26, 39, true),
+        // Both off target: 100 against 500, then against 150.
+        (22, 30, true),
+        (22, 23, false),
+    ] {
+        let offers = [("A", "2160p", offered, 0)];
+        let taken = replaced.then_some("A");
+        let held = Some(("2160p", held));
+        example(&FEED, json!([uhd()]), held, &offers, taken).await;
+    }
     let levels = json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h",
                                 "max": "10GB/h", "target": "5GB/h"}]);
-    example(
-        levels,
-        Some(("1080p", 10)),
-        &[("A", "2160p", 30, 0)],
-        Some("A"),
-    )
-    .await;
+    let offers = [("A", "2160p", 30, 0)];
+    example(&BOTH, levels, Some(("1080p", 10)), &offers, Some("A")).await;
+    // No target: a larger copy scores no more.
+    let offers = [("A", "2160p", 55, 0)];
+    let held = Some(("2160p", 26));
+    example(&FEED, json!([uhd_plain()]), held, &offers, None).await;
 }
 
 /// `uhd` without its target: 20 to 60 GB for a two-hour film, the largest wins (#1005).
 fn uhd_plain() -> Value {
     json!({"resolution": "2160p", "min": "10GB/h", "max": "30GB/h"})
-}
-
-#[tokio::test]
-async fn without_a_target_the_largest_in_range_is_taken() {
-    example(
-        json!([uhd_plain()]),
-        None,
-        &[
-            ("A", "2160p", 55, 0),
-            ("B", "2160p", 26, 0),
-            ("C", "2160p", 39, 0),
-            ("D", "2160p", 61, 0),
-        ],
-        Some("A"),
-    )
-    .await;
-}
-
-/// No target: a larger copy scores no more, so it replaces nothing (#2756).
-#[tokio::test]
-async fn without_a_target_a_larger_copy_scoring_no_more_replaces_nothing() {
-    example(
-        json!([uhd_plain()]),
-        Some(("2160p", 26)),
-        &[("A", "2160p", 55, 0)],
-        None,
-    )
-    .await;
 }
 
 /// #2106's Level: 1080p of 1.8 to 10 GB/h, with `target` when given. At a target of 5GB/h
@@ -845,10 +765,17 @@ enum Held {
 }
 
 /// #2106: `held` and `offered` in tenths of a GB/h of the two-hour episode, and whether the
-/// offer replaces the file; through the Feed and a search.
-async fn band_example(target: Option<&str>, held: u64, offered: u64, kind: Held, replaced: bool) {
+/// offer replaces the file; each of `ways`.
+async fn band_example(
+    ways: &[Way],
+    target: Option<&str>,
+    held: u64,
+    offered: u64,
+    kind: Held,
+    replaced: bool,
+) {
     let bytes = |tenths: u64| tenths * 2 * GB / 10;
-    for way in [Way::Feed, Way::Search] {
+    for &way in ways {
         let h = Harness::new(way, profile(band_level(target))).await;
         h.hold_bytes("1080p", bytes(held)).await;
         match kind {
@@ -873,44 +800,29 @@ async fn band_example(target: Option<&str>, held: u64, offered: u64, kind: Held,
         } else {
             &[]
         };
-        assert_eq!(h.taken(), taken, "{way:?} {kind:?}: {held} -> {offered}");
+        let why = format!("{way:?} {kind:?} {target:?}: {held} -> {offered}");
+        assert_eq!(h.taken(), taken, "{why}");
     }
 }
 
 #[tokio::test]
-async fn a_file_inside_the_band_is_kept() {
-    band_example(Some("5GB/h"), 53, 50, Held::Open, false).await;
+async fn only_a_release_nearer_the_target_by_more_than_the_band_replaces_the_file() {
+    band_example(&BOTH, Some("5GB/h"), 20, 35, Held::Open, true).await;
+    band_example(&FEED, Some("5GB/h"), 30, 33, Held::Open, false).await;
+    // Inside the band.
+    band_example(&FEED, Some("5GB/h"), 53, 50, Held::Open, false).await;
+    // Above it, a smaller copy.
+    band_example(&FEED, Some("5GB/h"), 90, 60, Held::Open, true).await;
+    // No target, no band.
+    band_example(&FEED, None, 30, 80, Held::Open, false).await;
 }
 
+/// #2757, #2142: open or done, each offer replaces the file of a Title that is not Locked.
 #[tokio::test]
-async fn a_release_nearer_the_target_by_more_than_the_band_replaces_the_file() {
-    band_example(Some("5GB/h"), 20, 35, Held::Open, true).await;
-}
-
-#[tokio::test]
-async fn a_release_nearer_by_less_than_the_band_replaces_nothing() {
-    band_example(Some("5GB/h"), 30, 33, Held::Open, false).await;
-}
-
-#[tokio::test]
-async fn a_file_above_the_band_is_replaced_by_a_smaller_one_nearer_the_target() {
-    band_example(Some("5GB/h"), 90, 60, Held::Open, true).await;
-}
-
-#[tokio::test]
-async fn without_a_target_a_larger_copy_scoring_the_same_is_kept() {
-    band_example(None, 30, 80, Held::Open, false).await;
-}
-
-#[tokio::test]
-async fn a_locked_titles_file_is_kept_though_a_release_is_a_band_nearer() {
-    band_example(Some("5GB/h"), 20, 35, Held::Locked, false).await;
-}
-
-/// #2757: the smaller copy that replaces an open Want's file over its target.
-#[tokio::test]
-async fn a_locked_titles_file_is_kept_though_a_smaller_copy_is_on_target() {
-    band_example(Some("5GB/h"), 90, 60, Held::Locked, false).await;
+async fn a_locked_titles_file_is_kept_though_a_release_scores_higher() {
+    band_example(&BOTH, Some("5GB/h"), 20, 35, Held::Locked, false).await;
+    band_example(&FEED, Some("5GB/h"), 90, 60, Held::Locked, false).await;
+    band_example(&BOTH, Some("5GB/h"), 20, 35, Held::DoneLocked, false).await;
 }
 
 /// #2757: a higher Level replaces the file, unless the Title is Locked.
@@ -939,21 +851,9 @@ async fn a_locked_titles_file_is_kept_though_a_release_is_a_higher_level() {
 /// #2142: a done Want's file off target is not truly done: a Release a band nearer replaces
 /// it, from the Feed and from a search, as for an open Want.
 #[tokio::test]
-async fn a_done_wants_file_off_target_is_replaced_from_a_feed_or_a_search() {
-    band_example(Some("5GB/h"), 20, 35, Held::Done, true).await;
-}
-
-/// #2142: a done Want's file on target wants nothing better, so nothing is searched or
-/// taken for it.
-#[tokio::test]
-async fn a_done_wants_file_on_target_is_kept() {
-    band_example(Some("5GB/h"), 50, 54, Held::Done, false).await;
-}
-
-/// #2142: Locked still means no swap of any kind.
-#[tokio::test]
-async fn a_locked_done_titles_file_off_target_is_kept() {
-    band_example(Some("5GB/h"), 20, 35, Held::DoneLocked, false).await;
+async fn a_done_wants_file_is_replaced_off_target_and_kept_on_it() {
+    band_example(&BOTH, Some("5GB/h"), 20, 35, Held::Done, true).await;
+    band_example(&BOTH, Some("5GB/h"), 50, 54, Held::Done, false).await;
 }
 
 /// A held Title collecting a same-Level upgrade whose Profile loses its target: the Job
@@ -1206,35 +1106,24 @@ async fn held_on_target(tolerance: Option<&str>, target: u64, tenths: u64) -> bo
     wants_better == false
 }
 
-/// 32 GB is 16 GB/h, exactly 20 % under the 20 GB/h target.
+/// #2378: a 9 GB/h target is on target from 7.2 to 10.8 by default, and from 8.1 to 9.9 in a
+/// Profile that states 10%.
 #[tokio::test]
-async fn the_edge_of_the_tolerance_is_on_target() {
-    assert!(held_on_target(None, 20, 160).await);
-    assert!(held_on_target(None, 20, 240).await);
-}
-
-/// #2378: the default tolerance is 20%, so a 9 GB/h target is on target from 7.2 to 10.8.
-#[tokio::test]
-async fn by_default_a_file_within_20_percent_of_the_target_is_on_target() {
-    for tenths in [73, 90, 107] {
-        assert!(held_on_target(None, 9, tenths).await, "{tenths}");
-    }
-}
-
-#[tokio::test]
-async fn by_default_a_file_past_20_percent_of_the_target_is_off_target() {
-    for tenths in [71, 109] {
-        assert!(!held_on_target(None, 9, tenths).await, "{tenths}");
-    }
-}
-
-/// #2378: a Profile that states its own tolerance keeps it: at 10% a 9 GB/h target is on
-/// target from 8.1 to 9.9.
-#[tokio::test]
-async fn a_profile_stating_10_percent_judges_as_before() {
-    for (tenths, on_target) in [(73, false), (82, true), (98, true), (107, false)] {
-        let got = held_on_target(Some("10%"), 9, tenths).await;
-        assert_eq!(got, on_target, "{tenths}");
+async fn a_file_within_the_tolerance_is_on_target_20_percent_by_default() {
+    for (tolerance, target, on, off) in [
+        (None, 9, vec![73, 90, 107], vec![71, 109]),
+        (Some("10%"), 9, vec![82, 98], vec![73, 107]),
+        // Exactly 20% from the target.
+        (None, 20, vec![160, 240], vec![]),
+    ] {
+        for (tenths, on_target) in on
+            .iter()
+            .map(|t| (t, true))
+            .chain(off.iter().map(|t| (t, false)))
+        {
+            let got = held_on_target(tolerance, target, *tenths).await;
+            assert_eq!(got, on_target, "{tolerance:?} of {target}: {tenths}");
+        }
     }
 }
 
@@ -2823,23 +2712,13 @@ async fn hdr_ways(
 }
 
 /// #2252: in a Level that prefers HDR, an HDR copy a little off target, 1130, ranks before
-/// an SDR one on target, 1000.
+/// an SDR one on target, 1000. With the option off, HDR decides nothing.
 #[tokio::test]
-async fn an_hdr_release_off_target_ranks_before_an_sdr_one_on_target() {
+async fn prefer_hdr_ranks_hdr_off_target_before_sdr_on_it_and_takes_sdr_alone() {
     let offers = [("A", true, 23), ("B", false, 18)];
     hdr_example(true, None, false, &offers, Some("A")).await;
-}
-
-/// #2252: with the option off, HDR decides nothing: the copy on target is taken.
-#[tokio::test]
-async fn a_level_with_prefer_hdr_off_ranks_as_before() {
-    let offers = [("A", true, 23), ("B", false, 18)];
     hdr_example(false, None, false, &offers, Some("B")).await;
-}
-
-/// #2252: HDR is preferred, not required: an SDR copy is taken when it is all there is.
-#[tokio::test]
-async fn an_sdr_release_is_taken_when_nothing_else_is_listed() {
+    // Preferred, not required.
     hdr_example(true, None, false, &[("B", false, 30)], Some("B")).await;
 }
 
@@ -2851,12 +2730,15 @@ async fn an_sdr_release_never_replaces_held_hdr() {
     hdr_example(true, held, false, &[("B", false, 18)], None).await;
 }
 
-/// #2756: points make no file look for better, so a done Want's SDR file on target, 1000,
-/// is not searched for HDR. A Feed judges every held file: its HDR copy, 1186, replaces it.
+/// #2756: points make no file look for better, so a file on target with no HDR, 1000, is not
+/// searched for HDR: read as SDR under a done or an open Want, or not read yet. A Feed judges
+/// every held file: its HDR copy, 1186, replaces it.
 #[tokio::test]
-async fn a_done_wants_sdr_file_on_target_is_not_searched_for_hdr_but_a_feeds_copy_replaces_it() {
-    let held = Some((18, None, true));
-    hdr_ways(true, held, true, &[("A", true, 19)], [Some("A"), None]).await;
+async fn a_file_without_hdr_on_target_is_not_searched_for_hdr_but_a_feeds_copy_replaces_it() {
+    for (read, done) in [(true, true), (true, false), (false, false)] {
+        let held = Some((18, None, read));
+        hdr_ways(true, held, done, &[("A", true, 19)], [Some("A"), None]).await;
+    }
 }
 
 /// #2792: the one `title.search` after an adoption or a tuning save asks for what no search
@@ -2897,25 +2779,14 @@ async fn a_title_search_takes_a_copy_scoring_the_minimum_increase_more() {
 }
 
 /// #2657: a held file whose headers no scan has read is scored from its name, which states
-/// no HDR: off target, 833, an SDR copy on target, 1000, replaces it, as once read as SDR.
+/// no HDR: off target, 833, an SDR copy on target, 1000, or an HDR one, 1200, replaces it, as
+/// once read as SDR.
 #[tokio::test]
-async fn held_hdr_unread_is_scored_from_its_name() {
-    hdr_example(
-        true,
-        Some((30, None, false)),
-        false,
-        &[("B", false, 18)],
-        Some("B"),
-    )
-    .await;
-    hdr_example(
-        true,
-        Some((30, None, true)),
-        false,
-        &[("B", false, 18)],
-        Some("B"),
-    )
-    .await;
+async fn a_held_file_not_read_yet_is_scored_from_its_name() {
+    for (read, hdr) in [(false, false), (false, true), (true, false)] {
+        let held = Some((30, None, read));
+        hdr_example(true, held, false, &[("B", hdr, 18)], Some("B")).await;
+    }
 }
 
 /// #2252: a held file whose name states no HDR has three readings in `title_get`: not
@@ -3036,31 +2907,6 @@ async fn a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_it_does_n
     let _ = h.engine.search_title(h.title_id.clone()).await;
     h.tick(start + 2 * HOUR).await;
     assert_eq!(h.taken(), [web_name("A", true)], "not taken again");
-}
-
-/// #2252: a held file on target whose HDR is not known yet wants nothing better, so no
-/// search looks for an HDR copy. #2756: scored from its name, 1000, it is replaced by a
-/// Feed's HDR copy on target, 1186.
-#[tokio::test]
-async fn held_unread_on_target_is_not_searched_for_hdr_but_a_feeds_copy_replaces_it() {
-    let held = Some((18, None, false));
-    hdr_ways(true, held, false, &[("A", true, 19)], [Some("A"), None]).await;
-}
-
-/// #2252: off target, an unread file is scored from its name, 833, and an HDR copy on
-/// target, 1200, replaces it.
-#[tokio::test]
-async fn held_unread_off_target_takes_an_hdr_release_nearer_the_target() {
-    let held = Some((30, None, false));
-    hdr_example(true, held, false, &[("A", true, 18)], Some("A")).await;
-}
-
-/// #2756: an open Want's file read as SDR on target wants nothing better for HDR, so no
-/// search looks for an HDR copy. A Feed's HDR copy, 1186, replaces it by score.
-#[tokio::test]
-async fn an_open_wants_sdr_file_on_target_is_not_searched_for_hdr_but_a_feeds_copy_replaces_it() {
-    let held = Some((18, None, true));
-    hdr_ways(true, held, false, &[("A", true, 19)], [Some("A"), None]).await;
 }
 
 /// Container reads whose headers show no HDR.

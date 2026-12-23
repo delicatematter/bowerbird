@@ -447,26 +447,24 @@ async fn a_cut_short_file_reads_the_dolby_vision_its_record_states() {
     assert_eq!(file["unchecked"], json!("cut_short"));
 }
 
-/// #2408: headers read that state no color fact prove nothing; with no HDR word in the name
-/// the file's HDR is not known, never SDR.
+/// #2408: headers read that state no color fact prove nothing: the name's HDR word stands, and
+/// with none the file's HDR is not known, never SDR.
 #[tokio::test(start_paused = true)]
-async fn headers_stating_no_color_and_a_name_with_no_hdr_word_read_not_known() {
-    let reading = scanned_reading("WEBDL-2160p", None, false).await;
-    assert_eq!(reading, (Value::Null, json!(true)));
-}
-
-/// #2408: the same headers leave the name's HDR word standing.
-#[tokio::test(start_paused = true)]
-async fn headers_stating_no_color_leave_the_names_hdr_word() {
-    let reading = scanned_reading("WEBDL-2160p HDR10", None, false).await;
-    assert_eq!(reading, (json!("hdr10"), json!(false)));
-}
-
-/// #2408: a stated transfer that is not an HDR one (BT.709) proves the file is not HDR.
-#[tokio::test(start_paused = true)]
-async fn a_stated_transfer_that_is_not_hdr_reads_not_hdr() {
-    let reading = scanned_reading("WEBDL-2160p", Some(1), false).await;
-    assert_eq!(reading, (Value::Null, json!(false)));
+async fn headers_that_state_a_color_prove_hdr_and_silent_ones_leave_the_name() {
+    for (named, transfer, stored_before, hdr, unread) in [
+        ("WEBDL-2160p", None, false, Value::Null, true),
+        ("WEBDL-2160p HDR10", None, false, json!("hdr10"), false),
+        // BT.709 proves the file is not HDR.
+        ("WEBDL-2160p", Some(1), false, Value::Null, false),
+        // Read before `color_stated` was stored: read again at the next scan.
+        ("WEBDL-2160p", Some(1), true, Value::Null, false),
+    ] {
+        assert_eq!(
+            scanned_reading(named, transfer, stored_before).await,
+            (hdr, json!(unread)),
+            "{named} {transfer:?}, stored before: {stored_before}"
+        );
+    }
 }
 
 /// #2625: a 10-bit HEVC Matroska file whose container, sequence header and first frame
@@ -503,14 +501,6 @@ fn silent_10_bit() -> Video {
         }),
         ..Video::uhd()
     }
-}
-
-/// #2408: a file this version read before `color_stated` was stored is read again at the
-/// next scan, so its stated BT.709 proves it is not HDR.
-#[tokio::test(start_paused = true)]
-async fn a_file_read_before_color_was_stated_is_read_again_and_reads_not_hdr() {
-    let reading = scanned_reading("WEBDL-2160p", Some(1), true).await;
-    assert_eq!(reading, (Value::Null, json!(false)));
 }
 
 async fn tick(engine: &Engine) {

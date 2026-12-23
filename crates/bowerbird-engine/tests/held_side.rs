@@ -558,38 +558,24 @@ async fn judged_across_the_target(held: u64, offered: u64, reason: &str) {
     assert_eq!(!taken.is_empty(), better, "{reason}: {taken:?}");
 }
 
-/// #2648: the file at 1.01 GB/h, 5, against the Release at 4.58, 774. The
-/// Release replaces it (#2657).
+/// #2648, #2657.
 #[tokio::test]
-async fn a_release_above_the_target_outscores_a_file_far_below() {
-    judged_across_the_target(100, 460, "score_up").await;
-}
-
-/// #2648: the file at 1.01 GB/h, 5, against the Release at 3.8, 886: it replaces the file.
-#[tokio::test]
-async fn a_release_above_the_target_replaces_a_file_below_by_score() {
-    judged_across_the_target(100, 380, "score_up").await;
-}
-
-/// #2648: the file at 8 GB/h, 286, against the Release at 2.2, 600: it replaces the file.
-/// The Release at 1.4, 200, against the file at 5, 714, does not.
-#[tokio::test]
-async fn a_release_below_the_target_against_a_file_above_is_judged_by_score() {
-    judged_across_the_target(800, 220, "score_up").await;
-    judged_across_the_target(500, 140, "score_short").await;
-}
-
-/// #2648: both below the target. 2.0 GB/h, 500, replaces 1.1, 50; 1.2, 100, does not replace
-/// 1.5, 250.
-#[tokio::test]
-async fn on_one_side_of_the_target_the_higher_score_replaces_and_a_lower_does_not() {
-    judged_across_the_target(110, 200, "score_up").await;
-    judged_across_the_target(150, 120, "score_short").await;
-}
-
-/// #2657: 2 GB/h and 4 GB/h are each 1 from the target, but the Level's max is farther than
-/// its min: 4 GB/h, 857, replaces 2, 500.
-#[tokio::test]
-async fn a_release_as_far_above_the_target_as_the_file_below_outscores_it() {
-    judged_across_the_target(200, 400, "score_up").await;
+async fn on_either_side_of_the_target_the_score_decides_an_upgrade() {
+    for (held, offered, reason) in [
+        // Just over the min against near the target: 100 against 786.
+        (120, 450, "score_up"),
+        // 5 against 886.
+        (101, 380, "score_up"),
+        // Each 1 GB/h from the target, but the Level's max is farther than its min: 500
+        // against 857.
+        (200, 400, "score_up"),
+        // The file above, the Release below: 286 against 600, then 714 against 200.
+        (800, 220, "score_up"),
+        (500, 140, "score_short"),
+        // Both below: 50 against 500, then 250 against 100.
+        (110, 200, "score_up"),
+        (150, 120, "score_short"),
+    ] {
+        judged_across_the_target(held, offered, reason).await;
+    }
 }

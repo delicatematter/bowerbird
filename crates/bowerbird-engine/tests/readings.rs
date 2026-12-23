@@ -532,14 +532,53 @@ async fn a_fresh_single_in_streaming_numbers_is_the_new_episode() {
     );
 }
 
-/// The same name, published long after both readings aired, says nothing: the aired
-/// reading stands, as before orders.
+/// Each name's one file is placed as the episode it reads as.
 #[tokio::test]
-async fn an_old_single_with_no_evidence_is_read_by_its_aired_numbers() {
-    let mut lib = Lib::new(estate_kings(), Vec::new()).await;
-    let name = "Estate.Kings.S01E03.720p.WEB-DL-GRP";
-    lib.publish(name, Some("2025-09-01T09:00:00Z")).await;
-    assert_eq!(lib.placed().await, [format!("S01E03 <- {name}")]);
+async fn a_single_is_the_episode_its_date_its_title_or_its_number_alone_points_at() {
+    for (show, name, published, episode) in [
+        // Published long after both readings aired, which says nothing: the aired reading
+        // stands, as before orders.
+        (
+            estate_kings(),
+            "Estate.Kings.S01E03.720p.WEB-DL-GRP",
+            Some("2025-09-01T09:00:00Z"),
+            "S01E03",
+        ),
+        // As old, but the episode's name in the Release names aired S3E03.
+        (
+            estate_kings(),
+            "Estate.Kings.S01E03.Open.House.720p.WEB-DL-GRP",
+            Some("2025-09-01T09:00:00Z"),
+            "S03E03",
+        ),
+        // No aired S1E07; streaming numbering's S1E07 is aired S3E07 alone: Lone.
+        (
+            estate_kings(),
+            "Estate.Kings.S01E07.720p.WEB-DL-GRP",
+            None,
+            "S03E07",
+        ),
+        // Published 8 days before aired S3E01 aired, a day after the special aired: the time
+        // rule rules out aired S3E01, and the special is the one reading out by then.
+        (
+            room_nine(),
+            "Room.Nine.S03E01.720p.WEB-DL-GRP",
+            Some("2025-02-21T09:00:00Z"),
+            "S00E01",
+        ),
+        // A late copy of last week's episode, out the day after this week's aired: Fresh points
+        // at the disc reading, but the aired episode aired too lately for that to mean anything.
+        (
+            harbor_lights(),
+            "Harbor.Lights.S01E03.720p.WEB-DL-GRP",
+            Some("2025-05-27T09:00:00Z"),
+            "S01E03",
+        ),
+    ] {
+        let mut lib = Lib::new(show, Vec::new()).await;
+        lib.publish(name, published).await;
+        assert_eq!(lib.placed().await, [format!("{episode} <- {name}")]);
+    }
 }
 
 #[tokio::test]
@@ -587,25 +626,6 @@ async fn release_explain_reads_a_name_by_its_published_date_as_decide_does() {
     );
 }
 
-/// No aired S1E07; streaming numbering's S1E07 is aired S3E07 alone: Lone.
-#[tokio::test]
-async fn a_lone_number_is_taken_as_the_one_episode_it_reads_as() {
-    let mut lib = Lib::new(estate_kings(), Vec::new()).await;
-    let name = "Estate.Kings.S01E07.720p.WEB-DL-GRP";
-    lib.publish(name, None).await;
-    assert_eq!(lib.placed().await, [format!("S03E07 <- {name}")]);
-}
-
-/// Published 8 days before aired S3E01 aired, a day after the special aired: the time rule
-/// rules out aired S3E01, and the special is the one reading out by then.
-#[tokio::test]
-async fn a_single_published_before_its_aired_episode_aired_is_not_that_episode() {
-    let mut lib = Lib::new(room_nine(), Vec::new()).await;
-    let name = "Room.Nine.S03E01.720p.WEB-DL-GRP";
-    lib.publish(name, Some("2025-02-21T09:00:00Z")).await;
-    assert_eq!(lib.placed().await, [format!("S00E01 <- {name}")]);
-}
-
 /// The time rule points at the special, the title in the name at aired S3E01: Unsure.
 #[tokio::test]
 async fn evidence_that_disagrees_is_unsure() {
@@ -620,15 +640,6 @@ async fn evidence_that_disagrees_is_unsure() {
     }]);
     let row = lib.listed(0, 1, name).await;
     assert_eq!(row["ruled_out"], "Unsure", "{row:#}");
-}
-
-/// Long after both aired, the episode's name in the Release names aired S3E03, not S1E03.
-#[tokio::test]
-async fn a_title_in_the_name_takes_its_reading() {
-    let mut lib = Lib::new(estate_kings(), Vec::new()).await;
-    let name = "Estate.Kings.S01E03.Open.House.720p.WEB-DL-GRP";
-    lib.publish(name, Some("2025-09-01T09:00:00Z")).await;
-    assert_eq!(lib.placed().await, [format!("S03E03 <- {name}")]);
 }
 
 /// No aired S4; `dvd`'s S4E1 is the special S0E2 alone. A special is never taken on a Lone
@@ -697,16 +708,6 @@ async fn a_disc_order_that_differs_takes_every_release_as_before() {
     assert_eq!(seen[0].0, expected);
     assert_eq!(seen[1], seen[0], "orders that agree");
     assert_eq!(seen[2], seen[0], "a disc order that differs");
-}
-
-/// A late copy of last week's episode, out the day after this week's aired: Fresh points at
-/// the disc reading, but the aired episode aired too lately for that to mean anything.
-#[tokio::test]
-async fn a_late_copy_of_last_weeks_episode_keeps_its_aired_numbers() {
-    let mut lib = Lib::new(harbor_lights(), Vec::new()).await;
-    let name = "Harbor.Lights.S01E03.720p.WEB-DL-GRP";
-    lib.publish(name, Some("2025-05-27T09:00:00Z")).await;
-    assert_eq!(lib.placed().await, [format!("S01E03 <- {name}")]);
 }
 
 /// Out ten days before its aired episode, and before the disc reading's aired too: no

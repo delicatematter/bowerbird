@@ -332,19 +332,14 @@ async fn scan_short_episode(video: Vec<u8>, warned_before: bool) -> (Vec<String>
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_whole_episode_under_half_its_listed_time_is_not_incomplete() {
-    assert_eq!(
-        scan_short_episode(mkv(7 * MINUTE), false).await,
-        (Vec::new(), PartState::Available)
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_open_warning_for_a_whole_short_episode_closes_at_the_next_scan() {
-    assert_eq!(
-        scan_short_episode(mkv(7 * MINUTE), true).await,
-        (Vec::new(), PartState::Available)
-    );
+async fn a_whole_episode_under_half_its_listed_time_is_not_incomplete_and_an_open_warning_closes() {
+    for warned_before in [false, true] {
+        assert_eq!(
+            scan_short_episode(mkv(7 * MINUTE), warned_before).await,
+            (Vec::new(), PartState::Available),
+            "warned before: {warned_before}"
+        );
+    }
 }
 
 #[tokio::test(start_paused = true)]

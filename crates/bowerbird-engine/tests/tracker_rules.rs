@@ -439,24 +439,16 @@ async fn replacing(
 }
 
 /// #1664: an upgrade ranks as a first choice does, Level, language, preferred Tracker, then
-/// size, so the other Tracker's on-target copy does not replace the preferred one's.
+/// size.
 #[tokio::test(start_paused = true)]
-async fn a_preferred_trackers_file_is_not_replaced_for_its_size() {
+async fn a_preferred_trackers_copy_replaces_anothers_and_its_file_is_not_replaced_for_its_size() {
+    // The other Tracker's copy on target does not replace the preferred one's file.
     let taken = replacing(Some("liked"), PREFERRED, (PREFERRED, 6), (OTHER, 8)).await;
     assert!(taken.is_empty(), "replaced by {taken:?}");
-}
-
-/// The same rung the other way: the preferred Tracker's copy replaces another Tracker's
-/// file at its Level and language, though it is further from the target.
-#[tokio::test(start_paused = true)]
-async fn a_preferred_trackers_copy_replaces_another_trackers_file() {
+    // The preferred Tracker's copy replaces another's file, though further from the target.
     let taken = replacing(Some("general"), OTHER, (PREFERRED, 5), (OTHER, 6)).await;
     assert_eq!(taken, [PREFERRED]);
-}
-
-/// A file of no known Tracker skips the rung: on target betters it, from any Tracker.
-#[tokio::test(start_paused = true)]
-async fn an_adopted_file_is_replaced_for_its_size_from_any_tracker() {
+    // A file of no known Tracker skips the rung: on target betters it, from any Tracker.
     let taken = replacing(None, OTHER, (PREFERRED, 6), (OTHER, 8)).await;
     assert_eq!(taken, [OTHER]);
 }

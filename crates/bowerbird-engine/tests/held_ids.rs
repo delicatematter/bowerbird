@@ -515,29 +515,46 @@ async fn an_adopted_title_whose_match_names_a_held_one_joins_it() {
     assert!(world.path(&file).exists(), "the file stays where it is");
 }
 
-/// #1575: a Want for season 1 takes the joining Title's S02E01 as `skipped`.
-#[tokio::test(start_paused = true)]
-async fn an_adopted_titles_episode_outside_the_wants_scope_is_skipped() {
-    let world = World::new();
-    let file = format!("{FOLDER}/Season 02/Tin Orchard - S02E01.mkv");
-    video(&world, &file);
-    let engine = refreshing(&world, show(false));
-    engine.scan_library().await.unwrap().unwrap();
-    let season_one = Scope {
-        selection: Selection::Chosen {
-            seasons: BTreeSet::from([1]),
-            seasonless: false,
-        },
-        future: false,
-        specials: false,
-    };
-    let wanted = wanted_in(&world, season_one).await;
+/// A Want for season 1 takes the scan's S02E01 as `skipped`, so nothing upgrades it: new to
+/// the Want (#1575) or listed there with no file (#1658), joined by a match of the scan's
+/// Title or by a refresh that learns its id.
+#[tokio::test]
+async fn a_joined_episode_outside_the_wants_scope_is_skipped_with_its_file_kept() {
+    for (listed, refreshed) in [(false, false), (false, true), (true, false), (true, true)] {
+        let why = format!("listed: {listed}, refreshed: {refreshed}");
+        let world = World::new();
+        let file = format!("{FOLDER}/Season 02/Tin Orchard - S02E01.mkv");
+        video(&world, &file);
+        let (two, season_one) = two_seasons(refreshed.then_some(TVDB));
+        let (source, wants) = if listed {
+            (two, two_seasons(None).0)
+        } else {
+            (show(refreshed), show(false))
+        };
+        let engine = refreshing(&world, source);
+        engine.scan_library().await.unwrap().unwrap();
+        let wanted = wanted_listing(&world, wants, season_one).await;
+        if listed {
+            let state = state_of(&world, &wanted, 2, 1).await;
+            assert_eq!(state, PartState::Skipped, "{why}");
+        }
 
-    engine.match_adopted_at(now()).await.unwrap();
+        if refreshed {
+            refresh(&world, &engine).await;
+            assert_eq!(
+                holders(&world).await,
+                std::slice::from_ref(&wanted),
+                "{why}"
+            );
+        } else {
+            engine.match_adopted_at(now()).await.unwrap();
+            assert_eq!(titles(&world).await, std::slice::from_ref(&wanted), "{why}");
+        }
 
-    assert_eq!(titles(&world).await, std::slice::from_ref(&wanted));
-    let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
-    assert_eq!((title.id, state), (wanted, PartState::Skipped));
+        let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
+        assert_eq!((title.id, state), (wanted, PartState::Skipped), "{why}");
+        assert!(world.path(&file).exists(), "the file stays: {why}");
+    }
 }
 
 /// A removed Want's Title keeps the scan's apart: joining would hide its files too.
@@ -722,33 +739,6 @@ async fn the_join_closes_the_adopted_titles_not_merged() {
     assert!(world.open_warnings(WarningKind::NotMerged).await.is_empty());
 }
 
-/// #1575: a Want for season 1 takes the scan's S02E01 as `skipped`, so nothing upgrades it,
-/// and its file stays.
-#[tokio::test(start_paused = true)]
-async fn a_moved_episode_outside_the_wants_scope_is_skipped_with_its_file_kept() {
-    let world = World::new();
-    let file = format!("{FOLDER}/Season 02/Tin Orchard - S02E01.mkv");
-    video(&world, &file);
-    let engine = refreshing(&world, show(true));
-    engine.scan_library().await.unwrap().unwrap();
-    let season_one = Scope {
-        selection: Selection::Chosen {
-            seasons: BTreeSet::from([1]),
-            seasonless: false,
-        },
-        future: false,
-        specials: false,
-    };
-    let wanted = wanted_in(&world, season_one).await;
-
-    refresh(&world, &engine).await;
-
-    assert_eq!(holders(&world).await, std::slice::from_ref(&wanted));
-    let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
-    assert_eq!((title.id, state), (wanted, PartState::Skipped));
-    assert!(world.path(&file).exists(), "the file stays where it is");
-}
-
 /// #1575: a moved Part was known before, so a Want for every episode but no later ones
 /// takes the scan's S02E01 as `available`.
 #[tokio::test(start_paused = true)]
@@ -845,63 +835,51 @@ async fn a_moved_episode_whose_file_a_person_let_go_stays_skipped() {
     assert_eq!(state_of(&world, &wanted, 1, 4).await, PartState::Skipped);
 }
 
-/// #1659: the scan's Title holds S01E02 by air date only; the Want's by number.
-#[tokio::test(start_paused = true)]
-async fn an_aired_file_for_an_episode_the_held_title_has_keeps_them_apart() {
-    let world = World::new();
-    video(
-        &world,
-        &format!("{FOLDER}/Season 01/Tin Orchard - 2024-01-02.mkv"),
-    );
-    video(&world, OURS);
-
-    let (scanned, wanted) = scan_want_match_adopted(&world, |_, _, _| {}).await;
-
-    assert_eq!(titles(&world).await.len(), 2, "kept apart");
-    let open = world.open_warnings(WarningKind::NotMerged).await;
-    assert_eq!(open.len(), 1);
-    let named: Vec<&TitleId> = open[0].titles.iter().map(|title| &title.id).collect();
-    assert_eq!(
-        (open[0].title.as_ref().map(|title| &title.id), named),
-        (Some(&scanned), vec![&wanted])
-    );
-    assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
-}
-
-/// #1659: a file named by Absolute number is the same episode too.
-#[tokio::test(start_paused = true)]
-async fn an_absolute_file_for_an_episode_the_held_title_has_keeps_them_apart() {
-    let world = World::new();
-    video(
-        &world,
-        &format!("{FOLDER}/Season 01/[Fansub] Tin Orchard - 02 (1080p).mkv"),
-    );
-    video(&world, OURS);
-
-    scan_want_match_adopted(&world, |_, _, _| {}).await;
-
-    assert_eq!(titles(&world).await.len(), 2, "kept apart");
-    let open = world.open_warnings(WarningKind::NotMerged).await;
-    assert_eq!(open.len(), 1);
-    assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
-}
-
-/// #1659: the refresh that learns the id finds the same overlap.
-#[tokio::test(start_paused = true)]
-async fn a_refresh_keeps_an_aired_file_apart_from_the_same_numbered_one() {
-    let world = World::new();
+/// The scan's Title holds S01E02 by air date or Absolute number only, the Want's by number
+/// (#1659); or both of the scan's S01E02 files pair with the Want's one, which joined would
+/// hold two (#1708). A match of the scan's Title and a refresh that learns the id each keep
+/// the two apart with one Warning.
+#[tokio::test]
+async fn an_episode_both_titles_hold_or_one_holds_twice_keeps_them_apart() {
     let aired = format!("{FOLDER}/Season 01/Tin Orchard - 2024-01-02.mkv");
-    video(&world, &aired);
-    video(&world, OURS);
+    let absolute = format!("{FOLDER}/Season 01/[Fansub] Tin Orchard - 02 (1080p).mkv");
+    for (scans, wants, reason) in [
+        (vec![&*aired], Some(OURS), "both hold or fetch S01E02"),
+        (vec![&*absolute], Some(OURS), "both hold or fetch S01E02"),
+        (
+            vec![THEIRS, &*aired],
+            None,
+            "Tin Orchard (2024) holds S01E02 twice",
+        ),
+    ] {
+        for refreshed in [false, true] {
+            let why = format!("{scans:?}, refreshed: {refreshed}");
+            let world = World::new();
+            for file in scans.iter().copied().chain(wants) {
+                video(&world, file);
+            }
+            let wanted = if refreshed {
+                scan_want_refresh(&world).await.1
+            } else {
+                scan_want_match_adopted(&world, |_, _, _| {}).await.1
+            };
 
-    let (_engine, wanted) = scan_want_refresh(&world).await;
-
-    assert_eq!(titles(&world).await.len(), 2, "kept apart");
-    let (title, _) = holding(&world, aired.trim_start_matches("films/")).await;
-    assert_ne!(title.id, wanted);
-    let open = world.open_warnings(WarningKind::NotMerged).await;
-    assert_eq!(open.len(), 1);
-    assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
+            assert_eq!(titles(&world).await.len(), 2, "kept apart: {why}");
+            let (scanned, _) = holding(&world, scans[0].trim_start_matches("films/")).await;
+            assert_ne!(scanned.id, wanted, "{why}");
+            let open = world.open_warnings(WarningKind::NotMerged).await;
+            assert_eq!(open.len(), 1, "{why}");
+            assert_eq!(open[0].reason.as_deref(), Some(reason), "{why}");
+            if !refreshed {
+                let named: Vec<&TitleId> = open[0].titles.iter().map(|title| &title.id).collect();
+                assert_eq!(
+                    (open[0].title.as_ref().map(|title| &title.id), named),
+                    (Some(&scanned.id), vec![&wanted]),
+                    "{why}"
+                );
+            }
+        }
+    }
 }
 
 /// #1659: an aired file for an episode the Want's Title has no file for joins it, and lands
@@ -963,96 +941,4 @@ fn two_seasons(tvdb: Option<u64>) -> (TitleMetadata, Scope) {
         specials: false,
     };
     (listed, season_one)
-}
-
-/// #1658: the Want takes season 1 only, and its listing has S02E01, `skipped`. The scan's
-/// Title holds S02E01; the join gives the Want's S02E01 a file, and it stays `skipped`.
-#[tokio::test(start_paused = true)]
-async fn a_joined_file_on_a_part_outside_the_scope_stays_skipped() {
-    let world = World::new();
-    let file = format!("{FOLDER}/Season 02/Tin Orchard - S02E01.mkv");
-    video(&world, &file);
-    let (listed, season_one) = two_seasons(None);
-    let engine = refreshing(&world, listed.clone());
-    engine.scan_library().await.unwrap().unwrap();
-    let wanted = wanted_listing(&world, listed, season_one).await;
-    assert_eq!(state_of(&world, &wanted, 2, 1).await, PartState::Skipped);
-
-    engine.match_adopted_at(now()).await.unwrap();
-
-    assert_eq!(titles(&world).await, std::slice::from_ref(&wanted));
-    let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
-    assert_eq!((title.id, state), (wanted, PartState::Skipped));
-}
-
-/// #1658: the same through a refresh that brings the scan's TVDB id: the Want's S02E01 gains
-/// the scan's file and stays `skipped`, the file kept.
-#[tokio::test(start_paused = true)]
-async fn a_merged_file_on_a_part_outside_the_scope_stays_skipped() {
-    let world = World::new();
-    let file = format!("{FOLDER}/Season 02/Tin Orchard - S02E01.mkv");
-    video(&world, &file);
-    let (listed, season_one) = two_seasons(Some(TVDB));
-    let engine = refreshing(&world, listed);
-    engine.scan_library().await.unwrap().unwrap();
-    let wanted = wanted_listing(&world, two_seasons(None).0, season_one).await;
-    assert_eq!(state_of(&world, &wanted, 2, 1).await, PartState::Skipped);
-
-    refresh(&world, &engine).await;
-
-    assert_eq!(holders(&world).await, std::slice::from_ref(&wanted));
-    let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
-    assert_eq!((title.id, state), (wanted, PartState::Skipped));
-    assert!(world.path(&file).exists(), "the file stays where it is");
-}
-
-/// The scan's Title holds S01E02 twice: by number and by air date. The Want's holds nothing.
-fn s01e02_twice(world: &World) {
-    video(world, THEIRS);
-    video(
-        world,
-        &format!("{FOLDER}/Season 01/Tin Orchard - 2024-01-02.mkv"),
-    );
-}
-
-/// #1708: both of the scan's S01E02 files pair with the Want's one S01E02. Joined, that Part
-/// would hold two files: the two stay apart with one Warning.
-#[tokio::test(start_paused = true)]
-async fn an_episode_held_twice_keeps_the_adopted_title_apart() {
-    let world = World::new();
-    s01e02_twice(&world);
-
-    let (scanned, wanted) = scan_want_match_adopted(&world, |_, _, _| {}).await;
-
-    assert_eq!(titles(&world).await.len(), 2, "kept apart");
-    let open = world.open_warnings(WarningKind::NotMerged).await;
-    assert_eq!(open.len(), 1);
-    let named: Vec<&TitleId> = open[0].titles.iter().map(|title| &title.id).collect();
-    assert_eq!(
-        (open[0].title.as_ref().map(|title| &title.id), named),
-        (Some(&scanned), vec![&wanted])
-    );
-    assert_eq!(
-        open[0].reason.as_deref(),
-        Some("Tin Orchard (2024) holds S01E02 twice")
-    );
-}
-
-/// #1708: the refresh that learns the id keeps them apart the same way.
-#[tokio::test(start_paused = true)]
-async fn a_refresh_keeps_a_title_holding_an_episode_twice_apart() {
-    let world = World::new();
-    s01e02_twice(&world);
-
-    let (_engine, wanted) = scan_want_refresh(&world).await;
-
-    assert_eq!(titles(&world).await.len(), 2, "kept apart");
-    let (title, _) = holding(&world, THEIRS.trim_start_matches("films/")).await;
-    assert_ne!(title.id, wanted);
-    let open = world.open_warnings(WarningKind::NotMerged).await;
-    assert_eq!(open.len(), 1);
-    assert_eq!(
-        open[0].reason.as_deref(),
-        Some("Tin Orchard (2024) holds S01E02 twice")
-    );
 }

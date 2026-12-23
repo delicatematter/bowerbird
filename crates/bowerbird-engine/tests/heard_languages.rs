@@ -247,22 +247,15 @@ async fn a_download_heard_only_in_an_unwanted_language_is_refused_and_another_ta
     );
 }
 
+/// Not known is not wrong: `und` states no language, so the name's reading stands.
 #[tokio::test(start_paused = true)]
-async fn a_download_with_a_wanted_track_among_several_is_kept() {
-    let ran = dub_alone(&[audio("hun"), audio("eng")]).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.added, [DUB]);
-    assert_eq!(ran.placed, [PLACED]);
-}
-
-/// Not known is not wrong: `und` states no language, so the name's reading stands, here
-/// beside a Hungarian track.
-#[tokio::test(start_paused = true)]
-async fn a_download_with_a_track_of_no_stated_language_is_kept() {
-    let ran = dub_alone(&[audio("hun"), audio("und")]).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.added, [DUB]);
-    assert_eq!(ran.placed, [PLACED]);
+async fn a_download_with_a_wanted_or_unstated_track_among_several_is_kept() {
+    for second in ["eng", "und"] {
+        let ran = dub_alone(&[audio("hun"), audio(second)]).await;
+        assert_eq!(ran.refused, [], "{second}");
+        assert_eq!(ran.added, [DUB], "{second}");
+        assert_eq!(ran.placed, [PLACED], "{second}");
+    }
 }
 
 /// The file wins over the name.

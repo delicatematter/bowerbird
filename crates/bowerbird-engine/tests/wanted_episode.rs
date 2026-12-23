@@ -192,99 +192,56 @@ async fn refused_then_placed(levels: Value, bad: Video) -> (String, String) {
     refusal
 }
 
-#[tokio::test]
-async fn a_right_episode_is_placed() {
-    let (refused, placed) = run(
-        any(),
-        vec![release("Quiet.Acre.S01E03.1080p.WEB-DL-A", 600 * MB)],
-        vec![Video {
-            name: "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv",
-            header: mkv(21 * 60, 1920, 1080),
-        }],
-    )
-    .await;
-    assert_eq!(refused, []);
-    assert_eq!(
-        placed,
-        ["Quiet Acre (2024)/Season 01/Quiet Acre - S01E03 [WEBDL-1080p].mkv"]
-    );
-}
-
-#[tokio::test]
-async fn a_sample_is_refused() {
-    let refusal = refused_then_placed(
-        any(),
-        Video {
-            name: "quiet.acre.mkv",
-            header: mkv(2 * 60, 1920, 1080),
-        },
-    )
-    .await;
-    assert_eq!(
-        refusal,
-        (
-            "sample".to_owned(),
-            "quiet.acre.mkv: sample · runs 2 mins · shortest 3 mins".to_owned()
-        )
-    );
-}
-
 /// #1783: a source may list the show's usual time for an episode of a show of shorts.
 #[tokio::test]
-async fn an_episode_under_half_its_listed_time_is_placed() {
-    let (refused, placed) = run(
-        any(),
-        vec![release("Quiet.Acre.S01E03.1080p.WEB-DL-A", 300 * MB)],
-        vec![Video {
-            name: "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv",
-            header: mkv(7 * 60, 1920, 1080),
-        }],
-    )
-    .await;
-    assert_eq!(refused, []);
-    assert_eq!(
-        placed,
-        ["Quiet Acre (2024)/Season 01/Quiet Acre - S01E03 [WEBDL-1080p].mkv"]
-    );
+async fn a_right_episode_is_placed_though_under_half_its_listed_time() {
+    for (mb, minutes) in [(600, 21), (300, 7)] {
+        let (refused, placed) = run(
+            any(),
+            vec![release("Quiet.Acre.S01E03.1080p.WEB-DL-A", mb * MB)],
+            vec![Video {
+                name: "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv",
+                header: mkv(minutes * 60, 1920, 1080),
+            }],
+        )
+        .await;
+        assert_eq!(refused, [], "{minutes} minutes");
+        assert_eq!(
+            placed,
+            ["Quiet Acre (2024)/Season 01/Quiet Acre - S01E03 [WEBDL-1080p].mkv"],
+            "{minutes} minutes"
+        );
+    }
 }
 
 #[tokio::test]
-async fn a_video_named_for_another_episode_is_refused() {
-    let refusal = refused_then_placed(
-        any(),
-        Video {
-            name: "Quiet.Acre.S01E04.1080p.WEB-DL-A.mkv",
-            header: mkv(22 * 60, 1920, 1080),
-        },
-    )
-    .await;
-    assert_eq!(
-        refusal,
+async fn a_sample_or_a_video_named_for_another_episode_or_show_is_refused() {
+    for (name, minutes, cause, reason) in [
         (
-            "wrong_video".to_owned(),
-            "Quiet.Acre.S01E04.1080p.WEB-DL-A.mkv: names S01E04, not S01E03".to_owned()
-        )
-    );
-}
-
-#[tokio::test]
-async fn a_video_named_for_another_show_is_refused() {
-    let refusal = refused_then_placed(
-        any(),
-        Video {
-            name: "Loud.Meadow.S01E03.1080p.WEB-DL-A.mkv",
-            header: mkv(22 * 60, 1920, 1080),
-        },
-    )
-    .await;
-    assert_eq!(
-        refusal,
+            "quiet.acre.mkv",
+            2,
+            "sample",
+            "sample · runs 2 mins · shortest 3 mins",
+        ),
         (
-            "wrong_video".to_owned(),
-            "Loud.Meadow.S01E03.1080p.WEB-DL-A.mkv: names the show \"Loud Meadow\", not \"Quiet Acre\""
-                .to_owned()
-        )
-    );
+            "Quiet.Acre.S01E04.1080p.WEB-DL-A.mkv",
+            22,
+            "wrong_video",
+            "names S01E04, not S01E03",
+        ),
+        (
+            "Loud.Meadow.S01E03.1080p.WEB-DL-A.mkv",
+            22,
+            "wrong_video",
+            "names the show \"Loud Meadow\", not \"Quiet Acre\"",
+        ),
+    ] {
+        let header = mkv(minutes * 60, 1920, 1080);
+        assert_eq!(
+            refused_then_placed(any(), Video { name, header }).await,
+            (cause.to_owned(), format!("{name}: {reason}"))
+        );
+    }
 }
 
 /// 600MB over the 22 minutes Decide measured is 1.64GB/h, above 1080p's 1.5GB/h

@@ -293,50 +293,38 @@ async fn paper_harbor_replaced_by_a_91_minute_film_is_refused_and_the_next_tried
     assert_eq!(ran.live, library.placed());
 }
 
-/// The right file coming back over the wrong one: far from the held file, near the listed
-/// time.
 #[tokio::test(start_paused = true)]
-async fn the_right_paper_harbor_coming_back_over_the_wrong_file_is_placed() {
-    let library = paper_harbor(Some(5_434)).await;
-    library.search().await;
-    let ran = library.deliver(0, video(3_453, &[sound()])).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.live, library.placed());
-}
-
-/// A 20-minute disc segment is held under a 120-minute film: the film fixes it.
-#[tokio::test(start_paused = true)]
-async fn harbor_of_glass_over_a_20_minute_held_file_is_placed() {
-    let library = film(
-        (
-            "Harbor of Glass",
-            2022,
-            "Harbor of Glass (2019)",
-            "Harbor.of.Glass.2019",
-        ),
-        Some(147),
-        Some(Some(960)),
-    )
-    .await;
-    library.search().await;
-    let ran = library.deliver(0, video(8_820, &[sound()])).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.live, library.placed());
-}
-
-/// Kingdom of Heaven's Director's Cut runs 35% over the theatrical cut held.
-#[tokio::test(start_paused = true)]
-async fn a_theatrical_cut_replaced_by_an_extended_cut_33_percent_longer_is_placed() {
-    let library = film(
-        ("Kingdom of Heaven", 2005, "Kingdom of Heaven (2005)", "Kingdom.of.Heaven.2005"),
-        Some(163),
-        Some(Some(9_720)),
-    )
-    .await;
-    library.search().await;
-    let ran = library.deliver(0, video(12_900, &[sound()])).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.live, library.placed());
+async fn a_running_time_near_the_listed_one_or_a_longer_cut_is_placed_over_the_held_file() {
+    let glass = (
+        "Harbor of Glass",
+        2019,
+        "Harbor of Glass (2019)",
+        "Harbor.of.Glass.2019",
+    );
+    let kingdom = (
+        "Kingdom of Heaven",
+        2005,
+        "Kingdom of Heaven (2005)",
+        "Kingdom.of.Heaven.2005",
+    );
+    let kingdom = ("Kingdom of Heaven", 2005, "Kingdom of Heaven (2005)", "Kingdom.of.Heaven.2005");
+    for (library, runs) in [
+        // The right file coming back over the wrong one: far from the held file, near the
+        // listed time.
+        (paper_harbor(Some(5_434)).await, 3_453),
+        // Headers that gave no running time decide nothing.
+        (paper_harbor(None).await, 5_434),
+        // A 20-minute disc segment is held under a 120-minute film: the film
+        // fixes it.
+        (film(glass, Some(120), Some(Some(1_200))).await, 7_200),
+        // Kingdom of Heaven's Director's Cut runs 35% over the theatrical cut held.
+        (film(kingdom, Some(144), Some(Some(8_640))).await, 11_640),
+    ] {
+        library.search().await;
+        let ran = library.deliver(0, video(runs, &[sound()])).await;
+        assert_eq!(ran.refused, [], "{}: {runs}", library.folder);
+        assert_eq!(ran.live, library.placed(), "{}: {runs}", library.folder);
+    }
 }
 
 /// With no listed time the held file alone decides.
@@ -348,16 +336,6 @@ async fn no_listed_time_and_59_percent_apart_is_refused() {
     let reason = "other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed none";
     assert_eq!(ran.refused, refused("other_length", reason));
     assert_eq!(ran.live, library.held());
-}
-
-/// Headers that gave no running time decide nothing.
-#[tokio::test(start_paused = true)]
-async fn a_running_time_not_read_is_placed() {
-    let library = paper_harbor(None).await;
-    library.search().await;
-    let ran = library.deliver(0, video(5_434, &[sound()])).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.live, library.placed());
 }
 
 /// With `matching.refuse_replacement_of_other_length` off the check does not run.
@@ -391,26 +369,18 @@ async fn missing() -> Library {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_file_with_only_a_commentary_track_is_refused() {
-    let library = missing().await;
-    library.search().await;
-    let ran = library.deliver(0, video(3_453, &[commentary()])).await;
-    let reason = "no_audio · 1 audio, all commentary";
-    assert_eq!(ran.refused, refused("no_audio", reason));
-    assert_eq!(ran.live, Vec::<String>::new());
-    assert_eq!(ran.added, [WRONG, RIGHT]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_file_with_no_audio_track_is_refused() {
-    let library = missing().await;
-    library.search().await;
-    let ran = library.deliver(0, video(3_453, &[])).await;
-    assert_eq!(
-        ran.refused,
-        refused("no_audio", "no_audio · no audio track")
-    );
-    assert_eq!(ran.added, [WRONG, RIGHT]);
+async fn a_file_with_no_audio_but_commentary_is_refused() {
+    for (audio, reason) in [
+        (vec![commentary()], "no_audio · 1 audio, all commentary"),
+        (vec![], "no_audio · no audio track"),
+    ] {
+        let library = missing().await;
+        library.search().await;
+        let ran = library.deliver(0, video(3_453, &audio)).await;
+        assert_eq!(ran.refused, refused("no_audio", reason));
+        assert_eq!(ran.live, Vec::<String>::new(), "{reason}");
+        assert_eq!(ran.added, [WRONG, RIGHT], "{reason}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

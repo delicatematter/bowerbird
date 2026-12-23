@@ -177,35 +177,24 @@ fn names_the_cause(steps: &[String], step: &str, file: &str) {
 }
 
 #[tokio::test]
-async fn an_archive_bowerbird_cannot_see_refuses_no_release() {
-    let Finished {
-        h, steps, state, ..
-    } = unseen("sparks-dune.rar").await;
-    h.engine.tick().await.unwrap();
-    let taken = taken(&h);
-    assert_eq!(
-        taken.len(),
-        1,
-        "a second Release was taken: {taken:?} {steps:#?}"
-    );
-    assert_eq!(state, PartState::Missing, "{steps:#?}");
-    names_the_cause(&steps, "processor", "sparks-dune.rar");
-}
-
-#[tokio::test]
-async fn a_video_bowerbird_cannot_see_refuses_no_release() {
-    let Finished {
-        h, steps, state, ..
-    } = unseen("sparks-dune.mkv").await;
-    h.engine.tick().await.unwrap();
-    let taken = taken(&h);
-    assert_eq!(
-        taken.len(),
-        1,
-        "a second Release was taken: {taken:?} {steps:#?}"
-    );
-    assert_eq!(state, PartState::Missing, "{steps:#?}");
-    names_the_cause(&steps, "verify", "sparks-dune.mkv");
+async fn a_file_bowerbird_cannot_see_refuses_no_release() {
+    for (file, step) in [
+        ("sparks-dune.rar", "processor"),
+        ("sparks-dune.mkv", "verify"),
+    ] {
+        let Finished {
+            h, steps, state, ..
+        } = unseen(file).await;
+        h.engine.tick().await.unwrap();
+        let taken = taken(&h);
+        assert_eq!(
+            taken.len(),
+            1,
+            "a second Release was taken: {taken:?} {steps:#?}"
+        );
+        assert_eq!(state, PartState::Missing, "{steps:#?}");
+        names_the_cause(&steps, step, file);
+    }
 }
 
 /// A person fixes the mapping: the next search takes the Release again, the

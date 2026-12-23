@@ -899,29 +899,19 @@ mod tests {
 
     const MINUTE: u64 = 60 * CLOCK_HZ;
 
+    /// Restarting at the first clip's clock, the second clip's last lands above the first's
+    /// first, so last minus first is a time the bytes could hold, but at more than twice the
+    /// head's and the tail's pace.
     #[test]
     fn a_clock_that_restarts_reads_both_clips_added_up() {
-        for m2ts in [false, true] {
-            let (seconds, reads) = read_clips(m2ts, &[(60 * MINUTE, 3000), (10 * MINUTE, 2000)]);
+        for (starts, m2ts) in [(60, false), (60, true), (10, false), (10, true)] {
+            let clips = [(starts * MINUTE, 3000), (10 * MINUTE, 2000)];
+            let (seconds, reads) = read_clips(m2ts, &clips);
             assert!(
                 seconds.abs_diff(Duration::from_secs(5000)) < Duration::from_secs(1),
-                "{m2ts}: {seconds:?}"
+                "{starts} {m2ts}: {seconds:?}"
             );
-            assert!((1..=40).contains(&reads), "{m2ts}: {reads}");
-        }
-    }
-
-    /// The second clip's last clock lands above the first clip's first, so last minus first
-    /// is a time the bytes could hold, but at more than twice the head's and the tail's pace.
-    #[test]
-    fn a_restart_at_the_same_clock_reads_both_clips_added_up() {
-        for m2ts in [false, true] {
-            let (seconds, reads) = read_clips(m2ts, &[(10 * MINUTE, 3000), (10 * MINUTE, 2000)]);
-            assert!(
-                seconds.abs_diff(Duration::from_secs(5000)) < Duration::from_secs(1),
-                "{m2ts}: {seconds:?}"
-            );
-            assert!((1..=40).contains(&reads), "{m2ts}: {reads}");
+            assert!((1..=40).contains(&reads), "{starts} {m2ts}: {reads}");
         }
     }
 

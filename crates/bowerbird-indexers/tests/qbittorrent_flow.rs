@@ -400,13 +400,10 @@ async fn a_magnet_with_a_line_break_is_never_sent() {
 }
 
 #[tokio::test]
-async fn a_magnet_is_followed_to_completion_on_5_0() {
-    a_magnet_is_added_and_followed_to_completion(Answers::Text).await;
-}
-
-#[tokio::test]
-async fn a_magnet_is_followed_to_completion_on_5_3() {
-    a_magnet_is_added_and_followed_to_completion(Answers::Json).await;
+async fn a_magnet_is_followed_to_completion_on_5_0_and_5_3() {
+    for answers in [Answers::Text, Answers::Json] {
+        a_magnet_is_added_and_followed_to_completion(answers).await;
+    }
 }
 
 #[tokio::test]

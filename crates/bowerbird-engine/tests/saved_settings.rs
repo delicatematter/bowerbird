@@ -126,65 +126,43 @@ async fn allow_unchecked_files_applies_to_the_next_release() {
     assert_eq!(world.live().await.len(), 1, "placed");
 }
 
-/// The Download stalled two days before the save: the next check judges it by the new limit.
+/// The Download stalled two days before the save, or got no data in the two hours before it:
+/// the next check judges it by the new limit.
 #[tokio::test]
-async fn replace_stalled_after_applies_at_the_next_check() {
-    let world = World::new();
-    let (engine, saving) = world.saving_engine(plugins(&world, dune()));
-    let missing = PartState::Missing;
-    let (want, _) = world.matched_film("Dune", 2021, "hd", missing, None).await;
-    engine.search_title(want.title.id).await.unwrap();
-    engine.tick_at(now()).await.unwrap();
-    let id = ClientDownloadId::new("fake-1");
-    assert_eq!(world.client.added().len(), 1, "added");
-    let figures = DownloadFigures {
-        bytes: Some(100),
-        bytes_done: Some(50),
-        ..DownloadFigures::default()
-    };
-    world
-        .client
-        .set_status(&id, DownloadState::Downloading, 0.5, figures);
-
-    tokio::time::pause();
-    engine.tick_at(now()).await.unwrap();
-    tokio::time::advance(Duration::from_secs(2 * 86_400)).await;
-    engine.tick_at(now()).await.unwrap();
-    assert!(world.client.removed().is_empty(), "within 7 days");
-    saving.save("downloads.replace_stalled_after", json!("1d"));
-    engine.tick_at(now()).await.unwrap();
-    assert_eq!(world.client.removed(), [id], "past 1 day");
-}
-
-/// The Download got no data in the two hours before the save: the next check judges it by
-/// the new limit.
-#[tokio::test]
-async fn replace_not_started_after_applies_at_the_next_check() {
-    let world = World::new();
-    let (engine, saving) = world.saving_engine(plugins(&world, dune()));
-    let missing = PartState::Missing;
-    let (want, _) = world.matched_film("Dune", 2021, "hd", missing, None).await;
-    engine.search_title(want.title.id).await.unwrap();
-    engine.tick_at(now()).await.unwrap();
-    let id = ClientDownloadId::new("fake-1");
-    assert_eq!(world.client.added().len(), 1, "added");
-    let figures = DownloadFigures {
-        bytes: Some(100),
-        bytes_done: Some(0),
-        ..DownloadFigures::default()
-    };
-    world
-        .client
-        .set_status(&id, DownloadState::Downloading, 0.0, figures);
-
-    tokio::time::pause();
-    engine.tick_at(now()).await.unwrap();
-    tokio::time::advance(Duration::from_secs(2 * 3_600)).await;
-    engine.tick_at(now()).await.unwrap();
-    assert!(world.client.removed().is_empty(), "within 1 day");
-    saving.save("downloads.replace_not_started_after", json!("1h"));
-    engine.tick_at(now()).await.unwrap();
-    assert_eq!(world.client.removed(), [id], "past 1 hour");
+async fn replace_stalled_and_not_started_after_apply_at_the_next_check() {
+    for (setting, done, waited, limit) in [
+        ("replace_stalled_after", 50, 2 * 86_400, "1d"),
+        ("replace_not_started_after", 0, 2 * 3_600, "1h"),
+    ] {
+        let world = World::new();
+        let (engine, saving) = world.saving_engine(plugins(&world, dune()));
+        let missing = PartState::Missing;
+        let (want, _) = world.matched_film("Dune", 2021, "hd", missing, None).await;
+        engine.search_title(want.title.id).await.unwrap();
+        engine.tick_at(now()).await.unwrap();
+        let id = ClientDownloadId::new("fake-1");
+        assert_eq!(world.client.added().len(), 1, "added");
+        let figures = DownloadFigures {
+            bytes: Some(100),
+            bytes_done: Some(done),
+            ..DownloadFigures::default()
+        };
+        world.client.set_status(
+            &id,
+            DownloadState::Downloading,
+            done as f32 / 100.0,
+            figures,
+        );
+        tokio::time::pause();
+        engine.tick_at(now()).await.unwrap();
+        tokio::time::advance(Duration::from_secs(waited)).await;
+        engine.tick_at(now()).await.unwrap();
+        assert!(world.client.removed().is_empty(), "{setting}: the default");
+        saving.save(&format!("downloads.{setting}"), json!(limit));
+        engine.tick_at(now()).await.unwrap();
+        assert_eq!(world.client.removed(), [id], "{setting}: past {limit}");
+        tokio::time::resume();
+    }
 }
 
 #[tokio::test]

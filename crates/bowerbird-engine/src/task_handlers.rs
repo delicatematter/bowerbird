@@ -1127,14 +1127,16 @@ mod tests {
         (ran, start.elapsed())
     }
 
-    /// #2690, #2736: a Profile change still running after an hour quits and says so. A stuck
-    /// store call cannot stand in for it here: a paused clock does not move while a blocking
-    /// thread runs.
+    /// #2690, #2736: each says so when it quits. A stuck store call cannot stand in for the
+    /// work here: a paused clock does not move while a blocking thread runs.
     #[tokio::test(start_paused = true)]
-    async fn a_profile_change_that_has_not_ended_in_an_hour_quits() {
+    async fn a_profile_change_quits_after_an_hour_and_a_removal_after_10_minutes() {
         let quit = quits(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT).await;
         let reason = "the Profile change and its search did not end in an hour";
         assert_eq!(quit, (Err(reason.into()), Duration::from_secs(3600)));
+        let quit = quits(REMOVE_QUIT_AFTER, REMOVE_QUIT).await;
+        let reason = "the removal did not end in 10 minutes";
+        assert_eq!(quit, (Err(reason.into()), Duration::from_secs(600)));
     }
 
     /// #3179: two hours in a Tracker's line are not counted, so the search quits an hour after
@@ -1147,13 +1149,5 @@ mod tests {
         let quit = within_paced(SEARCH_QUIT_AFTER, SEARCH_QUIT, paced, stuck).await;
         assert_eq!(quit, Err(SEARCH_QUIT.into()));
         assert_eq!(start.elapsed(), Duration::from_secs(3 * 60 * 60));
-    }
-
-    /// #2690: a removal still running after 10 minutes quits and says so.
-    #[tokio::test(start_paused = true)]
-    async fn a_removal_that_has_not_ended_in_10_minutes_quits() {
-        let quit = quits(REMOVE_QUIT_AFTER, REMOVE_QUIT).await;
-        let reason = "the removal did not end in 10 minutes";
-        assert_eq!(quit, (Err(reason.into()), Duration::from_secs(600)));
     }
 }

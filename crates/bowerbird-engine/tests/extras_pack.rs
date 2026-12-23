@@ -201,22 +201,14 @@ fn sized(name: &str, bytes: u64) -> Release {
 const EXTRAS: &str = "Fernhollow.S01.EXTRAS.1080p.WEB-DL.AAC2.0.H.264-GRP";
 
 #[tokio::test(start_paused = true)]
-async fn an_extras_pack_is_refused_for_a_season_want() {
-    let h = Harness::wanted("Fernhollow", None, vec![sized(EXTRAS, 6 * GB)]).await;
-    assert_eq!(h.taken(), Vec::<String>::new());
-    for step in h.judged(EXTRAS).await {
-        assert_eq!(step["outcome"], "rejected", "{step:#}");
-        assert_eq!(step["reason"], EXTRAS_REFUSED, "{step:#}");
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_extras_pack_is_refused_for_an_episode_want() {
-    let h = Harness::wanted("Fernhollow", Some(&[1]), vec![sized(EXTRAS, GB)]).await;
-    assert_eq!(h.taken(), Vec::<String>::new());
-    for step in h.judged(EXTRAS).await {
-        assert_eq!(step["outcome"], "rejected", "{step:#}");
-        assert_eq!(step["reason"], EXTRAS_REFUSED, "{step:#}");
+async fn an_extras_pack_is_refused_for_a_season_or_an_episode_want() {
+    for (episodes, bytes) in [(None, 6 * GB), (Some(&[1][..]), GB)] {
+        let h = Harness::wanted("Fernhollow", episodes, vec![sized(EXTRAS, bytes)]).await;
+        assert_eq!(h.taken(), Vec::<String>::new(), "{episodes:?}");
+        for step in h.judged(EXTRAS).await {
+            assert_eq!(step["outcome"], "rejected", "{step:#}");
+            assert_eq!(step["reason"], EXTRAS_REFUSED, "{step:#}");
+        }
     }
 }
 

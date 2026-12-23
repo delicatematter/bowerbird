@@ -260,17 +260,31 @@ impl Library {
 const HARBOR: &str = "Harbor of Glass (2019)/Harbor of Glass (2019).mkv";
 const PAPER_HARBOR: &str = "Nora Quill - Paper Harbor (2018)/Nora Quill - Paper Harbor (2018).mkv";
 
-/// A file of Harbor of Glass holds 20 of its 120 minutes.
+/// A copy of Harbor of Glass that holds 20 of its 120 minutes, and a Paper Harbor that holds
+/// Quill and Lantern.
 #[tokio::test(start_paused = true)]
-async fn harbor_of_glass_20_of_120_minutes_reads_short() {
-    let library = Library::new(Vec::new());
-    let title_id =
-        (library.film("Harbor of Glass", 2019, 120, HARBOR, mkv(20 * MINUTE))).await;
-    library.scan().await;
-    assert_eq!(
-        library.findings(&title_id).await,
-        [json!(["short", 20, 120, null, null, false])]
-    );
+async fn a_film_far_from_its_listed_time_reads_short_or_long() {
+    for (name, year, listed, path, held, reads) in [
+        ("Harbor of Glass", 2019, 120, HARBOR, 20, "short"),
+        (
+            "Nora Quill: Paper Harbor",
+            2018,
+            57,
+            PAPER_HARBOR,
+            91,
+            "long",
+        ),
+    ] {
+        let library = Library::new(Vec::new());
+        let title_id = library
+            .film(name, year, listed, path, mkv(held * MINUTE))
+            .await;
+        library.scan().await;
+        assert_eq!(
+            library.findings(&title_id).await,
+            [json!([reads, held, listed, null, null, false])]
+        );
+    }
 }
 
 /// Kingdom of Heaven's Director's Cut runs a third over its listed time: an extended cut, no finding.
@@ -283,26 +297,6 @@ async fn kingdom_of_heaven_at_a_third_over_its_listed_time_reads_nothing() {
         .await;
     library.scan().await;
     assert_eq!(library.findings(&title_id).await, Vec::<Value>::new());
-}
-
-/// a special holding another film: 95 minutes against 60 listed.
-#[tokio::test(start_paused = true)]
-async fn paper_harbor_holding_95_of_60_minutes_reads_long() {
-    let library = Library::new(Vec::new());
-    let title_id = library
-        .film(
-            "Nora Quill: Paper Harbor",
-            2018,
-            57,
-            PAPER_HARBOR,
-            mkv(95 * MINUTE),
-        )
-        .await;
-    library.scan().await;
-    assert_eq!(
-        library.findings(&title_id).await,
-        [json!(["long", 95, 60, null, null, false])]
-    );
 }
 
 /// shorts that are not valid video: its headers do not parse at two
@@ -520,59 +514,27 @@ fn keep(kept: &str, dropped: &str) -> Value {
     }])
 }
 
-/// #3078: Keep this on the held file of a film with a second video. With deleting on, the
-/// second is deleted; with it off, it stays on disk, ignored, and no scan lists it again.
+/// #3078: Keep this on the held file of a film with a second video, or on the second. With
+/// deleting on, the other is deleted; with it off, it stays on disk, ignored, and no scan
+/// takes it in again.
 #[tokio::test(start_paused = true)]
-async fn keeping_the_held_film_drops_the_second_video() {
-    for deleting in [true, false] {
-        let library = Library::deleting(Vec::new(), deleting);
-        let title_id = tide_and_timber(&library).await;
-        library.apply(keep(TIDE, TIDE_DVD)).await;
-        library.scan().await;
-        assert_eq!(
-            library.held(&title_id).await,
-            [json!(TIDE)],
-            "{deleting}"
-        );
-        assert_eq!(library.on_disk(TIDE_DVD), !deleting, "{deleting}");
-        let ignored = if deleting {
-            json!(null)
-        } else {
-            json!([TIDE_DVD])
-        };
-        assert_eq!(
-            library.unmatched().await,
-            (Vec::new(), ignored),
-            "{deleting}"
-        );
-    }
-}
-
-/// #3078: Keep this on the second video makes it the film's file. The held file is deleted
-/// with deleting on; with it off, it stays on disk and no scan takes it in again.
-#[tokio::test(start_paused = true)]
-async fn keeping_the_second_video_makes_it_the_films_file() {
-    for deleting in [true, false] {
-        let library = Library::deleting(Vec::new(), deleting);
-        let title_id = tide_and_timber(&library).await;
-        library.apply(keep(TIDE_DVD, TIDE)).await;
-        library.scan().await;
-        assert_eq!(
-            library.held(&title_id).await,
-            [json!(TIDE_DVD)],
-            "{deleting}"
-        );
-        assert_eq!(library.on_disk(TIDE), !deleting, "{deleting}");
-        let ignored = if deleting {
-            json!(null)
-        } else {
-            json!([TIDE])
-        };
-        assert_eq!(
-            library.unmatched().await,
-            (Vec::new(), ignored),
-            "{deleting}"
-        );
+async fn keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other() {
+    for (kept, dropped) in [(TIDE, TIDE_DVD), (TIDE_DVD, TIDE)] {
+        for deleting in [true, false] {
+            let why = format!("{kept}, deleting: {deleting}");
+            let library = Library::deleting(Vec::new(), deleting);
+            let title_id = tide_and_timber(&library).await;
+            library.apply(keep(kept, dropped)).await;
+            library.scan().await;
+            assert_eq!(library.held(&title_id).await, [json!(kept)], "{why}");
+            assert_eq!(library.on_disk(dropped), !deleting, "{why}");
+            let ignored = if deleting {
+                json!(null)
+            } else {
+                json!([dropped])
+            };
+            assert_eq!(library.unmatched().await, (Vec::new(), ignored), "{why}");
+        }
     }
 }
 

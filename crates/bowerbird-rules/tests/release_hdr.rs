@@ -27,40 +27,60 @@ fn a_2160p_blu_ray_name_silent_on_hdr_reads_hdr10_from_its_source() {
     assert_eq!((season.hdr, season.hdr_from), from_source);
 }
 
+/// `HDR10P` is HDR10+, and HDR10+ named after HDR10 still counts.
 #[test]
-fn the_same_name_with_dv_reads_dolby_vision_from_its_name() {
+fn a_name_stating_dolby_vision_or_hdr10_plus_reads_it_from_the_name() {
+    for (name, read) in [
+        (
+            "Glass.Orchard.2019.2160p.BluRay.DV.x265-GRP",
+            Hdr::DolbyVision,
+        ),
+        (
+            "Glass.Orchard.2019.2160p.BluRay.HDR10Plus.x265-GRP",
+            Hdr::Hdr10Plus,
+        ),
+        (
+            "Glass Orchard 2019 Hybrid 2160p UHD BluRay DTS-HD MA 5 1 DV HDR10P x265-GRP",
+            Hdr::DolbyVisionHdr10Plus,
+        ),
+        (
+            "The Odyssey 2026 UHD BluRay 2160p DTS-HD MA 5 1 DV HDR10P HEVC HYBRID REMUX-FraMeSToR",
+            Hdr::DolbyVisionHdr10Plus,
+        ),
+        (
+            "Obsession 2025 HYBRID 2160p MA WEB-DL DDP5 1 Atmos DV HDR10P H 265-BYNDR",
+            Hdr::DolbyVisionHdr10Plus,
+        ),
+        ("Film.2023.2160p.WEB-DL.HDR10P.H.265-FLUX", Hdr::Hdr10Plus),
+        (
+            "Film 2026 2160p WEB-DL DDP5 1 Atmos DV HDR10 HDR10+ H 265-GRP",
+            Hdr::DolbyVisionHdr10Plus,
+        ),
+        (
+            "Film 2026 2160p WEB-DL HDR HDR10Plus H 265-GRP",
+            Hdr::Hdr10Plus,
+        ),
+    ] {
+        assert_eq!(hdr(name), (Some(read), Some(HdrFrom::Name)), "{name}");
+    }
+    let show = ShowParser
+        .parse("Silo 2023 S03 2160p WEBRip DV HDR10P DDPA 5 1 x265-cTurtle")
+        .quality;
     assert_eq!(
-        hdr("Glass.Orchard.2019.2160p.BluRay.DV.x265-GRP"),
-        (Some(Hdr::DolbyVision), Some(HdrFrom::Name))
-    );
-    assert_eq!(
-        hdr("Glass.Orchard.2019.2160p.BluRay.HDR10Plus.x265-GRP"),
-        (Some(Hdr::Hdr10Plus), Some(HdrFrom::Name))
+        (show.hdr, show.hdr_from),
+        (Some(Hdr::DolbyVisionHdr10Plus), Some(HdrFrom::Name))
     );
 }
 
 #[test]
-fn a_2160p_web_dl_name_silent_on_hdr_reads_sdr() {
-    assert_eq!(
-        hdr("Glass.Orchard.2019.2160p.WEB-DL.DDP5.1.x265-GRP"),
-        (None, None)
-    );
-}
-
-#[test]
-fn a_1080p_blu_ray_name_silent_on_hdr_reads_sdr() {
-    assert_eq!(
-        hdr("Glass.Orchard.2019.1080p.BluRay.x264-GRP"),
-        (None, None)
-    );
-}
-
-#[test]
-fn a_2160p_blu_ray_name_stating_sdr_reads_sdr() {
-    assert_eq!(
-        hdr("Glass.Orchard.2019.2160p.BluRay.SDR.x265-GRP"),
-        (None, None)
-    );
+fn a_silent_name_off_a_2160p_disc_or_one_stating_sdr_reads_sdr() {
+    for name in [
+        "Glass.Orchard.2019.2160p.WEB-DL.DDP5.1.x265-GRP",
+        "Glass.Orchard.2019.1080p.BluRay.x264-GRP",
+        "Glass.Orchard.2019.2160p.BluRay.SDR.x265-GRP",
+    ] {
+        assert_eq!(hdr(name), (None, None), "{name}");
+    }
 }
 
 /// BEHAVIORS 8.1: a file's name proves only the HDR it states.
@@ -91,38 +111,6 @@ fn a_disc_image_named_as_a_2160p_blu_ray_silent_on_hdr_reads_hdr10_from_its_sour
             "{path}"
         );
     }
-}
-
-#[test]
-fn an_hdr10p_name_reads_hdr10_plus() {
-    let dv_plus = (Some(Hdr::DolbyVisionHdr10Plus), Some(HdrFrom::Name));
-    for name in [
-        "Glass Orchard 2019 Hybrid 2160p UHD BluRay DTS-HD MA 5 1 DV HDR10P x265-GRP",
-        "The Odyssey 2026 UHD BluRay 2160p DTS-HD MA 5 1 DV HDR10P HEVC HYBRID REMUX-FraMeSToR",
-        "Obsession 2025 HYBRID 2160p MA WEB-DL DDP5 1 Atmos DV HDR10P H 265-BYNDR",
-    ] {
-        assert_eq!(hdr(name), dv_plus, "{name}");
-    }
-    let show = ShowParser
-        .parse("Silo 2023 S03 2160p WEBRip DV HDR10P DDPA 5 1 x265-cTurtle")
-        .quality;
-    assert_eq!((show.hdr, show.hdr_from), dv_plus);
-    assert_eq!(
-        hdr("Film.2023.2160p.WEB-DL.HDR10P.H.265-FLUX"),
-        (Some(Hdr::Hdr10Plus), Some(HdrFrom::Name))
-    );
-}
-
-#[test]
-fn hdr10_plus_named_after_hdr10_still_reads_hdr10_plus() {
-    assert_eq!(
-        hdr("Film 2026 2160p WEB-DL DDP5 1 Atmos DV HDR10 HDR10+ H 265-GRP"),
-        (Some(Hdr::DolbyVisionHdr10Plus), Some(HdrFrom::Name))
-    );
-    assert_eq!(
-        hdr("Film 2026 2160p WEB-DL HDR HDR10Plus H 265-GRP"),
-        (Some(Hdr::Hdr10Plus), Some(HdrFrom::Name))
-    );
 }
 
 /// #2935: an upscale reads HDR only from its name.

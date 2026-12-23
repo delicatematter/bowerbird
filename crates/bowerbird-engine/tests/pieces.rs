@@ -208,37 +208,42 @@ fn avi_running(minutes: u32, pad: usize) -> Vec<u8> {
     avi
 }
 
-/// #1462: CD1 runs 58 of the film's 112 minutes, over half, and was placed as the film.
+/// #1462, #1492: numbered by name, or by folder alone. CD1 runs 58 of the film's 112 minutes,
+/// over half, and was placed as the film.
 #[tokio::test]
 async fn a_film_on_two_discs_is_placed_as_both_pieces() {
-    let h = hunt();
-    let (state, steps) = h
-        .deliver(&[
-            ("CD1/grains-dustsea-cd1.avi", avi_running(58, 100)),
-            ("CD2/grains-dustsea-cd2.avi", avi_running(54, 0)),
-        ])
-        .await;
-    assert_eq!(h.files(), [CD1, CD2], "{steps:#?}");
-    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(h.want_state().await, WantState::Available);
-    assert!(
-        steps.contains(
-            &"verify Ok: grains-dustsea-cd1.avi + grains-dustsea-cd2.avi: 1 hr 52 mins, 1920x800"
-                .to_owned()
+    for (cd1, cd2, named) in [
+        (
+            "CD1/grains-dustsea-cd1.avi",
+            "CD2/grains-dustsea-cd2.avi",
+            "grains-dustsea-cd1.avi + grains-dustsea-cd2.avi",
         ),
-        "{steps:#?}"
-    );
-    let pieces = vec![(CD1.to_owned(), Some(1)), (CD2.to_owned(), Some(2))];
-    assert_eq!(h.live().await, pieces);
-
-    // A scan reads them back as the one film they were placed as.
-    let scanned = h.engine.scan_library().await.unwrap().unwrap();
-    let media = scanned.media_paths.values().next().unwrap();
-    assert_eq!(
-        (media.refused.as_ref(), media.unmatched, media.known),
-        (None, 0, 1)
-    );
-    assert_eq!(h.live().await, pieces);
+        (
+            "CD1/grains-dustsea.avi",
+            "CD2/grains-dustsea.avi",
+            "CD1/grains-dustsea.avi + CD2/grains-dustsea.avi",
+        ),
+    ] {
+        let h = hunt();
+        let (state, steps) = h
+            .deliver(&[(cd1, avi_running(58, 100)), (cd2, avi_running(54, 0))])
+            .await;
+        assert_eq!(h.files(), [CD1, CD2], "{steps:#?}");
+        assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+        assert_eq!(h.want_state().await, WantState::Available);
+        let verified = format!("verify Ok: {named}: 1 hr 52 mins, 1920x800");
+        assert!(steps.contains(&verified), "{steps:#?}");
+        let pieces = vec![(CD1.to_owned(), Some(1)), (CD2.to_owned(), Some(2))];
+        assert_eq!(h.live().await, pieces);
+        // A scan reads them back as the one film they were placed as.
+        let scanned = h.engine.scan_library().await.unwrap().unwrap();
+        let media = scanned.media_paths.values().next().unwrap();
+        assert_eq!(
+            (media.refused.as_ref(), media.unmatched, media.known),
+            (None, 0, 1)
+        );
+        assert_eq!(h.live().await, pieces);
+    }
 }
 
 /// #1676: a film whose title carries `Part 2`, on two discs: both pieces are placed.
@@ -277,75 +282,64 @@ async fn files_numbered_two_ways_are_refused() {
     assert!(h.files().is_empty(), "{steps:#?}");
 }
 
-/// #1492: the pieces share one file name, numbered only by their folders. CD1 runs over
-/// half the film and was placed as the film.
+/// Two feature-length videos numbered by folder are two films, not one cut in two. `part`
+/// pieces of 58 and 54 minutes may be two films of one story (8.9).
 #[tokio::test]
-async fn pieces_numbered_by_their_folders_are_placed_as_both() {
-    let h = hunt();
-    let (state, steps) = h
-        .deliver(&[
-            ("CD1/grains-dustsea.avi", avi_running(58, 100)),
-            ("CD2/grains-dustsea.avi", avi_running(54, 0)),
-        ])
-        .await;
-    assert_eq!(h.files(), [CD1, CD2], "{steps:#?}");
-    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(h.want_state().await, WantState::Available);
-    assert!(
-        steps.contains(
-            &"verify Ok: CD1/grains-dustsea.avi + CD2/grains-dustsea.avi: 1 hr 52 mins, 1920x800"
-                .to_owned()
-        ),
-        "{steps:#?}"
-    );
-    let pieces = vec![(CD1.to_owned(), Some(1)), (CD2.to_owned(), Some(2))];
-    assert_eq!(h.live().await, pieces);
-    let scanned = h.engine.scan_library().await.unwrap().unwrap();
-    let media = scanned.media_paths.values().next().unwrap();
-    assert_eq!(
-        (media.refused.as_ref(), media.unmatched, media.known),
-        (None, 0, 1)
-    );
-    assert_eq!(h.live().await, pieces);
+async fn long_numbered_videos_are_refused_as_not_certainly_one_film() {
+    for [(first, runs), (second, then_runs)] in [
+        [
+            ("Disc 1/grains-dustsea.avi", 112),
+            ("Disc 2/grains-dustsea.avi", 100),
+        ],
+        [
+            ("grains-dustsea-part1.avi", 58),
+            ("grains-dustsea-part2.avi", 54),
+        ],
+    ] {
+        let h = hunt();
+        let videos = [
+            (first, avi_running(runs, 100)),
+            (second, avi_running(then_runs, 0)),
+        ];
+        let (state, steps) = h.deliver(&videos).await;
+        assert!(h.files().is_empty(), "{steps:#?}");
+        assert_ne!(state, JobState::Succeeded);
+        let refused =
+            format!("verify Rejected: {first} + {second}: numbered pieces, not certainly one film");
+        assert!(steps.contains(&refused), "{steps:#?}");
+    }
 }
 
-/// Two feature-length videos numbered by folder are two films, not one cut in two.
 #[tokio::test]
-async fn two_films_numbered_by_their_folders_are_refused() {
-    let h = hunt();
-    let (state, steps) = h
-        .deliver(&[
-            ("Disc 1/grains-dustsea.avi", avi_running(112, 100)),
-            ("Disc 2/grains-dustsea.avi", avi_running(100, 0)),
-        ])
-        .await;
-    assert!(h.files().is_empty(), "{steps:#?}");
-    assert_ne!(state, JobState::Succeeded);
-    assert!(
-        steps.contains(
-            &"verify Rejected: Disc 1/grains-dustsea.avi + Disc 2/grains-dustsea.avi: \
-              numbered pieces, not certainly one film"
-                .to_owned()
+async fn a_whole_film_beside_another_video_is_placed_alone() {
+    for (film, pad, other, runs) in [
+        // The same file name in folders without a number: the film and a copy, not pieces.
+        (
+            "Main/grains-dustsea.avi",
+            100,
+            "Extras/grains-dustsea.avi",
+            54,
         ),
-        "{steps:#?}"
-    );
-}
-
-/// The same file name in folders without a number is the film and a copy, not pieces.
-#[tokio::test]
-async fn alike_names_in_unnumbered_folders_place_the_largest() {
-    let h = hunt();
-    let (state, steps) = h
-        .deliver(&[
-            ("Main/grains-dustsea.avi", avi_running(112, 100)),
-            ("Extras/grains-dustsea.avi", avi_running(54, 0)),
-        ])
-        .await;
-    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(
-        h.files(),
-        ["Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p].avi"]
-    );
+        ("grains-dustsea.avi", 0, "grains-dustsea.making.of.avi", 58),
+        // A two-disc edition, its bonus on Disc 2: the film runs its full length.
+        (
+            "Disc 1/grains-dustsea.avi",
+            100,
+            "Disc 2/grains-dustsea-bonus.avi",
+            20,
+        ),
+    ] {
+        let h = hunt();
+        let (state, steps) = h
+            .deliver(&[(film, avi_running(112, pad)), (other, avi_running(runs, 0))])
+            .await;
+        assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+        assert_eq!(
+            h.files(),
+            ["Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p].avi"],
+            "{steps:#?}"
+        );
+    }
 }
 
 /// Each piece is over the sample floor, but together they run 50 of 112 minutes.
@@ -368,45 +362,6 @@ async fn pieces_under_half_the_film_together_are_refused() {
              under half the film's 1 hr 52 mins"
         ),
         "{steps:#?}"
-    );
-}
-
-/// `part` pieces of 58 and 54 minutes may be two films of one story (8.9).
-#[tokio::test]
-async fn long_parts_are_refused_as_not_certainly_one_film() {
-    let h = hunt();
-    let (state, steps) = h
-        .deliver(&[
-            ("grains-dustsea-part1.avi", avi_running(58, 100)),
-            ("grains-dustsea-part2.avi", avi_running(54, 0)),
-        ])
-        .await;
-    assert!(h.files().is_empty(), "{steps:#?}");
-    assert_ne!(state, JobState::Succeeded);
-    assert!(
-        steps.contains(
-            &"verify Rejected: grains-dustsea-part1.avi + grains-dustsea-part2.avi: \
-              numbered pieces, not certainly one film"
-                .to_owned()
-        ),
-        "{steps:#?}"
-    );
-}
-
-/// An hour-long extra beside the film is not a piece of it.
-#[tokio::test]
-async fn a_long_extra_beside_the_film_is_left_out() {
-    let h = hunt();
-    let (state, steps) = h
-        .deliver(&[
-            ("grains-dustsea.avi", avi_running(112, 0)),
-            ("grains-dustsea.making.of.avi", avi_running(58, 0)),
-        ])
-        .await;
-    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(
-        h.files(),
-        ["Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p].avi"]
     );
 }
 
@@ -714,27 +669,26 @@ async fn an_episode_in_numbered_pieces_is_refused() {
     );
 }
 
-/// A story told over two episodes may name them `Part 1` and `Part 2`: each is whole.
+/// A story told over two episodes may name them `Part 1` and `Part 2`, and a box set's discs
+/// hold whole episodes.
 #[tokio::test]
-async fn two_episodes_named_part_1_and_part_2_are_both_placed() {
-    let h = hunt_for(PACK);
-    let (state, steps) = h
-        .deliver_show(
-            &[(1, 1), (1, 2)],
-            &[
-                (
-                    "Quiet.Hollow.S01E01.The.Flood.Part.1.avi",
-                    avi_running(50, 100),
-                ),
-                (
-                    "Quiet.Hollow.S01E02.The.Flood.Part.2.avi",
-                    avi_running(50, 0),
-                ),
-            ],
-        )
-        .await;
-    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(h.files().len(), 2, "{steps:#?}");
+async fn episodes_named_part_1_and_2_or_in_a_disc_folder_are_each_whole() {
+    for [first, second] in [
+        [
+            "Quiet.Hollow.S01E01.The.Flood.Part.1.avi",
+            "Quiet.Hollow.S01E02.The.Flood.Part.2.avi",
+        ],
+        [
+            "Disc 1/Quiet.Hollow.S01E01.avi",
+            "Disc 1/Quiet.Hollow.S01E02.avi",
+        ],
+    ] {
+        let h = hunt_for(PACK);
+        let videos = [(first, avi_running(50, 100)), (second, avi_running(50, 0))];
+        let (state, steps) = h.deliver_show(&[(1, 1), (1, 2)], &videos).await;
+        assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+        assert_eq!(h.files().len(), 2, "{steps:#?}");
+    }
 }
 
 /// One episode in pieces refuses the pack: the whole episode beside it is not placed.
@@ -763,71 +717,27 @@ async fn a_pack_with_one_episode_in_pieces_places_nothing() {
     );
 }
 
-/// #1540: cd1 alone runs 58 of 112 minutes, over half, and was placed as the film.
+/// #1540, #1677: cd1 alone runs 58 of 112 minutes, over half, and was placed as the film. The
+/// disc's number may be in its folder only. A disc of an uneven two runs 80, under three
+/// quarters.
 #[tokio::test]
-async fn one_disc_of_a_film_is_refused() {
-    let h = hunt();
-    let (state, steps) = h
-        .deliver(&[("grains-dustsea-cd1.avi", avi_running(58, 0))])
-        .await;
-    assert!(h.files().is_empty(), "{steps:#?}");
-    assert_ne!(state, JobState::Succeeded);
-    assert_ne!(h.want_state().await, WantState::Available);
-    assert!(
-        steps.iter().any(|s| s.starts_with("matcher Rejected: ")
-            && s.ends_with("/grains-dustsea-cd1.avi: one disc, not the whole film")),
-        "{steps:#?}"
-    );
-}
-
-/// #1540: the disc's number is in its folder only.
-#[tokio::test]
-async fn one_disc_numbered_by_its_folder_is_refused() {
-    let h = hunt();
-    let (state, steps) = h
-        .deliver(&[("CD2/grains-dustsea.avi", avi_running(58, 0))])
-        .await;
-    assert!(h.files().is_empty(), "{steps:#?}");
-    assert_ne!(state, JobState::Succeeded);
-    assert!(
-        steps.iter().any(|s| s.starts_with("matcher Rejected: ")
-            && s.ends_with("/CD2/grains-dustsea.avi: one disc, not the whole film")),
-        "{steps:#?}"
-    );
-}
-
-/// A two-disc edition: the whole film on Disc 1, a bonus on Disc 2. The film runs its full
-/// length, so it is not one disc of it.
-#[tokio::test]
-async fn a_whole_film_in_a_disc_1_folder_is_placed() {
-    let h = hunt();
-    let (state, steps) = h
-        .deliver(&[
-            ("Disc 1/grains-dustsea.avi", avi_running(112, 100)),
-            ("Disc 2/grains-dustsea-bonus.avi", avi_running(20, 0)),
-        ])
-        .await;
-    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(
-        h.files(),
-        ["Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p].avi"]
-    );
-}
-
-/// #1677: a disc of an uneven two runs 80 of 112 minutes, under three quarters.
-#[tokio::test]
-async fn a_long_disc_of_a_film_is_refused() {
-    let h = hunt();
-    let (state, steps) = h
-        .deliver(&[("Disc 1/grains-dustsea.avi", avi_running(80, 0))])
-        .await;
-    assert!(h.files().is_empty(), "{steps:#?}");
-    assert_ne!(state, JobState::Succeeded);
-    assert!(
-        steps.iter().any(|s| s.starts_with("matcher Rejected: ")
-            && s.ends_with("/Disc 1/grains-dustsea.avi: one disc, not the whole film")),
-        "{steps:#?}"
-    );
+async fn one_disc_of_a_film_is_refused_however_long() {
+    for (name, runs) in [
+        ("grains-dustsea-cd1.avi", 58),
+        ("CD2/grains-dustsea.avi", 58),
+        ("Disc 1/grains-dustsea.avi", 80),
+    ] {
+        let h = hunt();
+        let (state, steps) = h.deliver(&[(name, avi_running(runs, 0))]).await;
+        assert!(h.files().is_empty(), "{steps:#?}");
+        assert_ne!(state, JobState::Succeeded);
+        assert_ne!(h.want_state().await, WantState::Available, "{name}");
+        let refused = format!("/{name}: one disc, not the whole film");
+        assert!(
+            (steps.iter()).any(|s| s.starts_with("matcher Rejected: ") && s.ends_with(&refused)),
+            "{steps:#?}"
+        );
+    }
 }
 
 /// #1677: with no listed running time, a full-length disc cannot show it is the whole film.
@@ -894,21 +804,4 @@ async fn one_disc_of_an_episode_is_refused() {
             && s.ends_with("/Quiet.Hollow.S01E01.cd1.avi: one disc, not the whole episode")),
         "{steps:#?}"
     );
-}
-
-/// A box set's discs hold whole episodes: a disc folder is no piece of one.
-#[tokio::test]
-async fn episodes_in_a_box_sets_disc_folder_are_placed() {
-    let h = hunt_for(PACK);
-    let (state, steps) = h
-        .deliver_show(
-            &[(1, 1), (1, 2)],
-            &[
-                ("Disc 1/Quiet.Hollow.S01E01.avi", avi_running(50, 100)),
-                ("Disc 1/Quiet.Hollow.S01E02.avi", avi_running(50, 0)),
-            ],
-        )
-        .await;
-    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(h.files().len(), 2, "{steps:#?}");
 }

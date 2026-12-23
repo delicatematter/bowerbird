@@ -134,49 +134,33 @@ fn said(steps: &[StepResult]) -> Vec<String> {
         .collect()
 }
 
-/// One episode whose video carries the group's prefix and a short name for the show.
+/// One episode whose video carries the group's prefix, then a short name for the show or the
+/// whole one.
 #[tokio::test]
 async fn a_scene_episode_named_by_its_group_is_placed() {
-    let name = "Lantern.Field.S01E03.1080p.BluRay.x264-KESTREL";
-    let s = scene(vec![release_from("fake", name)]);
-    let want = s
-        .world
-        .matched_show("Lantern Field", 2022, "hd", &[(1, 3)], None)
-        .await;
-    let jobs = s.engine.search(want.id.clone()).await.unwrap();
-    s.engine.tick().await.unwrap();
-    assert_eq!(s.world.client.added().len(), 1);
-    let files = vec![
-        s.download(
-            &format!("{name}/kestrel-lf.s01e03.1080p.zip"),
-            &zip_of(&[("kestrel-lf.s01e03.1080p.avi", FILM)]),
-        ),
-        s.download(
-            &format!("{name}/Sample/kestrel-lf.s01e03.1080p-sample.avi"),
-            SAMPLE,
-        ),
-    ];
-    let (placed, steps) = s.finish(files, &jobs[0]).await;
-    assert_eq!(placed.len(), 1, "{steps:#?}");
-}
-
-/// One episode, the group's prefix before the whole show name.
-#[tokio::test]
-async fn a_scene_episode_with_the_full_name_after_the_group_is_placed() {
-    let name = "Lantern.Field.S01E03.1080p.BluRay.x264-KESTREL";
-    let s = scene(vec![release_from("fake", name)]);
-    let want = s
-        .world
-        .matched_show("Lantern Field", 2022, "hd", &[(1, 3)], None)
-        .await;
-    let jobs = s.engine.search(want.id.clone()).await.unwrap();
-    s.engine.tick().await.unwrap();
-    let files = vec![s.download(
-        &format!("{name}/kestrel-lanternfield.s01e03.1080p.zip"),
-        &zip_of(&[("kestrel-lanternfield.s01e03.1080p.avi", FILM)]),
-    )];
-    let (placed, steps) = s.finish(files, &jobs[0]).await;
-    assert_eq!(placed.len(), 1, "{steps:#?}");
+    for (stem, sample) in [("kestrel-lf", true), ("kestrel-lanternfield", false)] {
+        let name = "Lantern.Field.S01E03.1080p.BluRay.x264-KESTREL";
+        let s = scene(vec![release_from("fake", name)]);
+        let want = s
+            .world
+            .matched_show("Lantern Field", 2022, "hd", &[(1, 3)], None)
+            .await;
+        let jobs = s.engine.search(want.id.clone()).await.unwrap();
+        s.engine.tick().await.unwrap();
+        assert_eq!(s.world.client.added().len(), 1);
+        let mut files = vec![s.download(
+            &format!("{name}/{stem}.s01e03.1080p.zip"),
+            &zip_of(&[(&format!("{stem}.s01e03.1080p.avi"), FILM)]),
+        )];
+        if sample {
+            files.push(s.download(
+                &format!("{name}/Sample/{stem}.s01e03.1080p-sample.avi"),
+                SAMPLE,
+            ));
+        }
+        let (placed, steps) = s.finish(files, &jobs[0]).await;
+        assert_eq!(placed.len(), 1, "{stem}: {steps:#?}");
+    }
 }
 
 /// A season pack whose videos are all named by the group.

@@ -520,12 +520,8 @@ async fn stalled(done: u64) {
 }
 
 #[tokio::test]
-async fn stalled_at_nothing_is_removed_at_once_under_every_rule() {
+async fn stalled_at_nothing_or_part_way_is_removed_at_once_under_every_rule() {
     stalled(0).await;
-}
-
-#[tokio::test]
-async fn stalled_part_way_is_removed_at_once_under_every_rule() {
     stalled(50).await;
 }
 
