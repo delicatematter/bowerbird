@@ -1,0 +1,4 @@
+[env]
+# SQLite otherwise counts every allocation under one lock for the whole process: tests in parallel
+# spent most of their CPU time waiting for it. Nothing reads the count.
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"

@@ -484,6 +484,38 @@ async fn upgrades_turned_back_on_search_at_once() {
     );
 }
 
+/// Unlocking is no ask for the best again: an episode a person picked stays their choice, and
+/// only the others are searched.
+#[tokio::test(start_paused = true)]
+async fn unlocking_a_show_searches_for_no_episode_a_person_picked() {
+    let h = Harness::new(&[1, 2, 3], &[]);
+    h.import_locked().await;
+    let title_id = h.title_id().await;
+    let id = title_id.clone();
+    (h.world.store)
+        .call(move |c| {
+            let mut picked = want::parts(c, &id)?;
+            picked.retain(|part| part.number != Some(3));
+            let picked: Vec<PartId> = picked.into_iter().map(|part| part.id).collect();
+            want::set_picked(c, &picked, true)
+        })
+        .await
+        .unwrap();
+    h.engine.pace_at(now()).await;
+
+    let unlock = json!({ "title_id": title_id, "locked": false });
+    h.call("title_set", unlock).await;
+    let searched: Vec<Option<u32>> = (h.world.store)
+        .call(|c| {
+            let mut statement = c.prepare("SELECT part_id FROM job_part")?;
+            let ids = statement.query_map([], |row| row.get(0))?;
+            ids.map(|id| Ok(want::part(c, &id?)?.number)).collect()
+        })
+        .await
+        .unwrap();
+    assert_eq!(searched, [Some(3)]);
+}
+
 /// #2163: one `title_set` with a Profile and locked off searches a held show at once
 /// with one season search, whether it had that Profile and a Want or neither. `want_get` and
 /// Activity say so alike. Called again it searches nothing: one search per season per change.

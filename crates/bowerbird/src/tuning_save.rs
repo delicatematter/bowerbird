@@ -132,10 +132,12 @@ fn numbers_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> B
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, ReleaseId, TitleId, UserId};
+    use bowerbird_core::id::{
+        IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, UserId,
+    };
     use bowerbird_core::{
-        Access, CallContext, Caller, DownloadLink, EventBus, ExternalIds, Kind, LibraryPath,
-        PartState, Quality, Release, Resolution, Scope, Source,
+        Access, CallContext, Caller, DownloadLink, EventBus, ExternalIds, FileNumbering, Kind,
+        LibraryPath, PartNumber, PartState, Quality, Release, Resolution, Scope, Source,
     };
     use bowerbird_library::media_file;
     use bowerbird_wants::want::{self, NewWant};
@@ -299,12 +301,19 @@ mod tests {
     /// Gives the film an English 1080p file of 8 GB, from `source`, off `tracker` when it came
     /// from one.
     async fn hold(app: &crate::App, title_id: &TitleId, source: Source, tracker: Option<&str>) {
-        let from = tracker.map(|id| release(id, "Some.Film.2019.1080p.English-X", 8));
         let title_id = title_id.clone();
+        let part_id = (app.store)
+            .call(move |c| want::film_part(c, &title_id))
+            .await
+            .expect("film's Part");
+        hold_part(app, part_id, source, tracker).await;
+    }
+
+    async fn hold_part(app: &crate::App, part_id: PartId, source: Source, tracker: Option<&str>) {
+        let from = tracker.map(|id| release(id, "Some.Film.2019.1080p.English-X", 8));
         (app.store)
             .call(move |c| {
-                let part_id = want::film_part(c, &title_id)?;
-                let path = LibraryPath::new(format!("{title_id}/Some.Film.2019.1080p.English.mkv"));
+                let path = LibraryPath::new(format!("{part_id}/Some.Film.2019.1080p.English.mkv"));
                 let media_path = MediaPathId::new("films");
                 let file = media_file::NewMediaFile {
                     quality: Quality {
@@ -402,6 +411,59 @@ mod tests {
             assert_eq!(offered, expected, "{what}");
             let count = planned["searches"].as_u64().unwrap_or(0);
             assert_eq!(count, offered.len() as u64, "{what}: {planned}");
+        }
+    }
+
+    /// A show whose only episode off Tracker `ok` was picked: less for that Tracker lets no
+    /// other of its files be replaced, so the show is offered only while nothing is picked.
+    #[tokio::test]
+    async fn a_number_that_reaches_only_a_picked_episode_offers_no_show() {
+        for picked in [false, true] {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let app = films(dir.path()).await;
+            let threshold = json!({"values": {"scoring.shows_upgrade_threshold": 100}});
+            call(&app, "settings_save", threshold).await;
+            let parts = (app.store)
+                .call(move |c| {
+                    let new = NewWant {
+                        kind: Kind::Show,
+                        name: "Fir Cove".to_owned(),
+                        year: Some(2019),
+                        ids: ExternalIds {
+                            tmdb_id: Some(7),
+                            ..ExternalIds::default()
+                        },
+                        scope: Scope::seasons([1].into(), false),
+                        profile_id: ProfileId::new("mine"),
+                    };
+                    let added = want::add(c, &EventBus::default(), new, "local")?;
+                    c.execute(
+                        "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-11T00:00:00Z')
+                         WHERE id = ?1",
+                        [&added.id],
+                    )?;
+                    let mut parts = Vec::new();
+                    for number in [1, 2] {
+                        let at = FileNumbering::Numbered(PartNumber { season: 1, number });
+                        parts.push(want::show_part(c, &added.title.id, &at)?);
+                    }
+                    Ok(parts)
+                })
+                .await
+                .expect("show added");
+            hold_part(&app, parts[0].clone(), Source::WebDl, Some("ok")).await;
+            hold_part(&app, parts[1].clone(), Source::WebDl, None).await;
+            (app.store)
+                .call(move |c| want::set_picked(c, &parts[..1], picked))
+                .await
+                .expect("first episode picked");
+
+            let mut less = tracker(0);
+            less["item"]["show_points"] = json!(-50);
+            let saved = call(&app, "settings_save", json!({"config": [less]})).await;
+            assert_eq!(saved["errors"], json!([]), "{saved}");
+            let expected: &[&str] = if picked { &[] } else { &["Fir Cove"] };
+            assert_eq!(offered(&app).await, expected, "picked: {picked}");
         }
     }
 

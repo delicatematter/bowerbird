@@ -8095,6 +8095,40 @@ mod tests {
         .await;
     }
 
+    /// What a Feed and the backlog search may replace: neither an open Want's file nor a done
+    /// one's while the film is Locked or its file picked.
+    #[tokio::test]
+    async fn no_locked_or_picked_file_is_offered_for_an_upgrade() {
+        with_store(|connection| {
+            let mut offered = Vec::new();
+            let states = [(1, false, false), (2, true, false), (3, false, true)];
+            for (tmdb_id, locked, picked) in states {
+                let bus = EventBus::default();
+                let ids = ExternalIds {
+                    tmdb_id: Some(tmdb_id),
+                    ..ExternalIds::default()
+                };
+                let want = add(connection, &bus, NewWant { ids, ..input() }, "local")?;
+                let part_id = film_part(connection, &want.title.id)?;
+                place(connection, &part_id)?;
+                set_picked(connection, std::slice::from_ref(&part_id), picked)?;
+                edit_title(connection, &want.title.id, |title| title.locked = locked)?;
+                for done in [true, false] {
+                    edit_want(connection, &want.id, |want| {
+                        want.matched_at = Some(TODAY.into());
+                        want.done_at = done.then(|| TODAY.into());
+                    })?;
+                    let mut found = available(connection)?;
+                    found.extend(available_done(connection)?);
+                    offered.push(found.iter().any(|found| found.part.id == part_id));
+                }
+            }
+            assert_eq!(offered, [true, true, false, false, false, false]);
+            Ok(())
+        })
+        .await;
+    }
+
     #[tokio::test]
     async fn a_new_episode_joins_the_one_want_and_without_one_is_skipped() {
         with_store(|connection| {

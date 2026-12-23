@@ -5,7 +5,7 @@ name: rust-cache
 on:
   push:
     branches: [main]
-    paths: [Cargo.lock, "**/Cargo.toml", rust-toolchain.toml, .github/workflows/rust-cache.yml]
+    paths: [Cargo.lock, "**/Cargo.toml", .cargo/config.toml, rust-toolchain.toml, .github/workflows/rust-cache.yml]
   # Tries again for an architecture no job landed on, and brings back an evicted cache.
   schedule:
     - cron: "41 * * * *"

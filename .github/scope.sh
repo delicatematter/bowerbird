@@ -10,6 +10,6 @@ if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF_NAME" != main 
   changed=$(git diff --name-only "$(git merge-base origin/main HEAD)" HEAD)
   echo "$changed" >&2
   grep -qvE '^(ui|docs|site)/|^[^/]+\.md$' <<<"$changed" || tests=pages
-  grep -qE '(^|/)Cargo\.(toml|lock)$|(^|/)build\.rs$|^rust-toolchain\.toml$|^\.github/' <<<"$changed" || link=false
+  grep -qE '(^|/)Cargo\.(toml|lock)$|(^|/)build\.rs$|^rust-toolchain\.toml$|^\.cargo/|^\.github/' <<<"$changed" || link=false
 fi
 printf 'tests=%s\nlink=%s\n' "$tests" "$link"
