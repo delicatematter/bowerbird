@@ -1,6 +1,6 @@
 //! `docs/adapters.md`, followed step by step: every example block is sent to the
 //! operation its step names, against a site of the test's own, so the page cannot drift
-//! from what Bowerbird does.
+//! from what Bowerbird does. The worked example of `ADD_TRACKER.md` is run too.
 
 use std::sync::{Arc, Mutex};
 
@@ -12,19 +12,25 @@ use serde_json::{Value, json};
 
 const PAGE: &str = include_str!("../../../docs/adapters.md");
 
+const ADD_TRACKER: &str = include_str!("../../../ADD_TRACKER.md");
+
 /// The page's own address for the site, which a live step swaps for the test's site.
 const SITE: &str = "https://tracker.example/";
 
-/// The fenced block after `<!-- example: <label> -->`.
 fn block(label: &str) -> &'static str {
+    block_of(PAGE, label)
+}
+
+/// The fenced block after `<!-- example: <label> -->`.
+fn block_of(page: &'static str, label: &str) -> &'static str {
     let marker = format!("<!-- example: {label} -->\n");
     assert_eq!(
-        PAGE.matches(&marker).count(),
+        page.matches(&marker).count(),
         1,
         "one block labeled {label}"
     );
-    let start = PAGE.find(&marker).expect("the page has the block") + marker.len();
-    let fenced = &PAGE[start..];
+    let start = page.find(&marker).expect("the page has the block") + marker.len();
+    let fenced = &page[start..];
     let body = &fenced[fenced.find('\n').expect("a fence line") + 1..];
     &body[..body.find("\n```").expect("a closing fence") + 1]
 }
@@ -58,6 +64,20 @@ async fn call(app: &crate::App, name: &str, input: Value) -> Value {
         Ok(answer) => answer,
         Err(error) => panic!("{name}: {error:?}"),
     }
+}
+
+#[tokio::test]
+async fn the_example_of_add_tracker_reads_its_pages() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = crate::app_in(dir.path());
+    let adapter: Value =
+        serde_saphyr::from_str(block_of(ADD_TRACKER, "adapter")).expect("the Adapter is YAML");
+    let recorded = block_of(ADD_TRACKER, "adapter_check").replace("ADAPTER", &adapter.to_string());
+    let recorded = serde_json::from_str(&recorded).expect("the input is JSON");
+    let answer = call(&app, "adapter_check", recorded).await;
+    let shown = serde_json::from_str(block_of(ADD_TRACKER, "adapter_check answer"))
+        .expect("the answer is JSON");
+    assert!(holds(&answer, &shown), "{answer:#}");
 }
 
 #[tokio::test]
