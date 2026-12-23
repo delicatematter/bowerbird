@@ -145,6 +145,8 @@ pub(crate) struct Inner {
     pub(crate) mode: Mode,
     scan: LibraryScan,
     wake: Notify,
+    /// Held only for a moment, as `match_pacer`: every Want read waits for both. Only the
+    /// worker's round takes from them, so one it found ready stays ready while it reads.
     search_pacer: Mutex<Pacer>,
     /// None until its first use after a start reads it from the store.
     backlog: Mutex<Option<BacklogSearch>>,
@@ -1725,8 +1727,7 @@ impl Engine {
     }
 
     async fn match_pending(&self, now: i64) -> Result<(), StoreError> {
-        let mut pacer = self.inner.match_pacer.lock().await;
-        if !pacer.ready(now) {
+        if !self.inner.match_pacer.lock().await.ready(now) {
             return Ok(());
         }
         let backoff = self.inner.settings.get().match_backoff();
@@ -1746,8 +1747,7 @@ impl Engine {
                 (want, Some(at))
             }),
         );
-        let taken = pacer.take(now, due.len());
-        drop(pacer);
+        let taken = self.inner.match_pacer.lock().await.take(now, due.len());
         if !due.is_empty() {
             tracing::debug!(due = due.len(), taken, "matching pending Wants");
         }
@@ -1761,7 +1761,6 @@ impl Engine {
     /// order, as the match pacer stands. Show refreshes share the pacer, so a Want can start
     /// later than this.
     async fn match_due(&self, now: i64) -> Result<HashMap<WantId, i64>, StoreError> {
-        let pacer = self.inner.match_pacer.lock().await;
         let backoff = self.inner.settings.get().match_backoff();
         let (pending, tried) = self
             .inner
@@ -1782,7 +1781,7 @@ impl Engine {
             .collect();
         due.sort_by_key(|(at, _)| *at);
         let ats: Vec<i64> = due.iter().map(|(at, _)| *at).collect();
-        let starts = pacer.starts(now, &ats);
+        let starts = self.inner.match_pacer.lock().await.starts(now, &ats);
         Ok(due.into_iter().map(|(_, id)| id).zip(starts).collect())
     }
 
@@ -2130,8 +2129,7 @@ impl Engine {
 
     // #2726: the Schedule's lookups become `title.refresh` Tasks.
     async fn refresh_titles(&self, now: i64) -> Result<(), StoreError> {
-        let mut pacer = self.inner.match_pacer.lock().await;
-        if !pacer.ready(now) {
+        if !self.inner.match_pacer.lock().await.ready(now) {
             return Ok(());
         }
         let since = *self.inner.refresh_since.lock().await;
@@ -2139,7 +2137,7 @@ impl Engine {
         let (titles, filled) = self
             .inner
             .store
-            .call(move |c| {
+            .read(move |c| {
                 let filled = want::filled_titles(c)?;
                 Ok((
                     refreshed_titles(c, now, &filled, run_now.is_some())?,
@@ -2170,8 +2168,7 @@ impl Engine {
             }
         }
         due.extend(each_run.into_iter().map(|(title, _)| (title, false)));
-        let taken = pacer.take(now, due.len());
-        drop(pacer);
+        let taken = self.inner.match_pacer.lock().await.take(now, due.len());
         if !due.is_empty() {
             tracing::debug!(due = due.len(), taken, "refreshing Titles");
         }
@@ -2278,46 +2275,43 @@ impl Engine {
     /// Parts never searched for real or asked for since, and those the last
     /// `missing_search` run found last searched before it started.
     async fn search_due(&self, now: i64) -> Result<(), StoreError> {
-        let mut pacer = self.inner.search_pacer.lock().await;
-        if !pacer.ready(now) {
+        if !self.inner.search_pacer.lock().await.ready(now) {
             return Ok(());
         }
         let since = *self.inner.missing_search_since.lock().await;
-        let (missing, history, asked, titles) = self
-            .inner
-            .store
-            .call(move |c| {
-                let missing = want::missing(c)?;
-                let parts: Vec<PartId> = missing.iter().map(|w| w.part.id.clone()).collect();
-                let titles = numbering_and_parts(c, &missing)?;
-                let history = job::history(c, &parts)?;
-                Ok((missing, history, want::asked(c, &parts)?, titles))
-            })
-            .await?;
+        let library = self.judged_library().await?;
+        let missing: Vec<WantedPart> = (library.wanted.iter())
+            .filter(|wanted| wanted.part.state == PartState::Missing)
+            .cloned()
+            .collect();
+        let of_missing = missing.len();
         // Before pacing, so Parts no Job may start for never spend the searches others could use.
-        let title_ids: BTreeSet<TitleId> =
-            missing.iter().map(|w| w.part.title_id.clone()).collect();
-        let unplaceable = self.unplaceable(title_ids.clone()).await?;
-        let untracked = self.untracked(title_ids).await?;
-        let missing = missing.into_iter().filter(|w| {
-            !unplaceable.contains_key(&w.part.title_id) && !untracked.contains_key(&w.part.title_id)
-        });
+        let (missing, _, _) = (self.searchable(&library.titles, (missing, Vec::new()))).await?;
+        let left_out = of_missing - missing.len();
+        let parts: Vec<PartId> = missing.iter().map(|w| w.part.id.clone()).collect();
+        let history = (self.inner.store)
+            .read(move |c| job::history(c, &parts))
+            .await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let due = pacing::due(
             now,
             missing.into_iter().map(|wanted| {
                 let id = &wanted.part.id;
-                let at = pacing::search_due_at(searched(id), asked.contains(id), since);
+                let at = pacing::search_due_at(searched(id), library.asked.contains(id), since);
                 (wanted, at)
             }),
         );
+        let (due, titles) = (self.inner.store)
+            .read(move |c| {
+                let titles = numbering_and_parts(c, &due)?;
+                Ok((due, titles))
+            })
+            .await?;
         let starts = job_starts(&due, &titles);
-        let taken = pacer.take(now, starts.len());
-        drop(pacer);
+        let taken = (self.inner.search_pacer.lock().await).take(now, starts.len());
         if !starts.is_empty() {
             tracing::debug!(
-                unplaceable = unplaceable.len(),
-                untracked = untracked.len(),
+                left_out,
                 due = due.len(),
                 searches = starts.len(),
                 taken,
@@ -2371,22 +2365,16 @@ impl Engine {
     ) -> Result<Option<(TitleId, Vec<PartId>)>, StoreError> {
         let library = self.judged_library().await?;
         let (wanted, last) = library.backlog(catch_up);
-        let both: Vec<WantedPart> = wanted.iter().chain(&last).cloned().collect();
-        let (history, titles) = self
-            .inner
-            .store
-            .read(move |c| {
-                let parts: Vec<PartId> = both.iter().map(|w| w.part.id.clone()).collect();
-                let titles = numbering_and_parts(c, &both)?;
-                Ok((job::history(c, &parts)?, titles))
-            })
+        let parts: Vec<PartId> = (wanted.iter().chain(&last))
+            .map(|w| w.part.id.clone())
+            .collect();
+        let history = (self.inner.store)
+            .read(move |c| job::history(c, &parts))
             .await?;
         let (wanted, last, _) = self.searchable(&library.titles, (wanted, last)).await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let alone = |w: &WantedPart| {
-            let numbering = titles
-                .get(&w.part.title_id)
-                .map(|(numbering, _)| *numbering);
+            let numbering = (library.titles.titles.get(&w.part.title_id)).map(Title::numbering);
             !numbering.is_some_and(|numbering| by_year(numbering, w.part.season))
         };
         let left = backlog.next_alone(now, (min_interval, usual), |id| {
@@ -2419,6 +2407,12 @@ impl Engine {
                     .filter(|w| w.part.title_id == first.part.title_id)
                     .map(|w| (*w).clone())
                     .collect();
+                let (same, titles) = (self.inner.store)
+                    .read(move |c| {
+                        let titles = numbering_and_parts(c, &same)?;
+                        Ok((same, titles))
+                    })
+                    .await?;
                 let Some(start) = job_starts(&same, &titles).into_iter().next() else {
                     return Ok(None);
                 };
