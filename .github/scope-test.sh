@@ -11,7 +11,7 @@ git commit -q --allow-empty -m base
 git update-ref refs/remotes/origin/main HEAD
 
 failed=0
-# expect <tests> <link> <event> <ref> <changed path...>
+# expect <tests> <link> <event> <head ref> <changed path...>
 expect() {
   local want="tests=$1 link=$2" event=$3 ref=$4 got path
   shift 4
@@ -19,16 +19,16 @@ expect() {
   for path in "$@"; do mkdir -p "$(dirname "$path")"; echo x >"$path"; done
   git add -A
   git commit -q --allow-empty -m change
-  got=$(GITHUB_EVENT_NAME=$event GITHUB_REF_NAME=$ref "$scope" 2>/dev/null | xargs)
-  [ "$got" = "$want" ] || { echo "FAIL: $event on $ref, $*: want $want, got $got"; failed=1; }
+  got=$(GITHUB_EVENT_NAME=$event GITHUB_HEAD_REF=$ref "$scope" 2>/dev/null | xargs)
+  [ "$got" = "$want" ] || { echo "FAIL: $event on ${ref:-main}, $*: want $want, got $got"; failed=1; }
 }
-expect pages false workflow_dispatch b ui/src/a.ts docs/x.md BEHAVIORS.md site/index.html
-expect all false workflow_dispatch b ui/src/a.ts crates/bowerbird/src/main.rs
-expect all false workflow_dispatch b crates/bowerbird/README.md
-expect all true workflow_dispatch b Cargo.lock
-expect all true workflow_dispatch b crates/bowerbird-ui/build.rs
-expect all true workflow_dispatch b .github/workflows/ci.yml
-expect all true workflow_dispatch main ui/src/a.ts
-expect all true push renovate/ui ui/pnpm-lock.yaml
-expect all true schedule main ui/src/a.ts
+expect pages false pull_request b ui/src/a.ts docs/x.md BEHAVIORS.md site/index.html
+expect all false pull_request b ui/src/a.ts crates/bowerbird/src/main.rs
+expect all false pull_request b crates/bowerbird/README.md
+expect all true pull_request b Cargo.lock
+expect all true pull_request b crates/bowerbird-ui/build.rs
+expect all true pull_request b .github/workflows/ci.yml
+expect all true workflow_dispatch '' ui/src/a.ts
+expect all true pull_request renovate/ui ui/pnpm-lock.yaml
+expect all true schedule '' ui/src/a.ts
 exit $failed

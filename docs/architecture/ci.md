@@ -1,57 +1,67 @@
 # CI
 
-How GitHub Actions checks, builds and publishes Bowerbird. Read it before you change a workflow, the CI image or `renovate.json`. The jobs run on self-hosted runners, so one wrong trigger lets a stranger's code run on them, and one wrong tag ships the wrong build.
+How GitHub Actions checks, builds and publishes Bowerbird. Read it before you change a workflow, the CI image or `renovate.json`. The jobs run on self-hosted runners, so one wrong trigger or setting lets a stranger's code run on them, and one wrong tag ships the wrong build.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/ci-dark.svg">
-  <img src="../diagrams/ci-light.svg" alt="A branch run by hand and Renovate's branches go through ci.yml; green lets the branch merge to main, red blocks it. A pull request by itself starts nothing. Main starts image.yml, which builds amd64 and arm64, joins them in one image, publishes it, moves :main forward and checks a hardened restart.">
+  <img src="../diagrams/ci-light.svg" alt="An agent's and Renovate's pull requests go through ci.yml; green lets one merge to main, red blocks it. A fork's pull request starts nothing. Main starts image.yml, which builds amd64 and arm64, joins them in one image, publishes it, moves :main forward and checks a hardened restart.">
 </picture>
 
-A pull request starts no run by itself. An agent runs ci.yml on its branch and merges once it is green. Each push to main then builds and publishes the image. ci.yml also tests main each hour.
+Opening a pull request runs ci.yml, and so does each push to it. An agent merges once it is green. Each push to main then builds and publishes the image. ci.yml also tests main each hour.
 
 ## What runs when
 
 | Case | ci.yml | ci-image.yml |
 |---|---|---|
-| A pull request opened, pushed or closed, a fork's too | — | — |
-| `gh workflow run ci.yml --ref <branch>` | checks and test, cut to what the branch changed | — |
-| Push to a `renovate/**` branch | checks and test; retry if one failed | runs if the image's inputs changed |
-| Push to another branch | — | runs if the image's inputs changed |
+| An agent's pull request opened or pushed to, drafts too | checks and test, cut to what it changes | — |
+| Renovate's pull request opened or pushed to | checks and test; retry if one failed | — |
+| A fork's pull request | — | — |
+| Push to a branch other than main | — | runs if the image's inputs changed |
 | Push to main | — | — |
 | Each hour on main | checks and test, without the static link | — |
+| `gh workflow run ci.yml --ref <branch>` | checks and test | — |
 | `gh workflow run ci-image.yml --ref <branch>` | — | rebuilds the image |
 
-### No workflow runs on a pull request
-**Chose:** no workflow has a `pull_request` trigger. `.github/check-runs-on.sh` fails one that names it. The repository's Actions policy (Settings > Actions > Policies) also refuses every event but push, schedule and dispatch.
-**Over:** `if:` conditions on the pull request's author.
-**Because:** the runners are our own machines. GitHub reads a pull request's workflows from the pull request itself, so a fork can delete a condition or add a workflow with its own trigger. It cannot change the policy, which is not in the repository's files. Push needs write access: a fork can push only to itself, and its runs do not get our runners.
+### ci.yml runs on our own pull requests, never on a fork's
+**Chose:** ci.yml starts on `pull_request`. What keeps a stranger's code off the runners is outside the files:
+- Only people with write access can open a pull request (Settings > General).
+- A run from a fork waits for approval, whoever sent it (Settings > Actions > General).
+- The Actions policy refuses every event but push, schedule, dispatch and `pull_request` (Settings > Actions > Policies).
+
+Each job also skips a pull request whose branch is in another repository. `.github/check-runs-on.sh` fails a job without that condition, and every other pull request event.
+**Over:** starting each run by hand, which leaves the pull request's page without checks; `pull_request_target`, which gives a fork's pull request our token.
+**Because:** the runners are our own machines. GitHub reads a pull request's workflows from the pull request itself, so a fork can delete the condition or add a workflow. The condition only stops a fork that left the files alone; the settings stop the rest.
 **Watch for:**
-- A run that waits for approval is one a stranger's pull request added. Nobody approves it, agents included.
+- A run that waits for approval is a stranger's. Nobody approves it, agents included.
 - A new event needs the policy changed first. Until then its runs fail with "Event ... is not allowed".
+- GitHub starts no run while the pull request conflicts with main. Rebase first.
+- A run tests the pull request merged with main as it was at the push, not the branch alone.
 
-### ci.yml runs when someone asks for it
-**Chose:** ci.yml runs by hand on a branch (`workflow_dispatch`), on a push to `renovate/**`, and each hour on main.
-**Over:** a run on every push to every branch.
-**Because:** a run per push also tests work that nobody means to merge yet. Tests run locally only for what a change touches; CI runs the rest.
-**Revisit if:** the repository is public. Branch protection can then require the `checks` and `test` jobs.
+### Main takes only a commit that passed
+**Chose:** the ruleset for main requires the checks `fmt, deny, clippy, UI` and `test`. A new push cancels the older run of the same pull request.
+**Over:** the agent's word that CI was green; requiring a branch to be up to date with main, which would start every open pull request again after each merge.
+**Because:** both jobs run on every pull request, for a change to only the docs too, so neither can leave it waiting.
+**Watch for:**
+- A job that is renamed needs the ruleset changed with it, or nothing merges.
+- A run started by hand does not count, even when it is green on the same commit.
 
-### A branch's run checks what its change can break
-**Chose:** `.github/scope.sh` compares a branch run by hand with main.
+### A pull request's run checks what its change can break
+**Chose:** `.github/scope.sh` looks at what an agent's pull request changes on main.
 - A change to only `ui/`, `docs/`, `site/` or a page at the root skips clippy, and runs the tests of the two crates that read those files.
 - The static link runs only when dependencies, a build script, the toolchain or `.github/` changed.
-- Main and Renovate's branches run every check, but the hourly run on main leaves the static link to image.yml and relay.yml.
+- Main, Renovate's pull requests and a run by hand get every check, but the hourly run on main leaves the static link to image.yml and relay.yml.
 
 **Over:** an input that the caller sets, which can be wrong; a separate job that decides, which adds a minute to every run.
 **Because:** every agent's pull request waits for this run.
 **Revisit if:** a skipped check fails on main.
 
 ### Commits and pull requests are checked for leaks
-**Chose:** `.github/leak-check.sh` refuses a home folder with a user name, an email address that is not a noreply one, a private network address and a secret. ci.yml runs it on a branch's commit messages, authors and committers, and on its open pull request. The same check runs before a commit and a push once you turn the hooks on in your clone: `git config core.hooksPath .githooks`.
+**Chose:** `.github/leak-check.sh` refuses a home folder with a user name, an email address that is not a noreply one, a private network address and a secret. ci.yml runs it on a pull request's title and body, and on the messages, authors and committers of its commits. The same check runs before a commit and a push once you turn the hooks on in your clone: `git config core.hooksPath .githooks`.
 **Over:** a review by eye; a secret scanner, which knows only the last. For files, it looks for secrets and a test, `no_private_server_details_are_in_the_tree`, for the rest.
 **Because:** a merged message stays in the history for good, and GitHub keeps every edit of a pull request's text. A hook stops the text before it leaves the machine; CI catches a clone without hooks.
 **Watch for:**
 - Both say what they found and where, never the text, because CI's log is as public.
-- A pull request opened or edited after the run is not checked. Open it first.
+- An edit to a pull request's title or body starts no run, so it is checked only at the next push.
 - It knows shapes, not meaning: a host name or a quote passes.
 
 ### Agents are shown the first design rules
@@ -63,7 +73,7 @@ A pull request starts no run by itself. An agent runs ci.yml on its branch and m
 - An agent that draws a mock without opening `ui/` or `docs/components.md` is shown nothing.
 
 ### A UI change needs a passed design review
-**Chose:** `.github/design-review.sh` gives the change, and any screenshots, to a fresh agent that knows only the design document. A pass is recorded in the last commit's message as `Design-review: pass <patch-id>`. ci.yml fails a branch run by hand that changes `ui/src/` or a page in `ui/`, tests aside, without a pass for that exact change.
+**Chose:** `.github/design-review.sh` gives the change, and any screenshots, to a fresh agent that knows only the design document. A pass is recorded in the last commit's message as `Design-review: pass <patch-id>`. ci.yml fails an agent's pull request that changes `ui/src/` or a page in `ui/`, tests aside, without a pass for that exact change.
 **Over:** the hook alone, since an agent can ignore what it was shown; a review inside CI, which would need a Claude key on the runners.
 **Because:** `design-check` finds only what a pattern can find. Wording, spacing and needless text need a reader.
 **Watch for:**

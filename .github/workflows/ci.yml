@@ -1,10 +1,9 @@
 name: ci
 
 on:
-  # Renovate's branches; an agent dispatches its own. Never on pull_request: a fork's PR could
-  # then run on our machines (docs/architecture/ci.md).
-  push:
-    branches: [renovate/**]
+  # An agent's and Renovate's. Every job below skips a fork's, and settings outside this file
+  # keep one from starting at all (docs/architecture/ci.md).
+  pull_request:
   # Main is tested hourly, not per push: merges come every few minutes and each push's run was
   # cancelled by the next, holding runner VMs the image build needs.
   schedule:
@@ -16,7 +15,7 @@ permissions:
   packages: read # the CI image
 
 concurrency:
-  # A newer run cancels the older one, on main too. image.yml builds every main commit.
+  # A newer run cancels the older one, per pull request and on main. image.yml builds every main commit.
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
@@ -33,7 +32,8 @@ defaults:
 
 jobs:
   checks:
-    name: fmt, deny, clippy, UI
+    name: fmt, deny, clippy, UI # the ruleset for main requires this name and `test`
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: catflap-linux
     timeout-minutes: 28
     permissions:
@@ -82,15 +82,16 @@ jobs:
 
       # Not on Renovate's branches: its pull requests quote other projects' release notes.
       - name: the commits and the pull request leak nothing
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != 'main' }}
+        if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }} # HEAD is GitHub's merge with main
         run: |
-          .github/leak-check.sh commits origin/main..HEAD
-          .github/leak-check.sh pull-request "$GITHUB_REF_NAME"
+          .github/leak-check.sh commits "origin/main..$HEAD_SHA"
+          .github/leak-check.sh pull-request "$GITHUB_HEAD_REF"
 
       - name: a design review passed the UI change
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != 'main' }}
+        if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/') }}
         run: .github/design-review.sh check
 
       - name: the page in site/ installs as the README does
@@ -174,6 +175,7 @@ jobs:
 
   test:
     name: test
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     # 25 minutes measured on x86_64 with a cold cache.
     runs-on: catflap-linux
     timeout-minutes: 45
@@ -247,7 +249,8 @@ jobs:
     name: Renovate retries a red PR
     needs: [checks, test]
     if: >-
-      ${{ !cancelled() && github.event_name == 'push' && !contains(github.ref_name, 'ci-image')
+      ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository
+      && startsWith(github.head_ref, 'renovate/') && !contains(github.head_ref, 'ci-image')
       && (github.event.sender.login != 'helios-renovate[bot]' || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: catflap-linux
     timeout-minutes: 5
@@ -260,13 +263,13 @@ jobs:
       - name: set or drop the rebase label
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: |
           api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
           call() { curl -sS --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
-          PR=$(call -f -G "$api/pulls" --data-urlencode "head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" | jq -r '.[0].number // empty')
-          [ -n "$PR" ] || { echo "$GITHUB_REF_NAME has no open PR"; exit 0; }
-          author=$(call -f "$api/commits/$GITHUB_SHA" | jq -r '.author.login // empty')
+          author=$(call -f "$api/commits/$HEAD_SHA" | jq -r '.author.login // empty')
           if [ "$author" != 'helios-renovate[bot]' ]; then
             status=$(call -o /dev/null -w '%{http_code}' -X DELETE "$api/issues/$PR/labels/rebase")
             [[ $status == 200 || $status == 404 ]] # 404: it has no such label

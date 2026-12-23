@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# What a run must check, for $GITHUB_OUTPUT. Everything, except on a branch dispatched by hand,
-# where what the branch changed since main decides:
+# What a run must check, for $GITHUB_OUTPUT. Everything, except on an agent's pull request,
+# where what it changes on main decides:
 #   tests=pages  only the UI, docs or site: the tests of the crates that read those files.
 #   link=true    dependencies, a build script or CI: the binaries might stop being static.
 # Needs main's history (fetch-depth: 0).
 set -euo pipefail
 tests=all link=true
-if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF_NAME" != main ]; then
+if [ "$GITHUB_EVENT_NAME" = pull_request ] && [[ $GITHUB_HEAD_REF != renovate/* ]]; then
   changed=$(git diff --name-only "$(git merge-base origin/main HEAD)" HEAD)
   echo "$changed" >&2
   grep -qvE '^(ui|docs|site)/|^[^/]+\.md$' <<<"$changed" || tests=pages
