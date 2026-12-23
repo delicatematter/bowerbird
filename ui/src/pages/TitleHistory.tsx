@@ -19,6 +19,7 @@ import {
   sizeTextLabel,
   takenOverLabel,
   triesLabel,
+  shownError,
 } from "../words";
 
 function refreshes(title: Title) {
@@ -88,7 +89,7 @@ function Row({ job }: { job: JobSummary }) {
         <StatePill state={said} />
         {said.tip && !raw && <Help tip={said.tip} about={said.word} />}
         {phrase && <span className="job-phrase"> · {phrase}</span>}
-        {raw && <Help details about={said.word} text={raw} />}
+        {raw && <Help details about={said.word} text={shownError(raw)} />}
       </td>
       <td data-label="Release">
         {job.part_numbers.length > 0 && <b>{episodesLabel(job.part_numbers)} </b>}

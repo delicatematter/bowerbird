@@ -42,7 +42,7 @@ export const HINTS: Record<string, string> = {
   "matching.refuse_one_disc_of_a_set": "Refuses one disc of a film split over several discs.",
   "matching.refuse_replacement_of_other_length": "Refuses a replacement much longer or shorter than your file.",
   "matching.refuse_unrelated_name": "Refuses a Release whose name is none of the Title's names, even when the Tracker's id matches.",
-  "matching.skip_names_in_other_languages": "Matches a name only against the Title's names in its own language, your languages and English.",
+  "matching.refuse_names_in_other_languages": "Refuses a Release named only in a language that is not the Title's, one of yours or English.",
   "metadata.films": "Where to look up films.",
   "metadata.relay": "Films and shows come through the relay; off, your own keys.",
   "metadata.shows": "Where to look up shows.",

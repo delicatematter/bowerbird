@@ -139,7 +139,7 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
           const toggle = () => setOpen((now) => (now === key ? undefined : key));
           return (
             <Fragment key={key}>
-              <TableRow rowStyle="plain" onClick={toggle}>
+              <TableRow rowStyle="plain" opens>
                 <td>{dotJoined([one.title, one.parts])}</td>
                 <td>
                   <span className="tone-info">{one.reason ? reasonWords(one.reason) : STATES.missing.word}</span>
@@ -158,10 +158,7 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
                     className="found-open"
                     aria-label={`Releases of ${one.title}`}
                     aria-expanded={open === key}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggle();
-                    }}
+                    onClick={toggle}
                   >
                     <span className="task-chevron" aria-hidden="true" />
                   </button>

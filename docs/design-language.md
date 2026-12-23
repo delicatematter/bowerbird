@@ -178,7 +178,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **63. Every table row has exactly one style from [Row styles](#row-styles),** `plain` included.
   Code: `TableRow` for a table, `GridRow` for the Organizer and the Compare list (`table-row.tsx`): `rowStyle` is required and typed by `row-styles.ts`. Checked: a `<tr>` drawn anywhere else fails, and so does a look given to `tr` that is no row style.
 - **37. A click anywhere on a row opens or selects it,** and does nothing more. An action is a labeled button inside. No mark stays after a row is unselected.
-  Code: `onClick` on the row, as in `ReleaseTable` (`release-table.tsx`). Many lists still open only from the link or chevron in the row (#35).
+  Code: `opens` on `TableRow` and `GridRow` (`table-row.tsx`): the row presses its own first link or chevron, or runs the function it is given. A link, button, field or tick inside keeps its own click.
 - **47. A list to choose from marks the current one and the recommended one by the row's color.** It has no column for that.
   Code: `ReleaseTable` (`release-table.tsx`).
 - **48. A ruled-out row always shows its reason,** a `.tone-bad` tag. One ruled out for a number shows that number red in its column too.

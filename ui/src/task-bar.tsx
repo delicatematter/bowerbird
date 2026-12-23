@@ -98,7 +98,7 @@ function TaskRow({ task }: { task: Task }) {
   const cancel = () =>
     call("task_cancel", { task_id: task.id }).then(
       () => setRefused(undefined),
-      (error: unknown) => setRefused(toOperationError(error).message),
+      (error: unknown) => setRefused(shownError(toOperationError(error).message)),
     );
   const why = shownError(task.reason) ?? refused;
   const tone = task.state === "running" ? "tone-primary" : "tone-info";

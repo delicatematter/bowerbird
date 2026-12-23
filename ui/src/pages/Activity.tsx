@@ -405,7 +405,7 @@ type Who = (by: string | null | undefined) => ReactNode;
 
 function EventRow({ event, fresh, who }: { event: LoggedEvent; fresh: Set<string>; who: Who }) {
   return (
-    <TableRow rowStyle={fresh.has(event.id) ? "arrived" : "plain"}>
+    <TableRow rowStyle={fresh.has(event.id) ? "arrived" : "plain"} opens>
       <td className="muted when">
         <When at={event.happened_at} />
       </td>
@@ -452,7 +452,7 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
   const titles = new Set(run.map((event) => foldTitle(event)?.id));
   return (
     <>
-      <TableRow rowStyle={run.some((event) => fresh.has(event.id)) ? "arrived" : "plain"}>
+      <TableRow rowStyle={run.some((event) => fresh.has(event.id)) ? "arrived" : "plain"} opens>
         <td className="muted when">
           <When at={newest.happened_at} />
         </td>
@@ -864,7 +864,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "sink_failing":
       return (
         <>
-          <b>{configItemWords(event.kind, event.id)}</b> failing: {event.reason}
+          <b>{configItemWords(event.kind, event.id)}</b> failing: {shownError(event.reason)}
         </>
       );
     case "history_pruned":
@@ -903,7 +903,7 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           {who(event.by)} ran <code>{event.schedule}</code>
           {event.cause && <> · {RUN_CAUSE_LABEL[event.cause]}</>}: {event.failed ? "failed, " : ""}
-          {event.outcome}
+          {event.failed ? shownError(event.outcome) : event.outcome}
         </>
       );
     case "schedule_changed":

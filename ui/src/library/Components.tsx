@@ -98,7 +98,7 @@ const TITLE_SAVE = {
 
 const RELEASES: ReleaseRowView[] = [
   { name: "Ember.Road.2018.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP", tracker: "Example", sizeText: sizeLabel(18_000_000_000), seeders: 12, score: 950, scoreWas: 700, current: false, state: "Recommended", recommended: true, out: false, fewSeeders: false },
-  { name: "Ember.Road.2018.1080p.BluRay.x264-GRP", tracker: "Example", sizeText: sizeLabel(8_000_000_000), seeders: 41, score: 904, state: "Existing", current: true, recommended: false, out: false, fewSeeders: false },
+  { name: "Ember.Road.2018.1080p.BluRay.x264-GRP", tracker: "Example", sizeText: sizeLabel(8_000_000_000), seeders: 41, score: 904, state: "Current", current: true, recommended: false, out: false, fewSeeders: false },
   { name: "Ember.Road.2018.1080p.WEB-DL.DDP5.1.H.264-GRP", tracker: "Example", sizeText: sizeLabel(7_000_000_000), seeders: 55, score: 900, current: false, recommended: false, out: false, fewSeeders: false },
   { name: "Ember.Road.2018.1080p.WEB-DL.FRENCH-GRP", tracker: "Example", sizeText: sizeLabel(6_000_000_000), seeders: 30, score: 880, current: false, recommended: false, out: true, fewSeeders: false, reason: "Language" },
   { name: "Ember.Road.2018.720p.HDTV.x264-GRP", tracker: "Example", sizeText: sizeLabel(2_000_000_000), seeders: 2, score: 600, current: false, recommended: false, out: true, fewSeeders: true },
@@ -165,6 +165,7 @@ const PLAN: ShadowPlanOutput = {
 };
 
 export function Components() {
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [tab, setTab] = useState("all");
   const [on, setOn] = useState(true);
   const [checked, setChecked] = useState(false);
@@ -354,6 +355,8 @@ export function Components() {
         </Part>
         <Part name="FilterBar" from="paged-list.tsx">
           <FilterBar
+            open={filtersOpen}
+            onOpen={setFiltersOpen}
             filters={
               <>
                 <Choice label="Kind" value="" options={[{ label: "Any kind", value: "" }]} onChange={() => undefined} />

@@ -9,6 +9,7 @@ import { hardlinkReason, hardlinkRefusal, hardlinksSettled } from "../hardlink-c
 import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { TableRow } from "../table-row";
+import { shownError } from "../words";
 import type { MediaPathCheckOutput, MediaPathListOutput, OperationError } from "../types";
 
 const COLUMNS: Columns = { name: "setup-hardlinks", widths: ["28%", null, "200px"] };
@@ -36,7 +37,7 @@ export function useHardlinks() {
       const checks = await Promise.all(
         listed.map(({ id, path }) =>
           call<MediaPathCheckOutput>("media_path_check", { path, media_path_id: id, hardlink: true }).catch(
-            (error: unknown): Check => ({ folder: false, failed: true, error: toOperationError(error).message }),
+            (error: unknown): Check => ({ folder: false, failed: true, error: shownError(toOperationError(error).message) }),
           ),
         ),
       );
@@ -62,7 +63,7 @@ export function HardlinkChecks({ hardlinks, edited }: { hardlinks: ReturnType<ty
   const again = (): Promise<Asked> =>
     run(true).then(
       ({ checks }) => (hardlinksSettled(checks) ? { ok: true } : { ok: false, reason: hardlinkReason(checks) }),
-      (error: unknown) => ({ ok: false, reason: toOperationError(error).message }),
+      (error: unknown) => ({ ok: false, reason: shownError(toOperationError(error).message) }),
     );
   const refusal = found && hardlinkRefusal(found.checks);
   const head = (

@@ -123,7 +123,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
   // Not running, its switch is faded: on in its file, but nothing to call.
   const runs = listed !== undefined && !trouble;
   return (
-    <TableRow rowStyle="plain" data-item={`tracker/${file.id}`}>
+    <TableRow rowStyle="plain" data-item={`tracker/${file.id}`} opens>
       <td className="row-name">
         <Link to={to}>
           <Named id={file.id} name={names.tracker(file.id)} />

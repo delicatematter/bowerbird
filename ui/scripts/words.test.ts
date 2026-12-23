@@ -60,6 +60,7 @@ import {
   sharedWords,
   shortQuality,
   shownError,
+  warningReason,
   sizeBytes,
   sizeLabel,
   sizeRange,
@@ -787,20 +788,34 @@ test("an Invalid Tracker switched off is not counted on", () => {
   assert.deepEqual(numbersIn(trackersOnWords([{ state: "ignored", on: true }, { state: "ignored", on: false }])), ["1", "2", "1"]);
 });
 
-test("a stored transport chain reads as its one word and the host; other text is as written", () => {
+test("a stored failure reads in plain words with its host or free room, never its code; other text is as written", () => {
   const ends = "peer closed connection without sending TLS close_notify";
   const cases = [
     [`tracker.example through proxy 127.0.0.1:3128: error sending request: client error (SendRequest): connection error: ${ends}`, "connection_closed", "tracker.example"],
     [`tracker.example: error decoding response body: request or response body error: error reading a body from connection: ${ends}: https://docs.rs/rustls/latest`, "connection_closed", "tracker.example"],
     ["127.0.0.1:8080: error trying to connect: tcp connect error: Connection refused (os error 61)", "refused", "127.0.0.1:8080"],
     ["timed_out · api.example.org", "timed_out", "api.example.org"],
+    ["unreadable_body · api.example.org", "unreadable_body", "api.example.org"],
   ];
-  for (const [stored, word, host] of cases) {
+  const plain = cases.map(([stored, code, host]) => {
     const said = shownError(stored);
-    assert.deepEqual([said.split(" · ")[0], said.split(" ").at(-1)], [word, host]);
-  }
+    assert.equal(said, shownError(`${code} · ${host}`), "a chain reads as its code does");
+    assert.doesNotMatch(said, /[a-z]_[a-z]|·/);
+    assert.equal(said.split(" ").at(-1), host);
+    return said;
+  });
+  assert.equal(new Set(plain).size, 4, "each failure has its own words");
+  assert.match(shownError("signed out: dns_failed · tracker.example"), /^signed out: [^·_]+ tracker\.example$/);
+  assert.equal(shownError("disk_full · no room for 3 GB"), "no room for 3 GB");
   for (const text of ["Ruled out · Level", "signed out: the site set no pass cookie"]) assert.equal(shownError(text), text);
   assert.equal(shownError(null), undefined);
+});
+
+test("a failing Tracker's Warning says all its message holds past the Tracker's id; another's says its reason", () => {
+  const warning = { kind: "indexer_failing", indexer_id: "north", reason: "signed out" } as const;
+  assert.equal(warningReason({ ...warning, message: "north: signed out: paste a new cookie" }), "signed out: paste a new cookie");
+  assert.equal(warningReason({ ...warning, message: "north: signed out" }), "signed out");
+  assert.equal(warningReason({ ...warning, kind: "tracker_unavailable", message: "north: signed out: more" }), "signed out");
 });
 
 test("a Sign-in hold reads as its why and what the site did, past the message's kind prefixes", () => {

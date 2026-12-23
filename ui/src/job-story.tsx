@@ -269,15 +269,15 @@ function Outcome({ step }: { step: StepResult }) {
   if (step.detail?.name === "not_placed") {
     return (
       <>
-        {step.reason}
-        <Help details about={stepWords(step.step, step.stage) ?? step.step} text={step.detail.error} />
+        {shownError(step.reason)}
+        <Help details about={stepWords(step.step, step.stage) ?? step.step} text={shownError(step.detail.error)} />
       </>
     );
   }
   if (step.detail?.name === "needs_help") {
     return (
       <>
-        {step.reason}
+        {shownError(step.reason)}
         <details>
           <summary>{countOf(step.detail.release_names.length, "Release")}</summary>
           <ul>

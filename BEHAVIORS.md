@@ -957,7 +957,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A release with no year can pass. A film named only by an alternative title is the exception: its release must give the year.
   - Only names in some languages count. An alternative title or a translation counts in the film's or show's own language, in a language on `engine.languages`, and in English. For example, a source may list "Quill & Lantern" as the Mexican title of the English film "Nora Quill: Paper Harbor". That title never names the film.
   - A name that the source gives with no language counts too. When the film's or show's own language is not known, all its names count. Otherwise a name in a language Bowerbird does not know does not count.
-  - A film or show already stored learns the languages of its names at its next refresh. You can turn off both the language rule and the rule on the missing year with `matching.skip_names_in_other_languages`.
+  - A film or show already stored learns the languages of its names at its next refresh. You can turn off both the language rule and the rule on the missing year with `matching.refuse_names_in_other_languages`.
   - Two films or two shows can share a name. A release that fits both is taken for neither, and its reason says so: "fits 2 films of this name". The tracker's id or a year in the release name settles it. So does your pick: the list marks such a release Same name, and you can pick it.
   - One download is never placed for two different films or shows. You cannot pick a release that another film or show is downloading.
   - Two releases can carry the same download. While the job of another film or show still works on that download, the second release waits, also through a restart.
@@ -1145,7 +1145,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `names_extras` (`bowerbird-profiles/src/parser/name.rs`); `is_special` (`bowerbird-profiles/src/parser/show.rs`); `ParsedRelease::matchable_absolutes` (`bowerbird-core/src/parsed_release.rs`); the film parser's `extras` (`bowerbird-profiles/src/parser/film.rs`); `ChainDecision::rejects_whole` (`bowerbird-profiles/src/rule_chain.rs`); `ParsedRelease::is_season_pack` (`bowerbird-core/src/parsed_release.rs`); `reject_extras` (`bowerbird-profiles/src/builtin.rs`); `decide::held` (`bowerbird-engine/src/decide.rs`)
 - **4.54** Every comparison of a release with a held file gives its reason as one constant, such as `score_up` or `level_up`. A search, the release list, `release_explain` and Compare all serve the same constant and the same facts. The API and MCP give it in one short line, such as `score_up · 0 → 250 · S04E01–E03`. Every page shows that line with the constant in its own fixed words, such as "Higher score: 0 → 250, S04E01–E03".
   - The table: Under the line, a table sets the held file against the release, one row per fact. The facts are level, source, HDR, size per hour, language, tracker and score. On a page the table is open. It shows the deciding row, which stands out, and the facts that differ, but never the tracker.
-  - The held file's column is headed Existing, and Current in Pick Release. The score row shows the total alone. HDR that Bowerbird has not read yet reads "unread".
+  - The held file's column is headed Current. The score row shows the total alone. HDR that Bowerbird has not read yet reads "unread".
   - Where the two sides differ in a number, a third column, Difference, gives the release less the held file. It covers the score, the size per hour and the levels. The score also shows the upgrade threshold (2.3), as in `+171 · needs +500`. A comparison stored before Bowerbird kept the threshold shows the score alone.
   - Each size shows the target of its own level. A target that both sides share shows once, under the row's label.
   - Shows: Episodes with the same reason and the same held facts share one line, and their held sizes read as one range. A page shows one comparison per season. It averages sizes and scores over the episodes, each episode weighing the same. Every other fact, and the reason, is what most episodes have. A file shared with other episodes keeps its own line.
@@ -1677,7 +1677,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - An error page is an answer. A 401 or 403 means a refused key. Any other 4xx but 408 and 429 means the Adapter no longer understands the site.
   - During a sign-in, a 401 or 403 means a refused password, which Bowerbird holds (3.22).
   - A browser check in front of a site is not a refused key. It shows as the check it is.
-  - A call with no answer reads as one word and the host, such as `connection_closed · tracker.example`. A page adds the same in plain words. The other words are `timed_out`, `refused`, `tls_failed`, `dns_failed` and `failed`. The full cause goes to the log. A message an older build stored reads the same way.
+  - A call with no answer reads as one word and the host, such as `connection_closed · tracker.example`. A page shows plain words and the host instead, such as "connection dropped by tracker.example". The other words are `timed_out`, `refused`, `tls_failed`, `dns_failed` and `failed`. The full cause goes to the log. A message an older build stored reads the same way.
   - qBittorrent raises a Warning when it is not set up, stops answering, refuses its login, or fails at its own work, like a full disk.
   - Metadata source: a source raises a Warning when it does not answer, refuses, has no key set, or asks Bowerbird to wait.
   - At a start, qBittorrent and each metadata source get time to come up. A first call with no answer is tried again after 5, 10, 20 and 40 seconds, and only then raises a Warning. A refusal, a missing key or a request to wait raises it at once.
@@ -2303,7 +2303,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   An episode is never `short` or `long`, because no running time of its own is stored for it.
 
-  A row with a finding is tinted, and its title shows the finding, such as `short · 16 / 147 min`. With several it shows the first and how many more. A click opens the row and lists its files:
+  A row with a finding is tinted, and its title shows the finding, such as "Incomplete: 16 / 147 min". With several it shows the first and how many more. A click opens the row and lists its files:
   - Replace searches for the file again, past Locked and the upgrade threshold. The film or show stays Locked. The held file is replaced only by one that passes every check after download (5.42). In Shadow, Replace records the release it would take and fetches nothing (5.10). With the searches switched off (8.40), the file counts as missing, and waits for a feed or a search you ask for (3.2).
   - Ignore sets the finding aside until the file changes on disk. The row loses its tint and its place at the top. The file reads Ignored, with Unignore to bring the finding back.
   - Keep this stands on each file of a duplicate, in place of Replace and Ignore. Both files are listed with their path, size, resolution, HDR, language and score.
@@ -2587,7 +2587,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `lets_encrypt_renews_when_a_third_of_its_lifetime_is_left`, `a_failed_request_shows_its_reason_and_backs_off`, `an_account_the_server_no_longer_knows_is_made_again` (`crates/bowerbird/src/lets_encrypt/tests.rs`)
   - Code: `renew_at`, `back_off`, `LetsEncrypt::run` (`bowerbird/src/lets_encrypt.rs`); `SCHEDULE_DEFAULTS` (`bowerbird-engine/src/schedules/defaults.rs`)
 - **9.47** Settings > Advanced lists, under Matching, the checks against a wrong release or a wrong file that you can turn off. Each has a switch and a short explanation. Each is on by default, and turning one off applies at once:
-  - `matching.refuse_unrelated_name` and `matching.skip_names_in_other_languages` (4.2). With the first one off, a release whose id agrees is taken without comparing its name.
+  - `matching.refuse_unrelated_name` and `matching.refuse_names_in_other_languages` (4.2). With the first one off, a release whose id agrees is taken without comparing its name.
   - `matching.refuse_film_under_half_length` (5.4)
   - `matching.refuse_one_disc_of_a_set` (5.17)
   - `matching.refuse_replacement_of_other_length` (5.42)

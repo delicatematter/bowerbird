@@ -26,9 +26,9 @@ pub struct Candidate<'a> {
 /// The `matching` switches a Release's name is judged by. All on by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct NameChecks {
-    /// `matching.skip_names_in_other_languages`: an Alias or translation counts only in some languages,
+    /// `matching.refuse_names_in_other_languages`: an Alias or translation counts only in some languages,
     /// and a film matched by one alone with no id needs its year.
-    pub skip_names_in_other_languages: bool,
+    pub refuse_names_in_other_languages: bool,
     /// `matching.refuse_unrelated_name`: a Release whose id agrees is still refused when its name
     /// is none of the Title's.
     pub refuse_unrelated_name: bool,
@@ -37,7 +37,7 @@ pub struct NameChecks {
 impl Default for NameChecks {
     fn default() -> Self {
         Self {
-            skip_names_in_other_languages: true,
+            refuse_names_in_other_languages: true,
             refuse_unrelated_name: true,
         }
     }

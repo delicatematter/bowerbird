@@ -80,10 +80,11 @@ import {
   itemTroubleWord,
   kindWord,
   typedName,
+  shownError,
 } from "../words";
 import { Help, HintScope, tipText } from "../help";
 import { say } from "../notice";
-import { TableRow } from "../table-row";
+import { rowClick, TableRow } from "../table-row";
 
 export type SettingsPage = keyof typeof HOMES;
 
@@ -398,7 +399,7 @@ export function LetsEncrypt() {
           {expires_at && <When at={expires_at} />}
         </PlainRow>
       )}
-      {on && reason && <PlainRow name="Reason">{reason}</PlainRow>}
+      {on && reason && <PlainRow name="Reason">{shownError(reason)}</PlainRow>}
     </SettingsGroup>
   );
 }
@@ -694,7 +695,7 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; addres
   // Left out by Config, Invalid is the row's state, in its State column where it has one (BEHAVIORS 9.31).
   const state = props.state !== undefined;
   return (
-    <TableRow rowStyle="plain" data-item={`${kind}/${id}`}>
+    <TableRow rowStyle="plain" data-item={`${kind}/${id}`} opens={props.onEdit}>
       <td className="row-name">
         {id}
         {!state && <ItemTrouble file={file} />}
@@ -1250,7 +1251,7 @@ function MediaPathCard(props: {
   const { id } = entry;
   const column = capitalized(kindsWord(kind));
   return (
-    <li className="media-card" data-media-path={id}>
+    <li className="media-card" data-media-path={id} {...rowClick(entry.editable && props.onEdit)}>
       <MoveArrows place={ordinal(props.position)} name={id} within={` in ${column}`} movable={entry.editable} up={props.up} down={props.down} moved={props.moved} onFocused={props.onFocused} />
       <span className="media-card-line">
         <span className="row-name">{id}</span>
@@ -1396,6 +1397,7 @@ function TrayCard(props: { entry: Placed; onEdit: () => void; onDrag: (on: boole
         props.onDrag(true);
       }}
       onDragEnd={() => props.onDrag(false)}
+      {...rowClick(entry.editable && props.onEdit)}
     >
       <span className="media-card-line">
         {draggable && (
@@ -1531,7 +1533,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
                     input.onChange(found.kind);
                     setProbed({ state: found.unsure ? "unsure" : "found" });
                   },
-                  (error: unknown) => setProbed({ state: "failed", why: toOperationError(error).message }),
+                  (error: unknown) => setProbed({ state: "failed", why: shownError(toOperationError(error).message) }),
                 );
               }}
             >

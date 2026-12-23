@@ -6,7 +6,6 @@ import { TableRow } from "./table-row";
 import type { Comparison, Fact, Facts, FileComparison } from "./types";
 import {
   COMPARISON_COLUMN_LABEL,
-  RELEASE_ROW_LABEL,
   comparisonWords,
   differenceCell,
   FACT_LABEL,
@@ -19,8 +18,8 @@ import {
   targetLabel,
 } from "./words";
 
-/** Each comparison's reason line over its table, open: a show's one per season, only the facts that differ. `current`: the held file's column is headed as Pick Release heads it. */
-export function Comparisons({ compared, current }: { compared: Comparison[]; current?: boolean }) {
+/** Each comparison's reason line over its table, open: a show's one per season, only the facts that differ. */
+export function Comparisons({ compared }: { compared: Comparison[] }) {
   if (compared.length === 0) return null;
   return (
     <div className="comparisons">
@@ -28,7 +27,7 @@ export function Comparisons({ compared, current }: { compared: Comparison[]; cur
         const facts = shownFacts(comparison);
         const differences = facts.map((fact) => differenceCell(fact, comparison));
         const differ = differences.some((difference) => difference != null);
-        const columns: string[] = [current ? RELEASE_ROW_LABEL.held : COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release];
+        const columns: string[] = [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release];
         return (
           <details key={index} className="comparison" open>
             <summary>{comparisonWords(comparison)}</summary>

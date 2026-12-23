@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = [
-    "refuse_unrelated_name", "skip_names_in_other_languages", "refuse_one_disc_of_a_set",
+    "refuse_unrelated_name", "refuse_names_in_other_languages", "refuse_one_disc_of_a_set",
     "refuse_film_under_half_length", "refuse_replacement_of_other_length",
 ]))]
 pub struct MatchingSettings {
@@ -19,13 +19,13 @@ pub struct MatchingSettings {
     /// Compares the Release's name with the Title's names after its id agrees. A Release of
     /// "Quill and Lantern" tagged with the id of "Nora Quill: Paper Harbor" is refused.
     pub refuse_unrelated_name: bool,
-    /// Counts other names only in some languages.
+    /// Refuses a name in a language that does not count.
     ///
     /// An alternative name or translation counts in the Title's own language, one on
     /// `engine.languages`, or English. A film named by one alone, with no id, must give its year.
     /// A source may list "Quill & Lantern" as the Spanish name of "Nora Quill: Paper Harbor". It
     /// never names that English film.
-    pub skip_names_in_other_languages: bool,
+    pub refuse_names_in_other_languages: bool,
     /// Refuses a lone video marked as one disc.
     ///
     /// A video marked cd1 or Disc 2 must run three quarters of the listed time. One disc of a
@@ -49,7 +49,7 @@ impl Default for MatchingSettings {
     fn default() -> Self {
         Self {
             refuse_unrelated_name: true,
-            skip_names_in_other_languages: true,
+            refuse_names_in_other_languages: true,
             refuse_one_disc_of_a_set: true,
             refuse_film_under_half_length: true,
             refuse_replacement_of_other_length: true,
@@ -61,7 +61,7 @@ impl MatchingSettings {
     /// The switches a Release's name is judged by.
     pub fn names(&self) -> NameChecks {
         NameChecks {
-            skip_names_in_other_languages: self.skip_names_in_other_languages,
+            refuse_names_in_other_languages: self.refuse_names_in_other_languages,
             refuse_unrelated_name: self.refuse_unrelated_name,
         }
     }

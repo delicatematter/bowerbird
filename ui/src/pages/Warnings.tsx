@@ -49,8 +49,8 @@ import {
   partNumbers,
   warningAnswerLabel,
   warningWord,
-  shownError,
   countOf,
+  warningReason,
 } from "../words";
 
 const warningsChanged = (change: LiveMessage) =>
@@ -386,7 +386,7 @@ const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "
 function ReasonValue({ warning }: { warning: Warning }) {
   const reason = warning.reason ?? "";
   if (warning.kind === "scan_refused" && warning.media_path_id) return <RefusalReason mediaPathId={warning.media_path_id} reason={reason} />;
-  return <>{warning.kind === "relay_too_old" ? withCode(reason) : shownError(reason)}</>;
+  return <>{warning.kind === "relay_too_old" ? withCode(reason) : warningReason(warning)}</>;
 }
 
 /** Warnings of one kind about one Title, or about Media paths, share a card, in the list's order. */
@@ -454,7 +454,7 @@ function WarningRow({ warning, columns, span, control }: { warning: WarningDetai
   const answers = useAnswers(warning);
   return (
     <>
-      <TableRow rowStyle="plain">
+      <TableRow rowStyle="plain" opens={columns.mediaPath}>
         {columns.mediaPath && <MediaPathCells warning={warning} />}
         {columns.episodes && <td className="nowrap">{episodesLabel(partNumbers(warning.parts))}</td>}
         {columns.paths && (

@@ -68,7 +68,7 @@ import type {
 import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, NOT_SET, REQUIRED, withoutYear } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
-import { TableRow } from "../table-row";
+import { TableRow, rowClick } from "../table-row";
 
 const COMPRESSIONS: Compression[] = ["lossless", "compressed"];
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
@@ -701,7 +701,7 @@ function LevelRow(props: {
       <td data-label={PREFER_HDR_WORD}>
         <Checkbox type="inside-table-row" label={`${name} ${PREFER_HDR_WORD}`} on={level.prefer_hdr ?? false} onChange={(on) => set((l) => void (l.prefer_hdr = on || undefined))} />
       </td>
-      <td data-label="Range">
+      <td>
         <RangeTrack range={range} />
       </td>
       {LENGTHS.map(([minutes, label]) => (
@@ -993,7 +993,7 @@ function TitleRow(props: {
   const profile = rank ? draft.profiles[rank.profile_id] : undefined;
   return (
     <article className={`tuner-title${open ? " open" : ""}`} aria-label={title.name} aria-busy={searching || undefined} data-title={title.id}>
-      <div className="tuner-title-head">
+      <div className="tuner-title-head" {...rowClick(true)}>
         <button type="button" className="tuner-title-name" aria-expanded={open} onClick={props.onToggle}>
           <span className="tuner-chevron" aria-hidden="true" />
           <span>{withoutYear(title.name, title.year)}</span>

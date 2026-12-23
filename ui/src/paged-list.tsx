@@ -325,16 +325,15 @@ export function Choice<V extends string>(props: {
   );
 }
 
-/** Every list's toolbar (rule 33): the name and the sort, then Filters, which opens a second row of the other filters; `actions` at the end. */
-export function FilterBar({ children, filters }: { children: ReactNode; filters?: ReactNode }) {
-  const [open, setOpen] = useState(false);
+/** Every list's toolbar (rule 33): the name and the sort, then Filters, which opens a second row of the other filters. The page's address holds whether it is open (rule 11). */
+export function FilterBar({ children, filters, open = false, onOpen }: { children: ReactNode; filters?: ReactNode; open?: boolean; onOpen?: (open: boolean) => void }) {
   const id = useId();
   return (
     <div className="toolbar filter-bar">
       <div className="toolbar-row">
         {children}
         {filters && (
-            <button type="button" className="filters-open" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+            <button type="button" className="filters-open" aria-expanded={open} aria-controls={id} onClick={() => onOpen?.(!open)}>
             <FilterGlyph />
             Filters
           </button>
