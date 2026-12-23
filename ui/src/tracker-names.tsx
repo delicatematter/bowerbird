@@ -35,7 +35,9 @@ export function namesOf(trackers: TrackerListOutput | undefined, adapters: Adapt
 export function useNames(): Names {
   const trackers = useTrackerList();
   const adapters = useAdapterList();
-  return namesOf(trackers.status === "ready" ? trackers.value : undefined, adapters.status === "ready" ? adapters.value : undefined);
+  const names = namesOf(trackers.status === "ready" ? trackers.value : undefined, adapters.status === "ready" ? adapters.value : undefined);
+  // No id stands in for a name still being read.
+  return trackers.status === "loading" ? { ...names, tracker: () => "" } : names;
 }
 
 /** A name, its id behind it when they differ. */

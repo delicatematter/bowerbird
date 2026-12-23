@@ -31,7 +31,7 @@ import type {
   WantState,
 } from "./types";
 import { picksChanged } from "./unmatched";
-import { offers } from "./want-actions";
+import { offers, searchNow } from "./want-actions";
 import {
   METADATA_SOURCE_LABEL,
   NO_MEDIA_PATH_LABEL,
@@ -121,17 +121,10 @@ export function searchedNotice({ jobs, not_searched }: WantSearchOutput): string
  * Search now for what is missing, where the Want's state offers it, and for a held file the Profile wants better
  * than (#640), Want or not. Without a Tracker it stays, off: the state says why.
  */
-export function SearchNow(props: { title: Title; want: Want | null; parts: Part[]; planned: Part["id"][]; refused: boolean }) {
+export function SearchNow(props: { title: Title; want: Want | null; parts: DatedPart[]; planned: Part["id"][]; refused: boolean }) {
   const { title, want, parts, planned, refused } = props;
-  // Nothing is searched until the Want is matched (BEHAVIORS.md 1.2).
-  if (want && !want.matched) return null;
-  const asked = !!want?.matched && offers(want.state, "search");
-  const missing = asked && parts.some((part) => part.state === "missing");
-  // A film being searched keeps the button, off, so it does not come and go.
-  const searching = asked && !isShow(title.kind) && parts.some((part) => part.state === "searching");
-  const better = parts.some((part) => part.state === "available" && planned.includes(part.id));
-  if (!missing && !better && !searching) return null;
-  return <SearchNowButton title={title} disabled={refused || searching} />;
+  const offered = searchNow(want, !isShow(title.kind), parts, planned);
+  return offered && <SearchNowButton title={title} disabled={refused || offered === "off"} />;
 }
 
 /** The one Search now button: the Title's page and a Stopped Want's card draw it. */

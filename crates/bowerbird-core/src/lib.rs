@@ -69,8 +69,8 @@ pub use longer::Longer;
 pub use missed::{BestMissed, JobOutcome, MissCause, Missed, RuledOut, SearchTerms};
 pub use mode::Mode;
 pub use operation::{
-    CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,
-    RegistryError, Reply,
+    CallContext, Caller, DiskFault, ErrorKind, NoInput, Operation, OperationError, OperationSpec,
+    Registry, RegistryError, Reply,
 };
 pub use page::{Limit, Offset, Page};
 pub use parsed_release::{

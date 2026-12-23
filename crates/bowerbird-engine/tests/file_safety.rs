@@ -1756,7 +1756,7 @@ async fn a_placer_failure_reads_as_the_placers_error() {
     assert!(
         last["reason"]
             .as_str()
-            .is_some_and(|r| r.contains("no storage space")),
+            .is_some_and(|r| r.contains("disk_full")),
         "{listed}"
     );
 }

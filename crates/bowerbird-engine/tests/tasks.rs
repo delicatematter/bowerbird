@@ -255,7 +255,7 @@ async fn copies_that_do_not_fit_together_are_refused_from_the_first_past_the_roo
         assert!(added[0]["refused"].is_null(), "{added:?}");
         let refused = added[1]["refused"].as_str().unwrap();
         assert!(
-            refused.starts_with("no_room") && refused.contains("20B") && refused.contains("16B"),
+            refused.starts_with("no_room") && refused.contains("20 B") && refused.contains("16 B"),
             "{refused}"
         );
         assert!(added[2]["refused"].is_null(), "{added:?}");
@@ -300,7 +300,10 @@ async fn a_move_that_does_not_fit_beside_the_queued_copies_is_refused() {
     lib.add(moves_to_archive(&[&a])).await;
     let no_room = |reason: &Value| {
         let reason = reason.as_str().unwrap();
-        assert!(reason.contains("20B") && reason.contains("16B"), "{reason}");
+        assert!(
+            reason.contains("20 B") && reason.contains("16 B"),
+            "{reason}"
+        );
     };
 
     no_room(&lib.add(moves_to_archive(&[&b])).await[0]["refused"]);

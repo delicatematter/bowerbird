@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Comparison, DownloadProgress, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Score, Title, TitleFile, Tracks, WantProgress, WantState } from "../src/types.ts";
 import {
+  ATTEMPT_OUTCOME_LABEL,
   adapterSavedWords,
   audioFacts,
   CLIENT_STATE_WORDS,
@@ -388,7 +389,7 @@ test("a Title's Release line: which of its states wins, and what it counts", () 
   const now = Date.parse("2026-12-22T12:00:00Z");
   const film = (more: object) => ({ title: { kind: "film", locked: false, profile_id: "2160p" }, want: { state: "missing" }, want_state: "missing", media_files: [], ...more }) as unknown as Parameters<typeof releaseWords>[0];
   const part = (more: object) => ({ id: "part_1", state: "missing", release_dates: {}, ...more }) as unknown as Parameters<typeof releaseWords>[1][number];
-  const say = (got: object, parts = [part({})], fits: "over" | "under" | "on" | undefined = "on") => releaseWords(film(got), parts, fits, now);
+  const say = (got: object, parts = [part({})], fits: "over" | "under" | "on" | undefined = "on", last: Parameters<typeof releaseWords>[4] = null) => releaseWords(film(got), parts, fits, now, last);
   const held = { part_id: "part_1", level: 1, wants_better: true };
   const onTarget = { ...held, wants_better: false };
   const dated = part({ release_dates: { digital: "2026-12-29" } });
@@ -398,6 +399,11 @@ test("a Title's Release line: which of its states wins, and what it counts", () 
   assert.equal(say({ want_state: "unreleased" }, [dated]), outWords(dated, now));
   assert.equal(say({ want_state: "missing" }, [dated]), outWords(dated, now), "out in cinemas, its digital date ahead");
   assert.equal(say({ want_state: "searching" }, [dated]), say({ want_state: "searching" }), "a search running wins over the date");
+
+  for (const last of ["failed", "canceled", "none_fit"] as const) assert.equal(say({}, [part({})], "on", last), ATTEMPT_OUTCOME_LABEL[last], "the word its card says");
+  assert.equal(say({}, [part({})], "on", "taken"), say({}), "a Release taken is no answer for a film that is missing");
+  assert.equal(releaseWords(film({}), [part({})], "on", now, undefined), "", "nothing is said before the last search is read");
+  assert.equal(say({}, [dated], "on", "failed"), outWords(dated, now));
 
   assert.equal(new Set([say({ media_files: [held] }), say({ media_files: [held] }, [part({})], "over"), say({ media_files: [onTarget] })]).size, 3);
   assert.notEqual(say({ media_files: [onTarget] }, [part({})], "over"), say({ media_files: [onTarget] }), "a file over its target is not on target, looked for or not");

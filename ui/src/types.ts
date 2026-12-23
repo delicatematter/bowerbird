@@ -4006,6 +4006,9 @@ export type StepDetail = {
   job_id: JobId;
   name: "taken_over";
 } | {
+  error: string;
+  name: "not_placed";
+} | {
   name: "quota_spent";
   resets_at: string;
 } | {

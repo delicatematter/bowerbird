@@ -278,10 +278,10 @@ export function removeWords(plan: { files: number; deletes_files: boolean }, wan
 
 /** A move that renames. */
 export const SAME_DISK = "Same disk, so nothing is copied";
+export const OTHER_DISK = "Another disk, so each file is copied";
 
 /** "1 file, 4.75 GB. Same disk, nothing is copied": a move's files. */
-export const filesMoved = (files: number, bytes: number, copies: boolean): string =>
-  `${countOf(files, "file")}, ${sizeLabel(bytes)}. ${copies ? "Another disk, so each file is copied" : SAME_DISK}`;
+export const filesMoved = (files: number, bytes: number, copies: boolean): string => `${countOf(files, "file")}, ${sizeLabel(bytes)}. ${copies ? OTHER_DISK : SAME_DISK}`;
 
 /** In Change match, the entry the Title has now. */
 export const MATCHED_NOW = "matched now";
@@ -337,8 +337,20 @@ const TROUBLED: WantState[] = ["needs_pick", "not_merged", "not_matched", "error
 
 export const troubled = (state: WantState): boolean => TROUBLED.includes(state);
 
-/** A Title page's Release line with no Download: what is looked for. `fits`: its files against their target, as the size panel draws them. */
-export function releaseWords(got: Pick<TitleGetOutput, "title" | "want" | "want_state" | "media_files">, parts: DatedPart[], fits: "over" | "under" | "on" | undefined, now: number): string {
+/** The words a missing film rests on after its last search; one that took a Release or still runs is no answer. */
+const RESTS: AttemptOutcome[] = ["failed", "canceled", "none_fit"];
+
+/**
+ * A Title page's Release line with no Download: what is looked for. `fits`: its files against their target, as the
+ * size panel draws them. `last`: the Want's last search, as its card words it; null for none, undefined until read.
+ */
+export function releaseWords(
+  got: Pick<TitleGetOutput, "title" | "want" | "want_state" | "media_files">,
+  parts: DatedPart[],
+  fits: "over" | "under" | "on" | undefined,
+  now: number,
+  last: AttemptOutcome | null | undefined,
+): string {
   const { title, want, want_state: state, media_files: files } = got;
   const looking = !!want && want.state !== "canceled";
   const better = title.locked ? 0 : new Set(files.filter((file) => file.wants_better).map((file) => file.part_id)).size;
@@ -349,7 +361,9 @@ export function releaseWords(got: Pick<TitleGetOutput, "title" | "want" | "want_
   } else if (files.length === 0) {
     if (!looking) return NOT_LOOKING;
     if (state === "searching") return "Searching your Trackers";
-    return outWords(parts[0], now) ?? (state === "unreleased" ? STATES.unreleased.word : "Nothing found yet");
+    const ahead = outWords(parts[0], now) ?? (state === "unreleased" ? STATES.unreleased.word : undefined);
+    if (ahead) return ahead;
+    return last === undefined ? "" : ATTEMPT_OUTCOME_LABEL[last && RESTS.includes(last) ? last : "nothing_found_yet"];
   } else if (better > 0) return `Looking for a ${fits === "over" ? "smaller" : "better"} file`;
   if (files.length > 0 && title.locked) return "Locked, not looking";
   if (fits === "on" && title.profile_id && files.every((file) => file.level !== null)) return "On target, not looking";

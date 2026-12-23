@@ -5,21 +5,28 @@
 
 use crate::common;
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{MediaPathId, ProfileId, TitleId, WarningId};
-use bowerbird_core::plugin::{IndexerProtocol, PlacementMethod, StorageProbe};
+use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, WarningId};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
+    Placer, Retire, SourcePath, StorageProbe,
+};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Registry,
     Release, Want, WarningAnswer, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_files::placer::PlacementError;
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::media_path_storage;
 use bowerbird_wants::{want, warning};
-use common::World;
+use common::{World, release_from};
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 fn probe(read_only: bool) -> StorageProbe {
@@ -593,4 +600,119 @@ async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one()
     assert!(heat_want.is_none(), "no Want");
     let open = world.store.call(|c| warning::list(c)).await.unwrap();
     assert!(open.iter().any(|w| w.id == asked), "still open");
+}
+
+/// A Media path that refuses every write from the first placement on, as a disk remounted
+/// read-only does; `folder` alone refuses it when the probe can still write.
+struct TurnsReadOnly {
+    refuses: std::io::ErrorKind,
+    folder: bool,
+    turned: AtomicBool,
+}
+
+impl Placer for TurnsReadOnly {
+    fn place(
+        &self,
+        _: SourcePath,
+        _: DestinationPath,
+        _: &JobId,
+        _: &[PlacementMethod],
+        _: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        self.turned.store(true, Ordering::SeqCst);
+        let error = PlacementError::Method {
+            method: PlacementMethod::Copy,
+            source: self.refuses.into(),
+        };
+        Box::pin(std::future::ready(Err(error.into())))
+    }
+
+    fn probe(&self, _: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        let read_only = self.turned.load(Ordering::SeqCst) && !self.folder;
+        Box::pin(std::future::ready(Ok(probe(read_only))))
+    }
+}
+
+/// A wanted film whose finished Download `placer` could not place: the World, its Registry, the
+/// Want's state and why its Job failed.
+async fn not_placed(placer: TurnsReadOnly) -> (World, Registry, Value, Value) {
+    let world = World::new();
+    probed(&world, "films", false).await;
+    let feed = FakeFeed::finding(vec![release_from("fake", "Dune.2021.1080p.WEB-DL-GROUP")]);
+    let indexer: Arc<dyn IndexerProtocol> = feed;
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", indexer)]),
+        profiles: hd(),
+        placer: Arc::new(placer),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, _) = world
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    let job = engine.search(want.id.clone()).await.unwrap().remove(0);
+    engine.tick().await.unwrap();
+    let path = world.path("downloads/Dune.2021.1080p.WEB-DL-GROUP.mkv");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"the film").unwrap();
+    let file = DownloadFile { path, bytes: 8 };
+    (world.client).complete(&ClientDownloadId::new("fake-1"), vec![file]);
+    engine.tick().await.unwrap();
+
+    let registry = world.registry_with(&hd(), &engine);
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let got = registry
+        .call(context, "want_get", json!({"want_id": want.id}))
+        .await
+        .unwrap();
+    let output = world.job_output(&engine, &job).await;
+    let step = (output["steps"].as_array().unwrap().iter())
+        .find(|step| step["step"] == "placer")
+        .unwrap()
+        .clone();
+    (world, registry, got["want"]["state"].clone(), step)
+}
+
+/// BEHAVIORS.md 5.6 holds from the first file the Media path refuses, with no restart.
+#[tokio::test]
+async fn a_media_path_that_turns_read_only_is_known_at_the_first_failed_placement() {
+    for refuses in [
+        std::io::ErrorKind::PermissionDenied,
+        std::io::ErrorKind::ReadOnlyFilesystem,
+    ] {
+        let (world, registry, state, step) = not_placed(TurnsReadOnly {
+            refuses,
+            folder: false,
+            turned: AtomicBool::new(false),
+        })
+        .await;
+        assert_eq!(state, "read_only", "{refuses:?}");
+        assert_eq!(world.open_warnings(WarningKind::ReadOnly).await.len(), 1);
+        let refused = want_add(&registry, json!({"kind": "film", "name": "Arrival"}))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+        let reason = step["reason"].as_str().unwrap();
+        assert!(reason.starts_with("read_only · "), "{step}");
+        assert_eq!(step["detail"]["name"], "not_placed", "{step}");
+    }
+}
+
+#[tokio::test]
+async fn one_folder_refusing_a_file_does_not_make_its_media_path_read_only() {
+    let (world, registry, state, step) = not_placed(TurnsReadOnly {
+        refuses: std::io::ErrorKind::PermissionDenied,
+        folder: true,
+        turned: AtomicBool::new(false),
+    })
+    .await;
+    assert_eq!(state, "missing");
+    assert!(world.open_warnings(WarningKind::ReadOnly).await.is_empty());
+    want_add(&registry, json!({"kind": "film", "name": "Arrival"}))
+        .await
+        .unwrap();
+    let reason = step["reason"].as_str().unwrap();
+    assert!(reason.starts_with("no_permission · "), "{step}");
 }

@@ -580,6 +580,8 @@ pub enum StepDetail {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
     },
+    /// On a `placer` step the disk failed: the system's own words, behind the reason.
+    NotPlaced { error: String },
     /// On a [`QUOTA_STEP`]: when the first of its Trackers' spent quotas resets, RFC 3339, UTC.
     QuotaSpent { resets_at: String },
     /// On a [`RATE_LIMIT_STEP`]: when the first of its Trackers takes a search again, RFC 3339, UTC.

@@ -387,8 +387,8 @@ async fn a_failed_upgrade_keeps_the_held_file_whatever_fails() {
                 Failure::Verify => ("refuse", "sample · runs"),
                 Failure::Processor => ("refuse", "invalid Zip archive"),
                 Failure::Stall => ("refuse", "did not start in"),
-                Failure::Full => ("placer", "no storage space"),
-                Failure::ReadOnly => ("placer", "read-only filesystem"),
+                Failure::Full => ("placer", "disk_full · "),
+                Failure::ReadOnly => ("placer", "read_only · "),
             };
             assert!(
                 steps

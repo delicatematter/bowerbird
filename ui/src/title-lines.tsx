@@ -21,7 +21,7 @@ import { ChangeMatch, MediaPathLine, SearchNow, TagAdder, canPick, missedLines, 
 import { placesOf } from "./title-places";
 import { useNames } from "./tracker-names";
 import type { DatedPart, DownloadProgress, TitleGetOutput, TitleMoveOutput, Warning } from "./types";
-import { METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 export function TitleLines(props: {
@@ -227,6 +227,7 @@ function Looking({ got, edits, profileId, parts }: { got: TitleGetOutput; edits:
   const judged = profile && sizesFor(got, profile);
   const fits = judged?.held && against(judged.sizes, judged.held.bytes);
   const drafted = draftedWords(got, edits, fits);
+  const words = releaseWords(got, parts, fits, Date.now(), detail && (detail.last_attempt?.outcome ?? null));
   const missing = !drafted && parts.some((part) => part.state === "missing");
   const last = detail?.last_attempt?.at ?? detail?.searched_at;
   const missed = missing && detail ? missedLines(detail, parts) : [];
@@ -244,7 +245,11 @@ function Looking({ got, edits, profileId, parts }: { got: TitleGetOutput; edits:
           {detail && <WantLine want={detail} linked={false} />}
         </>
       ) : (
-        <span className={missing ? undefined : "tone-info"}>{releaseWords(got, parts, fits, Date.now())}</span>
+        <span className={missing ? undefined : "tone-info"}>
+          {/* Its height is held while the last search is read. */}
+          {words || "\u00a0"}
+          {words === ATTEMPT_OUTCOME_LABEL.failed && <Help tip="attempt.failed" about={words} />}
+        </span>
       )}
       {missing && (
         // Its height is held while it is read.

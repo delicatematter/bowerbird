@@ -74,7 +74,10 @@ function Row({ job }: { job: JobSummary }) {
   const closest = closestRelease(job);
   const names = useNames();
   const lead = job.last_step && endedReason(job.last_step, names.tracker);
-  const phrase = canceledByLabel(job) || takenOverLabel(job) || triesLabel(job) || (closest ? lead : "");
+  // With no Release to name, the reason stands in its place.
+  const why = job.state === "failed" && (closest || release) ? lead : "";
+  const raw = job.last_step?.detail?.name === "not_placed" ? job.last_step.detail.error : undefined;
+  const phrase = canceledByLabel(job) || takenOverLabel(job) || triesLabel(job) || why;
   const parts = Math.max(job.part_ids.length, 1);
   return (
     <TableRow rowStyle="plain">
@@ -83,8 +86,9 @@ function Row({ job }: { job: JobSummary }) {
       </td>
       <td data-label="State">
         <StatePill state={said} />
-        {said.tip && <Help tip={said.tip} about={said.word} />}
+        {said.tip && !raw && <Help tip={said.tip} about={said.word} />}
         {phrase && <span className="job-phrase"> · {phrase}</span>}
+        {raw && <Help details about={said.word} text={raw} />}
       </td>
       <td data-label="Release">
         {job.part_numbers.length > 0 && <b>{episodesLabel(job.part_numbers)} </b>}

@@ -8,7 +8,7 @@ use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
     DestinationPath, Fallback, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_core::{ErrorKind, OperationError, confined};
+use bowerbird_core::{DiskFault, ErrorKind, OperationError, confined};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
@@ -278,7 +278,21 @@ impl From<PlacementError> for OperationError {
             | PlacementError::Retire { .. }
             | PlacementError::Panicked => ErrorKind::Internal,
         };
-        OperationError::new(kind, error.to_string())
+        let disk_fault = match &error {
+            PlacementError::Io { source, .. }
+            | PlacementError::Method { source, .. }
+            | PlacementError::Retire { source, .. }
+                if kind != ErrorKind::Conflict =>
+            {
+                Some(DiskFault::from(source))
+            }
+            PlacementError::Unsupported(_) => Some(DiskFault::Other),
+            _ => None,
+        };
+        OperationError {
+            disk_fault,
+            ..OperationError::new(kind, error.to_string())
+        }
     }
 }
 

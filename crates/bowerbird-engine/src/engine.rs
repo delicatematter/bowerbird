@@ -14,19 +14,19 @@ use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
     DownloadClient, DownloadFile, DownloadFiles, DownloadProgress, DownloadState, EpisodeOrder,
     EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol, NameChecks, Picture, Placed,
-    PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath, Stuck, StuckKind,
-    Tracks, Unchecked, Unread, cannot_read, past_the_cache, unchecked,
+    PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath, StorageProbe, Stuck,
+    StuckKind, Tracks, Unchecked, Unread, cannot_read, past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::want::SearchWait;
 use bowerbird_core::{
-    ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact, FileFacts,
-    Frequency, Incomplete, Kind, LanguagePoints, Languages, Level, Library, LibraryPath, Mode,
-    NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState, Profile, Quality,
-    RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken, Title, TorrentHashes, Want,
-    Warning, WarningKind, date, torrent_files,
+    ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
+    FileFacts, Frequency, Incomplete, Kind, LanguagePoints, Languages, Level, Library, LibraryPath,
+    MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
+    Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken, Title,
+    TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -145,6 +145,8 @@ pub(crate) struct Inner {
     pub(crate) mode: Mode,
     scan: LibraryScan,
     wake: Notify,
+    /// Media paths a placement found it may not write, for the probe loop to try again.
+    probe_due: std::sync::Mutex<BTreeSet<MediaPathId>>,
     /// Held only for a moment, as `match_pacer`: every Want read waits for both. Only the
     /// worker's round takes from them, so one it found ready stays ready while it reads.
     search_pacer: Mutex<Pacer>,
@@ -753,6 +755,7 @@ impl Engine {
                 library_config,
                 mode,
                 wake: Notify::new(),
+                probe_due: std::sync::Mutex::default(),
                 tasks: Notify::new(),
                 task_handlers: crate::task_handlers::HANDLERS.to_vec(),
                 task_clock: crate::task::TaskClock::new(),
@@ -970,7 +973,9 @@ impl Engine {
             for media_path in &library.media_paths {
                 let media_path_id = &media_path.id;
                 let exists = folder_exists(&media_path.path).await;
-                if let Some(last) = probes.media_paths.get(media_path_id)
+                let due = self.probe_due().remove(media_path_id);
+                if !due
+                    && let Some(last) = probes.media_paths.get(media_path_id)
                     && !last.due
                     && last.path == media_path.path
                     && last.failed.as_ref().is_none_or(|failed| {
@@ -1034,26 +1039,7 @@ impl Engine {
                         failed,
                     },
                 );
-                let (id, path) = (media_path_id.clone(), media_path.path.clone());
-                let recorded = self
-                    .inner
-                    .store
-                    .call(move |c| media_path_storage::record(c, &id, &path, &found))
-                    .await;
-                match recorded {
-                    Ok(closed) => {
-                        if !closed.is_empty() {
-                            // The Wants headed for it may search now.
-                            self.inner.wake.notify_one();
-                        }
-                        for event in closed {
-                            self.inner.bus.publish(event);
-                        }
-                    }
-                    Err(error) => {
-                        tracing::error!(media_path = %media_path_id, %error, "recording a Media path's probe")
-                    }
-                }
+                self.record_probe(media_path, found).await;
             }
         }
         // A refusal also raises a Warning; either way the Media path waits for the next scan.
@@ -1067,6 +1053,95 @@ impl Engine {
                     "an added Media path was not queued for a scan; it waits for the next Library scan");
             }
         }
+    }
+
+    fn probe_due(&self) -> std::sync::MutexGuard<'_, BTreeSet<MediaPathId>> {
+        (self.inner.probe_due.lock()).unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn record_probe(&self, media_path: &MediaPath, found: Result<StorageProbe, String>) {
+        let (id, path) = (media_path.id.clone(), media_path.path.clone());
+        let recorded = self
+            .inner
+            .store
+            .call(move |c| media_path_storage::record(c, &id, &path, &found))
+            .await;
+        match recorded {
+            Ok(logged) => {
+                if !logged.is_empty() {
+                    // Once writable, the Wants headed for it may search now.
+                    self.inner.wake.notify_one();
+                }
+                for event in logged {
+                    self.inner.bus.publish(event);
+                }
+            }
+            Err(error) => {
+                tracing::error!(media_path = %media_path.id, %error, "recording a Media path's probe")
+            }
+        }
+    }
+
+    /// Probes a Media path that just refused a file (BEHAVIORS.md 5.6): whether it is
+    /// read-only. The probe loop then watches it for being writable again.
+    async fn turned_read_only(&self, media_path_id: &MediaPathId) -> bool {
+        let library = self.inner.library_config.library();
+        let Some(media_path) = library
+            .as_ref()
+            .and_then(|library| library.media_path(media_path_id))
+            .filter(|_| self.probes())
+        else {
+            return false;
+        };
+        let probed = self.inner.plugins.placer.probe(media_path.path.clone());
+        let Ok(found) = probed.await else {
+            return false;
+        };
+        if !found.read_only {
+            return false;
+        }
+        self.record_probe(media_path, Ok(found)).await;
+        self.probe_due().insert(media_path_id.clone());
+        true
+    }
+
+    /// The disk's failure as a constant and one line, never its own text; `None` when the
+    /// message is Bowerbird's.
+    pub(crate) async fn disk_fault_line(
+        &self,
+        media_path_id: &MediaPathId,
+        error: &OperationError,
+    ) -> Option<String> {
+        let mut fault = error.disk_fault?;
+        if matches!(fault, DiskFault::ReadOnly | DiskFault::NoPermission)
+            && self.turned_read_only(media_path_id).await
+        {
+            fault = DiskFault::ReadOnly;
+        }
+        let line = match fault {
+            DiskFault::Full => "no space left on",
+            DiskFault::ReadOnly => "Bowerbird cannot write to",
+            DiskFault::NoPermission => "no permission to put the file on",
+            DiskFault::Other => "the file could not be put on",
+        };
+        Some(format!(
+            "{} · {line} Media path {media_path_id}",
+            fault.as_str()
+        ))
+    }
+
+    async fn not_placed(
+        &self,
+        media_path_id: &MediaPathId,
+        error: OperationError,
+    ) -> NewStepResult {
+        let line = self.disk_fault_line(media_path_id, &error).await;
+        let mut step = NewStepResult::failed(Stage::Place, "placer", error);
+        if let Some(line) = line {
+            let error = std::mem::replace(&mut step.reason, line);
+            step.detail = Some(Box::new(StepDetail::NotPlaced { error }));
+        }
+        step
     }
 
     /// Only for a Media path that never held a file: for one that did, a missing folder is a
@@ -7921,7 +7996,7 @@ impl Engine {
                     job_id,
                     source,
                     destination,
-                    &placed_path,
+                    (&media_path_id, &placed_path),
                     retiring,
                     if made.is_some() { &moving } else { &methods },
                 )
@@ -8027,16 +8102,17 @@ impl Engine {
                 .collect();
             // Naming or the Placer failing is not the Release's fault.
             let unmatched = unmatched_labels.len() == without.len();
-            let mut reason = match wanted.as_slice() {
-                [_] => format!("no file of {} matched the Part", files.len()),
-                _ => format!("no file matched {}", unmatched_labels.join(", ")),
+            let what = match title.kind {
+                Kind::Film => "this film".to_owned(),
+                Kind::Show => unmatched_labels.join(", "),
             };
+            let mut reason = format!("{} · no file is {what}", RefusalCause::NoVideo.as_str());
             if unmatched
                 && files
                     .iter()
                     .any(|file| bowerbird_library::is_sample(&file.path))
             {
-                reason.push_str(": only a sample");
+                reason.push_str(", only a sample");
             }
             // A Part that matched has its own failed step already: naming, Guard or Placer.
             if !unmatched_labels.is_empty() {
@@ -8615,7 +8691,7 @@ impl Engine {
         job_id: &JobId,
         source: SourcePath,
         destination: DestinationPath,
-        placed_path: &LibraryPath,
+        (media_path_id, placed_path): (&MediaPathId, &LibraryPath),
         retiring: Option<Cleared>,
         methods: &[PlacementMethod],
     ) -> Result<Placed, NewStepResult> {
@@ -8664,12 +8740,10 @@ impl Engine {
         };
         // A file came to the destination after the Guard's check: the Guard's to explain,
         // and a person's to settle.
-        let step = if error.kind == ErrorKind::Conflict {
-            job::GUARD_STEP
-        } else {
-            "placer"
-        };
-        Err(NewStepResult::failed(Stage::Place, step, error))
+        if error.kind == ErrorKind::Conflict {
+            return Err(NewStepResult::failed(Stage::Place, job::GUARD_STEP, error));
+        }
+        Err(self.not_placed(media_path_id, error).await)
     }
 
     /// After a film is placed, a `videos_beside` Warning names the other videos in the new

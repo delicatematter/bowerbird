@@ -56,6 +56,14 @@ pub fn quality(quality: &Quality) -> String {
     words.join(", ")
 }
 
+/// `200 MB`: measured bytes in a sentence, as the pages write them.
+pub fn size(bytes: u64) -> String {
+    let text = Size::measured(bytes).to_string();
+    let unit = text.find(|c: char| c.is_ascii_alphabetic());
+    let (number, unit) = text.split_at(unit.unwrap_or(text.len()));
+    format!("{number} {unit}")
+}
+
 /// Measured bytes per hour, rounded to write beside a Level's ends: as a measured Size
 /// is, or to as many places as an end has, and away from an end it misses, so `2.234GB/h`
 /// beside `max 2.23GB/h` reads `2.24GB/h`, never `2.23GB/h` (#844).

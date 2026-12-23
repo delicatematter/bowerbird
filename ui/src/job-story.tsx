@@ -6,6 +6,7 @@ import { Empty, QuotaSpent, ReleaseName, sameRelease, Waiting, When } from "./co
 import { ChoosingTable } from "./choosing";
 import { foundCount } from "./found-count";
 import { Comparisons, FileCompared } from "./comparison";
+import { Help } from "./help";
 import { MissedWords } from "./missed-words";
 import { ReleaseTable } from "./release-table";
 import { TableRow } from "./table-row";
@@ -88,7 +89,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
   const picked = chosenStep && offered.find((o) => sameRelease(o.name, chosenStep.release_name));
   // Decide's own failures, then Fetch, Process and Place.
   const rest = steps.filter(
-    (step) => step.detail == null || ["missed", "needs_help", "canceled", "file_compared"].includes(step.detail.name),
+    (step) => step.detail == null || ["missed", "needs_help", "canceled", "file_compared", "not_placed"].includes(step.detail.name),
   );
   return (
     <>
@@ -276,6 +277,14 @@ function Outcome({ step }: { step: StepResult }) {
   if (step.detail?.name === "missed") return <MissedWords missed={step.detail.missed} />;
   if (step.detail?.name === "quota_spent") return <QuotaSpent resetsAt={step.detail.resets_at} />;
   if (step.detail?.name === "rate_limited") return <Waiting until={step.detail.until} />;
+  if (step.detail?.name === "not_placed") {
+    return (
+      <>
+        {step.reason}
+        <Help details about={stepWords(step.step, step.stage) ?? step.step} text={step.detail.error} />
+      </>
+    );
+  }
   if (step.detail?.name === "needs_help") {
     return (
       <>

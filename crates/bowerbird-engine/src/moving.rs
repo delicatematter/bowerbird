@@ -12,8 +12,8 @@ use bowerbird_core::id::{JobId, MediaPathId, TaskId, TitleId};
 use bowerbird_core::plugin::{DestinationPath, PlacementMethod, Placer, SourcePath};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    ErrorKind, Event, Library, LibraryPath, LoggedEvent, OperationError, Size, Title, confined,
-    date,
+    ErrorKind, Event, Library, LibraryPath, LoggedEvent, OperationError, Title, confined, date,
+    words,
 };
 use bowerbird_library::guard::{self, Clearance, Guard, Identity};
 use bowerbird_library::{in_flight, media_file, media_path_choice, media_path_storage};
@@ -440,7 +440,11 @@ impl Engine {
         };
         if let Err(error) = placed {
             self.remove_copy(&to_dir, &staging).await;
-            return Err(format!("copying {}: {}", moved.path, error.message));
+            let Some(line) = self.disk_fault_line(&moved.to, &error).await else {
+                return Err(format!("copying {}: {}", moved.path, error.message));
+            };
+            tracing::warn!(path = %moved.path, media_path = %moved.to, %error, "copying a file");
+            return Err(line);
         }
         let (source, checking, path) = (source.to_path_buf(), copy.clone(), moved.path.clone());
         let checked = tokio::task::spawn_blocking(move || match same_bytes(&source, &checking) {
@@ -712,8 +716,8 @@ impl Engine {
                 cause: MoveRefused::NoRoom,
                 reason: format!(
                     "the copy needs {}, Media path {to} has {} free",
-                    Size::from_bytes(needs_bytes),
-                    Size::from_bytes(free)
+                    words::size(needs_bytes),
+                    words::size(free)
                 ),
             });
         }
@@ -906,9 +910,9 @@ fn without_room(placer: &dyn Placer, copies: Vec<Copies>) -> Vec<(usize, MoveRef
                 cause: MoveRefused::NoRoom,
                 reason: format!(
                     "with the moves before it the copies need {}, Media path {} has {} free",
-                    Size::from_bytes(needs),
+                    words::size(needs),
                     copy.to,
-                    Size::from_bytes(*free)
+                    words::size(*free)
                 ),
             },
         ));

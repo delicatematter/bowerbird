@@ -222,6 +222,8 @@ export function useLoad<T>(
     };
     const later = rereader((since) => run(true, since));
     if (!answeredLately(key)) run(cache.has(key), changed);
+    // Another's read can land between this one's first draw and its effect: drawn as loading, it would stay so.
+    else setState((shown) => (shown.key === key && shown.loaded.status === "ready" ? shown : { key, loaded: cached() }));
     const off = onChange((change) => {
       const { refreshOn: touches, value } = latest.current;
       if (touches === false) return;

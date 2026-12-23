@@ -70,6 +70,29 @@ crate::text_enum! {
     }
 }
 
+crate::text_enum! {
+    /// Why a file could not be put in place, as the disk answered.
+    pub enum DiskFault ("disk fault") {
+        Full = "disk_full",
+        ReadOnly = "read_only",
+        /// A file or folder refused it; the rest of the disk may still be written.
+        NoPermission = "no_permission",
+        Other = "disk_error",
+    }
+}
+
+impl From<&std::io::Error> for DiskFault {
+    fn from(error: &std::io::Error) -> Self {
+        use std::io::ErrorKind;
+        match error.kind() {
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Self::Full,
+            ErrorKind::ReadOnlyFilesystem => Self::ReadOnly,
+            ErrorKind::PermissionDenied => Self::NoPermission,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// The one error every surface renders. `hint` is the suggested fix, for agents.
 #[derive(Debug, Clone, thiserror::Error, Serialize, JsonSchema)]
 #[error("{kind}: {message}")]
@@ -90,6 +113,9 @@ pub struct OperationError {
     /// shown: the message says it.
     #[serde(skip)]
     pub client_state: Option<ClientState>,
+    /// Set by the Placer when the message is the system's own text.
+    #[serde(skip)]
+    pub disk_fault: Option<DiskFault>,
 }
 
 impl OperationError {
@@ -101,6 +127,7 @@ impl OperationError {
             indexer_failing: None,
             retry_after: None,
             client_state: None,
+            disk_fault: None,
         }
     }
 

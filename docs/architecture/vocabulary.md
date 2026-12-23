@@ -120,7 +120,7 @@ Text a person reads is in sentence case. A product noun keeps its capital wherev
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step. |
 | Comparison | `Comparison`, `ComparisonReason`, `Facts`, `Fact`, `HdrSeen`, `Target`, `words::comparison_line`, `words::fact_cell`; `reasonLine`, `factCell`, `differenceCell`, `Comparisons`, `FactTable` (`ui/src/comparison.tsx`) | `compared`, `reason`, `better`, `decided`, `held`, `release`, `held.target`, `release.target`, `parts`, `bytes_per_hour_up_to`, `incomplete`, `min_increase` | A Release held against a file it would replace: both sides' facts and the one Reason that decided. Reasons: `held_pre_release`, `held_no_level`, `held_incomplete`, `level_up`, `level_down`, `language_unlisted`, `language_up`, `language_down`, `score_up`, `score_short`, `done`, `file_shared`, `picked`, `locked`, `same_file`, `maybe_same_file`. A held file's HDR not read yet is `unread`. |
 | File comparison | `FileComparison`, `FileFacts`, `FileFact`, `StepDetail::FileCompared`; `FileCompared` (`ui/src/comparison.tsx`) | `compared`, `file_compared`, `decided`, `held`, `new`, `running_seconds`, `audio`, `resolution`, `bytes_per_hour` | A video refused after download held against the file it would replace, both read from their headers. Made for a `wrong_language`, `other_length`, `no_audio` or `sample` Refusal. |
-| Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `file_compared`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest`, `canceled`, `bytes`, `published_at`, `category_language`, `category`, `ids` | The typed facts of a Search or Decide step result, or of a person's cancel. A judged Release keeps enough of them for `release_rank` to rank it again. |
+| Step detail | `StepDetail`, `DiskFault`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `file_compared`, `not_placed`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest`, `canceled`, `bytes`, `published_at`, `category_language`, `category`, `ids` | The typed facts of a Search or Decide step result, or of a person's cancel. A judged Release keeps enough of them for `release_rank` to rank it again. |
 | Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `held`, `unsearched`, `unsure`, `lead`, `terms`, `outcome` | What a Decide that took nothing saw, and why, with its Job outcome. |
 | Best seen | `BestSeen`, `WantDetail::best_seen`, `want::with_best_seen` | `best_seen`, `why`, `indexers` | With nothing held, the closest Release of a film's last Missed, or of each season's, with the Trackers that offered it. |
 
@@ -276,6 +276,15 @@ A Release a Job gave up on reads Refused on every page, never "given up" or "fai
 | `completed` | Moving… while its Job places it (`isMoving`), Seeding while it seeds for its Job, else Downloaded |
 
 A Stuck Download's word reads with its span: "Stalled for 3 d". An old figure reads with its age: "reported 26 s ago".
+
+**Disk faults** (`DiskFault`, `Engine::disk_fault_line`): why a file could not be put in place. The system's own text is in the step's `not_placed` detail.
+
+| Fault | Line |
+|---|---|
+| `disk_full` | no space left on Media path films |
+| `read_only` | Bowerbird cannot write to Media path films |
+| `no_permission` | no permission to put the file on Media path films |
+| `disk_error` | the file could not be put on Media path films |
 
 **Miss reasons** (`RuledOut::words`, `RuledOut::short`, `Unmet::short`, `Missed::lead`; `missedLead`, `MissedWords`, `dotJoined` in the UI): why a search took nothing, in the same words on every page and in `want_get`. A count leads each group: "12 meeting no Level of the Profile, 4 in other languages". The closest Release follows: "closest: WEB-DL 2160p, no Level for 2160p". The pill is the short form.
 

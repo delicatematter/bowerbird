@@ -6,7 +6,7 @@ import { Modal } from "./modal";
 import { TableRow } from "./table-row";
 import { searchLine, type SettingChange } from "./title-draft";
 import type { TitleSaveOutput } from "./types";
-import { PREVIEW_WORDS, SAME_DISK, countOf, sizeLabel } from "./words";
+import { OTHER_DISK, PREVIEW_WORDS, SAME_DISK, countOf, sizeLabel } from "./words";
 
 const filesOf = ({ files, bytes }: { files: number; bytes: number }) => `${countOf(files, "file")}, ${sizeLabel(bytes)}`;
 
@@ -68,7 +68,7 @@ export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: Setti
                 <PathName path={at(move.to_folder)} />
               </dd>
             </dl>
-            {!copies && <p className="type-small">{SAME_DISK}</p>}
+            <p className="type-small">{copies ? OTHER_DISK : SAME_DISK}</p>
           </Section>
         )}
         {deletes && (
