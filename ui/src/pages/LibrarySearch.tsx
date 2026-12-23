@@ -13,7 +13,8 @@ import { TableRow } from "../table-row";
 import { useNames } from "../tracker-names";
 import { TUNER_PATH } from "../tuner";
 import type { FoundRelease, LibrarySearchGetOutput, RankedRelease } from "../types";
-import { LIBRARY_SEARCH_WORDS, RELEASE_ROW_LABEL, countOf, dotJoined, sizeLabel, timeLeftLabel, waitingUntilLabel } from "../words";
+import { STATES } from "../states";
+import { LIBRARY_SEARCH_WORDS, RELEASE_ROW_LABEL, countOf, dotJoined, reasonWords, sizeLabel, timeLeftLabel, waitingUntilLabel } from "../words";
 import { DOWNLOADS_PATH } from "./Downloads";
 
 export function LibrarySearch() {
@@ -141,7 +142,7 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
               <TableRow rowStyle="plain" onClick={toggle}>
                 <td>{dotJoined([one.title, one.parts])}</td>
                 <td>
-                  <code className="tone-info">{one.reason ?? "missing"}</code>
+                  <span className="tone-info">{one.reason ? reasonWords(one.reason) : STATES.missing.word}</span>
                 </td>
                 <td className="num">
                   {held?.bytes != null && <span className="tone-info">{sizeLabel(held.bytes)} → </span>}

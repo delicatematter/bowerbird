@@ -206,10 +206,10 @@ export function draftedWords(
   const barred = barredBy(looks.not_searched);
   // A film asked for before it is out misses nothing yet.
   const sought = soughtWords(isShow(got.title.kind), looks) ?? (edits.wanted ? "a file" : undefined);
-  if (sought) return barred ? `${STATES[barred].word}, not looking once saved` : `Looks for ${sought} once saved`;
+  if (sought) return barred ? `Not looking once saved: ${STATES[barred].word}` : `Looks for ${sought} once saved`;
   if (edits.locked ?? got.title.locked) return edits.locked ? "Locked once saved, no upgrades" : undefined;
   if (edits.profile === undefined) return undefined;
-  return fits === "on" ? "On target once saved, not looking" : NOT_ONCE_SAVED;
+  return fits === "on" ? "Not looking once saved: On target" : NOT_ONCE_SAVED;
 }
 
 const NOT_ONCE_SAVED = "Not looking once saved";

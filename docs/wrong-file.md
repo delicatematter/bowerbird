@@ -72,4 +72,4 @@ These are known and accepted. A check strict enough to stop them would refuse go
 
 ## Settings
 
-Settings > Advanced > Matching lists the checks. The ones a person may want off have a switch there. The rest are always on (9.47).
+Settings > Advanced > Matching lists the checks. The ones a person may want off have a switch there. The rest are always on.

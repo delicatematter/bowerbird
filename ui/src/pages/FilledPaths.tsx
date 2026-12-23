@@ -16,7 +16,7 @@ import type { Kind, SaveFieldError } from "../types";
 import { countOf } from "../words";
 import { ARR_SOURCES } from "./ArrStep";
 import { entriesOf } from "./MediaPathsStep";
-import { ItemErrors, MediaPathPromise } from "./SettingsBlocks";
+import { ItemErrors } from "./SettingsBlocks";
 
 const COLUMNS: Columns = { name: "setup-paths", widths: ["28%", null, "150px", "200px", "72px"] };
 const KINDS: Kind[] = ["film", "show"];
@@ -131,13 +131,13 @@ export function FilledPaths({ arr, saved, onSaved }: { arr: Arr; saved: unknown;
             </label>
           ))}
         </div>
-        <MediaPathPromise />
         <ItemErrors errors={refused.filter((error) => !placed.has(error))} fields={[]} />
         {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
         <p className="actions">
           <SubmitButton disabled={!allReady || save.pending} onClick={next}>
             Save and scan
           </SubmitButton>
+          <Help tip="storage.scan_reads_only" about="scan" />
         </p>
       </div>
     </FormHold>

@@ -9,7 +9,7 @@ import { TableRow } from "./table-row";
 import { searchedNotice } from "./title-head";
 import type { OperationError, Part, Refusal, RefusalClearInput, RefusalClearOutput, RefusalListOutput, Title, Want, WantSearchOutput } from "./types";
 import { offers } from "./want-actions";
-import { episodesLabel, partNumbers } from "./words";
+import { episodesLabel, partNumbers, reasonWords } from "./words";
 
 /** Clears each Refusal asked, one or every one of a Part, then searches the Want. */
 async function clearAndSearch(clears: RefusalClearInput[], want: Want): Promise<string | undefined> {
@@ -100,7 +100,7 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
                   <StatePill state="seeding" />
                 )}
               </td>
-              <td data-label="What happened">{row[0].compared ? <FileCompared compared={row[0].compared} line={row[0].reason} /> : row[0].reason}</td>
+              <td data-label="What happened">{row[0].compared ? <FileCompared compared={row[0].compared} line={row[0].reason} /> : reasonWords(row[0].reason)}</td>
               <td data-label="When" className="when">
                 <When at={row[0].refused_at} />
               </td>

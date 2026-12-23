@@ -28,10 +28,18 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
       {methods.status === "loading" && <Loading />}
       {methods.status === "failed" && <ErrorBox error={methods.error} />}
       {methods.status === "ready" && (
-        <SignInMethods signIn={methods.value} account={<Username user={user} onChanged={onChanged} />} password={(on) => on && <Password user={user} onChanged={onChanged} />} />
+        <SignInMethods
+          signIn={methods.value}
+          account={<Username user={user} onChanged={onChanged} />}
+          lists={
+            <>
+              <Users user={user} />
+              <Tokens />
+            </>
+          }
+          password={(on) => on && <Password user={user} onChanged={onChanged} />}
+        />
       )}
-      <Users user={user} />
-      <Tokens />
     </section>
   );
 }

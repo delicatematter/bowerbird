@@ -17,6 +17,7 @@ import type {
   ChosenWhy,
   Comparison,
   ComparisonReason,
+  RefusalCause,
   Fact,
   Facts,
   Point,
@@ -83,6 +84,7 @@ import type {
   Unmatchable,
   WantDetail,
   WantProgress,
+  WantsBetterReason,
   WantState,
   Warning,
   WarningAnswer,
@@ -140,7 +142,7 @@ export const REMOVED_LABEL = "Removed";
 export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Add: "Added", Search: "Searching", "Switch to Active": "Switched" } as const;
 
 /** The Tuner's Save, when only its last step failed. */
-export const DEFAULT_NOT_SAVED = "Saved, but not the default Profile";
+export const DEFAULT_NOT_SAVED = "Saved. Default Profile unchanged";
 
 /** What the same button reads while its request runs. */
 export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Add: "Adding…", Search: "Searching…", "Switch to Active": "Switching…" } as const;
@@ -203,16 +205,6 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   watch_sync_off: "Sync off",
   lets_encrypt_on: "Let's Encrypt on",
 };
-
-/** Settings > Advanced > Matching's first rows: the checks with no setting, each under the name its refusal is stored by, with its hint's id. */
-export const ALWAYS_MATCHED = [
-  { name: "matching.title_match", tip: "matching.primary" },
-  { name: "matching.reject_extras", tip: "matching.extras" },
-  { name: "matching.wrong_video", tip: "matching.another_episode" },
-  { name: "matching.no_audio", tip: "matching.no_audio" },
-  { name: "matching.wrong_language", tip: "matching.wrong_audio_language" },
-];
-export const ALWAYS_ON = "Always on";
 
 /** Let's Encrypt's state at its switch. */
 export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {
@@ -380,7 +372,7 @@ export function releaseWords(
   const show = isShow(title.kind);
   if (show || better > 0) {
     const sought = soughtWords(show, { missing, better, seeks: seeksOf(files) });
-    if (sought) return barred ? `${STATES[barred].word}, not looking` : `Looking for ${sought}`;
+    if (sought) return barred ? `Not looking: ${STATES[barred].word}` : `Looking for ${sought}`;
   } else if (files.length === 0) {
     if (!looking) return NOT_LOOKING;
     if (state === "searching") return "Searching your Trackers";
@@ -389,7 +381,7 @@ export function releaseWords(
     return last === undefined ? "" : ATTEMPT_OUTCOME_LABEL[last && RESTS.includes(last) ? last : "nothing_found_yet"];
   }
   if (files.length > 0 && title.locked) return "Locked, no upgrades";
-  if (fits === "on" && title.profile_id && files.every((file) => file.level !== null)) return "On target, not looking";
+  if (fits === "on" && title.profile_id && files.every((file) => file.level !== null)) return "Not looking: On target";
   return looking && (state === "unreleased" || state === "may_return") ? "Waiting for new episodes" : NOT_LOOKING;
 }
 
@@ -666,10 +658,17 @@ export const FACT_LABEL: Record<Fact, string> = {
   score: "Score",
 };
 
+/** Why a Want wants better than what it holds, by the fact that falls short. */
+export const WANTS_BETTER_LABEL: Record<WantsBetterReason, string> = {
+  below_top_level: FACT_LABEL.level,
+  off_target: "Size",
+  language_standing: FACT_LABEL.language,
+};
+
 /** A comparison's columns: the held file against a Release, or against a downloaded video. */
 export const COMPARISON_COLUMN_LABEL = { held: "Existing", release: "Release", new: "Downloaded", difference: "Difference" } as const;
 
-/** Why a Release betters the held file or not, in Pick Release; History and Compare keep the constant. */
+/** Why a Release betters the held file or not, the same on every page. */
 const COMPARISON_WORDS: Record<ComparisonReason, string> = {
   level_up: "Better Level",
   level_down: "Lower Level",
@@ -694,6 +693,34 @@ export function comparisonWords(comparison: Comparison): string {
   const { decided, held, release, parts, reason } = comparison;
   const words = COMPARISON_WORDS[reason as ComparisonReason] ?? reason;
   return [decided ? `${words}: ${factCell(decided, held)} → ${factCell(decided, release)}` : words, parts].filter(Boolean).join(", ");
+}
+
+/** Why a downloaded video was refused, by the constant that opens its stored line. */
+const REFUSAL_WORDS: Partial<Record<RefusalCause, string>> = {
+  sample: "Too short",
+  other_length: "Different length",
+  no_audio: "Audio missing",
+  wrong_language: "Wrong language",
+  below_claim: COMPARISON_WORDS.level_down,
+  no_video: "No video",
+  canceled: "Canceled",
+};
+
+const REASON_WORDS: Record<string, string | undefined> = { ...COMPARISON_WORDS, ...REFUSAL_WORDS };
+
+/**
+ * A served or stored reason line with its constant in words: `score_short · 675 → 560 · S01E02` reads
+ * "Score not high enough: 675 → 560, S01E02", as `comparisonWords` writes it. The constant may follow other text.
+ */
+export function reasonWords(line: string): string {
+  if (REASON_WORDS[line]) return REASON_WORDS[line];
+  return line.replace(/(^|: )([a-z_]+) · (.*)$/, (whole, before: string, reason: string, rest: string) => {
+    const words = REASON_WORDS[reason];
+    if (!words) return whole;
+    // With no deciding fact, only the episodes follow.
+    const onlyParts = reason in COMPARISON_WORDS && !rest.includes(" → ");
+    return `${before}${words}${onlyParts ? ", " : ": "}${rest.replaceAll(" · ", ", ")}`;
+  });
 }
 
 /** What a row of a Release list is, where the list says it in a word too: the held file, and the one Decide takes. */
@@ -759,12 +786,6 @@ export function factCell(fact: Fact, side: Facts, tracker: (id: string) => strin
     case "score":
       return side.score ? `${side.score.total}` : UNKNOWN_FACT;
   }
-}
-
-/** A comparison's line, as `words::comparison_line` writes it: `score_up · 541 → 712 · S05E03`. */
-export function reasonLine(comparison: Comparison): string {
-  const { decided, held, release } = comparison;
-  return dotJoined([comparison.reason, decided && `${factCell(decided, held)} → ${factCell(decided, release)}`, comparison.parts]);
 }
 
 const signed = (n: number) => (n < 0 ? `−${-n}` : `+${n}`);
@@ -915,7 +936,7 @@ export function spanLabel(span: Span): string {
 }
 
 /**
- * A Library Doctor finding as its constant and values: `short · 16 / 147 min`, `no_audio · no audio track`. The two
+ * A Library Doctor finding as its constant and values: `short · 16 / 147 min`, "Audio missing: no audio track". The two
  * minutes share one unit so they read as a ratio, which `durationLabel` would split into hours.
  */
 /** Organize's duplicate and the Import tab's extra video: one case, one wording. */
@@ -927,7 +948,7 @@ export function findingWords(finding: Finding): string {
     finding.found_minutes != null && finding.listed_minutes != null
       ? `${finding.found_minutes} / ${finding.listed_minutes} ${timeWord("m")}`
       : (finding.other ?? finding.reason);
-  return value ? `${finding.kind} · ${value}` : finding.kind;
+  return reasonWords(value ? `${finding.kind} · ${value}` : finding.kind);
 }
 
 /** What the file's headers say, each absent until a scan or Verify read it. */
@@ -1363,9 +1384,9 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
 
 const notRecognized = (files: number) => `${files} not recognized`;
 
-/** "120 known, 3 new, 2 not recognized": what one Media path's scan found. */
+/** "120 known, 3 new, 2 not recognized": what one Media path's scan found; empty when nothing. */
 export function scanWords(scan: { adopted: number; known: number; unmatched: number; gone: number }): string {
-  return [`${scan.known} known`, scanNews(scan)].filter(Boolean).join(", ");
+  return [scan.known > 0 && `${scan.known} known`, scanNews(scan)].filter(Boolean).join(", ");
 }
 
 /** What a scan found besides files already known: "2 new, 1 not recognized"; empty when nothing. */
@@ -1391,12 +1412,6 @@ export const FOLDER_STATE_LABEL = {
 
 /** A save of qBittorrent's settings that could not learn where it saves. */
 export const saveUnchecked = (why: string) => `Saved. qBittorrent did not say where it saves downloads: ${why}`;
-
-/** What Bowerbird does to files already in a Media path (BEHAVIORS.md 8.35). */
-export const MEDIA_PATH_PROMISE = {
-  lead: "A scan only reads the folder.",
-  rest: "Bowerbird moves, renames or deletes a file already in it only when you ask, or when a better copy replaces it.",
-} as const;
 
 /** A filesystem by its own name. */
 export const FILESYSTEM_LABEL: Record<FilesystemPreset, string> = {
@@ -1853,6 +1868,9 @@ const NO_ANSWER_WORDS: Record<string, string> = {
   failed: "no answer from",
 };
 
+/** The download client is off, in the banner and as a Job's reason. */
+export const CLIENT_NOT_SET_UP = "The download client is not set up";
+
 /** As the server writes a call with no answer: `connection_closed · tracker.example`. */
 const NO_ANSWER = /^([a-z_]+) · (\S+)$/;
 
@@ -1864,12 +1882,13 @@ export function shownError(text: string): string;
 export function shownError(text: string | null | undefined): string | undefined;
 export function shownError(text: string | null | undefined): string | undefined {
   if (text == null) return undefined;
+  if (text === "no download client configured") return CLIENT_NOT_SET_UP;
   const chain = STORED_CHAIN.exec(text);
   const [word, host] = chain
     ? [CHAIN_WORDS.find(([pattern]) => pattern.test(chain[2]))?.[1] ?? "failed", chain[1]]
     : (NO_ANSWER.exec(text)?.slice(1) ?? []);
   const plain = word && NO_ANSWER_WORDS[word];
-  return plain ? `${word} · ${plain} ${host}` : text;
+  return plain ? `${word} · ${plain} ${host}` : reasonWords(text);
 }
 
 export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
@@ -2262,11 +2281,12 @@ export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   tie: "tie, by Release id",
 };
 
-/**
- * The chosen Release's reason as a constant and its place among the acceptable: `level · 1 of 2`; a lone one reads `only`.
- * The raw constant, not job-story's wonWords: beside a name the reason is its constant (4.54).
- */
-export const chosenReason = (why: ChosenWhy) => (why.decided_by === "only" ? "only" : `${why.decided_by} · 1 of ${why.acceptable}`);
+/** Why the chosen Release won: "the only Release that passed", or "higher score, best of 4 that passed". A retired word an older build stored reads as stored. */
+export function chosenWords({ acceptable, decided_by }: ChosenWhy): string {
+  if (decided_by === "only") return "the only Release that passed";
+  const word: string | undefined = DECIDED_BY_WORDS[decided_by];
+  return `${word ?? decided_by}, best of ${acceptable} that passed`;
+}
 
 /** "alpha", "alpha and beta", "alpha, beta and gamma"; with `or`, "alpha, beta or gamma". */
 export function listWords(items: readonly string[], last: "and" | "or" = "and"): string {
@@ -2307,7 +2327,7 @@ export const closestWords = (best: BestMissed) => `closest: ${[qualityLead(best.
 
 /** Why a failed Job ended: a miss's lead, else its last step's reason. Its Steps show the rest of a miss. */
 export function endedReason(step: StepResult, tracker: (id: string) => string): string {
-  if (step.detail?.name !== "missed") return step.reason;
+  if (step.detail?.name !== "missed") return shownError(step.reason);
   // Nothing found is the Job's own word: the lead would say it twice.
   return step.detail.missed.outcome === "nothing_found" ? "" : missedLead(step.detail.missed, tracker);
 }
@@ -2325,7 +2345,7 @@ export const PREVIEW_WORDS = {
   about: "about",
   searches: "Searches",
   replacements: "Replacements",
-  unknown: "Never searched, not in this estimate",
+  unknown: "Left out: Never searched",
   nothing: "Nothing is searched or replaced.",
   /** The switch of a change of many Titles. */
   start: "Start searches and replacements",

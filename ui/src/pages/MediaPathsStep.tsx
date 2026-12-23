@@ -6,13 +6,12 @@ import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-chec
 import { FieldError, RequiredMark } from "../fields";
 import { Help } from "../help";
 import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
-import { Link } from "../router";
 import { atFields, saveSettings } from "../settings-save";
 import { Checkbox } from "../checkbox";
 import { arrInput, foldersWithout, type Arr, type SavedPath } from "../setup-arr";
 import { FilledPaths } from "./FilledPaths";
 import { ScansStep } from "./ScansStep";
-import { ItemErrors, MediaPathPromise } from "./SettingsBlocks";
+import { ItemErrors } from "./SettingsBlocks";
 import type { SaveFieldError } from "../types";
 import { capitalized, listWords, typedName } from "../words";
 
@@ -101,16 +100,9 @@ function Slots({ saved, kinds, onSaved }: { saved: unknown; kinds: readonly stri
   return (
     <FormHold>
       <div className="paths-step">
-        <h2>Where your {listWords(plural)} live</h2>
-        <p>
-          Pick {listWords(plural.map((kind, at) => `${at === 0 ? "the folder" : "the one"} that holds your ${kind}`))}. They can be the same folder. Bowerbird
-          files new downloads into them. Keep qBittorrent's downloads outside them. <Help tip="storage.downloads_apart" about="downloads outside them" />
-        </p>
-        <ol className="placement-order">
-          <li>A {listWords(kinds, "or")} is added</li>
-          <li>Folders for a Tag, such as stand-up, are tried first</li>
-          <li>None fits: it goes to its default below</li>
-        </ol>
+        <h2>
+          Where your {listWords(plural)} live <Help tip="storage.downloads_apart" about="folders" />
+        </h2>
         <div className="kind-slots" style={{ "--kinds": kinds.length } as CSSProperties}>
           {kinds.map((kind, at) => {
             const folder = folders[at] ?? "";
@@ -161,16 +153,13 @@ function Slots({ saved, kinds, onSaved }: { saved: unknown; kinds: readonly stri
             );
           })}
         </div>
-        <MediaPathPromise />
-        <p>
-          Folders for stand-up, documentaries or kids: add them after setup in <Link to="/settings/storage">Settings › Storage</Link>.
-        </p>
         <ItemErrors errors={elsewhere} fields={[]} />
         {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
         <p className="actions">
           <SubmitButton disabled={!allReady || save.pending} onClick={next}>
             Save and scan
           </SubmitButton>
+          <Help tip="storage.scan_reads_only" about="scan" />
           {!allReady && <span className="muted">Pick a folder {listWords(plural.map((kind) => `for ${kind}`))}</span>}
         </p>
       </div>

@@ -2,7 +2,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useLoad, useMediaPaths } from "../common";
-import { AskDelete } from "../delete";
 import { BinButton } from "../bin";
 import { type Access, DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, Input, type InputProps, PlainRow, SecretNamesUnder, useDraft, useSecretList } from "../fields";
 import { RateLimitRows } from "../rate-limit-rows";
@@ -18,7 +17,6 @@ import { Help, HintScope } from "../help";
 import { RULE_KINDS, kindsWord, tagsOf, tagsText } from "../placement-rules";
 import { readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from "../search-for";
 import { Checkbox } from "../checkbox";
-import { saveSettings } from "../settings-save";
 import { TagsBox } from "../tags-box";
 import { ruleWords } from "../placement-rule-list";
 import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
@@ -36,14 +34,13 @@ import {
   TRACKER_STATE_WORDS,
   shownError,
 } from "../words";
-import { ItemErrors, Rules, useItemAccess } from "./SettingsBlocks";
+import { ItemErrors, RemovePageItem, Rules, useItemAccess } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
 import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
 const BASE = "tracker";
 
 /** An added Tracker is searched for what is missing alone; Organize searches what is held (BEHAVIORS.md 3.2). */
-const ORGANIZE = "/?organize";
 
 type Section = keyof typeof SECTIONS;
 
@@ -150,12 +147,10 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       top={!adding}
       bottom={adding}
       after={
-        adding ? (
-          <p className="muted type-small">
-            Search again for films and shows you have: <Link to={ORGANIZE}>Organize Library</Link>
-          </p>
-        ) : (
-          <RemoveTracker id={id} name={title} />
+        !adding && (
+          <RemovePageItem kind="tracker" id={id} name={title} to={TRACKERS}>
+            <p>{TRACKER_SECRETS_GO}</p>
+          </RemovePageItem>
         )
       }
     >
@@ -517,28 +512,6 @@ function Held({ id, name, hold }: { id: string; name: string; hold: SignInHold }
         </span>
         <ClearHold id={id} name={name} />
       </div>
-    </div>
-  );
-}
-
-function RemoveTracker({ id, name }: { id: string; name: string }) {
-  return (
-    <div className="tracker-remove">
-      <AskDelete
-        what={`Tracker ${name}`}
-        onDelete={async () => {
-          await saveSettings({ config: [{ kind: "tracker", id, item: null }] });
-          // Past the leave guard: unsaved edits to a deleted Tracker have nothing to keep.
-          redirect("/settings/trackers");
-        }}
-        button={(ask) => (
-          <button type="button" aria-label={`Delete ${name}`} onClick={ask}>
-            Delete…
-          </button>
-        )}
-      >
-        <p>{TRACKER_SECRETS_GO}</p>
-      </AskDelete>
     </div>
   );
 }

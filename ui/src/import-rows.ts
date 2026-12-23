@@ -188,3 +188,23 @@ export function guess(path: string): { name: string; kind: Kind } {
   const cut = words.search(/[([]|\b(19|20)\d\d\b|\b(480|576|720|1080|2160)p\b|\bS\d{1,2}E\d{1,3}\b|\bseason\b/i);
   return { name: (cut > 0 ? words.slice(0, cut) : words).trim(), kind: episode ? "show" : "film" };
 }
+
+const TABS = ["all", "match", "ignored", "left"] as const;
+
+/** Import's tab and name filter, as its address holds them, on the Library's tab and in setup (`/?unmatched=match&path=heat`). */
+export type ImportFilter = { tab: (typeof TABS)[number]; name: string };
+
+export const importFilterOf = (query: URLSearchParams): ImportFilter => ({
+  tab: TABS.find((tab) => tab === query.get("unmatched")) ?? "all",
+  name: query.get("path") ?? "",
+});
+
+/** The address's query with `next` in it, whatever else it holds kept. `unmatched` stays without a value: it names the Library's tab. */
+export function withImportFilter(query: URLSearchParams, next: Partial<ImportFilter>): string {
+  const { tab, name } = { ...importFilterOf(query), ...next };
+  const kept = new URLSearchParams(query);
+  kept.set("unmatched", tab === "all" ? "" : tab);
+  if (name) kept.set("path", name);
+  else kept.delete("path");
+  return kept.toString().replace(/=(?=&|$)/g, "");
+}

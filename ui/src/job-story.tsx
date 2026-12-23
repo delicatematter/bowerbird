@@ -1,7 +1,6 @@
 // A Job's step results as tables: each Release seen with why it was ruled out, the chosen one, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
 import { Th } from "./columns";
-import type { ReactNode } from "react";
 import { Empty, QuotaSpent, ReleaseName, sameRelease, Waiting, When } from "./common";
 import { ChoosingTable } from "./choosing";
 import { foundCount } from "./found-count";
@@ -14,7 +13,7 @@ import { TrackerNames, useNames } from "./tracker-names";
 import { STATES } from "./states";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
-  DECIDED_BY_WORDS,
+  chosenWords,
   countOf,
   listWords,
   pointsLabel,
@@ -161,7 +160,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
                     {chosen.score && chosen.score.parts.length > 0 && <div className="muted">{scoreParts(chosen.score)}</div>}
                   </td>
                   <td data-label="Seeders" className="num">{picked?.judged.seeders ?? "–"}</td>
-                  <td data-label="Why chosen">{wonWords(chosen)}</td>
+                  <td data-label="Why chosen">{chosenWords(chosen)}</td>
                 </TableRow>
               </tbody>
             </table>
@@ -171,16 +170,6 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
       {rest.length > 0 && <Steps steps={rest} />}
     </>
   );
-}
-
-/** "the only Release that passed", or "higher score, best of 4 that passed". A retired word an older build stored draws raw. */
-function wonWords(chosen: Chosen): ReactNode {
-  if (chosen.decided_by === "only") return "the only Release that passed";
-  const largest = chosen.largest && chosen.decided_by === "size";
-  const of = `, best of ${chosen.acceptable} that passed`;
-  if (largest) return `largest${of}`;
-  const word: string | undefined = DECIDED_BY_WORDS[chosen.decided_by];
-  return word ? `${word}${of}` : <><code>{chosen.decided_by}</code>{of}</>;
 }
 
 /** The whole Release: the size per Part times the Parts it holds. */

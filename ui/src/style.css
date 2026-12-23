@@ -324,7 +324,6 @@ h3,
 .sign-in-form label,
 .sign-in-card .hint,
 .onboarding-steps,
-.placement-order,
 .kind-slot label,
 .kind-slot p,
 .compare-read,
@@ -2182,7 +2181,7 @@ td .field-error {
 
 /* No artwork: an empty cover on graphite. */
 .poster.drawn {
-  background: radial-gradient(120% 70% at 20% -5%, var(--line-hover) 0%, var(--row-alt) 50%, var(--black) 100%);
+  background: var(--raised);
 }
 
 .poster-small {
@@ -2217,11 +2216,9 @@ td .field-error {
   color: var(--faint);
 }
 
-/* Two lines' room whatever the name's length, and the bar last on the card, so the lines under the
-   name sit level across a row. The full name is the card's `title`. */
+/* Two lines at most; the full name is the card's `title`. */
 .card .card-name {
   display: -webkit-box;
-  height: 2.6em;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -2290,11 +2287,6 @@ td .field-error {
 .hard-error span {
   flex: 1;
   color: var(--ink);
-}
-
-.warning-answers .actions {
-  align-items: center;
-  gap: var(--space-4) var(--space-6);
 }
 
 /* ---- Title page */
@@ -2492,8 +2484,13 @@ td .field-error {
   align-items: center;
   gap: var(--space-2) var(--space-7);
   min-height: calc(var(--control) + 2 * var(--space-6) + 1px);
-  padding-block: var(--space-6);
+  /* Labels start where a table's cells do. */
+  padding: var(--space-6);
   border-bottom: 1px solid var(--line-faint);
+}
+
+.setting-line:hover {
+  background: var(--row-hover);
 }
 
 .setting-line-name {
@@ -2554,7 +2551,7 @@ td .field-error {
 }
 
 .setting-line select {
-  width: 200px;
+  width: var(--text-box);
 }
 
 .setting-line .profile-pick-line {
@@ -2591,7 +2588,7 @@ td .field-error {
 
 .setting-line .toolbar input {
   flex: none;
-  width: 8rem;
+  width: var(--text-box);
   min-width: 0;
   min-height: var(--control-s);
   padding-inline: var(--space-5);
@@ -3294,7 +3291,7 @@ tbody:last-child > tr:last-child > :last-child {
 }
 
 /* Alternating grays and one hover; current, recommended and off over both. */
-table:not(.rows) > tbody > tr > * {
+tbody > tr > * {
   background: var(--row-paint);
 }
 
@@ -3306,6 +3303,8 @@ table:not(.rows) > tbody > tr:nth-child(even) {
   --row-paint: var(--row-alt);
 }
 
+/* A list field's rows of inputs too. */
+tbody > tr:hover,
 table:not(.rows) > tbody > tr:hover {
   --row-paint: var(--row-hover);
 }
@@ -3315,9 +3314,17 @@ table:not(.rows) > tbody > tr.current {
   color: var(--selected-ink);
 }
 
+table:not(.rows) > tbody > tr.current:hover {
+  --row-paint: var(--primary-press);
+}
+
 table:not(.rows) > tbody > tr.recommended {
   --row-paint: var(--recommended);
   color: var(--recommended-ink);
+}
+
+table:not(.rows) > tbody > tr.recommended:hover > * {
+  box-shadow: inset 0 0 0 100px var(--row-arrived);
 }
 
 /* On a filled row every word reads the row's ink; the word itself still tells the state. */
@@ -3779,6 +3786,20 @@ span.nowrap {
   width: 1%;
   white-space: nowrap;
   text-align: right;
+}
+
+.panel-head > .warning-row-actions {
+  flex: none;
+  width: auto;
+}
+
+.warning > .panel-head {
+  min-height: var(--control);
+  margin-bottom: 0;
+}
+
+.warning > .facts {
+  row-gap: var(--space-1);
 }
 
 .warning-row-actions > .actions {
@@ -4473,6 +4494,11 @@ td .download {
   --value-col: 420px;
 }
 
+/* An address or a path keeps its full width. */
+.settings-form:has(.field-value > input[type="text"].text-long:not(.tuner-number)) {
+  --value-col: 560px;
+}
+
 .settings-form > :not(.field),
 .config-item > :not(.field),
 .field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
@@ -4534,6 +4560,12 @@ button.fold:hover {
   padding-block: var(--space-3);
   border-top: 1px solid var(--line-faint);
   position: relative;
+}
+
+/* Out to the panel's edge, over its padding. A list's own rows highlight one by one. */
+.settings-form > .field:not(:has(.table-scroll, table)):hover {
+  background: var(--row-hover);
+  box-shadow: -12px 0 0 var(--row-hover), 12px 0 0 var(--row-hover);
 }
 
 /* The mark sits in the gutter, so marking a row never moves its inputs. */
@@ -4853,6 +4885,9 @@ table.rows td {
   height: auto;
   padding: var(--space-2) var(--space-4) var(--space-2) 0;
   border: 0;
+}
+
+table.rows th {
   background: none;
 }
 
@@ -5228,45 +5263,6 @@ table.account-list {
   margin: 0 0 var(--space-3);
 }
 
-.paths-step > p {
-  margin: 0 0 var(--space-6);
-  color: var(--dim);
-}
-
-.placement-order {
-  display: flex;
-  gap: var(--space-4);
-  margin: 0 0 var(--space-7);
-  padding: 0;
-  list-style: none;
-  counter-reset: order;
-}
-
-.placement-order li {
-  flex: 1;
-  position: relative;
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: 0 0 0 1px var(--line-faint);
-  counter-increment: order;
-}
-
-.placement-order li::before {
-  content: counter(order) " ";
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
-}
-
-.placement-order li + li::after {
-  content: "→";
-  position: absolute;
-  top: 50%;
-  left: -8px;
-  transform: translate(-50%, -50%);
-  color: var(--faint);
-}
-
 .kind-slots {
   display: grid;
   grid-template-columns: repeat(var(--kinds), minmax(0, 1fr));
@@ -5345,25 +5341,11 @@ table.account-list {
   color: var(--ink);
 }
 
-.media-path-promise {
-  margin: 0 0 var(--space-6);
-  padding: var(--space-5) var(--space-6);
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: 0 0 0 1px var(--line-faint);
-}
-
-.media-path-promise p {
-  margin: var(--space-2) 0 0;
-  color: var(--dim);
-}
-
 .paths-step .actions {
   align-items: center;
 }
 
 @media (max-width: 40rem) {
-  .placement-order,
   .kind-slots {
     display: flex;
     flex-direction: column;
@@ -5375,16 +5357,6 @@ table.account-list {
 
   .kind-slot .profile-levels th:first-child {
     width: 28%;
-  }
-
-  .placement-order {
-    gap: var(--space-7);
-  }
-
-  .placement-order li + li::after {
-    content: "↓";
-    top: -8px;
-    left: 50%;
   }
 }
 
@@ -5427,6 +5399,11 @@ table.account-list {
 
 .import-step .field {
   grid-template-columns: 6rem minmax(0, 1fr);
+}
+
+/* The address and the API key fill their card alike. */
+.import-step .field-value > input:not(.tuner-number) {
+  flex: 1;
 }
 
 /* The placeholder no longer fits beside the nav: the search takes a row of its own.
@@ -6123,7 +6100,7 @@ td.row-actions {
   flex: none;
 }
 
-.tracker-remove {
+.page-remove {
   display: flex;
   justify-content: flex-end;
   margin-top: var(--space-4);
@@ -7316,7 +7293,7 @@ table.file-copies .file-copies-path {
 }
 
 .tuner-profile + .tuner-profile {
-  margin-top: var(--space-8);
+  margin-top: calc(2 * var(--space-9));
 }
 
 .tuner-profile-head {
