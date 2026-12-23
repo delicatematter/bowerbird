@@ -34,11 +34,9 @@ services:
       # The key that opens the secrets, made on the first start.
       # Bowerbird cannot start without it. Back it up apart from the secrets.
       - key:/key
-      # Your films and shows. Bowerbird scans, names and organizes them here.
-      # qBittorrent must see this folder at the same path, so both find the same files.
-      # Keep it one mount, so a file can be linked and not copied.
-      # Give qBittorrent its own folder in it, like /media/incoming, outside the library
-      # folders. If they overlap, removing an item there could remove a library file.
+      # Your films and shows. qBittorrent must see this folder at the same path.
+      # Give it its own folder here, like /media/incoming, outside the library folders:
+      # if they overlap, removing an item in qBittorrent could remove a library file.
       - /path/to/media:/media
 
 volumes:
