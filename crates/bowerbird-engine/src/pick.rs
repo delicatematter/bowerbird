@@ -183,6 +183,9 @@ pub struct ReleaseListOutput {
     pub out: bool,
     /// The Release a running Download holds everything asked for with: a pick replaces it.
     pub running_release: Option<String>,
+    /// To tell the person before a pick replaces it: its Tracker likely counts that a hit and
+    /// run.
+    pub hit_and_run: Option<String>,
     /// The held file as a row of its own, scored as the rest. Null when none is held, or a
     /// listed Release is the held one.
     pub held_file: Option<RankedRelease>,
@@ -1043,6 +1046,7 @@ impl Engine {
                 terms: Vec::new(),
                 out: false,
                 running_release: None,
+                hit_and_run: None,
                 held_file: None,
             });
         }
@@ -1058,6 +1062,16 @@ impl Engine {
                 subject.held_refusal(&asked),
             ));
         }
+        // One Part of a running pack is taken from it, and the rest goes on.
+        let hit_and_run = match &replaced {
+            Some(Replaced::Download(one)) if one.stops_for(&asked) => {
+                let (lines, job_id) = (self.hit_and_runs(), one.job_id.clone());
+                (self.inner.store)
+                    .call(move |c| lines.of(c, &job_id))
+                    .await?
+            }
+            _ => None,
+        };
         let job_parts = subject.job_parts(&asked);
         let at_part = (input.season, input.episode);
         let of = ListOf::of(&subject);
@@ -1180,6 +1194,7 @@ impl Engine {
             terms,
             out: true,
             running_release,
+            hit_and_run,
             held_file,
         })
     }
@@ -1197,6 +1212,25 @@ impl Engine {
     ) -> Result<(Job, Vec<PartNumber>), OperationError> {
         let chosen = self.choose_pick(&title_id, name, caller).await?;
         self.take_pick(title_id, chosen, caller).await
+    }
+
+    /// The running Download a pick of `name` stops, with its Parts: one it takes every Part
+    /// from. Asks no Tracker.
+    pub(crate) async fn stopped_by_pick(
+        &self,
+        title_id: &TitleId,
+        name: &str,
+    ) -> Result<Option<(job::RunningDownload, Vec<Part>)>, OperationError> {
+        let mut subject = self.stored(title_id.clone()).await?;
+        let orders = &subject.inputs.orders;
+        let (asked, _) = named(&subject.title, &subject.parts, orders, name)?;
+        Ok(match subject.free_for_pick(&asked, Some(name))? {
+            Some(Replaced::Download(one)) if one.stops_for(&asked) => {
+                let parts = subject.of(&one.part_ids);
+                Some((one, parts))
+            }
+            _ => None,
+        })
     }
 
     /// What [`Engine::pick`] checks before it writes: the Release, and why it may be taken.
@@ -1302,7 +1336,7 @@ impl Engine {
                         return Err(StoreError::Conflict(want::MOVING.into()));
                     }
                     let in_pick = |part: &PartId| parts.contains(part);
-                    if replacing.part_ids.iter().all(in_pick) {
+                    if replacing.stops_for(&parts) {
                         let pick = job::PickOver {
                             release: release.clone(),
                             parts: parts.clone(),

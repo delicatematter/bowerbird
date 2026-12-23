@@ -179,6 +179,9 @@ pub(crate) struct TaskRecord {
     /// searches with none planned is no searching Task ([`Busy`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub searches: Option<u32>,
+    /// What its plan says before it stops a Download: only `task_add` answers it.
+    #[serde(skip)]
+    pub hit_and_run: Vec<String>,
     /// A `title.search` whose Trackers take no search now: it is queued, and starts no
     /// sooner. Read again as their limits end ([`Engine::wake_searches`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -272,6 +275,7 @@ impl TaskRecord {
             file: None,
             deletes_files: None,
             searches: None,
+            hit_and_run: Vec::new(),
             waits: None,
             owed: Vec::new(),
         }
@@ -311,6 +315,9 @@ pub struct TaskAdded {
     pub searches: Option<u32>,
     /// A removal's: whether it deletes the Title's files, as its plan decided.
     pub deletes_files: Option<bool>,
+    /// To tell the person first: a Tracker likely counts a Download this stops a hit and run.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hit_and_run: Vec<String>,
 }
 
 /// A Title's Tasks in the newest run; canceled ones left out.
@@ -1136,6 +1143,9 @@ impl Engine {
                         searches: (tasks.iter().filter_map(|task| task.searches))
                             .reduce(u32::saturating_add),
                         deletes_files: tasks.iter().find_map(|task| task.deletes_files),
+                        hit_and_run: (tasks.iter())
+                            .flat_map(|task| task.hit_and_run.clone())
+                            .collect(),
                         task_ids,
                     }
                 }
@@ -1144,6 +1154,7 @@ impl Engine {
                     refused: Some(error.message),
                     searches: None,
                     deletes_files: None,
+                    hit_and_run: Vec::new(),
                 },
             })
             .collect())

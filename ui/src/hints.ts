@@ -76,12 +76,14 @@ export const HINTS: Record<string, string> = {
   "schedule.new_releases": "Checks each Tracker's newest Releases for what you want.",
   "schedule.library_scan": "Finds files added or removed outside Bowerbird.",
   "schedule.missing_search": "Searches for everything missing when a Feed failed.",
+  "schedule.needs_upgrading": "Searches again once a download that had to finish is done.",
   "schedule.pruning": "Deletes old Activity and finished Jobs.",
   "schedule.title_refresh": "Checks for new episodes and updates film and show details.",
   "schedule.watch_sync": "Reads plays. On while Jellyfin or Plex syncs watch data.",
 
   // A Tracker
   "tracker.adapter": "The site's kind. Your agent can add one that is not here.",
+  "tracker.must_finish_at": "From this share on, never canceled for a better Release.",
   "tracker.name": "What pages call this Tracker. Empty: its Adapter's name.",
   "tracker.rate_limit": "Limit on how often we can call this site.",
   "tracker.rate_limit.at_once": "How many calls may go out at once after a quiet spell.",
@@ -107,6 +109,7 @@ export const HINTS: Record<string, string> = {
   "adapter.categories": "The site's own categories, each for films or shows.",
   "adapter.hosts": "The only other hosts the Adapter may reach.",
   "adapter.link_access": "Secrets the site puts in its download links, like a passkey.",
+  "adapter.must_finish_at": "From this share on, never canceled for a better Release.",
   "adapter.plain_params": "Plain values in links and pages, like `id`.",
   "adapter.rate_limit": "Limit on how often its Trackers can call the site.",
   "adapter.rate_limit.at_once": "How many calls may go out at once after a quiet spell.",

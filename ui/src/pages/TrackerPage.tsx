@@ -103,6 +103,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const fields = schema.value.fields.tracker ?? [];
   const seedingField = fields.find((field) => field.key === "seeding");
   const limitField = fields.find((field) => field.key === "rate_limit");
+  const finishField = fields.find((field) => field.key === "must_finish_at");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
   const extra: Partial<Record<Section, ReactNode>> = {
@@ -158,6 +159,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
           ) : id === "" ? null : section === "seeding" ? (
             seedingField && (
               <Panel key={section} section={section} help={<HelpMark field={seedingField} name="tracker.seeding" />}>
+                {finishField && <FieldEditor field={{ ...finishField, example: adapter?.must_finish_at ?? null }} access={access} />}
                 <Seeding field={seedingField} access={access} />
               </Panel>
             )

@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
 import { PathName, ReleaseName } from "./common";
+import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
 import { TableRow } from "./table-row";
 import { searchLine, type SettingChange } from "./title-draft";
@@ -86,6 +87,7 @@ export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: Setti
         {canceled.length > 0 && (
           <Section name="Stops" figure={countOf(canceled.length, "download")}>
             {canceled.map((job) => job.release_name && <ReleaseName key={job.job_id} name={job.release_name} />)}
+            <HitAndRuns lines={canceled.flatMap((job) => job.hit_and_run ?? [])} />
           </Section>
         )}
         {settings.length > 0 && (

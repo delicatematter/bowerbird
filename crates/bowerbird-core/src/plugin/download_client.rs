@@ -9,6 +9,7 @@ use crate::id::PartId;
 use crate::operation::OperationError;
 use crate::plugin::FetchedLink;
 use crate::release::Release;
+use crate::size::Percent;
 use crate::text_enum;
 
 /// Add, read, remove a Download. One value per configured client; category and save
@@ -88,6 +89,8 @@ pub struct DownloadFigures {
     pub reported_state: Option<String>,
     pub bytes: Option<u64>,
     pub bytes_done: Option<u64>,
+    /// The whole torrent, files the client leaves out included.
+    pub total_bytes: Option<u64>,
     /// Download speed.
     pub bytes_per_second: Option<u64>,
     pub upload_bytes_per_second: Option<u64>,
@@ -103,6 +106,17 @@ pub struct DownloadFigures {
     pub bytes_uploaded: Option<u64>,
     /// Share ratio: bytes uploaded over bytes downloaded.
     pub ratio: Option<f64>,
+}
+
+impl DownloadFigures {
+    /// Whether at least `share` of the whole torrent is downloaded. False while its size is
+    /// unknown, as for a magnet without its file list. `bytes_downloaded` counts too: a
+    /// recheck may lower `bytes_done`, not what the Tracker counted.
+    pub fn is_past(&self, share: Percent) -> bool {
+        let whole = self.total_bytes.or(self.bytes).unwrap_or(0);
+        let done = self.bytes_done.max(self.bytes_downloaded).unwrap_or(0);
+        whole > 0 && done as f64 * 100.0 >= share.value() * whole as f64
+    }
 }
 
 /// The client's own id for a Download, e.g. a torrent's info hash.

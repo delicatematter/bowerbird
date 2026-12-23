@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 use crate::script::{ScriptFunction, ScriptHost};
-use crate::tracker::Tracker;
+use crate::tracker::{Tracker, check_must_finish};
 use crate::variable::{self, Variable};
 use bowerbird_core::id::AdapterId;
 use bowerbird_core::{
-    ConfigKind, Kind, KindReceiver, Language, SaveItems, ValidationError, url_field,
+    ConfigKind, Kind, KindReceiver, Language, Percent, SaveItems, ValidationError, url_field,
 };
 use bowerbird_http::RateLimit;
 use schemars::JsonSchema;
@@ -33,7 +33,7 @@ bowerbird_core::text_enum! {
 // #1919: its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "variables", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "source"]))]
+#[schemars(extend("x-order" = ["name", "url", "rate_limit", "must_finish_at", "hosts", "variables", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "source"]))]
 pub struct Adapter {
     /// The site's name as pages show it, like `Example Tracker`.
     ///
@@ -50,6 +50,14 @@ pub struct Adapter {
     /// If empty, 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
+    /// The default for Trackers that use this Adapter.
+    ///
+    /// How much of a download may be done before it must finish: the share of the whole torrent
+    /// past which the site counts one stopped as a hit and run. If empty, a download may always be
+    /// canceled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(example = Percent::whole(10))]
+    pub must_finish_at: Option<Percent>,
     /// The only other hosts the Adapter may reach.
     ///
     /// It may contact or link to these and the host of the Tracker's `url`. Write each name in
@@ -125,6 +133,7 @@ impl ConfigKind for Adapter {
         if let Some(url) = &self.url {
             errors.extend(url_field::check("url", url, Some("variables")));
         }
+        errors.extend(check_must_finish(self.must_finish_at));
         for (index, host) in self.hosts.iter().enumerate() {
             let plain = !host.is_empty()
                 && host
@@ -433,6 +442,7 @@ mod tests {
             name: None,
             url: None,
             rate_limit: None,
+            must_finish_at: None,
             hosts: vec!["https://x".to_owned()],
             variables: vec![Variable {
                 name: "Api-Key".to_owned(),

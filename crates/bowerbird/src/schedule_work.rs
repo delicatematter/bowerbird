@@ -22,6 +22,7 @@ pub fn works(
     move |name| match name {
         ScheduleName::NewReleases => new_releases(engine.clone()),
         ScheduleName::MissingSearch => missing_search(engine.clone()),
+        ScheduleName::NeedsUpgrading => needs_upgrading(engine.clone()),
         ScheduleName::LibraryScan => library_scan(engine.clone()),
         ScheduleName::TitleRefresh => title_refresh(engine.clone()),
         ScheduleName::Pruning => prune(retention.clone()),
@@ -128,6 +129,17 @@ fn missing_search(e: Engine) -> Work {
                 )),
                 Err(error) => Err(error.to_string()),
             }
+        }
+    })
+}
+
+fn needs_upgrading(e: Engine) -> Work {
+    work(move |_: Run| {
+        let engine = e.clone();
+        async move {
+            let titles = engine.search_flagged().await.map_err(|e| e.to_string())?;
+            let said = format!("{} searched", count(titles, "Title"));
+            Ok(Outcome::nothing_if(titles == 0, said))
         }
     })
 }

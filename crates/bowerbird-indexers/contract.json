@@ -760,6 +760,20 @@
         },
         "type": "array"
       },
+      "must_finish_at": {
+        "anyOf": [
+          {
+            "pattern": "^[0-9]+(\\.[0-9]+)?%$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "examples": [
+          "10%"
+        ]
+      },
       "name": {
         "type": [
           "string",
@@ -941,6 +955,7 @@
       "name",
       "url",
       "rate_limit",
+      "must_finish_at",
       "hosts",
       "variables",
       "link_access",

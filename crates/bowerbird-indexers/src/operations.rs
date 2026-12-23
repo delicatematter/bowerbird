@@ -6,8 +6,8 @@ use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::store::event_log;
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, Kind, NoInput, Operation, OperationError, Registry,
-    RegistryError, Release, ValidationError, date,
+    CallContext, ErrorKind, Event, EventBus, Kind, NoInput, Operation, OperationError, Percent,
+    Registry, RegistryError, Release, ValidationError, date,
 };
 use bowerbird_core::{ConfigKind, SeedingRule};
 use bowerbird_http::{RateLimit, RateLimitKey};
@@ -92,6 +92,7 @@ pub struct ListedAdapter {
     pub url: Option<String>,
     /// What a new Tracker using it is held to: the Adapter's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
+    pub must_finish_at: Option<Percent>,
     pub sign_in: Vec<SignIn>,
     /// What a Tracker using it fills in: a secret one as `<name>`, any other as
     /// `variables.<name>`.
@@ -190,11 +191,9 @@ impl Operation for TrackerList {
                 StandingDetail::Held(hold) => Some(hold.served()),
                 _ => None,
             };
-            let adapter_name = || self.indexers.adapters().get(&item.adapter)?.name;
-            let name = (item.name.clone().or_else(adapter_name)).unwrap_or_else(|| id.to_string());
             trackers.push(ListedTracker {
                 id: id.clone(),
-                name,
+                name: self.indexers.name(id, item),
                 rate_limit: http.rate_limit(&key),
                 refused_until: http.refused_until(&key).await.map(date::timestamp),
                 quota,
@@ -248,6 +247,7 @@ impl Operation for AdapterList {
                 name: adapter.name,
                 url: adapter.url,
                 rate_limit: adapter.rate_limit.unwrap_or(RateLimit::INDEXER),
+                must_finish_at: adapter.must_finish_at,
                 sign_in: adapter.sign_in,
                 by: saved.and_then(|saved| callers.get(&saved.by).cloned()),
                 saved_at: saved.map(|saved| saved.at.clone()),

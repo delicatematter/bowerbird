@@ -23,7 +23,7 @@ use bowerbird_core::{
     CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, Judged, KeptApart,
     Kind, LanguagePoints, Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part,
     PartActivity, PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope,
-    SeasonChange, Selection, Size, Tag, TagOrigin, Title, Want, WantDetail, WantFacts,
+    SeasonChange, Selection, Size, Tag, TagOrigin, Title, TitleFlag, Want, WantDetail, WantFacts,
     WantProgress, WantState, Warning, WarningKind, counts_toward_done, date,
 };
 use bowerbird_profiles::{Fit, Profiles, Rank, TrackerOrder};
@@ -6254,6 +6254,7 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         genre: None,
         rating: None,
         first_file_id: None,
+        flags: BTreeMap::new(),
         language_names: Vec::new(),
     };
     // What the Classifier can say from Kind and year alone, before any metadata.
@@ -6575,6 +6576,17 @@ fn merge(
     let theirs = parts(transaction, &other.id)?;
     let absolutes = AbsoluteNumbers::from_parts(&[own.as_slice(), &theirs].concat());
     let mut moved = Vec::new();
+    for (flag, parts) in &other.flags {
+        let flagged = record.flags.entry(*flag).or_default();
+        flagged.extend(
+            (theirs.iter())
+                .filter(|part| parts.contains(&part.id))
+                .map(|part| {
+                    let same = same_part(record.kind, &own, part, &absolutes);
+                    same.map_or_else(|| part.id.clone(), |same| same.id.clone())
+                }),
+        );
+    }
     for part in theirs {
         let Some(same) = same_part(record.kind, &own, &part, &absolutes) else {
             let mut record_part = read_part(transaction, &part.id)?;
@@ -7157,6 +7169,9 @@ pub(crate) struct TitleRecord {
     /// a row of it is deleted or given a new id; absent until then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_file_id: Option<MediaFileId>,
+    /// Each flag set, with the Parts it is about: never none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flags: BTreeMap<TitleFlag, BTreeSet<PartId>>,
 }
 
 impl TitleRecord {
@@ -7200,6 +7215,62 @@ impl TitleRecord {
             language_names: self.language_names.clone(),
         }
     }
+}
+
+/// The Title's flags.
+pub fn flags(connection: &Connection, id: &TitleId) -> Result<Vec<TitleFlag>, StoreError> {
+    Ok(read_title(connection, id)?.flags.into_keys().collect())
+}
+
+/// Sets `flag` for `parts` of the Title; answers whether some of them lacked it.
+pub fn set_flag(
+    connection: &Connection,
+    id: &TitleId,
+    flag: TitleFlag,
+    parts: &[PartId],
+) -> Result<bool, StoreError> {
+    let mut title = read_title(connection, id)?;
+    let flagged = title.flags.entry(flag).or_default();
+    let known = flagged.len();
+    flagged.extend(parts.iter().cloned());
+    let added = flagged.len() > known;
+    if added {
+        write_title(connection, &title)?;
+    }
+    Ok(added)
+}
+
+/// Takes `flag` from `parts`: the Title has it no more once it is about none.
+pub fn clear_flag(
+    connection: &Connection,
+    id: &TitleId,
+    flag: TitleFlag,
+    parts: &[PartId],
+) -> Result<(), StoreError> {
+    let mut title = read_title(connection, id)?;
+    let Some(flagged) = title.flags.get_mut(&flag) else {
+        return Ok(());
+    };
+    flagged.retain(|part| !parts.contains(part));
+    if flagged.is_empty() {
+        title.flags.remove(&flag);
+    }
+    write_title(connection, &title)
+}
+
+/// Every Title with `flag`, and the Parts it is about.
+pub fn flagged(
+    connection: &Connection,
+    flag: TitleFlag,
+) -> Result<Vec<(TitleId, BTreeSet<PartId>)>, StoreError> {
+    let titles = title_records_where(
+        connection,
+        "json_extract(body, '$.flags.' || ?1) IS NOT NULL ORDER BY id",
+        [flag.as_str()],
+    )?;
+    Ok((titles.into_iter())
+        .filter_map(|mut title| Some((title.id, title.flags.remove(&flag)?)))
+        .collect())
 }
 
 /// A show's other Episode orders; empty for a film or a source that gives none.
@@ -7796,6 +7867,7 @@ mod tests {
             genre: None,
             rating: None,
             first_file_id: None,
+            flags: BTreeMap::new(),
             language_names: Vec::new(),
         }
     }
@@ -10236,6 +10308,7 @@ mod tests {
             genre: None,
             rating: None,
             first_file_id: None,
+            flags: BTreeMap::new(),
             language_names: Vec::new(),
         };
         let named = |name, year, ids| Named {

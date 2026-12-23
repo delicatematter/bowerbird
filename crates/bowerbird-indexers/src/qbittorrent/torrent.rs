@@ -12,7 +12,11 @@ pub(crate) struct TorrentInfo {
     pub name: String,
     pub state: String,
     pub progress: f32,
+    /// The selected files.
     pub size: u64,
+    /// The whole torrent; -1 for a magnet without its file list.
+    #[serde(default)]
+    pub total_size: Option<i64>,
     #[serde(default)]
     pub amount_left: Option<u64>,
     #[serde(default)]
@@ -62,6 +66,8 @@ impl TorrentInfo {
         let figures = DownloadFigures {
             bytes: Some(self.size),
             bytes_done: self.amount_left.map(|left| self.size.saturating_sub(left)),
+            total_bytes: (self.total_size.and_then(|size| u64::try_from(size).ok()))
+                .filter(|size| *size > 0),
             bytes_per_second: self.dlspeed,
             upload_bytes_per_second: self.upspeed,
             seconds_left: self
@@ -305,6 +311,8 @@ mod tests {
         let fetching = &fixture("torrents_info_states.json")[1];
         assert_eq!(fetching.state, "metaDL", "fixture order");
         assert_eq!(fetching.size, 0, "no metadata yet");
+        let figures = fetching.clone().client_download().figures;
+        assert_eq!(figures.total_bytes, None, "qBittorrent says -1");
     }
 
     #[test]

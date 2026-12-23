@@ -12,6 +12,7 @@ text_enum! {
     pub enum ScheduleName ("schedule") {
         NewReleases = "new_releases" (was "feed_poll"),
         MissingSearch = "missing_search",
+        NeedsUpgrading = "needs_upgrading",
         LibraryScan = "library_scan",
         TitleRefresh = "title_refresh",
         Pruning = "pruning",

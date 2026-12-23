@@ -10,6 +10,7 @@ import { sayScanEnded } from "../scan";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
 import { Help } from "../help";
+import { HitAndRuns } from "../hit-and-runs";
 import { HINTS } from "../hints";
 import { Modal } from "../modal";
 import { SaveButton, useSaving } from "../save-cancel";
@@ -832,6 +833,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
           lines={plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])}
         />
       </div>
+      <HitAndRuns lines={[...(planned?.locks ?? []), ...(planned?.removals ?? [])].flatMap((one) => one.hit_and_run ?? [])} />
       {shown && <ErrorBox error={shown} />}
       <div className="apply-actions">
         {removals > 0 ? (

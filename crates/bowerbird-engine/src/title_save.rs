@@ -233,6 +233,9 @@ pub struct CanceledDownload {
     pub job_id: JobId,
     pub release_name: Option<String>,
     pub seasons: Vec<u32>,
+    /// To tell the person first: its Tracker likely counts this a hit and run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hit_and_run: Option<String>,
 }
 
 /// Only what the save does: a part that does nothing is null or empty.
@@ -340,6 +343,9 @@ impl Engine {
         };
         let input = std::sync::Arc::new(input);
         let mut planned = self.plan_save(&input, &writing, refused).await?;
+        planned
+            .canceled
+            .extend(self.stopped_by_picks(&input).await?);
         if input.plan {
             return Ok(planned);
         }
@@ -437,6 +443,32 @@ impl Engine {
         Ok(picks)
     }
 
+    /// The running Downloads the Releases taken stop. One that cannot be taken is refused at
+    /// the save.
+    async fn stopped_by_picks(
+        &self,
+        input: &TitleSaveInput,
+    ) -> Result<Vec<CanceledDownload>, StoreError> {
+        let mut canceled = Vec::new();
+        for name in &input.release_names {
+            let Ok(Some((stopped, parts))) = self.stopped_by_pick(&input.title_id, name).await
+            else {
+                continue;
+            };
+            let (lines, job_id) = (self.hit_and_runs(), stopped.job_id.clone());
+            let hit_and_run = (self.inner.store)
+                .call(move |c| lines.of(c, &job_id))
+                .await?;
+            canceled.push(CanceledDownload {
+                job_id: stopped.job_id,
+                release_name: Some(stopped.release_name),
+                seasons: seasons_of(&parts, |_| true),
+                hit_and_run,
+            });
+        }
+        Ok(canceled)
+    }
+
     /// The entry `match_ids` names, from the metadata source.
     async fn entry_of(&self, input: &TitleSaveInput) -> Result<Option<Matched>, OperationError> {
         let Some(ids) = &input.match_ids else {
@@ -515,6 +547,7 @@ impl Engine {
             .filter(|why| !(input.match_ids.is_some() && *why == NotSearched::NotMatched));
         let profiles = self.inner.plugins.profiles.clone();
         let (asked, saving) = (input.clone(), writing.clone());
+        let hit_and_runs = self.hit_and_runs();
         let mut planned = (self.inner.store)
             .call(move |c| {
                 // Dropping the transaction rolls it back.
@@ -542,6 +575,7 @@ impl Engine {
                 for job in running {
                     if stops_now(&transaction, &job)? {
                         canceled.push(CanceledDownload {
+                            hit_and_run: hit_and_runs.of(&transaction, &job.id)?,
                             seasons: seasons_of(&parts, |part| job.part_ids.contains(&part.id)),
                             job_id: job.id,
                             release_name: job.release_name,

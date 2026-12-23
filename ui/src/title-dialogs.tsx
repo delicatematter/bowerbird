@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { call } from "./api";
 import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
 import { ErrorBox, Loading, PathName, Poster, toOperationError, useAction, useLoad, useMediaPaths } from "./common";
+import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
 import { say, titleNamed } from "./notice";
 import { heldRunningSeconds, lengthAgainst } from "./rematch";
@@ -243,6 +244,7 @@ export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; 
           </ul>
         </div>
       )}
+      {plan && <HitAndRuns lines={plan.hit_and_run} />}
       {refused && TRANSIENT.includes(refused.kind) && <ErrorBox error={refused} />}
       {removing.error && <ErrorBox error={removing.error} />}
       <div className="actions">

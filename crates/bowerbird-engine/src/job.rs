@@ -12,8 +12,8 @@ use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
     Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, Level, LoggedEvent,
-    Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score, Word, date,
-    text_enum,
+    Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score, TitleFlag, Word,
+    date, text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison};
 use bowerbird_library::LibraryConfig;
@@ -193,6 +193,9 @@ pub(crate) struct JobRecord {
     /// Kept past a placing end until judged against what it placed (#1469).
     #[serde(default)]
     pub alternatives: Vec<Release>,
+    /// Those of `alternatives` offered since it chose and not yet judged against its Release.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub newly_offered: Vec<ReleaseId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadowed_at: Option<String>,
     /// Its Parts' live files at Decide: a file not among them appeared since. An older
@@ -250,6 +253,13 @@ pub(crate) struct RunningDownload {
     pub release_name: String,
     pub client_download_id: ClientDownloadId,
     pub part_ids: Vec<PartId>,
+}
+
+impl RunningDownload {
+    /// Whether a pick for `parts` leaves it none.
+    pub(crate) fn stops_for(&self, parts: &[PartId]) -> bool {
+        self.part_ids.iter().all(|part| parts.contains(part))
+    }
 }
 
 /// The Title's Jobs downloading at Fetch.
@@ -345,6 +355,12 @@ pub(crate) fn give_to_pick(
             (&record.id, part_id),
         )?;
     }
+    want::clear_flag(
+        connection,
+        &record.title_id,
+        TitleFlag::NeedsUpgrading,
+        parts,
+    )?;
     Ok(())
 }
 
@@ -416,6 +432,7 @@ impl JobRecord {
             replaced: self.replaced,
             replaced_files: self.replaced_files,
             alternatives: self.alternatives,
+            newly_offered: self.newly_offered,
             shadowed_over: self.shadowed_over.unwrap_or_default(),
             cancel: self.cancel,
             put_off: self.put_off,
@@ -675,6 +692,7 @@ pub(crate) struct JobRow {
     pub replaced: Vec<MediaFileId>,
     pub replaced_files: Vec<ReplacedFile>,
     pub alternatives: Vec<Release>,
+    pub newly_offered: Vec<ReleaseId>,
     pub shadowed_over: Vec<MediaFileId>,
     pub cancel: Option<DownloadCancel>,
     pub put_off: Option<ClientDownloadId>,
@@ -777,6 +795,9 @@ pub(crate) struct Transition {
     /// Recorded with the rest; also forgets the Job's Download, so the next Fetch adds
     /// another.
     pub refused: Option<NewRefusal>,
+    /// Forgets the Job's Download as `refused` does, with no Refusal: a better Release
+    /// takes its place.
+    pub let_go: bool,
     /// The Job collects rather than chooses. Any other transition forgets what its Parts
     /// collected: the choice is made, or the Job ends.
     pub collect: Option<Collect>,
@@ -843,8 +864,11 @@ pub(crate) const WAIT_FOR_SEASONS_STEP: &str = "wait for seasons";
 /// The Step that refuses the Job's Release (a Refusal).
 pub(crate) const REFUSE_STEP: &str = "refuse";
 
-/// The Step that replaces a stuck Download with another Release.
+/// The Step that replaces a running Download with another Release.
 pub(crate) const REPLACE_STEP: &str = "replace";
+
+/// The Step of a Download that must finish though another Release would replace it.
+pub(crate) const FINISH_FIRST_STEP: &str = "finish first";
 
 /// The Step that records a Shadow choice, or drops one in Active.
 pub(crate) const SHADOW_STEP: &str = "shadow";
@@ -963,6 +987,7 @@ pub(crate) fn start_in(
                 replaced_files: Vec::new(),
                 seeding_out: Vec::new(),
                 alternatives: Vec::new(),
+                newly_offered: Vec::new(),
                 shadowed_at: None,
                 shadowed_over: None,
                 cancel: None,
@@ -1064,6 +1089,7 @@ pub(crate) fn start_picked(
             replaced_files: Vec::new(),
             seeding_out: Vec::new(),
             alternatives: Vec::new(),
+            newly_offered: Vec::new(),
             shadowed_at: None,
             shadowed_over: Some(live_files(transaction, parts)?),
             cancel: None,
@@ -1274,7 +1300,8 @@ pub(crate) fn apply(
     }
     // An ended Job keeps its Download's id even when refused: one it placed from may
     // still be removed later.
-    if transition.refused.is_some() && !ended {
+    let let_go = transition.refused.is_some() || transition.let_go;
+    if let_go && !ended {
         record.client_download_id = None;
         record.listed = None;
     } else if let Some(id) = &transition.client_download_id {
@@ -1319,6 +1346,27 @@ pub(crate) fn apply(
         Alternatives::Keep => {}
         Alternatives::Set(alternatives) => record.alternatives = alternatives,
         Alternatives::Drop(ids) => record.alternatives.retain(|known| !ids.contains(&known.id)),
+    }
+    if ended {
+        record.newly_offered.clear();
+    }
+    // The flag waits for this Download to be placed: with it gone there is nothing to better.
+    if job.client_download_id.is_some() && (ended || let_go) {
+        let unplaced: Vec<PartId> = (job.part_ids.iter())
+            .filter(|part| {
+                !transition
+                    .media_files
+                    .iter()
+                    .any(|file| file.part_id == **part)
+            })
+            .cloned()
+            .collect();
+        want::clear_flag(
+            transaction,
+            &job.title_id,
+            TitleFlag::NeedsUpgrading,
+            &unplaced,
+        )?;
     }
     // Taken on every new Release at Fetch, Decide included, so a file adopted before the first
     // Shadow round counts as new (#1315).
@@ -2813,6 +2861,8 @@ pub(crate) fn offer(
     if ids(&added) != ids(&list) {
         let mut record = read(connection, job_id)?;
         if chosen {
+            let new = (added.iter()).filter(|new| !list.iter().any(|known| known.id == new.id));
+            record.newly_offered.extend(new.map(|new| new.id.clone()));
             record.alternatives = added;
         } else if unsearched {
             record.from_feed = added;
@@ -2822,6 +2872,17 @@ pub(crate) fn offer(
         write(connection, &record)?;
     }
     Ok(true)
+}
+
+/// Takes `judged` from the Job's `newly_offered`.
+pub(crate) fn judged_offers(
+    connection: &Connection,
+    job_id: &JobId,
+    judged: &[ReleaseId],
+) -> Result<(), StoreError> {
+    let mut record = read(connection, job_id)?;
+    record.newly_offered.retain(|id| !judged.contains(id));
+    write(connection, &record)
 }
 
 /// Adds each of `releases` that `list` does not hold yet.
@@ -2834,7 +2895,8 @@ fn add_unknown(list: &mut Vec<Release>, releases: impl IntoIterator<Item = Relea
 }
 
 /// Ended Jobs that placed and still hold `alternatives`: each is to be judged as a Feed's
-/// Release against what is now held, then forgotten ([`forget_alternatives`]).
+/// Release against what is now held, then forgotten ([`forget_alternatives`]). Those of one
+/// with a Part flagged [`TitleFlag::NeedsUpgrading`] are forgotten here: that search finds them.
 pub(crate) fn left_alternatives(
     connection: &Connection,
 ) -> Result<Vec<(JobId, Vec<Release>)>, StoreError> {
@@ -2844,8 +2906,19 @@ pub(crate) fn left_alternatives(
            AND json_array_length(body, '$.alternatives') > 0 ORDER BY id",
         [JobState::Running.as_str()],
     )?;
-    Ok(left
+    if left.is_empty() {
+        return Ok(Vec::new());
+    }
+    let flagged: HashSet<PartId> = (want::flagged(connection, TitleFlag::NeedsUpgrading)?)
         .into_iter()
+        .flat_map(|(_, parts)| parts)
+        .collect();
+    let (searched, judged): (Vec<JobRow>, Vec<JobRow>) = (left.into_iter())
+        .partition(|row| row.job.part_ids.iter().any(|part| flagged.contains(part)));
+    for row in searched {
+        forget_alternatives(connection, &row.job.id)?;
+    }
+    Ok((judged.into_iter())
         .map(|row| (row.job.id, row.alternatives))
         .collect())
 }
@@ -3100,6 +3173,7 @@ mod tests {
             media_files: Vec::new(),
             retire: false,
             refused: None,
+            let_go: false,
             collect: None,
             seed_out: None,
             alternatives: Alternatives::Keep,

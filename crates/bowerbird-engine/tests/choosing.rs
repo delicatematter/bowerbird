@@ -1804,8 +1804,8 @@ async fn a_profile_changed_mid_search_is_judged_again_before_anything_is_taken()
 }
 
 /// A Profile change that commits while a Feed poll judges under the old one takes what was
-/// collected at once; the poll's write finds the Job chosen, and its Release reaches it
-/// only as a spare (#674, #1386).
+/// collected at once; the poll's write finds the Job chosen, and its better Release replaces
+/// the Download that started (#674, #1386).
 /// `Paused` blocks the poll's worker thread, so the Profile change needs the second one:
 /// with one worker this test hangs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1833,7 +1833,13 @@ async fn a_profile_changed_mid_feed_poll_takes_what_was_collected() {
 
     assert_eq!(h.collected().await, 0, "nothing left choosing");
     h.tick(later).await;
-    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
+    assert_eq!(
+        h.taken(),
+        [
+            "Dune.S01E01.2160p.BluRay.x265-A",
+            "Dune.S01E01.2160p.BluRay.x265-B"
+        ]
+    );
 }
 
 /// #873: a 21 GB Release meets `uhd` (10.5 GB/h); its 19 GB film, a 2 GB sample left out,
@@ -2219,7 +2225,8 @@ fn two_levels() -> Value {
 }
 
 /// The search on adding takes `A`'s 1080p at once; `group`'s `resolution` of `gb` GB lands
-/// in the Feed while it downloads. Answers when it landed.
+/// in the Feed just before it is done, so no round judges the two meanwhile. Answers when it
+/// landed.
 async fn kept_while_downloading(h: &Harness, group: &str, resolution: &str, gb: u64) -> i64 {
     let start = now();
     h.tracker.find(vec![offer("A", "1080p", 10, start - HOUR)]);
@@ -2228,7 +2235,6 @@ async fn kept_while_downloading(h: &Harness, group: &str, resolution: &str, gb: 
     let later = start + 10 * MINUTE;
     h.tracker.publish(vec![offer(group, resolution, gb, later)]);
     h.engine.follow(later).await;
-    h.tick(later).await;
     later
 }
 
@@ -2324,7 +2330,7 @@ async fn a_feeds_better_release_while_placing_is_taken_after_placing() {
 }
 
 /// #1668: a search that found many acceptable Releases fills the Job's alternatives. A
-/// Feed's better Release during the download is still kept and taken after placing.
+/// Feed's better Release just before the download is done is still kept and taken after placing.
 #[tokio::test]
 async fn a_feeds_better_release_is_kept_beside_a_full_list_of_alternatives() {
     let h = Harness::new(Way::Feed, profile(two_levels())).await;
@@ -2340,7 +2346,6 @@ async fn a_feeds_better_release_is_kept_beside_a_full_list_of_alternatives() {
     let later = start + 10 * MINUTE;
     h.tracker.publish(vec![offer("B", "2160p", 40, later)]);
     h.engine.follow(later).await;
-    h.tick(later).await;
     h.place(later + MINUTE, 10).await;
     for at in [later + HOUR, later + 2 * HOUR, later + 3 * HOUR] {
         h.tick(at).await;

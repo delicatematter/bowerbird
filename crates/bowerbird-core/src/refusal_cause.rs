@@ -55,5 +55,8 @@ text_enum! {
         /// The Title's Profile, changed while it downloaded, rules it out, and another
         /// Release was found.
         RuledOut = "ruled_out",
+        /// Another Release its Title's Profile counts as better was found while it
+        /// downloaded. The Release itself is not refused.
+        Bettered = "bettered",
     }
 }

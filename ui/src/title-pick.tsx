@@ -4,6 +4,7 @@ import { ButtonPrimary, ButtonSecondary } from "./button";
 import { ErrorBox, Loading, ReleaseName, StatePill, type Loaded, useAction, useLoad } from "./common";
 import { useClientDown } from "./hard-errors";
 import { touchesTitle } from "./live";
+import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
 import { sayTaken } from "./notice";
 import { openingSeason, type PickAt } from "./release-pick";
@@ -121,6 +122,7 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
           Replaces the running download <ReleaseName name={releases.running_release} />
         </p>
       )}
+      {releases?.hit_and_run && <HitAndRuns lines={[releases.hit_and_run]} />}
       {clientDown && !!releases?.releases.length && <p className="trouble">{clientDown}</p>}
       {action.error && <ErrorBox error={action.error} />}
       <div className="actions">

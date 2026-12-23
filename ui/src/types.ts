@@ -30,6 +30,14 @@ export type Adapter = {
    */
   link_access?: string[];
   /**
+   * The default for Trackers that use this Adapter.
+   * 
+   * How much of a download may be done before it must finish: the share of the whole torrent
+   * past which the site counts one stopped as a hit and run. If empty, a download may always be
+   * canceled.
+   */
+  must_finish_at?: Percent | null;
+  /**
    * The site's name as pages show it, like `Example Tracker`.
    * 
    * An Adapter with a name is offered under Trackers. One without is not.
@@ -197,6 +205,14 @@ export type AdapterInput = {
    * other Secret.
    */
   link_access?: string[];
+  /**
+   * The default for Trackers that use this Adapter.
+   * 
+   * How much of a download may be done before it must finish: the share of the whole torrent
+   * past which the site counts one stopped as a hit and run. If empty, a download may always be
+   * canceled.
+   */
+  must_finish_at?: Percent | null;
   /**
    * The site's name as pages show it, like `Example Tracker`.
    * 
@@ -541,6 +557,8 @@ export type CallerName = {
 
 /** A Download that stops and leaves the client with its data. */
 export type CanceledDownload = {
+  /** To tell the person first: its Tracker likely counts this a hit and run. */
+  hit_and_run?: string | null;
   job_id: JobId;
   release_name: string | null;
   seasons: number[];
@@ -908,6 +926,8 @@ export type DownloadProgress = {
   stopping: boolean;
   /** Downloading without progress for a while. */
   stuck: Stuck | null;
+  /** The whole torrent, files the client leaves out included. */
+  total_bytes: number | null;
   upload_bytes_per_second: number | null;
 };
 
@@ -970,6 +990,8 @@ export type DownloadSummary = {
   /** As its running Job's Parts last stored it. */
   stuck: Stuck | null;
   title: Title | null;
+  /** The whole torrent, files the client leaves out included. */
+  total_bytes: number | null;
   upload_bytes_per_second: number | null;
 };
 
@@ -1792,6 +1814,7 @@ export type ListedAdapter = {
    */
   differs_from_shipped: boolean;
   id: AdapterId;
+  must_finish_at: Percent | null;
   name: string | null;
   /** What a new Tracker using it is held to: the Adapter's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
@@ -3273,7 +3296,7 @@ export type Refusal = {
  * Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
  * The Refusal's reason says the rest.
  */
-export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "processor" | "verify" | "sample" | "below_claim" | "no_video" | "wrong_video" | "wrong_language" | "other_length" | "no_audio" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled" | "unsure" | "ruled_out";
+export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "processor" | "verify" | "sample" | "below_claim" | "no_video" | "wrong_video" | "wrong_language" | "other_length" | "no_audio" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled" | "unsure" | "ruled_out" | "bettered";
 
 /** A `refusal_` id. */
 export type RefusalId = string;
@@ -3546,7 +3569,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of Bowerbird's timed jobs. */
-export type ScheduleName = "new_releases" | "missing_search" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate";
+export type ScheduleName = "new_releases" | "missing_search" | "needs_upgrading" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -4144,6 +4167,8 @@ export type Task = {
 export type TaskAdded = {
   /** A removal's: whether it deletes the Title's files, as its plan decided. */
   deletes_files: boolean | null;
+  /** To tell the person first: a Tracker likely counts a Download this stops a hit and run. */
+  hit_and_run?: string[];
   /** Why it was refused, as its single-title operation says it. */
   refused: string | null;
   /** A Profile change's searches, as its plan counts them now. */
@@ -4423,6 +4448,9 @@ export type TitleFile = {
   width?: number | null;
 };
 
+/** What Bowerbird keeps in mind about a Title for later. */
+export type TitleFlag = "needs_upgrading";
+
 /** A `title_` id. */
 export type TitleId = string;
 
@@ -4610,6 +4638,14 @@ export type Tracker = {
   check_new_releases?: boolean;
   /** Points added to the score of its Releases of films. */
   film_points?: number;
+  /**
+   * How much of a download may be done before it must finish.
+   * 
+   * A share of the whole torrent. From there on Bowerbird never cancels it for a better
+   * Release: it marks the Title `needs_upgrading` and searches once it is done. If empty, what
+   * its Adapter sets, or else a download may always be canceled.
+   */
+  must_finish_at?: Percent | null;
   /**
    * The site's name.
    * 
@@ -5231,8 +5267,10 @@ export type ConfigSchemaOutput = {
 };
 
 export type DownloadCancelOutput = {
-  /** `cancel asked`; null when it was asked already. */
+  /** `cancel asked`; null when it was asked already, and for a plan. */
   change: string | null;
+  /** To tell the person first: its Tracker likely counts this a hit and run. */
+  hit_and_run: string | null;
   job: Job;
 };
 
@@ -5644,6 +5682,11 @@ export type ReleaseListOutput = {
    */
   held_file: RankedRelease | null;
   /**
+   * To tell the person before a pick replaces it: its Tracker likely counts that a hit and
+   * run.
+   */
+  hit_and_run: string | null;
+  /**
    * False when nothing asked for is out yet: no Tracker was asked, and there is nothing
    * to pick.
    */
@@ -6044,6 +6087,11 @@ export type TitleGetOutput = {
   /** Its open `file_longer` Warnings: the films that run half again their listed time. */
   file_longer?: Warning[];
   /**
+   * `needs_upgrading`: a better Release came while a download had to finish. It is searched
+   * for once that is done, by the Schedule of that name.
+   */
+  flags?: TitleFlag[];
+  /**
    * In the Library: at least one of its files is on disk. A Title wanted with nothing
    * held yet is only a Want.
    */
@@ -6220,6 +6268,8 @@ export type TitleRemoveOutput = {
   files: number;
   /** With deleting, its files not on disk; with apply, after a scan looked for them. */
   files_not_found: LibraryPath[];
+  /** To tell the person first: a Tracker likely counts a Download this stops a hit and run. */
+  hit_and_run: string[];
   /**
    * Files the Guard would not delete, each with why: shared with another Title, a
    * symlink, outside its Media path. They stay on disk for a person to clear.
@@ -6665,6 +6715,8 @@ export type ConfigSchemaInput = {
 export type DownloadCancelInput = {
   /** As download_list gives it. */
   job_id: JobId;
+  /** Say what canceling would do, change nothing. */
+  plan?: boolean;
 };
 
 export type DownloadListInput = {

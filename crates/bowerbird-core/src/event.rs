@@ -351,8 +351,8 @@ pub enum Event {
         reason: String,
         cause: RefusalCause,
     },
-    /// A Download stuck past its time was removed for another Release found for its Parts:
-    /// `release_name` is refused for them, and `replacement` downloads instead.
+    /// A running Download was removed for another Release found for its Parts, and `replacement`
+    /// downloads instead. `release_name` is refused for them, but for cause `bettered`.
     DownloadReplaced {
         job_id: JobId,
         title: Title,

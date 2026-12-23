@@ -381,6 +381,9 @@ impl TaskHandler for TitleSetLocked {
             listed_title(engine, &set.title_id).await?;
             let mut task = TaskRecord::new(change.clone(), by);
             task.searches = Some(engine.locked_searches(&set.title_id, set.locked).await?);
+            task.hit_and_run = engine
+                .locked_hit_and_runs(&set.title_id, set.locked)
+                .await?;
             Ok(vec![task])
         })
     }
@@ -444,6 +447,7 @@ impl TaskHandler for TitleRemove {
                 (engine.remove_title(removing.title_id, Commit::Plan, by.to_owned(), None)).await?;
             let mut task = TaskRecord::new(change.clone(), by);
             task.deletes_files = Some(plan.deletes_files);
+            task.hit_and_run = plan.hit_and_run;
             Ok(vec![task])
         })
     }

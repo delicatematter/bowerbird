@@ -245,6 +245,7 @@ function LastScan({ last }: { last: ScheduleRun | undefined }) {
 const EVERY_UNIT: Record<ScheduleName, Unit> = {
   new_releases: spanUnit("m"),
   missing_search: spanUnit("d"),
+  needs_upgrading: spanUnit("d"),
   library_scan: spanUnit("h"),
   title_refresh: spanUnit("d"),
   pruning: spanUnit("d"),

@@ -7,6 +7,7 @@ use tokio::sync::{broadcast, watch};
 use crate::event::Event;
 use crate::id::{ConfigItemId, EventId, IndexerId, JobId, MediaPathId, ScheduleId, TitleId};
 use crate::plugin::DownloadProgress;
+use crate::refusal_cause::RefusalCause;
 
 /// An Event as the event log holds it. What the bus carries and Sinks send.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -138,6 +139,11 @@ fn count(logged: &LoggedEvent) {
     let event = &logged.event;
     metrics::counter!("bowerbird_events_total", "event" => event.name()).increment(1);
     match event {
+        // Replaced by a better one, its Release is not refused.
+        Event::DownloadReplaced {
+            cause: RefusalCause::Bettered,
+            ..
+        } => {}
         Event::ReleaseRefused { cause, .. } | Event::DownloadReplaced { cause, .. } => {
             metrics::counter!("bowerbird_refusals_total", "cause" => cause.as_str()).increment(1);
         }

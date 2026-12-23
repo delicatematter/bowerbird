@@ -12,10 +12,11 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
-    DownloadClient, DownloadFile, DownloadFiles, DownloadProgress, DownloadState, EpisodeOrder,
-    EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol, NameChecks, Picture, Placed,
-    PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath, StorageProbe, Stuck,
-    StuckKind, Tracks, Unchecked, Unread, cannot_read, past_the_cache, unchecked,
+    DownloadClient, DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress, DownloadState,
+    EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol, NameChecks,
+    Picture, Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath,
+    StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread, cannot_read, past_the_cache,
+    unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -25,8 +26,8 @@ use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
     FileFacts, Frequency, Incomplete, Kind, LanguagePoints, Languages, Level, Library, LibraryPath,
     MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
-    Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken, Title,
-    TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
+    Percent, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken,
+    Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::{Header, PartOnDisk};
@@ -111,6 +112,8 @@ pub struct TitleRemoval {
     pub kept: Vec<String>,
     /// With deleting, its files not on disk; with apply, after a scan looked for them.
     pub files_not_found: Vec<LibraryPath>,
+    /// What to say before its running Downloads stop.
+    pub hit_and_run: Vec<String>,
     /// False for a plan.
     pub applied: bool,
     /// `removed`, with `n files deleted` when it deleted any; for a plan, what saving would
@@ -573,8 +576,8 @@ struct ChoiceJudged {
     chosen: NewStepResult,
     /// The Parts the choice still fills or betters.
     held: Vec<PartId>,
-    /// The best alternative that betters the choice, with its step and why.
-    better: Option<(Release, NewStepResult, String)>,
+    /// The best of the others that betters the choice, with its step and why.
+    better: Option<(Judged, NewStepResult, String)>,
 }
 
 /// What Decide accepted for a stuck Download's Parts, best first.
@@ -1222,6 +1225,49 @@ impl Engine {
         Ok(MissingSearch::Due {
             missing: missing.len(),
         })
+    }
+
+    /// Searches again for the Parts flagged [`TitleFlag::NeedsUpgrading`] whose Download is
+    /// done, and takes the flag from them. A Title whose Trackers take no search now, or that no
+    /// Media path takes, keeps it. Answers how many Titles it searches for.
+    pub async fn search_flagged(&self) -> Result<usize, StoreError> {
+        let flag = TitleFlag::NeedsUpgrading;
+        let flagged = (self.inner.store).call(move |c| want::flagged(c, flag));
+        let mut searching = 0;
+        for (title_id, parts) in flagged.await? {
+            if self.not_searched(&title_id).await?.is_some() {
+                continue;
+            }
+            let profiles = self.inner.plugins.profiles.clone();
+            let started = self
+                .inner
+                .store
+                .call(move |c| {
+                    let transaction = c.transaction()?;
+                    let mut done = Vec::new();
+                    for part in parts {
+                        if job::held_elsewhere(&transaction, None, &part)?.is_none() {
+                            done.push(part);
+                        }
+                    }
+                    let title = want::title(&transaction, &title_id)?;
+                    // Nothing for a Locked Title or a pick, whose flag goes with the rest.
+                    let mut groups = search_once(&transaction, &profiles, &title)?;
+                    for group in &mut groups {
+                        group.retain(|part| done.contains(part));
+                    }
+                    let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
+                    job::follow_only(&transaction, &started)?;
+                    want::clear_flag(&transaction, &title_id, flag, &done)?;
+                    transaction.commit()?;
+                    Ok(started)
+                })
+                .await?;
+            searching += usize::from(!started.is_empty());
+            self.searched_seasons(&started).await;
+            self.started(started.iter().map(|job| &job.id));
+        }
+        Ok(searching)
     }
 
     /// The `title_refresh` run started at `since`: every Title whose rest is over is due,
@@ -5114,7 +5160,9 @@ impl Engine {
         let seen: Vec<ReleaseId> = (running.alternatives.iter())
             .map(|known| known.id.clone())
             .collect();
-        let judged = self.judge_choice(running, title, parts, release).await;
+        let judged = self
+            .judge_choice(running, title, parts, release, &running.alternatives)
+            .await;
         // Kept on an error too, so the same warning does not repeat every round. Kept before
         // the transition is stored: a failed write waits for a change or the next start.
         if !job.picked {
@@ -5141,6 +5189,7 @@ impl Engine {
             }
         };
         if let Some((best, judged_step, reason)) = better {
+            let best = best.release;
             let mut step = NewStepResult::new(Stage::Fetch, SHADOW_STEP, StepOutcome::Ok, reason);
             step.release_name = Some(best.name.clone());
             let detail = judged_step.detail.as_deref().cloned();
@@ -5209,8 +5258,8 @@ impl Engine {
         Ok(Some(transition))
     }
 
-    /// Decide over a Shadow choice and the Job's `alternatives`: the choice's own step, and
-    /// the best alternative that holds every Part the choice holds and that
+    /// Decide over a Job's choice and `others`: the choice's own step, and
+    /// the best other that holds every Part the choice holds and that
     /// [`CompiledProfile::upgrade`] counts as better than it, with its `rule chain` step and
     /// why it is better.
     async fn judge_choice(
@@ -5219,11 +5268,12 @@ impl Engine {
         title: &Title,
         parts: &[Part],
         choice: &Release,
+        others: &[Release],
     ) -> Result<ChoiceJudged, String> {
         let mut releases = vec![choice.clone()];
         releases.extend(
-            (running.alternatives.iter())
-                .filter(|known| known.id != choice.id)
+            (others.iter())
+                .filter(|other| other.id != choice.id)
                 .cloned(),
         );
         self.read_file_lists(title, parts, &running.job.part_ids, vec![choice.clone()])
@@ -5260,7 +5310,7 @@ impl Engine {
                 (covers && upgrade.better).then(|| {
                     let step = judged_step(&candidate, &profile);
                     let line = bowerbird_core::words::comparison_line(&upgrade);
-                    (candidate.release, step, line)
+                    (candidate, step, line)
                 })
             });
         Ok(ChoiceJudged {
@@ -5795,7 +5845,21 @@ impl Engine {
                 }
                 let giving_way = match stuck {
                     Some(stuck) => stuck.giving_way(),
-                    None => self.ruled_out(running, title, held, release).await?,
+                    None => {
+                        let must_finish = self.must_finish(release, &status.figures);
+                        let Some(ruled_out) = self.ruled_out(running, title, held, release).await
+                        else {
+                            return self
+                                .bettered(running, title, held, release, must_finish)
+                                .await;
+                        };
+                        if let Some(at) = must_finish {
+                            return self
+                                .finish_first(job, held, at, None, &ruled_out.reason)
+                                .await;
+                        }
+                        ruled_out
+                    }
                 };
                 return self
                     .replace(running, title, held, release, giving_way, now)
@@ -5804,6 +5868,120 @@ impl Engine {
         };
         self.refuse_all(job, title, held, release, Stage::Fetch, reason)
             .await
+    }
+
+    /// The share its Tracker makes the Download of `release` finish from, once past it.
+    fn must_finish(&self, release: &Release, figures: &DownloadFigures) -> Option<Percent> {
+        let must_finish = (self.inner.plugins.must_finish_at)(&release.indexer_id)?;
+        figures.is_past(must_finish.at).then_some(must_finish.at)
+    }
+
+    /// Replaces the running Download with a Release offered since it was chosen that its
+    /// Title's Profile counts as better and that holds every Part it does. One that must finish
+    /// keeps running ([`Engine::finish_first`]).
+    async fn bettered(
+        &self,
+        running: &JobRow,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+        must_finish: Option<Percent>,
+    ) -> Option<Transition> {
+        let new = &running.newly_offered;
+        if new.is_empty() {
+            return None;
+        }
+        let job = &running.job;
+        let others: Vec<Release> = (running.alternatives.iter())
+            .filter(|known| new.contains(&known.id))
+            .cloned()
+            .collect();
+        let title_id = title.id.clone();
+        let parts = self.inner.store.call(move |c| want::parts(c, &title_id));
+        let judged = match parts.await {
+            Ok(parts) => {
+                self.judge_choice(running, title, &parts, release, &others)
+                    .await
+            }
+            Err(error) => Err(error.to_string()),
+        };
+        // One Decide could not judge is judged again once the Download is placed.
+        let (job_id, seen) = (job.id.clone(), new.clone());
+        let written = (self.inner.store).call(move |c| job::judged_offers(c, &job_id, &seen));
+        if let Err(error) = written.await {
+            tracing::warn!(job_id = %job.id, %error, "keeping what a Download was judged against");
+            return None;
+        }
+        let judged = match judged {
+            Ok(judged) => judged,
+            Err(error) => {
+                tracing::warn!(job_id = %job.id, %error, "judging a Download against new Releases");
+                return None;
+            }
+        };
+        // With the choice no longer taken, anything would hold all it holds.
+        if judged.chosen.outcome != StepOutcome::Accepted {
+            return None;
+        }
+        let (best, judged_step, reason) = judged.better?;
+        if let Some(at) = must_finish {
+            return self
+                .finish_first(job, held, at, Some(&best.release), &reason)
+                .await;
+        }
+        let taken = best.release.id.clone();
+        let giving_way = GivingWay {
+            cause: RefusalCause::Bettered,
+            reason,
+            search_now: false,
+        };
+        let replacement = Replacement {
+            best,
+            accepted: Vec::new(),
+        };
+        let mut transition = self
+            .replaced(job, title, held, release, giving_way, replacement)
+            .await;
+        transition.steps.insert(0, judged_step);
+        transition.alternatives = Alternatives::Drop(vec![taken]);
+        Some(transition)
+    }
+
+    /// Keeps a Download past the share its Tracker makes it finish from, though `better`
+    /// would replace it, and flags its Title: the `needs_upgrading` Schedule searches again
+    /// once it is done. Said once per Download.
+    async fn finish_first(
+        &self,
+        job: &Job,
+        held: &[Part],
+        at: Percent,
+        better: Option<&Release>,
+        why: &str,
+    ) -> Option<Transition> {
+        let (title_id, parts) = (job.title_id.clone(), unskipped(held.iter()));
+        let flag = TitleFlag::NeedsUpgrading;
+        let flagged = (self.inner.store).call(move |c| want::set_flag(c, &title_id, flag, &parts));
+        match flagged.await {
+            Ok(true) => {}
+            Ok(false) => return None,
+            Err(error) => {
+                tracing::warn!(job_id = %job.id, %error, "flagging a Title needs_upgrading");
+                return None;
+            }
+        }
+        let mut step = NewStepResult::new(
+            Stage::Fetch,
+            job::FINISH_FIRST_STEP,
+            StepOutcome::Ok,
+            format!("past {at}, so it finishes: {why}"),
+        );
+        step.release_name = better.map(|better| better.name.clone());
+        Some(ended(
+            Stage::Fetch,
+            JobState::Running,
+            PartState::Downloading,
+            vec![step],
+        ))
     }
 
     /// Writes the progress to the Download's Parts when it changed, and keeps its stuck
@@ -6343,8 +6521,8 @@ impl Engine {
         .map_err(|error| error.to_string())
     }
 
-    /// Removes the Download giving way, refuses its Release for the Job's Parts and takes the
-    /// best in its place. Parts that one does not hold get Jobs of their own, each judging
+    /// Removes the Download giving way, refuses its Release for the Job's Parts, unless a better
+    /// one was found, and takes the best in its place. Parts that one does not hold get Jobs of their own, each judging
     /// the rest accepted first.
     async fn replaced(
         &self,
@@ -6370,20 +6548,23 @@ impl Engine {
         let removed = (self.let_go_refused(job, release, cause, Stage::Fetch).await)
             .unwrap_or_else(|error| left_in_client(Stage::Fetch, job, release, &error));
         let mut steps: Vec<NewStepResult> = removed.step.into_iter().collect();
-        let mut refuse = NewStepResult::new(
-            Stage::Fetch,
-            job::REFUSE_STEP,
-            StepOutcome::Failed,
-            reason.clone(),
-        );
-        refuse.release_name = Some(release.name.clone());
-        steps.push(refuse);
-        let mut replace = NewStepResult::new(
-            Stage::Fetch,
-            job::REPLACE_STEP,
-            StepOutcome::Ok,
-            format!("with {}", best.release.name),
-        );
+        // A better Release says nothing against this one.
+        let refuses = cause != RefusalCause::Bettered;
+        let mut with = format!("with {}", best.release.name);
+        if refuses {
+            let mut refuse = NewStepResult::new(
+                Stage::Fetch,
+                job::REFUSE_STEP,
+                StepOutcome::Failed,
+                reason.clone(),
+            );
+            refuse.release_name = Some(release.name.clone());
+            steps.push(refuse);
+        } else {
+            with = format!("{with}: {reason}");
+        }
+        let mut replace =
+            NewStepResult::new(Stage::Fetch, job::REPLACE_STEP, StepOutcome::Ok, with);
         replace.release_name = Some(best.release.name.clone());
         steps.push(replace);
         let let_go: Vec<Vec<PartId>> = wanted
@@ -6391,7 +6572,7 @@ impl Engine {
             .filter(|part| !best.held.contains(part))
             .map(|part| vec![part.clone()])
             .collect();
-        let starts = (!let_go.is_empty()).then(|| Starts {
+        let starts = (refuses && !let_go.is_empty()).then(|| Starts {
             groups: let_go,
             offered: (accepted.iter())
                 .map(|judged| judged.release.clone())
@@ -6416,7 +6597,7 @@ impl Engine {
             release: Some(best.release.clone()),
             parts: Some(best.held.clone()),
             events: vec![event],
-            refused: Some(NewRefusal {
+            refused: refuses.then(|| NewRefusal {
                 parts: wanted,
                 release_id: release.id.clone(),
                 release_name: release.name.clone(),
@@ -6426,6 +6607,7 @@ impl Engine {
                 unsure: false,
                 compared: None,
             }),
+            let_go: !refuses,
             alternatives: Alternatives::Set(alternatives(&accepted, Some(&best.release))),
             starts,
             seed_out: removed.seed_out,
@@ -8314,7 +8496,8 @@ impl Engine {
         };
         let library_config = self.inner.library_config.clone();
         let unplaceable_of = self.unplaceable_of();
-        let (title, files, cleared, kept, logged, removed) = self
+        let hit_and_runs = self.hit_and_runs();
+        let (title, hit_and_run, files, cleared, kept, logged, removed) = self
             .inner
             .store
             .call(move |c| {
@@ -8358,10 +8541,19 @@ impl Engine {
                     ClearedFiles::default()
                 };
                 let title = want::title(&transaction, &title_id)?;
+                let stopped = hit_and_runs.of_title(&transaction, &title_id, |_, _| Ok(true))?;
                 // Removed already: a repeat changes nothing and logs nothing.
                 if plan || title.removed {
                     let removes = !title.removed;
-                    return Ok(Ok((title, files, cleared, kept, Vec::new(), removes)));
+                    return Ok(Ok((
+                        title,
+                        stopped,
+                        files,
+                        cleared,
+                        kept,
+                        Vec::new(),
+                        removes,
+                    )));
                 }
                 let (_, mut logged) = want::remove_title(&transaction, &title_id, &by)?;
                 if delete {
@@ -8393,7 +8585,7 @@ impl Engine {
                 for file in &cleared {
                     delete_cleared(file);
                 }
-                Ok(Ok((title, files, cleared, kept, logged, true)))
+                Ok(Ok((title, stopped, files, cleared, kept, logged, true)))
             })
             .await??;
         for event in logged {
@@ -8410,6 +8602,7 @@ impl Engine {
             deletes_files: delete,
             kept,
             files_not_found,
+            hit_and_run,
             applied: !plan,
             change,
         })
@@ -10854,6 +11047,7 @@ fn ended(
         media_files: Vec::new(),
         retire: false,
         refused: None,
+        let_go: false,
         collect: None,
         seed_out: None,
         alternatives: Alternatives::Keep,

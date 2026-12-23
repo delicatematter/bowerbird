@@ -13,6 +13,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 |---|---|---|
 | `new_releases` | 15m | reads every Tracker's Feed |
 | `missing_search` | 1d | searches for what is missing, if a Feed's last poll failed |
+| `needs_upgrading` | 1d | searches again for each Title flagged `needs_upgrading` whose Download is done |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
 | `title_refresh` | 1d | looks Titles up again |
 | `pruning` | 1d | deletes old Events and finished Jobs |

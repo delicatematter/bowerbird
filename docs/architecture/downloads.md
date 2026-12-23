@@ -90,6 +90,12 @@ The worker judges a Download's Release once per Profile id and Levels, and keeps
 **Because:** stopping it at once can leave the Part with nothing. The Release does not change, so judging at every poll repeats the same Decide. Judged again at a start, a season pack that a pick shrank to one episode reads as a pack for one episode, and is ruled out with no Profile change ([#1998]). A ruled-out verdict is not stored, so a start rules it out again and only loses the search at once. Only Levels decide what a Profile takes. Its other fields rank.
 **Revisit if:** Profile fields other than Levels start ruling Releases out.
 
+### A better Release replaces a running Download, unless its Tracker makes it finish
+**Chose:** the worker judges the Releases offered to a Job since its choice (`JobRecord::newly_offered`) against the one downloading. A better one that holds every Part replaces it, with cause `bettered` and no Refusal. Past the Tracker's `must_finish_at`, a share of the whole torrent, nothing Bowerbird chose stops it. The Parts are flagged `needs_upgrading`, and the Schedule of that name searches for them once no Job holds them.
+**Over:** keeping every better Release until the running one is placed; keeping the found Release and fetching it afterwards.
+**Because:** a Download just begun costs little to drop, and one a site counts as a hit and run costs the person's account. By the time the Download is done, a new search knows more than the Release kept.
+**Except:** a stuck Download gives way whatever its share.
+
 ## Refusals
 
 ### Refuse only what the Release is to blame for

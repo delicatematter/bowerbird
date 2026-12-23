@@ -16,7 +16,7 @@ use bowerbird_core::want::{Seeks, season_airing};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, LibraryPath, Limit, NoInput,
     NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber, PartState, Quality,
-    Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want, Warning,
+    Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, TitleFlag, Want, Warning,
     WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
@@ -256,12 +256,17 @@ impl Operation for DownloadList {
 pub struct DownloadCancelInput {
     /// As download_list gives it.
     pub job_id: JobId,
+    /// Say what canceling would do, change nothing.
+    #[serde(default)]
+    pub plan: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct DownloadCancelOutput {
     pub job: Job,
-    /// `cancel asked`; null when it was asked already.
+    /// To tell the person first: its Tracker likely counts this a hit and run.
+    pub hit_and_run: Option<String>,
+    /// `cancel asked`; null when it was asked already, and for a plan.
     pub change: Option<String>,
 }
 
@@ -274,7 +279,7 @@ impl Operation for DownloadCancelOp {
     const DESCRIPTION: &'static str = "Cancel a running Job's Download. The worker's next round \
         removes it from the client with its files. Nothing in the Library changes, and the next automatic search or Feed may take the same Release again: cancel \
         the Want to stop that. Refused (a conflict) for a complete one moving into the Library, \
-        and for a Job with no Download in the client: one seeding after placing, or ended. `change` is null when this cancel was asked already.";
+        and for a Job with no Download in the client: one seeding after placing, or ended. `change` is null when this cancel was asked already. Call with plan: true first: tell the person its `hit_and_run`.";
     type Input = DownloadCancelInput;
     type Output = DownloadCancelOutput;
 
@@ -286,7 +291,8 @@ impl Operation for DownloadCancelOp {
         let by = context.caller.to_string();
         self.read_state(input.job_id.clone()).await?;
         let unplaceable_of = self.engine.unplaceable_of();
-        let (job, asked) = self
+        let hit_and_runs = self.engine.hit_and_runs();
+        let (job, hit_and_run, asked) = self
             .engine
             .inner
             .store
@@ -297,9 +303,14 @@ impl Operation for DownloadCancelOp {
                 if moving.iter().any(|job| job.job_id == input.job_id) {
                     return Err(StoreError::Conflict(want::MOVING.into()));
                 }
-                let asked = job::ask_cancel(&transaction, &input.job_id, by)?;
+                let hit_and_run = hit_and_runs.of(&transaction, &input.job_id)?;
+                let (job, asked) = job::ask_cancel(&transaction, &input.job_id, by)?;
+                if input.plan {
+                    // Dropping the transaction rolls it back.
+                    return Ok((job, hit_and_run, false));
+                }
                 transaction.commit()?;
-                Ok(asked)
+                Ok((job, hit_and_run, asked))
             })
             .await?;
         if asked {
@@ -307,6 +318,7 @@ impl Operation for DownloadCancelOp {
         }
         Ok(DownloadCancelOutput {
             job,
+            hit_and_run,
             change: asked.then(|| "cancel asked".to_owned()),
         })
     }
@@ -1411,6 +1423,10 @@ pub struct TitleGetOutput {
     /// Another Media path whose placement rule its Tags match: a move to offer. Null when its
     /// files are there, or where a person put them.
     pub suggested_media_path_id: Option<MediaPathId>,
+    /// `needs_upgrading`: a better Release came while a download had to finish. It is searched
+    /// for once that is done, by the Schedule of that name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<TitleFlag>,
 }
 
 /// One season as `title_get` serves it: its counts and bytes, and its Parts when asked.
@@ -1656,6 +1672,7 @@ impl Operation for TitleGet {
                         WarningKind::FileLonger,
                     )?,
                     orders: want::orders(connection, &id)?,
+                    flags: want::flags(connection, &id)?,
                     file_lists,
                 })
             })
@@ -2075,6 +2092,8 @@ pub struct TitleRemoveOutput {
     pub kept: Vec<String>,
     /// With deleting, its files not on disk; with apply, after a scan looked for them.
     pub files_not_found: Vec<LibraryPath>,
+    /// To tell the person first: a Tracker likely counts a Download this stops a hit and run.
+    pub hit_and_run: Vec<String>,
     /// False for a plan.
     pub applied: bool,
     /// `removed`, with `n files deleted` when it deleted any; for a plan, what saving would
@@ -2123,6 +2142,7 @@ impl Operation for TitleRemove {
             deletes_files: removal.deletes_files,
             kept: removal.kept,
             files_not_found: removal.files_not_found,
+            hit_and_run: removal.hit_and_run,
             applied: removal.applied,
             change: removal.change,
         })

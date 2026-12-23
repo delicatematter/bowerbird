@@ -2225,6 +2225,7 @@ const STEP_WORDS: Record<string, string> = {
   "download client": "Download",
   refuse: "Refused",
   replace: "Replaced",
+  "finish first": "Finishing",
   verify: "Checked",
   matcher: "Recognized",
   "media path choice": "Media path",

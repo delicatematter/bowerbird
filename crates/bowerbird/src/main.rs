@@ -81,7 +81,9 @@ use bowerbird_core::plugin::{MetadataSource, MetadataSourceName};
 use bowerbird_core::store::{Store, Tables};
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::schedules::Schedules;
-use bowerbird_engine::{DownloadClientNow, Engine, Indexers, Plugins, SeedingRules};
+use bowerbird_engine::{
+    DownloadClientNow, Engine, Indexers, MustFinish, MustFinishAt, Plugins, SeedingRules,
+};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::ScriptHost;
 use bowerbird_profiles::Profiles;
@@ -329,6 +331,11 @@ fn app(
             tracker.seeding_rule()
         })
     });
+    let shares_of = Arc::clone(&built);
+    let must_finish_at: Arc<MustFinishAt> = Arc::new(move |id| {
+        let (at, tracker) = shares_of.must_finish_at(id)?;
+        Some(MustFinish { at, tracker })
+    });
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
     let decide_of = bowerbird_engine::decide_of(
         store.clone(),
@@ -384,6 +391,7 @@ fn app(
             profiles.clone(),
             download_client,
             seeding_rules,
+            must_finish_at,
         ),
         library_config.clone(),
         statting.clone(),
@@ -755,6 +763,7 @@ fn plugins(
     profiles: Profiles,
     download_client: Arc<DownloadClientNow>,
     seeding_rules: Arc<SeedingRules>,
+    must_finish_at: Arc<MustFinishAt>,
 ) -> Plugins {
     Plugins {
         metadata_source,
@@ -765,6 +774,7 @@ fn plugins(
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(bowerbird_files::placer::FilePlacer),
         seeding_rules,
+        must_finish_at,
     }
 }
 

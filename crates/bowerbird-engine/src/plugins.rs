@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bowerbird_core::SeedingRule;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
     ContainerReader, DownloadClient, IndexerProtocol, MetadataSource, Placer, Processor,
 };
+use bowerbird_core::{Percent, SeedingRule};
 use bowerbird_profiles::Profiles;
 
 /// The plugins a Job runs over. Built once in `main.rs`. A missing download client fails
@@ -24,7 +24,21 @@ pub struct Plugins {
     pub container_reader: Arc<dyn ContainerReader>,
     pub placer: Arc<dyn Placer>,
     pub seeding_rules: Arc<SeedingRules>,
+    pub must_finish_at: Arc<MustFinishAt>,
 }
+
+/// Where a Tracker's downloads must finish.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MustFinish {
+    /// The share of the whole torrent, once downloaded.
+    pub at: Percent,
+    /// The Tracker's name, as pages show it.
+    pub tracker: String,
+}
+
+/// A Tracker's [`MustFinish`]; `None` when its downloads may always be canceled. Asked at every
+/// round, as [`SeedingRules`] is.
+pub type MustFinishAt = dyn Fn(&IndexerId) -> Option<MustFinish> + Send + Sync;
 
 /// The seeding rule a Tracker in Config states now, Unmanaged for an id it lacks. Asked at
 /// every round, so a saved rule applies to its downloads from the next one.

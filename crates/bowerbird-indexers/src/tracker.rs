@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::id::{AdapterId, IndexerId};
-use bowerbird_core::{ConfigKind, Kind, Title, ValidationError, url_field};
+use bowerbird_core::{ConfigKind, Kind, Percent, Title, ValidationError, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
@@ -63,6 +63,14 @@ pub struct Tracker {
     /// If empty, Unmanaged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seeding: Option<SeedingRule>,
+    /// How much of a download may be done before it must finish.
+    ///
+    /// A share of the whole torrent. From there on Bowerbird never cancels it for a better
+    /// Release: it marks the Title `needs_upgrading` and searches once it is done. If empty, what
+    /// its Adapter sets, or else a download may always be canceled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(example = Percent::whole(10))]
+    pub must_finish_at: Option<Percent>,
     /// Check this site's newest Releases regularly.
     ///
     /// It takes any that are wanted. When off, nothing asks this site by itself: only a search
@@ -90,7 +98,7 @@ pub struct Tracker {
 }
 
 /// The keys no Adapter may name a variable.
-pub(crate) const OWN_KEYS: [&str; 13] = [
+pub(crate) const OWN_KEYS: [&str; 14] = [
     "on",
     "url",
     "proxy",
@@ -99,6 +107,7 @@ pub(crate) const OWN_KEYS: [&str; 13] = [
     "variables",
     "rate_limit",
     "seeding",
+    "must_finish_at",
     "check_new_releases",
     "pages_per_search",
     "search_for",
@@ -184,8 +193,15 @@ impl ConfigKind for Tracker {
         if let Some(seeding) = &self.seeding {
             errors.extend(seeding.validate());
         }
+        errors.extend(check_must_finish(self.must_finish_at));
         errors
     }
+}
+
+/// Refuses a share no download can be at or past, and 0%, which every one is.
+pub(crate) fn check_must_finish(at: Option<Percent>) -> Option<ValidationError> {
+    at.filter(|at| !(at.value() > 0.0 && at.value() <= 100.0))
+        .map(|_| ValidationError::new("must_finish_at", "more than 0% and at most 100%"))
 }
 
 #[cfg(test)]
@@ -221,6 +237,21 @@ mod tests {
     #[test]
     fn a_tracker_saved_before_proxy_reads_with_none() {
         assert_eq!(tracker(json!({})).proxy, None);
+    }
+
+    /// 0% would hold every download, and past 100% none.
+    #[test]
+    fn a_share_to_finish_from_is_above_0_and_at_most_100_percent() {
+        for (at, refused) in [
+            ("0%", true),
+            ("0.5%", false),
+            ("100%", false),
+            ("101%", true),
+        ] {
+            let errors = tracker(json!({"must_finish_at": at})).validate();
+            let named = errors.iter().any(|error| error.field == "must_finish_at");
+            assert_eq!(named, refused, "{at}");
+        }
     }
 
     /// The refusal names the field, never the address.

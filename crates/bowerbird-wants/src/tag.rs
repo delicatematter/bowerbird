@@ -165,6 +165,7 @@ mod tests {
             genre: None,
             rating: None,
             first_file_id: None,
+            flags: std::collections::BTreeMap::new(),
             language_names: Vec::new(),
         };
         let facts = TitleFacts {

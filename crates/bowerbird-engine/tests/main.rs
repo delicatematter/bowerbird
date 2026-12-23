@@ -54,6 +54,7 @@ mod metadata_at_start;
 mod moved_before_scan;
 mod moved_files;
 mod moving;
+mod must_finish;
 mod name_after_id;
 mod name_search_words;
 mod no_match;

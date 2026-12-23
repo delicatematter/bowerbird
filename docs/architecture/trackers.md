@@ -292,3 +292,8 @@ A Release whose Tracker left Config is refused.
 **Over:** an Adapter header that states its site's rule; Managed with nothing set meaning remove at once.
 **Because:** there is one place to look. An empty Managed was a switch that could empty a Tracker's downloads by accident.
 **Revisit if:** people keep copying the same site's hit-and-run rule by hand.
+
+### Where a download must finish comes from the Tracker, else its Adapter
+**Chose:** `must_finish_at` is on both. The Tracker's wins, and the Adapter's stands in for an empty one, read at each round. A shipped Adapter states one only where its site's rule is known.
+**Over:** the Tracker alone, as with `seeding`; copying the Adapter's onto a new Tracker.
+**Because:** the share is a fact of the site, and a person rarely knows it. When to remove a Download is the person's own choice.

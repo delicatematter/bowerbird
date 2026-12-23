@@ -235,7 +235,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `the_last_attempt_reads_the_newest_job_not_canceled_or_the_match_try`; `a_jobs_outcome_is_one_word`; `a_missing_film_serves_its_next_search_and_the_best_release_the_last_one_saw` (`crates/bowerbird-engine/tests/want_cards.rs`); `the_backlog_search_foresees_one_search_per_spacing_in_its_queue_order`; `ui/scripts/words.test.ts`; `a_show_serves_the_best_release_seen_only_for_seasons_with_nothing_held` (`crates/bowerbird-engine/tests/want_cards.rs`); `want_list_serves_each_wants_title_as_title_list_counts_it` (`crates/bowerbird-engine/tests/want_cards.rs`)
   - Waits on #456: a local run, by hand
   - Code: `want::with_last_attempt`, `want::want_summaries` (`bowerbird-wants/src/want.rs`); `Engine::search_starts` (`bowerbird-engine/src/engine.rs`); `BacklogSearch::starts` (`bowerbird-engine/src/pacing.rs`); `WantCard` (`ui/src/pages/Wants.tsx`); `TitleCard` (`ui/src/title-card.tsx`); `AttemptFacts` (`ui/src/common.tsx`); `want::with_best_seen` (`bowerbird-wants/src/want.rs`); `BestSeenWords` (`ui/src/pages/Wants.tsx`); `want::want_summaries` (`bowerbird-wants/src/want.rs`); `DownloadBar` (`ui/src/common.tsx`); `wantLine` (`ui/src/words.ts`)
-- **1.24** A release you pick can replace a running download. When one download holds everything you ask about, Pick Release still lists the releases. The page of a film you already hold is the exception: it offers no Pick Release while a better file downloads (1.14). The running download's release reads Running and cannot be picked. When you pick another, the dialog names the download it replaces before you press Choose.
+- **1.24** A release you pick can replace a running download. When one download holds everything you ask about, Pick Release still lists the releases. The page of a film you already hold is the exception: it offers no Pick Release while a better file downloads (1.14). The running download's release reads Running and cannot be picked. When you pick another, the dialog names the download it replaces before you press Choose, and says when stopping it is likely a hit and run (5.47).
 
   Bowerbird then removes the running download with its files and blocks its release (4.8). The one you picked downloads instead. If you pick one episode out of a season pack that is downloading, only that episode is taken from the pack. The pack goes on for the others.
 
@@ -500,6 +500,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - After that, it searches once a day.
   - When it finds one, that release takes over, and the old release is refused.
 
+  A download its tracker makes finish is the exception: it is not replaced, and starts no search until it ends (5.47).
+
   A release you picked is never replaced this way.
 
   A restart does not judge a download again, unless its profile changed since the release was last found to fit. A download that was ruled out stays ruled out.
@@ -656,7 +658,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A feed costs no extra call to a tracker. So Bowerbird judges a feed's release against every held file, wanting better or not, for an open or a done request. Picked files and Locked films and shows are left out.
 
-  A feed may bring a better copy while another release downloads or is being placed. Bowerbird keeps that copy with the job's other releases. It ranks them all and keeps the best 20, so a new copy is not dropped for being new. Once the download is placed, the kept releases are judged against the placed file, even after a restart.
+  A feed may bring a better copy while another release downloads. When it holds everything the download does, Bowerbird cancels the download and takes the better copy, unless the download must finish first (5.47). The canceled release is not blocked.
+
+  Bowerbird keeps any other copy a feed brings while a release downloads or is being placed. It ranks them with the job's other releases and keeps the best 20, so a new copy is not dropped for being new. Once the download is placed, the kept releases are judged against the placed file, even after a restart.
   - Tests: `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched`; `an_open_wants_file_is_searched_and_taken_on_target`; `the_backlog_search_finds_an_open_wants_held_episode_a_better_copy`; `a_done_film_asked_by_hand_takes_only_a_higher_level`; `a_canceled_wants_file_wants_no_better_and_is_never_upgraded` (`crates/bowerbird-engine/tests/better_copies.rs`); `a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once`; `want_search_for_a_title_searches_a_held_episode_its_profile_wants_better_than`; `a_feeds_better_release_while_placing_is_taken_after_placing`; `a_restart_between_placing_and_the_next_decide_keeps_the_feeds_better_release`; `a_placed_jobs_alternative_no_better_than_its_file_starts_nothing`; `a_feeds_better_release_is_kept_beside_a_full_list_of_alternatives` (`crates/bowerbird-engine/tests/choosing.rs`); `a_full_list_of_alternatives_keeps_the_best` (`crates/bowerbird-engine/src/job.rs`); `every_reader_counts_a_done_wants_files_that_want_better_alike` (`crates/bowerbird-engine/tests/readers_agree.rs`); #2252: `held_sdr_on_target_reads_done_and_is_not_searched`, `held_hdr_off_target_reads_off_target_and_takes_an_hdr_copy_nearer`, #2756: `a_file_without_hdr_on_target_is_not_searched_for_hdr_but_a_feeds_copy_replaces_it` (`crates/bowerbird-engine/tests/choosing.rs`); #2792: `a_title_search_takes_a_copy_scoring_the_minimum_increase_more` (`crates/bowerbird-engine/tests/choosing.rs`) (`crates/bowerbird-engine/tests/profile_searches.rs`) (`crates/bowerbird/src/tuning_save.rs`)
   - Code: `CompiledProfile::wants_better`; `search_once`, `Engine::searching_titles`, `TitleSearchTask` (`bowerbird-engine/src/engine.rs`, `task_handlers.rs`); `Engine::tuning_work`, `opens_a_file`, `most_gained` (`bowerbird-engine/src/tuning.rs`); `tuning_save::joint_check` (`bowerbird/src/tuning_save.rs`); `want::available`, `want::available_done`, `feed_replaceable`, `CompiledProfile::upgrade`, `HeldJudgment::wants_better`; `job::left_alternatives`, `Engine::judge_left_alternatives`, `JobRow::chosen`; `job::offer`
 - **3.4** When more than one episode of a season is missing, Bowerbird searches for the season as one, so a season pack can be taken. It does the same when more than one held episode of a season wants better. This holds for the backlog search, a search you ask for and a new profile. Specials are searched one at a time.
@@ -691,7 +695,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Settings > Trackers lists every Adapter under its Adapters headline. A row names the trackers that use the Adapter, on or off, and whether its check passes (3.31). The row of an Adapter that a person or an agent saved also says who and when. Only an Adapter that no tracker uses can be removed. When a save adds a host to an Adapter, the save names the host, and Activity shows it with who saved.
   - Tests: `hosts_hold_the_scheme_and_port`, `a_link_or_name_past_its_limits_is_dropped`, `a_magnet_with_a_line_break_is_never_sent`; `the_page_adds_a_working_tracker` (`crates/bowerbird/src/adding_an_adapter.rs`, every block of [adapters.md](docs/adapters.md)); no answer: (`crates/bowerbird-indexers/tests/example_token.rs`) (`crates/bowerbird-indexers/tests/example_form.rs`) (`crates/bowerbird-indexers/tests/proxy.rs`), `a_timeout_and_a_refused_connection_are_no_answer` (`crates/bowerbird-indexers/src/script_protocol.rs`) (`crates/bowerbird-indexers/src/sign_in.rs`); `a_search_cut_mid_body_is_a_failed_call` (`crates/bowerbird-indexers/tests/example_token.rs`); #925: `an_unsaved_adapter_yields_every_shipped_fixture` , `an_unsaved_adapter_stops_at_the_operation_limit`, `a_login_request_off_the_hosts_is_an_error`; #918: `an_unsaved_indexer_sends_one_page_under_its_rate_limit`, `an_unsaved_indexer_calls_a_saved_indexers_quota`, `an_unsaved_adapter_whose_hosts_omit_the_site_fails_before_sending`, `an_unsaved_indexer_is_sent_only_the_values_given_with_it`; #919: `an_unsaved_indexers_feed_page_comes_back`; #920: `the_contract_names_every_host_function`, `the_contract_schemas_are_the_types`; #921: `the_contract_only_grows`, `removed_and_retyped_are_lost_added_is_gained`; #922: `a_script_error_is_failing`, `a_site_down_is_not_failing`; #923: `an_adapter_names_its_saver_and_one_placed_at_setup_has_none`; #1435: `an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it`; #1436: `every_request_names_bowerbird_and_its_version`; #1817: (`crates/bowerbird-indexers/tests/adapter_check.rs`) , #2477: `a_save_that_adds_a_host_names_it_and_activity_shows_it`; #1818: `the_contract_text_holds_the_guide_and_the_adapters_source`, `adapter_list_names_the_trackers_that_use_each` (`crates/bowerbird/src/settings_save.rs`); #1820: `a_used_adapter_cannot_be_removed`
   - Code: `adapter_contract` (`bowerbird-indexers/src/adapter_contract.rs`); `adapter_check`, `Indexers::check_save` and `run_recorded` (`adapter_check.rs`, `recorded.rs`); `indexer_test`, `Indexers::unsaved`; `script_failure`; `adapter_list`'s `used_by`, `check` and `differs_from_shipped`; `hostsAdded` (`ui/src/pages/Activity.tsx`)
-- **3.7** The Schedules page lists what runs on a schedule: following feeds, the missing search, library scans, looking up films and shows again, pruning old history, watch sync and the certificate.
+- **3.7** The Schedules page lists what runs on a schedule: following feeds, the missing search, the search for better copies that had to wait (5.47), library scans, looking up films and shows again, pruning old history, watch sync and the certificate.
 
   You can switch a schedule off, or give it any length from one minute to 365 days (`15m`, `6h`, `1d`). You change both in its row, and Save keeps the change with no restart. A wrong length is refused when you leave its box or save. Zero or less reads At least 1m, and over a year reads At most 365d.
 
@@ -1324,7 +1328,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   When no media path takes the film or show, nothing moves. The download then reads No place and can still be canceled.
 
-  The confirm names the tracker and how much came down so far. It offers two choices, Cancel and remove and Select different Release. Both stop the download and remove it from qBittorrent with its files. The exception is a download that another job or seeding rule still holds. Select different Release then opens Pick Release.
+  The confirm names the tracker and how much came down so far. It also says when the cancel is likely a hit and run (5.47). It offers two choices, Cancel and remove and Select different Release. Both stop the download and remove it from qBittorrent with its files. The exception is a download that another job or seeding rule still holds. Select different Release then opens Pick Release.
 
   Nothing in the library is touched, so a held file stays as it was.
 
@@ -1506,6 +1510,27 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A film's page shows the release's name beside the file's facts. An episode's shows behind the mark on its row. A file placed before Bowerbird kept these facts works without them.
   - Tests: #3062: `a_placed_file_keeps_where_it_came_from_after_its_job_is_pruned`, `a_placed_file_takes_its_info_hash_from_the_client_when_the_tracker_gave_none` (`crates/bowerbird-engine/src/job.rs`); `a_media_file_stored_without_not_found_decodes` (`crates/bowerbird-library/src/media_file.rs`)
   - Code: `media_file::Origin`, `record_placed` (`bowerbird-library/src/media_file.rs`); `JobRecord::grabbed_at` (`bowerbird-engine/src/job.rs`); `Origin` (`ui/src/title-side.tsx`)
+
+- **5.47** Some trackers count a download you stop as a hit and run. So a tracker can set the share from which a download must finish, as `must_finish_at` on its page. A tracker that leaves it empty uses the share on its Adapter's page. When both are empty, Bowerbird may cancel any download. Tracker One's Adapter comes with 10%.
+
+  The share is of the whole torrent, with the files Bowerbird does not want. So one episode out of a season pack can be almost done and still be under it.
+
+  The share binds only what Bowerbird does by itself. A search or a feed can find a better release than the one downloading (3.3), or a profile change can rule the download out (2.13):
+  - Under the share, Bowerbird cancels the download and takes the better release.
+  - From the share on, the download finishes and goes to the library like any other. The film or show is marked `needs_upgrading`. Agents read the mark in `flags` of `title_get`.
+
+  Once a day, the schedule `needs_upgrading` takes each marked film and show whose download has ended. It searches for a better release and removes the mark. When no tracker can be searched, the mark stays until the next day. A pick, a cancel and a download that fails also remove the mark.
+
+  You and your agents can always stop a download that is not finished (5.15). From the share on, the dialog or the agent's plan first says "This will likely trigger a Hit&Run on" and the tracker's name. It says so when you:
+  - cancel the download
+  - pick another release in its place
+  - uncheck its season, or set the profile to None
+  - turn Locked on while it is a better file for one you hold
+  - remove the film or show.
+
+  A download that is stuck is replaced at its limit, whatever its share.
+  - Tests: `a_feeds_better_release_replaces_only_a_download_its_tracker_lets_go`, `a_flagged_title_is_searched_once_its_download_is_placed`, `a_ruled_out_download_past_the_share_finishes`, `stopping_a_download_past_the_share_says_so_first` (`crates/bowerbird-engine/tests/must_finish.rs`); `a_tracker_takes_its_own_share_to_finish_from_else_its_adapters` (`crates/bowerbird-indexers/src/indexers.rs`); `a_share_to_finish_from_is_above_0_and_at_most_100_percent` (`crates/bowerbird-indexers/src/tracker.rs`)
+  - Code: `DownloadFigures::is_past` (`bowerbird-core/src/plugin/download_client.rs`); `Engine::must_finish`, `Engine::bettered`, `Engine::finish_first`, `Engine::search_flagged` (`bowerbird-engine/src/engine.rs`); `HitAndRuns` (`bowerbird-engine/src/hit_and_run.rs`); `Indexers::must_finish_at` (`bowerbird-indexers/src/indexers.rs`); `want::set_flag` (`bowerbird-wants/src/want.rs`); `HitAndRuns` (`ui/src/hit-and-runs.tsx`)
 
 ## 6. When things come out
 

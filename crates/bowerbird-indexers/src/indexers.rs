@@ -7,7 +7,7 @@ use bowerbird_core::config::{foreign_secrets, nests};
 use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::Store;
-use bowerbird_core::{ConfigKind, ErrorKind, OperationError, ValidationError};
+use bowerbird_core::{ConfigKind, ErrorKind, OperationError, Percent, ValidationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use url::Url;
@@ -136,6 +136,21 @@ impl Indexers {
     /// The Indexer's Config item.
     pub fn get(&self, id: &IndexerId) -> Option<Tracker> {
         self.config.borrow().get(id).cloned()
+    }
+
+    /// The share past which the Tracker's downloads must finish, its own, else its Adapter's,
+    /// and its name; `None` when they may always be canceled.
+    pub fn must_finish_at(&self, id: &IndexerId) -> Option<(Percent, String)> {
+        let tracker = self.get(id)?;
+        let adapters = || self.adapters().get(&tracker.adapter)?.must_finish_at;
+        let at = tracker.must_finish_at.or_else(adapters)?;
+        Some((at, self.name(id, &tracker)))
+    }
+
+    /// What pages call the Tracker: its own name, else its Adapter's, else its id.
+    pub fn name(&self, id: &IndexerId, tracker: &Tracker) -> String {
+        let adapters = || self.adapters().get(&tracker.adapter)?.name;
+        (tracker.name.clone().or_else(adapters)).unwrap_or_else(|| id.to_string())
     }
 
     pub fn items(&self) -> Arc<BTreeMap<IndexerId, Tracker>> {
@@ -526,6 +541,49 @@ mod tests {
             "an off Tracker is not built"
         );
         assert!(indexers.get(&id).is_some(), "it stays in Config");
+    }
+
+    /// Where a Tracker's downloads must finish is its own share, else its Adapter's.
+    #[tokio::test]
+    async fn a_tracker_takes_its_own_share_to_finish_from_else_its_adapters() {
+        let tracker =
+            |body: serde_json::Value| -> Tracker { serde_json::from_value(body).unwrap() };
+        let url = "https://tracker.example/";
+        let all = BTreeMap::from([
+            (
+                IndexerId::new("shipped"),
+                tracker(serde_json::json!({"adapter": "tracker_one", "url": url})),
+            ),
+            (
+                IndexerId::new("own"),
+                tracker(serde_json::json!({
+                    "adapter": "tracker_one", "url": url, "name": "Mine", "must_finish_at": "50%",
+                })),
+            ),
+            (
+                IndexerId::new("none"),
+                tracker(serde_json::json!({"adapter": "unit3d", "url": url})),
+            ),
+        ]);
+        let (_config, receiver) = watch::channel(Arc::new(all));
+        let (_db, store) = store();
+        let indexers = Indexers::new(
+            receiver,
+            adapters(),
+            host(),
+            HttpClient::new().unwrap(),
+            bowerbird_secrets::testing::secrets().1,
+            store,
+            Arc::new(|| None),
+        );
+        let at = |id: &str| {
+            let (at, name) = indexers.must_finish_at(&IndexerId::new(id))?;
+            Some((at.to_string(), name))
+        };
+        let expected = |at: &str, name: &str| Some((at.to_owned(), name.to_owned()));
+        assert_eq!(at("shipped"), expected("10%", "Tracker One"));
+        assert_eq!(at("own"), expected("50%", "Mine"));
+        assert_eq!(at("none"), None);
     }
 
     /// 5 calls at once, 100 in an hour, and the 101st waits for the next.

@@ -10,7 +10,7 @@ import { CANCEL_AND_REMOVE_LABEL, SELECT_DIFFERENT_LABEL, type DownloadWordOf, i
 /** What came down so far: the confirm names it, since a Tracker counts it. */
 type Figures = { bytes_done: number | null; bytes: number | null };
 
-function Question({ tracker, download }: { tracker: string; download: Figures }) {
+function Question({ tracker, download, hitAndRun }: { tracker: string; download: Figures; hitAndRun: string | null }) {
   const done = download.bytes_done ?? 0;
   const of = download.bytes ? ` of ${sizeLabel(download.bytes)}` : "";
   return done === 0 ? (
@@ -21,7 +21,7 @@ function Question({ tracker, download }: { tracker: string; download: Figures })
   ) : (
     <span>
       Cancel and delete it? {sizeLabel(done)}
-      {of} came from <TrackerName id={tracker} />.
+      {of} came from <TrackerName id={tracker} />.{hitAndRun && <span className="tone-error"> {hitAndRun}</span>}
     </span>
   );
 }
@@ -46,15 +46,18 @@ export function CancelDownload(props: CancelProps) {
  */
 export function useCancelDownload(props: CancelProps) {
   const { jobId, titleId, download } = props;
-  const confirm = useConfirm<{ tracker: string; wantId: string | null }>();
+  const confirm = useConfirm<{ tracker: string; wantId: string | null; hitAndRun: string | null }>();
   const action = useAction();
   // A Job missing from the list has ended: nothing to cancel, so nothing to ask.
   const ask = () =>
     action.run(
-      () => call<JobListOutput>("job_list", { title_id: titleId, state: "running" }),
-      (listed) => {
+      async () => {
+        const listed = await call<JobListOutput>("job_list", { title_id: titleId, state: "running" });
         const job = listed.items.find((one) => one.id === jobId);
-        if (job?.indexer_id) confirm.ask({ tracker: job.indexer_id, wantId: job.want_id });
+        return job?.indexer_id ? { tracker: job.indexer_id, wantId: job.want_id, plan: await call<DownloadCancelOutput>("download_cancel", { job_id: jobId, plan: true }) } : undefined;
+      },
+      (asked) => {
+        if (asked) confirm.ask({ tracker: asked.tracker, wantId: asked.wantId, hitAndRun: asked.plan.hit_and_run });
       },
     );
   const cancel = (then: () => void) =>
@@ -88,7 +91,7 @@ export function useCancelDownload(props: CancelProps) {
           )
         }
       >
-        <Question tracker={confirm.asking.tracker} download={download ?? { bytes: null, bytes_done: null }} />
+        <Question tracker={confirm.asking.tracker} hitAndRun={confirm.asking.hitAndRun} download={download ?? { bytes: null, bytes_done: null }} />
       </Confirm>
     ),
     error: action.error && <ErrorBox error={action.error} />,

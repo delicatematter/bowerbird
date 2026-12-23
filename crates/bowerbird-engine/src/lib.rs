@@ -10,6 +10,7 @@ mod feed;
 mod follow;
 mod gauges;
 mod held_rate;
+mod hit_and_run;
 mod job;
 mod judged_library;
 mod last_search;
@@ -56,7 +57,9 @@ pub use moving::{MoveFile, MoveMethod, MoveRefusal, MoveRefused, TitleMoveOutput
 pub use operations::register;
 pub use pacing::PastJob;
 pub use pick::{ListedRelease, ReleaseListInput, ReleaseListOutput, decide_of};
-pub use plugins::{DownloadClientNow, Indexers, Plugins, SeedingRules, has_indexer};
+pub use plugins::{
+    DownloadClientNow, Indexers, MustFinish, MustFinishAt, Plugins, SeedingRules, has_indexer,
+};
 pub use refusal::Refusal;
 pub use release_rank::RankedRelease;
 pub use schedule_settings::ScheduleSettings;

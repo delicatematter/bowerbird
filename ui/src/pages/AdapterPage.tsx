@@ -36,12 +36,13 @@ export const adapterPage = (id: AdapterId) => `${ADAPTERS}/${encodeURIComponent(
 
 const KIND = "adapter";
 
-type Section = "site" | "rate_limit" | "sign_in" | "searches";
+type Section = "site" | "rate_limit" | "seeding" | "sign_in" | "searches";
 
 /** Header keys by panel; a key no panel names goes under Site, so none is lost. */
 const SECTIONS: Record<Section, { title: string; keys: string[] }> = {
   site: { title: "Site", keys: ["name", "url", "hosts"] },
   rate_limit: { title: "Rate limit", keys: ["rate_limit"] },
+  seeding: { title: "Seeding", keys: ["must_finish_at"] },
   sign_in: { title: "Sign-in", keys: ["sign_in", "session_cookie", "variables", "link_access", "plain_params"] },
   searches: { title: "Searches", keys: ["search", "categories", "added_dub"] },
 };

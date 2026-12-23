@@ -41,6 +41,7 @@ pub mod storage;
 pub mod store;
 pub mod tag;
 pub mod title;
+mod title_flag;
 mod torrent_hashes;
 pub mod url_field;
 pub mod want;
@@ -89,6 +90,7 @@ pub use span::{Span, duration_words};
 pub use storage::{FilesystemPreset, Storage};
 pub use tag::{Tag, TagOrigin};
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
+pub use title_flag::TitleFlag;
 pub use torrent_hashes::{TorrentHashes, torrent_files};
 pub use want::{
     Announced, Attempt, AttemptOutcome, BestSeen, Choosing, CollectedRelease, FileNumbering,

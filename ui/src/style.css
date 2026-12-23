@@ -3016,7 +3016,7 @@ td .field-error {
   width: 24%;
 }
 
-.title-preview p {
+.title-preview p:not(.tone-error) {
   color: var(--dim);
 }
 

@@ -193,6 +193,7 @@ const ANSWERS: Record<string, (input: { kind?: string }) => unknown> = {
         name: "Example",
         differs_from_shipped: false,
         check: CHECK,
+        must_finish_at: null,
         rate_limit: RATE,
         sign_in: ["form"],
         url: "https://tracker.example.com/",
