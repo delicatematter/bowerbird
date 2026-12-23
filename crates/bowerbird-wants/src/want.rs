@@ -5086,13 +5086,15 @@ pub struct TitleMediaPaths {
 
 /// The Media path of the Title's newest live file, where its next ones go too. While a file is
 /// outside the picked Media path, the newest of those: a Title whose move is part done stays
-/// where it is moving from (#2685).
+/// where it is moving from (#2685). `picked` reads the Title's body once, not once a file: a
+/// long show's holds its Episode orders, tens of kB.
 const NEWEST_FILE_MEDIA_PATH: &str = "(SELECT media_file.media_path_id
-     FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+     FROM (SELECT json_extract(title.body, '$.picked_media_path_id') AS id) AS picked
+     CROSS JOIN part CROSS JOIN media_file ON media_file.part_id = part.id
      WHERE part.title_id = title.id
      AND json_extract(media_file.body, '$.replaced_by') IS NULL
      AND json_extract(media_file.body, '$.gone_at') IS NULL
-     ORDER BY media_file.media_path_id IS json_extract(title.body, '$.picked_media_path_id'),
+     ORDER BY media_file.media_path_id IS picked.id,
          media_file.id DESC
      LIMIT 1)";
 

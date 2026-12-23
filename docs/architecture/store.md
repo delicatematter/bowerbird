@@ -113,6 +113,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 ### What the whole Library is judged from is kept until it changes
 **Chose:** `Store::read_kept` returns its last answer while every table it read is as it was. `Store::call_kept` does the same for a round that writes. SQLite's authorizer names the tables, an update hook on the writer counts changes to each, and a key holds what is not in the store, such as the Profiles.
 - The engine keeps each Want's Parts and judged files this way. The Wants page, one Want and the backlog search share one read.
+- A Library page takes what is up to date and never waits. When something is out of date it reads its own rows and starts the judging, so the next page finds it.
 - The hook does not see a `DELETE` with no `WHERE`, or a write by another process.
 
 **Over:** judging every file on each request; a time limit on the answer; a list of tables kept by hand.
@@ -123,6 +124,12 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 **Chose:** `/health` counts a busy writer as answering. A poisoned store, or one that fails a query, still answers 503.
 **Over:** a query that waits its turn on the writer.
 **Because:** after a start, the choices waiting in Shadow are judged again on the writer. The readiness probe timed out behind them for minutes, and a proxy in front served 404.
+
+### Each reader keeps 16 MB of the database in memory
+**Chose:** `PRAGMA cache_size` of 16 MB on the `query_only` connections. The writer keeps SQLite's 2 MB.
+**Over:** SQLite's 2 MB everywhere; 64 MB, which was no faster.
+**Because:** a Library page walks the same Parts and files once a statement, and a used database scatters them over more than 2 MB. On a well-used database, reading a few hundred Titles took 49 ms with 2 MB and 36 ms with 16. The cost: up to 80 MB across the five connections.
+**Revisit if:** memory is short, or a page of a larger library slows down again.
 
 ### SQLite's temporary storage is in memory
 **Chose:** `PRAGMA temp_store = MEMORY`, so sorts, temporary tables and statement journals never touch a file.

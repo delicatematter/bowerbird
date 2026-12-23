@@ -392,6 +392,10 @@ fn make_private(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Negative is KiB. A Library page walks the same rows once a statement, and SQLite's 2 MB does
+/// not hold them.
+const READER_CACHE_KIB: i64 = -16_384;
+
 /// A connection for [`Store::read`], on the store [`open`] made.
 fn open_reader(path: &Path) -> Result<Connection, StoreError> {
     let mut connection = Connection::open_with_flags(
@@ -404,6 +408,7 @@ fn open_reader(path: &Path) -> Result<Connection, StoreError> {
     })?;
     connection.pragma_update(None, "query_only", "ON")?;
     connection.pragma_update(None, "temp_store", "MEMORY")?;
+    connection.pragma_update(None, "cache_size", READER_CACHE_KIB)?;
     time_statements(&mut connection)?;
     add_comparable(&connection)?;
     Ok(connection)

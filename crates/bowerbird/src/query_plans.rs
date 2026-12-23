@@ -629,12 +629,13 @@ async fn every_page_finds_its_rows_through_an_index() {
         }
     }
     assert!(faults.is_empty(), "\n{}", faults.join("\n"));
-    library_after_wants(&app).await;
+    library_page_again(&app).await;
 }
 
-/// Once the Wants page has judged the library, `title_list` answers the same and reads no Part or
-/// file again; Recently added finds each Title's first file in an index alone.
-async fn library_after_wants(app: &App) {
+/// A `title_list` that finds the judged library out of date has it judged, so a later one answers
+/// the same and reads no Part or file again; Recently added finds each Title's first file in an
+/// index alone.
+async fn library_page_again(app: &App) {
     let call = async |operation: &str| {
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
@@ -646,13 +647,12 @@ async fn library_after_wants(app: &App) {
     };
     let first = call("title_list").await;
     assert_eq!(first["total"], json!(1), "{first}");
-    // The background may write between the two reads: then the kept answer is out of date.
+    (app.store)
+        .call(|connection| Ok(connection.execute("UPDATE part SET body = body", [])?))
+        .await
+        .expect("a write puts the judged library out of date");
+    // Judged in the background, and out of date again after any write.
     for _ in 0..50 {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let wants = app.registry.call(context, "want_list", json!({})).await;
-        wants.expect("want_list");
         let seen = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&seen);
         let start = move |connection: &mut Connection| {
@@ -664,6 +664,7 @@ async fn library_after_wants(app: &App) {
         let statements = seen.lock().expect("statements lock").clone();
         let reads = |sql: &String| sql.contains("file.body FROM") || sql.contains("body FROM part");
         if statements.iter().any(reads) {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             continue;
         }
         assert_eq!(listed, first);

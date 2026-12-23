@@ -83,6 +83,15 @@ impl Engine {
                 let by = engine.judged_by(parts, on_disk);
                 inner.store.kept(&inner.judged_library, &by)
             });
+            if library.is_none() {
+                // Not waited for: this page reads its own rows, and the next finds these.
+                let engine = engine.clone();
+                tokio::spawn(async move {
+                    if let Err(error) = engine.judged_library().await {
+                        tracing::warn!(%error, "judging the Library for the next page");
+                    }
+                });
+            }
             KeptPage {
                 parts,
                 on_disk,
