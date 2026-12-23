@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prints the license texts of everything linked into the bowerbird binary: its crates for
-# $CARGO_BUILD_TARGET, the UI's packages from ui/node_modules and its fonts, and Rust's standard library.
+# Prints the license texts of everything linked into the bowerbird binary: linked-packages.sh's
+# list, the UI's fonts and Rust's standard library.
 # Each text once, under the names of the packages that carry it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,19 +8,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 tab=$'\t'
 
-# Both lists: name, version, license, repository, folder.
-cargo metadata --locked --format-version 1 --filter-platform "$CARGO_BUILD_TARGET" | jq -r '
-  (.packages | map({key: .id, value: .}) | from_entries) as $packages
-  | (.resolve.nodes | map({key: .id, value: [.deps[] | select(any(.dep_kinds[]; .kind == null)) | .pkg]})
-      | from_entries) as $links
-  | {seen: {}, next: [$packages[] | select(.name == "bowerbird") | .id]}
-  | until(.next == []; .seen += (.next | map({key: ., value: true}) | from_entries)
-      | .seen as $seen | .next |= ([.[] | $links[.][]] | unique | map(select($seen[.] | not))))
-  | .seen | keys[] | $packages[.] | select(.source != null)
-  | [.name, .version, .license // "see its file", .repository // "-", (.manifest_path | rtrimstr("/Cargo.toml"))]
-  | @tsv' >"$work/packages"
-(cd ui && pnpm licenses list --prod --json) | jq -r '
-  .[][] | [.name, (.versions | join(", ")), .license, .homepage // "-", .paths[0]] | @tsv' >>"$work/packages"
+.github/linked-packages.sh >"$work/packages"
 
 mkdir "$work/texts"
 # The fonts the UI embeds are in no package.
@@ -29,7 +17,7 @@ for file in ui/src/fonts/*-LICENSE.txt; do
   cp "$file" "$text"
   echo "$(basename "$file" -LICENSE.txt) font (OFL-1.1)" >>"$text.names"
 done
-while IFS=$tab read -r name version license repository folder; do
+while IFS=$tab read -r name version license repository folder _; do
   found=
   # Two levels down for C sources a crate carries, such as aws-lc.
   while IFS= read -r file; do

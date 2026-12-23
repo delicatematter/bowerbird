@@ -21,6 +21,27 @@ Run `release.yml` by hand. It starts as a dry run and publishes only with `dry_r
 
 The relay has no releases.
 
+## Verify an image
+
+GitHub signs each image as image.yml builds it, with a record of the commit and the run. You need the `gh` command, signed in to GitHub:
+
+```sh
+gh attestation verify oci://ghcr.io/delicatematter/bowerbird:latest \
+  --repo delicatematter/bowerbird \
+  --signer-workflow delicatematter/bowerbird/.github/workflows/image.yml
+```
+
+It fails if the image was not built here. For a release's binary, unpack the archive and give the path of `bowerbird` in place of `oci://…`.
+
+What the image contains is signed too, as a CycloneDX list:
+
+```sh
+gh attestation verify oci://ghcr.io/delicatematter/bowerbird:latest \
+  --repo delicatematter/bowerbird \
+  --predicate-type https://cyclonedx.org/bom \
+  --format json --jq '.[0].verificationResult.statement.predicate' > sbom.json
+```
+
 ## The version
 
 To start a new minor or major, edit `version` under `[workspace.package]` in `Cargo.toml`, and commit the `Cargo.lock` lines that `cargo update -w` changes. Every crate takes that version, so without the lock lines every `cargo build --locked` in CI fails. Nothing else is edited.

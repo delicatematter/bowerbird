@@ -99,6 +99,12 @@ Everything Bowerbird needs is inside one static binary: the web UI, SQLite, the 
 **Because:** most of these licenses ask that their text go with the binary. A list made with each image cannot go stale, and a short script needs no new tool.
 **Revisit if:** the relay or the local build is given to others. Neither has the file.
 
+### GitHub signs the image, with no key of ours
+**Chose:** image.yml's `attest` job signs two statements with `actions/attest`: how the image was built, and what it contains. Both also name the two binaries, so release files need no signing of their own. `.github/sbom.sh` writes the list from the packages the license file is made from.
+**Over:** a cosign key; cosign without a key, which signs through the same service; syft, which reads whole lock files and so lists build and test packages.
+**Because:** a key of ours could leak or get lost. Only this job may sign, and it runs no dependency's code.
+**Watch for:** GitHub signs for a private repository only on an Enterprise plan, so the job is skipped unless the repository is public.
+
 ### The relay is a second binary in this workspace
 **Chose:** the crate `bowerbird-relay`. Of Bowerbird's crates it links only `bowerbird-upstream`, which holds everything the relay and Bowerbird's relay client must agree on. Its deploy files are in `deploy/relay/`, and [relay.md](relay.md) has its hosting.
 **Over:** its own repository, with a copy of the client's paths and names.

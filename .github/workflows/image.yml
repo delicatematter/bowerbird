@@ -94,12 +94,18 @@ jobs:
       - name: third-party license texts
         run: .github/third-party-notices.sh >"target/$CARGO_BUILD_TARGET/release/THIRD-PARTY-NOTICES"
 
+      - name: what the binary contains
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: .github/sbom.sh "$VERSION" >"target/$CARGO_BUILD_TARGET/release/sbom.json"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bowerbird-${{ env.ARCH }}
           path: |
             target/${{ env.CARGO_BUILD_TARGET }}/release/bowerbird
             target/${{ env.CARGO_BUILD_TARGET }}/release/THIRD-PARTY-NOTICES
+            target/${{ env.CARGO_BUILD_TARGET }}/release/sbom.json
           retention-days: 1
           if-no-files-found: error
 
@@ -221,6 +227,50 @@ jobs:
             --env BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979)
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  # Signs the image and both binaries, which release.sh publishes unchanged. A failure fails the
+  # run, and release.sh takes only commits whose run passed.
+  attest:
+    name: attest
+    needs: image
+    # GitHub signs for a private repository only on an Enterprise plan.
+    if: github.event.repository.visibility == 'public'
+    runs-on: catflap-linux
+    timeout-minutes: 10
+    container: *ci
+    permissions:
+      contents: read
+      packages: read # the CI image
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/built
+
+      - name: what to sign, and one list for both architectures
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          cd "$RUNNER_TEMP/built"
+          echo "${DIGEST#sha256:}  $IMAGE" >subjects
+          for arch in amd64 arm64; do
+            sha256sum "bowerbird-$arch/bowerbird" | sed "s|  .*|  bowerbird-linux-$arch|" >>subjects
+          done
+          cat subjects
+          jq -s '.[0] + {components: (map(.components[]) | unique_by(."bom-ref"))}' bowerbird-*/sbom.json >sbom.json
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/built/subjects
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/built/subjects
+          sbom-path: ${{ runner.temp }}/built/sbom.json
 
   # Runs the image for this machine's architecture under rootless runc with Docker's seccomp
   # profile. After the push; a failure fails the run.
