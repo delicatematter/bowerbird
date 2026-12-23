@@ -45,12 +45,12 @@ A pull request starts no run by itself. An agent runs ci.yml on its branch and m
 **Because:** every agent's pull request waits for this run.
 **Revisit if:** a skipped check fails on main.
 
-### Commit messages and pull requests are checked for leaks
-**Chose:** `.github/leak-check.sh` refuses a session link, a home folder with a user name, an email address that is not a noreply one, and a private network address. ci.yml runs it on a branch's commit messages and on its open pull request. The same check runs before a commit and a push once you turn the hooks on in your clone: `git config core.hooksPath .githooks`.
-**Over:** a review by eye; a secret scanner, which knows none of these. A test, `no_private_server_details_are_in_the_tree`, does the same for files.
+### Commits and pull requests are checked for leaks
+**Chose:** `.github/leak-check.sh` refuses a home folder with a user name, an email address that is not a noreply one, a private network address and a secret. ci.yml runs it on a branch's commit messages, authors and committers, and on its open pull request. The same check runs before a commit and a push once you turn the hooks on in your clone: `git config core.hooksPath .githooks`.
+**Over:** a review by eye; a secret scanner, which knows only the last. For files, it looks for secrets and a test, `no_private_server_details_are_in_the_tree`, for the rest.
 **Because:** a merged message stays in the history for good, and GitHub keeps every edit of a pull request's text. A hook stops the text before it leaves the machine; CI catches a clone without hooks.
 **Watch for:**
-- CI says what it found and where, never the text, because its log is as public.
+- Both say what they found and where, never the text, because CI's log is as public.
 - A pull request opened or edited after the run is not checked. Open it first.
 - It knows shapes, not meaning: a host name or a quote passes.
 

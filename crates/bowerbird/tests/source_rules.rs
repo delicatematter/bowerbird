@@ -1434,12 +1434,17 @@ fn no_private_server_details_are_in_the_tree() {
         for (number, line) in text.lines().enumerate() {
             let in_tests = at >= tests_from;
             at += line.len() + 1;
-            for found in server_text(&relative, line, in_tests) {
-                faults.push(format!("{relative}:{}: {found}", number + 1));
+            // Never the text found: CI's log is public.
+            if !server_text(&relative, line, in_tests).is_empty() {
+                faults.push(format!("{relative}:{}", number + 1));
             }
         }
     }
-    assert!(faults.is_empty(), "{}", faults.join("\n"));
+    assert!(
+        faults.is_empty(),
+        "a private address, home folder, email address or info hash:\n{}",
+        faults.join("\n")
+    );
 }
 
 #[test]

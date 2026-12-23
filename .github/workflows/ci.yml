@@ -74,6 +74,9 @@ jobs:
       - name: leak-check.sh and the git hooks refuse what must not be public
         run: .github/leak-check-test.sh
 
+      - name: no file holds a secret
+        run: .github/leak-check.sh files
+
       # Not on Renovate's branches: its pull requests quote other projects' release notes.
       - name: the commits and the pull request leak nothing
         if: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != 'main' }}
@@ -238,7 +241,7 @@ jobs:
     needs: [checks, test]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && !contains(github.ref_name, 'ci-image')
-      && (github.event.sender.login != 'renovate' || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+      && (github.event.sender.login != 'helios-renovate[bot]' || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: catflap-linux
     timeout-minutes: 5
     container: *ci
@@ -257,7 +260,7 @@ jobs:
           PR=$(call -f -G "$api/pulls" --data-urlencode "head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" | jq -r '.[0].number // empty')
           [ -n "$PR" ] || { echo "$GITHUB_REF_NAME has no open PR"; exit 0; }
           author=$(call -f "$api/commits/$GITHUB_SHA" | jq -r '.author.login // empty')
-          if [ "$author" != 'renovate' ]; then
+          if [ "$author" != 'helios-renovate[bot]' ]; then
             status=$(call -o /dev/null -w '%{http_code}' -X DELETE "$api/issues/$PR/labels/rebase")
             [[ $status == 200 || $status == 404 ]] # 404: it has no such label
           elif [ "$RED" = true ]; then
