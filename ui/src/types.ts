@@ -4604,8 +4604,8 @@ export type Tracker = {
   /**
    * Check this site's newest Releases regularly.
    * 
-   * It takes any that are wanted. When off, Missing search searches it for what is missing
-   * instead.
+   * It takes any that are wanted. When off, nothing asks this site by itself: only a search
+   * you or an agent start, and the first search for something new.
    */
   check_new_releases?: boolean;
   /** Points added to the score of its Releases of films. */

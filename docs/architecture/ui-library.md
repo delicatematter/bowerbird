@@ -239,5 +239,5 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### Activity's Feeds lists only Trackers with a Feed
 **Chose:** a Tracker with `check_new_releases: false` is left out.
 **Over:** listing it with "No Feed".
-**Because:** its row would never change (#829). `missing_search` searches it, and the Trackers page shows if it fails.
+**Because:** its row would never change (#829). The Trackers page shows if it fails.
 **Revisit if:** people look for a Tracker on Activity and cannot find it.

@@ -162,9 +162,10 @@ impl FakeFeed {
         })
     }
 
-    /// No Feed; every search finds `releases`.
+    /// Its Feed is empty; every search finds `releases`.
     pub fn finding(releases: Vec<Release>) -> Arc<Self> {
         Arc::new(Self {
+            has_feed: true,
             found: Mutex::new(releases),
             ..Self::default()
         })

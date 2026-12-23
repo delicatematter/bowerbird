@@ -223,7 +223,7 @@ Metadata sources and Import sources stay in memory. A site's Retry-After is obey
 ## Feeds
 
 ### Every Adapter has a Feed, and the Tracker turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
-**Chose:** every Adapter must have `feed_request`. A Tracker's `check_new_releases: false` turns its Feed off. The `new_releases` Schedule and the Rate limit set the pace.
+**Chose:** every Adapter must have `feed_request`. A Tracker's `check_new_releases: false` turns its Feed off, and then only an ask or a Part's first search reaches it ([searching.md](searching.md)). The `new_releases` Schedule and the Rate limit set the pace.
 **Over:** a header `feed` that excuses an Adapter from `feed_request`; an interval per Tracker.
 **Because:** every site read so far lists its newest first. Two switches for one Feed, and a second pace beside the Rate limit, cost more upkeep than they give.
 **Revisit if:** a site has no list of its newest Releases, or one Tracker needs polling much less often than the rest.

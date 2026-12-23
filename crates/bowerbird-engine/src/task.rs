@@ -216,6 +216,9 @@ pub(crate) struct OwedSearch {
     /// The Job that judged what the other Trackers answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job_id: Option<JobId>,
+    /// As `JobRecord::followed_only`, of the Job held back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub followed_only: bool,
     /// When it was held back, Unix seconds: a later search answers for it.
     pub since: i64,
 }
@@ -226,6 +229,7 @@ impl OwedSearch {
             part_ids,
             trackers: Vec::new(),
             job_id: None,
+            followed_only: false,
             since: date::now_seconds(),
         }
     }
@@ -885,7 +889,10 @@ pub(crate) fn owe(
         return Ok(());
     }
     for search in owed {
-        match (task.owed.iter_mut()).find(|known| known.part_ids == search.part_ids) {
+        let same = |known: &&mut OwedSearch| {
+            known.part_ids == search.part_ids && known.followed_only == search.followed_only
+        };
+        match (task.owed.iter_mut()).find(same) {
             Some(known) if known.trackers.is_empty() || search.trackers.is_empty() => {
                 known.trackers.clear();
             }

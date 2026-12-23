@@ -226,8 +226,8 @@ export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {
 export const NO_TRACKER_OUTCOME = "no Tracker";
 /** `new_releases`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
 export const NO_FEED_OUTCOME = "no Feed";
-/** `missing_search`'s outcome when every Tracker has a Feed, as `missing_search` in `bowerbird/src/schedule_work.rs` words it. */
-export const FED_OUTCOME = "skipped: every Tracker has a Feed";
+/** `missing_search`'s outcome when no Feed failed, as `missing_search` in `bowerbird/src/schedule_work.rs` words it. */
+export const FED_OUTCOME = "skipped: no Feed failed";
 /** What takes the Missing Wants a skipped `missing_search` leaves: the setting below it on Schedules. */
 export const BACKLOG_WORDS = "searched by";
 

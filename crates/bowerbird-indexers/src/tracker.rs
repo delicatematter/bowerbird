@@ -65,9 +65,8 @@ pub struct Tracker {
     pub seeding: Option<SeedingRule>,
     /// Check this site's newest Releases regularly.
     ///
-    /// It takes any that are wanted. When off, Missing search searches it for what is missing
-    /// instead.
-    // Page copy (served as the field's tooltip), so the Schedule's words, not `missing_search`.
+    /// It takes any that are wanted. When off, nothing asks this site by itself: only a search
+    /// you or an agent start, and the first search for something new.
     #[serde(default = "default_true")]
     pub check_new_releases: bool,
     /// The most pages of results to read per search.

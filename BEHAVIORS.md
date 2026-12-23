@@ -609,19 +609,27 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - the tracker is added or turned on
   - Bowerbird starts
 
-  The missing search is a daily schedule for what the feeds cannot bring. It runs only while some tracker has its feed switched off, or its last feed poll failed. It then searches for everything missing, on every tracker used for that film or show.
+  You can switch a tracker's feed off. Bowerbird then does not monitor that tracker. It asks it only in these searches:
+  - one that you or an agent start: a search, Pick Release, a new profile, or Run now on the missing search
+  - the first search for a film or episode you want, when you ask for it or when it comes out
+  - the run for the first tracker you turn on, below
 
-  Turning on the first tracker runs the missing search once, at once, even when that tracker has a feed. The next daily run is then a day later. The Schedules page and Activity mark that run Tracker. A second tracker or a restart starts no such run. Nothing runs while the missing search is switched off.
+  No other search asks it: not the daily missing search, not the backlog search (3.2), and not the search for another release when a download is stuck or one from a feed is refused. So a tracker that reads Not answering reads so until the next search that asks it (7.4).
+
+  The missing search is a daily schedule for what the feeds cannot bring. It runs only while the last poll of some feed failed. It then searches for everything missing, on every tracker whose feed is on.
+
+  Turning on the first tracker runs the missing search once, at once, whether its feed is on or off. The next daily run is then a day later. The Schedules page and Activity mark that run Tracker. A second tracker or a restart starts no such run. Nothing runs while the missing search is switched off.
 
   A feed poll that fails counts no new releases and none wanted. Activity then shows only when the poll was tried, never the counts of the poll before.
-  - Tests: `pages_back_to_the_cursor`; `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound`; `a_wanted_film_comes_from_the_feed_with_no_search`; `without_a_feed_missing_parts_are_searched_daily`; `with_a_feed_the_backlog_search_goes_slowly_oldest_first`; `many_episodes_wanting_better_keep_the_backlog_search_pace`; #2216: `the_first_tracker_on_runs_the_missing_search_once`, `fifty_missing_episodes_in_twelve_seasons_are_a_search_a_season_a_minute_apart`; #2636: `a_new_trackers_feed_is_read_at_once` (`crates/bowerbird/src/adding_an_adapter.rs`); `a_failed_poll_shows_no_counts_from_the_poll_before` (`crates/bowerbird-engine/tests/feeds.rs`)
-  - Code: `feed::Read::page` (`bowerbird-engine/src/feed.rs`), `pacing.rs` `BacklogSearch`; `Schedules::first_tracker_due`, `Schedules::new_feed_due` (`bowerbird-engine/src/schedules/schedule.rs`), `Engine::any_tracker`; `RUN_CAUSE_LABEL` (`ui/src/words.ts`); `Engine::poll_feed` (`bowerbird-engine/src/follow.rs`), `Feeds` (`ui/src/pages/Activity.tsx`)
+  - Tests: `pages_back_to_the_cursor`; `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound`; `a_wanted_film_comes_from_the_feed_with_no_search`; `a_tracker_with_its_feed_off_is_asked_only_when_asked_for`, `with_every_feed_off_no_search_starts_by_itself`, `a_failed_poll_or_a_gap_asks_no_tracker_with_its_feed_off`, `a_person_asking_during_a_backlog_search_asks_every_tracker`, `a_feeds_release_refused_is_looked_for_where_feeds_are_on` (`crates/bowerbird-engine/tests/feed_off.rs`); `a_backlog_search_held_back_never_asks_a_tracker_with_its_feed_off` (`crates/bowerbird-engine/tests/rate_wait.rs`); `with_a_feed_the_backlog_search_goes_slowly_oldest_first`; `many_episodes_wanting_better_keep_the_backlog_search_pace`; #2216: `the_first_tracker_on_runs_the_missing_search_once`, `fifty_missing_episodes_in_twelve_seasons_are_a_search_a_season_a_minute_apart`; #2636: `a_new_trackers_feed_is_read_at_once` (`crates/bowerbird/src/adding_an_adapter.rs`); `a_failed_poll_shows_no_counts_from_the_poll_before` (`crates/bowerbird-engine/tests/feeds.rs`)
+  - Code: `feed::Read::page` (`bowerbird-engine/src/feed.rs`), `pacing.rs` `BacklogSearch`, `SearchClock::asks`; `Schedules::first_tracker_due`, `Schedules::new_feed_due` (`bowerbird-engine/src/schedules/schedule.rs`), `Engine::any_tracker`; `RUN_CAUSE_LABEL` (`ui/src/words.ts`); `Engine::poll_feed` (`bowerbird-engine/src/follow.rs`), `Feeds` (`ui/src/pages/Activity.tsx`)
 - **3.2** A missing film or episode is searched for at once when it comes out, and when you ask for it. A search you ask for, in the web UI or through an agent, does not wait for a schedule. It waits only for the trackers' limits (3.38).
 
   After that, the backlog search works through everything still missing, and through the files that want better (3.3):
   - It makes one search every 15 minutes, or as often as `schedules.search_every` says. At `0s` it is off, except after a gap.
   - It takes what was searched longest ago first.
   - It leaves a film or episode alone for 24 hours after its last search.
+  - It asks only the trackers whose feed is on (3.1).
 
   A gap opens when a poll cannot read back to the newest release it saw last time, so the feed may have skipped releases. For 12 hours the backlog search then makes one search every 2 minutes. It also takes again what was searched before the gap. Meanwhile that feed reads Gap: catching up in Activity, with a help mark that says why.
 

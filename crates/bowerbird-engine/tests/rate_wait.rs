@@ -47,8 +47,11 @@ struct Harness {
 impl Harness {
     /// Trackers with no Feed, named `tracker-0` and on.
     fn new(trackers: usize) -> Self {
+        Self::of((0..trackers).map(|_| FakeFeed::new(false)).collect())
+    }
+
+    fn of(trackers: Vec<Arc<FakeFeed>>) -> Self {
         let world = World::new();
-        let trackers: Vec<_> = (0..trackers).map(|_| FakeFeed::new(false)).collect();
         let (engine, registry) = start(&world, &trackers);
         Self {
             world,
@@ -245,6 +248,29 @@ async fn a_job_that_meets_a_pause_is_searched_again_after_it() {
     h.work(120).await;
     assert_eq!(h.states().await, ["done"]);
     assert_eq!(h.trackers[0].searches(), 1);
+}
+
+/// A backlog search held back waits for the Tracker with its Feed on alone: one with its Feed
+/// off, free all along, is not asked.
+#[tokio::test(start_paused = true)]
+async fn a_backlog_search_held_back_never_asks_a_tracker_with_its_feed_off() {
+    let mut h = Harness::of(vec![FakeFeed::new(true), FakeFeed::new(false)]);
+    h.film("Dune").await;
+    let start = now();
+    h.engine.pace_at(start).await;
+    h.engine.tick().await.unwrap();
+    h.engine.pace_at(start + 25 * HOUR).await;
+    h.hold(Limit::Pause, 0, Some(now() + HOUR));
+    h.work(60).await;
+    h.restart().await;
+    h.work(60).await;
+    assert_eq!(h.states().await, ["queued"]);
+
+    h.hold(Limit::Pause, 0, None);
+    h.work(120).await;
+    assert_eq!(h.states().await, ["done"]);
+    let asked: Vec<usize> = h.trackers.iter().map(|t| t.searches()).collect();
+    assert_eq!(asked, [2, 1]);
 }
 
 /// One Tracker answers, one is held: the answers are judged now, and only the held one is

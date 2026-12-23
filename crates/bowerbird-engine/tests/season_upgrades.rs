@@ -33,8 +33,6 @@ const EPISODES: u32 = 10;
 /// as a site that lists a season pack under the season alone.
 struct PacksOnly {
     feed: Arc<FakeFeed>,
-    /// Whether it has a Feed, so a gap in it can open; an empty one.
-    followed: bool,
 }
 
 impl PacksOnly {
@@ -60,7 +58,7 @@ impl IndexerProtocol for PacksOnly {
     }
 
     fn has_feed(&self) -> bool {
-        self.followed
+        true
     }
 
     fn used_for(&self, _: &Title) -> bool {
@@ -106,15 +104,6 @@ impl Harness {
 
     /// [`Harness::new`] under `profile`: `hd` wants nothing better than 1080p.
     async fn under(pack: &str, profile: &str) -> Self {
-        Self::built(pack, profile, false).await
-    }
-
-    /// [`Harness::new`] with a Tracker that has a Feed.
-    async fn followed(pack: &str) -> Self {
-        Self::built(pack, "uhd", true).await
-    }
-
-    async fn built(pack: &str, profile: &str, followed: bool) -> Self {
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let found = vec![Release {
             bytes: None,
@@ -122,7 +111,6 @@ impl Harness {
         }];
         let tracker = Arc::new(PacksOnly {
             feed: FakeFeed::finding(found),
-            followed,
         });
         let profiles = common::profiles(json!({
             "uhd": {
@@ -291,7 +279,7 @@ async fn a_new_profiles_season_search_leaves_the_rest_to_be_searched_alone() {
 /// The season holds only a 720p pack, which fits no Level.
 #[tokio::test(start_paused = true)]
 async fn while_hurrying_after_a_gap_the_episodes_a_season_left_keep_the_usual_pace() {
-    let h = Harness::followed("Quiet.Harbor.S01.720p.WEB-DL-X").await;
+    let h = Harness::new("Quiet.Harbor.S01.720p.WEB-DL-X").await;
     let start = now();
     h.engine.follow(start).await;
     let opened = bowerbird_core::date::timestamp(start);

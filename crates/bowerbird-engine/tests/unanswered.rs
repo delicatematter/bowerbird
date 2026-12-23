@@ -133,7 +133,7 @@ async fn a_tracker_unanswered_for_an_hour_raises_one_warning_its_first_answer_cl
 #[tokio::test]
 async fn a_tracker_with_no_feed_whose_searches_fail_reads_unanswered() {
     let mut h = Harness::down(false);
-    h.world
+    let (want, _) = (h.world)
         .matched_film("Dune", 2021, "hd", PartState::Missing, None)
         .await;
     let start = now();
@@ -147,11 +147,13 @@ async fn a_tracker_with_no_feed_whose_searches_fail_reads_unanswered() {
     );
     assert_eq!(h.raised_and_closed(), (0, 0));
 
+    h.engine.search(want.id.clone()).await.unwrap();
     h.run(start + DAY + MINUTE).await;
-    assert_eq!(h.tracker.searches(), 2, "searched again after a day");
+    assert_eq!(h.tracker.searches(), 2, "asked again");
     assert_eq!(h.raised_and_closed(), (1, 0));
 
     h.answer();
+    h.engine.search(want.id).await.unwrap();
     h.run(start + 2 * DAY + 2 * MINUTE).await;
     assert_eq!(h.tracker.searches(), 3);
     assert_eq!(h.raised_and_closed(), (0, 1));
@@ -236,7 +238,7 @@ async fn a_feed_whose_site_asks_for_a_pause_waits_and_warns_after_a_day() {
 #[tokio::test]
 async fn a_tracker_with_no_feed_reads_worked_from_its_search_until_removed() {
     let h = Harness::down(false);
-    h.world
+    let (want, _) = (h.world)
         .matched_film("Quiet Harbor", 2021, "hd", PartState::Missing, None)
         .await;
     let start = now();
@@ -249,6 +251,7 @@ async fn a_tracker_with_no_feed_reads_worked_from_its_search_until_removed() {
     );
 
     h.answer();
+    h.engine.search(want.id).await.unwrap();
     h.run(start + DAY + MINUTE).await;
     assert_eq!(h.tracker.searches(), 2);
     let worked = Some(bowerbird_core::date::timestamp(start + DAY + MINUTE));

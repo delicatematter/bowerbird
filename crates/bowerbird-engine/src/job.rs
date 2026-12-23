@@ -29,7 +29,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::decide::{self, Holder};
-use crate::pacing::PastJob;
+use crate::pacing::{Asks, PastJob};
 use crate::refusal::{self, NewRefusal};
 use crate::task::Owed;
 
@@ -150,6 +150,10 @@ pub(crate) struct JobRecord {
     /// The Job whose search found `offered`; none when a Feed did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found_by: Option<JobId>,
+    /// No person, agent or new Want asked for it: it asks no Tracker whose Feed is off. Absent
+    /// in a record from before, which asks every one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub followed_only: bool,
     /// Releases a Feed brought while it was [`JobRow::unsearched`], or [`ask`] moved from
     /// `offered`: judged with what it finds, then forgotten (#1489).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -407,6 +411,7 @@ impl JobRecord {
             release: self.release,
             offered: self.offered,
             found_by: self.found_by,
+            followed_only: self.followed_only,
             from_feed: self.from_feed,
             replaced: self.replaced,
             replaced_files: self.replaced_files,
@@ -664,6 +669,7 @@ pub(crate) struct JobRow {
     /// What a Feed or `found_by` offered it; Search asks the Indexers when empty.
     pub offered: Vec<Release>,
     pub found_by: Option<JobId>,
+    pub followed_only: bool,
     pub from_feed: Vec<Release>,
     /// The media files its placements replaced.
     pub replaced: Vec<MediaFileId>,
@@ -885,14 +891,28 @@ pub(crate) fn start(
     title_id: &TitleId,
     groups: &[Vec<PartId>],
     offered: &[Release],
+    asks: Asks,
 ) -> Result<Vec<Job>, StoreError> {
     let transaction = connection.transaction()?;
     let jobs = start_in(&transaction, title_id, groups, offered, None)?;
+    if asks == Asks::Followed {
+        follow_only(&transaction, &jobs)?;
+    }
     transaction.commit()?;
     Ok(jobs)
 }
 
-/// [`start`] in the caller's transaction.
+/// The Jobs, just started, ask no Tracker whose Feed is off.
+pub(crate) fn follow_only(transaction: &Connection, jobs: &[Job]) -> Result<(), StoreError> {
+    for job in jobs {
+        let mut record = read(transaction, &job.id)?;
+        record.followed_only = true;
+        write(transaction, &record)?;
+    }
+    Ok(())
+}
+
+/// [`start`] in the caller's transaction, asking every Tracker.
 pub(crate) fn start_in(
     transaction: &Connection,
     title_id: &TitleId,
@@ -928,6 +948,7 @@ pub(crate) fn start_in(
                 release: None,
                 offered: offered.to_vec(),
                 found_by: found_by.cloned(),
+                followed_only: false,
                 from_feed: Vec::new(),
                 picked: false,
                 client_download_id: None,
@@ -1028,6 +1049,7 @@ pub(crate) fn start_picked(
             release: Some(release.clone()),
             offered: Vec::new(),
             found_by: None,
+            followed_only: false,
             from_feed: Vec::new(),
             picked: true,
             client_download_id: None,
@@ -1515,16 +1537,19 @@ pub(crate) fn apply(
         .increment(1);
     }
     let started = match &transition.starts {
-        Some(starts) => start_in(
-            transaction,
-            &job.title_id,
-            &starts.groups,
-            &starts.offered,
-            Some(&job.id),
-        )?
-        .into_iter()
-        .map(|job| job.id)
-        .collect(),
+        Some(starts) => {
+            let started = start_in(
+                transaction,
+                &job.title_id,
+                &starts.groups,
+                &starts.offered,
+                Some(&job.id),
+            )?;
+            if record.followed_only {
+                follow_only(transaction, &started)?;
+            }
+            started.into_iter().map(|job| job.id).collect()
+        }
         None => Vec::new(),
     };
     Ok(Applied {
@@ -2893,9 +2918,24 @@ pub(crate) fn ask(connection: &Connection, job_id: &JobId) -> Result<bool, Store
         return Ok(false);
     }
     let mut record = read(connection, job_id)?;
+    record.followed_only = false;
     record.from_feed.append(&mut record.offered);
     write(connection, &record)?;
     Ok(true)
+}
+
+/// The Title is asked for: a search of it under way that leaves out the Trackers whose Feed is
+/// off asks every one, again if it has asked already ([`offered_moved`]).
+pub(crate) fn ask_every(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+    for row in running(connection)? {
+        let searching = row.unsearched() && row.offered.is_empty();
+        if row.job.title_id == *title_id && row.followed_only && searching {
+            let mut record = read(connection, &row.job.id)?;
+            record.followed_only = false;
+            write(connection, &record)?;
+        }
+    }
+    Ok(())
 }
 
 /// Forgets the Title's picks for an ask for the best again, but a running pick's: its Job
@@ -2912,19 +2952,22 @@ pub(crate) fn forget_picks(connection: &Connection, title_id: &TitleId) -> Resul
     want::set_picked(connection, &forgotten, false)
 }
 
-/// Whether what a Feed offered the Job, or brought it to judge with its search, moved since
-/// they were read. Read in the writing transaction.
+/// Whether what a Feed offered the Job, or brought it to judge with its search, or whom it asks,
+/// moved since they were read. Read in the writing transaction.
 pub(crate) fn offered_moved(
     connection: &Connection,
     job_id: &JobId,
     read_offered: &[Release],
     read_from_feed: &[Release],
+    read_followed_only: bool,
 ) -> Result<bool, StoreError> {
     let stored = read(connection, job_id)?;
     let moved = |stored: &[Release], read: &[Release]| {
         stored.len() != read.len() || stored.iter().zip(read).any(|(a, b)| a.id != b.id)
     };
-    Ok(moved(&stored.offered, read_offered) || moved(&stored.from_feed, read_from_feed))
+    Ok(moved(&stored.offered, read_offered)
+        || moved(&stored.from_feed, read_from_feed)
+        || stored.followed_only != read_followed_only)
 }
 
 #[cfg(test)]
@@ -3077,7 +3120,13 @@ mod tests {
         let (title_id, _) = want::title_for(c, Kind::Film, "Dune", Some(2021), &ids)?.unwrap();
         let part_id = want::film_part(c, &title_id)?;
         let parts = [vec![part_id.clone()]];
-        let jobs = start(c, &title_id, &parts, &[release("Dune.Offered")])?;
+        let jobs = start(
+            c,
+            &title_id,
+            &parts,
+            &[release("Dune.Offered")],
+            Asks::Every,
+        )?;
         Ok((jobs[0].id.clone(), part_id))
     }
 

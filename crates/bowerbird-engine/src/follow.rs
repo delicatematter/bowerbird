@@ -23,6 +23,7 @@ use crate::engine::{Engine, decide_inputs, feed_replaceable};
 use crate::engine::{asked_to_wait, failing_cause, unanswered};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::job::{self, JobRow, Ranking, StepOutcome};
+use crate::pacing::Asks;
 use crate::schedules;
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
@@ -625,7 +626,7 @@ impl Engine {
                     let ids = judged.iter().map(|j| j.release.id.clone());
                     let ids: Vec<_> = ids.collect();
                     let offered = judged.into_iter().map(|judged| judged.release).collect();
-                    let start = vec![(target.title.id.clone(), held.clone())];
+                    let start = vec![(target.title.id.clone(), held.clone(), Asks::Followed)];
                     if self.start_jobs(start, offered).await? > 0 {
                         tracing::info!(title_id = %target.title.id, title = %target.title.name,
                             parts = ?held, "a Feed offered something wanted");

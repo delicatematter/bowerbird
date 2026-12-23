@@ -623,6 +623,7 @@ impl Engine {
                 part_ids: group.clone(),
                 trackers: gathered.held.into_keys().collect(),
                 job_id: None,
+                followed_only: false,
                 since: date::now_seconds(),
             });
         }

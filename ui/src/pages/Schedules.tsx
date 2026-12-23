@@ -174,7 +174,7 @@ function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: s
 
 /**
  * The first Tracker runs `missing_search` (#2216), but not while it is off. A "no Tracker" from before the first Tracker says nothing now.
- * Skipped as every Tracker has a Feed, it names the Missing Wants the backlog search takes instead (BEHAVIORS.md 3.1, #3110).
+ * Skipped as no Feed failed, it names the Missing Wants the backlog search takes instead (BEHAVIORS.md 3.1, #3110).
  */
 function LastSearch({ last }: { last: ScheduleRun | undefined }) {
   const trackers = useTrackerList();

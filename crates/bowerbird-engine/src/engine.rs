@@ -59,7 +59,9 @@ use crate::last_search;
 use crate::live_progress::{self, Fetching};
 use crate::match_attempt;
 use crate::matching_settings::MatchingSettings;
-use crate::pacing::{self, AgedRefresh, BacklogSearch, CallBudget, Pacer, Searched};
+use crate::pacing::{
+    self, AgedRefresh, Asks, BacklogSearch, CallBudget, MissingRuns, Pacer, SearchClock,
+};
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
@@ -160,9 +162,8 @@ pub(crate) struct Inner {
     /// here rests from its stored fill time instead.
     refreshed: Mutex<HashMap<TitleId, i64>>,
     aged: Mutex<AgedRefresh>,
-    /// The start of the last `missing_search` run: a missing Part last searched before it
-    /// is due.
-    missing_search_since: Mutex<Option<i64>>,
+    /// A missing Part last searched before the last run is due.
+    missing_runs: Mutex<MissingRuns>,
     /// The same for `title_refresh` and the Titles it refreshes.
     refresh_since: Mutex<Option<i64>>,
     /// The start of the Run now of `title_refresh` still going: every filled Title last looked
@@ -623,7 +624,9 @@ fn alternatives(accepted: &[Judged], taken: Option<&Release>) -> Vec<Release> {
 pub enum MissingSearch {
     /// Nothing: no Indexer to search.
     NoTracker,
-    /// Nothing: on time, and every Indexer has a usable Feed.
+    /// Nothing: on time, and no Tracker's Feed is on.
+    NoFeed,
+    /// Nothing: on time, and no Feed's last poll failed.
     Fed,
     /// The `missing` Parts are due.
     Due { missing: usize },
@@ -720,7 +723,7 @@ impl Engine {
                 adopted_budget: Mutex::new(settings.get().adopted_budget()),
                 refreshed: Mutex::default(),
                 aged: Mutex::default(),
-                missing_search_since: Mutex::default(),
+                missing_runs: Mutex::default(),
                 judged_library: Default::default(),
                 stored_parts: Default::default(),
                 on_disk: Default::default(),
@@ -1189,8 +1192,8 @@ impl Engine {
     }
 
     /// The `missing_search` run started at `since`: every missing Part last searched before
-    /// it is due, started as the pacer allows. Run on time, it does nothing while every
-    /// Indexer has a usable Feed: the Feed and the backlog search find those.
+    /// it is due, started as the pacer allows. Run on time, not `asked`, it does nothing unless a
+    /// Feed's last poll failed: the Feed and the backlog search find those.
     pub async fn search_missing(
         &self,
         since: i64,
@@ -1199,10 +1202,21 @@ impl Engine {
         if !self.any_tracker() {
             return Ok(MissingSearch::NoTracker);
         }
-        if !asked && !self.without_feed().await? {
-            return Ok(MissingSearch::Fed);
+        if !asked {
+            if self.followed().is_empty() {
+                return Ok(MissingSearch::NoFeed);
+            }
+            if !self.feed_failed().await? {
+                return Ok(MissingSearch::Fed);
+            }
         }
-        *self.inner.missing_search_since.lock().await = Some(since);
+        {
+            let mut runs = self.inner.missing_runs.lock().await;
+            runs.last = Some(since);
+            if asked {
+                runs.asked = Some(since);
+            }
+        }
         let missing = self.inner.store.call(|c| want::missing(c)).await?;
         self.inner.wake.notify_one();
         Ok(MissingSearch::Due {
@@ -1863,7 +1877,7 @@ impl Engine {
     ) -> Result<(HashMap<TitleId, i64>, HashMap<TitleId, NotSearched>), StoreError> {
         let settings = self.inner.schedule_settings.get();
         let catch_up = self.catch_up(now).await?;
-        let since = *self.inner.missing_search_since.lock().await;
+        let runs = *self.inner.missing_runs.lock().await;
         let library = self.judged_library().await?;
         let (wanted, last) = library.backlog(catch_up);
         let parts: Vec<PartId> = (wanted.iter().chain(&last))
@@ -1872,15 +1886,18 @@ impl Engine {
         let history = (self.inner.store)
             .read(move |c| job::history(c, &parts))
             .await?;
-        let asked = &library.asked;
-        let (wanted, last, spent) = self.searchable(&library.titles, (wanted, last)).await?;
-        let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
+        let clock = SearchClock {
+            history,
+            asked: &library.asked,
+            runs,
+        };
+        let (wanted, last, spent) =
+            (self.searchable(&library.titles, (wanted, last), &clock)).await?;
         let group = |part: &Part| (part.title_id.clone(), part.season, part.state);
         // The missing path: each group's soonest due Part, as the search pacer hands them out.
         let mut due: HashMap<_, i64> = HashMap::new();
         for w in wanted.iter().filter(|w| w.part.state == PartState::Missing) {
-            let id = &w.part.id;
-            if let Some(at) = pacing::search_due_at(searched(id), asked.contains(id), since) {
+            if let Some(at) = clock.due_at(&w.part.id) {
                 let soonest = due.entry(group(&w.part)).or_insert(at);
                 *soonest = (*soonest).min(at);
             }
@@ -1902,7 +1919,13 @@ impl Engine {
         if let Some(spacing) = settings.backlog_spacing(catch_up.is_some()) {
             let grouped = |parts: &[WantedPart]| -> Vec<_> {
                 (parts.iter())
-                    .map(|w| (group(&w.part), w.part.id.clone(), searched(&w.part.id)))
+                    .map(|w| {
+                        (
+                            group(&w.part),
+                            w.part.id.clone(),
+                            clock.searched(&w.part.id),
+                        )
+                    })
                     .collect()
             };
             let (parts, last) = (grouped(&wanted), grouped(&last));
@@ -2344,26 +2367,29 @@ impl Engine {
         if !self.inner.search_pacer.lock().await.ready(now) {
             return Ok(());
         }
-        let since = *self.inner.missing_search_since.lock().await;
+        let runs = *self.inner.missing_runs.lock().await;
         let library = self.judged_library().await?;
         let missing: Vec<WantedPart> = (library.wanted.iter())
             .filter(|wanted| wanted.part.state == PartState::Missing)
             .cloned()
             .collect();
         let of_missing = missing.len();
-        // Before pacing, so Parts no Job may start for never spend the searches others could use.
-        let (missing, _, _) = (self.searchable(&library.titles, (missing, Vec::new()))).await?;
-        let left_out = of_missing - missing.len();
         let parts: Vec<PartId> = missing.iter().map(|w| w.part.id.clone()).collect();
-        let history = (self.inner.store)
-            .read(move |c| job::history(c, &parts))
-            .await?;
-        let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
+        let clock = SearchClock {
+            history: (self.inner.store)
+                .read(move |c| job::history(c, &parts))
+                .await?,
+            asked: &library.asked,
+            runs,
+        };
+        // Before pacing, so Parts no Job may start for never spend the searches others could use.
+        let (missing, _, _) =
+            (self.searchable(&library.titles, (missing, Vec::new()), &clock)).await?;
+        let left_out = of_missing - missing.len();
         let due = pacing::due(
             now,
             missing.into_iter().map(|wanted| {
-                let id = &wanted.part.id;
-                let at = pacing::search_due_at(searched(id), library.asked.contains(id), since);
+                let at = clock.due_at(&wanted.part.id);
                 (wanted, at)
             }),
         );
@@ -2384,7 +2410,12 @@ impl Engine {
                 "searching due Parts"
             );
         }
-        let starts: Vec<(TitleId, Vec<PartId>)> = starts.into_iter().take(taken).collect();
+        let starts = (starts.into_iter().take(taken))
+            .map(|(title_id, parts)| {
+                let asks = group_asks(&clock, &due, &parts);
+                (title_id, parts, asks)
+            })
+            .collect();
         let started = self.start_jobs(starts, Vec::new()).await?;
         if started > 0 {
             tracing::info!(jobs = started, "searching due Parts");
@@ -2428,7 +2459,7 @@ impl Engine {
         (spacing, usual): (i64, Option<i64>),
         min_interval: i64,
         catch_up: Option<i64>,
-    ) -> Result<Option<(TitleId, Vec<PartId>)>, StoreError> {
+    ) -> Result<Option<(TitleId, Vec<PartId>, Asks)>, StoreError> {
         let library = self.judged_library().await?;
         let (wanted, last) = library.backlog(catch_up);
         let parts: Vec<PartId> = (wanted.iter().chain(&last))
@@ -2437,8 +2468,12 @@ impl Engine {
         let history = (self.inner.store)
             .read(move |c| job::history(c, &parts))
             .await?;
-        let (wanted, last, _) = self.searchable(&library.titles, (wanted, last)).await?;
-        let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
+        let clock = SearchClock {
+            history,
+            asked: &library.asked,
+            runs: *self.inner.missing_runs.lock().await,
+        };
+        let (wanted, last, _) = (self.searchable(&library.titles, (wanted, last), &clock)).await?;
         let alone = |w: &WantedPart| {
             let numbering = (library.titles.titles.get(&w.part.title_id)).map(Title::numbering);
             !numbering.is_some_and(|numbering| by_year(numbering, w.part.season))
@@ -2448,13 +2483,13 @@ impl Engine {
                 .iter()
                 .chain(&last)
                 .any(|w| w.part.id == *id && alone(w)))
-            .then(|| searched(id))
+            .then(|| clock.searched(id))
         });
         let mut queue = Vec::new();
         for parts in [&wanted, &last] {
             queue.extend(pacing::backlog_queue(
                 now,
-                (parts.iter()).map(|w| (w, searched(&w.part.id))),
+                (parts.iter()).map(|w| (w, clock.searched(&w.part.id))),
                 min_interval,
                 catch_up,
             ));
@@ -2488,16 +2523,19 @@ impl Engine {
         if !backlog.take(now, spacing) {
             return Ok(None);
         }
-        backlog.searched_season(now, &start.1);
+        let (title_id, parts) = start;
+        backlog.searched_season(now, &parts);
+        let asks = group_asks(&clock, wanted.iter().copied(), &parts);
         tracing::debug!(
-            title_id = %start.0,
+            %title_id,
+            ?asks,
             queue = queue.len(),
             alone = left.is_some(),
             catch_up,
             spacing,
             "the backlog search's pick"
         );
-        Ok(Some(start))
+        Ok(Some((title_id, parts, asks)))
     }
 
     /// The backlog search, read from the store at its first use after a start.
@@ -2540,33 +2578,33 @@ impl Engine {
         Ok(out)
     }
 
-    /// Whether some Indexer is searched instead of followed: it has no Feed, or its last
-    /// poll failed. One waiting for its quota is followed: a search would be refused too.
-    async fn without_feed(&self) -> Result<bool, StoreError> {
-        let indexers = (self.inner.plugins.indexers)();
-        let followed: Vec<IndexerId> = indexers
-            .iter()
+    /// The Trackers whose Feed is on.
+    fn followed(&self) -> BTreeSet<IndexerId> {
+        ((self.inner.plugins.indexers)().into_iter())
             .filter(|(_, indexer)| indexer.has_feed())
-            .map(|(id, _)| id.clone())
-            .collect();
-        if followed.len() < indexers.len() {
-            return Ok(true);
-        }
-        let feeds = self.inner.store.call(|c| feed::all(c)).await?;
-        Ok(followed.iter().any(|id| {
-            feeds
-                .iter()
-                .any(|feed| feed.indexer_id == *id && feed.row.error.is_some())
-        }))
+            .map(|(id, _)| id)
+            .collect()
     }
 
-    /// While a gap is open, when the backlog search catches up from: the gap's opening, since a
-    /// Part searched any time before it may have missed what the Feed skipped.
+    /// Whether some Feed's last poll failed. One waiting for its quota has not: a search would
+    /// be refused too.
+    async fn feed_failed(&self) -> Result<bool, StoreError> {
+        let followed = self.followed();
+        let feeds = self.inner.store.call(|c| feed::all(c)).await?;
+        Ok((feeds.iter())
+            .any(|feed| followed.contains(&feed.indexer_id) && feed.row.error.is_some()))
+    }
+
+    /// While a gap is open in a Feed that is on, when the backlog search catches up from: the
+    /// gap's opening, since a Part searched any time before it may have missed what the Feed
+    /// skipped.
     async fn catch_up(&self, now: i64) -> Result<Option<i64>, StoreError> {
         let window = self.inner.schedule_settings.get().catch_up();
+        let followed = self.followed();
         let feeds = self.inner.store.read(|c| feed::all(c)).await?;
         Ok(feeds
             .iter()
+            .filter(|feed| followed.contains(&feed.indexer_id))
             .filter_map(|feed| feed.row.catching_up_since(window, now))
             .min())
     }
@@ -2606,10 +2644,12 @@ impl Engine {
         waits
     }
 
-    /// Those of the Titles no Tracker can take a search for now: no Job searches for them.
+    /// Those of the Titles none of the Trackers a search `asks` can take it for now: no Job
+    /// searches for them.
     async fn untracked(
         &self,
         title_ids: BTreeSet<TitleId>,
+        asks: Asks,
     ) -> Result<BTreeMap<TitleId, Untracked>, StoreError> {
         let titles = self
             .inner
@@ -2621,19 +2661,21 @@ impl Engine {
                     .collect::<Result<Vec<_>, _>>()
             })
             .await?;
-        Ok(self.untracked_among(titles.iter()).await)
+        Ok(self.untracked_among(titles.iter(), asks).await)
     }
 
     /// [`Engine::untracked`] of Titles already read.
     async fn untracked_among(
         &self,
         titles: impl Iterator<Item = &Title>,
+        asks: Asks,
     ) -> BTreeMap<TitleId, Untracked> {
         let indexers = (self.inner.plugins.indexers)();
         let waits = self.tracker_waits().await;
         titles
             .filter_map(|title| {
                 let used: Vec<&IndexerId> = (indexers.iter())
+                    .filter(|(_, indexer)| reached(indexer.as_ref(), asks))
                     .filter(|(_, indexer)| indexer.used_for(title))
                     .map(|(id, _)| id)
                     .collect();
@@ -2656,20 +2698,24 @@ impl Engine {
         if waits.is_empty() {
             return Ok(vec![None; tasks.len()]);
         }
-        let titles = tasks.iter().map(|(title_id, _)| title_id.clone()).collect();
-        let untracked = self.untracked(titles).await?;
-        let whole = |title_id: &TitleId| match untracked.get(title_id) {
-            Some(Untracked::Waits(wait)) => Some(*wait),
-            _ => None,
+        let titles: BTreeSet<TitleId> = tasks.iter().map(|(id, _)| id.clone()).collect();
+        let every = self.untracked(titles.clone(), Asks::Every).await?;
+        let followed = self.untracked(titles, Asks::Followed).await?;
+        let whole = |title_id: &TitleId, followed_only: bool| {
+            let untracked = if followed_only { &followed } else { &every };
+            match untracked.get(title_id) {
+                Some(Untracked::Waits(wait)) => Some(*wait),
+                _ => None,
+            }
         };
         Ok((tasks.iter())
             .map(|(title_id, owed)| {
                 if owed.is_empty() {
-                    return whole(title_id);
+                    return whole(title_id, false);
                 }
                 let each: Option<Vec<SearchWait>> = (owed.iter())
                     .map(|search| match &search.trackers[..] {
-                        [] => whole(title_id),
+                        [] => whole(title_id, search.followed_only),
                         trackers => first_wait(&waits, trackers),
                     })
                     .collect();
@@ -2679,13 +2725,14 @@ impl Engine {
     }
 
     /// The two lists of [`JudgedLibrary::backlog`](crate::judged_library::JudgedLibrary::backlog)
-    /// without the Parts of a Title [`Engine::unplaceable`] or [`Engine::untracked`] names: else
-    /// one searched longest ago heads the queue every time. Last, the Titles left out while
-    /// their Trackers wait, and the first wait to end.
+    /// without the Parts of a Title [`Engine::unplaceable`] names, or [`Engine::untracked`] does
+    /// for whom `clock` has their search ask: else one searched longest ago heads the queue every
+    /// time. Last, the Titles left out whole while their Trackers wait, and the first wait to end.
     async fn searchable(
         &self,
         titles: &Arc<want::WantedTitles>,
         (wanted, last): (Vec<WantedPart>, Vec<WantedPart>),
+        clock: &SearchClock<'_>,
     ) -> Result<
         (
             Vec<WantedPart>,
@@ -2697,8 +2744,16 @@ impl Engine {
         let title_ids: BTreeSet<TitleId> = (wanted.iter().chain(&last))
             .map(|w| w.part.title_id.clone())
             .collect();
-        let listed = title_ids.iter().filter_map(|id| titles.titles.get(id));
-        let untracked = self.untracked_among(listed).await;
+        let listed = || title_ids.iter().filter_map(|id| titles.titles.get(id));
+        let every = self.untracked_among(listed(), Asks::Every).await;
+        let followed = self.untracked_among(listed(), Asks::Followed).await;
+        let untracked = |part: &Part| {
+            let untracked = match clock.asks(part) {
+                Asks::Every => &every,
+                Asks::Followed => &followed,
+            };
+            untracked.get(&part.title_id)
+        };
         let unplaceable = if self.inner.library_config.library().is_some() {
             let (unplaceable_of, titles) = (self.unplaceable_of(), Arc::clone(titles));
             (self.inner.store)
@@ -2712,22 +2767,28 @@ impl Engine {
         } else {
             HashMap::new()
         };
-        let keep = |parts: Vec<WantedPart>| -> Vec<WantedPart> {
+        let mut spent: BTreeMap<TitleId, SearchWait> = BTreeMap::new();
+        let mut keep = |parts: Vec<WantedPart>| -> Vec<WantedPart> {
             (parts.into_iter())
-                .filter(|w| {
-                    !unplaceable.contains_key(&w.part.title_id)
-                        && !untracked.contains_key(&w.part.title_id)
+                .filter(|w| !unplaceable.contains_key(&w.part.title_id))
+                .filter(|w| match untracked(&w.part) {
+                    None => true,
+                    Some(Untracked::NoTracker) => false,
+                    Some(Untracked::Waits(wait)) => {
+                        let first = spent.entry(w.part.title_id.clone()).or_insert(*wait);
+                        if wait.until < first.until {
+                            *first = *wait;
+                        }
+                        false
+                    }
                 })
                 .collect()
         };
-        let spent = (untracked.iter())
-            .filter(|(id, _)| !unplaceable.contains_key(*id))
-            .filter_map(|(id, why)| match why {
-                Untracked::Waits(wait) => Some((id.clone(), *wait)),
-                Untracked::NoTracker => None,
-            })
-            .collect();
-        Ok((keep(wanted), keep(last), spent))
+        let (wanted, last) = (keep(wanted), keep(last));
+        for kept in wanted.iter().chain(&last) {
+            spent.remove(&kept.part.title_id);
+        }
+        Ok((wanted, last, spent))
     }
 
     /// [`media_path_storage::unplaceable`]: the Titles no Job may start for.
@@ -2758,15 +2819,15 @@ impl Engine {
     /// started.
     pub(crate) async fn start_jobs(
         &self,
-        starts: Vec<(TitleId, Vec<PartId>)>,
+        starts: Vec<(TitleId, Vec<PartId>, Asks)>,
         offered: Vec<Release>,
     ) -> Result<usize, StoreError> {
         let unplaceable = self
-            .unplaceable(starts.iter().map(|(id, _)| id.clone()).collect())
+            .unplaceable(starts.iter().map(|(id, ..)| id.clone()).collect())
             .await?;
         let starts: Vec<_> = starts
             .into_iter()
-            .filter(|(id, _)| !unplaceable.contains_key(id))
+            .filter(|(id, ..)| !unplaceable.contains_key(id))
             .collect();
         if !unplaceable.is_empty() {
             tracing::debug!(
@@ -2783,8 +2844,8 @@ impl Engine {
             .store
             .call(move |c| {
                 let mut started = Vec::new();
-                for (title_id, parts) in starts {
-                    started.extend(job::start(c, &title_id, &[parts], &offered)?);
+                for (title_id, parts, asks) in starts {
+                    started.extend(job::start(c, &title_id, &[parts], &offered, asks)?);
                 }
                 Ok(started)
             })
@@ -2874,6 +2935,7 @@ impl Engine {
                 let transaction = c.transaction()?;
                 let title = want::title(&transaction, &title_id)?;
                 let groups = search_once(&transaction, &profiles, &title)?;
+                job::ask_every(&transaction, &title.id)?;
                 let started = job::start_in(&transaction, &title.id, &groups, &[], None)?;
                 transaction.commit()?;
                 Ok(started)
@@ -2895,7 +2957,7 @@ impl Engine {
             return Ok(());
         }
         let wait = match self
-            .untracked(BTreeSet::from([title_id.clone()]))
+            .untracked(BTreeSet::from([title_id.clone()]), Asks::Every)
             .await?
             .get(title_id)
         {
@@ -3012,6 +3074,9 @@ impl Engine {
                     } else {
                         Vec::new()
                     };
+                    if search.followed_only {
+                        job::follow_only(&transaction, &started)?;
+                    }
                     transaction.commit()?;
                     Ok(started)
                 })
@@ -3042,6 +3107,12 @@ impl Engine {
         if held.is_empty() {
             return Ok(FoundOwed::default());
         }
+        let mut trackers = search.trackers.clone();
+        if search.followed_only {
+            // One's Feed may have been switched off since.
+            let followed = self.followed();
+            trackers.retain(|id| followed.contains(id));
+        }
         let gathered = self
             .gather(
                 &title,
@@ -3050,7 +3121,7 @@ impl Engine {
                 (&[], None),
                 &mut Vec::new(),
                 date::now_seconds(),
-                Asker::Owed(&search.trackers),
+                Asker::Owed(&trackers),
             )
             .await;
         let again = (gathered.held.values().min_by_key(|wait| wait.until)).map(|wait| Owed {
@@ -3073,7 +3144,7 @@ impl Engine {
         &self,
         title_ids: BTreeSet<TitleId>,
     ) -> Result<Vec<TitleId>, OperationError> {
-        let untracked = self.untracked(title_ids.clone()).await?;
+        let untracked = self.untracked(title_ids.clone(), Asks::Every).await?;
         let unplaceable = self.unplaceable(title_ids.clone()).await?;
         let profiles = self.inner.plugins.profiles.clone();
         Ok(self
@@ -3225,7 +3296,7 @@ impl Engine {
         &self,
         title_id: &TitleId,
     ) -> Result<Option<NotSearched>, StoreError> {
-        let untracked = self.untracked(BTreeSet::from([title_id.clone()])).await?;
+        let untracked = (self.untracked(BTreeSet::from([title_id.clone()]), Asks::Every)).await?;
         let id = title_id.clone();
         let not_matched = (self.inner.store)
             .call(move |c| want::is_not_matched(c, &id))
@@ -3478,6 +3549,7 @@ impl Engine {
                                 &running.job.id,
                                 &running.offered,
                                 &running.from_feed,
+                                running.followed_only,
                             )?)
                     {
                         return Ok(None);
@@ -3941,6 +4013,7 @@ impl Engine {
         let job = basis.job.clone();
         let job_id = job.id.clone();
         let (offered, from_feed) = (basis.offered.clone(), basis.from_feed.clone());
+        let followed_only = basis.followed_only;
         let claims = transition.parts.clone();
         let library_config = self.inner.library_config.clone();
         // The Profile, `choose_at`, what a Feed offered, the Parts another Job holds or
@@ -3953,7 +4026,13 @@ impl Engine {
                 let transaction = c.transaction()?;
                 if let Some(profile_id) = &profile_judged
                     && (job::judged_stale(&transaction, &job, profile_id.as_ref())?
-                        || job::offered_moved(&transaction, &job.id, &offered, &from_feed)?
+                        || job::offered_moved(
+                            &transaction,
+                            &job.id,
+                            &offered,
+                            &from_feed,
+                            followed_only,
+                        )?
                         || job::claim_moved(&transaction, &job, claims.as_deref())?
                         || stops_now(&transaction, &job)?)
                 {
@@ -4178,7 +4257,11 @@ impl Engine {
                     (&running.offered, running.found_by.as_ref()),
                     &mut steps,
                     now,
-                    Asker::Job,
+                    if running.followed_only {
+                        Asker::FollowedJob
+                    } else {
+                        Asker::Job
+                    },
                 )
                 .await;
             asked = gathered.answered;
@@ -4207,7 +4290,11 @@ impl Engine {
             && unsearched.iter().all(|id| held_back.contains_key(id))
             && let Some(wait) = first_wait(&held_back, &unsearched)
         {
-            return waits(steps, wait, &job.part_ids);
+            let search = OwedSearch {
+                followed_only: running.followed_only,
+                ..OwedSearch::whole(job.part_ids.clone())
+            };
+            return waits(steps, Owed { search, wait });
         }
         // The Trackers that answered are judged now; the rest are asked once they take a search.
         let owed = (held_back.values().min_by_key(|wait| wait.until)).map(|wait| Owed {
@@ -4215,6 +4302,7 @@ impl Engine {
                 part_ids: job.part_ids.clone(),
                 trackers: held_back.keys().cloned().collect(),
                 job_id: Some(job.id.clone()),
+                followed_only: running.followed_only,
                 since: date::now_seconds(),
             },
             wait: *wait,
@@ -4528,6 +4616,7 @@ impl Engine {
                 .filter(|(id, indexer)| {
                     let asked = match asker {
                         Asker::Owed(trackers) | Asker::Preview(trackers) => trackers.contains(id),
+                        Asker::FollowedJob => reached(indexer.as_ref(), Asks::Followed),
                         Asker::Job | Asker::PickRelease => true,
                     };
                     asked && indexer.used_for(title)
@@ -4539,7 +4628,9 @@ impl Engine {
             BTreeMap::new()
         };
         let season_asked = match (&season, query.season) {
-            (Some(_), Some(number)) if matches!(asker, Asker::Job | Asker::Owed(_)) => {
+            (Some(_), Some(number))
+                if matches!(asker, Asker::Job | Asker::FollowedJob | Asker::Owed(_)) =>
+            {
                 self.season_asked(title, number, now).await
             }
             _ => HashSet::new(),
@@ -5853,7 +5944,13 @@ impl Engine {
                 (&[], None),
                 &mut steps,
                 now,
-                Asker::Job,
+                // A new Profile is an ask; the wait it stands in for otherwise is the backlog
+                // search's.
+                if giving_way.search_now {
+                    Asker::Job
+                } else {
+                    Asker::FollowedJob
+                },
             )
             .await;
         let mut releases: Vec<Release> = found.into_iter().filter_map(Result::ok).collect();
@@ -9274,6 +9371,8 @@ fn first_wait<'a>(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Asker<'a> {
     Job,
+    /// A Job that asks no Tracker whose Feed is off (`JobRecord::followed_only`).
+    FollowedJob,
     /// The search a Job owes these Trackers, whose limits held it back (#3179).
     Owed(&'a [IndexerId]),
     PickRelease,
@@ -9449,6 +9548,23 @@ async fn any_held(
         // Held skips the second search: no quota spent on a guess.
         true
     })
+}
+
+/// Whether a search that `asks` these Trackers reaches this one.
+fn reached(indexer: &dyn IndexerProtocol, asks: Asks) -> bool {
+    asks == Asks::Every || indexer.has_feed()
+}
+
+/// Whom one search for `parts`, all among `wanted`, asks: every Tracker when it is owed for one.
+fn group_asks<'a>(
+    clock: &SearchClock<'_>,
+    wanted: impl IntoIterator<Item = &'a WantedPart>,
+    parts: &[PartId],
+) -> Asks {
+    let every = (wanted.into_iter())
+        .filter(|w| parts.contains(&w.part.id))
+        .any(|w| clock.asks(&w.part) == Asks::Every);
+    if every { Asks::Every } else { Asks::Followed }
 }
 
 /// Due Parts as Jobs to start, in queue order, each Title's grouped by
@@ -10343,6 +10459,7 @@ fn start_search_now(
     title: &Title,
 ) -> Result<Vec<Job>, StoreError> {
     let groups = search_now(transaction, profiles, title)?;
+    job::ask_every(transaction, &title.id)?;
     job::start_in(transaction, &title.id, &groups, &[], None)
 }
 
@@ -10683,7 +10800,8 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
 /// A search no Tracker took, every one held back by its limits, is no search: it ends
 /// canceled, and the queue asks again for its Parts. Its refused calls lose their Searched
 /// detail, so they date no search.
-fn waits(mut steps: Vec<NewStepResult>, wait: SearchWait, part_ids: &[PartId]) -> Transition {
+fn waits(mut steps: Vec<NewStepResult>, owed: Owed) -> Transition {
+    let wait = owed.wait;
     for step in &mut steps {
         if matches!(step.detail.as_deref(), Some(StepDetail::Searched { .. })) {
             step.detail = None;
@@ -10698,10 +10816,7 @@ fn waits(mut steps: Vec<NewStepResult>, wait: SearchWait, part_ids: &[PartId]) -
     step.detail = Some(Box::new(detail));
     steps.push(step);
     Transition {
-        owed: Some(Owed {
-            search: OwedSearch::whole(part_ids.to_vec()),
-            wait,
-        }),
+        owed: Some(owed),
         ..ended(Stage::Search, JobState::Canceled, PartState::Missing, steps)
     }
 }

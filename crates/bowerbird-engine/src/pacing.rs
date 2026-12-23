@@ -1,13 +1,13 @@
 //! When the worker matches a Want or searches a Part on its own. Pure: every function
 //! takes the clock as Unix seconds.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bowerbird_core::date;
 use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::plugin::{ReleaseDates, ShowStatus};
 use bowerbird_core::title::{METADATA_LIMIT, METADATA_REFRESH_AGE};
-use bowerbird_core::{Frequency, Kind, Numbering, Part, Title, part};
+use bowerbird_core::{Frequency, Kind, Numbering, Part, PartState, Title, part};
 use serde::{Deserialize, Serialize};
 
 use crate::job::JobState;
@@ -67,6 +67,51 @@ pub(crate) fn search_due_at(searched: Searched, asked: bool, since: Option<i64>)
         Searched::Never => Some(0),
         Searched::At(_) if asked => Some(0),
         Searched::At(at) => since.filter(|since| at < *since),
+    }
+}
+
+/// The Trackers a search asks. One whose Feed is off is not monitored: only what a person, an
+/// agent or a new Want asks for reaches it (BEHAVIORS.md 3.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asks {
+    Every,
+    /// Those whose Feed is on.
+    Followed,
+}
+
+/// When the `missing_search` runs started, Unix seconds.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct MissingRuns {
+    pub last: Option<i64>,
+    /// The last one a person or the first Tracker started.
+    pub asked: Option<i64>,
+}
+
+/// What says when Parts are due, and whom their searches ask.
+pub(crate) struct SearchClock<'a> {
+    pub history: HashMap<PartId, Vec<PastJob>>,
+    /// [`bowerbird_wants::want::asked`].
+    pub asked: &'a HashSet<PartId>,
+    pub runs: MissingRuns,
+}
+
+impl SearchClock<'_> {
+    pub fn searched(&self, id: &PartId) -> Searched {
+        Searched::of(self.history.get(id).map_or(&[][..], Vec::as_slice))
+    }
+
+    /// [`search_due_at`], for a missing Part.
+    pub fn due_at(&self, id: &PartId) -> Option<i64> {
+        search_due_at(self.searched(id), self.asked.contains(id), self.runs.last)
+    }
+
+    /// Whom the worker's next search for the Part asks: every Tracker for a missing Part's first
+    /// search, and for one an ask still waits on.
+    pub fn asks(&self, part: &Part) -> Asks {
+        let id = &part.id;
+        let owed = part.state == PartState::Missing
+            && search_due_at(self.searched(id), self.asked.contains(id), self.runs.asked).is_some();
+        if owed { Asks::Every } else { Asks::Followed }
     }
 }
 

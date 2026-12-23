@@ -12,7 +12,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 | Schedule | Default | What it does |
 |---|---|---|
 | `new_releases` | 15m | reads every Tracker's Feed |
-| `missing_search` | 1d | searches for what is missing, if a Tracker has no usable Feed |
+| `missing_search` | 1d | searches for what is missing, if a Feed's last poll failed |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
 | `title_refresh` | 1d | looks Titles up again |
 | `pruning` | 1d | deletes old Events and finished Jobs |
@@ -91,10 +91,10 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Over:** a Schedule per Tracker.
 **Because:** Schedules are fixed and Trackers are Config. A slow Tracker says so in its own Rate limit.
 
-### `missing_search` skips when every Tracker has a Feed
-**Chose:** an on-time run that finds a usable Feed on every Tracker does nothing (`skipped: every Tracker has a Feed`). `schedule_run` and the first Tracker's run always search. With no Tracker, none does (`no Tracker`). A run sets a mark in memory: a missing Part last searched before the run started is due, and the worker starts those at its own pace.
+### `missing_search` skips unless a Feed failed
+**Chose:** an on-time run does nothing unless the last poll of a Feed that is on failed (`skipped: no Feed failed`, or `no Feed` with every Feed off). It asks no Tracker whose Feed is off. `schedule_run` and the first Tracker's run always search, and ask every Tracker. With no Tracker, none does (`no Tracker`). A run sets a mark in memory: a missing Part last searched before the run started is due, and the worker starts those at its own pace.
 **Over:** queuing every missing Part at each run.
-**Because:** with Feeds, timed searches only cost requests ([searching.md](searching.md#follow-feeds-search-on-add-without-a-feed-and-in-the-backlog-search)). The mark is lost at a restart, and the next run sets it again.
+**Because:** with Feeds, timed searches only cost requests ([searching.md](searching.md#follow-feeds-search-on-add-and-in-the-backlog-search)). The mark is lost at a restart, and the next run sets it again.
 
 ### A Title's refresh follows its release date
 **Chose:** how often `title_refresh` looks a Title up depends on what is still to come ([#2245]):

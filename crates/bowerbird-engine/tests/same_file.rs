@@ -44,7 +44,7 @@ fn torrent(videos: &[u64]) -> TorrentFile {
 /// client was given.
 async fn searched(video: u64, feed: bool) -> (MediaFile, usize, usize) {
     let world = World::new();
-    let tracker = FakeFeed::new(feed);
+    let tracker = FakeFeed::new(true);
     (tracker.torrents.lock().unwrap()).insert(NAME.into(), torrent(&[video]));
     let release = Release {
         bytes: Some(video + 5000),
@@ -143,7 +143,7 @@ async fn a_season_pack_names_each_adopted_episode_it_holds() {
     const PACK: &str = "Glass.Orchard.S01.1080p.BluRay.x264-OFT";
     let world = World::new();
     let videos = [5_000_000_000, 5_100_000_000];
-    let tracker = FakeFeed::new(false);
+    let tracker = FakeFeed::new(true);
     (tracker.torrents.lock().unwrap()).insert(PACK.into(), torrent(&videos));
     tracker.find(vec![Release {
         bytes: Some(videos.iter().sum::<u64>() + 5000),
@@ -195,7 +195,7 @@ async fn a_season_pack_names_each_adopted_episode_it_holds() {
 #[tokio::test]
 async fn the_tuner_judges_a_release_with_a_tracker_id_by_the_list_kept_for_it() {
     let world = World::new();
-    let tracker = FakeFeed::new(false);
+    let tracker = FakeFeed::new(true);
     // Archives: no video tells, so it is judged by its score.
     let archives = torrent(&[]);
     (tracker.torrents.lock().unwrap()).insert(NAME.into(), archives);

@@ -19,13 +19,15 @@ Release dates start no search, except that a Part becomes missing on the day it 
 
 ## When a search starts
 
-### Follow Feeds; search on add, without a Feed, and in the backlog search
+### Follow Feeds; search on add and in the backlog search
 **Chose:** a Part is searched once when it becomes missing, or when its Title takes a Profile that wants better than its file. After that only Feeds and the backlog search look for it. The backlog search makes one search every `schedules.search_every`, the oldest searched first, and a Part at most once a day.
 
-While any Tracker has no usable Feed (none configured, or its last poll failed), the `missing_search` Schedule also searches every missing Part again at each run ([schedules.md](schedules.md)).
-**Over:** a wait that grows with a Part's age, with a window for new ones ([#168]); a separate timer for upgrades.
-**Because:** a Feed sees every new Release at one request per poll. Searching on a timer costs a request per Part and still misses what appears between searches. The backlog search covers what a Feed cannot: Releases from before the Want, and those a Feed passed while Bowerbird was down. The fallback search asks every Tracker, not only those without a Feed, since a Job has no notion of which Trackers to ask.
-**Revisit if:** Trackers with Feeds notice the fallback's daily searches. Then give a Job the Trackers to ask.
+While the last poll of any Feed failed, the `missing_search` Schedule also searches every missing Part again at each run ([schedules.md](schedules.md)).
+
+A Tracker whose Feed is off is not monitored. Only an ask and a Part's first search reach it. Every other Job is `followed_only` and leaves it out.
+**Over:** a wait that grows with a Part's age, with a window for new ones ([#168]); a separate timer for upgrades; a daily search of the Trackers whose Feed is off.
+**Because:** a Feed sees every new Release at one request per poll. Searching on a timer costs a request per Part and still misses what appears between searches. The backlog search covers what a Feed cannot: Releases from before the Want, and those a Feed passed while Bowerbird was down. A person who switches a Feed off wants the site left alone.
+**Revisit if:** Trackers whose Feed works notice the fallback's daily searches.
 
 ### Only a Want looks for better; the schedule leaves a done one to the Feed
 **Chose:** what may bring a better copy of a held file depends on its Title's Want:

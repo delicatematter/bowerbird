@@ -120,10 +120,8 @@ fn missing_search(e: Engine) -> Work {
             let searches = run.asked || run.cause.is_some();
             match engine.search_missing(run.started_at, searches).await {
                 Ok(MissingSearch::NoTracker) => Ok(Outcome::nothing_if(true, "no Tracker")),
-                Ok(MissingSearch::Fed) => Ok(Outcome::nothing_if(
-                    true,
-                    "skipped: every Tracker has a Feed",
-                )),
+                Ok(MissingSearch::NoFeed) => Ok(Outcome::nothing_if(true, "no Feed")),
+                Ok(MissingSearch::Fed) => Ok(Outcome::nothing_if(true, "skipped: no Feed failed")),
                 Ok(MissingSearch::Due { missing }) => Ok(Outcome::nothing_if(
                     missing == 0,
                     count(missing, "missing Part"),

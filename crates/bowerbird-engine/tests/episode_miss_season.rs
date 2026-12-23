@@ -115,7 +115,7 @@ impl IndexerProtocol for WordSearch {
     }
 
     fn has_feed(&self) -> bool {
-        false
+        true
     }
 
     fn used_for(&self, _: &Title) -> bool {

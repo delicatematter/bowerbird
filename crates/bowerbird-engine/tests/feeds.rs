@@ -323,21 +323,6 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     assert!(since.is_some(), "the last complete poll");
 }
 
-#[tokio::test]
-async fn without_a_feed_missing_parts_are_searched_daily() {
-    let h = harness(FakeFeed::new(false));
-    h.wanted("Dune", 2021).await;
-    let start = now();
-    h.run(start).await;
-    assert_eq!(h.indexer.searches(), 1, "once when wanted");
-    h.engine.follow(start).await;
-    assert!(h.indexer.pages_read().is_empty(), "no Feed to poll");
-    h.run(start + 23 * HOUR).await;
-    assert_eq!(h.indexer.searches(), 1, "not again within the day");
-    h.run(start + 24 * HOUR + MINUTE).await;
-    assert_eq!(h.indexer.searches(), 2, "again after a day");
-}
-
 /// #2216: a `missing_search` run over 50 missing episodes in 12 seasons is 12 season
 /// searches, one start a minute.
 #[tokio::test(start_paused = true)]
@@ -384,7 +369,7 @@ async fn fifty_missing_episodes_in_twelve_seasons_are_a_search_a_season_a_minute
     added.store(true, std::sync::atomic::Ordering::SeqCst);
     let ran = start + MINUTE;
     assert_eq!(
-        engine.search_missing(ran, false).await.unwrap(),
+        engine.search_missing(ran, true).await.unwrap(),
         MissingSearch::Due { missing: 50 }
     );
     let mut each_minute = Vec::new();
@@ -410,35 +395,6 @@ impl Harness {
         }
         searched
     }
-}
-
-/// BEHAVIORS.md 3.1: without a Feed, the daily `missing_search` run searches each missing Part
-/// once, one start a minute by default; between runs nothing does, with the backlog search off.
-#[tokio::test(start_paused = true)]
-async fn without_a_feed_each_missing_search_run_searches_every_missing_part_once() {
-    let h = without_backlog_search(FakeFeed::new(false));
-    h.wanted("Alien", 1979).await;
-    h.wanted("Dune", 2021).await;
-    let start = now();
-    h.run(start).await;
-    assert_eq!(h.indexer.searches(), 2, "each once when wanted");
-    h.run(start + 2 * DAY).await;
-    assert_eq!(
-        h.indexer.searches(),
-        2,
-        "no backlog search, no run: no search"
-    );
-
-    let run = start + 2 * DAY + HOUR;
-    assert_eq!(
-        h.missing_search(run).await,
-        MissingSearch::Due { missing: 2 }
-    );
-    assert_eq!(h.indexer.searches(), 4, "one search per missing Part");
-    h.run(run + 23 * HOUR).await;
-    assert_eq!(h.indexer.searches(), 4, "nothing until the next run");
-    h.missing_search(run + DAY).await;
-    assert_eq!(h.indexer.searches(), 6);
 }
 
 /// An Indexer whose Feed works is followed, not searched: the run does nothing.
@@ -509,7 +465,7 @@ async fn a_failed_poll_shows_no_counts_from_the_poll_before() {
     assert_eq!((feed.seen, feed.matched), (0, 0), "{feed:?}");
 }
 
-/// A Feed whose last poll failed counts as no Feed: the run searches.
+/// While a Feed's last poll failed, the run searches.
 #[tokio::test(start_paused = true)]
 async fn a_feed_whose_last_poll_failed_is_searched_by_the_missing_search_run() {
     let h = without_backlog_search(FakeFeed::new(true));

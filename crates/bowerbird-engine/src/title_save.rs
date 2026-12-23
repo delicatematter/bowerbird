@@ -665,6 +665,9 @@ impl Engine {
                 let transaction = c.transaction()?;
                 let title = want::title(&transaction, &id)?;
                 let groups = search_asked_now(&transaction, &title, all)?;
+                if !groups.is_empty() {
+                    job::ask_every(&transaction, &id)?;
+                }
                 let started = job::start_in(&transaction, &id, &groups, &[], None)?;
                 transaction.commit()?;
                 Ok(started)
