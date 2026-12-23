@@ -59,7 +59,7 @@ Each document kind has its own read and write functions. The write copies the co
 **Over:** numbered migrations; a wipe at each shape change; no upgrade test.
 **Because:** an upgrade must never cost people their state. The fixture stands in for their stores: capturing it again hides the very change that would refuse them.
 
-A key in a Config item or in `settings.yaml` is not a stored record: a removed or renamed one refuses the start by name ([settings.md](settings.md#a-key-no-field-names-refuses-the-start)).
+A key in a Config item or in `settings.yaml` is not a stored record: a removed or renamed one refuses the start unless the start rewrites it ([settings.md](settings.md#a-key-no-field-names-refuses-the-start)).
 
 ### Open refuses a store whose tables differ
 **Chose:** at open, the files run in a fresh in-memory database, and each table there is compared with the store's by what SQLite's pragmas report.

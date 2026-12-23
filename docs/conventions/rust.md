@@ -86,6 +86,16 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 - A field the code computes with holds Unix seconds under `#[serde(with = "date::stored")]`, `stored_option` or `stored_day`.
 - `stored_option` refuses a missing key, so a field added with it also needs `#[serde(default)]`.
 
+## Settings
+
+`settings.yaml` refuses a key it does not know, so a key that a save could have written needs care when it goes.
+
+- **Added:** add it, with a value that is not its default, to [`older_settings/settings.yaml`](../../crates/bowerbird/tests/fixtures/older_settings/settings.yaml).
+- **Removed:** name it in `GONE` (`crates/bowerbird/src/gone_settings.rs`), so a start drops it.
+- **Renamed, or its value takes another form:** add a step to `older_state::rewrite` that carries the old value over.
+
+Never take a key out of that file or change it there. It is what 0.4.104 saved with every setting filled, plus each key added since. One test starts from it, and fails when a key stops the start or its value is lost.
+
 ## Code shape
 
 - One runtime, tokio. Never block inside an `async fn`: filesystem and CPU work go through `spawn_blocking`. One exception: `Secrets::get`, `is_set` and `names` read a file under 1 KB or list one folder. That takes microseconds, and sync code calls them too ([secrets.md](../architecture/secrets.md)).

@@ -1,0 +1,93 @@
+# Bowerbird rewrites this file on every settings save and keeps no comments.
+# BOWERBIRD_<SECTION>__<KEY> environment variables win over it.
+appearance:
+  theme: amber_terminal
+auth:
+  oidc:
+    allowed_domains:
+    - example.com
+    allowed_emails:
+    - you@example.com
+    client_id: bowerbird
+    client_secret: auth.oidc.client_secret
+    enabled: true
+    issuer: https://127.0.0.1:1/
+    provider_name: Example
+  password:
+    enabled: true
+    hourly_tries: 90/h
+    tries: 12/m
+  token_lifetime: 30d
+compare:
+  lock_never_upgraded: true
+  radarr:
+    api_key: compare.radarr.api_key
+    url: http://127.0.0.1:1/
+  sonarr:
+    api_key: compare.sonarr.api_key
+    url: http://127.0.0.1:1/
+downloads:
+  replace_not_started_after: 2d
+  replace_stalled_after: 5d
+engine:
+  languages:
+  - language: original
+    points: 100
+  - language: french
+    points: 50
+matching:
+  refuse_film_under_half_length: false
+  refuse_one_disc_of_a_set: false
+  refuse_replacement_of_other_length: false
+  refuse_unrelated_name: false
+  skip_names_in_other_languages: false
+metadata:
+  films: tmdb
+  relay_url: http://127.0.0.1:1/
+  shows: tvdb
+pruning:
+  keep_activity: 30d
+  keep_jobs: 30d
+qbittorrent:
+  category: films
+  password: qbittorrent.password
+  path_mappings:
+  - client: /downloads
+    local: /data
+  save_path: /downloads
+  url: http://127.0.0.1:1/
+  username: operator
+schedules:
+  ask_if_still_wanted_after: 90d
+  search_every: 30m
+scoring:
+  dolby_vision: 60
+  films_upgrade_threshold: 400
+  full_season: 800
+  hdr: 250
+  hdr10_plus: 20
+  level: 4000
+  on_target: 900
+  recorded_from_tv: -400
+  shows_upgrade_threshold: 300
+  upscaled: -900
+  wait_for_better: 2h
+server:
+  lets_encrypt_email: you@example.com
+  listen: 127.0.0.1:7980
+  log_level: debug
+  metrics: false
+  mode: shadow
+  public_url: https://bowerbird.example.com
+storage:
+  allow_unchecked_files: true
+  delete_files_of_removed_titles: false
+tmdb:
+  api_key: tmdb.api_key
+  rate_limit:
+    at_once: 10
+    calls: 60/m
+    daily: 1000/d
+tvdb:
+  api_key: tvdb.api_key
+  pin: tvdb.pin

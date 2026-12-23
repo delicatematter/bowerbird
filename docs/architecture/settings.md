@@ -38,7 +38,7 @@ A start merges the sources and builds each crate's section from them. A save doe
 
 The error lists every one, with its file or variable and the known key it resembles: the nearest by letters changed, at most a third of them. `settings_save` refuses such a key in its input. One that gets into a file while Bowerbird runs has no effect, and the next save of that file drops it.
 **Over:** leaving the key out with a Warning (#1805); a table of old names; refusing every `BOWERBIRD_*` name, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
-**Because:** a key left out reads as unset, and that can act on the library. An old `serve.mode: shadow` read as unset started Active. A Warning is seen only after. The cost: an upgrade that removes or renames a key does not start until the file is edited.
+**Because:** a key left out reads as unset, and that can act on the library. An old `serve.mode: shadow` read as unset started Active. A Warning is seen only after. The cost: a build that removes or renames a key must rewrite `settings.yaml` at start, or an install that saved the key does not start (#3376).
 
 ### The environment sets no Secret field (#2700)
 **Chose:** a variable for a Secret field, alone or inside a group set whole, is left out at start. It gives one WARN line and an `unknown_key` Warning, both naming only the key (`environment: <key>`). A Secret field is never pinned, even inside a pinned group, so the page can always fill it.
@@ -101,7 +101,7 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** a person looks for a setting by where it is shown and what it does.
 
 ### A renamed key has no alias
-**Chose:** an old key refuses the start by name, and a person writes the new one. The code reads an old spelling in these cases only:
+**Chose:** an old key works nowhere. A start rewrites `settings.yaml` once for each key a save could have written ([how](../conventions/rust.md#settings)). An environment variable is not rewritten: an old name there refuses the start. The code reads or rewrites these old spellings only:
 
 | Old | Becomes | When |
 |---|---|---|
@@ -110,13 +110,14 @@ The error lists every one, with its file or variable and the known key it resemb
 | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days` | each Tracker's `seeding` | rewritten at start |
 | A Rate limit's `per_minute`, `per_day`, and `burst` beside them | `calls`, `daily`, `at_once` | rewritten at start |
 | `engine.points`, `engine.min_increase`, and names alone in `engine.languages` | `scoring`, and points per language | rewritten at start |
+| `schedules.search_every`, `compare.lock_never_upgraded` | nothing: no such setting now | dropped at start |
 | A Profile's `min_gb_per_hour`, `max_gb_per_hour`, `target_gb_per_hour`, `tolerance_percent` | `min`, `max`, `target`, `tolerance` | rewritten at start |
 | A stored Schedule named `feed_poll`, or with `when: {every, unit}` | `new_releases`, a Span | when read |
 | A stored scan refusal's `max_gone_percent` | `max_gone` | when read |
 
 A Profile's old number becomes the Rate nearest to it in bytes, which reads back as the same number, so the Profile judges every file as before.
 **Over:** aliases; new environment names, which an install's image and manifest would have to change with the build.
-**Because:** an alias is a second name everyone must know forever. A rewrite at start is kept only where it saves values a person set.
+**Because:** an alias is a second name everyone must know forever. A rewrite at start keeps the values a person set and lets an upgrade start by itself.
 
 ### Fields come from the JSON Schema, on the server
 **Chose:** a `Field` is read from the schemars schema, with defaults from the section's `Default`. `settings_get` and `config_schema` serve them. What cannot be told as a Field (one of several objects) is `any`, edited as JSON.

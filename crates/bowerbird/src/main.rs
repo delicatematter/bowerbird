@@ -32,6 +32,7 @@ mod logs;
 mod metadata_live;
 #[cfg(test)]
 mod new_want_profile;
+mod older_state;
 #[cfg(test)]
 mod onboarding_steps;
 mod password_sign_in;
@@ -810,17 +811,8 @@ async fn run() -> anyhow::Result<Exit> {
     let _state_lock = state_lock::StateLock::take(&folders.state)?;
     // Before any Secret is in memory.
     bowerbird_secrets::forbid_core_dumps().context("turning core dumps off")?;
-    let renaming = folders.clone();
-    let renamed = tokio::task::spawn_blocking(move || tracker_rename::run(&renaming)).await??;
-    let rewriting = folders.clone();
-    let rewritten =
-        tokio::task::spawn_blocking(move || frequency_rewrite::run(&rewriting)).await??;
-    let listing = folders.clone();
-    if tokio::task::spawn_blocking(move || scoring_rewrite::run(&listing)).await?? {
-        tracing::info!("the older ranking settings rewritten: points per language, and scoring");
-    }
-    let dropping = folders.clone();
-    let dropped = tokio::task::spawn_blocking(move || gone_settings::run(&dropping)).await??;
+    let older = folders.clone();
+    let rewritten = tokio::task::spawn_blocking(move || older_state::rewrite(&older)).await??;
     let opening = folders.clone();
     let secrets =
         tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))
@@ -839,11 +831,7 @@ async fn run() -> anyhow::Result<Exit> {
     let observability =
         Observability::init(server.clone(), bowerbird_core::build::commit(), started_at)?;
     secrets.log_opened();
-    renamed.log();
     rewritten.log();
-    if dropped {
-        tracing::info!("settings no longer there dropped from settings.yaml");
-    }
     let with = secrets.clone();
     // After logging is up: the Config load warns of each item it leaves out.
     let App {
