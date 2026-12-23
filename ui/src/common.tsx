@@ -471,7 +471,7 @@ export function NotFound({ back = { to: "/", label: "Library" } }: { back?: { to
 }
 
 /**
- * An operation's refusal, its whole message as text: a `?` is for a place with no room (design language rule 30). Its `hint`
+ * An operation's refusal, its whole message as text, never behind a `?` (design language rule 30). Its `hint`
  * is for agents. `children`: lines of `.error-message`, where the refusal is not one OperationError.
  */
 /** `error` with `children`: its words, then what can be done about it. */

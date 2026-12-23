@@ -7,6 +7,8 @@ This page keeps Bowerbird's text easy to read. Read it before you write anything
   <img src="../diagrams/writing-light.svg" alt="Four questions for each sentence: does the reader need it, is each word simple, is it one idea in the order you would say it, is it true. A no means cut it or rewrite it. Page text and tooltips then go through copy-check in CI.">
 </picture>
 
+Page text also follows [the first rules](../design-language.md#the-first-rules) of the design language: what may stand on a page, what goes in a tooltip, and how it is worded.
+
 Write a first draft, then ask these questions of each sentence. The first draft is always too long.
 
 ## The rules
