@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   changesOf,
+  dragFrom,
+  draggedTo,
   fileMarked,
   footerOf,
   keepMarked,
@@ -14,6 +16,7 @@ import {
   targetSide,
   tidied,
   titlesOf,
+  toggled,
   type Marks,
 } from "../src/organizer.ts";
 import type { FileCopy, Finding, ListedTitle } from "../src/types.ts";
@@ -26,6 +29,37 @@ const listed = (...rows: ListedTitle[]) => new Map(rows.map((row) => [row.title.
 
 const [mine, other] = ["films", "archive"].map((media_path_id) => ({ media_path_id, path: `${media_path_id}/Dune.mkv` }) as FileCopy);
 const duplicate = finding("copy", { kind: "duplicate", files: [mine, other] });
+
+test("a click picks one row more, and unpicks a picked one alone", () => {
+  let picked = new Set<string>();
+  for (const [click, left] of [["a", "a"], ["c", "ac"], ["b", "acb"], ["c", "ab"], ["a", "b"], ["b", ""]] as const) {
+    picked = toggled(picked, click);
+    assert.equal([...picked].join(""), left, `after ${click}`);
+  }
+});
+
+test("a drag picks each row it passes from an unpicked one, and unpicks each from a picked one", () => {
+  const rows = ["a", "b", "c", "d", "e", "f"];
+  const cases: [string, string, string[], string][] = [
+    ["down, over a picked row", "c", ["b", "c", "d"], "bcd"],
+    ["up", "", ["d", "c", "b"], "bcd"],
+    ["fast, past rows with no event of their own", "", ["b", "e"], "bcde"],
+    ["back again: what it passed stays picked", "", ["b", "d", "c"], "bcd"],
+    ["back past where it started", "", ["c", "d", "a"], "abcd"],
+    ["from a picked row, over an unpicked one", "abde", ["b", "c", "d"], "ae"],
+    ["its last row left the list", "", ["a", "b", "gone", "c"], "abc"],
+  ];
+  for (const [name, before, [start, ...path], after] of cases) {
+    let picked = new Set(before);
+    let drag = dragFrom(picked, start);
+    for (const id of path) {
+      picked = draggedTo(picked, drag, rows, id);
+      drag = { ...drag, at: id };
+      picked.delete("gone");
+    }
+    assert.equal([...picked].sort().join(""), after, name);
+  }
+});
 
 test("a second click clears the mark, and so does a click on what the row already has", () => {
   const dune = row("dune", { findings: [finding("file"), duplicate] });

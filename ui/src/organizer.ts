@@ -21,6 +21,31 @@ export type Mark = {
 };
 export type Marks = Record<TitleId, Mark>;
 
+/** A click on a row: picks it, or unpicks it when it is picked. The other rows stay as they are. */
+export function toggled(picked: ReadonlySet<TitleId>, id: TitleId): Set<TitleId> {
+  const next = new Set(picked);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
+/** A drag over rows: the row it is on, and whether it picks. It unpicks when it started on a picked row. */
+export type Drag = { at: TitleId; picks: boolean };
+
+export const dragFrom = (picked: ReadonlySet<TitleId>, id: TitleId): Drag => ({ at: id, picks: !picked.has(id) });
+
+/** The drag moved to row `id`: every row of `shown` from its last one to there takes what it does, those a fast pointer skipped too. */
+export function draggedTo(picked: ReadonlySet<TitleId>, drag: Drag, shown: TitleId[], id: TitleId): Set<TitleId> {
+  const next = new Set(picked);
+  const [from, to] = [shown.indexOf(drag.at), shown.indexOf(id)];
+  // The row it was on may leave the list meanwhile: then only the new one counts.
+  const passed = from < 0 || to < 0 ? [id] : shown.slice(Math.min(from, to), Math.max(from, to) + 1);
+  for (const one of passed) {
+    if (drag.picks) next.add(one);
+    else next.delete(one);
+  }
+  return next;
+}
+
 const noFiles = (mark: Mark) => !mark.files || Object.keys(mark.files).length === 0;
 const noKeeps = (mark: Mark) => !mark.keeps || Object.keys(mark.keeps).length === 0;
 const empty = (mark: Mark) => !mark.profile && !mark.mediaPath && mark.locked === undefined && !mark.remove && noFiles(mark) && noKeeps(mark);

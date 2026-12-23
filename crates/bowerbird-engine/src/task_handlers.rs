@@ -49,9 +49,19 @@ pub(crate) trait TaskHandler: Send + Sync {
     /// Its change, `kind` included.
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema;
 
-    /// Work Bowerbird queues for every Title or Media path, never `task_add`: at most one
-    /// queued or running per Title or Media path, and run after every kind that is not.
+    /// Work queued for every Title or Media path: at most one queued or running per Title or
+    /// Media path, and run after every kind that is not.
     fn bulk(&self) -> bool {
+        false
+    }
+
+    /// `task_add` takes it.
+    fn added(&self) -> bool {
+        !self.bulk()
+    }
+
+    /// It does nothing but search, so `task_add` takes it only with `search`.
+    fn only_searches(&self) -> bool {
         false
     }
 
@@ -67,7 +77,7 @@ pub(crate) trait TaskHandler: Send + Sync {
     }
 
     /// When added by `task_add`: refused, or its Tasks, each keeping what the plan read. A
-    /// bulk kind keeps the default: `add_tasks` refuses it before any plan.
+    /// kind not `added` keeps the default: `add_tasks` refuses it before any plan.
     fn plan<'a>(
         &'a self,
         _: &'a Engine,
@@ -815,7 +825,7 @@ pub(crate) const SEARCH_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 /// Why a Title's search quit.
 pub(crate) const SEARCH_QUIT: &str = "the search did not end in an hour";
 
-/// #2792: searches one Title once, after it is adopted, and waits for the
+/// #2792: searches one Title once, for what is missing and for better files, and waits for the
 /// search: so the queue hands the Trackers one such Title at a time, behind a person's asks.
 /// While its Trackers' limits take no search it is queued again and waits (#3179).
 pub(crate) struct TitleSearchTask;
@@ -837,6 +847,49 @@ impl TaskHandler for TitleSearchTask {
 
     fn bulk(&self) -> bool {
         true
+    }
+
+    fn added(&self) -> bool {
+        true
+    }
+
+    fn only_searches(&self) -> bool {
+        true
+    }
+
+    /// Refused where it would search nothing, so the person sees which Titles are left out.
+    fn plan<'a>(
+        &'a self,
+        engine: &'a Engine,
+        change: &'a TaskChange,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
+        Box::pin(async move {
+            let TitleSearchChange { title_id } = read(change).map_err(invalid)?;
+            let (waiting, id) = (change.clone(), title_id.clone());
+            let (queued, locked) = (engine.inner.store)
+                .call(move |c| {
+                    Ok((
+                        task::kind_has_task(c, &waiting)?,
+                        want::title(c, &id)?.locked,
+                    ))
+                })
+                .await?;
+            let refused = |why: &str| Err(OperationError::new(ErrorKind::Conflict, why));
+            if queued {
+                return refused(QUEUED_ALREADY);
+            }
+            if (engine.searched_once([title_id].into()).await?).is_empty() {
+                return refused(if locked {
+                    "Locked"
+                } else {
+                    "nothing to search"
+                });
+            }
+            let mut task = TaskRecord::new(change.clone(), by);
+            task.searches = Some(1);
+            Ok(vec![task])
+        })
     }
 
     fn searches(&self) -> bool {
@@ -1070,21 +1123,6 @@ impl Engine {
             .collect();
         let queued = self.queue_tasks(tasks).await?;
         Ok(u32::try_from(queued.len()).unwrap_or(u32::MAX))
-    }
-
-    /// Search for Upgrades: a `title.search` Task for each of `title_ids` a search would search
-    /// now, for what is missing and for better files. With `plan` it queues none. How many.
-    pub async fn search_for_upgrades(
-        &self,
-        title_ids: Vec<TitleId>,
-        plan: bool,
-        by: &str,
-    ) -> Result<u32, OperationError> {
-        let searching = self.searching_titles(title_ids).await?;
-        if plan {
-            return Ok(u32::try_from(searching.len()).unwrap_or(u32::MAX));
-        }
-        self.queue_searches(searching, by).await
     }
 
     /// What `title_refresh` without a `title_id` queues through.

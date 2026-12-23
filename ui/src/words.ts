@@ -137,13 +137,13 @@ export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
 export const REMOVED_LABEL = "Removed";
 
 /** What a Save or Add button says once its save worked. */
-export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Add: "Added", "Switch to Active": "Switched" } as const;
+export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Add: "Added", Search: "Searching", "Switch to Active": "Switched" } as const;
 
 /** The Tuner's Save, when only its last step failed. */
 export const DEFAULT_NOT_SAVED = "Saved, but not the default Profile";
 
 /** What the same button reads while its request runs. */
-export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Add: "Adding…", "Switch to Active": "Switching…" } as const;
+export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Add: "Adding…", Search: "Searching…", "Switch to Active": "Switching…" } as const;
 
 /** The save button while what it would do is asked. */
 export const CHECKING_LABEL = "Checking…";

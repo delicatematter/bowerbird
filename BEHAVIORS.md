@@ -654,6 +654,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Asking from the film's or show's page searches at once.
   - Unlocking a film or show searches at once (2.10).
   - A change of many films and shows in Organize Library, or a save on the Tuner, starts them unless you switch them off (8.40, 2.20).
+  - Search in Organize Library searches the films and shows you picked (8.40).
   - You can start a search of the library from the Tuner (3.43).
   - Replace in Library Doctor searches for another file (8.48).
 
@@ -2130,9 +2131,13 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A click on another profile, another media path, Locked or Remove marks the row. A second click clears the mark. A mark changes nothing until Apply. It is orange, like every change not yet applied, and the row's profile or media path now stays visible as a ring.
 
   You can mark many rows at once:
-  - A click on a title picks its row. Shift picks a range, and Command adds one more.
-  - Arrow keys move, and Space picks. Pick all and Unpick stand in the toolbar, with the count of rows shown and picked.
+  - A click on a row picks it, and a click on a picked row unpicks it. The other rows stay as they are. Shift and a click picks a range.
+  - A drag from an unpicked row picks every row it passes. A drag from a picked row unpicks them. A press on a column's control starts no drag.
+  - Arrow keys move, and Space picks or unpicks.
+  - Pick all and Pick none stand over Kind and Title, with the count of rows shown and picked, Run Doctor and Search. Apply stands over Remove. In a narrow window they share a line over the names.
   - A click on a column then marks every picked row. A click on Locked makes them all the opposite of what the clicked row shows.
+
+  Search looks for missing and better files (3.3) for the picked rows, and says how many are picked. With none picked it is off. It first lists what it will search, and what it leaves out with the reason: Locked, queued already, or nothing to search. Confirming queues one search for each (8.43). An agent cannot start it.
 
   A mark on a row the filters hide still counts. Unmark all clears every mark, and so does Back to Library. Leaving the page with marks asks first.
 
@@ -2151,7 +2156,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A row shows its Tasks while they wait or run, such as `Unlock queued`, or `Move 1 / 3` for several. It shows Failed after any fails. Once all are done it shows nothing, and the mark is gone.
 
   Library Doctor works in this table too (8.48).
-  - Tests: #2685: `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title` (`crates/bowerbird-engine/tests/tasks.rs`); `a_change_of_many_titles_with_its_searches_off_searches_nothing`, `an_agents_change_of_many_titles_starts_no_search` (`crates/bowerbird-engine/tests/profile_searches.rs`); marks, Apply's list and the footer: `ui/scripts/organizer.test.ts`
+  - Tests: #2685: `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title` (`crates/bowerbird-engine/tests/tasks.rs`); `a_change_of_many_titles_with_its_searches_off_searches_nothing`, `an_agents_change_of_many_titles_starts_no_search`, `a_search_of_many_titles_searches_each_unlocked_one_once_and_only_for_a_person` (`crates/bowerbird-engine/tests/profile_searches.rs`); picks, marks, Apply's list and the footer: `ui/scripts/organizer.test.ts`
   - Code: `Library` (`ui/src/pages/Library.tsx`), `Organizer` (`ui/src/pages/Organizer.tsx`), `ui/src/organizer.ts`, the Organizer section of `ui/src/style.css`
 - **8.41** `title_list` gives these facts for each film and show, and the Library and the Organizer read them:
   - The media path it is listed under.
@@ -2174,10 +2179,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - `title.set_profile` and `title.set_locked`: a new profile, and Locked on or off.
   - `file.replace`, `file.ignore` and `file.keep`: what you do about a wrong file (8.48).
 
-  Bowerbird queues bulk work itself. It runs after every other kind:
+  Bulk work runs after every other kind:
   - `media_path.scan`: one per media path, for a scan you ask for, the scan schedule or an added media path (8.2).
   - `title.refresh`: one per show, when you ask to look up every show again.
-  - `title.search`: the one search a scan queues for a film or show (8.8).
+  - `title.search`: one per film or show, for Search in Organize Library (8.40) and a save on the Tuner that starts its searches (2.20).
   - `title.preview`: one per film or show, for a search of the Library after a change on the Tuner (3.43).
 
   A film, show or media path has at most one Task of a bulk kind queued or running. So a schedule that fires while its Tasks still wait queues none twice. Anything else you ask for waits only for what already runs, not for the bulk work queued.

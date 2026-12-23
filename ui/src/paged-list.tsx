@@ -327,7 +327,7 @@ export function Choice<V extends string>(props: {
 }
 
 /** Every list's toolbar (rule 33): the name and the sort, then Filters, which opens a second row of the other filters; `actions` at the end. */
-export function FilterBar({ children, filters, actions }: { children: ReactNode; filters?: ReactNode; actions?: ReactNode }) {
+export function FilterBar({ children, filters }: { children: ReactNode; filters?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
@@ -340,7 +340,6 @@ export function FilterBar({ children, filters, actions }: { children: ReactNode;
             Filters
           </button>
         )}
-        {actions && <span className="toolbar-end">{actions}</span>}
       </div>
       {open && filters && (
         <div id={id} className="toolbar-row filter-fields">

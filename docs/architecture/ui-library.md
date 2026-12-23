@@ -54,7 +54,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** people miss the link.
 
 ### Organize is a mode of the Library, with its marks in the page
-**Chose:** Organize, beside Scan, draws the Library's rows as a table (`/?organize`, #2758). The Library's filters, search and sort choose its rows, and only the rows in view are drawn (#2695). Marks stay in the page until Apply sends them as one `task_add`. Going back drops them, and leaving with marks asks first.
+**Chose:** Organize, beside Scan, draws the Library's rows as a table (`/?organize`, #2758). The Library's filters, search and sort choose its rows, and only the rows in view are drawn (#2695). Marks stay in the page until Apply sends them as one `task_add`. Going back drops them, and leaving with marks asks first. What acts on rows stands in the names band, over Kind and Title, and Apply over Remove (`useBand`), so it is next to the rows.
 **Over:** a page of its own with its own filters; marks kept in the browser or on the server (#2660); a denser row than other lists.
 **Because:** one set of filters serves both views. A mark is worth keeping only until it is applied. The same rows as every other list mean fewer on a screen, and no page that looks foreign.
 **Revisit if:** too few rows on a screen slows real use.

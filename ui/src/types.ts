@@ -316,6 +316,9 @@ export type AddedChange = {
   drop: FileAt[];
   keep: FileAt;
   kind: "file.keep";
+} | {
+  kind: "title.search";
+  title_id: TitleId;
 };
 
 /** A file the scan recorded as a media file. */

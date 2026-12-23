@@ -19,6 +19,8 @@ import { useSettings } from "./SettingsBlocks";
 import {
   applyWords,
   changesOf,
+  dragFrom,
+  draggedTo,
   duplicateOf,
   fileMarked,
   keepMarked,
@@ -33,6 +35,8 @@ import {
   targetSide,
   tidied,
   titlesOf,
+  toggled,
+  type Drag,
   type FileMark,
   type Marks,
   type Pair,
@@ -49,8 +53,10 @@ const KEYS = [
   ["Shift ↑ ↓", "Pick a range"],
   ["Space", "Pick"],
   ["⌘A", "Pick all shown"],
-  ["Esc", "Unpick"],
-  ["Click a Title", "Pick; Shift a range, ⌘ one more"],
+  ["Esc", "Pick none"],
+  ["Click", "Pick or unpick"],
+  ["Drag", "Pick or unpick many"],
+  ["Shift click", "Pick a range"],
 ];
 
 /** A column: its CSS width, the least it takes in px, and whether it stays in place as the list scrolls sideways. */
@@ -157,14 +163,13 @@ export type MarksState = [Marks, Dispatch<SetStateAction<Marks>>];
 
 /**
  * `shown`, the rows the Library's filters and sort keep, drawn as the Organizer's table. Marks, the plan and the footer
- * read every held Title in `rows`, so a mark on a row the filters hide still counts. `bar` draws the Library's toolbar
- * with Apply at its end.
+ * read every held Title in `rows`, so a mark on a row the filters hide still counts. `bar` is the Library's toolbar.
  */
 export function Organizer(props: {
   rows: ListedTitle[];
   shown: ListedTitle[];
   marks: MarksState;
-  bar: (actions: ReactNode) => ReactNode;
+  bar: ReactNode;
   /** After Run Doctor queued its scans: the list sorts findings first. */
   onDoctor: () => void;
   /** How many findings the Library holds now, read again. */
@@ -182,7 +187,7 @@ export function Organizer(props: {
   if (choices.status !== "ready" || mediaPaths.status !== "ready") {
     return (
       <>
-        {props.bar(null)}
+        {props.bar}
         {failed?.status === "failed" ? <ErrorBox error={failed.error} /> : <Loading />}
       </>
     );
@@ -234,7 +239,7 @@ function Board(props: {
   shown: ListedTitle[];
   marks: MarksState;
   deleting: boolean;
-  bar: (actions: ReactNode) => ReactNode;
+  bar: ReactNode;
   onDoctor: () => void;
   /** How many findings the Library holds now, read again. */
   findings: () => Promise<number>;
@@ -258,6 +263,8 @@ function Board(props: {
   // The focused row is outlined only while the keys move it; a click leaves nothing behind.
   const [keyed, setKeyed] = useState(false);
   const anchor = useRef(-1);
+  // A press on a row, a drag once it reaches another; `moved` keeps the click that ends it from picking.
+  const drag = useRef<Drag & { moved: boolean }>(undefined);
   // A refusal shows until its row's mark changes.
   const [refused, setRefused] = useState<Map<TitleId, { why: string; mark: string }>>(new Map());
   const refusal = (id: TitleId) => {
@@ -265,6 +272,7 @@ function Board(props: {
     return kept && kept.mark === JSON.stringify(marks[id] ?? {}) ? kept.why : undefined;
   };
   const [planning, setPlanning] = useState(false);
+  const [searching, setSearching] = useState(false);
   // The one row whose files are listed under it (#2928).
   const [opened, setOpened] = useState<TitleId>();
 
@@ -276,7 +284,8 @@ function Board(props: {
   const box = useRef<HTMLDivElement>(null);
   const heads = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
-  const bandHeight = useBandHeight(band, [...profileIds, ...pathIds]);
+  const tools = useRef<HTMLDivElement>(null);
+  const { height: bandHeight, room, over } = useBand(band, tools, [...profileIds, ...pathIds]);
   const openAt = opened === undefined ? -1 : shown.findIndex((row) => row.title.id === opened);
   // A duplicate's table has the base table's rows, so the open row takes the height it draws.
   const [drawn, setDrawn] = useState<{ id: TitleId; height: number }>();
@@ -316,7 +325,7 @@ function Board(props: {
   // The keys work as soon as the page draws, wherever focus is but in a field or a dialog.
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   keys.current = (event) => {
-    if (planning) return;
+    if (planning || searching) return;
     const where = event.target as HTMLElement | null;
     if (where?.closest?.("input, select, textarea, button, [role=dialog]")) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") {
@@ -345,11 +354,8 @@ function Board(props: {
     if (event.key === " ") {
       event.preventDefault();
       setKeyed(true);
-      const next = new Set(picked);
-      if (next.has(row.title.id)) next.delete(row.title.id);
-      else next.add(row.title.id);
       anchor.current = at;
-      setPicked(next);
+      setPicked(toggled(picked, row.title.id));
       return;
     }
   };
@@ -359,13 +365,41 @@ function Board(props: {
     return () => window.removeEventListener("keydown", listen);
   }, []);
 
+  const rowAt = (event: ReactMouseEvent) => {
+    const index = Number((event.target as HTMLElement).closest<HTMLElement>("[data-row]")?.dataset.row ?? -1);
+    return { index, row: shown[index] };
+  };
+  // A press on a control, or with a key held, starts no drag: its click does what it did.
+  const onMouseDown = (event: ReactMouseEvent) => {
+    const { index, row } = rowAt(event);
+    drag.current = undefined;
+    if (!row || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey) return;
+    if ((event.target as HTMLElement).closest("[data-mark], [data-open]")) return;
+    drag.current = { ...dragFrom(picked, row.title.id), moved: false };
+    anchor.current = index;
+  };
+  const onMouseMove = (event: ReactMouseEvent) => {
+    const from = drag.current;
+    if (!from) return;
+    // Let go outside the list.
+    if (!(event.buttons & 1)) {
+      drag.current = undefined;
+      return;
+    }
+    const { index, row } = rowAt(event);
+    if (!row || row.title.id === from.at) return;
+    setKeyed(false);
+    setPicked((before) => draggedTo(before, from, shown.map((one) => one.title.id), row.title.id));
+    setFocus(index);
+    drag.current = { ...from, at: row.title.id, moved: true };
+  };
+
   const onClick = (event: ReactMouseEvent) => {
     const element = event.target as HTMLElement;
-    const rowElement = element.closest<HTMLElement>("[data-row]");
-    if (!rowElement) return;
-    const index = Number(rowElement.dataset.row);
-    const row = shown[index];
-    if (!row) return;
+    const { index, row } = rowAt(event);
+    const dragged = drag.current?.moved;
+    drag.current = undefined;
+    if (!row || dragged) return;
     box.current?.focus({ preventScroll: true });
     if (element.closest("[data-open]")) {
       setOpened(opened === row.title.id ? undefined : row.title.id);
@@ -385,17 +419,10 @@ function Board(props: {
     }
     if (event.shiftKey && anchor.current >= 0) {
       setPicked(pickRange(anchor.current, index, picked));
-    } else if (event.metaKey || event.ctrlKey) {
-      const next = new Set(picked);
-      if (next.has(row.title.id)) next.delete(row.title.id);
-      else next.add(row.title.id);
-      anchor.current = index;
-      setPicked(next);
     } else {
-      const only = picked.size === 1 && picked.has(row.title.id);
-      setPicked(only ? new Set() : new Set([row.title.id]));
-      // The one row a plain click picks shows its files, so a finding's Replace and Ignore are a click away.
-      setOpened(!only && row.findings.length > 0 ? row.title.id : undefined);
+      setPicked(toggled(picked, row.title.id));
+      // The row a plain click picks shows its files, so a finding's Replace and Ignore are a click away.
+      if (!event.metaKey && !event.ctrlKey) setOpened(!picked.has(row.title.id) && row.findings.length > 0 ? row.title.id : undefined);
       anchor.current = index;
     }
     setFocus(index);
@@ -413,32 +440,38 @@ function Board(props: {
 
   return (
     <>
-      {props.bar(
-        <>
-          <span className="organizer-picks">
+      {props.bar}
+      <div className="organizer-card">
+        <div className="organizer-tools" data-over={over || undefined} style={over ? { height: bandHeight } : undefined}>
+          <div className="organizer-picks" ref={tools} style={over ? { width: room } : undefined}>
             <span className="organizer-count">
               <b>{shown.length}</b> shown
             </span>
             <span className="organizer-count">
-              <b>{pickedCount}</b> picked
+              <b style={{ minWidth: `${String(rows.length).length}ch` }}>{pickedCount}</b> picked
             </span>
             <ButtonSecondary onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>Pick all</ButtonSecondary>
             <ButtonSecondary disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
-              Unpick
+              Pick none
             </ButtonSecondary>
             <Help about="Keys" text={<KeyList />} />
-          </span>
-          <RunDoctor onRan={props.onDoctor} found={props.findings} />
-          <button type="button" disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
-            Unmark all
-          </button>
-          <ButtonPrimary disabled={!words} onClick={() => setPlanning(true)}>
-            Apply
-          </ButtonPrimary>
-        </>,
-      )}
-      <div className="organizer-card">
-        <div className="organizer-scroll" ref={box} tabIndex={0} aria-label="Titles" onClick={onClick} onContextMenu={onContextMenu}>
+            <span className="organizer-picks">
+              <RunDoctor onRan={props.onDoctor} found={props.findings} />
+              <ButtonSecondary disabled={pickedCount === 0} onClick={() => setSearching(true)}>
+                {pickedCount > 0 ? `Search ${pickedCount}` : "Search"}
+              </ButtonSecondary>
+            </span>
+          </div>
+          <div className="organizer-apply">
+            <ButtonSecondary disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
+              Unmark all
+            </ButtonSecondary>
+            <ButtonPrimary disabled={!words} onClick={() => setPlanning(true)}>
+              Apply
+            </ButtonPrimary>
+          </div>
+        </div>
+        <div className="organizer-scroll" ref={box} tabIndex={0} aria-label="Titles" onMouseDown={onMouseDown} onMouseMove={onMouseMove} onClick={onClick} onContextMenu={onContextMenu}>
           <div className="organizer-top" ref={heads} style={grid}>
             <div className="organizer-band" ref={band} style={{ height: bandHeight }}>
               {columns.map((column, index) => (
@@ -509,6 +542,7 @@ function Board(props: {
         </div>
         <Foot footer={footer} pending={words} />
       </div>
+      {searching && <SearchList rows={rows.filter((row) => picked.has(row.title.id))} onClose={() => setSearching(false)} />}
       {planning && (
         <ApplyList
           plan={plan}
@@ -597,20 +631,36 @@ const SLANT = (55 * Math.PI) / 180;
 const LINE = 16;
 const BAND_PAD = 10;
 
-/** The band's height from its longest name, measured once the names are drawn. */
-function useBandHeight(band: RefObject<HTMLDivElement | null>, names: string[]): number | undefined {
-  const [height, setHeight] = useState<number>();
+/** The least room over Kind and Title that takes the buttons, in two rows. */
+const TOOLS_ROOM = 380;
+
+/**
+ * The band over the head: its height, from its longest name and the buttons, and the room over Kind and Title. The
+ * buttons stand `over` those heads where they fit; else they have a line of their own over the names.
+ */
+function useBand(band: RefObject<HTMLDivElement | null>, tools: RefObject<HTMLDivElement | null>, names: string[]) {
+  const [sizes, setSizes] = useState<{ height?: number; room: number; over: boolean }>({ room: 0, over: false });
   const key = names.join("\n");
   useLayoutEffect(() => {
+    const [row, buttons] = [band.current, tools.current];
+    if (!row || !buttons) return;
     const measure = () => {
-      const widths = [...(band.current?.querySelectorAll<HTMLElement>(".slant-name") ?? [])].map((name) => name.offsetWidth);
-      setHeight(Math.ceil(Math.max(0, ...widths) * Math.sin(SLANT) + LINE * Math.cos(SLANT)) + BAND_PAD);
+      const widths = [...row.querySelectorAll<HTMLElement>(".slant-name")].map((name) => name.offsetWidth);
+      const slanted = Math.ceil(Math.max(0, ...widths) * Math.sin(SLANT) + LINE * Math.cos(SLANT)) + BAND_PAD;
+      const room = (row.children[2] as HTMLElement | undefined)?.offsetLeft ?? 0;
+      const over = room >= TOOLS_ROOM;
+      const height = over ? Math.max(slanted, buttons.offsetHeight) : slanted;
+      setSizes((before) => (before.height === height && before.room === room && before.over === over ? before : { height, room, over }));
     };
     measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    observer.observe(buttons);
     // Names measured in the fallback font come out short: measure again once the page's font is in.
     void document.fonts.ready.then(measure);
+    return () => observer.disconnect();
   }, [key]);
-  return height;
+  return sizes;
 }
 
 function Cell(props: {
@@ -851,6 +901,64 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
             </button>
           </>
         )}
+      </div>
+    </Modal>
+  );
+}
+
+/** What Search asks first: each picked Title it searches for missing and better files, and why one is left out. */
+function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => void }) {
+  const saving = useSaving("Search", true); // Each row says its Task.
+  const busy = saving.now === "running";
+  const [error, setError] = useState<OperationError>();
+  const [asked] = useState(rows);
+  const [planned, setPlanned] = useState<TaskAdded[]>();
+  const add = (plan: boolean) =>
+    call<TaskAddOutput>("task_add", { changes: asked.map(({ title }): AddedChange => ({ kind: "title.search", title_id: title.id })), plan, search: !plan });
+  useEffect(() => {
+    let current = true;
+    add(true).then(
+      ({ items }) => current && setPlanned(items),
+      (failed: unknown) => current && setError(toOperationError(failed)),
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  const search = () => {
+    setError(undefined);
+    return add(false).then(
+      () => {
+        announceChange();
+        onClose();
+        return {};
+      },
+      (failed: unknown) => {
+        setError(toOperationError(failed));
+        return false as const;
+      },
+    );
+  };
+  const refused = (i: number) => planned?.[i]?.refused;
+  const searched = asked.filter((_, i) => planned && !refused(i));
+  const left = asked.flatMap((row, i): [ListedTitle, string][] => (refused(i) ? [[row, refused(i) ?? ""]] : []));
+  return (
+    <Modal label="Search" className="organizer-dialog" busy={busy} onClose={onClose}>
+      <h2>Search</h2>
+      {planned ? (
+        <div className="apply-list">
+          <Group head={`Searches · ${searched.length}`} lines={searched.map((row) => [row, ""])} />
+          <Group head={`Not searched · ${left.length}`} lines={left} />
+        </div>
+      ) : (
+        !error && <Loading />
+      )}
+      {error && <ErrorBox error={error} />}
+      <div className="apply-actions">
+        <SaveButton submit="Search" saving={saving} disabled={searched.length === 0} onSave={search} />
+        <button type="button" disabled={busy} onClick={onClose}>
+          Cancel
+        </button>
       </div>
     </Modal>
   );

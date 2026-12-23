@@ -119,7 +119,7 @@ impl JsonSchema for TaskChange {
     }
 }
 
-/// A change `task_add` takes: of a kind that is not bulk.
+/// A change `task_add` takes ([`TaskHandler::added`]).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(transparent)]
 pub struct AddedChange(pub TaskChange);
@@ -131,7 +131,7 @@ impl JsonSchema for AddedChange {
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         let kinds: Vec<Value> = (HANDLERS.iter())
-            .filter(|handler| !handler.bulk())
+            .filter(|handler| handler.added())
             .map(|handler| handler.schema(generator).to_value())
             .collect();
         json_schema!({"oneOf": kinds})
@@ -1115,13 +1115,19 @@ impl Engine {
     ) -> Result<Vec<TaskAdded>, OperationError> {
         let mut handlers = Vec::new();
         for change in &changes {
-            let handler = (self.handler(&change.kind).filter(|handler| !handler.bulk()))
+            let handler = (self.handler(&change.kind).filter(|handler| handler.added()))
                 .ok_or_else(|| {
                     OperationError::new(
                         ErrorKind::InvalidInput,
                         format!("no Task kind {}", change.kind),
                     )
                 })?;
+            if handler.only_searches() && !search && !plan {
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    format!("{} needs search", change.kind),
+                ));
+            }
             handlers.push(handler);
         }
         let _queuing = (self.queuing(changes.iter().filter_map(|c| c.title_id.clone()))).await;
@@ -1637,7 +1643,7 @@ impl Operation for TaskAdd {
     const NAME: &'static str = "task_add";
     const DESCRIPTION: &'static str = "Queue changes to Titles as Tasks, run in order: \
         title.set_profile or title.set_locked (as title_set), file.move (title_move; a Task per file), \
-        title.remove (title_remove), file.replace, file.ignore or file.keep. Each is planned now and refused as its operation would \
+        title.remove (title_remove), file.replace, file.ignore, file.keep, or title.search (a person only). Each is planned now and refused as its operation would \
         refuse it.";
     type Input = TaskAddInput;
     type Output = TaskAddOutput;

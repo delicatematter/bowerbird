@@ -106,7 +106,7 @@ Tables `task_counts` and `task_title_counts` hold the counts of each run and Tit
 ### Bulk work is Tasks of bulk kinds, which run after the rest
 **Chose:** a handler marked `bulk` ([#2690]):
 
-- is never taken by `task_add`
+- is never taken by `task_add`, except `title.search` (`TaskHandler::added`)
 - has at most one queued or running Task per kind and Title or Media path (`kind_has_task`)
 - runs after every other kind
 
@@ -120,7 +120,7 @@ A scan's quit rule counts reads for the whole process (`entries_read`), so a sca
 **Revisit if:** one Media path's scan often holds up work a person queued. That would need a scan split per folder.
 
 ### One search per Title of many is a bulk Task
-**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does ([#2792]). A Tuner save with its searches on queues one for each Title it judges anew. A scan queues none. A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task-3179).
+**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does ([#2792]). A Tuner save with its searches on queues one for each Title it judges anew. Organize's Search queues one for each picked Title through `task_add`, whose plan refuses a Title with nothing to search, so its Preview says which are left out. `task_add` refuses it without `search`, as the search is all it does. A scan queues none. A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task-3179).
 **Over:** searching at once, outside the queue; a Task per scan.
 **Because:** a large Library would otherwise start one search per Title at once. Behind the work people queue, they keep to each Tracker's pace.
 **Revisit if:** these searches leave a Tracker no calls for its Feed.

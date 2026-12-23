@@ -2009,13 +2009,6 @@ td .field-error {
   color: var(--selected-ink);
 }
 
-.toolbar-end {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-5);
-  margin-left: auto;
-}
-
 .filter-check {
   display: inline-flex;
   align-items: center;
@@ -6564,7 +6557,39 @@ td.row-actions {
   justify-content: center;
 }
 
-.organizer-picks {
+/* What acts on the rows and marks stands right over the head: over Kind and Title, and Apply over Remove. In a window
+   too narrow for that it has a line of its own over the names (useBand). */
+.organizer-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.organizer-card {
+  position: relative;
+}
+
+.organizer-tools[data-over] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: calc(var(--layer-raised) + 4);
+  flex-wrap: nowrap;
+  gap: 0;
+  pointer-events: none;
+}
+
+.organizer-tools[data-over] > * {
+  padding-bottom: var(--space-5);
+  pointer-events: auto;
+}
+
+.organizer-picks,
+.organizer-apply {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -6577,7 +6602,9 @@ td.row-actions {
 }
 
 .organizer-count b {
+  display: inline-block;
   color: var(--ink);
+  text-align: right;
   font-weight: 600;
 }
 

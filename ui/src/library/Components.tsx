@@ -356,7 +356,6 @@ export function Components() {
                 </label>
               </>
             }
-            actions={<button type="button">Scan</button>}
           >
             <TextFilter label="Filter by name" value={name} onChange={setName} />
             <Choice label="Sort" value={sort} options={[{ label: "Recently added", value: "added" }, { label: "Name", value: "name" }]} onChange={setSort} />

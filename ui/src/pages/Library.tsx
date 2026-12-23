@@ -178,11 +178,9 @@ export function Library() {
   // A sort only Organize or watch data has reads as the default without it.
   const sortKept = filters.sort === FINDINGS_SORT.value ? filters.organize : watching || filters.sort !== WATCHED_SORT.value;
   const sortShown = sortKept ? filters.sort : SORTS[0].value;
-  const bar = (actions: ReactNode) =>
-    !none && (
+  const bar = !none && (
       <>
         <FilterBar
-          actions={actions}
           filters={
             <>
               <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />
@@ -262,7 +260,7 @@ type Shared = {
   whole: ListedTitle[] | undefined;
   summary: ReactNode;
   tabRow: ReactNode;
-  bar: (actions: ReactNode) => ReactNode;
+  bar: ReactNode;
   mediaPath: string;
   setFilters: (next: Partial<LibraryFilter>) => void;
 };
@@ -306,7 +304,7 @@ function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | und
   return (
     <section>
       {head}
-      {props.bar(null)}
+      {props.bar}
       {empty && (props.clear ? <NoMatches clear={props.clear} /> : <Empty title="No Titles" />)}
       <ul className="grid">
         {cards.map((summary) => (

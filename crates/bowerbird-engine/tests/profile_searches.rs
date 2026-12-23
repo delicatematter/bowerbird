@@ -36,6 +36,15 @@ fn tracker_key() -> RateLimitKey {
     RateLimitKey::Indexer(IndexerId::new("tracker"))
 }
 
+fn agent() -> CallContext {
+    CallContext {
+        caller: Caller::Token {
+            user: UserId::generate(),
+            token: TokenId::generate(),
+        },
+    }
+}
+
 /// When each call went, and for which Title.
 type Calls = Arc<Mutex<Vec<(Instant, String)>>>;
 
@@ -469,15 +478,9 @@ async fn an_agents_change_of_many_titles_starts_no_search() {
     let lib = Lib::new();
     let title_id = lib.held("Amber Field", 0).await;
     let ask = |search: bool| {
-        let context = CallContext {
-            caller: Caller::Token {
-                user: UserId::generate(),
-                token: TokenId::generate(),
-            },
-        };
         let changes = set_uhd(std::slice::from_ref(&title_id));
         let input = json!({"changes": changes, "search": search});
-        lib.registry.call(context, "task_add", input)
+        lib.registry.call(agent(), "task_add", input)
     };
     let refused = ask(true).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Forbidden);
@@ -489,25 +492,48 @@ async fn an_agents_change_of_many_titles_starts_no_search() {
     assert_eq!(lib.jobs_made().await, 0);
 }
 
-/// Search for Upgrades: each film whose file a better Release may replace is searched once, and a
-/// Locked one is not. A plan counts them and queues nothing.
+/// Organize's Search: each film whose file a better Release may replace is searched once. A Locked
+/// one is refused, and so is one waiting already. A plan queues nothing, and neither does a list
+/// without `search` or an agent's.
 #[tokio::test(start_paused = true)]
-async fn search_for_upgrades_searches_each_unlocked_title_once() {
+async fn a_search_of_many_titles_searches_each_unlocked_one_once_and_only_for_a_person() {
     let lib = Lib::new();
     let met = lib.held("Amber Field", 0).await;
     let below = lib.held_at("Birch Lane", 1, "720p").await;
     let locked = lib.held_at("Cedar Point", 2, "720p").await;
     lib.call("title_set", json!({"title_id": locked, "locked": true}))
         .await;
-    let titles = vec![met, below, locked];
-    let planned = lib
-        .engine
-        .search_for_upgrades(titles.clone(), true, "local");
-    assert_eq!(planned.await.unwrap(), 2);
-    assert!(lib.states().await.is_empty(), "a plan queues nothing");
+    let changes: Vec<Value> = [met, below, locked]
+        .map(|title_id| json!({"kind": "title.search", "title_id": title_id}))
+        .into();
+    let refusals = |answer: &Value| -> Vec<Value> {
+        let items = answer["items"].as_array().unwrap().iter();
+        items.map(|item| item["refused"].clone()).collect()
+    };
+    let left_out = [Value::Null, Value::Null, json!("Locked")];
 
-    let queued = lib.engine.search_for_upgrades(titles, false, "local");
-    assert_eq!(queued.await.unwrap(), 2);
+    let plan = json!({"changes": changes, "plan": true});
+    let planned = lib.call("task_add", plan).await;
+    assert_eq!(refusals(&planned), left_out, "{planned}");
+    assert_eq!(planned["items"][0]["searches"], 1, "{planned}");
+
+    for (search, why) in [
+        (true, ErrorKind::Forbidden),
+        (false, ErrorKind::InvalidInput),
+    ] {
+        let input = json!({"changes": changes, "search": search});
+        let refused = lib.registry.call(agent(), "task_add", input).await;
+        assert_eq!(refused.unwrap_err().kind, why, "search {search}");
+    }
+    assert!(lib.states().await.is_empty(), "nothing queued so far");
+
+    let ask = json!({"changes": changes, "search": true});
+    let added = lib.call("task_add", ask.clone()).await;
+    assert_eq!(refusals(&added), left_out, "{added}");
+    let again = lib.call("task_add", ask).await;
+    let queued = json!("queued already");
+    assert_eq!(refusals(&again), [queued.clone(), queued, json!("Locked")]);
+
     lib.run_queue().await;
     assert_eq!(lib.states().await, ["done"; 2]);
     assert_eq!(lib.tracker.calls().len(), 4, "two calls a film");
