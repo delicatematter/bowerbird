@@ -16,7 +16,6 @@ export const STEPS = [
   { step: "missing", title: "Missing" },
   { step: "client", title: "Download client" },
   { step: "tracker", title: "Trackers" },
-  { step: "agent", title: "Agent" },
   { step: "complete", title: "Setup complete" },
 ] as const;
 export type Step = (typeof STEPS)[number]["step"];
@@ -41,13 +40,14 @@ export function stepAt(query: URLSearchParams, done: StepsDone, passed: Readonly
   return ended ? "arr" : nextStep(done, passed);
 }
 
-export type StepMark = "done" | "skipped";
+/** `failed`: the download client is set and does not answer. */
+export type StepMark = "done" | "skipped" | "failed";
 
 /**
  * Done once its setting holds. Skipped when a person went on without it, or setup ended.
  * No mark while `done` is undefined: not read yet.
  */
-export function stepMark(done: boolean | undefined, passed: boolean): StepMark | undefined {
+export function stepMark(done: boolean | undefined, passed: boolean): Exclude<StepMark, "failed"> | undefined {
   if (done === undefined) return undefined;
   return done ? "done" : passed ? "skipped" : undefined;
 }

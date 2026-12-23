@@ -323,7 +323,7 @@ h3,
 .attribution-line,
 .sign-in-form label,
 .sign-in-card .hint,
-.onboarding-steps,
+.setup-steps,
 .kind-slot label,
 .kind-slot p,
 .compare-read,
@@ -344,6 +344,7 @@ button.link.organizer-finding-word,
 }
 
 .type-tiny,
+.setup-step-word,
 .nav-count,
 button.help-mark {
   font-family: var(--text);
@@ -5217,45 +5218,137 @@ table.account-list {
   margin-left: 0;
 }
 
-.onboarding-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3) var(--space-8);
-  margin: 0 0 var(--space-8);
+/* Setup's steps: circles on a line that fills as they are done (setup-steps.tsx). */
+.setup-steps {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  margin: 0 0 var(--space-9);
   padding: 0;
   list-style: none;
-  counter-reset: step;
+  font-weight: 500;
+  line-height: 17px;
 }
 
-.onboarding-steps li {
-  counter-increment: step;
+.setup-steps li {
+  position: relative;
 }
 
-.onboarding-steps li::before {
-  content: counter(step) " ";
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
+.setup-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 13px;
+  right: 0;
+  left: 28px;
+  height: 2px;
+  background: var(--line-strong);
 }
 
-.onboarding-steps a {
+.setup-steps li.done::after {
+  background: var(--selected);
+}
+
+.setup-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-right: var(--space-4);
   color: var(--dim);
-}
-
-.onboarding-steps [aria-current] a {
-  color: var(--ink);
-  font-weight: 600;
-  text-decoration: underline 2px var(--ink);
-  text-underline-offset: 4px;
-}
-
-.onboarding-steps .step-mark {
-  margin-left: var(--space-3);
-  color: var(--faint);
+  text-decoration: none;
 }
 
 /* As a disabled button. */
-.onboarding-steps .step-closed {
+.setup-step.closed {
   opacity: 0.45;
+}
+
+.setup-step-sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius-round);
+  background: var(--black);
+  font-variant-numeric: tabular-nums;
+}
+
+.setup-step-sign svg {
+  width: 14px;
+  height: 14px;
+}
+
+li.done .setup-step-sign {
+  border-color: var(--selected);
+  color: var(--success);
+}
+
+li.failed .setup-step-sign {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+li.skipped .setup-step-sign {
+  border-style: dashed;
+}
+
+li.skipped .setup-step-sign::before {
+  content: "";
+  width: 8px;
+  height: 2px;
+  background: var(--dim);
+}
+
+li.current .setup-step-sign {
+  border-color: var(--selected);
+  background: var(--selected);
+  color: var(--selected-ink);
+  font-weight: 600;
+}
+
+li.current .setup-step-text {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+li:not(.current) > .setup-step:not(.closed):hover .setup-step-text {
+  color: var(--ink);
+}
+
+.setup-step-word {
+  display: block;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+li.skipped .setup-step-word {
+  color: var(--faint);
+}
+
+@media (max-width: 900px) {
+  .setup-steps {
+    display: flex;
+  }
+
+  .setup-steps li:not(:last-child) {
+    flex: 1;
+  }
+
+  .setup-step {
+    width: 28px;
+    padding: 0;
+  }
+
+  /* Read out, not drawn: the heading names the open step. */
+  .setup-step-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 /* Onboarding's Media paths step: one slot per kind, side by side. */

@@ -9,7 +9,7 @@ const without = (step: Step) => passed(...ASKED.filter((one) => one !== step));
 
 test("until setup is ended a person reaches no page but setup's own", () => {
   assert.deepEqual(PAGES.filter((path) => !closedBySetup({ unfinished: true }, path)), []);
-  for (const own of ["/start", "/start?step=agent", "/start#x"]) assert.equal(closedBySetup({ unfinished: true }, own), false, own);
+  for (const own of ["/start", "/start?step=tracker", "/start#x"]) assert.equal(closedBySetup({ unfinished: true }, own), false, own);
 });
 
 test("an install whose setup is over, or whose state cannot be read, has every page open", () => {
@@ -31,7 +31,7 @@ test("?step= opens that step; the last one only when it is its turn", () => {
   assert.equal(at("step=tracker", passed()), "tracker");
   assert.equal(at("", passed("arr")), "profiles", "the first still to do");
   assert.equal(at("step=gone", passed("arr", "profiles")), "import");
-  assert.equal(at("step=complete", without("agent")), "agent");
+  assert.equal(at("step=complete", without("tracker")), "tracker");
   assert.equal(at("step=complete", passed(...ASKED)), "complete");
   assert.equal(at("", passed(), true), "arr", "setup is over");
   assert.equal(at("step=complete", passed(), true), "complete", "setup is over");

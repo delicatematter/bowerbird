@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { ErrorBox, Loading, type Loaded, useAction, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, type Loaded, useAction, useLoad, useMediaPaths } from "../common";
 import type { LiveMessage } from "../live";
 import { DraftProvider, SecretNamesUnder, useDraft } from "../fields";
 import { SubmitButton } from "../form-hold";
@@ -10,16 +10,15 @@ import { IMPORTABLE } from "../import-rows";
 import { ImportScreen, importChanged } from "../import-screen";
 import { ARR_STEP_PATH, ASKED, STEPS, awaitSaved, importDone, nextStep, stepAt, stepMark, stepPath, type Step } from "../onboarding";
 import { enterStays } from "../modal";
-import { Link, navigate, redirect, useLocation } from "../router";
+import { navigate, redirect, useLocation } from "../router";
 import { say, sayDone } from "../notice";
 import { NO_ARR, allScanned, type Arr } from "../setup-arr";
 import { ButtonPrimary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
 import { at } from "../tree";
 import type { ClientState, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep } from "../types";
-import { Help, HintScope } from "../help";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, countOf, trackerOn, trackerState } from "../words";
-import { McpAddress, useTokens } from "./Account";
+import { HintScope } from "../help";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, countOf, trackerOn, trackerState } from "../words";
 import { ARR_SOURCES, ArrStep, importRunChanged, loadImport } from "./ArrStep";
 import { ClientHeadOf, useClientState } from "./Downloads";
 import { MediaPathsStep } from "./MediaPathsStep";
@@ -27,6 +26,7 @@ import { MissingStep } from "./MissingStep";
 import { ProfilesStep } from "./ProfilesStep";
 import { RemoveItem, SettingValues, useSettings } from "./SettingsBlocks";
 import { useKeyColumn } from "../key-column";
+import { SetupSteps, type SetupStep } from "../setup-steps";
 import { TableRow } from "../table-row";
 import { NewSite, TrackerTest } from "./TrackerPage";
 import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
@@ -36,18 +36,11 @@ export const onboardingChanged = (change: LiveMessage) =>
 
 export const loadOnboarding = () => call<OnboardingGetOutput>("onboarding_get");
 
-const TOKENS_PATH = "/settings/account";
-
-const PUBLIC_URL_PATH = "/settings/advanced?key=server.public_url";
-
-const AGENTS_GUIDE = "https://github.com/DelicateMatter/bowerbird#agents";
-
 /** Where a step's setting is set later: its Skip's Notice links there. */
 const SET_LATER: Partial<Record<Step, string>> = {
   tracker: "/settings/trackers",
   arr: ARR_STEP_PATH,
   client: "/settings/downloads",
-  agent: TOKENS_PATH,
 };
 
 /** A step's Skip; `left` is what stays as it is, as the step shows it. */
@@ -105,42 +98,26 @@ export function Onboarding({ mode }: { mode?: Mode }) {
     </button>
   );
   const open = ended || nextStep(done, passed) === "complete";
-  const states = ASKED.map((one) => {
-    const mark = stepMark(awaitSaved(done[one], finished.has(one)), passed.has(one) || (state.status === "ready" && state.value.skipped));
-    // A set client that does not answer reads its state word, not Skipped.
-    const word = one === "client" && client && client !== "ready" && client !== "off" ? CLIENT_STATE_WORDS[client] : mark && STEP_MARK_WORDS[mark];
-    return { step: one, word };
+  const steps = STEPS.map(({ step: one, title: name }): SetupStep => {
+    const to = stepPath(one);
+    if (one === "complete") return { title: name, to, closed: !open };
+    const failed = one === "client" && client && client !== "ready" && client !== "off" ? CLIENT_STATE_WORDS[client] : undefined;
+    const gone = passed.has(one) || (state.status === "ready" && state.value.skipped);
+    return { title: name, to, mark: failed ? "failed" : stepMark(awaitSaved(done[one], finished.has(one)), gone), word: failed };
   });
   // The list names the last step in full; its heading keeps every step's form.
   const heading = `Setup: ${step === "complete" ? "Complete" : title}`;
   const body = (
     <>
+      <SetupSteps steps={steps} current={stepPath(step)} />
       {step === "client" ? <ClientHeadOf title={heading} shown={shown} /> : <PageHead title={heading} />}
-      <ol className="onboarding-steps" aria-label="Steps">
-        {STEPS.map(({ step: one, title: name }) => {
-          const word = one === step ? undefined : states.find((each) => each.step === one)?.word;
-          return (
-            <li key={one} aria-current={one === step ? "step" : undefined}>
-              {one === "complete" && !open ? (
-                <span className="step-closed" aria-disabled="true">
-                  {name}
-                </span>
-              ) : (
-                <Link to={stepPath(one)}>{name}</Link>
-              )}
-              {word && <span className="step-mark"> {word}</span>}
-            </li>
-          );
-        })}
-      </ol>
       {step === "arr" && <ArrStep mode={mode} arr={arr} onArr={setArr} onNext={() => saved("profiles")} skip={skip()} />}
       {step === "profiles" && <ProfilesStep onNext={() => saved("paths")} />}
       {step === "paths" && <MediaPathsStep arr={arr} onArr={setArr} onNext={() => saved("import")} />}
       {step === "import" && <ImportScreen onDone={() => saved("missing")} />}
       {step === "missing" && <MissingStep onNext={() => saved("client")} onStep={go} />}
       {step === "client" && <ClientFields onNext={() => pass("tracker")} skip={skip()} />}
-      {step === "tracker" && <TrackerStep onNext={() => saved("agent")} skip={skip} />}
-      {step === "agent" && <AgentStep ended={ended} leaving={leaving.pending} onNext={() => pass()} skip={skip} />}
+      {step === "tracker" && <TrackerStep onNext={() => saved()} skip={skip} />}
       {step === "complete" && <CompleteStep ended={ended} />}
       {leaving.error && <ErrorBox error={leaving.error} />}
     </>
@@ -183,7 +160,6 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | 
   const settings = useSettings();
   const media = useMediaPaths();
   const waiting = useLoad("library_unmatched:waiting", () => call<LibraryUnmatchedOutput>("library_unmatched", { reasons: [...IMPORTABLE], limit: 1 }), importChanged);
-  const tokens = useTokens();
   const from = <T,>(loaded: Loaded<T>, holds: (value: T) => boolean | undefined) => (loaded.status === "ready" ? holds(loaded.value) : undefined);
   return {
     paths: from(state, (onboarding) => onboarding.media_paths > 0),
@@ -197,7 +173,6 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | 
     // It asks for nothing, so seen is done.
     missing: passed.has("missing") || undefined,
     client: client === undefined ? undefined : client === "ready",
-    agent: from(tokens, (listed) => listed.tokens.length > 0),
   };
 }
 
@@ -319,49 +294,5 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
         {skip}
       </p>
     </form>
-  );
-}
-
-function AgentStep({ ended, leaving, onNext, skip }: { ended: boolean; leaving: boolean; onNext: () => void; skip: SkipButton }) {
-  const tokens = useTokens();
-  const count = tokens.status === "ready" ? tokens.value.tokens.length : undefined;
-  return (
-    <>
-      {tokens.status === "loading" && <Loading />}
-      {tokens.status === "failed" && <ErrorBox error={tokens.error} />}
-      {tokens.status === "ready" && (
-        <dl className="fields">
-          {/* In setup the page that sets it is closed. */}
-          {(tokens.value.mcp_url || ended) && (
-            <>
-              <dt>Public address</dt>
-              <dd>{tokens.value.mcp_url ? tokens.value.mcp_url.replace(/\/mcp$/, "") : <Link to={PUBLIC_URL_PATH}>Set public address</Link>}</dd>
-            </>
-          )}
-          <dt>Address for your agent</dt>
-          <dd className="copyable">
-            <McpAddress address={tokens.value.mcp_url} />
-          </dd>
-          <dt>
-            Tokens <Help tip="onboarding.tokens" about="Tokens" />
-          </dt>
-          <dd>
-            <Link to={TOKENS_PATH}>{count === 0 ? "None" : count}</Link>
-          </dd>
-          <dt>Guide</dt>
-          <dd>
-            <a href={AGENTS_GUIDE} target="_blank" rel="noreferrer">
-              Connect an agent
-            </a>
-          </dd>
-        </dl>
-      )}
-      <p className="actions">
-        <ButtonPrimary disabled={leaving} onClick={onNext}>
-          Next
-        </ButtonPrimary>
-        {skip(count === undefined ? undefined : countOf(count, "Token"))}
-      </p>
-    </>
   );
 }

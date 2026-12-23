@@ -157,7 +157,6 @@ export const HINTS: Record<string, string> = {
   "auth.oidc_needs_name": "Set server.public_url in Advanced first.",
   "server.lets_encrypt_needs_name": "Set server.public_url first.",
   "users": "The people who may sign in.",
-  "onboarding.tokens": "Your agent gets one when it signs in at the MCP address.",
   "tokens": "An agent gets one by MCP login. Add makes one for metrics.",
   "connections.compare": "Shadow checks its picks against these Sonarr and Radarr.",
   "connections.jellyfin_sink": "Tells Jellyfin which folders changed, so it rescans only those. With Sync watch data on, also reads when each film and show was last played.",

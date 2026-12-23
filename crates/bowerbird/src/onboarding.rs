@@ -65,7 +65,6 @@ pub enum OnboardingStep {
     Missing,
     Client,
     Tracker,
-    Agent,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -255,7 +254,7 @@ impl Onboarding {
     }
 }
 
-/// A step a newer build recorded is left out.
+/// A step only an older or a newer build has is left out.
 fn passed(connection: &Connection) -> Result<Vec<OnboardingStep>, StoreError> {
     let mut read = connection.prepare("SELECT step FROM onboarding_step_passed")?;
     let steps = read
@@ -278,8 +277,7 @@ impl Operation for OnboardingGet {
         (import_get's `compared`); Download client (qbittorrent.url, .username and .password, \
         with settings_save; download_list's `client` tests it); \
         Tracker (a tracker Config item and its access Secrets, with settings_save), which \
-        starts a search for everything missing; Agent \
-        (token_list). `metadata` says why no Title can be looked up yet, such as an empty \
+        starts a search for everything missing. `metadata` says why no Title can be looked up yet, such as an empty \
         metadata.relay_url or no tmdb.api_key: save it with settings_save.";
     const READ_ONLY: bool = true;
     type Input = NoInput;

@@ -19,6 +19,8 @@ import { SettingValues, SignInMethods } from "./SettingsBlocks";
 
 const TOKEN_LIFETIME = "auth.token_lifetime";
 
+const AGENTS_GUIDE = "https://github.com/DelicateMatter/bowerbird#agents";
+
 /** Your Username and password, how people sign in and who can, and the Tokens agents and scrapers hold. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
   const methods = useLoad("session:methods", session, false);
@@ -302,7 +304,7 @@ const tokenChanged = (change: LiveMessage) =>
   change.kind === "event" && ["token_added", "token_revoked"].includes(change.event.name);
 
 /** Every valid Token and the MCP address. */
-export const useTokens = () => useLoad("token_list", () => call<TokenListOutput>("token_list", {}), tokenChanged);
+const useTokens = () => useLoad("token_list", () => call<TokenListOutput>("token_list", {}), tokenChanged);
 
 function Tokens() {
   const loaded = useTokens();
@@ -325,9 +327,16 @@ function Tokens() {
         }
         after={
           loaded.status === "ready" && (
-            <PlainRow name="MCP">
-              <McpAddress address={loaded.value.mcp_url} />
-            </PlainRow>
+            <>
+              <PlainRow name="MCP">
+                <McpAddress address={loaded.value.mcp_url} />
+              </PlainRow>
+              <PlainRow name="Guide">
+                <a href={AGENTS_GUIDE} target="_blank" rel="noreferrer">
+                  Connect an agent
+                </a>
+              </PlainRow>
+            </>
           )
         }
       />
@@ -418,6 +427,6 @@ function NewTokenDialog({ made, onClose }: { made: TokenAddOutput; onClose: () =
 }
 
 /** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; Not set up without the DNS name. */
-export function McpAddress({ address }: { address: string | null }) {
+function McpAddress({ address }: { address: string | null }) {
   return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">{NOT_SET_UP}</span>;
 }
