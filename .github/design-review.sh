@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# A fresh agent judges what the branch changes in the UI against docs/design-language.md.
+#   design-review.sh [screenshot...]  reviews; a pass is recorded in the last commit's message
+#   design-review.sh check            fails when the UI changed and no pass is recorded for it
+# The record names the change by its patch-id, so a rebase keeps it and a further edit does not.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+base=$(git merge-base origin/main HEAD)
+diff=$(git diff "$base" HEAD -- ui/src 'ui/*.html' ':!*.test.ts' ':!*.test.tsx')
+[ -n "$diff" ] || { echo "no change to the UI"; exit 0; }
+id=$(git patch-id --stable <<<"$diff" | cut -d' ' -f1)
+recorded() { git log --format='%(trailers:key=Design-review,valueonly)' "$base..HEAD" | grep -qx "pass $id"; }
+
+if [ "${1:-}" = check ]; then
+  recorded || { echo "The UI changed and no design review passed this version. Commit, then run .github/design-review.sh <screenshots>"; exit 1; }
+  echo "design review: pass $id"
+  exit 0
+fi
+! recorded || { echo "already passed: $id"; exit 0; }
+[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "commit your work first"; exit 2; }
+
+shots= dirs=()
+for shot in "$@"; do
+  [ -f "$shot" ] || { echo "no such file: $shot"; exit 2; }
+  dir=$(cd "$(dirname "$shot")" && pwd -P)
+  dirs+=(--add-dir "$dir")
+  shots+="- $dir/$(basename "$shot")"$'\n'
+done
+
+prompt="Read docs/design-language.md and docs/components.md. On stdin is a change to the web UI: its commit messages, then its diff.
+${shots:+Look at each screenshot of the result:
+$shots}
+List each place where the change breaks a rule of docs/design-language.md, the first rules included.
+- Only what the added lines cause, or what they show in a screenshot. Nothing that was there before.
+- Only a break you can prove from the rule's own words. Read the code around it before you list it. No taste, no advice, nothing you could not check.
+- What the document lists under Exceptions is allowed.
+One per line: - <first rule N or rule N>: <file:line>: <what breaks it, and what would not>
+If nothing breaks a rule, answer only PASS."
+
+# --safe-mode leaves out CLAUDE.md, memory, hooks and plugins: the reviewer knows only the rules.
+answer=$({ git log --format=%B "$base..HEAD"; echo "$diff"; } | claude -p "$prompt" --model opus --safe-mode --strict-mcp-config \
+  --tools Read,Grep,Glob ${dirs[@]+"${dirs[@]}"} --no-session-persistence \
+  --system-prompt "You review a UI change against written rules. Answer only in the format asked, no preamble.")
+if [ "$(tr -d '[:space:]' <<<"$answer")" != PASS ]; then
+  echo "$answer"
+  exit 1
+fi
+git -c trailer.ifexists=replace commit -q --amend --no-edit --trailer "Design-review: pass $id"
+echo "design review: pass $id, recorded in the last commit"
