@@ -20,7 +20,7 @@ import { Segment, Segmented } from "./segmented";
 import { SettingLine } from "./setting-line";
 import { TableRow } from "./table-row";
 import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, TaskAddOutput, TitleLookupOutput, Unmatchable } from "./types";
-import { countOf, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL } from "./words";
+import { countOf, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
 
 const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "35%", "210px"] };
 const PATH_COLUMNS: Columns = { name: "import-paths", widths: [null, "160px", "110px"] };
@@ -102,7 +102,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
       try {
         await work();
       } catch (error) {
-        failed.set(rowId(row), toOperationError(error).message);
+        failed.set(rowId(row), shownError(toOperationError(error).message));
       }
     };
     for (const [done, row] of taking.entries()) {
@@ -319,7 +319,7 @@ function Row(props: {
   const seasons = saysSeasons(row, match);
   return (
     <>
-      <TableRow rowStyle={on ? "plain" : "off"} data-entry>
+      <TableRow rowStyle={on ? "plain" : "off"} data-entry opens={!!seasons}>
         <td>
           {props.taking ? (
             <Spinner label={`Importing ${path}`} />
@@ -526,7 +526,7 @@ function PathTable({ reasons, children }: { reasons?: boolean; children: ReactNo
 function PathRow(props: { media_path_id: string; path: string; reason?: ReactNode; more?: ReactNode; children: ReactNode }) {
   return (
     <>
-      <TableRow rowStyle="plain">
+      <TableRow rowStyle="plain" opens={!!props.reason}>
         <td>
           <code>{props.path}</code>
         </td>
@@ -550,7 +550,7 @@ function Undoable({ label, path, work }: { label: string; path: string; work: ()
       <ButtonSecondary label={`${label} ${path}`} disabled={action.pending} onClick={() => void action.run(work)}>
         {label}
       </ButtonSecondary>
-      {action.error && <FieldError aside>{action.error.message}</FieldError>}
+      {action.error && <FieldError aside>{shownError(action.error.message)}</FieldError>}
     </>
   );
 }

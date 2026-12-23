@@ -18,6 +18,7 @@ import {
   everyError,
   feedError,
   pillClass,
+  shownError,
 } from "../words";
 import { Link } from "../router";
 import { trackerPage, useFeeds } from "./Trackers";
@@ -33,7 +34,7 @@ export const schedulesChanged = (change: LiveMessage) =>
 export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");
 
 /** Fixed, so a Run now's new times move no column (rule 34); each as narrow as its content, as Last run holds the most. */
-const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["9.5rem", "3.5rem", "10.25rem", null, "7.5rem", "6.75rem"] };
+const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["10.5rem", "3.5rem", "10.25rem", null, "9.75rem", "6.75rem"] };
 
 /** Each row edits in place; the page's Save sends what changed. */
 export function Schedules() {
@@ -165,7 +166,7 @@ function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: s
   const said = outcome ?? last.outcome ?? "";
   const waited = last.quota_resets_at && !last.failed ? [STATES.quota_spent.word] : [];
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
-  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [said] : [])]} />;
+  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [last.failed ? shownError(said) : said] : [])]} />;
 }
 
 /** A `new_releases` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error its quota's reset or its pause's end. */

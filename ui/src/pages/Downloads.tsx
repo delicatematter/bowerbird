@@ -167,7 +167,7 @@ function Row(props: RowProps) {
   return title && jobId && !since && !stopping && !moving ? (
     <CancelableRow {...props} jobId={jobId} titleId={title.id} />
   ) : (
-    <TableRow rowStyle="plain">
+    <TableRow rowStyle="plain" opens={!!title}>
       <Cells {...props} cancel={<td className="cancel-cell" />} />
     </TableRow>
   );
@@ -186,7 +186,7 @@ function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
   );
   return (
     <>
-      <TableRow rowStyle="plain">
+      <TableRow rowStyle="plain" opens>
         <Cells {...props} cancel={cancel} />
       </TableRow>
       {asking && (

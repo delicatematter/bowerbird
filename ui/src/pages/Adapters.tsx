@@ -160,7 +160,7 @@ function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: 
   const removable = adapter.used_by.length === 0;
   const to = adapterPage(adapter.id);
   return (
-    <TableRow rowStyle="plain" data-item={`adapter/${adapter.id}`}>
+    <TableRow rowStyle="plain" data-item={`adapter/${adapter.id}`} opens>
       <td className="row-name">
         <Link to={to}>
           <Named id={adapter.id} name={name} />

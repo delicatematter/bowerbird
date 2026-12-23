@@ -11,7 +11,7 @@ import { navigate } from "./router";
 import { movedAs } from "./title-draft";
 import { placesOf } from "./title-places";
 import type { OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleRemoveOutput, TitleSearchOutput } from "./types";
-import { LENGTH_LABEL, MATCHED_NOW, REMOVED_LABEL, countOf, filesMoved, isShow, kindWord, saveRefusalWords, removeWords, sizeLabel, withoutYear } from "./words";
+import { LENGTH_LABEL, MATCHED_NOW, REMOVED_LABEL, countOf, filesMoved, isShow, kindWord, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
 
@@ -219,7 +219,7 @@ export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; 
       {!plan && !refused && <Loading />}
             {refused && !TRANSIENT.includes(refused.kind) && (
         <p className="tone-error">
-          Not removed: {refused.message}
+          Not removed: {shownError(refused.message)}
         </p>
       )}
       {(plan || refused) && files.length > 0 && (

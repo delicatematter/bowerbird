@@ -123,7 +123,7 @@ function ConnectionRow(props: {
     props.onRemoved();
   };
   return (
-    <TableRow rowStyle="plain" data-connection={source}>
+    <TableRow rowStyle="plain" data-connection={source} opens={connection.pinned ? undefined : props.onEdit}>
       <td className="row-name">{name}</td>
       <AddressCell url={connection.url} />
       <td className="nowrap" data-label="State">

@@ -59,7 +59,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 **Revisit if:** Trackers' own-language names are refused beside an agreeing id. In a check over many Releases with an agreeing id, none was.
 
 ### Alternative names count by language
-**Chose:** a source's alternative titles and translations are stored in every language, each with its language (`Title::language_names`; TMDB's alternative titles by their country's languages). `title_match` counts one only in the Title's own language, one on `engine.languages`, or English (`matching.skip_names_in_other_languages`). A film named by an alias alone, with no id, must also name its year.
+**Chose:** a source's alternative titles and translations are stored in every language, each with its language (`Title::language_names`; TMDB's alternative titles by their country's languages). `title_match` counts one only in the Title's own language, one on `engine.languages`, or English (`matching.refuse_names_in_other_languages`). A film named by an alias alone, with no id, must also name its year.
 **Over:** keeping only the listed languages at fetch.
 **Because:** the relay gives every install the same answer, so the filter can only run at match. One wrong alias at a source would otherwise let another film through. A name with no language, and every name of a Title whose own language is unknown, still count, so a source with no tags loses nothing.
 

@@ -75,6 +75,8 @@ export type LibraryFilter = {
   sort: LibrarySort;
   /** The Organize mode: a mode, not a filter, so no chip. */
   organize: boolean;
+  /** The row of filters is open. */
+  open: boolean;
 };
 
 /** The years `year` spans, both ends in: `1990s` is 1990 to 1999. */
@@ -106,6 +108,7 @@ export function filterOf(query: URLSearchParams): LibraryFilter {
     unwatched: query.has("unwatched"),
     sort: [...SORTS, WATCHED_SORT, FINDINGS_SORT].find((s) => s.value === query.get("sort"))?.value ?? DEFAULT_SORT,
     organize: query.has("organize"),
+    open: query.has("filters"),
   };
 }
 
@@ -125,6 +128,7 @@ export function addressOf(filter: LibraryFilter): string {
   if (filter.unwatched) query.set("unwatched", "");
   if (filter.sort !== DEFAULT_SORT) query.set("sort", filter.sort);
   if (filter.organize) query.set("organize", "");
+  if (filter.open) query.set("filters", "");
   // `locked=` reads as `locked`; so `organize=`.
   const search = query.toString().replace(/=(?=&|$)/g, "");
   return search ? `/?${search}` : "/";

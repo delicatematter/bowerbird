@@ -6063,7 +6063,7 @@ td.row-actions {
 
   .schedules tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 3.5rem 10.25rem 7.5rem 6.75rem;
+    grid-template-columns: minmax(0, 1fr) 3.5rem 10.25rem 9.75rem 6.75rem;
   }
 
   .schedules th:nth-child(4) {
@@ -7557,8 +7557,32 @@ table.file-copies .file-copies-path {
   white-space: normal;
 }
 
-/* Too narrow for eleven columns: Prefer HDR, Range and the two sizes take a second line, each with its name. */
-@container (width < 1160px) {
+@container (1080px <= width < 1160px) {
+  .tuner-profile {
+    --cell: var(--space-3);
+    --priority: 84px;
+    --resolution: 102px;
+    --compression: 142px;
+    --number-box: calc(4ch + 14px);
+    --size: 126px;
+    --hdr: 84px;
+    --short: 68px;
+    --long: 72px;
+    --bin: 60px;
+  }
+
+  .tuner-levels select:not(.unit-menu) {
+    padding-inline: var(--space-4) var(--space-9);
+    background-position-x: right 8px;
+  }
+
+  .tuner-levels input {
+    padding-inline: var(--space-3);
+  }
+}
+
+/* Too narrow for eleven columns: Prefer HDR, the range and the two sizes take a second line, each with its name but the range. */
+@container (width < 1080px) {
   .tuner-levels,
   .tuner-levels :is(thead, tbody) {
     display: block;
@@ -7608,7 +7632,7 @@ table.file-copies .file-copies-path {
     grid-row: 2;
   }
 
-  .tuner-levels td:is(:nth-child(7), :nth-child(8), :nth-child(9), :nth-child(10))::before {
+  .tuner-levels td:is(:nth-child(7), :nth-child(9), :nth-child(10))::before {
     content: attr(data-label);
     color: var(--dim);
   }
@@ -8079,7 +8103,8 @@ button.bin-button:active {
   text-decoration: underline;
 }
 
-.release-table tr:has(.release-table-name) {
+[data-opens="itself"],
+[data-opens]:has(a[href], button[aria-expanded]) {
   cursor: pointer;
 }
 

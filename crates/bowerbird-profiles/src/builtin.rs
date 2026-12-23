@@ -12,7 +12,7 @@ use bowerbird_core::{
 pub const NAME_NOT_THE_TITLES: &str = "id agrees, name is none of the Title's";
 
 /// Why a film matched by an alternative title alone, with no id, is refused
-/// (`matching.skip_names_in_other_languages`).
+/// (`matching.refuse_names_in_other_languages`).
 pub const ALIAS_WITHOUT_YEAR: &str = "alternative title, no year in name";
 
 /// Ids the Indexer attaches decide when they contradict the Title's; one agreement outweighs
@@ -84,16 +84,16 @@ pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
     Decision::reject(format!("fits {} {kind} of this name", also + 1))
 }
 
-/// The Title's names a Release may carry: under `matching.skip_names_in_other_languages` an Alias or
+/// The Title's names a Release may carry: under `matching.refuse_names_in_other_languages` an Alias or
 /// translation only in a language `Languages::counts_name` takes.
 fn counted<'a>(title: &'a Title, languages: &Languages, checks: NameChecks) -> Vec<&'a String> {
     title.names_counted(|language| {
-        !checks.skip_names_in_other_languages || languages.counts_name(language)
+        !checks.refuse_names_in_other_languages || languages.counts_name(language)
     })
 }
 
 /// The name and year alone: `Ok` with the accept reason, `Err` with the reject reason.
-/// Under `matching.skip_names_in_other_languages` a film named by an Alias alone needs its year: one
+/// Under `matching.refuse_names_in_other_languages` a film named by an Alias alone needs its year: one
 /// wrong Alias at a source would otherwise let another film through.
 fn fits(
     parsed: &ParsedRelease,
@@ -115,7 +115,7 @@ fn fits(
         }
     };
     if by_alias
-        && checks.skip_names_in_other_languages
+        && checks.refuse_names_in_other_languages
         && !title.kind.is_show()
         && parsed.year.is_none()
     {
@@ -952,7 +952,7 @@ mod tests {
         }
         let off = Named {
             checks: NameChecks {
-                skip_names_in_other_languages: false,
+                refuse_names_in_other_languages: false,
                 ..NameChecks::default()
             },
             ..clones
@@ -997,7 +997,7 @@ mod tests {
             "its own name"
         );
         let off = NameChecks {
-            skip_names_in_other_languages: false,
+            refuse_names_in_other_languages: false,
             ..NameChecks::default()
         };
         let (paper_harbor, labyrinth) = (

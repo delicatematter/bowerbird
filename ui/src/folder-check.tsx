@@ -4,7 +4,7 @@ import { call } from "./api";
 import { toOperationError } from "./common";
 import { Help } from "./help";
 import type { MediaPathCheckOutput } from "./types";
-import { FOLDER_STATE_LABEL, HARDLINK_LABEL } from "./words";
+import { FOLDER_STATE_LABEL, HARDLINK_LABEL, shownError } from "./words";
 
 /** How long typing rests before the folder is checked. */
 const PAUSE = 400;
@@ -33,7 +33,7 @@ export function useFolderCheck(folders: string[], moving?: string) {
       setChecks((was) => ({ ...was, [folder]: answer }));
     };
     void call<MediaPathCheckOutput>("media_path_check", { path: folder, media_path_id: moving }).then(answered, (error: unknown) =>
-      answered({ folder: false, failed: true, error: toOperationError(error).message }),
+      answered({ folder: false, failed: true, error: shownError(toOperationError(error).message) }),
     );
   };
   useEffect(() => {
@@ -55,7 +55,7 @@ export function FolderState({ folder, check, saved }: { folder: string; check?: 
   if (check.save_path_unknown && !saved)
     return (
       <>
-        {FOLDER_STATE_LABEL.found} <Worded word={FOLDER_STATE_LABEL.save_path_unknown} tip={check.save_path_unknown} />
+        {FOLDER_STATE_LABEL.found} <Worded word={FOLDER_STATE_LABEL.save_path_unknown} tip={shownError(check.save_path_unknown)} />
       </>
     );
   return <>{FOLDER_STATE_LABEL.found}</>;

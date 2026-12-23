@@ -327,7 +327,7 @@ function TrackerAnswers(props: { adapter: AdapterId; tracker: string; taken: str
   return (
     <tbody data-tracker={props.tracker}>
       {answers.value.responses.map((answer, index) => (
-        <TableRow rowStyle="plain" key={`${answer.at}/${index}`} data-answer={index}>
+        <TableRow rowStyle="plain" key={`${answer.at}/${index}`} data-answer={index} opens>
           <td className="row-name">
             <TrackerNames ids={[props.tracker]} link={trackerPage} />
           </td>
@@ -365,7 +365,7 @@ function KeepAnswer(props: { adapter: AdapterId; tracker: string; index: number;
       <button type="button" aria-label={`Keep as ${props.name}`} disabled={action.pending} onClick={() => void keep()}>
         Keep
       </button>
-      {action.error && <FieldError aside>{action.error.message}</FieldError>}
+      {action.error && <FieldError aside>{shownError(action.error.message)}</FieldError>}
     </>
   );
 }

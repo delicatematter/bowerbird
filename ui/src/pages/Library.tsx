@@ -110,7 +110,7 @@ export function Library() {
   const view = useMemo(() => rows && libraryView(rows, filters, watching), [rows, address, watching]);
   const choices = useChoices();
   const total = whole && view?.shown.length;
-  const clear = () => redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort, organize: filters.organize }));
+  const clear = () => redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort, organize: filters.organize, open: filters.open }));
   const chips = chipsOf(filters, watching).map((chip) => ({
     key: chip.key,
     label: chip.label,
@@ -182,6 +182,8 @@ export function Library() {
   const bar = !none && (
       <>
         <FilterBar
+          open={filters.open}
+          onOpen={(open) => setFilters({ open })}
           filters={
             <>
               <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />

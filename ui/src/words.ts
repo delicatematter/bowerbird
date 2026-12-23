@@ -667,7 +667,7 @@ export const WANTS_BETTER_LABEL: Record<WantsBetterReason, string> = {
 };
 
 /** A comparison's columns: the held file against a Release, or against a downloaded video. */
-export const COMPARISON_COLUMN_LABEL = { held: "Existing", release: "Release", new: "Downloaded", difference: "Difference" } as const;
+export const COMPARISON_COLUMN_LABEL = { held: "Current", release: "Release", new: "Downloaded", difference: "Difference" } as const;
 
 /** Why a Release betters the held file or not, the same on every page. */
 const COMPARISON_WORDS: Record<ComparisonReason, string> = {
@@ -936,21 +936,8 @@ export function spanLabel(span: Span): string {
   return seconds == null ? span : durationLabel(seconds);
 }
 
-/**
- * A Library Doctor finding as its constant and values: `short · 16 / 147 min`, "Audio missing: no audio track". The two
- * minutes share one unit so they read as a ratio, which `durationLabel` would split into hours.
- */
 /** Organize's duplicate and the Import tab's extra video: one case, one wording. */
 export const DUPLICATE_FILE = "Found duplicate file";
-
-export function findingWords(finding: Finding): string {
-  if (finding.kind === "duplicate") return DUPLICATE_FILE;
-  const value =
-    finding.found_minutes != null && finding.listed_minutes != null
-      ? `${finding.found_minutes} / ${finding.listed_minutes} ${timeWord("m")}`
-      : (finding.other ?? finding.reason);
-  return reasonWords(value ? `${finding.kind} · ${value}` : finding.kind);
-}
 
 /** What the file's headers say, each absent until a scan or Verify read it. */
 export function headerLabels(file: TitleFile): { runtime?: string; picture?: string; bitrate?: string } {
@@ -1703,6 +1690,28 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   hardlink_refused: "Refused",
 };
 
+/** A Library Doctor finding's word, the one the same file's Warning has. */
+const FINDING_WORDS: Record<Finding["kind"], string> = {
+  short: WARNING_KIND_LABEL.file_incomplete,
+  long: WARNING_KIND_LABEL.file_longer,
+  unreadable: UNCHECKED_LABEL.unreadable,
+  no_audio: "Audio missing",
+  duplicate: DUPLICATE_FILE,
+};
+
+/**
+ * A Library Doctor finding as its word and values: "Incomplete: 16 / 147 min", "Audio missing: no audio track". The two
+ * minutes share one unit so they read as a ratio, which `durationLabel` would split into hours.
+ */
+export function findingWords(finding: Finding): string {
+  if (finding.kind === "duplicate") return DUPLICATE_FILE;
+  const value =
+    finding.found_minutes != null && finding.listed_minutes != null
+      ? `${finding.found_minutes} / ${finding.listed_minutes} ${timeWord("m")}`
+      : (finding.other ?? finding.reason);
+  return value ? `${FINDING_WORDS[finding.kind]}: ${value}` : FINDING_WORDS[finding.kind];
+}
+
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
 export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   still_wanted: "no longer waiting",
@@ -1739,6 +1748,13 @@ export function warningWord(warning: Pick<Warning, "kind" | "client" | "reason">
   if (warning.kind === "file_incomplete" && warning.reason === "unreadable") return UNCHECKED_LABEL.unreadable;
   if (warning.kind === "file_incomplete" && warning.reason === "cannot open") return UNCHECKED_LABEL.cannot_open;
   return WARNING_KIND_LABEL[warning.kind];
+}
+
+/** A Warning's reason; a failing Tracker's goes on with the Adapter's own words, such as how to sign in again. */
+export function warningReason(warning: Pick<Warning, "kind" | "indexer_id" | "reason" | "message">): string {
+  const lead = `${warning.indexer_id}: `;
+  const whole = warning.kind === "indexer_failing" && warning.message.startsWith(`${lead}${warning.reason}: `);
+  return shownError(whole ? warning.message.slice(lead.length) : (warning.reason ?? ""));
 }
 
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
@@ -1869,7 +1885,7 @@ const CHAIN_WORDS: [RegExp, string][] = [
   [/certificate|tls|ssl|handshake/i, "tls_failed"],
 ];
 
-/** Each transport word `NoAnswer::as_str` writes, in plain words before the host. */
+/** Each transport word `NoAnswer::as_str` writes, and `HttpError::Unreadable`'s, in plain words before the host. */
 const NO_ANSWER_WORDS: Record<string, string> = {
   timed_out: "no answer in time from",
   dns_failed: "no address found for",
@@ -1877,17 +1893,21 @@ const NO_ANSWER_WORDS: Record<string, string> = {
   connection_closed: "connection dropped by",
   tls_failed: "secure connection failed with",
   failed: "no answer from",
+  unreadable_body: "unreadable answer from",
 };
+
+/** `DiskFault`'s words: the text after one says it in full. */
+const DISK_FAULTS = ["disk_full", "read_only", "no_permission", "disk_error"];
 
 /** The download client is off, in the banner and as a Job's reason. */
 export const CLIENT_NOT_SET_UP = "The download client is not set up";
 
-/** As the server writes a call with no answer: `connection_closed · tracker.example`. */
-const NO_ANSWER = /^([a-z_]+) · (\S+)$/;
+/** The last part of an error that opens with its code: `connection_closed · tracker.example`, `disk_full · no room for 3 GB`. */
+const CODED = /(^|: )([a-z_]+) · (.+)$/s;
 
 /**
- * A stored error as a person reads it: a transport failure is its word, then plain words and the host
- * (`connection_closed · connection dropped by tracker.example`); an old transport chain reads the same.
+ * A stored error as a person reads it, its code left to the API and MCP: "connection dropped by tracker.example",
+ * "no room for 3 GB". An old transport chain reads the same.
  */
 export function shownError(text: string): string;
 export function shownError(text: string | null | undefined): string | undefined;
@@ -1895,11 +1915,12 @@ export function shownError(text: string | null | undefined): string | undefined 
   if (text == null) return undefined;
   if (text === "no download client configured") return CLIENT_NOT_SET_UP;
   const chain = STORED_CHAIN.exec(text);
-  const [word, host] = chain
-    ? [CHAIN_WORDS.find(([pattern]) => pattern.test(chain[2]))?.[1] ?? "failed", chain[1]]
-    : (NO_ANSWER.exec(text)?.slice(1) ?? []);
-  const plain = word && NO_ANSWER_WORDS[word];
-  return plain ? `${word} · ${plain} ${host}` : reasonWords(text);
+  const coded = chain ? `${CHAIN_WORDS.find(([pattern]) => pattern.test(chain[2]))?.[1] ?? "failed"} · ${chain[1]}` : text;
+  const said = coded.replace(CODED, (whole, before: string, code: string, rest: string) => {
+    if (DISK_FAULTS.includes(code)) return before + rest;
+    return NO_ANSWER_WORDS[code] && !/\s/.test(rest) ? `${before}${NO_ANSWER_WORDS[code]} ${rest}` : whole;
+  });
+  return said === text ? reasonWords(text) : said;
 }
 
 export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
@@ -2360,7 +2381,7 @@ export const PREVIEW_WORDS = {
   nothing: "Nothing is searched or replaced.",
   /** The switch of a change of many Titles. */
   start: "Start searches and replacements",
-  files: "Existing file and likely replacement",
+  files: "Current file and likely replacement",
   searched: "searched",
 };
 

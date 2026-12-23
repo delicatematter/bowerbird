@@ -11,7 +11,7 @@ import { ListHead } from "../page-head";
 import { answerRefused, unseenAnswers, unseenKey, type UnseenTyped } from "../setup-arr";
 import { TableRow } from "../table-row";
 import type { FolderLooked, ImportFolderCheckOutput, ImportRescanOutput, UnseenFolder } from "../types";
-import { countOf } from "../words";
+import { countOf, shownError } from "../words";
 import { ARR_SOURCES } from "./ArrStep";
 
 const COLUMNS: Columns = { name: "setup-unseen", widths: ["32%", null, "200px", "170px"] };
@@ -37,7 +37,7 @@ function useLooked(unseen: UnseenFolder[], typed: UnseenTyped): (one: UnseenFold
           if (asked.current.has(key)) return;
           asked.current.add(key);
           const { source, folder } = one;
-          const failed = (error: unknown): FolderLooked => ({ path, files_found: 0, files_differ: 0, refused: toOperationError(error).message });
+          const failed = (error: unknown): FolderLooked => ({ path, files_found: 0, files_differ: 0, refused: shownError(toOperationError(error).message) });
           void call<ImportFolderCheckOutput>("import_folder_check", { source, folder, path })
             .catch(failed)
             .then((answer) => {

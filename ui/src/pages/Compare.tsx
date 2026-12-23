@@ -211,7 +211,7 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
   const lead = row.theirs.nothing != null && pairs[0]?.theirs != null;
   const slots: LinePair[] = lead ? [{}, ...pairs] : pairs;
   return (
-    <GridRow grid="compare-row" rowStyle="plain" layout={{ "--lines": slots.length } as CSSProperties}>
+    <GridRow grid="compare-row" rowStyle="plain" opens layout={{ "--lines": slots.length } as CSSProperties}>
       <div className="compare-name">
         <div className="compare-title">
           {job && (

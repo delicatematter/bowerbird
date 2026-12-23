@@ -81,7 +81,7 @@
   },
   {
     "file": "src/hints.ts",
-    "text": "Matches a name only against the Title's names in its own language, your languages and English.",
+    "text": "Refuses a Release named only in a language that is not the Title's, one of yours or English.",
     "reason": "This hint needs the longer text to be clear."
   },
   {

@@ -14,7 +14,14 @@ const GONE: [(&str, &str); 3] = [
 ];
 
 /// Section, old key and new key.
-const RENAMED: [(&str, &str, &str); 1] = [("downloads", "replace_stalled_after", "stuck_after")];
+const RENAMED: [(&str, &str, &str); 2] = [
+    ("downloads", "replace_stalled_after", "stuck_after"),
+    (
+        "matching",
+        "skip_names_in_other_languages",
+        "refuse_names_in_other_languages",
+    ),
+];
 
 /// Whether it rewrote the file. Blocks on file I/O.
 pub(crate) fn run(folders: &Folders) -> anyhow::Result<bool> {
@@ -37,7 +44,7 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<bool> {
 #[cfg(test)]
 mod tests {
     use bowerbird_compare::CompareSettings;
-    use bowerbird_engine::{DownloadSettings, ScheduleSettings};
+    use bowerbird_engine::{DownloadSettings, MatchingSettings, ScheduleSettings};
     use bowerbird_settings::{SETTINGS_FILE, Settings};
 
     use super::*;
@@ -49,7 +56,7 @@ mod tests {
         std::fs::create_dir_all(&folders.state).unwrap();
         std::fs::write(
             folders.state.join(SETTINGS_FILE),
-            "compare:\n  lock_never_upgraded: true\nschedules:\n  search_every: 1h\n  ask_if_still_wanted_after: 7d\ndownloads:\n  replace_not_started_after: 2d\n  replace_stalled_after: 5d\n",
+            "compare:\n  lock_never_upgraded: true\nschedules:\n  search_every: 1h\n  ask_if_still_wanted_after: 7d\ndownloads:\n  replace_not_started_after: 2d\n  replace_stalled_after: 5d\nmatching:\n  skip_names_in_other_languages: false\n",
         )
         .unwrap();
         assert!(run(&folders).unwrap());
@@ -64,6 +71,8 @@ mod tests {
         );
         let downloads = settings.section::<DownloadSettings>().unwrap().get();
         assert_eq!(downloads.stuck_after, bowerbird_core::Span::days(5));
+        let matching = settings.section::<MatchingSettings>().unwrap().get();
+        assert!(!matching.refuse_names_in_other_languages);
         settings.finish().unwrap();
     }
 }

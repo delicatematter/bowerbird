@@ -82,7 +82,7 @@ function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; qual
     </>
   );
   return (
-    <TableRow rowStyle={look} aria-selected={row.picked || undefined} data-release={row.name} onClick={row.onToggle}>
+    <TableRow rowStyle={look} aria-selected={row.picked || undefined} data-release={row.name} opens={row.onToggle}>
       <td className="rel" title={row.name}>
         {row.onToggle ? (
           <button
@@ -90,10 +90,7 @@ function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; qual
             className="release-table-name"
             aria-expanded={row.expansion ? !!row.open : undefined}
             aria-pressed={picks ? !!row.picked : undefined}
-            onClick={(event) => {
-              event.stopPropagation();
-              row.onToggle?.();
-            }}
+            onClick={row.onToggle}
           >
             {named}
           </button>

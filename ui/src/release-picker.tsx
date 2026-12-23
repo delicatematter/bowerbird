@@ -97,7 +97,7 @@ function listedRow(release: ListedRelease, row: { picked: boolean; open: boolean
     fewSeeders: release.rule === "min_seeders",
     reason: release.ruled_out,
     open: row.open,
-    expansion: release.compared?.length ? <Comparisons compared={release.compared} current /> : release.reason && <p className="muted">{reasonWords(release.reason)}</p>,
+    expansion: release.compared?.length ? <Comparisons compared={release.compared} /> : release.reason && <p className="muted">{reasonWords(release.reason)}</p>,
     onToggle: row.onToggle,
   };
 }

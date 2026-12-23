@@ -2776,7 +2776,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("scoring.upscaled", json!(-900)),
         ("scoring.films_upgrade_threshold", json!(250)),
         ("scoring.shows_upgrade_threshold", json!(50)),
-        ("matching.skip_names_in_other_languages", json!(false)),
+        ("matching.refuse_names_in_other_languages", json!(false)),
         ("matching.refuse_unrelated_name", json!(false)),
         ("matching.refuse_replacement_of_other_length", json!(false)),
         ("matching.refuse_one_disc_of_a_set", json!(false)),

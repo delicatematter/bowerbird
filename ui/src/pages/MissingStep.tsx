@@ -108,7 +108,7 @@ export function MissingStep({ onNext, onStep }: { onNext: () => void; onStep: (s
             const name = row.media_path_id ?? "Outside every Media path";
             return (
               <Fragment key={id}>
-                <TableRow rowStyle="plain">
+                <TableRow rowStyle="plain" opens={row.only_here.length > 0}>
                   <td>
                     {row.only_here.length > 0 ? (
                       <button type="button" className="season-open" aria-expanded={open === id} onClick={() => setOpen(open === id ? undefined : id)}>
