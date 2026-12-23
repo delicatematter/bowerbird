@@ -92,12 +92,17 @@ export function useLocation(): { path: string; query: URLSearchParams } {
 /** Set by `Modal`: a dialog's state lives in the page that opened it, which a same-tab link would drop. */
 export const InDialog = createContext(false);
 
+/** Whether the page at an address is closed to a person, as every page but setup is until setup ends. A link to it is only its words. */
+export const Closed = createContext<(to: string) => boolean>(() => false);
+
 /**
  * `pointerOnly`: a second link beside one that names the place, skipped by the keyboard and screen readers. Inside a
  * dialog it opens a new tab. `current`: a navigation list's link to the page shown.
  */
 export function Link(props: { to: string; className?: string; title?: string; pointerOnly?: boolean; current?: boolean; children: ReactNode }) {
   const inDialog = useContext(InDialog);
+  const closed = useContext(Closed)(props.to);
+  if (closed) return <span className={props.className} title={props.title}>{props.children}</span>;
   const onClick = (event: MouseEvent) => {
     if (inDialog) return;
     // Let the browser handle new-tab and other modified clicks.

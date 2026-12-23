@@ -22,7 +22,6 @@ import {
 import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
 import { AskDelete } from "../delete";
 import type { LiveMessage } from "../live";
-import { ONBOARDING_PATH, countedWarnings } from "../onboarding";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { useFocusBack } from "../panel";
 import { ProfileSelect } from "../profile-select";
@@ -67,15 +66,12 @@ export const WARNINGS_PATH = "/settings/warnings";
 
 /** Open Warnings nobody dismissed: what the header's Warnings entry counts. */
 export function useOpenWarnings(): number {
-  const { path } = useLocation();
-  // Setup reads the Warnings too, to leave one out.
-  const limit = path === ONBOARDING_PATH ? 500 : 1;
   const shown = useLoad(
-    `warning_list:shown:${limit}`,
-    () => call<WarningListOutput>("warning_list", { dismissed: false, limit }),
+    "warning_list:shown",
+    () => call<WarningListOutput>("warning_list", { dismissed: false, limit: 1 }),
     warningsChanged,
   );
-  return shown.status === "ready" ? countedWarnings(shown.value, path) : 0;
+  return shown.status === "ready" ? shown.value.total : 0;
 }
 
 /** How many are dismissed; `useOpenWarnings` counts those not dismissed. */

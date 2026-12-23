@@ -15,6 +15,7 @@ use bowerbird_core::{
 use bowerbird_library::{onboarding, warn_not_imported};
 use bowerbird_profiles::{Asked, LevelSummary, asked_at_setup};
 use bowerbird_settings::config::{Change, Config, ConfigError, Item};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -53,6 +54,20 @@ struct Onboarding {
     metadata_source: Arc<dyn MetadataSource>,
 }
 
+/// A step of Onboarding, before its last page, which ends it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OnboardingStep {
+    Arr,
+    Profiles,
+    Paths,
+    Import,
+    Missing,
+    Client,
+    Tracker,
+    Agent,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct OnboardingState {
     /// Media paths the Library has in Config.
@@ -60,7 +75,7 @@ pub struct OnboardingState {
     /// Tracker items in Config that load, on or off.
     pub trackers: u32,
     pub skipped: bool,
-    /// Not ended with onboarding_skip: the home page opens onboarding.
+    /// Not ended with onboarding_skip: the web UI opens nothing else.
     pub unfinished: bool,
     /// Why no Title can be looked up yet, such as a missing key; none when one can.
     pub metadata: Option<String>,
@@ -68,6 +83,8 @@ pub struct OnboardingState {
     pub profiles: Vec<SetupProfile>,
     /// Whether onboarding_profiles was called.
     pub profiles_answered: bool,
+    /// The steps gone on from, done or skipped.
+    pub passed: Vec<OnboardingStep>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -84,7 +101,7 @@ pub struct SetupProfile {
 impl Onboarding {
     async fn state(&self) -> Result<OnboardingState, OperationError> {
         let media_paths = self.media_paths().await?;
-        let (skipped, unfinished, profiles_answered) = self
+        let (skipped, unfinished, profiles_answered, passed) = self
             .store
             .call(move |c| {
                 let answered = c.query_row(
@@ -96,6 +113,7 @@ impl Onboarding {
                     onboarding::skipped(c)?,
                     onboarding::unfinished(c, media_paths)? || onboarding::asking(c)?,
                     answered,
+                    passed(c)?,
                 ))
             })
             .await?;
@@ -123,6 +141,7 @@ impl Onboarding {
             metadata: self.metadata_source.unusable().map(|error| error.message),
             profiles,
             profiles_answered,
+            passed,
         })
     }
 
@@ -236,6 +255,17 @@ impl Onboarding {
     }
 }
 
+/// A step a newer build recorded is left out.
+fn passed(connection: &Connection) -> Result<Vec<OnboardingStep>, StoreError> {
+    let mut read = connection.prepare("SELECT step FROM onboarding_step_passed")?;
+    let steps = read
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((steps.into_iter())
+        .filter_map(|step| serde_json::from_value(Value::String(step)).ok())
+        .collect())
+}
+
 pub struct OnboardingGet(Onboarding);
 
 impl Operation for OnboardingGet {
@@ -260,11 +290,19 @@ impl Operation for OnboardingGet {
     }
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OnboardingSkipInput {
+    /// Only record that this step was gone on from; Onboarding goes on.
+    #[serde(default)]
+    pub step: Option<OnboardingStep>,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct OnboardingSkipOutput {
     #[serde(flatten)]
     pub state: OnboardingState,
-    /// `skipped`; null when it was already: nothing is logged.
+    /// `skipped`, or `passed` for a step; null when it was already.
     pub change: Option<String>,
 }
 
@@ -274,15 +312,29 @@ impl Operation for OnboardingSkip {
     const NAME: &'static str = "onboarding_skip";
     const DESCRIPTION: &'static str = "End Onboarding, every step done or not: \
         onboarding_get stops calling it unfinished. Refused while the Library has no Media path. Ended already, `change` is \
-        null.";
-    type Input = NoInput;
+        null. With `step`, only that step is passed.";
+    type Input = OnboardingSkipInput;
     type Output = OnboardingSkipOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        _: NoInput,
+        input: OnboardingSkipInput,
     ) -> Result<OnboardingSkipOutput, OperationError> {
+        if let Some(step) = input.step {
+            let added = (self.0.store)
+                .call(move |c| {
+                    Ok(c.execute(
+                        "INSERT OR IGNORE INTO onboarding_step_passed (step) VALUES (?1)",
+                        [json!(step).as_str()],
+                    )?)
+                })
+                .await?;
+            return Ok(OnboardingSkipOutput {
+                state: self.0.state().await?,
+                change: (added > 0).then(|| "passed".to_owned()),
+            });
+        }
         // Onboarding never ends with nowhere to put a Title.
         if self.0.media_paths().await?.unwrap_or(0) == 0 {
             return Err(

@@ -8,17 +8,17 @@ import { SubmitButton } from "../form-hold";
 import { Refusals } from "../form";
 import { IMPORTABLE } from "../import-rows";
 import { ImportScreen, importChanged } from "../import-screen";
-import { ARR_STEP_PATH, ONBOARDING_PATH, STEPS, awaitSaved, importDone, stepAt, furthestStep, stepMark, type Step } from "../onboarding";
+import { ARR_STEP_PATH, ASKED, STEPS, awaitSaved, importDone, nextStep, stepAt, stepMark, stepPath, type Step } from "../onboarding";
 import { enterStays } from "../modal";
-import { Link, navigate, useLocation } from "../router";
+import { Link, navigate, redirect, useLocation } from "../router";
 import { say, sayDone } from "../notice";
 import { NO_ARR, allScanned, type Arr } from "../setup-arr";
 import { ButtonPrimary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
 import { at } from "../tree";
-import type { ClientState, LibraryUnmatchedOutput, Mode, OnboardingGetOutput } from "../types";
+import type { ClientState, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep } from "../types";
 import { Help, HintScope } from "../help";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, WARNING_KIND_LABEL, countOf, trackerOn, trackerState } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, countOf, trackerOn, trackerState } from "../words";
 import { McpAddress, useTokens } from "./Account";
 import { ARR_SOURCES, ArrStep, importRunChanged, loadImport } from "./ArrStep";
 import { ClientHeadOf, useClientState } from "./Downloads";
@@ -35,8 +35,6 @@ export const onboardingChanged = (change: LiveMessage) =>
   change.kind === "event" && ["config_applied", "onboarding_skipped"].includes(change.event.name);
 
 export const loadOnboarding = () => call<OnboardingGetOutput>("onboarding_get");
-
-const stepPath = (step: Step) => `${ONBOARDING_PATH}?step=${step}`;
 
 const TOKENS_PATH = "/settings/account";
 
@@ -57,72 +55,79 @@ type SkipButton = (left?: string) => ReactNode;
 
 export function Onboarding({ mode }: { mode?: Mode }) {
   const { query } = useLocation();
-  const at = stepAt(query);
-  const step: Step = STEPS[at]?.step ?? "arr";
-  const furthest = furthestStep(at);
-  const go = (next: Step) => navigate(stepPath(next));
   const state = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const shown = useClientState();
   const client = shown?.client;
   // Kept while the steps between are open: the Media paths step takes them.
   const [arr, setArr] = useState<Arr>(NO_ARR);
-  const done = useStepsDone(state, client, arr, furthest);
-  const [finished, setFinished] = useState<ReadonlySet<Step>>(new Set());
-  const saved = (next: Step) => {
-    setFinished((now) => new Set(now).add(step));
-    go(next);
-  };
-  // Once read as done it answers for itself: a Tracker removed later reads Skipped.
-  const read = STEPS.filter(({ step: one }) => finished.has(one) && done[one]).map(({ step: one }) => one);
-  if (read.length > 0) setFinished(new Set([...finished].filter((one) => !read.includes(one))));
-  const skipping = useAction();
-  const following = STEPS[at + 1]?.step;
-  const unfinished = state.status !== "ready" || state.value.unfinished;
-  const [ending, setEnding] = useState(false);
-  // Home only once `onboarding_get` reads it ended: home sends an unfinished onboarding straight back here.
+  const ended = state.status === "ready" && !state.value.unfinished;
+  // Gone on from here, before the read that says so.
+  const [left, setLeft] = useState<ReadonlySet<Step>>(new Set());
+  const passed: ReadonlySet<Step> = new Set([...left, ...(state.status === "ready" ? state.value.passed : [])]);
+  const done = useStepsDone(state, client, arr, passed);
+  const step = stepAt(query, done, passed, ended);
+  const title = STEPS.find((one) => one.step === step)?.title;
+  // Named in the address, so a setting read or saved while the step is open never moves the page to another.
+  const named = query.get("step") === step;
   useEffect(() => {
-    if (ending && !unfinished) navigate("/");
-  }, [ending, unfinished]);
-  const end = (said?: () => void) =>
-    void skipping.run(
+    if (!named) redirect(stepPath(step));
+  }, [named, step]);
+  const go = (next: Step) => navigate(stepPath(next));
+  const leaving = useAction();
+  /** Records the step as gone on from, then opens `next`, or after the last asked step the first one still to do. */
+  const pass = (next?: Step, then?: () => void) =>
+    void leaving.run(
       async () => {
-        if (unfinished) await call("onboarding_skip");
+        if (!ended && !passed.has(step)) await call<OnboardingSkipOutput>("onboarding_skip", { step });
       },
       () => {
-        said?.();
-        setEnding(true);
+        const now = new Set(passed).add(step);
+        setLeft(now);
+        then?.();
+        go(next ?? nextStep(done, now));
       },
     );
-  // Skip goes on; the last step's ends onboarding, as its Done does.
-  const skipped = (left?: string) => {
-    const said = () => say({ word: SKIPPED_LABEL, name: STEPS[at]?.title, to: SET_LATER[step], answer: left });
-    if (following) {
-      said();
-      return go(following);
-    }
-    end(said);
+  const [finished, setFinished] = useState<ReadonlySet<Step>>(new Set());
+  const saved = (next?: Step) => {
+    setFinished((now) => new Set(now).add(step));
+    pass(next);
   };
-  const skip: SkipButton = (left) => (
-    <button type="button" disabled={skipping.pending || ending} onClick={() => skipped(left)}>
+  // Once read as done it answers for itself: a Tracker removed later reads Skipped.
+  const read = ASKED.filter((one) => finished.has(one) && done[one]);
+  if (read.length > 0) setFinished(new Set([...finished].filter((one) => !read.some((of) => of === one))));
+  const skip: SkipButton = (answer) => (
+    <button
+      type="button"
+      disabled={leaving.pending}
+      onClick={() => pass(STEPS[STEPS.findIndex((one) => one.step === step) + 1]?.step, () => say({ word: SKIPPED_LABEL, name: title, to: SET_LATER[step], answer }))}
+    >
       Skip
     </button>
   );
+  const open = ended || nextStep(done, passed) === "complete";
+  const states = ASKED.map((one) => {
+    const mark = stepMark(awaitSaved(done[one], finished.has(one)), passed.has(one) || (state.status === "ready" && state.value.skipped));
+    // A set client that does not answer reads its state word, not Skipped.
+    const word = one === "client" && client && client !== "ready" && client !== "off" ? CLIENT_STATE_WORDS[client] : mark && STEP_MARK_WORDS[mark];
+    return { step: one, word };
+  });
+  // The list names the last step in full; its heading keeps every step's form.
+  const heading = `Setup: ${step === "complete" ? "Complete" : title}`;
   const body = (
     <>
-      {step === "client" ? (
-        <ClientHeadOf title={STEPS[at]?.title} shown={shown} />
-      ) : (
-        <PageHead title={STEPS[at]?.title} />
-      )}
+      {step === "client" ? <ClientHeadOf title={heading} shown={shown} /> : <PageHead title={heading} />}
       <ol className="onboarding-steps" aria-label="Steps">
-        {STEPS.map((each, index) => {
-          const mark = stepMark(index, at, furthest, awaitSaved(done, finished), state.status === "ready" && state.value.skipped);
-          // A set client that does not answer reads its state word, not Skipped.
-          const clientWord = each.step === "client" && index !== at && client && client !== "ready" && client !== "off" ? client : undefined;
-          const word = clientWord ? CLIENT_STATE_WORDS[clientWord] : mark && STEP_MARK_WORDS[mark];
+        {STEPS.map(({ step: one, title: name }) => {
+          const word = one === step ? undefined : states.find((each) => each.step === one)?.word;
           return (
-            <li key={each.step} aria-current={index === at ? "step" : undefined} data-mark={clientWord ?? mark}>
-              <Link to={stepPath(each.step)}>{each.title}</Link>
+            <li key={one} aria-current={one === step ? "step" : undefined}>
+              {one === "complete" && !open ? (
+                <span className="step-closed" aria-disabled="true">
+                  {name}
+                </span>
+              ) : (
+                <Link to={stepPath(one)}>{name}</Link>
+              )}
               {word && <span className="step-mark"> {word}</span>}
             </li>
           );
@@ -133,10 +138,11 @@ export function Onboarding({ mode }: { mode?: Mode }) {
       {step === "paths" && <MediaPathsStep arr={arr} onArr={setArr} onNext={() => saved("import")} />}
       {step === "import" && <ImportScreen onDone={() => saved("missing")} />}
       {step === "missing" && <MissingStep onNext={() => saved("client")} onStep={go} />}
-      {step === "client" && <ClientFields onNext={() => go("tracker")} skip={skip()} />}
+      {step === "client" && <ClientFields onNext={() => pass("tracker")} skip={skip()} />}
       {step === "tracker" && <TrackerStep onNext={() => saved("agent")} skip={skip} />}
-      {step === "agent" && <AgentStep pathless={state.status === "ready" && state.value.media_paths === 0} ending={skipping.pending || ending} onDone={() => end()} skip={skip} />}
-      {skipping.error && <ErrorBox error={skipping.error} />}
+      {step === "agent" && <AgentStep ended={ended} leaving={leaving.pending} onNext={() => pass()} skip={skip} />}
+      {step === "complete" && <CompleteStep ended={ended} />}
+      {leaving.error && <ErrorBox error={leaving.error} />}
     </>
   );
   return (
@@ -151,8 +157,28 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   );
 }
 
+/** The one way to end setup, which opens the other pages. */
+function CompleteStep({ ended }: { ended: boolean }) {
+  const finish = useAction();
+  const [finishing, setFinishing] = useState(false);
+  // Home only once `onboarding_get` reads it ended: before that every page but setup is closed.
+  useEffect(() => {
+    if (finishing && ended) navigate("/");
+  }, [finishing, ended]);
+  return (
+    <>
+      <p className="actions">
+        <ButtonPrimary disabled={finish.pending || finishing} onClick={() => void finish.run(() => call<OnboardingSkipOutput>("onboarding_skip"), () => setFinishing(true))}>
+          Finish setup
+        </ButtonPrimary>
+      </p>
+      {finish.error && <ErrorBox error={finish.error} />}
+    </>
+  );
+}
+
 /** Each step's setting, read from the operation that serves it; undefined until it is read. */
-function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | undefined, arr: Arr, furthest: number): Record<Step, boolean | undefined> {
+function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | undefined, arr: Arr, passed: ReadonlySet<Step>): Record<OnboardingStep, boolean | undefined> {
   const imported = useLoad("import_get", loadImport, importRunChanged);
   const settings = useSettings();
   const media = useMediaPaths();
@@ -165,14 +191,12 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | 
     profiles: from(state, (onboarding) => onboarding.profiles_answered || onboarding.profiles.length === 0),
     tracker: from(state, (onboarding) => onboarding.trackers > 0),
     // Read by Check, it is brought in once the Media paths are saved.
-    arr:
-      from(imported, (run) => from(settings, ({ values }) => importDone(run, ARR_SOURCES.some(({ source }) => !!at(values, `compare.${source}.url`))))) || (arr.found ? true : undefined),
+    arr: arr.found ? true : from(imported, (run) => from(settings, ({ values }) => importDone(run, ARR_SOURCES.some(({ source }) => !!at(values, `compare.${source}.url`))))),
     // Nothing waits once every scan succeeded: Done without a visit.
     import: from(media, ({ media_paths }) => (allScanned(media_paths) ? from(waiting, ({ total }) => total === 0) : undefined)),
     // It asks for nothing, so seen is done.
-    missing: furthest > STEPS.findIndex((one) => one.step === "missing") ? true : undefined,
+    missing: passed.has("missing") || undefined,
     client: client === undefined ? undefined : client === "ready",
-    // Done once the walk ends with Done waits on that end being recorded apart from Skip.
     agent: from(tokens, (listed) => listed.tokens.length > 0),
   };
 }
@@ -298,10 +322,8 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
   );
 }
 
-/** Done with no Media path is refused: home would send the person back here (BEHAVIORS 8.12). */
-function AgentStep({ pathless, ending, onDone, skip }: { pathless: boolean; ending: boolean; onDone: () => void; skip: SkipButton }) {
+function AgentStep({ ended, leaving, onNext, skip }: { ended: boolean; leaving: boolean; onNext: () => void; skip: SkipButton }) {
   const tokens = useTokens();
-  const [refused, setRefused] = useState(false);
   const count = tokens.status === "ready" ? tokens.value.tokens.length : undefined;
   return (
     <>
@@ -309,8 +331,13 @@ function AgentStep({ pathless, ending, onDone, skip }: { pathless: boolean; endi
       {tokens.status === "failed" && <ErrorBox error={tokens.error} />}
       {tokens.status === "ready" && (
         <dl className="fields">
-          <dt>Public address</dt>
-          <dd>{tokens.value.mcp_url ? tokens.value.mcp_url.replace(/\/mcp$/, "") : <Link to={PUBLIC_URL_PATH}>Set public address</Link>}</dd>
+          {/* In setup the page that sets it is closed. */}
+          {(tokens.value.mcp_url || ended) && (
+            <>
+              <dt>Public address</dt>
+              <dd>{tokens.value.mcp_url ? tokens.value.mcp_url.replace(/\/mcp$/, "") : <Link to={PUBLIC_URL_PATH}>Set public address</Link>}</dd>
+            </>
+          )}
           <dt>Address for your agent</dt>
           <dd className="copyable">
             <McpAddress address={tokens.value.mcp_url} />
@@ -329,16 +356,9 @@ function AgentStep({ pathless, ending, onDone, skip }: { pathless: boolean; endi
           </dd>
         </dl>
       )}
-      {refused && pathless && (
-        <ErrorBox>
-          <p>
-            <Link to={stepPath("paths")}>{WARNING_KIND_LABEL.no_media_path}</Link>
-          </p>
-        </ErrorBox>
-      )}
       <p className="actions">
-        <ButtonPrimary disabled={ending} onClick={() => (pathless ? setRefused(true) : onDone())}>
-          Done
+        <ButtonPrimary disabled={leaving} onClick={onNext}>
+          Next
         </ButtonPrimary>
         {skip(count === undefined ? undefined : countOf(count, "Token"))}
       </p>

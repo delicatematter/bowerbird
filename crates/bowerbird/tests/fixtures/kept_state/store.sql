@@ -593,4 +593,8 @@ INSERT INTO removed_user VALUES('fifth@example.com');
 INSERT INTO event VALUES('event_0VeRK9mT3qZ1xYbLc',110,'2026-12-21T12:30:00Z','file_kept','{"name":"file_kept","by":"user_0VdiXxBmOlyfS6ISf","title":{"id":"title_0VdiXxKILCbPcajs5","kind":"film","name":"Paper Lanterns","year":2016,"ids":{"tmdb_id":517573,"imdb_id":"tt5569122","tvdb_id":null},"poster":"https://image.tmdb.org/t/p/w342/salt-meridian.jpg","profile_id":null,"never_upgrade":false,"removed":false,"needs_pick":false,"tags":["2010s","documentary","english","film"],"namesakes":{"place":1,"of":1},"genre":"Documentary"},"media_path_id":"standup","path":"Paper Lanterns (2016)/Paper Lanterns (2016).mkv","dropped":["Paper Lanterns (2016)/Paper Lanterns (2016) DVD.mkv"],"files_deleted":true}');
 INSERT INTO event VALUES('event_0VeYL2aV8rW4kNcPd',112,'2026-12-22T19:00:00Z','seasons_deleted','{"name":"seasons_deleted","by":"user_0VdiXxBmOlyfS6ISf","title":{"id":"title_0VdiXxLs7yxtqtXi1","kind":"show","name":"Glass Harbour","year":null,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"profile_id":"1080p","locked":false,"removed":false,"needs_pick":false,"tags":["show"]},"seasons":[2],"files":["/media/standup/Glass Harbour/Season 02/Glass Harbour S02E01.mkv"],"kept":[]}');
 INSERT INTO event VALUES('event_0VeSc4kWp7tNdQm2X',111,'2026-12-22T12:30:00Z','indexer_tested','{"name":"indexer_tested","by":"user_0VdiXxBmOlyfS6ISf","indexer_id":"example","hosts":["127.0.0.1"],"unsaved":false}');
+CREATE TABLE onboarding_step_passed (
+    step TEXT PRIMARY KEY
+) STRICT, WITHOUT ROWID;
+INSERT INTO onboarding_step_passed VALUES('tracker');
 COMMIT;

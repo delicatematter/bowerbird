@@ -8,6 +8,11 @@ CREATE TABLE IF NOT EXISTS onboarding_skipped (
     id INTEGER PRIMARY KEY CHECK (id = 1)
 ) STRICT;
 
+-- One row per step a person went on from, with its setting or without it.
+CREATE TABLE IF NOT EXISTS onboarding_step_passed (
+    step TEXT PRIMARY KEY
+) STRICT, WITHOUT ROWID;
+
 -- At most one row: the step that asks about the Profiles was answered.
 CREATE TABLE IF NOT EXISTS onboarding_profiles_answered (
     id INTEGER PRIMARY KEY CHECK (id = 1)

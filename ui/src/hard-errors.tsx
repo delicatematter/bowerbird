@@ -6,7 +6,7 @@ import { Banner } from "./banner";
 import { type BannerLine, invalidItemLine } from "./banner-lines";
 import { DOWNLOADS_PATH } from "./pages/Downloads";
 import { WARNINGS_PATH } from "./pages/Warnings";
-import { ONBOARDING_PATH } from "./onboarding";
+import { ONBOARDING_PATH, stepPath, type Step } from "./onboarding";
 import { useLocation } from "./router";
 import type { ClientState, HardError, HardErrorKind, SystemInfoOutput, TrackersCause } from "./types";
 import { CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords } from "./words";
@@ -91,9 +91,17 @@ function saidOnPage(error: HardError, path: string, query: URLSearchParams): boo
   return path === WARNINGS_PATH && !query.has("show") && error.warning_ids.length > 0 && !error.dismissed;
 }
 
+/** In setup only its steps are open, so a line leads to the step that sets the same thing. */
+const STEP_FOR: Record<string, Step> = { "/settings/downloads": "client", "/settings/storage": "paths", "/settings/trackers": "tracker" };
+
+function inSetupLine(line: BannerLine): BannerLine {
+  const step = STEP_FOR[line.to];
+  return step ? { ...line, to: stepPath(step) } : line;
+}
+
 /** Above every page: what keeps Bowerbird from its work, each linked to where it is fixed. */
-export function HardErrors() {
+export function HardErrors({ inSetup }: { inSetup: boolean }) {
   const { path, query } = useLocation();
-  const lines = useHardErrors()?.filter((error) => !saidOnPage(error, path, query)).map(hardErrorLine);
+  const lines = useHardErrors()?.filter((error) => !saidOnPage(error, path, query)).map(hardErrorLine).map((line) => (inSetup ? inSetupLine(line) : line));
   return <Banner lines={lines} label="Hard errors" page={path} />;
 }
