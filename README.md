@@ -19,6 +19,11 @@ services:
   bowerbird:
     image: ghcr.io/delicatematter/bowerbird:latest
     user: "0:0"
+    # Bowerbird writes only to the folders below. It keeps one right: to reach files of other users.
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     ports:
       - "7979:7979"
@@ -50,6 +55,7 @@ Or `docker run`:
 
 ```sh
 docker run -d --name bowerbird --user 0:0 --restart unless-stopped \
+  --read-only --cap-drop ALL --cap-add DAC_OVERRIDE --security-opt no-new-privileges \
   -p 7979:7979 \
   -v bowerbird-state:/state -v bowerbird-secrets:/secrets \
   -v bowerbird-cache:/cache -v bowerbird-key:/key \
