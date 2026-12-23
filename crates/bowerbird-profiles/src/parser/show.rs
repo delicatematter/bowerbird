@@ -136,15 +136,26 @@ impl Words<'_> {
 }
 
 static KEEP_HYPHEN: LazyLock<Regex> = LazyLock::new(|| {
-    regex(r"(?i)^(?:[esx]?\d{1,4}|ep?\d{1,5}|s\d{1,4}e\d{1,4}|\d{1,2}x\d{1,3})(?:v\d)?(?:$|[-~])")
+    regex(r"(?i)^(?:[esx]?\d{1,4}|ep?\d{1,5}|s\d{1,4}e\d{1,4}|\d{1,2}x\d{1,3})(?:$|[-~])")
 });
+
+static VERSIONED_RANGE: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"(?i)^(?:s\d{1,4}e)?(\d{1,4})-(\d{1,4})v\d$"));
+
+/// `11-12v2`. The numbers rise and are as long as each other: `100-12v2` is a title's number, then
+/// an episode.
+fn is_versioned_range(word: &str) -> bool {
+    VERSIONED_RANGE
+        .captures(word)
+        .is_some_and(|c| c[1].len() == c[2].len() && c[1] < c[2])
+}
 
 /// Splits words at hyphens that join words (`Series-S07E12-Title`, `WEB-DL`) and keeps those
 /// inside numbering (`S01E01-06`, `3x7-3x8`, `2023-10-22`).
 fn split_hyphens(words: Vec<Word<'_>>) -> Vec<Word<'_>> {
     let mut out = Vec::with_capacity(words.len());
     for word in words {
-        if word.text == "-" {
+        if word.text == "-" || is_versioned_range(word.text) {
             out.push(word);
             continue;
         }

@@ -154,12 +154,14 @@ pub(crate) fn after_episode(tail: &Blanked) -> (Option<String>, Stated) {
 }
 
 /// Word `i` is a code of [`WORD_CODES`] where the episode's title ends: a title word stands before
-/// it and no other code after it. In capitals or in brackets it is a language.
+/// it and no language after it. In capitals or in brackets it is a language. German does not count:
+/// `hin` is a German word, as in `Wo.willst.du.hin.GERMAN`.
 fn ends_title(tail: &str, words: &[Word<'_>], i: usize) -> bool {
     let word = &words[i];
     let titled = i > 0 && words[i - 1].text != "-" && !is_tag_like(words[i - 1].text);
     let bracketed = tail[..word.start].ends_with(['[', '(']);
-    let listed = (words.get(i + 1)).is_some_and(|next| next.text.len() <= 3 && is_code(next.text));
+    let listed = (words.get(i + 1))
+        .is_some_and(|next| is_code(next.text) && self::word(next.text) != Some(Language::German));
     WORD_CODES.contains(&word.text.to_lowercase().as_str())
         && word.text != word.text.to_uppercase()
         && titled
