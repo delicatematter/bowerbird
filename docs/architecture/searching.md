@@ -212,6 +212,12 @@ The list holds the best 20 (`job::ALTERNATIVES_KEPT`). A Feed's Release that arr
 **Because:** only an exact length is proof. A torrent file fetched and never added to a client announces nothing.
 **Revisit if:** a Tracker counts a fetched torrent file as a download.
 
+### The same name on another Tracker may differ 4% in size
+**Chose:** a placed file is a Release of another Tracker when both names have the same letters and digits and the sizes are within 4% (BEHAVIORS.md 2.21).
+**Over:** 0.5% for every name, which took an upload packed with its sample for another Release; reading both file lists, since archives name no video; 4% for names that only parse alike, since the parser drops the streaming service.
+**Because:** of 125 same-named pairs on two Trackers, 60 were within 0.5% and 63 more within 4%. For one pair the larger file list was read, and its sample accounts for the difference to within 10 KB. On one Tracker, a second upload of a name may be a new encode, so 0.5% stays there.
+**Revisit if:** two Trackers list different encodes under one name.
+
 ## Searches for the Tuner
 
 ### A tuning save offers a search of the Library, and Apply takes its answers

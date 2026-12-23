@@ -3287,6 +3287,33 @@ mod tests {
         }
     }
 
+    /// Trackers pack one upload with or without its sample, so its listed sizes differ.
+    #[test]
+    fn a_release_packed_another_way_on_another_tracker_is_the_same_file() {
+        const HELD: &str = "Dune.2021.1080p.WEB.H.264-GRP";
+        const MB: u64 = 1_000_000;
+        let bytes = 6_000 * MB;
+        let held = placed_file("other", HELD, bytes);
+        let spaced = "Dune 2021 1080p WEB H 264-GRP";
+        for (case, tracker, name, listed_bytes, same) in [
+            ("no sample", "liked", spaced, bytes - 180 * MB, true),
+            ("a sample", "liked", spaced, bytes + 180 * MB, true),
+            ("too large", "liked", spaced, bytes + 300 * MB, false),
+            ("one Tracker", "other", spaced, bytes + 180 * MB, false),
+            (
+                "words moved",
+                "liked",
+                "Dune 2021 WEB 1080p H 264-GRP",
+                bytes + 180 * MB,
+                false,
+            ),
+        ] {
+            let one = listed(tracker, name, listed_bytes);
+            let (_, _, held_as) = against(&held, &FileLists::new(), one);
+            assert_eq!(held_as == Some(HeldAs::Kept), same, "{case}");
+        }
+    }
+
     /// A preferred Tracker's points count toward replacing a file.
     #[test]
     fn another_release_on_a_preferred_tracker_still_replaces() {
