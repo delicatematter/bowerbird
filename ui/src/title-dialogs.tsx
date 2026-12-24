@@ -6,12 +6,13 @@ import { ErrorBox, Loading, PathName, Poster, toOperationError, useAction, useLo
 import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
 import { say, titleNamed } from "./notice";
-import { heldRunningSeconds, lengthAgainst } from "./rematch";
+import { Lengths } from "./pick";
+import { heldRunningSeconds } from "./rematch";
 import { navigate } from "./router";
 import { movedAs } from "./title-draft";
 import { placesOf } from "./title-places";
 import type { OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleRemoveOutput, TitleSearchOutput } from "./types";
-import { LENGTH_LABEL, MATCHED_NOW, REMOVED_LABEL, countOf, filesMoved, isShow, kindWord, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
+import { MATCHED_NOW, REMOVED_LABEL, countOf, filesMoved, isShow, kindWord, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
 
@@ -144,7 +145,6 @@ export function MatchDialog({ title, files, busy, error, onChoose, onClose }: Ta
             {found.value.map(({ title: one, known }) => {
               const now = known?.title_id === title.id;
               const listed = held ? one.parts[0]?.running_minutes : undefined;
-              const length = held && listed ? lengthAgainst(held, listed) : undefined;
               return (
                 <button
                   key={JSON.stringify(one.ids)}
@@ -157,8 +157,13 @@ export function MatchDialog({ title, files, busy, error, onChoose, onClose }: Ta
                   <span>
                     <span className="type-control">{withoutYear(one.name, one.year)}</span>
                     <span className="type-small tone-info">
-                      {[`${kindWord(one.kind)} ${one.year ?? ""}`.trim(), now ? MATCHED_NOW : known && !known.removed && (known.held ? "in the Library" : "wanted"), length && `${LENGTH_LABEL[length].toLowerCase()} than this file`].filter(Boolean).join(", ")}
+                      {[`${kindWord(one.kind)} ${one.year ?? ""}`.trim(), now ? MATCHED_NOW : known && !known.removed && (known.held ? "in the Library" : "wanted")].filter(Boolean).join(", ")}
                     </span>
+                    {held && listed ? (
+                      <span className="type-small tone-info">
+                        <Lengths held={held} listed={listed} />
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               );

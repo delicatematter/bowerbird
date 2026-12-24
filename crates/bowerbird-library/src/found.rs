@@ -125,6 +125,11 @@ impl StoredFound {
         self.numbering
     }
 
+    /// A film's files, in the order they play; `None` for a show.
+    pub(crate) fn film_paths(&self) -> Option<Vec<LibraryPath>> {
+        (self.kind == Kind::Film).then(|| self.paths().cloned().collect())
+    }
+
     pub(crate) fn paths(&self) -> impl Iterator<Item = &LibraryPath> {
         self.files.iter().map(|file| &file.path)
     }

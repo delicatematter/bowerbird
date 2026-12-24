@@ -6,8 +6,9 @@ import { FieldError } from "./fields";
 import { useRefusal } from "./form-hold";
 import { guess, type Match } from "./import-rows";
 import { Modal } from "./modal";
+import { Lengths } from "./pick";
 import { Segment, Segmented } from "./segmented";
-import type { Kind, MediaPathUnmatched, PartNumber, TitleMetadata, TitleSearchOutput } from "./types";
+import type { Kind, LibraryUnmatchedOutput, MediaPathUnmatched, PartNumber, TitleMetadata, TitleSearchOutput } from "./types";
 import { isShow, kindWord, MATCHED_NOW, withoutYear } from "./words";
 
 const KINDS: Kind[] = ["film", "show"];
@@ -31,11 +32,21 @@ export function ImportMatchDialog(props: {
     const timer = setTimeout(() => setName(typed.trim()), 400);
     return () => clearTimeout(timer);
   }, [typed]);
-  const found = useLoad(
-    `title_search:import:${kind}:${name}`,
-    async () => (name ? (await call<TitleSearchOutput>("title_search", { kind, name })).titles : []),
+  const { media_path_id, path } = row;
+  const film = kind === "film";
+  const file = useLoad(
+    `library_unmatched:running:${media_path_id}/${path}:${film}`,
+    async () => (film ? (await call<LibraryUnmatchedOutput>("library_unmatched", { media_path_id, reasons: [row.reason], under: path, running: true, limit: 1 })).items[0]?.running_seconds : undefined),
     false,
   );
+  const held = film && file.status === "ready" ? file.value ?? undefined : undefined;
+  const reading = film && file.status === "loading";
+  const search = useLoad(
+    `title_search:import:${kind}:${name}:${reading ? "reading" : !!held}`,
+    async () => (name && !reading ? (await call<TitleSearchOutput>("title_search", { kind, name, running: held ? true : undefined })).titles : []),
+    false,
+  );
+  const found = reading ? ({ status: "loading" } as const) : search;
   // A show's folder says its episodes; a lone video may not.
   const folder = row.found?.kind === "show";
   const lone = !folder && kind === "show";
@@ -85,6 +96,7 @@ export function ImportMatchDialog(props: {
         {found.status === "ready" && (
           <div className="match-list">
             {found.value.map(({ title: one, known }) => {
+              const listed = held ? one.parts[0]?.running_minutes : undefined;
               const current = JSON.stringify(now.title?.ids) === JSON.stringify(one.ids);
               return (
                 <button key={JSON.stringify(one.ids)} type="button" className="match-row" aria-pressed={picked ? picked === one : current} onClick={() => setPicked(one)}>
@@ -94,6 +106,11 @@ export function ImportMatchDialog(props: {
                     <span className="type-small tone-info">
                       {[`${kindWord(one.kind)} ${one.year ?? ""}`.trim(), current ? MATCHED_NOW : known && !known.removed && (known.held ? "in the Library" : "wanted")].filter(Boolean).join(", ")}
                     </span>
+                    {held && listed ? (
+                      <span className="type-small tone-info">
+                        <Lengths held={held} listed={listed} />
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               );

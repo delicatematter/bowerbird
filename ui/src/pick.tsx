@@ -35,7 +35,7 @@ export function Candidates(props: {
   );
 }
 
-function Lengths({ held, listed }: { held: number; listed: number }) {
+export function Lengths({ held, listed }: { held: number; listed: number }) {
   const length = lengthAgainst(held, listed);
   return (
     <span>
