@@ -356,7 +356,6 @@ textarea,
 .file,
 .media-card-line code.path,
 .explain-row code.path,
-.grip,
 .field-key code,
 .field-group legend code,
 .compare-release code,
@@ -4022,14 +4021,19 @@ span.nowrap {
   white-space: nowrap;
 }
 
-/* Four controls leave no room for the name beside them. */
+/* Five controls leave no room for the name beside them. */
 @media (max-width: 40rem) {
   .media-tray .media-card {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .media-tray .row-actions {
-    gap: 0;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-4);
+    margin-left: 0;
+  }
+
+  .media-tray .row-actions > * {
     margin-left: 0;
   }
 }
@@ -4148,19 +4152,6 @@ span.nowrap {
   overflow: hidden;
 }
 
-.media-tray .media-card[draggable="true"] {
-  cursor: grab;
-}
-
-.grip {
-  color: var(--faint);
-}
-
-/* A column an Unsorted Media path is dragged over takes the drop. */
-.media-column.drop {
-  box-shadow: 0 0 0 2px var(--accent);
-}
-
 .media-tags {
   display: inline-flex;
   flex-wrap: wrap;
@@ -4271,6 +4262,37 @@ td .download {
   gap: var(--space-3);
 }
 
+.rules-of {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  width: 100%;
+}
+
+.rules-of + .rules-of {
+  margin-top: var(--space-5);
+}
+
+.rules-of .rule-row {
+  grid-template-columns: minmax(0, max-content) auto;
+  justify-content: start;
+}
+
+.use-for {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-9);
+}
+
+/* Room for the `default_for_` key a switch may open, so no value moves (rule 34). */
+.dialog .field[data-key="use_for"] .field-key {
+  min-width: 155px;
+}
+
+.use-for .kind {
+  color: var(--ink);
+}
+
 .rule-row > .field-error {
   grid-column: 1 / -1;
 }
@@ -4309,10 +4331,17 @@ td .download {
 }
 
 .probe-line {
+  display: contents;
+}
+
+/* A line of its own under the select, as tall as Probe, so what a probe says moves nothing (rule 34). */
+.probe-state {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 0 100%;
+  order: 1;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-2);
+  min-height: var(--control);
 }
 
 .probe-found {

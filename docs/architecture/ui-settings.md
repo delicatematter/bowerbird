@@ -152,10 +152,11 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 
 - A column lists the Media paths with a rule for its Kind as cards, in Config's order, and ends in that Kind's Default.
 - ↑ and ↓ move a card past its neighbor in the column (`movedPast`). Change on a Default picks another. Both save at once.
-- A Media path with no rule that is no Default sits in a tray under the board. Dragged onto a column, it opens its editor with one rule of that Kind. Edit does the same from the keyboard.
+- A Media path with no rule that is no Default sits in a tray under the board, with a button to use it for films, for shows or for both.
+- The editor starts with a switch per Kind, and each Kind has its own list of rules (`kindSwitched`), disabled while it is off so that a switch moves nothing. Both Kinds are one rule each on the one Media path; nothing else is stored.
 - A control on a Media path's second card names its column, so no two share a name.
 
-**Over:** one ordered table with the Defaults as selects; sentences.
+**Over:** one ordered table with the Defaults as selects; sentences; dragging a Media path onto a column, which could not be undone the same way; a Kind picked in each rule's row.
 **Because:** where a film goes reads down one column, and a third Kind is one more entry. A Media path in two columns shows twice, and a move in one moves it in both, since placing keeps one order ([placement.md](placement.md)). Arrows work by keyboard and on a phone.
 **Revisit if:** a column gets longer than a screen.
 

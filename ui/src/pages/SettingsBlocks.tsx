@@ -2,7 +2,7 @@
 // `settings-homes.json` gives it, each drawn from its Field.
 import { MoveArrows, type Moved } from "../move-arrows";
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { AskDelete } from "../delete";
@@ -12,8 +12,9 @@ import { SWITCH_PATH } from "../compare";
 import { NotFound } from "../not-found";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { BrowseFolder } from "../folder-pick";
-import { RULE_KINDS, defaultKey, kindsWord, libraryChanges, libraryWithout, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
 import { Link, redirect, useLocation } from "../router";
+import { foundFor, probeOf, type Probed, type Settled } from "../filesystem-probe";
+import { RULE_KINDS, defaultKey, kindSwitched, kindsWord, libraryChanges, libraryWithout, movedPast, put, tagsOf, tagsText, takes, withRulesOf, type RuleKind } from "../placement-rules";
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
@@ -29,7 +30,7 @@ import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { ConnectButton } from "../connect-button";
 import { askRow, reachedAsked, useReachTest } from "../reach";
-import { ButtonPrimary, ButtonSecondary } from "../button";
+import { AskedMark, AskingButton, ButtonPrimary, ButtonSecondary } from "../button";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -37,6 +38,7 @@ import type {
   ConfigListOutput,
   ConfigSchemaOutput,
   Field,
+  FilesystemPreset,
   Item,
   JellyfinTestOutput,
   MediaPathStatus,
@@ -48,7 +50,6 @@ import type {
   SessionState,
   SettingsGetOutput,
   SystemInfoOutput,
-  MediaPathCheckOutput,
 } from "../types";
 import {
   CERTIFICATE_WORDS,
@@ -877,8 +878,8 @@ type Placed = {
   changed?: boolean;
 };
 
-/** What setup says of a Media path: its folder's state now, what Radarr and Sonarr have there, and what refused it. */
-export type SaidOfPath = { state?: ReactNode; theirs?: ReactNode; refused?: ReactNode };
+/** What setup says of a Media path: its folder's state now, the filesystem of one that is found, what Radarr and Sonarr have there, and what refused it. */
+export type SaidOfPath = { state?: ReactNode; filesystem?: FilesystemPreset; theirs?: ReactNode; refused?: ReactNode };
 
 /** One Kind's column: the Media paths with a rule for it, in Config's order, then its Default. */
 type Column = { kind: string; cards: Placed[]; defaultId?: string; fallback?: Placed };
@@ -923,11 +924,8 @@ export function MediaPaths(props: {
   // The page's Draft: unsaved edits of the Library item's own fields.
   const page = useDraft();
   const shown = useLocation().query.get("media_path");
-  // `kind`: an Unsorted Media path put to use for that Kind, so its editor opens with one rule of it.
-  const [open, setOpen] = useState<{ id?: string; kind?: RuleKind }>();
-  // The Unsorted Media path being dragged, and the column it is over.
-  const [dragged, setDragged] = useState<string>();
-  const [over, setOver] = useState<string>();
+  // `use`: an Unsorted Media path put to use for these Kinds, so its editor opens with them on.
+  const [open, setOpen] = useState<{ id?: string; use?: RuleKind[] }>();
   const [refused, setRefused] = useState<OperationError>();
   // A move, removal or new Default shows at once, and the next one builds on it before the save's reload.
   const [sent, setSent] = useState<Record<string, unknown>>();
@@ -1038,21 +1036,8 @@ export function MediaPaths(props: {
           <div className="media-board" style={{ "--kinds": kinds.length } as CSSProperties}>
             {columns.map((column) => {
               const { kind, cards, fallback } = column;
-              const drop = dragged === undefined ? {} : {
-                onDragOver: (event: DragEvent) => {
-                  event.preventDefault();
-                  setOver(kind);
-                },
-                onDragLeave: () => setOver(undefined),
-                onDrop: (event: DragEvent) => {
-                  event.preventDefault();
-                  setOpen({ id: dragged, kind: kind as RuleKind });
-                  setDragged(undefined);
-                  setOver(undefined);
-                },
-              };
               return (
-                <section key={kind} className={over === kind ? "media-column drop" : "media-column"} data-kind={kind} {...drop}>
+                <section key={kind} className="media-column" data-kind={kind}>
                   <h3 className="media-column-head">
                     {capitalized(kindsWord(kind))}
                   </h3>
@@ -1108,13 +1093,9 @@ export function MediaPaths(props: {
                 <TrayCard
                   key={entry.id}
                   entry={entry}
-                  kinds={kinds}
-                  onUse={(kind) => setOpen({ id: entry.id, kind: kind as RuleKind })}
+                  kinds={kinds as readonly RuleKind[]}
+                  onUse={(use) => setOpen({ id: entry.id, use })}
                   onEdit={() => setOpen({ id: entry.id })}
-                  onDrag={(on) => {
-                    setDragged(on ? entry.id : undefined);
-                    if (!on) setOver(undefined);
-                  }}
                   removal={removal(entry, "")}
                 />
               ))}
@@ -1124,7 +1105,7 @@ export function MediaPaths(props: {
         {open && mediaPathField && (
           <MediaPathDialog
             id={open.id}
-            kind={open.kind}
+            use={open.use}
             field={mediaPathField}
             defaults={(schema.value.fields.library ?? []).filter((child) => DEFAULT_KEYS.includes(child.key))}
             file={savedItem}
@@ -1170,25 +1151,28 @@ export function MediaPaths(props: {
   );
 }
 
+/** The word for a filesystem that shares blocks: every one but Plain. */
+const sharesBlocks = (filesystem?: FilesystemPreset | null) => (filesystem && filesystem !== "plain" ? { word: FILESYSTEM_LABEL[filesystem], tip: "storage.shares_blocks" } : undefined);
+
+type Method = { word: string; tip?: string; detail?: string; trouble?: string };
+
 /** A Media path's filesystem where it shares blocks, or why nothing can be put there; nothing for a hard link. */
-function methodOf(status?: MediaPathStatus): { word: string; tip?: string; detail?: string; trouble?: string } | undefined {
+function methodOf(status?: MediaPathStatus): Method | undefined {
   // The server gives no effective methods only to a Media path its probe found read-only.
   const first = status?.effective_methods[0];
   const probe = status?.probe;
   if (status !== undefined && first === undefined) return { word: FOLDER_STATE_LABEL.read_only, detail: probe?.error ?? undefined, trouble: "trouble" };
   if (probe?.error) return { word: FOLDER_STATE_LABEL.failed, detail: probe.error, trouble: "trouble" };
-  const filesystem = status?.storage.filesystem;
-  if (filesystem && (first === "block_share" || first === "reflink")) return { word: FILESYSTEM_LABEL[filesystem], tip: "storage.shares_blocks" };
-  return undefined;
+  return first === "block_share" || first === "reflink" ? sharesBlocks(status?.storage.filesystem) : undefined;
 }
 
 /** Its scan's refusal, as the Library head reads it, then `methodOf`. In setup, its folder's state now. */
 function PathState({ entry: { id, status, said }, suffix }: { entry: Placed; suffix: string }) {
-  if (said?.state) return <span className="nowrap media-method">{said.state}</span>;
-  const method = methodOf(status);
-  const refused = status?.refused && !status.scanning ? status.refused : undefined;
+  const method: Method | undefined = said?.state ? sharesBlocks(said.filesystem) : methodOf(status);
+  const refused = !said?.state && status?.refused && !status.scanning ? status.refused : undefined;
   return (
     <>
+      {said?.state && <span className="nowrap media-method">{said.state}</span>}
       {refused && (
         <span className="nowrap media-method">
           <span className="trouble">{refusalLabel(refused)}</span>
@@ -1466,36 +1450,19 @@ function DefaultPicks(props: { kind: string; words: string; entry?: Placed; plac
   );
 }
 
-/** An Unsorted Media path: a button per Kind puts it to use, as does dragging it by its `::` grip onto that Kind's column. */
+/** An Unsorted Media path: a button per Kind puts it to use, and one for both. */
 function TrayCard(props: {
   entry: Placed;
-  kinds: readonly string[];
-  onUse: (kind: string) => void;
+  kinds: readonly RuleKind[];
+  onUse: (kinds: RuleKind[]) => void;
   onEdit: () => void;
-  onDrag: (on: boolean) => void;
   removal: Removal;
 }) {
-  const { entry } = props;
-  const draggable = entry.editable;
+  const { entry, kinds } = props;
+  const uses = [...kinds.map((kind) => ({ word: `Use for ${kindsWord(kind)}`, use: [kind] })), ...(kinds.length > 1 ? [{ word: "Use for both", use: [...kinds] }] : [])];
   return (
-    <li
-      className="media-card"
-      data-media-path={entry.id}
-      draggable={draggable}
-      onDragStart={(event) => {
-        // Firefox starts a drag only with data set.
-        event.dataTransfer?.setData("text/plain", entry.id);
-        props.onDrag(true);
-      }}
-      onDragEnd={() => props.onDrag(false)}
-      {...rowClick(entry.editable && props.onEdit)}
-    >
+    <li className="media-card" data-media-path={entry.id} {...rowClick(entry.editable && props.onEdit)}>
       <span className="media-card-line">
-        {draggable && (
-          <span className="grip" aria-hidden="true">
-            ::
-          </span>
-        )}
         <PathId entry={entry} />
         <PathHolds entry={entry} />
         <PathState entry={entry} suffix="" />
@@ -1503,9 +1470,9 @@ function TrayCard(props: {
       <span className="row-actions">
         {entry.editable && (
           <>
-            {props.kinds.map((kind) => (
-              <ButtonSecondary key={kind} label={`Use for ${kindsWord(kind)}: Media path ${entry.id}`} onClick={() => props.onUse(kind)}>
-                Use for {kindsWord(kind)}
+            {uses.map(({ word, use }) => (
+              <ButtonSecondary key={word} label={`${word}: Media path ${entry.id}`} onClick={() => props.onUse(use)}>
+                {word}
               </ButtonSecondary>
             ))}
             <button type="button" aria-label={`Edit Media path ${entry.id}`} onClick={props.onEdit}>
@@ -1523,9 +1490,6 @@ function TrayCard(props: {
 const BLANK_MEDIA_PATH = { id: "", path: "" };
 
 const FILESYSTEM = "storage.filesystem";
-
-/** A Probe of the typed folder's filesystem: running, then what it found. */
-type Probed = { state: "running" } | { state: "found" } | { state: "unsure" } | { state: "failed"; why: string };
 
 function ProbeMark({ probed }: { probed?: Probed }) {
   switch (probed?.state) {
@@ -1546,13 +1510,6 @@ function ProbeMark({ probed }: { probed?: Probed }) {
           <Help tip="storage.unsure" about={PROBE_LABEL.unsure} />
         </span>
       );
-    case "failed":
-      return (
-        <span className="nowrap trouble">
-          {PROBE_LABEL.failed}
-          <Help text={probed.why} about={PROBE_LABEL.failed} />
-        </span>
-      );
   }
 }
 
@@ -1562,8 +1519,8 @@ function ProbeMark({ probed }: { probed?: Probed }) {
  */
 function MediaPathDialog(props: {
   id?: string;
-  /** Opens with one rule of this Kind added. */
-  kind?: RuleKind;
+  /** Opens with these Kinds switched on. */
+  use?: RuleKind[];
   field: Field;
   /** The Library's `default_for_films` and `default_for_shows`. */
   defaults: Field[];
@@ -1604,18 +1561,20 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const listed = (name: unknown) => was.some((entry) => idOf(entry) === name);
   const taken = adding && listed(id);
   const [nameRefused, leave] = useRefusal(!adding ? undefined : id === "" ? REQUIRED : taken ? "taken" : undefined, id);
-  const write = (next: Record<string, unknown>) => {
+  const write = (next: Record<string, unknown>, defaults: Record<string, unknown> = {}) => {
     if (adding) setAdded(next);
     // The first one takes whatever no rule takes: there is no other.
     const usual = was.length === 0 ? Object.fromEntries(props.defaults.map((child) => [child.key, idOf(next)])) : {};
-    draft.setItem(LIBRARY, LIBRARY, { ...current, ...usual, media_paths: put(was, next) }, file ? base : undefined);
+    draft.setItem(LIBRARY, LIBRARY, { ...current, ...usual, ...defaults, media_paths: put(was, next) }, file ? base : undefined);
   };
   const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
   const own = `media_paths.${id}`;
   const lookup = errorLookup(
     errors.filter((error) => error.field.startsWith(`${own}.`)).map((error) => ({ ...error, field: error.field.slice(own.length + 1) })),
   );
-  const [probed, setProbed] = useState<Probed>();
+  // A saved filesystem stands for its folder; any other is probed for by itself.
+  const [settled, setSettled] = useState<Settled | undefined>(() => (at(before, FILESYSTEM) ? { folder: folderOf(String(at(before, "path") ?? "")), probed: false } : undefined));
+  const [pressed, setPressed] = useState(false);
   const access: Access = {
     read: (key) => ({ value: at(value, key), original: at(adding ? value : before, key) }),
     write: (key, next) => write(withAt(value, key, next) as Record<string, unknown>),
@@ -1630,28 +1589,27 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
         </>
       ) : input.field.key !== FILESYSTEM ? undefined : (
         <span className="probe-line">
-          <Input field={input.field} value={input.value} disabled={input.disabled} label={input.field.key} describedBy={input.describedBy} errors={input.errors} onChange={input.onChange} />
-          <ProbeMark probed={probed} />
-          {(probed === undefined || probed.state === "failed") && (
-            <button
-              type="button"
-              disabled={folder === "" || input.disabled}
-              onClick={() => {
-                setProbed({ state: "running" });
-                void call<MediaPathCheckOutput>("media_path_check", { path: folder, ...(adding ? {} : { media_path_id: id }) }).then(
-                  (checked) => {
-                    const found = checked.filesystem;
-                    if (!found) return setProbed({ state: "failed", why: checked.overlaps ?? checked.error ?? "" });
-                    input.onChange(found.kind);
-                    setProbed({ state: found.unsure ? "unsure" : "found" });
-                  },
-                  (error: unknown) => setProbed({ state: "failed", why: shownError(toOperationError(error).message) }),
-                );
-              }}
-            >
-              {PROBE_LABEL.probe}
-            </button>
-          )}
+          <Input field={input.field} value={input.value} disabled={input.disabled} label={input.field.key} describedBy={input.describedBy} errors={input.errors} onChange={(kind) => (setSettled({ folder, probed: false }), input.onChange(kind))} />
+          <span className="probe-state">
+            <ProbeMark probed={probed} />
+            {!probed && (unanswered || (settled && !settled.probed && (folder === "" || settled.folder === folder))) && (
+              <AskingButton
+                waits={pressed}
+                disabled={folder === "" || input.disabled}
+                onClick={() => {
+                  if (pressed) return;
+                  setPressed(true);
+                  void recheck([folder]).then(() => {
+                    setPressed(false);
+                    setSettled((was) => (was?.folder === folder ? undefined : was));
+                  });
+                }}
+              >
+                {PROBE_LABEL.probe}
+              </AskingButton>
+            )}
+            {unanswered && <AskedMark asked={{ ok: false, reason: checks[folder]?.error }} held={pressed} />}
+          </span>
         </span>
       ),
   };
@@ -1672,23 +1630,47 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   // A rule with no Tag takes its whole Kind, as the Default does: the engine would make this one the Default.
   const kept = (Array.isArray(at(before, "placement")) ? at(before, "placement") : []) as PlacementRule[];
   const untagged = (rule: PlacementRule) => Boolean(rule.kind) && !rule.tags?.length && !kept.some((other) => same(other, rule));
-  // Dropped on a Kind's column: the editor opens edited, with one rule of that Kind.
+  // Put to use from the board: the editor opens edited, with a rule of each Kind to fill in.
   useEffect(() => {
-    if (props.kind) write(withAt(value, "placement", [...rules, { kind: props.kind }]) as Record<string, unknown>);
+    if (props.use) write(props.use.reduce((entry, kind) => kindSwitched(current, base, entry, kind, true).mediaPath, value ?? {}));
   }, []);
+  // The first Media path is every Default, before it has a name too.
+  const first = adding && was.length === 0;
+  const others = was.map(idOf).filter((name) => name !== id);
+  const on = RULE_KINDS.filter((kind) => first || (value !== undefined && takes(current, value, kind)));
+  // What the list of a Kind that is off still shows, and switching it on brings back.
+  const [offRules, setOffRules] = useState<Partial<Record<RuleKind, PlacementRule[]>>>({});
+  const rulesFor = (kind: RuleKind) => (on.includes(kind) ? rules.filter((rule) => rule.kind === kind) : (offRules[kind] ?? (isDefault(base, kind) ? [] : [{ kind }])));
+  const isDefault = (library: unknown, kind: RuleKind) => id !== "" && at(library, defaultKey(kind)) === id;
+  // The Defaults it is: switched off here, each names the one that takes over. Always drawn, so a switch moves nothing.
+  const defaultOf = others.length === 0 ? [] : props.defaults.filter((child) => id !== "" && at(base, child.key) === id);
+  // A Default needs another Media path to go to.
+  const stays = (kind: RuleKind) => first || (isDefault(current, kind) && others.length === 0);
+  const switchKind = (kind: RuleKind, to: boolean) => {
+    const { mediaPath, defaults } = kindSwitched(current, base, value ?? {}, kind, to, to ? rulesFor(kind) : undefined);
+    if (!to) setOffRules({ ...offRules, [kind]: rulesFor(kind) });
+    write(mediaPath, defaults);
+  };
   // Every refusal no field here draws, named by its key. Another Media path's path naming this one is the other half
   // of an overlap already under its path, so it is not read twice.
   const naming = new RegExp(`Media path ${id.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")}(?![a-z0-9-])`);
   const half = (error: SaveFieldError) => id !== "" && /^media_paths\.[^.]+\.path$/.test(error.field) && naming.test(error.message);
   const elsewhere = errors.filter(
-    (error) => !error.field.startsWith(`${own}.`) && !unset.some((child) => child.key === error.field) && !half(error),
+    (error) => !error.field.startsWith(`${own}.`) && ![...unset, ...defaultOf].some((child) => child.key === error.field) && !half(error),
   );
   const nameError = nameRefused ?? lookup.errorOf("id");
   const typedFolder = at(value, "path");
   const folder = folderOf(typeof typedFolder === "string" ? typedFolder : "");
-  // A result is the folder's it probed.
-  useEffect(() => setProbed(undefined), [folder]);
-  const { checks, check } = useFolderCheck([folder], () => (adding ? undefined : id));
+  const { checks, check, recheck } = useFolderCheck([folder], () => (adding ? undefined : id));
+  const probed = probeOf(folder, checks[folder], settled);
+  const unanswered = checks[folder]?.failed === true;
+  const found = foundFor(folder, checks[folder], settled);
+  useEffect(() => {
+    if (!found) return;
+    setSettled({ folder, probed: true });
+    // Plain is what none means, so finding it where none is saved changes nothing.
+    if (found !== (at(value, FILESYSTEM) ?? "plain")) write(withAt(value, FILESYSTEM, found) as Record<string, unknown>);
+  }, [folder, found]);
   const savedHere = folder !== "" && folder === props.folder;
   const overlaps = overlapOf(checks[folder], savedHere);
   // As onboarding's step: a folder is added or moved only once it is found and overlaps nothing (BEHAVIORS 8.10).
@@ -1704,6 +1686,22 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
     >
       <HintScope value="library.media_paths.">
         <ItemErrors errors={elsewhere} fields={[]} />
+        <PlainRow name="Use for" tip={RULE_KINDS.some(stays) ? "storage.only" : undefined} data-key="use_for" changed={!adding && RULE_KINDS.some((kind) => on.includes(kind) !== (before !== undefined && takes(base, before, kind)))}>
+          <span className="use-for">
+            {RULE_KINDS.map((kind) => {
+              const word = capitalized(kindsWord(kind));
+              return (
+                <span key={kind} className="switch-word">
+                  <Checkbox type="switch" on={on.includes(kind)} label={word} disabled={stays(kind)} onChange={(to) => switchKind(kind, to)} />
+                  <span className="kind">
+                    <KindMark kind={kind} decorative />
+                    {word}
+                  </span>
+                </span>
+              );
+            })}
+          </span>
+        </PlainRow>
         {adding && (
           <div className={`field${nameError ? " invalid" : ""}`} data-key="id" onBlur={leave}>
             <FieldKey name="id">
@@ -1731,118 +1729,80 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
               <FieldEditor key={child.key} field={child} access={access} />
             ),
           )}
+        {filesystem && <FieldEditor field={filesystem} access={access} />}
         {placementField && (
           <Rules
             field={placementField}
             rules={rules}
+            lists={RULE_KINDS.map((kind) => ({ kind, rules: rulesFor(kind), off: !on.includes(kind) }))}
             tags={props.tags}
             changed={!adding && !same(rules, at(before, "placement") ?? [])}
             errors={errors.filter((error) => error.field === `${own}.placement`).map((error) => error.message)}
             untagged={untagged}
             rowError={(index) => errors.find((error) => error.field.startsWith([own, "placement", index, ""].join(".")))?.message}
-            onChange={(next) => write(withAt(value, "placement", next) as Record<string, unknown>)}
+            onChange={(next) => {
+              // A Kind that is on and loses its last rule is off, with an empty row.
+              setOffRules(Object.fromEntries(Object.entries(offRules).filter(([kind]) => !on.includes(kind as RuleKind))));
+              write(withAt(value, "placement", next) as Record<string, unknown>);
+            }}
           />
         )}
-        {filesystem && <FieldEditor field={filesystem} access={access} />}
       </HintScope>
       <HintScope value="library.">
         {unset.map((child) => (
           <FieldEditor key={child.key} field={child} access={library} />
+        ))}
+        {defaultOf.map((child) => (
+          <FieldEditor key={child.key} field={{ ...child, required: true }} access={{ ...library, fresh: false }} />
         ))}
       </HintScope>
     </DraftDialog>
   );
 }
 
-/** Placement rules, one row each with the bin, and Add under them for an empty row. */
-export function Rules(props: {
-  field: Field;
-  /** The key as the page shows it. */
-  name?: string;
+type RuleListProps = {
   rules: PlacementRule[];
   tags: string[];
-  errors: string[];
-  changed?: boolean;
-  /** What no rule means, where it is not none. */
-  empty?: string;
   /** A rule refused, once its Tags are left, for having none. */
   untagged?: (rule: PlacementRule) => boolean;
   /** What a save refused of one row. */
   rowError?: (index: number) => string | undefined;
   onChange: (rules: PlacementRule[]) => void;
+};
+
+/** Placement rules. With `lists`, each Kind has its own, and a rule takes the Kind of the list it is in; one that is off is disabled. */
+export function Rules({ field, name = field.key, errors, changed, empty, lists, ...list }: RuleListProps & {
+  field: Field;
+  /** The key as the page shows it. */
+  name?: string;
+  errors: string[];
+  changed?: boolean;
+  /** What no rule means, where it is not none. */
+  empty?: string;
+  lists?: { kind: RuleKind; rules: PlacementRule[]; off: boolean }[];
 }) {
-  const { field, name = field.key, rules, onChange } = props;
-  // Each row's own key, so a row removed above another leaves its typed Tags in place.
-  const next = useRef(0);
-  const [keys, setKeys] = useState<number[]>([]);
-  // The row Add made: its Kind takes focus.
-  const [added, setAdded] = useState<number>();
-  // The row Enter opened under the last: a rule only once a Tag is typed, so left empty it refuses nothing.
-  const [opened, setOpened] = useState<{ key: number; kind: RuleKind }>();
-  const openedTags = useRef<HTMLInputElement>(null);
-  const rowKeys = keys.length === rules.length ? keys : rules.map(() => next.current++);
-  if (rowKeys !== keys) setKeys(rowKeys);
-  const set = (index: number, rule: PlacementRule) => onChange(rules.map((other, at) => (at === index ? rule : other)));
-  const openRow = (kind: RuleKind) => (opened ? openedTags.current?.focus() : setOpened({ key: next.current++, kind }));
-  const typeInto = (key: number, rule: PlacementRule) => {
-    if (!rule.tags?.length) return setOpened({ key, kind: rule.kind as RuleKind });
-    // The same key, so the field typed into stays.
-    setKeys([...rowKeys, key]);
-    setOpened(undefined);
-    onChange([...rules, rule]);
-  };
+  const { rules, onChange, rowError } = list;
   return (
-    <div className={`field${props.changed ? " changed" : ""}${props.errors.length > 0 ? " invalid" : ""}`} data-key={field.key}>
+    <div className={`field${changed ? " changed" : ""}${errors.length > 0 ? " invalid" : ""}`} data-key={field.key}>
       <FieldKey name={name}>
         <HelpMark field={field} name={name} />
       </FieldKey>
       <div className="field-value rules">
-        {rules.length === 0 && props.empty && <span className="muted">{props.empty}</span>}
-        {(rules.length > 0 || opened) && (
-          <ul className="rule-rows">
-            {[...rules.map((rule, index) => (
-              <RuleRow
-                key={rowKeys[index]}
-                fresh={rowKeys[index] === added}
-                error={props.rowError?.(index)}
-                untagged={props.untagged?.(rule)}
-                n={index + 1}
-                rule={rule}
-                tags={props.tags}
-                onChange={(next) => set(index, next)}
-                onEnter={openRow}
-                onRemove={() => {
-                  setKeys(rowKeys.filter((_, at) => at !== index));
-                  onChange(rules.filter((_, at) => at !== index));
-                }}
-              />
-            )), opened && (
-              <RuleRow
-                key={opened.key}
-                tagsRef={openedTags}
-                n={rules.length + 1}
-                rule={{ kind: opened.kind }}
-                tags={props.tags}
-                onChange={(rule) => typeInto(opened.key, rule)}
-                onEnter={openRow}
-                onRemove={() => setOpened(undefined)}
-              />
-            )]}
-          </ul>
+        {rules.length === 0 && empty && <span className="muted">{empty}</span>}
+        {lists ? (
+          lists.map(({ kind, rules: own, off }) => (
+            <div key={kind} className="rules-of">
+              <span className="kind">
+                <KindMark kind={kind} decorative />
+                {capitalized(kindsWord(kind))}
+              </span>
+              <RuleList {...list} kind={kind} disabled={off} rules={own} rowError={(index) => rowError?.(rules.indexOf(own[index]))} onChange={(next) => onChange(withRulesOf(rules, kind, next))} />
+            </div>
+          ))
+        ) : (
+          <RuleList {...list} />
         )}
-        <ButtonSecondary
-          label="Add rule"
-          onClick={() => {
-            const key = next.current++;
-            setKeys([...rowKeys, key]);
-            setAdded(key);
-            // Kind not picked yet: a save refuses it at its row.
-            onChange([...rules, {} as PlacementRule]);
-          }}
-        >
-          Add
-        </ButtonSecondary>
-        {props.errors.map((error) => (
+        {errors.map((error) => (
           <FieldError key={error}>{error}</FieldError>
         ))}
       </div>
@@ -1850,41 +1810,124 @@ export function Rules(props: {
   );
 }
 
-/** One rule: its Kind, then Tags suggested from those Titles have. `tagsRef`: Enter opened it, so its Tags take focus. */
-function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement | null>; onEnter: (kind: RuleKind) => void; error?: string; untagged?: boolean; n: number; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
+/** One row a rule with the bin, and Add under them for an empty row; `kind`: every rule's, so no row asks for it. */
+function RuleList({ kind, rules, onChange, disabled, ...props }: RuleListProps & { kind?: RuleKind; disabled?: boolean }) {
+  // Each row's own key, so a row removed above another leaves its typed Tags in place.
+  const next = useRef(0);
+  const [keys, setKeys] = useState<number[]>([]);
+  // The row Add made: its first box takes focus.
+  const [added, setAdded] = useState<number>();
+  // The row Enter opened under the last: a rule only once a Tag is typed, so left empty it refuses nothing.
+  const [opened, setOpened] = useState<{ key: number; kind: RuleKind }>();
+  const openedTags = useRef<HTMLInputElement>(null);
+  const rowKeys = keys.length === rules.length ? keys : rules.map(() => next.current++);
+  if (rowKeys !== keys) setKeys(rowKeys);
+  const set = (index: number, rule: PlacementRule) => onChange(rules.map((other, at) => (at === index ? rule : other)));
+  const openRow = (of: RuleKind) => (opened ? openedTags.current?.focus() : setOpened({ key: next.current++, kind: of }));
+  const typeInto = (key: number, rule: PlacementRule) => {
+    if (!rule.tags?.length) return setOpened({ key, kind: rule.kind as RuleKind });
+    // The same key, so the field typed into stays.
+    setKeys([...rowKeys, key]);
+    setOpened(undefined);
+    onChange([...rules, rule]);
+  };
+  const place = kind ? ` for ${kindsWord(kind)}` : "";
+  return (
+    <>
+      {(rules.length > 0 || opened) && (
+        <ul className="rule-rows">
+          {[...rules.map((rule, index) => (
+            <RuleRow
+              key={rowKeys[index]}
+              fresh={rowKeys[index] === added}
+              error={props.rowError?.(index)}
+              untagged={props.untagged?.(rule)}
+              name={`rule ${index + 1}${place}`}
+              fixed={kind !== undefined}
+              disabled={disabled}
+              rule={rule}
+              tags={props.tags}
+              onChange={(next) => set(index, next)}
+              onEnter={openRow}
+              onRemove={() => {
+                setKeys(rowKeys.filter((_, at) => at !== index));
+                onChange(rules.filter((_, at) => at !== index));
+              }}
+            />
+          )), opened && (
+            <RuleRow
+              key={opened.key}
+              tagsRef={openedTags}
+              name={`rule ${rules.length + 1}${place}`}
+              fixed={kind !== undefined}
+              disabled={disabled}
+              rule={{ kind: opened.kind }}
+              tags={props.tags}
+              onChange={(rule) => typeInto(opened.key, rule)}
+              onEnter={openRow}
+              onRemove={() => setOpened(undefined)}
+            />
+          )]}
+        </ul>
+      )}
+      <ButtonSecondary
+        label={`Add rule${place}`}
+        disabled={disabled}
+        onClick={() => {
+          const key = next.current++;
+          setKeys([...rowKeys, key]);
+          setAdded(key);
+          // A Kind not picked yet: a save refuses it at its row.
+          onChange([...rules, (kind ? { kind } : {}) as PlacementRule]);
+        }}
+      >
+        Add
+      </ButtonSecondary>
+    </>
+  );
+}
+
+/** One rule: its Kind unless `fixed`, then Tags suggested from those Titles have. `tagsRef`: Enter opened it, so its Tags take focus. */
+function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement | null>; onEnter: (kind: RuleKind) => void; error?: string; untagged?: boolean; name: string; fixed: boolean; disabled?: boolean; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
   const { rule } = props;
   // As typed, so a comma after a Tag stays while the rule keeps them parsed.
   const [typed, setTyped] = useState(tagsText(rule.tags ?? []));
-  const [known, leave] = useRefusal(!rule.kind ? REQUIRED : props.untagged ? "at least one Tag" : undefined, typed);
+  const [known, leave] = useRefusal(props.disabled ? undefined : !rule.kind ? REQUIRED : props.untagged ? "at least one Tag" : undefined, typed);
   const error = known ?? props.error;
+  // Its line keeps its room while the Kind is off, so the switch moves nothing.
+  const drawn = useRef<string>(undefined);
+  if (!props.disabled) drawn.current = error;
   const withTags = (kind: RuleKind | undefined, text: string) => {
     const tags = tagsOf(text);
     return { ...(kind ? { kind } : {}), ...(tags.length > 0 ? { tags } : {}) } as PlacementRule;
   };
   return (
     <li className="rule-row" onBlur={leave}>
-      <select aria-label={`Kind of rule ${props.n}`} autoFocus={props.fresh} value={rule.kind ?? ""} onChange={(event) => props.onChange(withTags(event.target.value as RuleKind, typed))}>
-        {!rule.kind && <option value="" />}
-        {RULE_KINDS.map((option) => (
-          <option key={option} value={option}>
-            {kindWord(option)}
-          </option>
-        ))}
-      </select>
+      {!props.fixed && (
+        <select aria-label={`Kind of ${props.name}`} autoFocus={props.fresh} value={rule.kind ?? ""} onChange={(event) => props.onChange(withTags(event.target.value as RuleKind, typed))}>
+          {!rule.kind && <option value="" />}
+          {RULE_KINDS.map((option) => (
+            <option key={option} value={option}>
+              {kindWord(option)}
+            </option>
+          ))}
+        </select>
+      )}
       <TagsBox
-        label={`Tags of rule ${props.n}`}
+        label={`Tags of ${props.name}`}
         ref={props.tagsRef}
-        autoFocus={props.tagsRef !== undefined}
+        autoFocus={props.tagsRef !== undefined || (props.fixed && props.fresh)}
         typed={typed}
         known={props.tags}
+        disabled={props.disabled}
         onEnter={() => rule.kind && tagsOf(typed).length > 0 && props.onEnter(rule.kind as RuleKind)}
         onType={(text) => {
           setTyped(text);
           props.onChange(withTags(rule.kind, text));
         }}
       />
-      <BinButton word="Remove" what={`rule ${props.n}${typed ? `: ${typed}` : ""}`} onDelete={props.onRemove} />
-      {error && <FieldError>{error}</FieldError>}
+      <BinButton word="Remove" what={`${props.name}${typed ? `: ${typed}` : ""}`} disabled={props.disabled} onDelete={props.onRemove} />
+      {drawn.current && <FieldError aside={props.disabled} held={props.disabled}>{drawn.current}</FieldError>}
     </li>
   );
 }

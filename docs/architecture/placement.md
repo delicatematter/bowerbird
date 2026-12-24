@@ -64,10 +64,10 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 ### The saved kind places, else Plain
 **Chose:** a Media path's `storage.filesystem` decides its Placement methods; unset is `plain`.
 - `serve` still writes a 64 KiB file in each Media path at startup, after its path changes, and every ten minutes while it fails or is read-only. That is only to find a read-only mount: `statvfs` first, else the write that fails.
-- Probe in the editor reads `statfs` without writing, in Shadow too (`FolderCheck::filesystem`), and `FilesystemPreset::of_filesystem` maps it. Saving is what keeps it.
+- The editor probes a folder with no saved kind by itself, from the same `media_path_check` that says the folder is there, and setup fills in what each root folder's check found (`filesystem-probe.ts`). It reads `statfs` without writing, in Shadow too (`FolderCheck::filesystem`), and `FilesystemPreset::of_filesystem` maps it. Saving is what keeps it.
 
 **Over:** using what the probe found when Config was silent, which made placement depend on a write nobody saw; defaulting to ZFS, which left ext4 doing silent kernel copies.
-**Because:** a person sees and saves the kind that decides placement. The cost: an install that never saved a kind loses block sharing on ZFS until Probe and Save on each Media path. `statfs` names the filesystem only on Linux; elsewhere Probe reads Unsure.
+**Because:** a person sees and saves the kind that decides placement. The cost: an install that never saved a kind loses block sharing on ZFS until each Media path is opened and saved. `statfs` names the filesystem only on Linux; elsewhere a probe reads Unsure.
 **Revisit if:** a filesystem shows cheaply whether one file's blocks are shared.
 
 ### A typed folder is checked by the real probe
