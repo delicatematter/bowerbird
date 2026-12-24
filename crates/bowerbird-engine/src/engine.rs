@@ -8440,9 +8440,15 @@ impl Engine {
     }
 
     /// The `download_folder` of the Media path the Title's files go to; `None` when it names none,
-    /// or no Media path takes the Title: the client's settings then say.
+    /// or no Media path takes the Title: the client's settings then say. The Title is read again:
+    /// a Tag saved while the torrent file was fetched counts.
     async fn download_folder(&self, title: &Title) -> Option<PathBuf> {
-        let (library, choice) = self.choose_media_path(title).await.ok()?;
+        let id = title.id.clone();
+        let now = self.inner.store.call(move |c| want::title(c, &id)).await;
+        let (library, choice) = self
+            .choose_media_path(now.as_ref().unwrap_or(title))
+            .await
+            .ok()?;
         let media_path = library.media_path(&choice.media_path_id)?;
         media_path.own_download_folder().map(Path::to_owned)
     }

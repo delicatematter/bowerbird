@@ -5847,7 +5847,10 @@ export type MetadataLookupOutput = {
    * `tags` or title_update's `tags_added` to take them.
    */
   suggested_tags: Tag[];
-  /** Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it. */
+  /**
+   * Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it,
+   * with the input's `tags` and without its `tags_removed`.
+   */
   tags: Tag[];
   title: TitleMetadata;
 };
@@ -7150,6 +7153,10 @@ export type MetadataLookupInput = {
   /** With the `tt` prefix. */
   imdb_id?: string | null;
   kind: Kind;
+  /** title_create's `tags`: answers as if it had them. */
+  tags?: Tag[];
+  /** title_create's `tags_removed`: answers as if it had none of them. */
+  tags_removed?: Tag[];
   /** From metadata_search. */
   tmdb_id?: number | null;
   /** TheTVDB's. */
@@ -7428,11 +7435,12 @@ export type TitleCreateInput = {
    */
   scope?: ScopeInput | null;
   /**
-   * Tags to add, each refused over 40 characters; none the Title has is removed. A
-   * show tagged `daily` is searched by air date, one tagged `anime` by its absolute
-   * number too.
+   * Tags to add, each refused over 40 characters. A show tagged `daily` is searched by
+   * air date, one tagged `anime` by its absolute number too.
    */
   tags?: Tag[];
+  /** Tags to take off, the Classifier's too: its match does not bring them back. */
+  tags_removed?: Tag[];
   /** Tells remakes apart. */
   year?: number | null;
 };

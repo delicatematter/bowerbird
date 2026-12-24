@@ -48,6 +48,7 @@ Paths are under `ui/src/`.
 | Settings write | Every save of a setting, Config item or Secret; a refused one throws, and `atFields` or `refusedFields` say what to show at which field | `saveSettings` from `settings-save.ts` | |
 | Browse | Beside a Media path's folder field: opens the server's folders in a dialog and fills the field with the one chosen | `BrowseFolder` from `folder-pick.tsx`; `.folder-field` around the input and it, outside a Setting row | `Dialog` tokens, as Table |
 | Tags box | Typing Tags anywhere: the known ones offered, Enter asks for the next | `TagsBox` from `tags-box.tsx` | input tokens |
+| Tag editor | A Title's Tags where they change, on its page and in the Add dialog: a removed one struck, an added one marked, then the Add Tag box | `TagEditor` from `title-head.tsx` | `--pending`, `.tag` |
 | Unit after input | A number with its unit after the box; the unit is a menu where the value has more than one (time, calls, size, bitrate) | `UnitInput` from `fields.tsx`; units from `units.ts` | `--mono` `--faint` `--type-s` `--chevron` |
 | Add and Remove rows | A list value edited in its row | `ButtonSecondary` from `button.tsx`; `BinButton` with `remove` from `bin.tsx`, which asks | `--dim` `--error` `--raised` |
 | Setting line | One setting of a Title's page, its buttons at the end of the line; `changed` marks an edit, `error` a refusal under it | `SettingLine` from `setting-line.tsx` | `--line-faint` `--pending` `--error` |

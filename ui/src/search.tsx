@@ -22,10 +22,12 @@ import {
   useMediaPaths,
   TitleResult,
   Year,
+  Spinner,
 } from "./common";
 import { searchDrawn, searchGone, typingIn } from "./search-early";
 import { numberingBox } from "./numbering-tag";
 import { mediaPathPick } from "./media-path-pick";
+import { hasTag } from "./placement-rules";
 import { ProfileSelect } from "./profile-select";
 import { addedWith, pickAtOf, pickWaits, scopeAt, type ReleaseChoice } from "./release-pick";
 import { ReleasePicker, headWords, useReleaseList } from "./release-picker";
@@ -37,6 +39,8 @@ import { Checkbox } from "./checkbox";
 import { useNoMatch } from "./unmatched";
 import { offers } from "./want-actions";
 import { STATES } from "./states";
+import { TagEditor } from "./title-head";
+import { NO_TAGS, type TagEdits } from "./title-draft";
 import type {
   ExternalIds,
   Found,
@@ -105,13 +109,27 @@ type Added = { status: "adding" } | { status: "added"; want: Want } | { status: 
 
 const failedOf = (added?: Added) => (added?.status === "failed" ? added.error : undefined);
 
+/** `metadata_lookup` for `pick`, as if it had `tags`; undefined when it has no ids. */
+function useLookup(pick: Pick, tags: TagEdits = NO_TAGS) {
+  const { added, removed } = tags;
+  const with_ = added.length + removed.length > 0 ? { tags: added, tags_removed: removed } : undefined;
+  return useLoad<MetadataLookupOutput | undefined>(
+    `metadata_lookup:${pick.kind}:${keyOf(pick)}${with_ ? `:${JSON.stringify(with_)}` : ""}`,
+    async () => {
+      const ids = idsOf(pick);
+      return ids == null ? undefined : call<MetadataLookupOutput>("metadata_lookup", { kind: pick.kind, ...ids, ...with_ });
+    },
+    false,
+  );
+}
+
 /** The Want is saved even when matching fails: it shows as not matched, and Bowerbird retries. */
 export async function addWant(
   pick: Pick,
   profileId?: string,
   scope?: Scope,
   mediaPathId?: string,
-  tags?: Tag[],
+  tags?: TagEdits,
   releaseName?: string,
 ): Promise<{ want: Want }> {
   const want = await call<Want>("title_create", {
@@ -122,7 +140,8 @@ export async function addWant(
     scope: isShow(pick.kind) ? scope : undefined,
     profile_id: profileId,
     media_path_id: mediaPathId,
-    tags,
+    tags: tags?.added,
+    tags_removed: tags?.removed,
     release_name: releaseName,
   });
   const ids = idsOf(pick);
@@ -200,7 +219,7 @@ export function SearchBar() {
     input.current?.focus();
   };
   // Added, the search ends: a list reopened under it would re-sort as it re-reads.
-  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string): Promise<boolean> => {
+  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: TagEdits, releaseName?: string): Promise<boolean> => {
     const key = keyOf(pick);
     if (added[key]?.status === "adding" || added[key]?.status === "added") return Promise.resolve(false);
     setAdded((now) => ({ ...now, [key]: { status: "adding" } }));
@@ -477,7 +496,7 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 /**
  * Adding a Want: the Title's own Profile, else this person's Default, for a show its
  * episodes (`scope` when opened from a season or episode), and the Media path when there is more
- * than one or it is read-only, and for a show its Numbering Tags, as `metadata_lookup` offers them.
+ * than one or it is read-only, its Tags, and for a show its Numbering Tags, as `metadata_lookup` offers them.
  * Escape cancels; closing returns focus to what opened it.
  */
 export function AddDialog(props: {
@@ -487,7 +506,7 @@ export function AddDialog(props: {
   profileId?: string;
   /** The Title holds files, so a pick of another Profile replaces `profileId` (BEHAVIORS 1.4). */
   holdsFiles?: boolean;
-  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string) => Promise<boolean>;
+  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: TagEdits, releaseName?: string) => Promise<boolean>;
   onClose: () => void;
   adding: boolean;
   /** Why the last Add was refused. */
@@ -501,32 +520,40 @@ export function AddDialog(props: {
   const mediaPaths = useMediaPaths();
   // title_create refuses every Want then (BEHAVIORS 1.37).
   const noMediaPath = mediaPaths.status === "ready" && mediaPaths.value.media_paths.length === 0;
-  const lookup = useLoad<MetadataLookupOutput | undefined>(
-    `metadata_lookup:${kind}:${keyOf(pick)}`,
-    async () => {
-      const ids = idsOf(pick);
-      return ids == null ? undefined : call<MetadataLookupOutput>("metadata_lookup", { kind, ...ids });
-    },
-    false,
-  );
+  const lookup = useLookup(pick);
   const [profile, setProfile] = useState<string | undefined>(props.profileId);
   const [scope, setScope] = useState<Scope>(props.scope ?? { selection: "all", future: true });
   const [media_path, setMediaPath] = useState<string>();
   const [numbering, setNumbering] = useState<Record<Tag, boolean>>({});
+  const [edits, setEdits] = useState<TagEdits>(NO_TAGS);
   const [release, setRelease] = useState<ReleaseChoice>("best");
   // Kept with what it was listed for: another season or Profile lists other Releases.
   const [taken, setTaken] = useState<{ listed: string; name: string }>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const episodes = episodesOf(looked?.title.parts ?? []);
   const { wanted, skipped } = scopeSplit(scope, episodes);
-  const boxes = Object.entries(NUMBERING_TAGS).map(([tag, words]) => ({
+  const boxes = (show ? Object.entries(NUMBERING_TAGS) : []).map(([tag, words]) => ({
     tag,
     ...words,
     ...numberingBox(tag, looked, numbering[tag]),
   }));
+  const titleTags = { kind, tags: looked?.tags ?? [] };
+  const tags: TagEdits = { added: [...edits.added, ...boxes.filter((box) => box.checked && !box.fixed).map((box) => box.tag)], removed: edits.removed };
+  // Where its files go with those Tags; what was last read stays shown until it is.
+  const placing = useLookup(pick, tags);
+  const lastPlaced = useRef<MetadataLookupOutput>(undefined);
+  if (placing.status === "ready") lastPlaced.current = placing.value;
+  const placed = lastPlaced.current;
+  const failed = [lookup, placing].find((one) => one.status === "failed");
+  // A Numbering Tag typed turns its switch on.
+  const editTags = ({ added, removed }: TagEdits) => {
+    const typed = boxes.map((box) => box.tag).filter((tag) => hasTag(added, tag));
+    if (typed.length > 0) setNumbering((now) => ({ ...now, ...Object.fromEntries(typed.map((tag) => [tag, true])) }));
+    setEdits({ added: added.filter((tag) => !hasTag(typed, tag)), removed });
+  };
   const chosen = profile ?? (choices.status === "ready" ? choices.value.new_want_profile_id : undefined);
-  const choice = looked?.media_path_choice;
-  const offered = looked && choice ? mediaPathPick(looked.media_paths, choice) : undefined;
+  const choice = placed?.media_path_choice;
+  const offered = placed && choice ? mediaPathPick(placed.media_paths, choice) : undefined;
   const pickable = offered !== undefined && !offered.fixed && offered.offers.length > 1;
   const filmMinutes = show ? undefined : looked?.title.parts[0]?.running_minutes;
   const keptFiles = looked?.known?.kept ?? 0;
@@ -544,10 +571,8 @@ export function AddDialog(props: {
   // A pick needs the Title's ids to search for it, and a show one season.
   const pickAt = ids && looked ? pickAtOf(kind, pickScope, outParts) : undefined;
   const notOut = !!ids && !!looked && !pickAt && scopeAt(kind, pickScope) !== undefined;
-  const checked: Tag[] = boxes.filter((box) => box.checked).map((box) => box.tag);
-  const tags: Tag[] | undefined = show && checked.length > 0 ? checked : undefined;
   const list = useReleaseList(
-    { kind, ids: ids ?? { tmdb_id: null, tvdb_id: null, imdb_id: null }, profile_id: chosen ?? "", tags },
+    { kind, ids: ids ?? { tmdb_id: null, tvdb_id: null, imdb_id: null }, profile_id: chosen ?? "", tags: tags.added },
     pickAt,
     release === "pick" && !!chosen,
   );
@@ -556,7 +581,7 @@ export function AddDialog(props: {
   const asked: ReleaseChoice = pickAt || kept ? release : "best";
   // With nothing to pick, Pick Release stays chosen and Add sends Best Release (BEHAVIORS 1.14).
   const releaseChoice = pickAt ? addedWith(asked, list.listed) : asked;
-  const listed = JSON.stringify([pickAt, chosen, tags]);
+  const listed = JSON.stringify([pickAt, chosen, tags.added]);
   const releaseName = taken?.listed === listed ? taken.name : undefined;
   const summary = show && episodes.length > 0;
   const future = scope.future && offersNewEpisodes(looked?.title.status);
@@ -564,7 +589,7 @@ export function AddDialog(props: {
   const none = summary && wanted.length === 0 && !future;
   const setsProfile = !!props.holdsFiles && chosen !== undefined && chosen !== props.profileId;
   const waits = none ? "Nothing" : pickWaits(releaseChoice, pickAt, wanted.length, list.listed, releaseName);
-  const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && !noMediaPath && waits === null;
+  const ready = !!chosen && lookup.status !== "loading" && placing.status !== "loading" && !adding && !unwritable && !noMediaPath && waits === null;
   const nothing = notOut ? STATES.unreleased.word : asked === "pick" ? headWords(list) : null;
   // Drawn under every episode, so it scrolls into view.
   const drawn = asked === "pick" && (list.loaded.status === "failed" || (list.loaded.status === "ready" && !!list.loaded.value));
@@ -576,7 +601,7 @@ export function AddDialog(props: {
     <Dialog
       label={`Add ${pick.name}`}
       className={asked === "pick" ? "add-dialog picking" : "add-dialog"}
-      loading={lookup.status === "loading" || choices.status === "loading"}
+      loading={lookup.status === "loading" || (placing.status === "loading" && !placed) || choices.status === "loading"}
       head={
         <div className="dialog-head">
           <Poster url={pick.poster} small />
@@ -640,18 +665,24 @@ export function AddDialog(props: {
             <dt>{pickable ? <label htmlFor="add-media-path">Media path</label> : "Media path"}</dt>
             <dd>
               {pickable ? (
-                <select
-                  id="add-media-path"
-                  value={picked ?? choice?.media_path_id}
-                  disabled={unwritable}
-                  onChange={(e) => setMediaPath(e.target.value)}
-                >
-                  {offered.offers.map(({ media_path_id: id, read_only }) => (
-                    <option key={id} value={id} disabled={read_only}>
-                      {read_only ? `${id} · Read-only` : id}
-                    </option>
-                  ))}
-                </select>
+                <div className="path-pick-line">
+                  <select
+                    id="add-media-path"
+                    value={picked ?? choice?.media_path_id}
+                    disabled={unwritable}
+                    // The rules' own choice again is no pick: it follows the Tags.
+                    onChange={(e) => setMediaPath(e.target.value === offered.preselected ? undefined : e.target.value)}
+                  >
+                    {offered.offers.map(({ media_path_id: id, read_only }) => (
+                      <option key={id} value={id} disabled={read_only}>
+                        {read_only ? `${id} · Read-only` : id}
+                      </option>
+                    ))}
+                  </select>
+                  {placing.status === "loading" && media_path === undefined && (
+                    <Spinner label="Reading the Media path" />
+                  )}
+                </div>
               ) : (
                 <>
                   {choice?.media_path_id}
@@ -666,6 +697,15 @@ export function AddDialog(props: {
             </dd>
           </>
         )}
+        <dt>Tags</dt>
+        <dd>
+          <TagEditor
+            of={titleTags}
+            listed={titleTags.tags.filter((tag) => tag !== kind && !boxes.some((box) => box.tag === tag))}
+            edits={edits}
+            onEdit={editTags}
+          />
+        </dd>
         {keptFiles > 0 && (
           <>
             <dt>
@@ -686,24 +726,23 @@ export function AddDialog(props: {
           {show && <Help tip="search.pick_release" about={RELEASE_CHOICE_LABEL.pick} />}
           {nothing && <span className="muted"> {nothing}</span>}
         </dd>
-        {show &&
-          boxes.map(({ tag, label, checked, fixed }) => (
-            <Fragment key={tag}>
-              <dt>
-                {label} <Help tip={`tag.${tag}`} about={label} />
-              </dt>
-              <dd>
-                <Checkbox type="switch"
-                  on={checked}
-                  label={label}
-                  disabled={fixed}
-                  onChange={(on) => setNumbering((now) => ({ ...now, [tag]: on }))}
-                />
-              </dd>
-            </Fragment>
-          ))}
+        {boxes.map(({ tag, label, checked, fixed }) => (
+          <Fragment key={tag}>
+            <dt>
+              {label} <Help tip={`tag.${tag}`} about={label} />
+            </dt>
+            <dd>
+              <Checkbox type="switch"
+                on={checked}
+                label={label}
+                disabled={fixed}
+                onChange={(on) => setNumbering((now) => ({ ...now, [tag]: on }))}
+              />
+            </dd>
+          </Fragment>
+        ))}
       </dl>
-      {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
+      {failed?.status === "failed" && <ErrorBox error={failed.error} />}
       {show && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} status={looked?.title.status} />}
       {drawn && (
         <div ref={picker}>

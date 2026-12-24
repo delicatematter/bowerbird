@@ -7,11 +7,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::LibraryId;
-use bowerbird_core::{Library, PartState};
+use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleFacts, TitleMetadata};
+use bowerbird_core::{ExternalIds, Kind, Library, Mode, PartState, Tag, TagOrigin};
 use bowerbird_library::LibraryConfig;
-use common::{Rig, World, hd, release_from};
+use common::{Answering, Rig, World, hd, now, release_from};
+use futures::FutureExt as _;
 use serde_json::json;
 
 const FILMS: [(&str, u16); 3] = [("Dune", 2021), ("Heat", 1995), ("Arrival", 2016)];
@@ -83,6 +85,105 @@ async fn a_download_is_saved_in_the_folder_of_its_titles_media_path() {
             .unwrap();
         rig.engine.search(want.id.clone()).await.unwrap();
         rig.engine.tick().await.unwrap();
+        let folder = folder.map(|folder| rig.path(folder));
+        assert_eq!(rig.client.added_to().get(at), Some(&folder), "{case}");
+    }
+}
+
+/// A film the source calls a family one, which the Classifier tags `kids`, or a drama.
+fn film(at: usize, genre: &str) -> TitleMetadata {
+    let (name, year) = FILMS[at];
+    TitleMetadata {
+        ids: ExternalIds {
+            tmdb_id: Some(at as u64 + 1),
+            ..ExternalIds::default()
+        },
+        parts: vec![PartMetadata {
+            release_dates: ReleaseDates {
+                digital: Some("2020-05-01".into()),
+                ..ReleaseDates::default()
+            },
+            ..PartMetadata::default()
+        }],
+        facts: TitleFacts {
+            genres: vec![genre.into()],
+            ..TitleFacts::default()
+        },
+        ..TitleMetadata::new(Kind::Film, name, Some(year))
+    }
+}
+
+/// Tags given as a film is asked for decide its Media path before anything is downloaded, as
+/// metadata_lookup said they would. One saved while the torrent file is fetched counts too.
+#[tokio::test]
+async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
+    let releases: Vec<_> = (FILMS.iter())
+        .map(|(name, year)| release_from("tracker", &format!("{name}.{year}.1080p.WEB-DL-GROUP")))
+        .collect();
+    let tracker = Answering::new(move |_| releases.clone());
+    let rig = Rig::with(own_folders(), hd(), |plugins| {
+        plugins.metadata_source = Arc::new(FakeMetadataSource {
+            titles: vec![film(0, "Drama"), film(1, "Family"), film(2, "Drama")],
+        });
+        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+    });
+    let mut registry = rig.registry();
+    bowerbird_metadata::register(
+        &mut registry,
+        &rig.plugins.metadata_source,
+        &rig.store,
+        &rig.bus,
+        &rig.library_config,
+        &bowerbird_http::cache::Caches::new(rig.path("cache")),
+        &bowerbird_wants::testing::served(),
+        Mode::Active,
+        &bowerbird_wants::testing::no_refresh_queue(),
+    )
+    .unwrap();
+    let kids = json!(["kids"]);
+    let none = json!([]);
+    for (at, (case, tags, removed, media_path, folder)) in [
+        ("a Tag added", &kids, &none, "kids", Some("on-kids")),
+        ("the Classifier's taken off", &none, &kids, "films", None),
+        (
+            "a Tag saved at the fetch",
+            &none,
+            &none,
+            "films",
+            Some("on-kids"),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (name, year) = FILMS[at];
+        let ids = json!({"tmdb_id": at + 1});
+        let look = json!({"kind": "film", "ids": ids, "tags": tags, "tags_removed": removed});
+        let looked = common::call(&registry, "metadata_lookup", look).await;
+        let choice = &looked["media_path_choice"]["media_path_id"];
+        assert_eq!(choice, media_path, "{case}");
+        let ask = json!({
+            "kind": "film", "name": name, "year": year, "ids": ids, "profile_id": "hd",
+            "tags": tags, "tags_removed": removed,
+        });
+        let added = common::call(&registry, "title_create", ask).await;
+        if tags == removed {
+            let (store, title_id) = (rig.store.clone(), added["title"]["id"].clone());
+            let saved = async move {
+                let title_id = serde_json::from_value(title_id).unwrap();
+                let (tag, origin) = (Tag::new("kids").unwrap(), TagOrigin::Added);
+                (store
+                    .call(move |c| bowerbird_wants::tag::set(c, &title_id, &tag, origin))
+                    .await)
+                    .unwrap();
+            };
+            *tracker.at_fetch.lock().unwrap() = Some(saved.boxed());
+        }
+        // The worker matches one Want a minute.
+        let at_minute = now() + 120 * (at as i64 + 1);
+        for _ in 0..3 {
+            rig.pace(at_minute).await;
+        }
         let folder = folder.map(|folder| rig.path(folder));
         assert_eq!(rig.client.added_to().get(at), Some(&folder), "{case}");
     }
