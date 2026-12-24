@@ -3,7 +3,7 @@
 import { useState, Fragment } from "react";
 import { Banner } from "../banner";
 import { BinButton } from "../bin";
-import { AskedMark, ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
+import { AskedMark, ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary, CheckedMark } from "../button";
 import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
@@ -243,6 +243,13 @@ export function Components() {
         </Part>
         <Part name="BrowseFolder" from="folder-pick.tsx">
           <BrowseFolder folder="/media" label="path" onPick={() => undefined} />
+        </Part>
+        <Part name="CheckedMark" from="button.tsx">
+          <div className="part-line">
+            <CheckedMark asked="asking" />
+            <CheckedMark asked={{ ok: true }} />
+            <CheckedMark asked={{ ok: false, reason: tipText("reached.down") }} />
+          </div>
         </Part>
         <Part name="BinButton" from="bin.tsx">
           <BinButton what="Profile Example" onDelete={() => undefined} />

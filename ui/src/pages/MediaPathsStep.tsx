@@ -2,7 +2,8 @@
 import { useState, type ReactNode } from "react";
 import { ErrorBox, KindMark, Loading, PathName, useLibraryConfig } from "../common";
 import { DraftProvider, FieldError } from "../fields";
-import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
+import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
+import { overlapOf } from "../folder-mark";
 import { folderTaken, pathsNow } from "../onboarding";
 import { PageHead } from "../page-head";
 import { libraryChanges } from "../placement-rules";
@@ -68,7 +69,7 @@ function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved
     const overlap = overlapOf(checks[path], false);
     const errors = [...new Set([...(overlap ? [overlap] : []), ...errorsOf(id).map((error) => error.message)])];
     return {
-      state: <FolderState folder={path} check={checks[path]} saved={false} />,
+      state: <FolderMark folder={path} check={checks[path]} saved={false} />,
       theirs: theirs.length > 0 ? theirs.map((root) => <Theirs key={`${root.source} ${root.path}`} root={root} folder={path} />) : undefined,
       refused: errors.length > 0 ? errors.map((error) => <FieldError key={error}>{error}</FieldError>) : undefined,
     };

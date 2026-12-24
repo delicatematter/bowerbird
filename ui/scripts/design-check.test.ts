@@ -4,7 +4,7 @@ import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { HINTS } from "../src/hints.ts";
 import { ROW_STYLES } from "../src/row-styles.ts";
-import { type Node, type Rule, type Source, classesIn, compounds, docTable, names, read, rulesOf, type Element, sourceOf, spelled, splitTop, subject, tagOf } from "./design-rules.ts";
+import { type Node, type Rule, type Source, classesIn, compounds, docTable, names, read, rulesOf, type Element, shownIn, sourceOf, spelled, splitTop, subject, tagOf } from "./design-rules.ts";
 
 /** Rule 42: each top-level name homed on two pages, with the reason a person using them would give. */
 const SPLITS: Record<string, string> = {};
@@ -516,6 +516,29 @@ test("design-check: rule 74, a count of files or episodes is listed with its rea
   for (const good of [`countOf(n, "Title")`, "`${n} Titles`", "<p>{name}, files kept</p>", `<Help about="files" />`]) assert.equal(of(good), 0, good);
   const words = globSync("src/**/*.ts", { cwd: new URL("..", import.meta.url) }).filter((file) => file !== "src/types.ts" && !file.startsWith("src/library/"));
   holds(["count"], [...SOURCES, ...words.map((file) => sourceOf(file, read(file)))].filter(({ file }) => !file.startsWith("src/library/")).flatMap(countFaults));
+});
+
+/** What a check of a field came to, in words. */
+const STATE_WORD = /^(checking|checked|found|not found|no folder|missing|not picked|picked|not (yet )?set ?up( yet)?|not yet set ?up|valid|invalid|ok|passed|failed|check failed|read-only|overlaps|reachable|not reachable|unreachable|connected|not connected|working|not working)[.…]?$/i;
+
+/** A file that checks a field: it draws a mark, a Browse or a Connect, or asks about a folder. */
+const checksField = ({ elements, imports, strings }: Source) =>
+  elements.some(({ name }) => /^(CheckedMark|AskedMark|FolderMark|BrowseFolder|ConnectButton)$/.test(name)) || imports.some((from) => /(^|\/)folder-check$/.test(from)) || strings.some(({ text }) => /^(media_path|import_folder)_check$/.test(text));
+
+const stateFaults = (source: Source, words?: Source): Found[] =>
+  checksField(source)
+    ? shownIn(source, words)
+        .filter(({ text }) => STATE_WORD.test(text))
+        .map(({ text, line }) => ({ check: "state", where: source.file, at: `${source.file}:${line}`, say: `rule 76: \`${text}\`; a checked field has a mark beside it (CheckedMark, button.tsx), its reason in the cross's tip` }))
+    : [];
+
+test("design-check: rule 76, a checked field's result is a mark, never a word", () => {
+  const words = sourceOf("src/words.ts", 'export const FOLDER = { found: "Found", why: "The cause" } as const; export const CHECKING = "Checking…";');
+  const of = (jsx: string) => stateFaults(sourceOf("src/x.tsx", `const x = <p><BrowseFolder />${jsx}</p>;`), words).length;
+  for (const bad of ["<b>Found</b>", `{ok ? "Found" : "Not found"}`, "{FOLDER.found}", "{busy && <>{CHECKING}</>}", "<i>{FOLDER[state]}</i>", "<Worded word={FOLDER.found} />", "Not yet set up"]) assert.ok(of(bad) > 0, bad);
+  for (const good of ["<CheckedMark asked={asked} />", "{FOLDER.why}", `<Spinner label="Checking" />`, "<b>3 of 7</b>"]) assert.equal(of(good), 0, good);
+  assert.equal(stateFaults(sourceOf("src/x.tsx", "const x = <b>Found</b>;"), words).length, 0, "no field is checked there");
+  holds(["state"], SOURCES.filter(({ file }) => !file.startsWith("src/library/")).flatMap((source) => stateFaults(source, sourceOf("src/words.ts", read("src/words.ts")))));
 });
 
 const SOURCE_CHECKS = ["setup", "color", "drawn", "button", "word", "save", "fold", "heading", "enter", "input", "unit", "popover"];

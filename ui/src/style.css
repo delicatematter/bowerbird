@@ -6488,26 +6488,11 @@ td.row-actions {
   border-top: 0;
 }
 
-/* The folder check under a Media path's path, in its value column. */
-.dialog .folder-state {
-  /* One line, kept while there is no state to say. */
-  min-height: 1lh;
-  margin: -4px 0 var(--space-4) calc(var(--key-col, 11rem) + 16px);
-}
-
-.dialog .folder-state .field-error {
-  display: block;
-}
-
 /* On a phone the key sits above its value, and a row's actions take a line of their own. */
 @media (max-width: 40rem) {
   .dialog .field {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
-  }
-
-  .dialog .folder-state {
-    margin-left: 0;
   }
 }
 
@@ -8446,6 +8431,24 @@ button.bin-button:active {
 
 .asked-mark svg {
   display: block;
+}
+
+.checked-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  vertical-align: middle;
+}
+
+/* After a field, the room of its widest, a cross and its question mark. */
+:is(.field-value, .folder-field) > .checked-mark {
+  min-width: 44px;
+  min-height: var(--control);
+}
+
+/* On a phone the input gives way before the mark wraps under it. */
+.field-value:has(> .checked-mark) > input.text-long {
+  flex-basis: var(--number-box);
 }
 
 /* Connect, the rest of its row's buttons, its mark, then why not. */

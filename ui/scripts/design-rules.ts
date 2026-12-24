@@ -121,12 +121,13 @@ export type Node = { type: string; start: number; [key: string]: unknown };
 export type Element = { name: string; node: Node; attributes: Map<string, Node | null>; spread: boolean; children: Node[]; inside: string[]; line: number; /** Drawn in a table row, not in what a row opens to nor in a dialog. */ inRow: boolean; /** The component that draws it. */ by: string };
 /** `prefixes`: the start of a class whose end is known only on the page, `task-${state}`. */
 export type Classes = { names: Set<string>; prefixes: Set<string>; /** Each string as written, `a b` as one. */ whole: Set<string> };
-export type Source = { file: string; elements: Element[]; classes: (value: Node | null | undefined) => Classes; strings: { text: string; line: number }[]; /** What each number in a sentence counts, `files` or `episodes`. */ counted: { what: string; line: number }[]; imports: string[]; /** The components and functions it declares. */ declares: Set<string> };
+export type Source = { file: string; elements: Element[]; classes: (value: Node | null | undefined) => Classes; strings: { text: string; line: number }[]; /** What each number in a sentence counts, `files` or `episodes`. */ counted: { what: string; line: number }[]; imports: string[]; /** The components and functions it declares. */ declares: Set<string>; /** Each `<>`. */ fragments: { children: Node[]; line: number }[]; /** What each name declared in it is given. */ constants: Map<string, Node[]> };
 
 export function sourceOf(file: string, code: string): Source {
   const { program, errors } = parseSync(file, code);
   if (errors.length > 0) throw new Error(`${file}: ${errors[0].message}`);
   const elements: Element[] = [];
+  const fragments: Source["fragments"] = [];
   const strings: Source["strings"] = [];
   const counted: Source["counted"] = [];
   const count = (what: unknown, at: number) => {
@@ -179,6 +180,7 @@ export function sourceOf(file: string, code: string): Source {
       owner = (n.id as { name: string } | null)?.name ?? by;
       declares.add(owner);
     }
+    if (n.type === "JSXFragment") fragments.push({ children: n.children as Node[], line: lineOf(n.start) });
     if (n.type === "JSXElement") {
       const opening = n.openingElement as Node;
       const name = (opening.name as { name?: string }).name ?? "";
@@ -248,7 +250,51 @@ export function sourceOf(file: string, code: string): Source {
     read(value, "");
     return { names, prefixes, whole };
   };
-  return { file, elements, classes, strings, counted, imports, declares };
+  return { file, elements, classes, strings, counted, imports, declares, fragments, constants };
+}
+
+/** Attributes a page never draws as text beside the thing. */
+const UNSEEN = /^(aria-.*|data-.*|label|about|done|name|key)$/;
+
+/** Each text the elements of `source` show: between their tags, and given to a component. A constant is read in `source`, then in `words`. */
+export function shownIn({ elements, fragments, constants }: Source, words?: Source): { text: string; line: number }[] {
+  const texts: { text: string; line: number }[] = [];
+  const given = (name: string) => constants.get(name) ?? words?.constants.get(name) ?? [];
+  const read = (node: Node | null | undefined, line: number, seen: Node[] = []) => {
+    if (!node || seen.includes(node)) return;
+    const on = (next: unknown) => read(next as Node | null, line, [...seen, node]);
+    switch (node.type) {
+      case "JSXText":
+      case "Literal":
+        if (typeof node.value === "string") texts.push({ text: node.value.replace(/\s+/g, " ").trim(), line });
+        return;
+      case "JSXExpressionContainer":
+      case "ParenthesizedExpression":
+      case "TSAsExpression":
+        return on(node.expression);
+      case "ConditionalExpression":
+        on(node.consequent);
+        return on(node.alternate);
+      case "LogicalExpression":
+        if (node.operator !== "&&") on(node.left);
+        return on(node.right);
+      case "ObjectExpression":
+        return (node.properties as Node[]).forEach((one) => on(one.value));
+      case "Identifier":
+        return given(node.name as string).forEach(on);
+      case "MemberExpression": {
+        const key = (node.property as { name?: string }).name;
+        for (const one of given((node.object as { name?: string }).name ?? "")) {
+          const held = one.type === "TSAsExpression" || one.type === "TSSatisfiesExpression" ? (one.expression as Node) : one;
+          const property = !node.computed && held.type === "ObjectExpression" ? (held.properties as Node[]).find((each) => (each.key as { name?: string } | undefined)?.name === key) : undefined;
+          on(property ? property.value : node.computed ? held : undefined);
+        }
+      }
+    }
+  };
+  for (const { children, line } of [...elements, ...fragments]) for (const child of children) read(child, line);
+  for (const { name, attributes, line } of elements) if (/^[A-Z]/.test(name)) for (const [attribute, value] of attributes) if (!UNSEEN.test(attribute)) read(value, line);
+  return texts;
 }
 
 /** The rows of the table under `heading`, each cell as written; a cell's backticked names: `names`. */

@@ -10,7 +10,8 @@ import { useRefusal } from "../form-hold";
 import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { SWITCH_PATH } from "../compare";
 import { NotFound } from "../not-found";
-import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
+import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
+import { folderReason, overlapOf } from "../folder-mark";
 import { BrowseFolder } from "../folder-pick";
 import { Link, redirect, useLocation } from "../router";
 import { RULE_KINDS, defaultKey, kindSwitched, kindsWord, libraryChanges, libraryWithout, movedPast, put, tagsOf, tagsText, takes, withRulesOf, type RuleKind } from "../placement-rules";
@@ -29,7 +30,7 @@ import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { ConnectButton } from "../connect-button";
 import { askRow, reachedAsked, useReachTest } from "../reach";
-import { ButtonPrimary, ButtonSecondary } from "../button";
+import { ButtonPrimary, ButtonSecondary, CheckedMark } from "../button";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -52,7 +53,7 @@ import type {
 import {
   CERTIFICATE_WORDS,
   EXPLAIN_LABEL,
-  FOLDER_STATE_LABEL,
+  FOLDER_REASON,
   SWITCH_TO_ACTIVE,
   UNSORTED_LABEL,
   NOT_SET,
@@ -1132,10 +1133,10 @@ export function MediaPaths(props: {
 }
 
 /** Why nothing can be put in a Media path. */
-function troubleOf(status?: MediaPathStatus): { word: string; detail?: string } | undefined {
+function troubleOf(status?: MediaPathStatus): { word: string; reason: string } | undefined {
   const error = status?.probe?.error ?? undefined;
-  if (status?.read_only) return { word: FOLDER_STATE_LABEL.read_only, detail: error };
-  return error ? { word: FOLDER_STATE_LABEL.failed, detail: error } : undefined;
+  if (status?.read_only) return { word: FOLDER_REASON.read_only, reason: folderReason("read_only", error) };
+  return error ? { word: FOLDER_REASON.failed, reason: folderReason("failed", error) } : undefined;
 }
 
 /** Its scan's refusal, as the Library head reads it, then `troubleOf`. In setup, its folder's state now. */
@@ -1153,8 +1154,7 @@ function PathState({ entry: { id, status, said }, suffix }: { entry: Placed; suf
       )}
       {trouble && (
         <span className="nowrap media-method">
-          <span className="trouble">{trouble.word}</span>
-          <Help text={trouble.detail} about={`${trouble.word} on ${id}${suffix}`} />
+          <CheckedMark asked={{ ok: false, reason: trouble.reason }} />
         </span>
       )}
     </>
@@ -1528,11 +1528,18 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
     pinned: (key) => at(value, key) !== undefined,
     fresh: adding,
     ...lookup,
+    errorOf: (key) => lookup.errorOf(key) ?? (key === "path" ? overlaps : key === DOWNLOAD_FOLDER ? downloadOverlaps : undefined),
     input: (input) =>
       input.field.key === "path" ? (
         <>
           <Input field={input.field} value={input.value} disabled={input.disabled} label={input.field.key} describedBy={input.describedBy} errors={input.errors} onChange={input.onChange} />
           <BrowseFolder folder={folder} label={input.field.key} disabled={input.disabled} onPick={input.onChange} />
+          <FolderMark folder={folder} check={checks[folder]} saved={savedHere} />
+        </>
+      ) : input.field.key === DOWNLOAD_FOLDER ? (
+        <>
+          <Input field={input.field} value={input.value} disabled={input.disabled} label={input.field.key} describedBy={input.describedBy} errors={input.errors} onChange={input.onChange} />
+          <FolderMark folder={downloads} check={downloadCheck.checks[downloads]} saved={false} />
         </>
       ) : undefined,
   };
@@ -1635,18 +1642,10 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
             child.key === "path" ? (
               <div key={child.key} onBlur={() => check(folder)}>
                 <FieldEditor field={child} access={access} />
-                <p className="folder-state">
-                  <FolderState folder={folder} check={checks[folder]} saved={savedHere} />
-                  {overlaps && <FieldError>{overlaps}</FieldError>}
-                </p>
               </div>
             ) : child.key === DOWNLOAD_FOLDER ? (
               <div key={child.key} onBlur={() => downloadCheck.check(downloads)}>
                 <FieldEditor field={child} access={access} />
-                <p className="folder-state">
-                  {downloads !== "" && <FolderState folder={downloads} check={downloadCheck.checks[downloads]} saved={false} />}
-                  {downloadOverlaps && !lookup.errorOf(DOWNLOAD_FOLDER) && <FieldError>{downloadOverlaps}</FieldError>}
-                </p>
               </div>
             ) : (
               <FieldEditor key={child.key} field={child} access={access} />
