@@ -380,6 +380,22 @@ async fn a_card_searches_a_title_never_searched_once_and_its_search_stands_12_ho
     assert_eq!(h.tracker.searches(), 2, "13 hours old is searched again");
 }
 
+/// The kept search stands though a Tracker that has no search gave no answer.
+#[tokio::test(start_paused = true)]
+async fn a_search_stands_without_a_tracker_that_has_no_search() {
+    let feed_only = Arc::new(FakeFeed {
+        has_feed: true,
+        feed_only: true,
+        ..FakeFeed::default()
+    });
+    let h = Harness::with(vec![("feed", feed_only.clone())]).await;
+    for ask in 1..=2 {
+        h.rank_searched().await;
+        assert_eq!(h.tracker.searches(), 1, "ask {ask}");
+    }
+    assert_eq!(feed_only.searches(), 0);
+}
+
 /// The Tuner shown twice at once asks twice for a Title: one search. Both asks
 /// answer, and end, while the Tracker still waits; the search goes on and its answers are kept.
 #[tokio::test]

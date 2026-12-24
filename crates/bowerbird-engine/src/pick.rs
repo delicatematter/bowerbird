@@ -1653,11 +1653,11 @@ impl Engine {
         }
         if !indexers
             .values()
-            .any(|indexer| indexer.used_for(&subject.title))
+            .any(|indexer| indexer.searched_for(&subject.title))
         {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                "no Tracker is used for this Title: widen a Tracker's Used for in Settings",
+                "no Tracker is searched for this Title: widen a Tracker's Used for in Settings, or add one whose site has a search",
             ));
         }
         let held = subject.of(asked);

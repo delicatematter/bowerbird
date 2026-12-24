@@ -409,7 +409,7 @@ impl Engine {
             Ok((title, last_searched(c, &id)?, job::searching(c, &id)?))
         };
         let (title, last, searching) = self.inner.store.call(read).await?;
-        let used = self.used_trackers(&title);
+        let used = self.searched_trackers(&title);
         // One a Tracker did not answer does not stand: its short list would for 12 hours.
         let stands = last.is_some_and(|last| {
             now - last.at < last_search::FRESH_FOR
@@ -473,12 +473,9 @@ impl Engine {
         })
     }
 
-    /// The Trackers used for the Title.
-    pub(crate) fn used_trackers(&self, title: &bowerbird_core::Title) -> BTreeSet<IndexerId> {
-        ((self.inner.plugins.indexers)().into_iter())
-            .filter(|(_, indexer)| indexer.used_for(title))
-            .map(|(id, _)| id)
-            .collect()
+    /// The Trackers a search for the Title asks.
+    pub(crate) fn searched_trackers(&self, title: &bowerbird_core::Title) -> BTreeSet<IndexerId> {
+        crate::plugins::searched_trackers(self.inner.plugins.indexers.as_ref(), title)
     }
 
     /// The Title's Profile and what Decide ranks by, under what the input tries.

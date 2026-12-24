@@ -1376,6 +1376,10 @@ impl IndexerProtocol for AdapterIndexer {
         self.indexer.used_for(title, &self.adapter.search)
     }
 
+    fn searched_for(&self, title: &Title) -> bool {
+        self.indexer.searched_for(title, &self.adapter.search)
+    }
+
     fn points(&self, kind: Kind) -> i64 {
         self.indexer.points(kind)
     }

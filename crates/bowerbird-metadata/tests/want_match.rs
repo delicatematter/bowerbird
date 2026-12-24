@@ -85,6 +85,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
             // These tests place nothing, and want_add needs a Media path.
             unplaceable_of: bowerbird_wants::want::all_placeable(),
             has_indexer: Arc::new(|_| true),
+            is_searched: Arc::new(|_| true),
             judged_of: bowerbird_wants::testing::nothing_judged(),
         },
         &(Arc::new(|_: &bowerbird_core::Title| bowerbird_profiles::TrackerOrder::default())

@@ -237,6 +237,30 @@ async fn a_flag_stays_until_every_tracker_asked_has_answered() {
     }
 }
 
+/// One with a Feed alone is not asked, so the flag does not wait for it, and it starts no search.
+#[tokio::test]
+async fn a_flag_waits_for_no_tracker_without_a_search() {
+    let feed_only = Arc::new(FakeFeed {
+        has_feed: true,
+        feed_only: true,
+        ..FakeFeed::default()
+    });
+    *feed_only.down.lock().unwrap() = true;
+    let d = Downloading::beside(Some(feed_only.clone()), Some("10%"), 8, 4.0, false).await;
+    d.feed(BETTER).await;
+    let path = PathBuf::from(format!("/downloads/{FIRST}.mkv"));
+    let bytes = 8 * GB;
+    (d.client).complete(&id(1), vec![DownloadFile { path, bytes }]);
+    d.tick().await;
+    d.tick().await;
+    assert_eq!(d.flags().await, json!(["needs_upgrading"]));
+
+    assert_eq!(d.engine.search_flagged().await.unwrap(), 1);
+    d.tick().await;
+    assert_eq!(d.flags().await, Value::Null);
+    assert_eq!(feed_only.searches(), 0);
+}
+
 /// BEHAVIORS.md 2.13: a Profile that rules it out does not stop it either.
 #[tokio::test]
 async fn a_ruled_out_download_past_the_share_finishes() {

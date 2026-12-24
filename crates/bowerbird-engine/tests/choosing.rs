@@ -1754,6 +1754,10 @@ impl IndexerProtocol for Paused {
         self.tracker.used_for(title)
     }
 
+    fn searched_for(&self, title: &Title) -> bool {
+        self.tracker.searched_for(title)
+    }
+
     fn points(&self, kind: Kind) -> i64 {
         if self.pauses(true) {
             self.entered.notify_one();

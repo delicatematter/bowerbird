@@ -267,6 +267,10 @@ impl IndexerProtocol for Answering {
         self.feed.used_for(title)
     }
 
+    fn searched_for(&self, title: &Title) -> bool {
+        self.feed.searched_for(title)
+    }
+
     fn points(&self, kind: Kind) -> i64 {
         self.feed.points(kind)
     }

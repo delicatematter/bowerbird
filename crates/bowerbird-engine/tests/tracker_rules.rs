@@ -106,11 +106,16 @@ async fn a_tracker_used_for_shows_only_is_never_searched_for_a_film() {
     assert_eq!(taken[0].indexer_id, IndexerId::new("general"));
 }
 
-/// With no Tracker used for the Title, a person's search lists nothing and says why.
+/// With no Tracker to search for the Title, a person's search lists nothing and says why.
 #[tokio::test]
 async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
     let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
-    let rig = rig(&[("shows", &shows)]);
+    let feed_only = Arc::new(FakeFeed {
+        has_feed: true,
+        feed_only: true,
+        ..FakeFeed::default()
+    });
+    let rig = rig(&[("shows", &shows), ("feed", &feed_only)]);
     let (want, part_id) = rig
         .matched_film("Glass Orchard", 2019, "p", PartState::Missing, Some(120))
         .await;
@@ -130,7 +135,7 @@ async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
     let refused = rig.try_call("release_list", input).await;
     let error = refused.unwrap_err();
     assert!(error.message.contains("Used for"), "{}", error.message);
-    assert_eq!(shows.searches(), 0);
+    assert_eq!((shows.searches(), feed_only.searches()), (0, 0));
 }
 
 /// A Feed's Release counts from a Tracker used for the Title. From another it is passed over:
@@ -271,6 +276,57 @@ async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() 
         1,
         "searched once a Tracker is used for it"
     );
+}
+
+/// The only Tracker has a Feed alone: nothing is searched, and the Title says so without
+/// reading No Tracker, as the Feed still brings its Releases.
+#[tokio::test]
+async fn a_title_whose_only_tracker_has_no_search_is_followed_and_never_searched() {
+    let feed_only = Arc::new(FakeFeed {
+        has_feed: true,
+        feed_only: true,
+        ..FakeFeed::default()
+    });
+    let rig = rig(&[("feed", &feed_only)]);
+    let start = now();
+    rig.engine.follow(start).await;
+    let title_id = film(&rig, "Glass Orchard").await;
+    let got = rig.call("title_get", json!({ "title_id": title_id })).await;
+    assert_eq!(got["want"]["state"], "missing");
+    let asked = rig
+        .call("want_search", json!({ "title_id": title_id }))
+        .await;
+    assert_eq!(asked["not_searched"], "no_tracker");
+    rig.engine.pace_at(start).await;
+    assert_eq!(jobs_of(&rig, &title_id).await, 0);
+
+    let name = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
+    feed_only.publish([offer("feed", name, 20, 50)]);
+    rig.engine.follow(start + 60).await;
+    rig.engine.tick_at(start + 60).await.unwrap();
+    assert_eq!(rig.taken(), [name]);
+    assert_eq!(feed_only.searches(), 0);
+}
+
+/// A new Tracker's first poll queues a search of it for what is missing: none for one that has
+/// no search.
+#[tokio::test]
+async fn a_new_tracker_without_a_search_queues_none_for_what_is_missing() {
+    for (feed_only, queued) in [(false, 1), (true, 0)] {
+        let added = Arc::new(FakeFeed {
+            has_feed: true,
+            feed_only,
+            ..FakeFeed::default()
+        });
+        let general = FakeFeed::new(false);
+        let rig = rig(&[("added", &added), ("general", &general)]);
+        let title_id = film(&rig, "Glass Orchard").await;
+        search(&rig, &title_id).await;
+        assert_eq!(general.searches(), 1);
+        rig.engine.follow(now()).await;
+        let tasks = rig.count("SELECT count(*) FROM task").await;
+        assert_eq!(tasks, queued, "feed only: {feed_only}");
+    }
 }
 
 const PREFERRED: &str = "Glass.Orchard.S01E01.1080p.WEB-DL.x264-A";

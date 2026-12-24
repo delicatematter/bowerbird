@@ -72,6 +72,7 @@ impl Harness {
                 rig.mode,
             ),
             has_indexer: Arc::new(|_| true),
+            is_searched: Arc::new(|_| true),
             judged_of: bowerbird_engine::judged_of(rig.profiles.clone()),
         };
         bowerbird_metadata::register(

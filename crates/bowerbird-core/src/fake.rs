@@ -140,6 +140,8 @@ pub struct FakeFeed {
     pub down: Mutex<bool>,
     /// Empty: used for every Title, as no Adapter bounds it by Kind.
     pub used_for: Vec<PlacementRule>,
+    /// Set, its site has no search: only its Feed is read.
+    pub feed_only: bool,
     pub film_points: i64,
     pub show_points: i64,
     pub torrents: Mutex<HashMap<String, TorrentFile>>,
@@ -279,6 +281,10 @@ impl IndexerProtocol for FakeFeed {
 
     fn used_for(&self, title: &Title) -> bool {
         self.used_for.is_empty() || self.used_for.iter().any(|rule| rule.matches(title))
+    }
+
+    fn searched_for(&self, title: &Title) -> bool {
+        !self.feed_only && self.used_for(title)
     }
 
     fn points(&self, kind: Kind) -> i64 {
