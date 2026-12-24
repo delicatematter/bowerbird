@@ -139,7 +139,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   | Search | 22rem | A search box, and a list's filter by name |
   | Filter | 10.75rem | A box or a menu in the row `Filters` opens, which holds six |
 
-  An input is narrower only where its place is. In setup's Radarr and Sonarr cards, narrower than an address, the API key is as wide as the address so that they line up (first rule 9). A Tuner Level's row holds three numbers and two menus, so its boxes are narrower.
+  An input is narrower only where its place is. In setup's Radarr and Sonarr cards, narrower than an address, the API key is as wide as the address so that they line up (first rule 9). A Tuner Level's row holds three numbers and two menus, so its boxes are narrower. An Adapter's `categories` stand up to four in a line, a key and a menu each, so theirs are too.
   Code: `--number-box`, `--text-box`, `--long-box`, `--search-box`, `--filter-box`, all set in one block of `style.css`; `isLong` (`units.ts`) goes by the setting's key, example or default, and gives the class `text-long`. Checked: a width of a field's own fails.
 - **19. A password, key or token is the one Secret field.** It is empty when nothing is stored, and a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog.
   Code: `SecretBox` (`secret-box.tsx`), `SecretInput` (`fields.tsx`). Checked.
@@ -383,6 +383,7 @@ A custom property set outside the theme block.
 | `--org-over` `--org-tint` | An Organizer row's ground, over and under its hover |
 | `--kind` | The kind mark's color, that of the text beside it |
 | `--value-col` | How wide a settings group's values are (rule 61) |
+| `--longest-key` | The characters of an Adapter's longest saved category, which set how many stand in a line (rule 44) |
 | `--fold-gap` | From a folded Event's caret to its text |
 | `--explain-step` | One line of the Explain picture |
 | `--number-box` | Narrower in a Tuner Level, whose row holds three (rule 44) |
