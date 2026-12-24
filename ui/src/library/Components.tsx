@@ -13,7 +13,6 @@ import { BrowseFolder } from "../folder-pick";
 import { FormHold, SubmitButton } from "../form-hold";
 import { FileCopies } from "../file-copies";
 import { atOf } from "../file-keep";
-import { GoActiveDialog } from "../go-active";
 import { Help, tipText } from "../help";
 import { ResetIconButton } from "../icons";
 import { NotFound } from "../not-found";
@@ -35,7 +34,7 @@ import { Checkbox } from "../checkbox";
 import { STATES, type State } from "../states";
 import { TitlePreviewDialog } from "../title-preview";
 import { TitleCard } from "../title-card";
-import type { Comparison, FileAt, FileCopy, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
+import type { Comparison, FileAt, FileCopy, LevelSummary, TitleSummary } from "../types";
 import { EditableTitle } from "../editable-title";
 import { MoveArrows } from "../move-arrows";
 import { RangeScale, RangeTrack, SizeFor } from "../range-track";
@@ -133,19 +132,6 @@ const COMPARED: Comparison[] = [
   },
 ];
 
-const PLANNED = (kind: PlannedChoice["kind"], name: string, parts: string | null, bytes: number, replaced: number): PlannedChoice => ({
-  kind,
-  job_id: `job_${name}`,
-  title_id: `title_${name}`,
-  name,
-  year: 2018,
-  parts,
-  release: `${name.replaceAll(" ", ".")}.2018.1080p.WEB-DL-GRP`,
-  bytes,
-  indexer_id: "example",
-  replaced_bytes: replaced,
-});
-
 const PREVIEWED: Plan = {
   searches: 263,
   unknown: 12,
@@ -159,19 +145,6 @@ const PREVIEWED: Plan = {
   })),
 };
 
-const PLAN: ShadowPlanOutput = {
-  choices: [
-    PLANNED("missing", "Glass Harbour", "S02E01–E08", 24 * GB, 0),
-    PLANNED("missing", "Paper Lanterns", null, 9 * GB, 0),
-    PLANNED("higher_level", "Ember Road", null, 18 * GB, 8 * GB),
-    PLANNED("same_level", "Quiet Meadow", null, 7 * GB, 6 * GB),
-  ],
-  missing: { count: 2, bytes: 33 * GB, replaced_bytes: 0 },
-  higher_level: { count: 1, bytes: 18 * GB, replaced_bytes: 8 * GB },
-  same_level: { count: 1, bytes: 7 * GB, replaced_bytes: 6 * GB },
-  trackers: [{ indexer_id: "example", count: 4, bytes: 58 * GB }],
-};
-
 export function Components() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [tab, setTab] = useState("all");
@@ -179,7 +152,6 @@ export function Components() {
   const [checked, setChecked] = useState(false);
   const [name, setName] = useState("");
   const [sort, setSort] = useState("added");
-  const [going, setGoing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [theme, setTheme] = useState(lastPainted);
@@ -477,12 +449,6 @@ export function Components() {
       </Section>
 
       <Section title="Dialogs">
-        <Part name="GoActiveDialog" from="go-active.tsx">
-          <button type="button" className="primary" onClick={() => setGoing(true)}>
-            Switch to Active…
-          </button>
-          {going && <GoActiveDialog plan={PLAN} onClose={() => setGoing(false)} onSwitch={async () => false} />}
-        </Part>
         <Part name="Calculating" from="film.tsx">
           <Calculating />
           {[0, 0.5, 1].map((share) => (

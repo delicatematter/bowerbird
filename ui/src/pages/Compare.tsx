@@ -9,6 +9,7 @@ import { Empty, ErrorBox, Loading, NoMatches, useLoad, ReleaseName, When, Year }
 import { type MoreList, MoreOnScroll, usePagedList } from "../paged-list";
 import {
   OUTCOMES,
+  SWITCH_PATH,
   addressOf,
   comparedLines,
   emptyOf,
@@ -27,7 +28,6 @@ import {
   type LinePair,
 } from "../compare";
 import { Comparisons, HeldFacts } from "../comparison";
-import { GoActive } from "../go-active";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { Link, navigate, redirect, useLocation } from "../router";
@@ -49,7 +49,7 @@ import {
   BOWERBIRD,
   BOWERBIRD_NOTHING_WORDS,
   COMPARE_OUTCOME_WORDS,
-  GO_ACTIVE_WORDS,
+  SWITCH_TO_ACTIVE,
   NOTHING,
   RECORD_KIND_WORDS,
   THEIR_NOTHING_WORDS,
@@ -68,7 +68,6 @@ const PAGE = 100;
 export function Compare() {
   const { query } = useLocation();
   const filter = filterOf(query);
-  const [going, setGoing] = useState(false);
   const list = usePagedList<CompareRow, CompareListOutput>({
     key: `compare_list:${filter.outcome ?? ""}`,
     page: PAGE,
@@ -95,11 +94,10 @@ export function Compare() {
                 Warnings <span className="figure">{list.last.warnings}</span>
               </Link>
             )}
-            <ButtonPrimary onClick={() => setGoing(true)}>{GO_ACTIVE_WORDS.title}…</ButtonPrimary>
+            <ButtonPrimary onClick={() => navigate(SWITCH_PATH)}>{SWITCH_TO_ACTIVE}…</ButtonPrimary>
           </>
         }
       />
-      {going && <GoActive onClose={() => setGoing(false)} onSwitched={() => navigate("/")} />}
       {list.error && <ErrorBox error={list.error} />}
       {!list.last && list.loading && <Loading />}
       {list.last && list.items && (

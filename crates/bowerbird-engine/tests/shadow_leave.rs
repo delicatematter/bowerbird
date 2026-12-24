@@ -168,7 +168,7 @@ async fn the_plan_lists_each_title_with_files_its_profile_would_replace() {
     let numbers = numbers.map(|key| row[key].as_u64().unwrap());
     assert_eq!(numbers, [2, 2, 3, 11 * GB, 6 * GB], "{row}");
     assert_eq!(row["quality_met"], false);
-    let resolutions = ["1080p", "720p"].map(|r| json!(r));
+    let resolutions = ["720p", "1080p"].map(|r| json!(r));
     assert_eq!(
         [0, 1].map(|n| row["qualities"][n]["resolution"].clone()),
         resolutions

@@ -4957,7 +4957,7 @@ export type UnmetTitle = {
   /** The episodes they hold, 1 for a film, of `held_parts` held. */
   parts: number;
   profile_id: ProfileId;
-  /** Theirs, each once, best first. */
+  /** Theirs, each once, worst first. */
   qualities: HeldQuality[];
   /** False when one of them is not of the target quality; else only their size differs. */
   quality_met: boolean;

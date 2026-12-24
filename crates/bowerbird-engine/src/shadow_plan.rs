@@ -54,7 +54,7 @@ pub struct UnmetTitle {
     /// The episodes they hold, 1 for a film, of `held_parts` held.
     pub parts: u32,
     pub held_parts: u32,
-    /// Theirs, each once, best first.
+    /// Theirs, each once, worst first.
     pub qualities: Vec<HeldQuality>,
     /// False when one of them is not of the target quality; else only their size differs.
     pub quality_met: bool,
@@ -174,9 +174,7 @@ fn unmet(
             qualities.push(held);
         }
     }
-    qualities.sort_by_key(|held| {
-        std::cmp::Reverse((held.resolution, held.compression == Compression::Lossless))
-    });
+    qualities.sort_by_key(|held| (held.resolution, held.compression == Compression::Lossless));
     (parts > 0).then(|| UnmetTitle {
         title_id: title.id.clone(),
         kind: title.kind,
