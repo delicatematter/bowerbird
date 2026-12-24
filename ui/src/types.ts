@@ -1271,16 +1271,6 @@ export type FileFacts = {
   running_seconds: number | null;
 };
 
-/** A folder's filesystem kind, as `statfs` names it. */
-export type FilesystemFound = {
-  kind: FilesystemPreset;
-  /** `statfs` named no kind Bowerbird knows, so `kind` is Plain, which is always safe. */
-  unsure: boolean;
-};
-
-/** The filesystem under a storage path, standing for its order of Placement methods. */
-export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
-
 /** Which Metadata source serves films. */
 export type FilmSource = "tmdb" | "relay";
 
@@ -1434,15 +1424,6 @@ export type HardErrorKind = "download_client" | "media_paths" | "trackers" | "me
 export type HardcodedSubs = "generic" | {
   tagged: string;
 };
-
-/** Whether a Media path takes files, and the download client's can be hard linked into it. */
-export type HardlinkCheck = {
-  /** How to fix a `refused`, or why a `not_checked` is not known. */
-  reason?: string | null;
-  state: HardlinkState;
-};
-
-export type HardlinkState = "works" | "refused" | "not_checked" | "not_needed";
 
 /**
  * Two facts in one value: whether Dolby Vision is held, and the HDR base under it, if any.
@@ -2801,11 +2782,6 @@ export type MediaPathStatus = {
   /** Where qBittorrent saves its downloads, as Config gives it; absent when none is its own. */
   download_folder?: string | null;
   /**
-   * What a placement here tries, in order: the saved filesystem's, else Plain's.
-   * Empty while the probe found the Media path read-only: nothing can be placed there.
-   */
-  effective_methods: PlacementMethod[];
-  /**
    * Room left on its filesystem ([`crate::gauges::Space`]), read on each call. Absent when
    * the folder cannot be read or does not answer in 2 s.
    */
@@ -2820,13 +2796,14 @@ export type MediaPathStatus = {
   placement: PlacementRule[];
   /**
    * What placing a file here can do, found by trying each method once with a small file
-   * at startup and after a Config change. Placement does not read it: `effective_methods`
-   * comes from the saved kind. Absent until the worker of a running `serve`
-   * has probed this path.
+   * at startup and after a Config change. Placement does not read it: it tries again for each
+   * file. Absent until the worker of a running `serve` has probed this path.
    */
   probe?: MediaPathProbe | null;
   /** How far that scan is; absent while none runs. */
   progress?: ScanProgress | null;
+  /** The probe found it read-only: nothing can be placed there. */
+  read_only: boolean;
   /**
    * Why scans refuse the path: the latest scan's refusal, kept until a scan of it
    * succeeds; or, as the disk is now, an overlap with another Media path or one of
@@ -2840,8 +2817,6 @@ export type MediaPathStatus = {
   remove_refused: string[];
   /** A scan of it runs now; `last_scan` is the one before. */
   scanning: boolean;
-  /** As Config gives it; an unset filesystem is Plain. */
-  storage: Storage;
   /** Its filesystem's size; absent with `free`. */
   total?: Size | null;
 };
@@ -4223,17 +4198,6 @@ export type StepResult = {
   stage: Stage;
   /** Which plugin ran, e.g. `indexer alpha`, `rule chain`, `placer`. */
   step: string;
-};
-
-/** How a storage path behaves: the Placement methods tried there, in order. */
-export type Storage = {
-  /**
-   * The filesystem this path is on.
-   * 
-   * It decides how files are put here: sharing blocks, a reflink or a hard link where it can,
-   * which take no extra space, else a copy.
-   */
-  filesystem?: FilesystemPreset | null;
 };
 
 /** What a probe of a directory found. */
@@ -5826,11 +5790,6 @@ export type MatchAttemptListOutput = {
 export type MediaPathCheckOutput = {
   /** Why there is no folder, or why the probe could not write there. */
   error?: string | null;
-  /**
-   * The filesystem kind there, read without writing, in Shadow too. Absent with no folder
-   * or an overlap.
-   */
-  filesystem?: FilesystemFound | null;
   /** A folder is there. */
   folder: boolean;
   /**
@@ -5838,8 +5797,6 @@ export type MediaPathCheckOutput = {
    * Absent with no folder, and in Shadow, which writes nothing there.
    */
   found?: StorageProbe | null;
-  /** Only when asked for, and the folder is there and overlaps nothing. */
-  hardlink?: HardlinkCheck | null;
   /**
    * What a Media path there would overlap, as its field takes it: another Media path, one of
    * Bowerbird's own folders or a folder downloads are saved in. Nothing is probed there. Of a
@@ -7179,8 +7136,6 @@ export type MatchAttemptListInput = {
 export type MediaPathCheckInput = {
   /** `path` is a `download_folder`, as qBittorrent sees it. */
   downloads?: boolean;
-  /** Also try a hard link from its downloads. In Shadow only during setup. */
-  hardlink?: boolean;
   /** The Media path being moved to `path`. */
   media_path_id?: MediaPathId | null;
   /** As Bowerbird sees it. */

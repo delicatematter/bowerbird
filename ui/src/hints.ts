@@ -140,16 +140,12 @@ export const HINTS: Record<string, string> = {
   "library.media_paths.download_folder": "As qBittorrent sees it, outside every Media path.",
   "library.media_paths.placement": "Which new films and shows go here, by kind and Tags.",
   "library.media_paths.placement.tags": "Takes only films and shows with all these Tags.",
-  "library.media_paths.storage": "How files are put in this folder.",
   "storage.default.film": "Where a film goes when no card above takes it.",
   "storage.default.show": "Where a show goes when no card above takes it.",
   "storage.last": "The last Media path cannot be removed.",
   "storage.only": "The only Media path takes every film and show.",
   "storage.order": "A new Title goes to the first Media path that takes it.",
-  "storage.shares_blocks": "Files here share the download's blocks: no second copy.",
-  "storage.hardlinks": "A hardlinked file takes no extra space.",
   "storage.unsorted": "Keeps its files, and takes only what you pick or move here.",
-  "storage.unsure": "Plain works on every filesystem.",
 
   // Ranking
   "profile.tolerance": "How far from the target size a file may be.",

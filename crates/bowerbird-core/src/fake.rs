@@ -701,24 +701,6 @@ impl DownloadClient for FakeDownloadClient {
         future::ready(Ok(own.or_else(|| lock(&self.downloads).save_path.clone()))).boxed()
     }
 
-    fn finished_files(&self) -> BoxFuture<'_, Result<Vec<PathBuf>, OperationError>> {
-        let downloads = lock(&self.downloads);
-        if let Some(down) = &downloads.down {
-            return future::ready(Err(down.clone())).boxed();
-        }
-        let files = (1..=downloads.added.len())
-            .rev()
-            .filter_map(|index| {
-                let id = ClientDownloadId::new(format!("fake-{index}"));
-                let done = (downloads.statuses.get(&id))
-                    .filter(|download| download.state == DownloadState::Completed)?;
-                let largest = done.files.iter().max_by_key(|file| file.bytes)?;
-                Some(largest.path.clone())
-            })
-            .collect();
-        future::ready(Ok(files)).boxed()
-    }
-
     fn why_stuck<'a>(
         &'a self,
         id: &'a ClientDownloadId,
@@ -881,7 +863,6 @@ impl Placer for FakePlacer {
             method: PlacementMethod::Copy,
             bytes: *lock(&self.bytes),
             fell_back: Vec::new(),
-            copied_because: None,
         }))
         .boxed()
     }

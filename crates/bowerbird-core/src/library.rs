@@ -8,7 +8,6 @@ use serde_json::Value;
 
 use crate::config::{ConfigKind, ValidationError, entry_field};
 use crate::id::{ConfigItemId, LibraryId, MediaPathId};
-use crate::storage::Storage;
 use crate::tag::Tag;
 use crate::title::{Kind, Title};
 
@@ -63,7 +62,7 @@ pub struct Library {
 /// A place on disk the Library spans.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["id", "path", "download_folder", "storage", "placement"]))]
+#[schemars(extend("x-order" = ["id", "path", "download_folder", "placement"]))]
 pub struct MediaPath {
     /// Its name: letters, digits, `.`, `_` and `-`.
     pub id: MediaPathId,
@@ -79,9 +78,6 @@ pub struct MediaPath {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "/downloads/films")]
     pub download_folder: Option<PathBuf>,
-    /// How files are put here.
-    #[serde(default)]
-    pub storage: Storage,
     /// Add a rule to take new Titles by Kind and Tags.
     ///
     /// With no rules it takes only picks, defaults and what is here. The first Media path with a
@@ -200,7 +196,8 @@ impl ConfigKind for Library {
     type Id = LibraryId;
 
     /// What a scan did with files of no Title: each is a person's to import now. And the share
-    /// of files gone past which a scan asked first: it asks once none is left.
+    /// of files gone past which a scan asked first: it asks once none is left. And each Media
+    /// path's filesystem: every placement finds out by trying.
     fn rename_old_keys(item: &mut Value) {
         let Some(item) = item.as_object_mut() else {
             return;
@@ -212,6 +209,14 @@ impl ConfigKind for Library {
             "ask_when_missing_more_than",
         ] {
             item.remove(gone);
+        }
+        for path in (item.get_mut("media_paths").and_then(Value::as_array_mut))
+            .into_iter()
+            .flatten()
+        {
+            if let Some(path) = path.as_object_mut() {
+                path.remove("storage");
+            }
         }
     }
 
@@ -352,7 +357,6 @@ mod tests {
             id: MediaPathId::new(id),
             path: path.into(),
             download_folder: None,
-            storage: Storage::default(),
             placement: vec![PlacementRule {
                 kind,
                 tags: Vec::new(),

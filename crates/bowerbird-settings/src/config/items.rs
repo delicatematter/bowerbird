@@ -2485,6 +2485,20 @@ mod tests {
     }
 
     #[test]
+    fn a_media_path_saved_with_its_filesystem_loads_and_its_file_is_left_as_it_is() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config/library/library.yaml");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let saved = "media_paths: [{id: films, path: /films, storage: {filesystem: zfs}}]\n";
+        fs::write(&path, saved).unwrap();
+        let mut config = new_config(&dir);
+        let libraries = config.kind::<bowerbird_core::Library>().unwrap();
+        config.refuse_unknown_keys().unwrap();
+        assert_eq!(libraries.borrow().len(), 1);
+        assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    }
+
+    #[test]
     fn an_unknown_key_in_an_item_refuses_naming_file_key_and_the_closest() {
         let dir = TempDir::new().unwrap();
         write(&dir, "films", "path: /films\n");

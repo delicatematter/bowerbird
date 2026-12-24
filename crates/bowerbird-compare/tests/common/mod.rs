@@ -21,7 +21,7 @@ use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, Caller, Event, EventBus, ExternalIds, Kind, Library, MediaPath, Mode,
-    PlacementRule, Quality, Registry, Scope, Storage, date,
+    PlacementRule, Quality, Registry, Scope, date,
 };
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, ScheduleSettings};
 use bowerbird_http::HttpClient;
@@ -430,7 +430,6 @@ fn library(media_path: Option<PathBuf>) -> Arc<BTreeMap<LibraryId, Library>> {
             id: MediaPathId::new("films"),
             path,
             download_folder: None,
-            storage: Storage::default(),
             placement: vec![every(Kind::Film), every(Kind::Show)],
         }],
         default_for_films: None,

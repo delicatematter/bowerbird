@@ -6,12 +6,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::id::{MediaPathId, TitleId};
-use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
+use bowerbird_core::plugin::StorageProbe;
 use bowerbird_core::store::record::{decode, encode};
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
     CallContext, ErrorKind, Kind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError,
-    PlacementRule, Size, Storage, Tag, Title, WarningKind, date,
+    PlacementRule, Size, Tag, Title, WarningKind, date,
 };
 use bowerbird_wants::tag;
 use bowerbird_wants::want::{
@@ -443,17 +443,13 @@ pub struct MediaPathStatus {
     /// What a save without it would refuse, each default it was given to the first Media path
     /// left; empty when it can be removed. Not the scan's `refused`.
     pub remove_refused: Vec<String>,
-    /// As Config gives it; an unset filesystem is Plain.
-    pub storage: Storage,
     /// What placing a file here can do, found by trying each method once with a small file
-    /// at startup and after a Config change. Placement does not read it: `effective_methods`
-    /// comes from the saved kind. Absent until the worker of a running `serve`
-    /// has probed this path.
+    /// at startup and after a Config change. Placement does not read it: it tries again for each
+    /// file. Absent until the worker of a running `serve` has probed this path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub probe: Option<MediaPathProbe>,
-    /// What a placement here tries, in order: the saved filesystem's, else Plain's.
-    /// Empty while the probe found the Media path read-only: nothing can be placed there.
-    pub effective_methods: Vec<PlacementMethod>,
+    /// The probe found it read-only: nothing can be placed there.
+    pub read_only: bool,
     /// A scan of it runs now; `last_scan` is the one before.
     pub scanning: bool,
     /// How far that scan is; absent while none runs.
@@ -571,12 +567,7 @@ impl Operation for MediaPathList {
                 placement: media_path.placement.clone(),
                 default_for: library.defaults_of(&media_path.id),
                 remove_refused: remove_refused.remove(&media_path.id).unwrap_or_default(),
-                storage: media_path.storage.clone(),
-                effective_methods: if read_only {
-                    Vec::new()
-                } else {
-                    media_path.storage.methods().to_vec()
-                },
+                read_only,
                 probe,
                 scanning: progress.is_some(),
                 progress,

@@ -28,8 +28,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
     Caller, DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, OperationError,
-    PartState, PlacementRule, Profile, Registry, Release, Scope, Span, Storage, Want, Warning,
-    WarningKind,
+    PartState, PlacementRule, Profile, Registry, Release, Scope, Span, Want, Warning, WarningKind,
 };
 use bowerbird_engine::{
     DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, MatchingSettings,
@@ -597,7 +596,6 @@ pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Libra
                 id: MediaPathId::new(*id),
                 path: path.clone(),
                 download_folder: None,
-                storage: Storage::default(),
                 placement: if at == 0 {
                     vec![every(Kind::Film), every(Kind::Show)]
                 } else {

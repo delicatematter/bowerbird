@@ -205,7 +205,7 @@ async fn a_refused_value_says_what_its_field_takes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
-        "media_paths": [{"id": "movies", "path": "/m", "storage": {"filesystem": "fat"}, "placement": [{"kind": "film"}]}],
+        "media_paths": [{"id": "movies", "path": "/m", "placement": [{"kind": "anime"}]}],
     }});
     let answer = call(
         &app,
@@ -233,10 +233,7 @@ async fn a_refused_value_says_what_its_field_takes() {
                 bowerbird_core::Span::EXPECTS
             ),
             ("storage.allow_unchecked_files", "on or off"),
-            (
-                "media_paths.movies.storage.filesystem",
-                "one of btrfs, xfs, zfs, plain"
-            ),
+            ("media_paths.movies.placement.0.kind", "one of film, show"),
         ],
         "{answer}"
     );
@@ -395,7 +392,7 @@ async fn a_stored_media_path_that_takes_everything_loads_as_the_default_below_th
 
     let config = call(&app, "config_list", json!({"kind": "library"})).await;
     let mut item = config["kinds"][0]["items"][0]["item"].clone();
-    item["media_paths"][0]["storage"]["filesystem"] = json!("plain");
+    item["media_paths"][0]["path"] = json!(folder("scifi-films"));
     let save = json!({"config": [{"kind": "library", "id": "library", "item": item}]});
     let saved = call(&app, "settings_save", save).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");

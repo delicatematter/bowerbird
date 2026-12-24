@@ -63,9 +63,6 @@ export function useFolderCheck(folders: string[], idAt: (folder: string) => stri
   return { checks, check, recheck };
 }
 
-/** Found, with nothing wrong to say of it. */
-export const folderFine = (check?: Check) => check?.folder === true && !check.overlaps && !check.error && !check.failed && !check.found?.read_only && !check.save_path_unknown;
-
 /** Not picked, the check's word, or a saved folder's Found while its check is out. No method: placement uses the saved kind. */
 export function FolderState({ folder, check, saved }: { folder: string; check?: Check; saved: boolean }) {
   if (folder === "") return <>{FOLDER_STATE_LABEL.unpicked}</>;

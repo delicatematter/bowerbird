@@ -2193,9 +2193,6 @@ pub struct MediaPathCheckInput {
     /// The Media path being moved to `path`.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Also try a hard link from its downloads. In Shadow only during setup.
-    #[serde(default)]
-    pub hardlink: bool,
     /// `path` is a `download_folder`, as qBittorrent sees it.
     #[serde(default)]
     pub downloads: bool,
@@ -2221,14 +2218,9 @@ impl Operation for MediaPathCheck {
         if input.downloads {
             return Ok(self.engine.check_download_folder(input.path).await);
         }
-        let path = input.path.clone();
-        let mut checked = (self.engine)
+        Ok((self.engine)
             .check_folder(input.path, input.media_path_id)
-            .await;
-        if input.hardlink && checked.folder && checked.overlaps.is_none() {
-            checked.hardlink = Some(self.engine.check_hardlink(path).await);
-        }
-        Ok(checked)
+            .await)
     }
 }
 
@@ -2929,7 +2921,6 @@ mod tests {
                 id: MediaPathId::new("films"),
                 path: "/films".into(),
                 download_folder: None,
-                storage: bowerbird_core::Storage::default(),
                 placement: vec![bowerbird_core::PlacementRule {
                     kind: Kind::Film,
                     tags: Vec::new(),
@@ -3089,7 +3080,6 @@ mod tests {
                     id: MediaPathId::new("tv"),
                     path: "/tv".into(),
                     download_folder: None,
-                    storage: bowerbird_core::Storage::default(),
                     placement: vec![bowerbird_core::PlacementRule {
                         kind: Kind::Show,
                         tags: Vec::new(),

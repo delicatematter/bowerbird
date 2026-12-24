@@ -4553,7 +4553,6 @@ mod tests {
                     id: MediaPathId::new(*id),
                     path: path.clone(),
                     download_folder: None,
-                    storage: Default::default(),
                     placement: placement.clone(),
                 })
                 .collect(),
@@ -4711,7 +4710,6 @@ mod tests {
                 id: id.clone(),
                 path,
                 download_folder: None,
-                storage: Default::default(),
                 placement: vec![PlacementRule {
                     kind: Kind::Show,
                     tags: Vec::new(),
@@ -6310,7 +6308,6 @@ mod tests {
                 id: MediaPathId::new(id),
                 path,
                 download_folder: None,
-                storage: Default::default(),
                 placement: vec![anime_rule()],
             });
         }

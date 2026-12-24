@@ -31,12 +31,6 @@ pub trait Placer: Send + Sync {
     /// placing a file there can do. An error when `dir` cannot be written at all.
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>>;
 
-    /// The filesystem under `dir`, as `statfs` names it (`zfs`, `ext4`), writing nothing;
-    /// `unknown` where it cannot tell. Blocks: call it off the runtime.
-    fn filesystem_name(&self, _dir: &Path) -> String {
-        "unknown".to_owned()
-    }
-
     /// Whether `a` and `b` are on one filesystem, so a rename moves a folder between them:
     /// the same device. Two ZFS datasets of one pool are two. Blocks: call it off the runtime.
     fn same_filesystem(&self, a: &Path, b: &Path) -> std::io::Result<bool> {
@@ -50,19 +44,6 @@ pub trait Placer: Send + Sync {
         self.same_filesystem(a, b).unwrap_or(false)
     }
 
-    /// Whether `dir` takes a file, and placing `from` there by `methods` takes no second copy,
-    /// tried for real under throwaway names that are removed again. `from` is a file, which is
-    /// only read, or a folder, where a small trial file is written. An error when the try says
-    /// nothing, as with no such file. Blocks: call it off the runtime.
-    fn try_hardlink(
-        &self,
-        _from: &Path,
-        _dir: &Path,
-        _methods: &[PlacementMethod],
-    ) -> std::io::Result<LinkTried> {
-        Err(std::io::ErrorKind::Unsupported.into())
-    }
-
     /// The bytes free under `dir` to an unprivileged writer, as `statvfs` gives them; `None`
     /// where it cannot tell. Blocks: call it off the runtime.
     fn free_bytes(&self, _dir: &Path) -> Option<u64> {
@@ -74,31 +55,6 @@ pub trait Placer: Send + Sync {
 /// one rename: a failure keeps the old file. `Ok(false)` when that file is already gone and
 /// nothing was renamed. An `AlreadyExists` error: another file is there now, and kept.
 pub type Retire = Box<dyn FnOnce(&std::path::Path) -> std::io::Result<bool> + Send>;
-
-/// What came of trying one hard link.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LinkTried {
-    Works,
-    /// A method before the hard link shares the file's blocks, so none is needed.
-    Shares,
-    Refused(LinkRefusal),
-}
-
-/// Why a hard link was refused, each with its own fix: [`LinkRefusal::fix`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum LinkRefusal {
-    /// This file alone: `fs.protected_hardlinks` lets a process link only a file it owns, or
-    /// may both read and write.
-    Owner,
-    /// The two are on separate mounts, of one filesystem or of two.
-    Mount,
-    /// The filesystem has no hard links.
-    Filesystem,
-    /// The Media path takes no file at all. Only setup's check finds it: a placement that
-    /// copied wrote there.
-    Write,
-}
 
 /// What a probe of a directory found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -132,9 +88,16 @@ text_enum! {
         /// A read/write loop, never `copy_file_range`, so it is a real copy to compare with.
         Copy = "copy",
         /// Renames the source: for a file Bowerbird made in the Unpack folder, never a
-        /// Download's, so no preset or probe has it. Fails across filesystems.
+        /// Download's, so no probe has it. Fails across filesystems.
         Move = "move",
     }
+}
+
+impl PlacementMethod {
+    /// What a Download's file is placed by: each is tried, and the first that works is used.
+    pub const ORDER: [Self; 4] = [Self::Hardlink, Self::Reflink, Self::BlockShare, Self::Copy];
+    /// [`Self::ORDER`] for a file whose old name is deleted after: never a link to it.
+    pub const APART: [Self; 3] = [Self::Reflink, Self::BlockShare, Self::Copy];
 }
 
 /// The file a Placement reads, with the folder no symlink may lead it out of. Never written;
@@ -230,7 +193,4 @@ pub struct Placed {
     pub method: PlacementMethod,
     pub bytes: u64,
     pub fell_back: Vec<Fallback>,
-    /// Why it is a second copy, when a hard link was tried before.
-    #[serde(default)]
-    pub copied_because: Option<LinkRefusal>,
 }

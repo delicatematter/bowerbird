@@ -11,7 +11,6 @@ import { DraftProvider, FieldError, RequiredMark, SecretNamesUnder, useDraft, us
 import { Refusals } from "../form";
 import { FormHold, useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
-import { hardlinkRefusals } from "../hardlink-check";
 import { TORZNAB, clientFilled, hasNoKey, isComplete, offerRows, offerSave, sourcesWords, urlOf, type OfferRow, type OfferTyped } from "../import-offers";
 import { useKeyColumn } from "../key-column";
 import { enterStays } from "../modal";
@@ -29,7 +28,6 @@ import { Named, useAdapterList, useNames, useTrackerList } from "../tracker-name
 import type { ConfigListOutput, DownloadListOutput, FeedListOutput, ImportOffers, ProwlarrTestOutput, SaveFieldError, TrackerListOutput } from "../types";
 import { trackerTroubleWord, DOWNLOAD_CLIENT_NAME, NO_API_KEY, NO_CLIENT, REQUIRED, trackerOn, trackerState } from "../words";
 import { ClientConnect, type useClientState } from "./Downloads";
-import { HardlinkChecks, useHardlinks } from "./HardlinkChecks";
 import { importRunChanged, loadImport } from "./ImportStep";
 import { RemoveItem, SettingValues, useSettings } from "./SettingsBlocks";
 import { ProwlarrBin } from "./ProwlarrConnection";
@@ -55,7 +53,6 @@ const prowlarrAsked = askRow(
 const EMPTY: Half = { typed: false, save: async () => true };
 
 export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnType<typeof useClientState>; onNext: () => void; skip: ReactNode }) {
-  const hardlinks = useHardlinks();
   const next = useStepNext(onNext);
   const client = useRef<Half>(EMPTY);
   const tracker = useRef<TrackersHalf>(EMPTY);
@@ -63,12 +60,6 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
   const [answers, setAnswers] = useState<Answers>({});
   /** The half left out, or why neither could be asked. */
   const [lacks, setLacks] = useState<string>();
-  const ready = shown?.client === "ready";
-  // Opened again past a client that answers, its check runs by itself.
-  const asks = ready && !hardlinks.asked;
-  useEffect(() => {
-    if (asks) void hardlinks.run().catch(() => undefined);
-  }, [asks]);
   // An edit is about to change what was left out.
   const edited = () => setLacks(undefined);
   /** Asks a saved Tracker, or the Prowlarr, whether it answers; its line says so. */
@@ -83,7 +74,7 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
     const { client: now } = await call<DownloadListOutput>("download_list", { limit: 1 });
     announceChange();
     if (now === "off") setLacks(NO_CLIENT);
-    return now === "ready" && hardlinkRefusals(await hardlinks.run()).length === 0;
+    return now === "ready";
   };
   const trackersWork = async () => {
     if (tracker.current.typed && !(await tracker.current.save())) return false;
@@ -131,14 +122,12 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
       <DraftProvider inHead onSaved={() => undefined}>
         <Trackers answers={answers} ask={ask} half={tracker} onTyped={edited} onGiven={setGiven} offers={offers} loading={imported.status === "loading"} />
       </DraftProvider>
-      {/* After both forms: it comes with Next, and moves neither (rule 34). */}
-      <HardlinkChecks refusals={ready ? hardlinks.refusals : []} />
       {lacks && (
         <ErrorBox>
           <p>{lacks}</p>
         </ErrorBox>
       )}
-      <StepButtons next={next} busy={hardlinks.running} now={{ given, asking: settings.status === "loading" || imported.status === "loading" }} onNext={() => next.press(apply)} skip={skip} />
+      <StepButtons next={next} now={{ given, asking: settings.status === "loading" || imported.status === "loading" }} onNext={() => next.press(apply)} skip={skip} />
     </>
   );
 }

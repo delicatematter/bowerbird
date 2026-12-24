@@ -347,7 +347,6 @@ async fn an_api_key_does_for_every_call_at_a_real_qbittorrent() {
             .any(|one| one.client_download_id == id)
     );
     assert_eq!(client.files(&id).await.unwrap().files.len(), 1);
-    client.finished_files().await.unwrap();
     client.why_stuck(&id).await.unwrap();
     client.save_path(None).await.unwrap();
     client.remove(&id, RemoveFiles::Delete).await.unwrap();
