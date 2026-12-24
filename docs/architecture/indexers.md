@@ -216,7 +216,7 @@ Activity reads the hosts a save added from the `values` of `config_applied`.
 **Revisit if:** keeping a failing fixture should itself be refused, or a Tracker on over a failing Adapter should refuse every edit until it is off.
 
 ### `indexer_test` runs an unsaved Tracker under its id's limits
-**Chose:** an unsaved `tracker` or `adapter` runs under `indexer_id`'s Rate limit, quota and Sign-in hold. It names only Secrets under `tracker.<indexer_id>.`.
+**Chose:** an unsaved `tracker` or `adapter` runs under `indexer_id`'s Rate limit, quota and Sign-in hold. One whose Adapter or Secrets are not the saved Tracker's has Site sessions and Link Access of its own. It names only Secrets under `tracker.<indexer_id>.`.
 
 - A saved Secret is used only while the call reaches no address, and over http no proxy, that its saved Tracker does not reach. Otherwise the call takes the values in its own `secrets`, or answers `errors` and sends nothing.
 - A call with Secrets is logged as `indexer_tested`, with its hosts.

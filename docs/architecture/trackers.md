@@ -216,8 +216,8 @@ Metadata sources and Import sources stay in memory. A site's Retry-After is obey
 **Over:** letting every search queue in the Rate limit.
 **Because:** the Rate limit then never queues more than one search, so no search waits past its limit of 5 minutes. One Title's many searches cannot hold back another Title's one.
 
-### A call that never connects spends no quota
-**Chose:** a request that fails to connect (DNS, refused, connect timeout, TLS) gives its charge back to the day's quota. Its turn stays spent. Any answer counts, even a 5xx.
+### A call that never reaches the site spends no quota
+**Chose:** a request that fails to connect (DNS, refused, connect timeout, TLS) gives its charge back to the day's quota. So does a call dropped by a pause while it waits its turn. Its turn stays spent. Any answer counts, even a 5xx.
 **Over:** counting every turn.
 **Because:** otherwise a site out of reach uses up its quota on calls it never saw, and stays refused for the rest of the day once it is back. With the turn still spent, it is not asked faster.
 **Revisit if:** a site counts a connection that failed in TLS.

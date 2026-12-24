@@ -236,41 +236,43 @@ function Looking(props: { got: TitleGetOutput; edits: TitleEdits; looks: SaveLoo
   const fits = useFits(got, profileId);
   const drafted = draftedWords(got, edits, looks, fits);
   const words = releaseWords(got, parts, fits, Date.now(), detail && (detail.last_attempt?.outcome ?? null), barred);
-  const missing = !drafted && parts.some((part) => part.state === "missing");
+  const missing = parts.some((part) => part.state === "missing");
   const last = detail?.last_attempt?.at ?? detail?.searched_at;
   const missed = missing && detail ? missedLines(detail, parts) : [];
   // Only a film's one miss fits the line; a show's are behind the mark.
   const lead = !isShow(title.kind) && detail?.missed.length === 1 && detail.missed[0].releases > 0 && missedLead(detail.missed[0], names.tracker);
   return (
     <>
-      {drafted ? (
-        <span className="tone-pending">{drafted}</span>
-      ) : want && state && troubled(state) ? (
-        <>
-          <span>
-            <WantPill state={state} kind={title.kind} />
+      {drafted && <span className="tone-pending">{drafted}</span>}
+      {/* Under a draft's words it keeps its height, so nothing below moves (rule 34). */}
+      <div className={`setting-line-stack${drafted ? " held-room" : ""}`} aria-hidden={!!drafted || undefined}>
+        {want && state && troubled(state) ? (
+          <>
+            <span>
+              <WantPill state={state} kind={title.kind} />
+            </span>
+            {detail && <WantLine want={detail} linked={false} />}
+          </>
+        ) : (
+          <span className={missing ? undefined : "tone-info"}>
+            {/* Its height is held while the last search is read. */}
+            {words || "\u00a0"}
+            {words === ATTEMPT_OUTCOME_LABEL.failed && <Help tip="attempt.failed" about={words} />}
           </span>
-          {detail && <WantLine want={detail} linked={false} />}
-        </>
-      ) : (
-        <span className={missing ? undefined : "tone-info"}>
-          {/* Its height is held while the last search is read. */}
-          {words || "\u00a0"}
-          {words === ATTEMPT_OUTCOME_LABEL.failed && <Help tip="attempt.failed" about={words} />}
-        </span>
-      )}
-      {missing && (
-        // Its height is held while it is read.
-        <span className="type-small tone-info last-search">
-          {last && (
-            <>
-              Last search <When at={last} />
-              {lead && `: ${lead}`}
-            </>
-          )}
-          {missed.length > 0 && <Help details about="Last search" text={missed.map((line, at) => <div key={at}>{line}</div>)} />}
-        </span>
-      )}
+        )}
+        {missing && (
+          // Its height is held while it is read.
+          <span className="type-small tone-info last-search">
+            {last && (
+              <>
+                Last search <When at={last} />
+                {lead && `: ${lead}`}
+              </>
+            )}
+            {missed.length > 0 && <Help details about="Last search" text={missed.map((line, at) => <div key={at}>{line}</div>)} />}
+          </span>
+        )}
+      </div>
     </>
   );
 }

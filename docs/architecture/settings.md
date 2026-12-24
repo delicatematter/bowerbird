@@ -19,9 +19,9 @@ A start merges the sources and builds each crate's section from them. A save doe
 **Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: a file that fails to load must be repaired from its error alone, since `settings_get` answers only once Bowerbird runs.
 
 ### One settings file, which Bowerbird rewrites
-**Chose:** `settings.yaml` in the state folder is the only file. `settings_save` rewrites it whole. A reset removes the key, so it takes its default. A save first compares the file with the one it was checked against, and refuses (`conflict`) if a hand edit or another save came between.
-**Over:** a second file of saved values on top of `settings.yaml`; a `--set` flag; a table in the store.
-**Because:** one file gives one answer to "where is this set". With two, a reset had to save the default over the file's value, and one such reset turned the download client off. The cost: comments are lost at the first save. A read-only `settings.yaml` (a ConfigMap) makes every save fail, so such an install sets its keys by environment.
+**Chose:** `settings.yaml` in the state folder is the only file. `settings_save` rewrites it whole. A reset removes the key, so it takes its default. The file is read at a start only. A save builds on what the last save wrote, held in memory, and refuses (`conflict`) if another save came after it was checked.
+**Over:** a second file of saved values on top of `settings.yaml`; a `--set` flag; a table in the store; reading the file again at each save, to keep a hand edit.
+**Because:** one file gives one answer to "where is this set". With two, a reset had to save the default over the file's value, and one such reset turned the download client off. Broken YAML in the file cannot stop a save. The cost: comments are lost at the first save, and so is an edit made to the file since the start. A read-only `settings.yaml` (a ConfigMap) makes every save fail, so such an install sets its keys by environment.
 **Revisit if:** an install needs `settings.yaml` read-only and saves from the page.
 
 ### Environment keys nest with `__`
@@ -187,7 +187,7 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 ### One write for settings, Config and Secrets
 **Chose:** `settings_save` is the only operation that sets a setting, a Config item or a Secret. `secret_remove` removes a Secret. Saves run one at a time, inside the store's call:
 
-1. Check every change, against the files as they are now. Any error, and nothing is written.
+1. Check every change: a setting against the last save, a Config item against its file as it is now. Any error, and nothing is written.
 2. Set the Secrets, before the items that name them.
 3. Write the Config items, each by rename, with `config_applied` in one store transaction.
 4. Write `settings.yaml`.
@@ -213,7 +213,7 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 
 - Each section is one watch channel. A component holds a `Live<S>` and reads it at use, or rebuilds on `changed()`.
 - A key on the section's `RESTART` list, with a reason of at most 60 characters, makes the save restart `serve` in place with `exec`. Such a save publishes nothing, so no reader sees half of it. `restarting` says so until the new process answers.
-- A pinned key changes only by a hand edit. A save after one restarts too.
+- No save changes a pinned key. A Secret field inside one can change, and restarts too.
 - Config items always apply at once, through their receivers.
 
 **Over:** a restart for every save; an `RwLock` or `arc-swap` per section; exiting and leaving the restart to a supervisor.

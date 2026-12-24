@@ -56,6 +56,7 @@ async fn site() -> (String, Asked, Arrived) {
         .route("/keyed", get(keyed))
         .route("/hop/{to}", get(hop))
         .route("/file", get(file))
+        .route("/linked", get(linked))
         .route("/signed", get(signed))
         .route("/members", get(MEMBERS))
         .route("/token", get(token_form).post(token_sign_in))
@@ -137,6 +138,12 @@ async fn hop(
         _ => "/file".to_owned(),
     };
     (StatusCode::FOUND, [("location", location)])
+}
+
+/// The link of a torrent file, a key in it.
+async fn linked(headers: HeaderMap) -> String {
+    let host = headers["host"].to_str().unwrap();
+    format!("http://{host}/file?passkey=0f3a9c27b1d8")
 }
 
 async fn file(state: State<Asked>, headers: HeaderMap) -> &'static str {
@@ -2405,6 +2412,47 @@ async fn a_look_with_an_adapter_is_signed_in_and_fills_a_marker() {
     run.call("indexer_test", keyed).await.unwrap();
     let sent = run.asked.lock().unwrap().last().unwrap().1.clone();
     assert_eq!(sent["apikey"], KEY);
+}
+
+/// Its page links to a torrent file with a key of the site's own, read off the page.
+const LINK_KEYED: &str = r#"
+variables: [{name: api_key, label: API Key, secret: true, optional: true}]
+link_access: [passkey]
+source: |
+  fn feed_request(feed) { #{ url: url(feed.url, "linked") } }
+  fn parse(response) {
+      #{ listings: [#{ name: "Film.2024.1080p-GRP", link: response.body,
+                       published_at: "2024-12-06T18:43:40Z" }] }
+  }
+"#;
+
+/// A stored link names a key learned from the site; a look by someone else's rules, at the
+/// saved Tracker's own address, leaves what was learned.
+#[tokio::test]
+async fn a_look_as_another_tracker_keeps_the_learned_link_keys() {
+    let run = Run::new(&[("other", LINK_KEYED)]).await;
+    let other = run.indexer("other");
+    let page = other.feed_page(None).await.unwrap();
+    let release = &page.releases[0];
+    assert!(
+        release.link.as_str().contains("⟦access:passkey"),
+        "{release:?}"
+    );
+    for (case, adapter) in [
+        ("an unknown Adapter", "not-written-yet"),
+        ("another Adapter", "public-json"),
+        ("its Adapter, no key", "other"),
+    ] {
+        let look = json!({
+            "indexer_id": "other",
+            "tracker": { "adapter": adapter, "url": run.url },
+            "look": "file",
+        });
+        let answer = run.call("indexer_test", look).await.unwrap();
+        assert!(answer.get("errors").is_none(), "{case}: {answer}");
+        let fetched = other.fetch_link(release).await;
+        assert!(fetched.is_ok(), "{case}: {:?}", fetched.err());
+    }
 }
 
 /// A look spends the saved Tracker's quota, as a Feed page does.

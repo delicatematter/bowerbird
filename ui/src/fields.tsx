@@ -407,9 +407,8 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
 /** A page's count of changes, Save and Cancel: beside its head and again under its rows, or on a group's heading line. */
 export function SaveBar(props: { where: "top" | "bottom" | "head"; changes: number; saving: Saving } & Pick<Parameters<typeof SaveCancel>[0], "submit" | "disabled" | "before" | "onSave" | "onCancel">) {
   const { where, changes, saving } = props;
-  // The other bars stay, drawn disabled with nothing changed, so an edit moves nothing (rule 34).
+  // Every bar stays, disabled or only its room with nothing changed, so an edit moves nothing (rule 34).
   // The check of a save that worked stands on a bar with nothing left to save.
-  if (changes === 0 && !saving.now && where === "bottom") return null;
   return (
     <div className={`save-bar ${where}${changes > 0 || saving.now ? "" : " idle"}`}>
       {changes > 0 && <span className="changed-count">{changes} changed</span>}
@@ -845,7 +844,7 @@ export function Input(props: {
           describedBy={describedBy}
           unit={unit}
           stored={typeof value === "string" ? value : null}
-          builtin={defaultOf(field)}
+          byDefault={defaultOf(field)}
           placeholder={placeholderOf(field)}
           disabled={disabled}
           onChange={(stored) => onChange(drafted(field, stored ?? ""))}
@@ -987,7 +986,7 @@ export function UnitInput(props: {
   /** The unit of an empty field; a value opens in its own. */
   unit: Unit;
   /** The stored form of the value in force while none is stored: shown as any value is, and back once an emptied field is left. */
-  builtin?: string;
+  byDefault?: string;
   /** What an empty field with no default value shows. */
   placeholder?: string | null;
   invalid?: boolean;
@@ -999,7 +998,7 @@ export function UnitInput(props: {
   onChange: (stored: string | undefined) => void;
 }) {
   // A typed number keeps the unit picked.
-  const held = props.stored || props.builtin;
+  const held = props.stored || props.byDefault;
   const opening = () => fittingUnit(held || props.placeholder, props.unit);
   const [unit, setUnit] = useState(opening);
   const [text, setText] = useState(shownNumber(held, unit));
@@ -1012,7 +1011,7 @@ export function UnitInput(props: {
   };
   useEffect(() => {
     // An emptied field stands for the default value.
-    if ((storedOf(text, unit) ?? props.builtin) !== (held || undefined)) reopen();
+    if ((storedOf(text, unit) ?? props.byDefault) !== (held || undefined)) reopen();
   }, [held]);
   return (
     <span className="unit-input">
@@ -1033,7 +1032,7 @@ export function UnitInput(props: {
           setText(event.target.value);
           props.onChange(storedOf(event.target.value, unit));
         }}
-        onBlur={() => text.trim() === "" && props.builtin !== undefined && reopen()}
+        onBlur={() => text.trim() === "" && props.byDefault !== undefined && reopen()}
       />
       {menu.length > 0 ? (
         <select
