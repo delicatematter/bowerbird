@@ -132,10 +132,10 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
 const APART = ["server", "matching"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. */
-/** `after`: rows that are no setting, drawn after `only`'s in its group. */
-export function SettingValues({ page, only, title, add, after, given }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode; given?: Access["given"] }) {
+/** `after`: rows that are no setting, drawn after `only`'s in its group. `under`: what acts on a section, below its fields. */
+export function SettingValues({ page, only, title, add, after, given, under }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode; given?: Access["given"]; under?: Record<string, ReactNode> }) {
   if (HOMES[page].settings.length === 0) return null;
-  return <Values page={page} only={only} title={title} add={add} after={after} given={given} />;
+  return <Values page={page} only={only} title={title} add={add} after={after} given={given} under={under} />;
 }
 
 /** Just the settings `only`, as rows of a panel around them. `together`: each has to be given, as they are saved whole. */
@@ -163,7 +163,7 @@ function useLanding(ready: boolean) {
   }, [ready, landing]);
 }
 
-function Values({ page, only, title, add, after, given }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode; given?: Access["given"] }) {
+function Values({ page, only, title, add, after, given, under }: Parameters<typeof SettingValues>[0]) {
   const loaded = useSettings();
   const draft = useDraft();
   const library = useLibraryConfig();
@@ -188,10 +188,13 @@ function Values({ page, only, title, add, after, given }: { page: SettingsPage; 
   return (
     <>
       {sections.map((section, index) => (
-        <SettingsGroup key={section.key} title={title ?? groupWords(section.key)} add={first && index === 0 && draft.bar} data-section={section.key}>
-          {first && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
-          {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
-        </SettingsGroup>
+        <Fragment key={section.key}>
+          <SettingsGroup title={title ?? groupWords(section.key)} add={first && index === 0 && draft.bar} data-section={section.key}>
+            {first && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
+            {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
+          </SettingsGroup>
+          {under?.[section.key]}
+        </Fragment>
       ))}
     </>
   );

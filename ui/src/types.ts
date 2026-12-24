@@ -528,15 +528,6 @@ export type BowerbirdNothing = {
 };
 
 /**
- * How many of the films Radarr holds, and of the shows Sonarr holds, are in the Library; null for
- * one no import read.
- */
-export type BroughtIn = {
-  films: number | null;
-  shows: number | null;
-};
-
-/**
  * Where a new Title goes by its placement rules alone, its files and pick set aside: [`choose`]
  * for it step by step, as Move to's By rules reads it.
  */
@@ -5591,8 +5582,6 @@ export type ImportFolderCheckOutput = {
 };
 
 export type ImportGetOutput = {
-  /** What came from Radarr and Sonarr and is in the Library, so far while running. */
-  brought: BroughtIn;
   /**
    * `import_get` alone: what each Media path misses, and what is found of Radarr's and Sonarr's.
    * Null while one runs.
@@ -5629,8 +5618,6 @@ export type ImportGetOutput = {
 };
 
 export type ImportRescanOutput = {
-  /** What came from Radarr and Sonarr and is in the Library, so far while running. */
-  brought: BroughtIn;
   /**
    * `import_get` alone: what each Media path misses, and what is found of Radarr's and Sonarr's.
    * Null while one runs.
@@ -5667,8 +5654,6 @@ export type ImportRescanOutput = {
 };
 
 export type ImportRunOutput = {
-  /** What came from Radarr and Sonarr and is in the Library, so far while running. */
-  brought: BroughtIn;
   /**
    * `import_get` alone: what each Media path misses, and what is found of Radarr's and Sonarr's.
    * Null while one runs.

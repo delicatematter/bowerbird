@@ -386,6 +386,7 @@ button.fold,
 .list-row > input,
 .field-value > input,
 .field-value > .secret,
+td > input:is(.text-long, [type="password"]),
 .secret input,
 .map-row input:not(.map-key),
 .pinned-value,
@@ -978,6 +979,11 @@ button[aria-busy="true"] {
   padding-inline: max(var(--gutter), calc((100% - var(--max)) / 2 + var(--gutter)));
 }
 
+/* In the room over the page, so it comes and goes without moving it (rule 34). */
+.task-bar:has(+ main) {
+  margin-bottom: calc(-1 * var(--control-s));
+}
+
 /* As wide as the list that hangs from it. */
 .task-box {
   position: relative;
@@ -995,7 +1001,8 @@ button[aria-busy="true"] {
   align-items: center;
   gap: var(--space-6);
   width: 100%;
-  min-height: var(--control-s);
+  /* With the box's border, as tall as that room. */
+  min-height: calc(var(--control-s) - 1px);
   padding: 0 var(--space-6);
   border: 0;
   background: none;
@@ -3661,6 +3668,12 @@ tr.arrived {
   margin-top: var(--space-7);
 }
 
+/* Why a Connect failed, on its line, so it moves nothing under it (rule 34). */
+.actions > .tone-error {
+  flex: 1 1 0;
+  align-self: center;
+}
+
 .preview {
   margin: var(--space-6) 0 0;
   font-weight: 500;
@@ -4710,6 +4723,11 @@ button.fold:hover {
   white-space: nowrap;
 }
 
+/* Room for the `?` a setting gets once it is saved, so Connect moves no input (rule 34). */
+.onboarding .field-key:not(:has(.help-mark)) {
+  padding-right: calc(15px + var(--space-3));
+}
+
 /* A name's last piece and its marks never wrap apart (FieldKey, ReleaseName). */
 .key-end {
   white-space: nowrap;
@@ -5431,7 +5449,7 @@ main:only-child > .not-found {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  margin: 0 0 var(--space-9);
+  margin: var(--space-2) 0 var(--space-7);
   padding: 0;
   list-style: none;
   font-weight: 500;
@@ -5464,6 +5482,11 @@ main:only-child > .not-found {
   padding-right: var(--space-4);
   color: var(--dim);
   text-decoration: none;
+}
+
+/* Room for its word, which comes and goes while a step works (rule 34). */
+.setup-step-text {
+  min-height: 33px;
 }
 
 /* As a disabled button. */
@@ -5538,6 +5561,7 @@ li.skipped .setup-step-word {
 @media (max-width: 900px) {
   .setup-steps {
     display: flex;
+    margin-bottom: var(--space-9);
   }
 
   .setup-steps li:not(:last-child) {
@@ -5554,6 +5578,7 @@ li.skipped .setup-step-word {
     position: absolute;
     width: 1px;
     height: 1px;
+    min-height: 0;
     overflow: hidden;
     clip-path: inset(50%);
   }
@@ -8360,8 +8385,8 @@ button.bin-button:active {
   order: 3;
 }
 
-/* The Profile dialog's Check stands alone at the left, so its mark goes after it. */
-.toolbar > .asked {
+/* A Check or Connect that stands at the left has its mark after it, so it does not move (rule 34). */
+:is(.toolbar, .actions) > .asked {
   flex-direction: row-reverse;
 }
 

@@ -1,21 +1,23 @@
 // Setup's Scan step: how far each Media path's scan is, then the import from Radarr and Sonarr. Once all ended, what the Library holds and what is left for a person.
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { ButtonSecondary } from "../button";
-import { Empty, ErrorBox, Loading, announceChange, PathName, useAction, useLibraryConfig, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, announceChange, PathName, remember, useAction, useLibraryConfig, useLoad } from "../common";
 import { CountedReels, ImportReels } from "../film";
 import { FormHold } from "../form-hold";
 import { Help } from "../help";
 import { isIssue } from "../import-rows";
-import { ImportScreen, everyListed, importChanged } from "../import-screen";
-import { rereadsLibrary, type LiveMessage } from "../live";
+import { ImportScreen, LISTED, everyListed, importChanged } from "../import-screen";
+import type { LiveMessage } from "../live";
 import { importWaits, readUntil } from "../onboarding";
 import { ListHead } from "../page-head";
+import { platesFor } from "../plate-colors";
 import { refusalLabel, refusalWords, useScanProgress } from "../scan";
-import { allScanned, broughtIn, broughtWords, filesNotFound, posterMix, scanShown, scanSucceeded, scansToStart, type SavedPath } from "../setup-arr";
+import { allScanned, broughtIn, filesNotFound, posterMix, scanShown, scanSucceeded, scansToStart, type SavedPath } from "../setup-arr";
+import { cardsOnce } from "../setup-cards";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TitleCard } from "../title-card";
-import type { Kind, LibraryScanOutput, LibraryUnmatchedOutput, MediaPathListOutput, MediaPathStatus, ScanProgress, TitleListOutput } from "../types";
+import type { Kind, LibraryScanOutput, LibraryUnmatchedOutput, MediaPathListOutput, MediaPathStatus, ScanProgress, TitleGetOutput, TitleListOutput, TitleRefreshOutput, TitleSummary, WantMatchOutput } from "../types";
 import { wholeCountOf } from "../words";
 import { importRunChanged, loadImport } from "./ImportStep";
 import { entriesOf } from "./MediaPathsStep";
@@ -62,30 +64,46 @@ function PathScan({ path, live }: { path: MediaPathStatus; live?: ScanProgress }
   );
 }
 
-const POSTERS = 8;
-/** How many of each kind are read for them: the newest may have no poster yet. */
-const READ_FOR_POSTERS = 60;
+const CARDS = 8;
+/** How long the finished rows are seen before they fold into one line. */
+const SEEN_MS = 2000;
+/** How long the cards are waited for: after a scan seen here, and in a step opened with all of it ended. */
+const LATE_MS = 10_000;
+const LATE_OPENED_MS = 2000;
 
-type Held = { titles: TitleListOutput["items"]; films: number; shows: number; full: boolean };
+const after = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-async function loadHeld(): Promise<Held> {
-  const read = (kind: Kind) => call<TitleListOutput>("title_list", { held: true, kinds: [kind], sort: "added", limit: READ_FOR_POSTERS, counts: false });
-  const [films, shows] = await Promise.all([read("film"), read("show")]);
-  const drawn = (list: TitleListOutput) => list.items.filter((one) => one.title.poster);
-  const full = [films, shows].every((list) => drawn(list).length >= Math.min(POSTERS, list.total));
-  return { titles: posterMix(drawn(films), drawn(shows), POSTERS), films: films.total, shows: shows.total, full };
+const heldOf = (kind: Kind, limit: number) => call<TitleListOutput>("title_list", { held: true, kinds: [kind], sort: "added", limit, counts: false });
+
+async function newest(): Promise<TitleSummary[]> {
+  const [films, shows] = await Promise.all([heldOf("film", CARDS), heldOf("show", CARDS)]);
+  return posterMix(films.items, shows.items, CARDS);
 }
 
-/** Until either kind could fill the row: a poster comes only once its Title is looked up. */
-const heldChanged = (change: LiveMessage, { full }: Held) => !full && rereadsLibrary(change, () => true);
+/** Its metadata now, ahead of the rest of the Library. The worker may be at it already: then only what it read counts. */
+async function lookUp({ title: { id } }: TitleSummary, signal: AbortSignal): Promise<TitleSummary> {
+  const read = (title_id: string) => call<TitleGetOutput>("title_get", { title_id, seasons: [] }, signal);
+  const { want } = await read(id);
+  const matched =
+    want && !want.matched
+      ? call<WantMatchOutput>("want_match", { want_id: want.id }, signal).then(() => id)
+      : call<TitleRefreshOutput>("title_refresh", { title_id: id }, signal).then(({ refreshed }) => refreshed[0]?.title_id ?? id);
+  return read(await matched.catch(() => id));
+}
 
-/** The scans that ended, as one line that opens to them. `posters`: the first of what the Library holds. */
-function Ended({ paths, posters, taking }: { paths: MediaPathStatus[]; posters: boolean; taking: RefObject<boolean> }) {
+/** Its poster in the browser, and a show's plates, so the card is whole at once. */
+async function drawn({ title }: TitleSummary) {
+  const url = title.poster ?? "";
+  // First: its fetch is another kind, which takes the poster's place in the browser's memory.
+  if (title.kind === "show") await platesFor(url);
+  const poster = new Image();
+  poster.src = url;
+  await poster.decode();
+}
+
+/** The scans that ended, as one line that opens to them, over the cards. */
+function Ended({ paths, films, shows, cards }: { paths: MediaPathStatus[]; films: number; shows: number; cards: TitleSummary[] }) {
   const [open, setOpen] = useState(false);
-  const held = useLoad("setup:held", loadHeld, (change, value) => !taking.current && heldChanged(change, value));
-  if (held.status === "failed") return <ErrorBox error={held.error} />;
-  if (held.status !== "ready") return <Loading />;
-  const { titles, films, shows } = held.value;
   const files = { held: paths.reduce((sum, one) => sum + one.held.files, 0), found: paths.reduce((sum, one) => sum + (one.last_scan?.files ?? 0), 0) };
   return (
     <>
@@ -93,10 +111,10 @@ function Ended({ paths, posters, taking }: { paths: MediaPathStatus[]; posters: 
         <span className="chevron" aria-hidden="true" />
         <span>{broughtIn({ ...files, films, shows })}</span>
       </button>
-      {open && <Paths paths={paths.filter(scanSucceeded)} />}
-      {posters && titles.length > 0 && (
+      {open && <Paths paths={paths} />}
+      {cards.length > 0 && (
         <ul className="grid one-line">
-          {titles.map((one) => (
+          {cards.map((one) => (
             <TitleCard key={one.title.id} summary={one} noTrackerYet />
           ))}
         </ul>
@@ -122,7 +140,11 @@ const listsPaths = () => call<MediaPathListOutput>("media_path_list");
 async function loadScans() {
   const [{ media_paths }, run] = [await listsPaths(), await loadImport()];
   const quiet = !run.running && media_paths.every((one) => !one.scanning);
-  return { media_paths, run, listed: quiet ? (await everyListed()).rows : [] };
+  if (!quiet) return { media_paths, run, quiet, issues: 0, films: 0, shows: 0 };
+  const [listed, films, shows] = await Promise.all([everyListed(), heldOf("film", 1), heldOf("show", 1)]);
+  // The list under Issues opens with it, not with Loading.
+  remember(LISTED, listed);
+  return { media_paths, run, quiet, issues: listed.rows.filter(isIssue).length, films: films.total, shows: shows.total };
 }
 
 const scansChanged = (change: LiveMessage) =>
@@ -151,6 +173,14 @@ export function ScanStep(props: {
   // Taking in what is ticked reads nothing again until its end, so the page does not move under it.
   const taking = useRef(false);
   const scans = useLoad("setup:scans", loadScans, (change) => !taking.current && scansChanged(change));
+  // The end, once reached: it stays while a later scan or import runs, so the page does not go back to the rows.
+  const over = useRef<Awaited<ReturnType<typeof loadScans>>>(undefined);
+  // Picked once each time the step opens.
+  const [cards, setCards] = useState<TitleSummary[]>();
+  // The scans that worked, folded while something else waits for a person. They stay so while that is tried again.
+  const [folded, setFolded] = useState<{ paths: MediaPathStatus[]; films: number; shows: number }>();
+  // Whether anything ran here, and whether an import did.
+  const seen = useRef({ scan: false, import: false });
   const work = useAction();
   const next = useStepNext(props.onNext);
   const answer = useRef<() => Promise<boolean>>(async () => true);
@@ -161,13 +191,47 @@ export function ScanStep(props: {
   useEffect(() => {
     const fresh = starts.filter((id) => !started.current.has(id));
     fresh.forEach((id) => started.current.add(id));
-    if (fresh.length > 0) void work.run(() => Promise.all(fresh.map(scan)));
+    if (fresh.length === 0) return;
+    seen.current.scan = true;
+    void work.run(() => Promise.all(fresh.map(scan)));
   }, [starts.join("\n")]);
+  const now = scans.status === "ready" ? (cards && !scans.value.quiet ? (over.current ?? scans.value) : scans.value) : undefined;
+  const paths = now?.media_paths ?? [];
+  const running = !!now?.run.running;
+  const waits = !!now && importWaits(now.run);
+  const error = props.error ?? now?.run.error;
+  // Refused ones too; the import is shown only then.
+  const ended = paths.every((one) => scanSucceeded(one) || (!one.scanning && one.refused));
+  // A failed import that can be tried again keeps Next.
+  const done = allScanned(paths, names) && !running && !waits && !(error && onImport);
+  over.current = done ? now : undefined;
+  if (now && (running || !ended)) seen.current.scan = true;
+  if (running) seen.current.import = true;
+  useEffect(() => {
+    if (!done || cards) return;
+    let here = true;
+    const watched = seen.current.scan;
+    // Dropped once late: a browser has few requests to one host at a time, and the page's next ones need them.
+    const asking = new AbortController();
+    const late = after(watched ? LATE_MS : LATE_OPENED_MS).then(() => asking.abort());
+    const ready = cardsOnce({ pick: newest, lookUp: (card) => lookUp(card, asking.signal), drawn, late }).catch(() => []);
+    void Promise.all([ready, watched && after(SEEN_MS)]).then(([picked]) => here && setCards(picked));
+    return () => {
+      here = false;
+      asking.abort();
+    };
+  }, [done]);
+  const stopped = !!now?.quiet && ended && !done && !folded;
+  useEffect(() => {
+    if (!stopped) return;
+    const { films, shows } = now;
+    const timer = setTimeout(() => setFolded({ paths: paths.filter(scanSucceeded), films, shows }), seen.current.scan ? SEEN_MS : 0);
+    return () => clearTimeout(timer);
+  }, [stopped]);
   const failed = [library, scans].find((one) => one.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (library.status !== "ready" || scans.status !== "ready") return <Loading />;
   const saved = library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item;
-  const { media_paths: paths, run, listed } = scans.value;
   if (paths.length === 0)
     return (
       <>
@@ -175,21 +239,16 @@ export function ScanStep(props: {
         <StepButtons next={next} disabled onNext={() => undefined} skip={skip} />
       </>
     );
-  const { running, counts, brought, compared, unseen } = run;
-  const waits = importWaits(run);
-  const error = props.error ?? run.error;
-  // Refused ones too; the import is shown only then.
-  const ended = paths.every((one) => scanSucceeded(one) || (!one.scanning && one.refused));
-  // A failed import that can be tried again keeps Next.
-  const done = allScanned(paths, names) && !running && !waits && !(error && onImport);
+  if (!now || (done && !cards && !seen.current.scan)) return <Loading />;
+  const { run, issues } = now;
+  const { counts, compared, unseen } = run;
   const notFound = done && compared ? filesNotFound(compared) : 0;
-  const issues = listed.filter(isIssue).length;
-  const words = broughtWords(brought);
-  const pause = () => new Promise((done) => setTimeout(done, ASK_MS));
+  const pause = () => after(ASK_MS);
   /** What went wrong is tried again. What that brings to this page is looked at before the next press. */
   const apply = async (): Promise<boolean> => {
     const refused = paths.filter((one) => one.refused);
     if (refused.length > 0) {
+      seen.current.scan = true;
       if (!(await work.run(() => Promise.all(refused.map((one) => scan(one.media_path_id)))))) return false;
       const done = await readUntil(
         listsPaths,
@@ -201,18 +260,18 @@ export function ScanStep(props: {
     }
     if (waits && !(await answer.current())) return false;
     if (error && onImport) await onImport();
-    const now = await readUntil(loadImport, (state) => !state.running, next.stands, pause);
+    const read = await readUntil(loadImport, (state) => !state.running, next.stands, pause);
     announceChange();
-    if (!now || now.error || importWaits(now)) return false;
+    if (!read || read.error || importWaits(read)) return false;
     const { total } = await call<LibraryUnmatchedOutput>("library_unmatched", { limit: 1 });
     return total === 0;
   };
   const placed = (at: Parameters<typeof props.onPlaced>[0]) => props.onPlaced(at, entriesOf((saved ?? {}) as Record<string, unknown>));
-  if (done) {
+  if (done && cards) {
     return (
       <>
         <div className="paths-step">
-          <Ended paths={paths} posters taking={taking} />
+          <Ended paths={paths} films={now.films} shows={now.shows} cards={cards} />
           {error && <ErrorBox error={error} />}
           {notFound > 0 && <p className="trouble">Radarr and Sonarr have {wholeCountOf(notFound, "file")} not found here</p>}
           <Outside paths={run.outside} />
@@ -238,15 +297,15 @@ export function ScanStep(props: {
       </>
     );
   }
-  const moving = ended && !running ? paths.filter((one) => !scanSucceeded(one)) : paths;
+  const moving = paths.filter((path) => !folded?.paths.some((one) => one.media_path_id === path.media_path_id));
+  const importing = ended && (running || (done && seen.current.import));
   return (
     <FormHold>
       <div className="paths-step">
-        {words && moving === paths && <p>{words}</p>}
-        {moving.length < paths.length && <Ended paths={paths} posters={false} taking={taking} />}
-        {(moving.length > 0 || running) && (
+        {folded && folded.paths.length > 0 && <Ended {...folded} cards={[]} />}
+        {(moving.length > 0 || importing) && (
           <Paths paths={moving} live={live}>
-            {running && ended && (
+            {importing && (
               <li>
                 <span>Importing</span>
                 <ImportReels done={counts.done} of={counts.films + counts.shows} unit="Title" />
@@ -258,7 +317,7 @@ export function ScanStep(props: {
         {error && <ErrorBox error={error} />}
         {work.error && <ErrorBox error={work.error} />}
       </div>
-      <StepButtons next={next} busy={running || !ended} disabled={checking} onNext={() => next.press(apply)} skip={skip} />
+      <StepButtons next={next} busy={running || !ended || done} disabled={checking} onNext={() => next.press(apply)} skip={skip} />
     </FormHold>
   );
 }

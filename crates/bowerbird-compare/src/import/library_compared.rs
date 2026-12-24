@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{Kind, Library, PartNumber, Title};
+use bowerbird_core::{Library, PartNumber, Title};
 use bowerbird_library::media_path_choice;
 use bowerbird_wants::want;
 use rusqlite::Connection;
@@ -14,7 +14,6 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::ComparedPart;
-use crate::import::ImportSource;
 use crate::their_nothing;
 
 /// What is missing here, beside what Radarr and Sonarr hold.
@@ -40,51 +39,6 @@ pub struct MediaPathCompared {
     pub found: u32,
     /// Wanted with no file here: what a search for the missing takes.
     pub missing: u32,
-}
-
-/// How many of the films Radarr holds, and of the shows Sonarr holds, are in the Library; null for
-/// one no import read.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct BroughtIn {
-    pub films: Option<u32>,
-    pub shows: Option<u32>,
-}
-
-impl BroughtIn {
-    pub(crate) fn of(&mut self, source: ImportSource) -> &mut Option<u32> {
-        match source {
-            ImportSource::Radarr => &mut self.films,
-            ImportSource::Sonarr => &mut self.shows,
-        }
-    }
-
-    /// The larger of each: a run under way has not kept what it brings in yet.
-    pub(crate) fn or_more(self, other: Self) -> Self {
-        Self {
-            films: self.films.max(other.films),
-            shows: self.shows.max(other.shows),
-        }
-    }
-}
-
-/// [`BroughtIn`] by each source's last whole read. A Title removed here is not counted. CROSS JOIN
-/// keeps SQLite to one lookup per Title.
-pub(crate) fn brought(connection: &Connection) -> Result<BroughtIn, StoreError> {
-    let mut brought = BroughtIn::default();
-    for (kind, id) in [(Kind::Film, "$.ids.tmdb_id"), (Kind::Show, "$.ids.tvdb_id")] {
-        let source = ImportSource::for_kind(kind);
-        *brought.of(source) = connection.query_row(
-            "SELECT CASE WHEN EXISTS (SELECT 1 FROM compare_cutoff_read WHERE source = ?1) THEN
-                 (SELECT count(DISTINCT theirs.external_id) FROM title
-                  CROSS JOIN import_title AS theirs ON theirs.source = ?1
-                      AND theirs.external_id = json_extract(title.body, ?2)
-                  WHERE json_extract(title.body, '$.kind') = ?3
-                      AND json_extract(title.body, '$.removed_at') IS NULL) END",
-            (source.as_str(), id, kind.as_str()),
-            |row| row.get(0),
-        )?;
-    }
-    Ok(brought)
 }
 
 /// A Title removed here is not counted.

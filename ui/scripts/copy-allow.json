@@ -283,10 +283,5 @@
     "file": "src/pages/Compare.tsx",
     "text": "Sonarr and Radarr are not connected",
     "reason": "A cause a person must act on, with a link to the fix."
-  },
-  {
-    "file": "src/setup-arr.ts",
-    "text": "Imported x . The disk is scanned too, to find files x and check that the ones x are there.",
-    "reason": "Says why the disk is scanned when Radarr and Sonarr already named their files."
   }
 ]

@@ -403,7 +403,7 @@ A custom property set outside the theme block.
 
 Two steps of setup break a first rule by design, and nothing else may cite them:
 
-- **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. After an import from Radarr or Sonarr, one sentence on the page says why the disk is scanned too. Once every scan ended, the paths fold into one line of what the Library holds, over one line of posters. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
+- **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its one button finishes setup, so it has no Next and no Skip (rule 72).
 
 What `design-check` lets through, each with its reason:
