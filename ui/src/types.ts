@@ -3325,7 +3325,7 @@ export type RecentResponse = {
   at: string;
   /** The body was cut at 256KB. */
   cut: boolean;
-  /** `feed_request`, `search_request` or `login`. */
+  /** `feed_request`, `search_request` or `login`; a look's is `feed_request`. */
   function: string;
   request: SiteRequest;
   response: SiteResponse;
@@ -7119,7 +7119,13 @@ export type ImportRunInput = {
 };
 
 export type IndexerResponseInput = {
+  /** Only this answer, 0 the newest. */
+  index?: number | null;
   indexer_id: IndexerId;
+  /** At most this many characters of each body; 0 for the status and headers alone. */
+  length?: number | null;
+  /** Leave out this many characters at the start of each body. */
+  offset?: number;
 };
 
 export type IndexerTestInput = {
@@ -7134,6 +7140,12 @@ export type IndexerTestInput = {
   feed?: boolean;
   /** Saved, or the unsaved `tracker`. */
   indexer_id: IndexerId;
+  /**
+   * Get this page instead, a path below the Tracker's `url` (`""` the front page), for
+   * indexer_response to show. Nothing parses it. A `tracker` whose `adapter` does not exist
+   * is asked as a stranger.
+   */
+  look?: string | null;
   /** What a live search looks for. */
   query?: SearchQuery | null;
   /** Values for this call alone, by the Secret's name in `tracker`; never saved. */

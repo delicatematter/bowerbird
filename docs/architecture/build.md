@@ -81,10 +81,10 @@ Everything Bowerbird needs is inside one static binary: the web UI, SQLite, the 
 **Revisit if:** tests in one program disturb each other.
 
 ### Known vulnerabilities are checked in CI and daily
-**Chose:** `cargo deny check` and `pnpm audit --prod` run in ci.yml. `advisories.yml` runs both on main each day, and opens or updates one `security` issue titled `Known vulnerability: <ids>`.
-**Over:** auditing dev dependencies too; one issue per failure.
-**Because:** a new advisory on an unchanged lock file fails no pull request, so main needs its own check. Only production packages ship in the UI, and an advisory on a build tool would block every pull request.
-**Revisit if:** a dev dependency reaches something beyond the build.
+**Chose:** `cargo deny check` and `pnpm audit --prod` for `ui/` run in ci.yml. `advisories.yml` checks main each day: `cargo deny`, and `pnpm audit` with dev dependencies for `ui/` and `deploy/relay`. It opens or updates one `security` issue titled `Known vulnerability: <ids>`.
+**Over:** auditing dev dependencies in ci.yml too; one issue per failure.
+**Because:** a new advisory on an unchanged lock file fails no pull request, so main needs its own check. Only production packages ship in the UI, and an advisory on a build tool would block every pull request. A build tool still runs beside our source, and wrangler beside the deploy token, so each day's check covers them.
+**Revisit if:** a pull request adds a build tool with a known advisory, and a day is too long to wait.
 
 ## What ships
 

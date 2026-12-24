@@ -226,8 +226,14 @@ Activity reads the hosts a save added from the `values` of `config_applied`.
 **Because:** a limit made per call would grant a new burst on every call, which breaks invariant 4. A Tracker saved later under that id takes over its count. A saved Secret must never go to an address the caller picked. Config refuses another item's Secret, and this rule covers the Tracker's own.
 **Revisit if:** agents test many ids they throw away, and the leftover limits clutter `rate_limit_keys`.
 
+### A look gets a page with no Adapter
+**Chose:** `indexer_test` takes `look`, a path below the Tracker's `url`. It goes out as an Adapter's request does: same hosts, Rate limit, quota, size limit and sign-in, no redirect followed, a marker in it filled. A Tracker whose `adapter` does not exist gets a stand-in with no variables, sign-in or other hosts, so it is asked as a stranger. The page is kept as an answer to `feed_request`, which `adapter_check` and `adapter_fixture_keep` take.
+**Over:** a tool of its own; a full address; an Adapter that throws on purpose, whose test reads as a failure.
+**Because:** an agent must see a sign-in form and a list before it can write `login` and `parse`. The path is joined as `url(base, path)` joins it, so it cannot name another host.
+**Revisit if:** agents need a page on another of the site's hosts before the Adapter exists.
+
 ### The last Site responses stay in memory, for repair
-**Chose:** each Adapter Indexer keeps its last 4 Site requests and responses, with bodies cut at 256 KB. `indexer_response` reads them. `indexer_test` adds the fields read for each Listing, and for a dropped one its reason, field and value. A page that fails names the Adapter, `parse`, the field and the value. `date` hands back text it cannot read, so the Listing is dropped as `bad_published_at` with that text shown.
+**Chose:** each Adapter Indexer keeps its last 4 Site requests and responses, with bodies cut at 256 KB. `indexer_response` reads them: all, one with `index`, or a part of each body with `offset` and `length`. `indexer_test` adds the fields read for each Listing, and for a dropped one its reason, field and value. A page that fails names the Adapter, `parse`, the field and the value. `date` hands back text it cannot read, so the Listing is dropped as `bad_published_at` with that text shown.
 **Over:** storing responses; `date` returning `()`, which drops the Listing with no value to show.
 **Because:** a repair needs what `parse` saw, and a stored copy would outlive its use. Responses are marked before anything sees them. What is kept also has every parameter with a secret-like name redacted (`passkey=`, `rsskey=`), since a page can carry a key that Bowerbird was never given. Once an Adapter or Tracker names such a key, the kept answers are marked again before they are read. A key under any other name can still be there, so a fixture still goes through the scrubber.
 **Revisit if:** a repair needs a response from before a restart.

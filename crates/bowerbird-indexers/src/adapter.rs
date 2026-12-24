@@ -32,7 +32,7 @@ bowerbird_core::text_enum! {
 /// Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml`. The header is
 /// data so it can be checked before anything runs.
 // Its keys are bare under the item until a prefix is decided.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["name", "url", "rate_limit", "must_finish_at", "hosts", "variables", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "source"]))]
 pub struct Adapter {
@@ -108,6 +108,16 @@ pub struct Adapter {
 }
 
 impl Adapter {
+    /// For a look at a site no Adapter reads yet: no values, no sign-in, no other hosts. A look
+    /// calls neither function; the check of an unsaved Adapter wants both.
+    pub(crate) fn for_a_look() -> Self {
+        Self {
+            source: "fn feed_request(feed) { #{ url: feed.url } } fn parse(response) { #{ listings: [] } }"
+                .to_owned(),
+            ..Self::default()
+        }
+    }
+
     /// Whether it is what Bowerbird ships under `id`.
     pub(crate) fn is_shipped(&self, id: &AdapterId) -> bool {
         shipped().get(id) == Some(self)

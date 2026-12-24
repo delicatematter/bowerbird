@@ -20,7 +20,7 @@ use crate::adapter_check::{AdapterCheck, ListedCheck};
 use crate::adapter_contract::{AdapterContract, ShippedAdapter, shipped_adapters};
 use crate::adapter_fixture::{AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove};
 use crate::indexers::Indexers;
-use crate::listing::ListingReport;
+use crate::listing::{Checked, ListingReport};
 use crate::recent_responses::RecentResponse;
 use crate::sign_in::{Standing, StandingDetail};
 use crate::sign_in_hold::SignInHold;
@@ -273,6 +273,11 @@ pub struct IndexerTestInput {
     /// Read the first Feed page instead of searching.
     #[serde(default)]
     pub feed: bool,
+    /// Get this page instead, a path below the Tracker's `url` (`""` the front page), for
+    /// indexer_response to show. Nothing parses it. A `tracker` whose `adapter` does not exist
+    /// is asked as a stranger.
+    #[serde(default)]
+    pub look: Option<String>,
     /// Hands the Adapter no categories, not those of the query's Kind: finds where a
     /// site files a Title its Kind's search misses.
     #[serde(default)]
@@ -311,7 +316,7 @@ impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
     const DESCRIPTION: &'static str = "Call a Tracker's site live, saving nothing: with \
         `indexer_id` and `query` (a search) or `feed: true`, answer the Releases found and each \
-        Listing, with why the contract check dropped any. It counts against the Tracker's Rate \
+        Listing, with why the contract check dropped any; with `look`, only get a page. It counts against the Tracker's Rate \
         limit, quota and sign-ins; indexer_response then shows the request and response. To try \
         one before saving, give `adapter`, `tracker` or both; an unsaved Tracker reads one page, \
         reaches only its Adapter's `hosts` and its `url`, and names only Secrets under \
@@ -331,16 +336,29 @@ impl Operation for IndexerTest {
             indexer_id,
             query,
             feed,
+            look,
             every_category,
-            adapter,
+            mut adapter,
             tracker: unsaved,
             secrets,
         } = input;
-        if feed == query.is_some() {
+        if [feed, query.is_some(), look.is_some()]
+            .map(usize::from)
+            .iter()
+            .sum::<usize>()
+            != 1
+        {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "a live call takes one of query (a search) and feed: true (the first Feed page)",
+                "a live call takes one of query (a search), feed: true (the first Feed page) and look (a page to read)",
             ));
+        }
+        if look.is_some()
+            && adapter.is_none()
+            && let Some(tracker) = &unsaved
+            && self.indexers.adapters().get(&tracker.adapter).is_none()
+        {
+            adapter = Some(Adapter::for_a_look());
         }
         let is_unsaved = unsaved.is_some() || adapter.is_some();
         let built = if is_unsaved || !secrets.is_empty() {
@@ -378,9 +396,10 @@ impl Operation for IndexerTest {
                 .await?;
             self.bus.publish(logged);
         }
-        let checked = match query {
-            Some(query) => built.search_releases(&query, every_category).await,
-            None => built.feed_checked(None).await.map(|(checked, _)| checked),
+        let checked = match (query, look) {
+            (Some(query), _) => built.search_releases(&query, every_category).await,
+            (None, Some(path)) => built.look(&path).await.map(|()| Checked::default()),
+            (None, None) => built.feed_checked(None).await.map(|(checked, _)| checked),
         };
         // An unsaved Tracker's values are known only here.
         built.mark_recent();
@@ -398,6 +417,15 @@ impl Operation for IndexerTest {
 #[serde(deny_unknown_fields)]
 pub struct IndexerResponseInput {
     pub indexer_id: IndexerId,
+    /// Only this answer, 0 the newest.
+    #[serde(default)]
+    pub index: Option<usize>,
+    /// Leave out this many characters at the start of each body.
+    #[serde(default)]
+    pub offset: usize,
+    /// At most this many characters of each body; 0 for the status and headers alone.
+    #[serde(default)]
+    pub length: Option<usize>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -415,7 +443,8 @@ impl Operation for IndexerResponse {
     const DESCRIPTION: &'static str = "The last few Site requests a Tracker sent and the \
         responses it got, newest first, an unsaved Tracker `indexer_test` called included. Its \
         values show as markers, other secret-named parameters (`passkey=`) as REDACTED; bodies \
-        are cut at 256KB. In memory since start, never stored. Save a `response` as a fixture to \
+        are cut at 256KB. Together they are long: take one with `index`, or a part of each body with \
+        `offset` and `length`. In memory since start, never stored. Save a `response` as a fixture to \
         repair or test an Adapter, after scrubbing any key under another name.";
     const READ_ONLY: bool = true;
     type Input = IndexerResponseInput;
@@ -433,6 +462,16 @@ impl Operation for IndexerResponse {
                 format!("no Tracker {}", input.indexer_id),
             )
             .with_hint("config_list with kind tracker shows them"));
+        }
+        let mut responses = match input.index {
+            Some(index) => vec![self.indexers.recent_at(&input.indexer_id, index)?],
+            None => responses,
+        };
+        if input.offset > 0 || input.length.is_some() {
+            let length = input.length.unwrap_or(usize::MAX);
+            for RecentResponse { response, .. } in &mut responses {
+                response.body = (response.body.chars().skip(input.offset).take(length)).collect();
+            }
         }
         Ok(IndexerResponseOutput { responses })
     }

@@ -254,7 +254,8 @@ async fn the_page_adds_a_working_tracker() {
     let saved = call(&app, "settings_save", secrets.clone()).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
 
-    // 5. Live, against a site serving the recorded page to the key set.
+    // 5. Live, against a site serving the recorded page to the key set. First each page's look,
+    // with no Adapter saved.
     let body = recorded["responses"][0]["response"]["body"]
         .as_str()
         .expect("a body");
@@ -262,6 +263,22 @@ async fn the_page_adds_a_working_tracker() {
         .as_str()
         .expect("the key");
     let (url, _) = stand_in(body.to_owned(), key.to_owned()).await;
+    let looks = [
+        input("indexer_test look", &adapter, &url),
+        serde_json::from_str(
+            &block_of(ADD_TRACKER, "look").replace("https://harbor.example/", &url),
+        )
+        .expect("the guide's look is JSON"),
+    ];
+    for look in looks {
+        call(&app, "indexer_test", look.clone()).await;
+        let mut part = input("indexer_response part", &adapter, &url);
+        part["indexer_id"] = look["indexer_id"].clone();
+        let seen = call(&app, "indexer_response", part).await;
+        let seen = seen["responses"].as_array().expect("responses");
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        assert_eq!(seen[0]["request"]["url"], url, "{seen:?}");
+    }
     let live = call(
         &app,
         "indexer_test",

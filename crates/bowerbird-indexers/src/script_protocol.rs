@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::adapter::Adapter;
+use crate::host_functions;
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage};
 use crate::protocol_input::{FeedInput, LoginInput, ParseInput, SearchInput};
 use crate::recent_responses::{BLANKED_COOKIE, RecentResponses};
@@ -240,6 +241,35 @@ impl AdapterIndexer {
         }
     }
 
+    /// One GET of `path` below the Tracker's `url`, sent as an Adapter's request is and kept as
+    /// a Feed page: an Adapter's `parse` can then be checked on it. Nothing reads it here.
+    pub(crate) async fn look(&self, path: &str) -> Result<(), OperationError> {
+        let request = SiteRequest {
+            url: host_functions::url(&self.indexer.url, path, &rhai::Map::new()),
+            ..SiteRequest::default()
+        };
+        (self.ask("feed_request", &request, For::Feed).await)
+            .map(|_| ())
+            .map_err(|e| self.redacted(e))
+    }
+
+    /// Sends `request` with the Site session, and keeps the answer. The session is as it was
+    /// before.
+    async fn ask(
+        &self,
+        function: &'static str,
+        request: &SiteRequest,
+        purpose: For,
+    ) -> Result<(SiteResponse, Option<Jar>), OperationError> {
+        let used = self.cookies(purpose).await?;
+        let mut jar = used.clone();
+        let whose = (purpose, purpose.call());
+        let response = self.send(request, jar.as_mut(), whose).await?;
+        self.renew(used.as_ref(), jar.as_ref()).await;
+        (self.responses).keep(&self.indexer_id, function, request, &response, &self.access);
+        Ok((response, used))
+    }
+
     /// One request and its page: asked of `function`, sent, parsed and checked. A page
     /// that fails the check fails whole, so nothing from it is judged.
     async fn page(
@@ -254,18 +284,7 @@ impl AdapterIndexer {
         // found it ended still gets its page.
         let mut sign_in_again = true;
         let (status, parsed, signed_in, challenge) = loop {
-            let used = self.cookies(purpose).await?;
-            let mut jar = used.clone();
-            let whose = (purpose, purpose.call());
-            let response = self.send(&request, jar.as_mut(), whose).await?;
-            self.renew(used.as_ref(), jar.as_ref()).await;
-            (self.responses).keep(
-                &self.indexer_id,
-                function,
-                &request,
-                &response,
-                &self.access,
-            );
+            let (response, used) = self.ask(function, &request, purpose).await?;
             let challenge = challenged_page(&response);
             let status = response.status;
             let input = ParseInput {

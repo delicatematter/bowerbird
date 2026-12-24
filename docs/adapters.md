@@ -201,7 +201,7 @@ A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused
 
 ## 5. Test live, one page
 
-`indexer_test` with `indexer_id`, `adapter` and `tracker` calls the site for a Tracker that is not saved yet. It reads one page: the Feed's first with `feed: true`, or a search's with `query`. `indexer_id` is the Tracker's id. The call waits for that id's Rate limit and counts against its daily quota, as a saved Tracker's would.
+`indexer_test` with `indexer_id`, `adapter` and `tracker` calls the site for a Tracker that is not saved yet. It reads one page: the Feed's first with `feed: true`, or a search's with `query`. With `look` it [gets any page](#look-at-a-page-before-there-is-an-adapter). `indexer_id` is the Tracker's id. The call waits for that id's Rate limit and counts against its daily quota, as a saved Tracker's would.
 
 A saved Secret goes only where its saved Tracker does. For a Tracker not saved yet, or an Adapter with a new host, give the values in `secrets`: they serve this call alone. Or save first (step 6), and test with `indexer_id` alone.
 
@@ -228,7 +228,31 @@ A `query` for a Kind the header's `search` does not list is refused. The answer 
 {"indexer_id": "example"}
 ```
 
-Each entry there can go into `responses` in step 3. Keep a few that matter as fixtures once the Adapter is saved (step 6): a full page, an empty search, a refused key. The next fix is then tested on what the site really says.
+### Look at a page before there is an Adapter
+
+An agent without a browser sees the site's pages this way, before it writes `parse`:
+
+<!-- example: indexer_test look -->
+```json
+{
+  "indexer_id": "example",
+  "look": "",
+  "tracker": {"adapter": "example", "url": "https://tracker.example/"}
+}
+```
+
+`look` gets one page of the site: its path after the Tracker's `url`, or `""` for the front page. The Tracker needs no Adapter yet. When its `adapter` names one that does not exist, the site answers as it does to a stranger. With an Adapter that signs in, the look is signed in too. A look reads nothing from the page, so `indexer_test` answers no Releases. It waits for the Rate limit and counts against the daily quota, reaches only the site itself, and follows no redirect.
+
+`indexer_response` shows the page: status, headers and body. It holds the last 4 answers, `responses[0]` the newest, and all of them together can be very long. `index` gives one alone, 0 the newest. `offset` and `length` give a part of each body, counted in characters. `"length": 0` gives the status and headers without a body.
+
+<!-- example: indexer_response part -->
+```json
+{"indexer_id": "example", "index": 0, "length": 20000}
+```
+
+### Keep what came back
+
+Each entry of `indexer_response` can go into `responses` in step 3. Keep a few that matter as fixtures once the Adapter is saved (step 6): a full page, an empty search, a refused key. The next fix is then tested on what the site really says.
 
 ## 6. Save
 

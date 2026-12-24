@@ -43,4 +43,4 @@ A change that moves or renames the code or a test updates its row in the same pu
 
 | Aim | Code | Test |
 |---|---|---|
-| Few dependencies, patched automatically: known vulnerabilities watched for | `advisories.yml` daily on main, opening or updating one `security` issue (`.github/report-advisories.sh`); ci.yml's `cargo deny` and `UI advisories` on Renovate PRs and main | none: CI run |
+| Few dependencies, patched automatically: known vulnerabilities watched for | `advisories.yml` daily on main, the UI's and the relay's build tools included, opening or updating one `security` issue (`.github/report-advisories.sh`); ci.yml's `cargo deny` and `UI advisories` on Renovate PRs and main | none: CI run |
