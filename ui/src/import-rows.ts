@@ -199,11 +199,17 @@ export const importFilterOf = (query: URLSearchParams): ImportFilter => ({
   name: query.get("path") ?? "",
 });
 
-/** The address's query with `next` in it, whatever else it holds kept. `unmatched` stays without a value: it names the Library's tab. */
+/** The tab that is open: the one asked for, or in the Library with nothing to import and none asked for, the first with rows. */
+export function openTab(query: URLSearchParams, counts: { all: number; match: number; left: number }): ImportFilter["tab"] {
+  const opensItself = query.get("unmatched") === "" && counts.all === 0;
+  return (opensItself && (["match", "left"] as const).find((tab) => counts[tab] > 0)) || importFilterOf(query).tab;
+}
+
+/** The address's query with `next` in it, whatever else it holds kept. */
 export function withImportFilter(query: URLSearchParams, next: Partial<ImportFilter>): string {
-  const { tab, name } = { ...importFilterOf(query), ...next };
+  const { name } = { ...importFilterOf(query), ...next };
   const kept = new URLSearchParams(query);
-  kept.set("unmatched", tab === "all" ? "" : tab);
+  if (next.tab) kept.set("unmatched", next.tab);
   if (name) kept.set("path", name);
   else kept.delete("path");
   return kept.toString().replace(/=(?=&|$)/g, "");

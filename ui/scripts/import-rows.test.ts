@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adoptInput, asked, importFilterOf, isTicked, matchOf, needsMatch, noneUnticks, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type Listed, type Match, type SeasonAsk } from "../src/import-rows.ts";
+import { adoptInput, asked, importFilterOf, isTicked, matchOf, needsMatch, noneUnticks, openTab, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type Listed, type Match, type SeasonAsk } from "../src/import-rows.ts";
 import type { TitleMetadata, TitleSearchOutput } from "../src/types.ts";
 
 const title = (kind: TitleMetadata["kind"], name: string, year: number, tmdb_id: number) => ({ kind, name, year, ids: { tmdb_id }, parts: [] }) as unknown as TitleMetadata;
@@ -116,12 +116,21 @@ test("a person's seasons and New episodes are what the import asks for", () => {
   assert.deepEqual([film?.seasons, film?.new_episodes], [undefined, undefined]);
 });
 
+test("with nothing to import the first tab with files opens, until a tab is asked for", () => {
+  const opens = (address: string, all: number, match: number, left: number) => openTab(new URLSearchParams(address), { all, match, left });
+  assert.equal(opens("unmatched", 0, 0, 2), "left");
+  assert.equal(opens("unmatched", 0, 1, 2), "match");
+  assert.equal(opens("unmatched", 3, 1, 2), "all");
+  assert.equal(opens("unmatched=all", 0, 1, 2), "all");
+  assert.equal(opens("step=import", 0, 1, 2), "all", "setup opens on what it asks about");
+});
+
 test("a reload keeps Import's tab and name filter, and the rest of the address", () => {
   const written = (address: string, next: Parameters<typeof withImportFilter>[1]) => withImportFilter(new URLSearchParams(address), next);
   assert.equal(written("unmatched", { tab: "ignored" }), "unmatched=ignored");
   assert.equal(written("unmatched=ignored", { name: "wild harbor" }), "unmatched=ignored&path=wild+harbor");
   assert.deepEqual(importFilterOf(new URLSearchParams("unmatched=ignored&path=wild+harbor")), { tab: "ignored", name: "wild harbor" });
-  assert.equal(written("unmatched=ignored&path=wild", { tab: "all", name: "" }), "unmatched", "the Library still opens its Import tab");
+  assert.equal(written("unmatched=ignored&path=wild", { tab: "all", name: "" }), "unmatched=all", "the Library still opens its Import tab");
   assert.equal(written("step=import", { tab: "match" }), "step=import&unmatched=match", "setup stays on its step");
   assert.equal(importFilterOf(new URLSearchParams("unmatched=lost")).tab, "all");
 });

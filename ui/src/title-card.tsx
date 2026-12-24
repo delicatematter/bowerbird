@@ -6,29 +6,25 @@ import { liveDownload, useNow } from "./live";
 import { platesFor, type Plates } from "./plate-colors";
 import { Link } from "./router";
 import { STATES } from "./states";
-import type { TitleSummary, WantProgress } from "./types";
+import type { TitleSummary } from "./types";
 import {
   UNCHECKED_WORD,
   filesNotFoundLabel,
   NO_MATCH_LABEL,
   notWhole,
-  outOf,
   sizeLabel,
   titleState,
   withoutYear,
 } from "./words";
 
 /**
- * `to`: where the card opens, the Title's page by default. `children`: a page's own lines under the card.
- * `counted`: a Want's Scope on Wants, counted in place of the Title's held of out.
+ * `to`: where the card opens, the Title's page by default.
  */
 type CardProps = {
   summary: TitleSummary;
   to?: string;
-  counted?: Pick<WantProgress, "available" | "parts" | "unreleased">;
   /** The metadata source found nothing for it: its state reads No match. */
   noMatch?: boolean;
-  children?: ReactNode;
 };
 
 export function TitleCard(props: CardProps) {
@@ -41,17 +37,12 @@ function DownloadingCard({ summary, ...rest }: CardProps) {
   return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} {...rest} />;
 }
 
-function Card({ summary, to, counted, noMatch, children }: CardProps) {
+function Card({ summary, to, noMatch }: CardProps) {
   const { title, downloads } = summary;
-  const { available, parts: base, unreleased } = counted ?? {
-    available: summary.parts_available,
-    parts: summary.parts_out_all,
-    unreleased: summary.parts_unreleased,
-  };
-  const out = counted ? outOf(counted) : base;
+  const { parts_available: available, parts_out_all: out, parts_unreleased: unreleased } = summary;
   const film = title.kind === "film";
   const name = withoutYear(title.name, title.year);
-  const ratio = base === 0 ? 0 : available / base;
+  const ratio = out === 0 ? 0 : available / out;
   // Parts the running Downloads carry, and how many of them they have fetched, as the client last
   // reported; a `processing` Part's Download is done and no longer on it. A queued one with bytes
   // (a recheck, the client's queue limit) still holds them.
@@ -59,10 +50,10 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
   const processing = summary.parts_processing;
   const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
   const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
-  const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty", counted ? unreleased : 0);
-  const state = noMatch ? { word: NO_MATCH_LABEL, tone: STATES.needs_pick.tone } : titleState(summary, counted ? "wants" : "library");
-  // A Want's card: its Downloads' lines under it say the percent. Held goes unsaid in the Library; it always says its state, In Library too.
-  const pill = counted !== undefined || state.word !== STATES.available.word;
+  const frames = countedFrames(out, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
+  const state = noMatch ? { word: NO_MATCH_LABEL, tone: STATES.needs_pick.tone } : titleState(summary);
+  // Held goes unsaid.
+  const pill = state.word !== STATES.available.word;
   const gate = useRef<HTMLDivElement>(null);
   const plates = usePlates(gate, film ? undefined : title.poster);
   return (
@@ -90,8 +81,7 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
             {film
               ? summary.bytes > 0 && <FileLine summary={summary} named={state.word === notWhole(summary)?.word} />
               : out > 0 && (
-                  // The size is the Title's, so a Scope's count goes without it.
-                  <HeldOf key={`${available}/${out}/${summary.bytes}`} held={available} total={out} bytes={counted ? 0 : summary.bytes} />
+                  <HeldOf key={`${available}/${out}/${summary.bytes}`} held={available} total={out} bytes={summary.bytes} />
                 )}
             {title.locked && <span className="card-locked">Locked</span>}
           </span>
@@ -100,17 +90,16 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
             <span className="card-note">{unreleased} not out yet</span>
           )}
           {/* A film with nothing held or fetching would draw one empty frame; its state word says it. */}
-          {base > 0 &&
-            (available < base || fetchingParts > 0) &&
+          {out > 0 &&
+            (available < out || fetchingParts > 0) &&
             !(film && available === 0 && fetchingParts === 0) &&
             (frames ? (
               <Frames frames={frames} done={fetchingParts > 0 ? fetched / fetchingParts : undefined} />
             ) : (
-              <Bar held={ratio} fetching={fetched / base} />
+              <Bar held={ratio} fetching={fetched / out} />
             ))}
         </div>
       </Link>
-      {children}
     </li>
   );
 }

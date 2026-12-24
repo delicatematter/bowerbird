@@ -7,7 +7,6 @@ import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
 import { Link } from "./router";
 import { STATES, type Said, type State } from "./states";
 import type {
-  AttemptOutcome,
   ConfigListOutput,
   Item,
   DownloadProgress,
@@ -25,7 +24,6 @@ import {
   kindWord,
   wantLine,
   wantStateTip,
-  ATTEMPT_OUTCOME_LABEL,
   partState,
   clientSays,
   momentLabel,
@@ -43,7 +41,7 @@ import {
   shownError,
   withoutYear,
 } from "./words";
-import { Help, tipText } from "./help";
+import { Help } from "./help";
 
 export type Loaded<T> =
   | { status: "loading" }
@@ -577,70 +575,6 @@ export function ItemTrouble({ file }: { file: Pick<Item, "item" | "errors"> }) {
   );
 }
 
-/**
- * A Want's last and next search, or match while unmatched, as `dt`/`dd` rows: its card and its
- * page both draw them here, so they read one time. `missed`: a line each under the last; the card
- * passes none, so it shows no miss lines.
- */
-export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?: ReactNode[] }) {
-  const tried = want.matched ? "search" : "match";
-  const attempt = want.last_attempt;
-  // The server dates a matched attempt at `searched_at`; a canceled Want has `searched_at` and no attempt.
-  const last = attempt?.at ?? want.searched_at;
-  const next = want.matched ? want.search_at : want.match_at;
-  const quiet = attempt?.outcome === "shadowed" || (want.state === "available" && attempt?.outcome === "nothing_found_yet");
-  const said = attempt && !quiet ? attempt : undefined;
-  const when = <Joined parts={[last ? <When at={last} /> : "Never", ...(said ? [<AttemptWord outcome={said.outcome} />] : [])]} />;
-  return (
-    <>
-      {(last || want.matched) && (
-        <>
-          <dt>Last {tried}</dt>
-          {missed.length > 0 ? (
-            <dd className="lines">
-              <span>{when}</span>
-              {missed}
-            </dd>
-          ) : (
-            <dd>{when}</dd>
-          )}
-        </>
-      )}
-      {next && (
-        <>
-          <dt>Next {tried}</dt>
-          <dd>
-            {want.not_searched === "quota_spent" ? (
-              <QuotaSpent resetsAt={next} />
-            ) : want.not_searched === "rate_limited" ? (
-              <Waiting until={next} />
-            ) : (
-              <When at={next} due />
-            )}
-          </dd>
-        </>
-      )}
-    </>
-  );
-}
-
-/** A last search's or match try's word, with its tip when it has one. The mark is held to the last word, which wraps with it. */
-export function AttemptWord({ outcome }: { outcome: AttemptOutcome }) {
-  const word = ATTEMPT_OUTCOME_LABEL[outcome];
-  const tip = `attempt.${outcome}`;
-  if (!tipText(tip)) return word;
-  const last = word.lastIndexOf(" ") + 1;
-  return (
-    <>
-      {word.slice(0, last)}
-      <span className="nowrap">
-        {word.slice(last)}
-        <Help tip={tip} about={word} />
-      </span>
-    </>
-  );
-}
-
 /** `kind` is required, undefined included: a state's help may differ for a film and a show. */
 export function WantPill({ state, kind }: { state: WantState; kind: Kind | undefined }) {
   return (
@@ -662,9 +596,6 @@ export function WantLine({ want, linked = true }: { want: WantDetail; linked?: b
     </span>
   );
 }
-
-/** A Media path's panel in Settings > Storage. */
-export const mediaPathPage = (media_path: MediaPathId) => `/settings/storage?media_path=${encodeURIComponent(media_path)}`;
 
 /** A Media path's Library tab. */
 export const libraryTab = (media_path: MediaPathId) => `/?media_path=${encodeURIComponent(media_path)}`;

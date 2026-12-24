@@ -4,7 +4,7 @@ import type { ImportGetOutput, OnboardingGetOutput, OnboardingStep } from "./typ
 /** Setup's steps; `onboarding_get` sends a person here until they are ended. */
 export const ONBOARDING_PATH = "/start";
 
-/** The Radarr and Sonarr step, reopened from the Library. */
+/** The Radarr and Sonarr step. */
 export const ARR_STEP_PATH = `${ONBOARDING_PATH}?step=arr`;
 
 export const STEPS = [

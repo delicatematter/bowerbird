@@ -48,7 +48,6 @@ import type {
 import {
   BOWERBIRD,
   BOWERBIRD_NOTHING_WORDS,
-  CHOSE,
   COMPARE_OUTCOME_WORDS,
   GO_ACTIVE_WORDS,
   NOTHING,
@@ -89,9 +88,15 @@ export function Compare() {
       <PageHead
         title="Compare"
         actions={
-          <ButtonPrimary onClick={() => setGoing(true)}>
-            {GO_ACTIVE_WORDS.title}…
-          </ButtonPrimary>
+          <>
+            {list.last && <Reads reads={list.last.reads} />}
+            {list.last && list.last.warnings > 0 && (
+              <Link to="/settings/warnings">
+                Warnings <span className="figure">{list.last.warnings}</span>
+              </Link>
+            )}
+            <ButtonPrimary onClick={() => setGoing(true)}>{GO_ACTIVE_WORDS.title}…</ButtonPrimary>
+          </>
         }
       />
       {going && <GoActive onClose={() => setGoing(false)} onSwitched={() => navigate("/")} />}
@@ -101,6 +106,21 @@ export function Compare() {
         <Listed list={list.last} rows={list.items} scroll={list.scroll} filter={filter} onFilter={(next) => redirect(addressOf(next))} />
       )}
     </section>
+  );
+}
+
+/** Each source's last read, in the head as the Library's last scan is; late in red. */
+function Reads({ reads }: { reads: CompareListOutput["reads"] }) {
+  const now = useNow();
+  return (
+    <span className="library-scan-state">
+      {readLines(reads, now).map(({ source, words, late }, index) => (
+        <Fragment key={source}>
+          {index > 0 && " · "}
+          {source} {late ? <span className={pillClass("trouble")}>{words}</span> : words.replace(/^read to [^,]+, /, "read ")}
+        </Fragment>
+      ))}
+    </span>
   );
 }
 
@@ -122,14 +142,6 @@ function Listed(props: {
   ];
   return (
     <>
-      <div className="compare-read">
-        {readLines(list.reads, now).map(({ source, words, late }) => (
-          <span key={source}>
-            {source}{" "}
-            {late ? <span className={pillClass("trouble")}>{words}</span> : <span className="muted">{words}</span>}
-          </span>
-        ))}
-      </div>
       <div className="compare-counts">
         <Segmented label="Outcome">
           {outcomes.map(({ outcome, label, count }) => (
@@ -138,9 +150,6 @@ function Listed(props: {
             </Segment>
           ))}
         </Segmented>
-        <Link to="/settings/warnings">
-          Warnings <span className="figure">{list.warnings}</span>
-        </Link>
       </div>
       {list.total === 0 ? (
         <Nothing empty={emptyOf(list.connected, filter)} clear={() => onFilter({ outcome: null })} />
@@ -327,7 +336,7 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
   return (
     <>
       <span className="compare-release">
-        <span className="muted">{line.job_id ? CHOSE : WOULD_TAKE}</span>{" "}
+        <span className="muted">{WOULD_TAKE}</span>{" "}
         <Part on={differs.has("release")}>
           <ReleaseName name={line.release} className="inline" />
         </Part>

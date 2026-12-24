@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Comparison, DownloadProgress, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Score, Title, TitleFile, Tracks, WantProgress, WantState } from "../src/types.ts";
+import type { Comparison, DownloadProgress, Fact, Feed, Finding, LevelSummary, ListedTracker, Missed, Quality, Score, Title, TitleFile, Tracks, WantProgress, WantState } from "../src/types.ts";
 import {
   ATTEMPT_OUTCOME_LABEL,
   adapterSavedWords,
@@ -10,6 +10,7 @@ import {
   CLIENT_STATE_WORDS,
   comparisonWords,
   configItemWords,
+  findingWords,
   configKindOne,
   countsWords,
   daysAhead,
@@ -72,7 +73,6 @@ import {
   subtitleFacts,
   titleState,
   trackerOn,
-  trackersOnWords,
   trackerState,
   type TrackerState,
   trackLines,
@@ -155,7 +155,7 @@ test("a Library card reads its Want's word, a film's too", () => {
   assert.equal(titleState({ ...card, want_state: "canceled" }).word, STATES.canceled.word);
 });
 
-test("a show with everything out held reads In Library, and on Wants why it is still there", () => {
+test("a show with everything out held reads In Library", () => {
   const show = {
     title: { kind: "show" } as Title,
     parts_out: 9,
@@ -167,7 +167,6 @@ test("a show with everything out held reads In Library, and on Wants why it is s
   };
   for (const want_state of ["may_return", "unreleased"] as const) {
     assert.deepEqual(titleState({ ...show, want_state }), STATES.available);
-    assert.deepEqual(titleState({ ...show, want_state }, "wants"), STATES[want_state]);
   }
   assert.equal(titleState({ ...show, parts_out: 0, parts_available: 0, want_state: "unreleased" }).word, STATES.unreleased.word, "nothing held");
 });
@@ -227,7 +226,6 @@ test("a Want's second line: what is missing, to upgrade and next", () => {
   assert.deepEqual(counts("unreleased", { title: { kind: "film" }, out_date: "2027-03-02" }), [["2", "2027"]]);
 });
 
-// What the last search saw is the Last search row's (`AttemptFacts`), never the line's.
 test("a missing Want's line counts what is missing and how many were refused", () => {
   const got = line("missing", { progress: progress({ parts: 10, available: 8, missing: 2 }), refusals: 3 });
   assert.deepEqual([got.words.map(numbersIn), got.refused], [[["2"]], 3]);
@@ -366,7 +364,7 @@ test("a Library card reads a paused or failed Download as the Want does, in the 
   assert.deepEqual(titleState(failed), { word: STATES.error.word, tone: STATES.error.tone });
 });
 
-test("a Shadow choice's Job reads Shadowed, never Downloading", () => {
+test("a Shadow choice's Job reads Would take, never Downloading", () => {
   const job = { state: "running", stage: "fetch", shadowed_at: "2026-12-14T10:00:00Z" } as const;
   assert.equal(jobWord(job).word, SHADOWED_LABEL);
 });
@@ -773,19 +771,13 @@ test("a flagged subtitle and audio track read their kind once, named or not", ()
   ]);
 });
 
-// Three switched on, one of them paused, read "2 of 3 on".
-test("the Trackers count is what the switches show, then what stops a switched-on one", () => {
-  const count = (...states: TrackerState[]) => numbersIn(trackersOnWords(states.map((state) => ({ state, on: state !== "off" }))));
-  assert.deepEqual(count("working", "working", "paused"), ["3", "1"]);
-  assert.deepEqual(count("working", "off", "sign_in_held"), ["2", "3", "1"]);
-  assert.deepEqual(count("working", "down"), ["2"]);
-  assert.deepEqual(count("ignored", "unset"), ["2", "1", "1"]);
-});
-
-// The banner says "No Tracker is turned on" then.
-test("an Invalid Tracker switched off is not counted on", () => {
-  assert.deepEqual(numbersIn(trackersOnWords([{ state: "ignored", on: false }])), ["0", "1"]);
-  assert.deepEqual(numbersIn(trackersOnWords([{ state: "ignored", on: true }, { state: "ignored", on: false }])), ["1", "2", "1"]);
+// The server says expected before found; the page says found first.
+test("a Doctor finding gives what was found, then what it should be, and only a cut file's sizes read as Incomplete", () => {
+  const finding = (kind: Finding["kind"], more: Partial<Finding> = {}) => findingWords({ kind, ...more } as Finding);
+  assert.deepEqual(numbersIn(finding("long", { found_minutes: 90, listed_minutes: 57 })), ["90", "57"]);
+  const cut = finding("unreadable", { reason: "4.26GB expected, 3.64GB found" });
+  assert.deepEqual(numbersIn(cut), ["3.64", "4.26"]);
+  assert.notEqual(cut.split(" ")[0], finding("unreadable", { reason: "no header" }).split(" ")[0]);
 });
 
 test("a stored failure reads in plain words with its host or free room, never its code; other text is as written", () => {

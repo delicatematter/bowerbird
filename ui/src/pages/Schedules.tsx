@@ -8,15 +8,19 @@ import { useRefusal } from "../form-hold";
 import { spanUnit, type Unit } from "../units";
 import type { LiveMessage } from "../live";
 import { STATES } from "../states";
-import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun } from "../types";
+import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun, SystemInfoOutput } from "../types";
 import {
   NOT_READ_LABEL,
+  NO_CLIENT_OUTCOME,
   NO_FEED_OUTCOME,
   RUN_CAUSE_LABEL,
   RUN_FAILED_LABEL,
   RUNNING_LABEL,
   everyError,
   feedError,
+  CLIENT_STATE_WORDS,
+  capitalized,
+  countOf,
   pillClass,
   shownError,
 } from "../words";
@@ -126,6 +130,8 @@ function Row({ schedule }: { schedule: Schedule }) {
           <LastScan last={last} />
         ) : name === "new_releases" ? (
           <LastPoll last={last} />
+        ) : name === "stuck_downloads" ? (
+          <LastStuck last={last} />
         ) : (
           <LastRun last={last} />
         )}
@@ -163,10 +169,18 @@ function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: s
       </>
     );
   }
-  const said = outcome ?? last.outcome ?? "";
+  const said = capitalized(outcome ?? last.outcome ?? "");
   const waited = last.quota_resets_at && !last.failed ? [STATES.quota_spent.word] : [];
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
   return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [last.failed ? shownError(said) : said] : [])]} />;
+}
+
+/** A `stuck_downloads` that reached no download client says why, in the client's own word. */
+function LastStuck({ last }: { last: ScheduleRun | undefined }) {
+  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}));
+  if (last?.outcome !== NO_CLIENT_OUTCOME) return <LastRun last={last} />;
+  const off = info.status === "ready" && info.value.hard_errors.some((error) => error.client === "off");
+  return <LastRun last={last} outcome={info.status === "ready" ? CLIENT_STATE_WORDS[off ? "off" : "down"] : ""} />;
 }
 
 /** A `new_releases` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error its quota's reset or its pause's end. */
@@ -205,9 +219,9 @@ function LastScan({ last }: { last: ScheduleRun | undefined }) {
     return at && (!ran || Date.parse(at) > Date.parse(ran)) ? [{ id: media_path.media_path_id, at }] : [];
   });
   const newest = newer.map((scan) => scan.at).sort().at(-1);
-  if (!newest) return <LastRun last={last} />;
+  if (!newest) return <LastRun last={last} outcome={last?.outcome?.startsWith("scanned ") ? `${countOf(last.outcome.split(",").length, "Media path")} scanned` : undefined} />;
   return (
-    <Joined parts={[<When at={newest} />, `scanned ${newer.map((scan) => scan.id).join(", ")}`]} />
+    <Joined parts={[<When at={newest} />, `${countOf(newer.length, "Media path")} scanned`]} />
   );
 }
 

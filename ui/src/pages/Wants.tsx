@@ -1,20 +1,16 @@
 import { Segment, Segmented } from "../segmented";
-import { Fragment } from "react";
 import { call } from "../api";
-import { AttemptFacts, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, WantLine, mediaPathPage, remember, remembered } from "../common";
+import { KindMark, WantPill, When, Year, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, remember, remembered } from "../common";
 import { type LiveMessage, wordChanged } from "../live";
-import { Help } from "../help";
 import { Choice, FilterBar, FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
 import { SearchButton } from "../search";
-import { TitleCard } from "../title-card";
-import { TrackerNames } from "../tracker-names";
+import { ColumnTable, type Columns } from "../columns";
+import { TableRow } from "../table-row";
 import { STATES, WANT_STATES } from "../states";
 import type {
-  BestSeen,
   DownloadProgress,
   ListedWant,
-  WantDetail,
   WantListOutput,
   WantSort,
   WantState,
@@ -22,16 +18,13 @@ import type {
 import { SORTS, TAB_OF, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
 import { PageHead } from "../page-head";
 import {
+  ATTEMPT_OUTCOME_LABEL,
   countOf,
   countOfWhole,
-  dotJoined,
-  dateLabel,
-  linesOutDate,
-  pillClass,
-  qualityLead,
-  WANTS_BETTER_LABEL,
-  seasonLabel,
+  isShow,
   sizeLabel,
+  outOf,
+  withoutYear,
 } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
@@ -105,14 +98,8 @@ export function Wants() {
             <SearchButton>Search films and shows</SearchButton>
           </Empty>
         ))}
-      {wants.length > 0 && (
-        <ul className="grid want-grid">
-          {wants.map((want) => (
-            <WantCard key={want.id} want={want} />
-          ))}
-        </ul>
-      )}
       {list.loading && wants.length === 0 && <Loading />}
+      {wants.length > 0 && <WantTable wants={wants} />}
       {wants.length > 0 && <MoreOnScroll list={list.scroll} />}
     </section>
   );
@@ -151,8 +138,7 @@ function tabOf(counts: Counts, shown: Shown): Tab {
 
 /** The head's count. */
 function headCount(listed: number, named: boolean, tab: Tab): string {
-  const count = named ? countOfWhole(listed, tab.wants, "Want") : countOf(tab.wants, "Want");
-  return tab.value === "all" ? count : dotJoined([count, tab.label]);
+  return named ? countOfWhole(listed, tab.wants, "Want") : countOf(tab.wants, "Want");
 }
 
 function StateCounts({ counts, shown, onShow }: { counts: Counts; shown: Shown; onShow: (shown: Shown) => void }) {
@@ -168,81 +154,71 @@ function StateCounts({ counts, shown, onShow }: { counts: Counts; shown: Shown; 
   );
 }
 
-/** The Library's card, counting the Want's Scope; its facts under it, outside the card's link. */
-function WantCard({ want }: { want: ListedWant }) {
+const WANT_COLUMNS: Columns = { name: "wants", widths: [null, "130px", "120px", "150px", "290px", "130px"] };
+
+/** A row per Want, the columns a person sorts and scans by; a running Download on a line of its own under it. */
+function WantTable({ wants }: { wants: ListedWant[] }) {
   return (
-    <TitleCard summary={want.summary} to={`/titles/${want.title.id}`} counted={want.progress}>
-      <div className="card-facts">
-        {want.summary.downloads.map((download) => (
-          <DownloadBar key={download.client_download_id} download={download} stated bar={false} />
+    <ColumnTable columns={WANT_COLUMNS} className="stack">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>Title</th>
+          <th>State</th>
+          <th>Profile</th>
+          <th className="num">In Library</th>
+          <th>Last try</th>
+          <th>Next try</th>
+        </TableRow>
+      </thead>
+      <tbody>
+        {wants.map((want) => (
+          <WantRow key={want.id} want={want} />
         ))}
-        <WantLine want={want} />
-        <WantFacts want={want} />
-      </div>
-    </TitleCard>
+      </tbody>
+    </ColumnTable>
   );
 }
 
-/**
- * Each value beside its label, one line each, the labels one fixed column on every card: Profile, the reason it
- * wants better, the release date, the last and next search or match, and the best Release seen. Added is on the Want page.
- */
-function WantFacts({ want }: { want: WantDetail }) {
-  const readOnly = want.read_only_media_path;
-  const reason = want.progress.wants_better_reason;
-  // A line above that names the same date stands for it.
-  const out = linesOutDate(want) && want.released === want.out_date ? null : want.released;
+function WantRow({ want }: { want: ListedWant }) {
+  const { title, summary, progress, last_attempt: attempt } = want;
+  // A search, or a match while it is not matched yet.
+  const last = attempt?.at ?? want.searched_at;
+  const next = want.matched ? want.search_at : want.match_at;
+  const held = isShow(title.kind) ? `${progress.available} of ${outOf(progress)}` : summary.bytes > 0 && sizeLabel(summary.bytes);
   return (
-    <dl className="want-facts">
-      {readOnly && (
-        <>
-          <dt>Media path</dt>
-          <dd>
-            <Link to={mediaPathPage(readOnly)}>{readOnly}</Link>
-          </dd>
-        </>
+    <>
+      <TableRow rowStyle="plain" opens>
+        <td className="row-name">
+          <KindMark kind={title.kind} /> <Link to={`/titles/${title.id}`}>{withoutYear(title.name, title.year)}</Link>{" "}
+          <span className="muted">
+            <Year year={title.year} />
+          </span>
+        </td>
+        <td data-label="State">
+          <WantPill state={want.state} kind={title.kind} />
+        </td>
+        <td data-label="Profile">{title.profile_id}</td>
+        <td className="num" data-label="In Library">
+          {held}
+        </td>
+        <td className="muted" data-label="Last try">
+          {last && <Joined parts={[<When at={last} />, ...(attempt && attempt.outcome !== "shadowed" ? [ATTEMPT_OUTCOME_LABEL[attempt.outcome]] : [])]} />}
+        </td>
+        <td className="muted nowrap" data-label="Next try">
+          {next && <When at={next} due />}
+        </td>
+      </TableRow>
+      {summary.downloads.length > 0 && (
+        <TableRow rowStyle="more">
+          <td colSpan={6}>
+            {summary.downloads.map((download) => (
+              <div key={download.client_download_id} className="job-download">
+                <DownloadBar download={download} />
+              </div>
+            ))}
+          </td>
+        </TableRow>
       )}
-      <dt>Profile</dt>
-      <dd>{want.title.profile_id}</dd>
-      {reason && (
-        <>
-          <dt>Wants better</dt>
-          <dd>
-            {WANTS_BETTER_LABEL[reason]} <Help tip={`wants_better.${reason}`} about={WANTS_BETTER_LABEL[reason]} />
-          </dd>
-        </>
-      )}
-      {out && (
-        <>
-          <dt>Out</dt>
-          <dd>{dateLabel(out)}</dd>
-        </>
-      )}
-      <AttemptFacts want={want} />
-      {want.best_seen.map((seen) => (
-        <Fragment key={seen.season ?? "film"}>
-          <dt>Best seen</dt>
-          <dd>
-            <BestSeenWords seen={seen} />
-          </dd>
-        </Fragment>
-      ))}
-    </dl>
-  );
-}
-
-/** "WEB-DL 1080p · 7.1GB · North · Few seeders", the Release's name behind its quality. */
-function BestSeenWords({ seen }: { seen: BestSeen }) {
-  const size = seen.quality.size;
-  return (
-    <Joined
-      parts={[
-        ...(seen.season == null ? [] : [seasonLabel(seen.season)]),
-        <span title={seen.release_name}>{qualityLead(seen.quality)}</span>,
-        ...(size != null && size > 0 ? [sizeLabel(size)] : []),
-        ...(seen.indexers.length > 0 ? [<TrackerNames ids={seen.indexers} />] : []),
-        <span className={pillClass("trouble")}>{seen.why}</span>,
-      ]}
-    />
+    </>
   );
 }

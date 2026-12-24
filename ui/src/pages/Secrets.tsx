@@ -3,7 +3,6 @@ import { call } from "../api";
 import { BinButton } from "../bin";
 import { Empty, ErrorBox, Loading, When } from "../common";
 import { useSecretList } from "../fields";
-import { SECRET_MASK } from "../secret-box";
 import { Link } from "../router";
 import { ListHead } from "../page-head";
 import { TableRow } from "../table-row";
@@ -14,6 +13,7 @@ import {
   configItemWords,
   DOWNLOAD_CLIENT_NAME,
   METADATA_SOURCE_LABEL,
+  NOT_SET,
 } from "../words";
 import { kindHome } from "./SettingsBlocks";
 
@@ -53,7 +53,6 @@ export function Secrets() {
             <thead>
               <TableRow rowStyle="head">
                 <th>Name</th>
-                <th>Value</th>
                 <th>Last used</th>
                 <th>By</th>
                 <th />
@@ -65,10 +64,7 @@ export function Secrets() {
                   <td>
                     <code>{secret.name}</code>
                   </td>
-                  <td>
-                    {secret.set && <span className="muted">{SECRET_MASK}</span>}
-                  </td>
-                  <td>{secret.last_use && <When at={secret.last_use.at} />}</td>
+                  <td>{!secret.set ? NOT_SET : secret.last_use ? <When at={secret.last_use.at} /> : <span className="muted">Not used</span>}</td>
                   <td>{secret.last_use && <By use={secret.last_use} />}</td>
                   <td>
                     {secret.set && secret.used_by.length === 0 && (

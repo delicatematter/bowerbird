@@ -85,7 +85,6 @@ import type {
   Unmatchable,
   WantDetail,
   WantProgress,
-  WantsBetterReason,
   WantState,
   Warning,
   WarningAnswer,
@@ -93,7 +92,7 @@ import type {
   FixtureExpect,
 } from "./types";
 import { STATES, type Said, type State, type Tone } from "./states.ts";
-import { timeAmount, timeWord } from "./units.ts";
+import { timeAmount } from "./units.ts";
 import KIND_PHRASES from "../../crates/bowerbird-files/src/process/track_kind_words.json" with { type: "json" };
 
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
@@ -220,6 +219,9 @@ export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {
 
 /** `new_releases`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
 export const NO_FEED_OUTCOME = "no Feed";
+
+/** A `stuck_downloads` run's outcome when no download client is set up or it did not answer, as the server writes it. */
+export const NO_CLIENT_OUTCOME = "no download client answered";
 
 /** A Feed's error under its Tracker's name: the server's `Tracker <id>: ` lead would say the name twice. */
 export const feedError = (id: string, error: string | null) => shownError(error?.replace(`Tracker ${id}: `, "") ?? null);
@@ -458,7 +460,7 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   choosing: "Choosing",
   taken: "Taken",
   // Never shown: a page shows only a Shadow choice's time.
-  shadowed: "Shadowed",
+  shadowed: "Would take",
   none_fit: JOB_OUTCOME_LABEL.none_fit,
   nothing_found_yet: "Nothing found yet",
   canceled: JOB_OUTCOME_LABEL.canceled,
@@ -535,11 +537,6 @@ export function wantLine(
   else if (progress.wants_better > 0 && state !== "available") words.push(`${progress.wants_better} to upgrade`);
   if (want.out_date) words.push(`${isShow(want.title.kind) ? "next" : "out"} ${dateLabel(want.out_date)}`);
   return { words, refused: state === "missing" ? want.refusals : 0 };
-}
-
-/** Whether `wantLine` names the out date: never for a canceled Want or one not matched. */
-export function linesOutDate(want: Pick<WantDetail, "state" | "matched" | "out_date">): boolean {
-  return want.matched && want.state !== "canceled" && !!want.out_date;
 }
 
 /** A Part's state, as its Want counts it; while it downloads, the stream's `download` is newer than the read. */
@@ -660,13 +657,6 @@ export const FACT_LABEL: Record<Fact, string> = {
   language: "Language",
   tracker: "Tracker",
   score: "Score",
-};
-
-/** Why a Want wants better than what it holds, by the fact that falls short. */
-export const WANTS_BETTER_LABEL: Record<WantsBetterReason, string> = {
-  below_top_level: FACT_LABEL.level,
-  off_target: "Size",
-  language_standing: FACT_LABEL.language,
 };
 
 /** A comparison's columns: the held file against a Release, or against a downloaded video. */
@@ -940,7 +930,15 @@ export function spanLabel(span: Span): string {
 }
 
 /** Organize's duplicate and the Import tab's extra video: one case, one wording. */
-export const DUPLICATE_FILE = "Found duplicate file";
+export const DUPLICATE_FILE = "Duplicate file";
+
+const minutesFound = (found: number, listed: number) => `${timeAmount(found, "m")}, listed ${timeAmount(listed, "m")}`;
+
+/** "4.26GB expected, 3.64GB found" as "3.64 GB of 4.26 GB", "57 min listed, 90 min found" as "90 mins, listed 57 mins"; anything else as it is. */
+export const sizesFound = (reason: string) =>
+  reason
+    .replace(/^([\d.]+) ?([KMGT]B|bytes) expected, ([\d.]+) ?([KMGT]B|bytes) found$/, "$3 $4 of $1 $2")
+    .replace(/^(\d+) min listed, (\d+) min found$/, (_, listed: string, found: string) => minutesFound(Number(found), Number(listed)));
 
 /** What the file's headers say, each absent until a scan or Verify read it. */
 export function headerLabels(file: TitleFile): { runtime?: string; picture?: string; bitrate?: string } {
@@ -1567,6 +1565,8 @@ export function changedValueWords(value: unknown): string | undefined {
   if (value === null || value === undefined || value === "") return NOT_SET;
   if (typeof value === "boolean") return value ? "on" : "off";
   if (typeof value === "number") return String(value);
+  // A whole source or a long text says only that it changed.
+  if (typeof value === "string" && value.length > 80) return undefined;
   if (typeof value === "string") return spanWords(value) ?? value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
   if (!Array.isArray(value)) return undefined;
   if (value.length === 0) return NOT_SET;
@@ -1695,24 +1695,22 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
 
 /** A Library Doctor finding's word, the one the same file's Warning has. */
 const FINDING_WORDS: Record<Finding["kind"], string> = {
-  short: WARNING_KIND_LABEL.file_incomplete,
+  short: LENGTH_LABEL.shorter,
   long: WARNING_KIND_LABEL.file_longer,
   unreadable: UNCHECKED_LABEL.unreadable,
   no_audio: "Audio missing",
   duplicate: DUPLICATE_FILE,
 };
 
-/**
- * A Library Doctor finding as its word and values: "Incomplete: 16 / 147 min", "Audio missing: no audio track". The two
- * minutes share one unit so they read as a ratio, which `durationLabel` would split into hours.
- */
+/** A Library Doctor finding as its word and values: "Longer · 90 mins, listed 57 mins", "Incomplete · 3.64 GB of 4.26 GB". */
 export function findingWords(finding: Finding): string {
   if (finding.kind === "duplicate") return DUPLICATE_FILE;
-  const value =
-    finding.found_minutes != null && finding.listed_minutes != null
-      ? `${finding.found_minutes} / ${finding.listed_minutes} ${timeWord("m")}`
-      : (finding.other ?? finding.reason);
-  return value ? `${FINDING_WORDS[finding.kind]}: ${value}` : FINDING_WORDS[finding.kind];
+  if (finding.found_minutes != null && finding.listed_minutes != null)
+    return dotJoined([FINDING_WORDS[finding.kind], minutesFound(finding.found_minutes, finding.listed_minutes)]);
+  const reason = finding.other ?? finding.reason ?? "";
+  // Only a file cut short is given by its size, and its Warning says Incomplete.
+  const word = /^[\d.]+ ?([KMGT]B|bytes)\b/.test(reason) ? WARNING_KIND_LABEL.file_incomplete : FINDING_WORDS[finding.kind];
+  return dotJoined([word, ...(reason ? [sizesFound(reason)] : [])]);
 }
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -1750,6 +1748,7 @@ export function warningWord(warning: Pick<Warning, "kind" | "client" | "reason">
   if (warning.kind === "client_unavailable" && warning.client) return CLIENT_STATE_WORDS[warning.client];
   if (warning.kind === "file_incomplete" && warning.reason === "unreadable") return UNCHECKED_LABEL.unreadable;
   if (warning.kind === "file_incomplete" && warning.reason === "cannot open") return UNCHECKED_LABEL.cannot_open;
+  if (warning.kind === "file_incomplete" && / min listed, /.test(warning.reason ?? "")) return LENGTH_LABEL.shorter;
   return WARNING_KIND_LABEL[warning.kind];
 }
 
@@ -1821,15 +1820,6 @@ export const TEST_PASSED = "Passed";
 
 /** Bowerbird calls it: unset, ignored, off, sign_in_held and paused it does not. */
 export const trackerOn = (state: TrackerState) => !["unset", "ignored", "off", "sign_in_held", "paused"].includes(state);
-
-/** The Trackers page's count: what the switches show, then each state that stops a switched-on one: `3 on · 1 paused`. */
-export function trackersOnWords(trackers: { state: TrackerState; on: boolean }[]): string {
-  // Not by state: an Invalid one reads Invalid whether its switch is on or off.
-  const on = trackers.filter((tracker) => tracker.on).map((tracker) => tracker.state);
-  const count = on.length === trackers.length ? `${on.length} on` : `${on.length} of ${trackers.length} on`;
-  const stopped = (["unset", "ignored", "sign_in_held", "paused"] as const).map((state) => [state, on.filter((s) => s === state).length] as const);
-  return [count, ...stopped.filter(([, n]) => n > 0).map(([state, n]) => `${n} ${TRACKER_STATE_WORDS[state].toLowerCase()}`)].join(" · ");
-}
 
 /** An Adapter's check on its fixtures (vocabulary.md, Adapter check); Fails carries its problem count. */
 export const ADAPTER_CHECK_WORDS = { passes: "Passes", fails: "Fails" } as const;
@@ -2009,7 +1999,7 @@ export function jobWord(
 }
 
 /** A Job holding a Shadow choice; a Title's page leaves such a Job out. */
-export const SHADOWED_LABEL = "Shadowed";
+export const SHADOWED_LABEL = "Would take";
 
 /** A Job whose Parts another Job took: its row's word and its Job story's for that step. */
 const TAKEN_OVER_LABEL = "Taken over";
@@ -2074,9 +2064,8 @@ export function saveRefusalWords({ cause, reason }: { cause: string; reason: str
 
 /**
  * A Title's one state, on its card and a show's page: trouble first, then a Download, then the
- * Want's state or what is held. A show that holds everything out reads In Library, but on Wants
- * why it is still listed, May return or Not out yet (BEHAVIORS.md 1.6). Only a Library card says
- * a Download's percent here: the others show it beside the state.
+ * Want's state or what is held. A show that holds everything out reads In Library (BEHAVIORS.md 1.6).
+ * Only a Library card says a Download's percent here: a Title's page shows it beside the state.
  */
 export function titleState(
   summary: Pick<
@@ -2090,7 +2079,7 @@ export function titleState(
     | "upgrading"
     | "unchecked"
   >,
-  on: "library" | "wants" | "page" = "library",
+  on: "library" | "page" = "library",
 ): Said {
   const { parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
   const downloading = downloadsLabel(summary.downloads, on === "library");
@@ -2102,7 +2091,7 @@ export function titleState(
     return { word: downloading, tone: worded && STATES[downloadState(worded)].tone };
   }
   const waits = summary.want_state === "may_return" || (summary.want_state === "unreleased" && available > 0);
-  if (waits && on !== "wants") return STATES.available;
+  if (waits) return STATES.available;
   if (summary.want_state) return STATES[summary.want_state];
   if (out === 0) return STATES.unreleased;
   if (available >= out) {
@@ -2502,9 +2491,6 @@ export const RECORD_KIND_WORDS: Record<RecordKind, string> = {
   failed: "Failed",
   deleted: "Deleted",
 };
-
-/** What a line of Bowerbird's records. */
-export const CHOSE = "Chose";
 
 /** A line from Compare's own search for their grab: what Bowerbird would have taken. */
 export const WOULD_TAKE = "Would take";

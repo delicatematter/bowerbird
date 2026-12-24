@@ -228,7 +228,6 @@ h1 {
 .group-name,
 h2,
 button.remove,
-.warning .dismiss,
 .brand,
 .paths-step h2 {
   font-family: var(--display);
@@ -290,6 +289,7 @@ td button.season-open,
 .control-small,
 .tuner-levels th button,
 td button,
+td a.button,
 .stack td[data-label]::before,
 h3,
 .restart-line,
@@ -308,8 +308,6 @@ h3,
 .events .when,
 .fields dt,
 .facts dt,
-.card-facts,
-.job-when,
 .story h4,
 .media-column-head .muted,
 .media-card .row-actions button,
@@ -326,7 +324,6 @@ h3,
 .setup-steps,
 .kind-slot label,
 .kind-slot p,
-.compare-read,
 .compare-detail,
 .compare-reason,
 .compare-first,
@@ -467,6 +464,7 @@ textarea {
 /* The small control: a button inside a row, a card or a tag editor. */
 .control-small,
 td button,
+td a.button,
 .want-line > button,
 .media-card .row-actions button,
 .media-default .row-actions button {
@@ -588,8 +586,7 @@ button.reset-button:active:not(:disabled) {
   color: var(--ink);
 }
 
-button.remove,
-.warning .dismiss {
+button.remove {
   width: 30px;
   min-height: var(--control-s);
   padding: 0;
@@ -599,8 +596,7 @@ button.remove,
   color: var(--faint);
 }
 
-button.remove:hover,
-.warning .dismiss:hover {
+button.remove:hover {
   background: var(--raised);
   color: var(--ink);
 }
@@ -1642,7 +1638,6 @@ td .field-error {
   box-shadow: inset 0 0 0 1px var(--dim);
 }
 
-.frame-upcoming,
 .frame-empty {
   box-shadow: inset 0 0 0 1px var(--line-hover);
 }
@@ -1713,7 +1708,6 @@ td .field-error {
   }
 
   [data-mark="queued"],
-  [data-mark="upcoming"],
   [data-mark="empty"] {
     outline: 1px dashed GrayText;
     outline-offset: -1px;
@@ -2025,26 +2019,20 @@ td .field-error {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
-  gap: var(--space-9) var(--space-8);
+  grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr));
+  gap: var(--space-8) var(--space-7);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* A card alone fills its row's height, so a row's bars line up; lines under it (`TitleCard`'s
-   children) follow it. */
-/* Wants: room for a card's facts on one line each. */
-.want-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
-}
-
+/* A card fills its row's height, so a row's bars line up. */
 .grid > li {
   display: flex;
   flex-direction: column;
 }
 
-.grid > li > .card:only-child {
+.grid > li > .card {
   flex: 1;
 }
 
@@ -2113,6 +2101,7 @@ td .field-error {
 
 /* A film's clapperboard, a show's television: shapes, so the kind reads with color off. */
 .kind-mark {
+  display: inline-block;
   flex: none;
   width: 13px;
   height: 13px;
@@ -2727,6 +2716,13 @@ td .field-error {
 
   .title-side > .poster {
     max-width: 240px;
+  }
+}
+
+/* On a phone the name and the settings come before the artwork and the file's facts. */
+@media (max-width: 40rem) {
+  .title-side {
+    order: 1;
   }
 }
 
@@ -3389,6 +3385,7 @@ table:not(.rows) > tbody > tr.more > td {
 }
 
 td button,
+td a.button,
 td time {
   white-space: nowrap;
 }
@@ -3614,34 +3611,6 @@ tr.arrived {
   margin-top: var(--space-4);
 }
 
-/* A Want's facts under its card, outside the card's link, so their links stay their own. The
-   labels are one column, the values another. */
-.card-facts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-1) 0;
-}
-
-/* One fixed label column on every card, so the facts line up across the grid; a value keeps to one line. */
-.want-facts {
-  display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr);
-  gap: var(--space-2) var(--space-4);
-  margin: 0;
-}
-
-.want-facts dt {
-  color: var(--faint);
-  white-space: nowrap;
-}
-
-.want-facts dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: break-word;
-}
-
 .want-counts .trouble {
   color: var(--error);
 }
@@ -3658,54 +3627,8 @@ code.release.inline {
   display: inline;
 }
 
-.jobs {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.job {
-  margin-bottom: var(--space-4);
-  padding: 0;
-}
-
-.job-head {
-  justify-content: flex-start;
-  gap: var(--space-6);
-  width: 100%;
-  min-height: 52px;
-  padding: var(--space-4) var(--space-7);
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
-  text-align: left;
-  white-space: normal;
-}
-
-.job-head:hover {
-  background: var(--row-hover);
-}
-
-.job-head:active {
-  transform: none;
-}
-
-.job-name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .job-phrase {
   color: var(--faint);
-}
-
-.job-when {
-  white-space: nowrap;
-}
-
-.job > .table-scroll {
-  margin: 0 var(--space-7) var(--space-6);
 }
 
 .story {
@@ -3792,16 +3715,17 @@ span.nowrap {
     0 0 0 1px var(--line-faint);
 }
 
-/* A Title's Warnings of one kind, a row each: answers and Dismiss at the row's end. */
+/* A Warning's answers and its Dismiss, at the row's end; three or a long one take a second line. */
 .warning-row-actions {
-  width: 1%;
-  white-space: nowrap;
-  text-align: right;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
 }
 
-.panel-head > .warning-row-actions {
-  flex: none;
-  width: auto;
+.warning-row-actions > .actions {
+  display: contents;
 }
 
 .warning > .panel-head {
@@ -3811,13 +3735,6 @@ span.nowrap {
 
 .warning > .facts {
   row-gap: var(--space-1);
-}
-
-.warning-row-actions > .actions {
-  display: inline-flex;
-  flex-wrap: nowrap;
-  margin: 0 var(--space-4) 0 0;
-  vertical-align: middle;
 }
 
 /* ---- Media paths and Unmatched */
@@ -4443,9 +4360,14 @@ td .download {
   white-space: nowrap;
 }
 
-/* The top bar is out of the flow and grows leftward: room for its mark and its count. */
+/* The top bar is out of the flow: room for Save, Cancel and their mark, so a Test stands beside them as on a Tracker's page. */
 .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
-  padding-right: 21rem;
+  padding-right: 14.125rem;
+}
+
+/* No room for the count beside a Test: the bar under the rows gives it. */
+.settings-page:has(.page-head .head-actions) .save-bar.top .changed-count {
+  display: none;
 }
 
 .save-bar.head {
@@ -5844,6 +5766,10 @@ li.skipped .setup-step-word {
     padding-right: 0;
   }
 
+  .stack .warning-row-actions {
+    justify-content: flex-start;
+  }
+
   /* A `.stack` table on a phone: each row a card, each cell a line, labeled by its data-label. */
   .stack,
   .stack tbody {
@@ -5921,28 +5847,13 @@ li.skipped .setup-step-word {
     color: var(--faint);
   }
 
-  .story .stack tr,
-  .job .stack tr {
+  .story .stack tr {
     padding: var(--space-3) 0;
   }
 
   .story-steps .step-word,
   .story-steps .when {
     width: auto;
-  }
-
-  .job-head {
-    flex-wrap: wrap;
-    gap: var(--space-3) var(--space-6);
-  }
-
-  .job-name {
-    flex-basis: 100%;
-    order: 3;
-  }
-
-  .job-when {
-    margin-left: auto;
   }
 
   .schedules tr {
@@ -6214,13 +6125,6 @@ td.row-actions {
   align-items: center;
 }
 
-.compare-read {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-8);
-  margin-bottom: var(--space-6);
-}
-
 .compare-counts {
   display: flex;
   flex-wrap: wrap;
@@ -6302,9 +6206,15 @@ td.row-actions {
   gap: var(--space-4);
 }
 
-.compare-name .fold {
+.compare-name .fold,
+td .compare-title .fold {
   flex: none;
   width: auto;
+}
+
+td .compare-title .fold {
+  min-height: 0;
+  padding: var(--space-2);
 }
 
 .compare-side {

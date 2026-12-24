@@ -11,7 +11,7 @@ import { keepChange } from "./file-keep";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { useMatches } from "./import-matches";
-import { adoptInput, IMPORTABLE, ignoredPaths, importFilterOf, isTicked, needsMatch, noneUnticks, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type ImportFilter, type Match } from "./import-rows";
+import { adoptInput, IMPORTABLE, ignoredPaths, importFilterOf, isTicked, needsMatch, noneUnticks, openTab, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type ImportFilter, type Match } from "./import-rows";
 import type { LiveMessage } from "./live";
 import { MoreOnScroll, TextFilter } from "./paged-list";
 import { Link, redirect, useLocation } from "./router";
@@ -58,7 +58,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
   const profiles = choices.status === "ready" ? choices.value.profiles.map((one) => one.id) : [];
   const usual = choices.status === "ready" ? choices.value.new_want_profile_id : "";
   const { path, query } = useLocation();
-  const { tab, name } = importFilterOf(query);
+  const { name } = importFilterOf(query);
   const filter = (next: Partial<ImportFilter>) => redirect(`${path}?${withImportFilter(query, next)}`);
   const [chosen, setChosen] = useState<ReadonlyMap<string, Match>>(new Map());
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
@@ -83,6 +83,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
   const match = (row: MediaPathUnmatched) => chosen.get(rowId(row)) ?? suggested.of(row);
   const ticked = (row: MediaPathUnmatched) => isTicked(match(row), ticks.get(rowId(row)));
   const profile = (row: MediaPathUnmatched) => picked.get(rowId(row)) ?? usual;
+  const tab = openTab(query, { all: rows.length, match: also?.count ?? 0, left: left.length });
   const typed = name.toLowerCase();
   const named = (row: { path: string }) => row.path.toLowerCase().includes(typed);
   const waiting = rows.filter((row) => needsMatch(match(row)));

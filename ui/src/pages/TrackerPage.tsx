@@ -109,9 +109,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     site: tracker?.sign_in_hold && <Held id={id} name={tracker.name} hold={tracker.sign_in_hold} />,
     rate_limit: tracker?.quota && (
       <PlainRow name="Used today" tip="tracker.today" data-key="today">
-        {tracker.quota.used}
-        {tracker.quota.reserved > 0 && ` · ${tracker.quota.reserved} lost to a crash`} · {tracker.quota.left} left
-        {tracker.quota.kept_for_feed > 0 && `, ${tracker.quota.kept_for_feed} of them for the Feed`}
+        {tracker.quota.used} · {tracker.quota.left} left
       </PlainRow>
     ),
   };
@@ -123,7 +121,9 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   // An unsaved Tracker is not listed yet: its typed name or its picked Adapter names it.
   const typed = at(item, "name");
   const title = adding ? ((typeof typed === "string" && typed.trim()) || adapter?.name || "Add Tracker") : (tracker?.name ?? id);
-  const summary = !adding && (
+  const state = trackerState(tracker, feed, switchedOn(file?.item));
+  // One that works says nothing.
+  const summary = !adding && state !== "working" && (
     <>
       <StateWord listed={tracker} feed={feed} on={switchedOn(file?.item)} />
       {tracker?.refused_until && (
@@ -134,7 +134,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       )}
     </>
   );
-  const side = !adding && <TrackerTest id={id} name={title} disabled={draft.changes > 0 || !trackerOn(trackerState(tracker, feed, switchedOn(file?.item)))} />;
+  const side = !adding && <TrackerTest id={id} name={title} disabled={draft.changes > 0 || !trackerOn(state)} />;
   return (
     <DraftPage
       title={title}

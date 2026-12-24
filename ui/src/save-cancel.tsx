@@ -2,6 +2,7 @@
 // Once a save works it says so through the Notice: `onSave` must answer what it saved, or false.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, type Asked } from "./button";
+import { cancelOff } from "./cancel-off";
 import { useHeld } from "./form-hold";
 import { sayDone, type Saved, type Submit } from "./notice";
 import { CHECKING_LABEL, DOING_LABEL, DONE_LABEL } from "./words";
@@ -96,7 +97,7 @@ export function SaveCancel(props: {
   submit?: Submit;
   saving?: Saving;
   disabled?: boolean;
-  /** Nothing to save or cancel: both drawn disabled. */
+  /** Nothing changed: both drawn disabled. Left out in a dialog, whose Cancel is the way out. */
   idle?: boolean;
   before?: Before;
   onSave?: () => Promise<Outcome>;
@@ -109,7 +110,7 @@ export function SaveCancel(props: {
   return (
     <div className={`save-cancel${props.className ? ` ${props.className}` : ""}`}>
       <SaveButton submit={props.submit} saving={saving} disabled={props.disabled} idle={props.idle} before={props.before} onSave={props.onSave} />
-      <button type="button" disabled={props.idle || saving.now === "running" || saving.now === "checking"} onClick={props.onCancel}>
+      <button type="button" disabled={cancelOff(!!props.idle, typeof saving.now === "string" ? saving.now : "rest")} onClick={props.onCancel}>
         Cancel
       </button>
       {props.children}

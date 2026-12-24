@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, type OperationError, call } from "../api";
 import { PageHead } from "../page-head";
+import { Segment, Segmented } from "../segmented";
 import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName, StatePill, Waiting } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
@@ -22,7 +23,7 @@ import type {
 } from "../types";
 import { CancelDownload } from "../cancel-download";
 import { ChosenReason } from "../chosen-why";
-import { FilterChips, MoreOnScroll, ScrollBox } from "../paged-list";
+import { FilterBar, FilterChips, MoreOnScroll } from "../paged-list";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
@@ -63,6 +64,7 @@ import {
   warningAnswerLabel,
   whenLabel,
   reasonWords,
+  SHADOWED_LABEL,
   shownError,
   priorityWords,
 } from "../words";
@@ -73,6 +75,7 @@ export function Activity() {
   const { query } = useLocation();
   const titleId = query.get("title") ?? undefined;
   const filter = filterOf(query);
+  const tab = query.get("tab") ?? "jobs";
   const names = namesOf(filter);
   const jobsKey = `activity:jobs:${titleId ?? ""}`;
   const jobs = useLoad(
@@ -212,49 +215,32 @@ export function Activity() {
   };
   const title = read.value.title;
 
-  return (
-    <section>
-      <PageHead title="Activity" />
-      <FilterChips
-        chips={title ? [{ key: "title", label: title.name, remove: () => redirect(addressOf(undefined, filter)) }] : []}
-      />
-      {!titleId && <Feeds />}
-      {jobs.value.running.length > 0 && (
-        <>
-          <h2 className="section-title">Jobs running</h2>
-          <Jobs jobs={jobs.value.running} />
-        </>
-      )}
-      {(ended.length > 0 || jobsLeft > 0) && (
-        <>
-          <h2 className="section-title">Jobs ended</h2>
-          <ScrollBox
-            list={{ count: ended.length, left: jobsLeft, loading: readingJobs, error: jobsError, more: readOlderJobs }}
-          >
-            <Jobs jobs={ended} />
-          </ScrollBox>
-        </>
-      )}
-      {jobsError && <ErrorBox error={jobsError} />}
-      <h2 className="section-title">
-        Events
-        <select aria-label="Event" value={filter} onChange={(e) => redirect(addressOf(titleId, e.target.value as Filter))}>
-          <option value="">Every Event</option>
-          {GROUPS.map(([group, label]) => (
-            <optgroup key={group} label={label}>
-              <option value={group}>All {label}</option>
-              {inGroup(group).map(([name, event]) => (
-                <option key={name} value={name}>
-                  {event.label}
-                </option>
-              ))}
-            </optgroup>
+  const kept = read.value.oldest_at && (
+    <span className="muted">
+      Kept since <When at={read.value.oldest_at} />
+      <Help tip="activity.kept_since" about="Kept since" />
+    </span>
+  );
+  const pick = (
+    <select aria-label="Event" value={filter} onChange={(e) => redirect(addressOf(tab, titleId, e.target.value as Filter))}>
+      <option value="">Every Event</option>
+      {GROUPS.map(([group, label]) => (
+        <optgroup key={group} label={label}>
+          <option value={group}>All {label}</option>
+          {inGroup(group).map(([name, event]) => (
+            <option key={name} value={name}>
+              {event.label}
+            </option>
           ))}
-        </select>
-      </h2>
+        </optgroup>
+      ))}
+    </select>
+  );
+  const eventList = (
+    <>
       {events.length === 0 ? (
         filter || titleId ? (
-          <NoMatches clear={() => redirect(addressOf(undefined, ""))} />
+          <NoMatches clear={() => redirect(addressOf(tab, undefined, ""))} />
         ) : (
           <Empty title="No Events" />
         )
@@ -272,15 +258,49 @@ export function Activity() {
         </table>
       )}
       {readError && <ErrorBox error={readError} />}
-      {events.length > 0 && (
-        <MoreOnScroll list={{ count: events.length, left, loading: reading, error: readError, more: readOlder }} />
+    </>
+  );
+  const chips = <FilterChips chips={title ? [{ key: "title", label: title.name, remove: () => redirect(addressOf(tab, undefined, filter)) }] : []} />;
+  const jobList = [...jobs.value.running, ...ended];
+  const jobsAll = jobList.length === 0 ? <Empty title="No Jobs" /> : <Jobs jobs={jobList} />;
+  const moreJobs = { count: ended.length, left: jobsLeft, loading: readingJobs, error: jobsError, more: readOlderJobs };
+  const moreEvents = { count: events.length, left, loading: reading, error: readError, more: readOlder };
+  const tabs: [string, string, number | undefined][] = [
+    ["jobs", "Jobs", jobs.value.running.length + jobs.value.endedTotal],
+    ["events", "Events", read.value.total],
+    ...(titleId ? [] : ([["feeds", "Feeds", undefined]] as [string, string, undefined][])),
+  ];
+  return (
+    <section>
+      <PageHead
+        title="Activity"
+        actions={kept}
+        tabs={
+          <Segmented label="Show">
+            {tabs.map(([id, label, count]) => (
+              <Segment key={id} on={tab === id} count={count} onClick={() => redirect(addressOf(id, titleId, filter))}>
+                {label}
+              </Segment>
+            ))}
+          </Segmented>
+        }
+      />
+      {chips}
+      {tab === "jobs" && (
+        <>
+          {jobsAll}
+          {jobsError && <ErrorBox error={jobsError} />}
+          <MoreOnScroll list={moreJobs} />
+        </>
       )}
-      {read.value.oldest_at && (
-        <p className="muted">
-          Kept since <When at={read.value.oldest_at} />
-          <Help tip="activity.kept_since" about="Kept since" />
-        </p>
+      {tab === "events" && (
+        <>
+          <FilterBar>{pick}</FilterBar>
+          {eventList}
+          <MoreOnScroll list={moreEvents} />
+        </>
       )}
+      {tab === "feeds" && <Feeds />}
     </section>
   );
 }
@@ -329,7 +349,7 @@ const EVENTS: Record<EventName, Described> = {
   warning_restored: { label: "Warning restored", group: "warnings" },
   config_applied: { label: "Config saved", group: "settings" },
   release_chosen: { label: "Chose", group: "downloads" },
-  release_shadowed: { label: "Shadowed", group: "downloads" },
+  release_shadowed: { label: SHADOWED_LABEL, group: "downloads" },
   release_grabbed: { label: "Sent", group: "downloads" },
   release_placed: { label: "Placed", group: "downloads" },
   release_refused: { label: "Refused", group: "downloads" },
@@ -384,9 +404,10 @@ function namesOf(filter: Filter): EventName[] {
   return Object.hasOwn(GROUP_LABEL, filter) ? inGroup(filter as EventGroup).map(([name]) => name) : [filter as EventName];
 }
 
-/** Activity filtered to a Title and an Event name or group, either left out. */
-function addressOf(titleId: string | undefined, filter: Filter): string {
+/** Activity on a tab, filtered to a Title and an Event name or group, either left out. */
+function addressOf(tab: string, titleId: string | undefined, filter: Filter): string {
   const query = new URLSearchParams();
+  if (tab !== "jobs") query.set("tab", tab);
   if (titleId) query.set("title", titleId);
   if (filter) query.set("event", filter);
   const search = query.toString();
@@ -441,7 +462,7 @@ function titleChange(event: LoggedEvent): { id: string; change: string }[] {
 }
 
 function runKey(event: LoggedEvent): string | undefined {
-  return FOLDS.has(event.name) ?`${event.name} ${byOf(event) ?? ""}` : undefined;
+  return FOLDS.has(event.name) ? `${event.name} ${byOf(event) ?? ""}` : undefined;
 }
 
 /** "Updated 17 Titles" at the newest one's time, opening to each; one Title reads as its line and a count. */
@@ -521,13 +542,26 @@ function jobPhrase(job: JobSummary, tracker: (id: string) => string): string {
   return takenOverLabel(job) || triesLabel(job);
 }
 
+/** One look for every Job: a row, its story under it once opened. */
+const JOB_COLUMNS: Columns = { name: "jobs", widths: ["130px", "36%", null, "150px"] };
+
 function Jobs({ jobs }: { jobs: JobSummary[] }) {
   return (
-    <ul className="jobs">
-      {jobs.map((job) => (
-        <JobRow key={job.id} job={job} />
-      ))}
-    </ul>
+    <ColumnTable columns={JOB_COLUMNS} className="stack">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>State</th>
+          <th>Title</th>
+          <th>Release</th>
+          <th className="num">When</th>
+        </TableRow>
+      </thead>
+      <tbody>
+        {jobs.map((job) => (
+          <JobRow key={job.id} job={job} />
+        ))}
+      </tbody>
+    </ColumnTable>
   );
 }
 
@@ -537,29 +571,47 @@ function JobRow({ job }: { job: JobSummary }) {
   const download = job.download && liveDownload(job.download);
   const phrase = jobPhrase(job, useNames().tracker);
   const release = jobReleaseName(job);
+  const running = job.state === "running" && download && download.state !== "queued";
   return (
-    <li className="panel job">
-      <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <StatePill state={jobWord(job, job.state === "running" ? download : undefined)} />
-        <span className="job-name">
-          <TitleName title={job.title} />
-          {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
-          {phrase && <span className="job-phrase"> · {phrase}</span>}
-          {release && <ReleaseName name={release} className="muted" />}
-        </span>
-        <span className="muted job-when">
+    <>
+      <TableRow rowStyle="plain" opens>
+        <td data-label="State">
+          <StatePill state={jobWord(job, job.state === "running" ? download : undefined)} />
+        </td>
+        <td className="row-name">
+          <div className="compare-title">
+            <button type="button" className="link fold" aria-expanded={open} aria-label="Open" onClick={() => setOpen(!open)}>
+              <span className="caret" aria-hidden="true" />
+            </button>
+            <span>
+              <TitleName title={job.title} />
+              {job.part_numbers.length > 0 && <span className="muted"> {episodesLabel(job.part_numbers)}</span>}
+            </span>
+          </div>
+        </td>
+        <td data-label="Release">
+          {phrase && <span className="muted">{phrase}</span>}
+          {release && <ReleaseName name={release} />}
+        </td>
+        <td className="muted nowrap num" data-label="When">
           <When at={job.updated_at} />
-        </span>
-      </button>
-      {job.state === "running" && download && download.state !== "queued" && (
-        <div className="job-download">
-          <DownloadBar download={download} />
-          <CancelDownload jobId={job.id} titleId={job.title.id} download={download} />
-        </div>
+        </td>
+      </TableRow>
+      {(open || running) && (
+        <TableRow rowStyle="more">
+          <td colSpan={4}>
+            {running && (
+              <div className="job-download">
+                <DownloadBar download={download} />
+                <CancelDownload jobId={job.id} titleId={job.title.id} download={download} />
+              </div>
+            )}
+            {open && <Refusals job={job} />}
+            {open && <Steps job={job} />}
+          </td>
+        </TableRow>
       )}
-      {!open && <Refusals job={job} />}
-      {open && <Steps job={job} />}
-    </li>
+    </>
   );
 }
 
@@ -729,7 +781,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "release_shadowed":
       return (
         <>
-          Shadow chose <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
+          {lead(null, SHADOWED_LABEL, who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}
           {event.level_name && <> · {priorityWords(event.level_name)}</>}
         </>
@@ -1060,56 +1112,55 @@ function Feeds() {
       (change.kind === "nudge" && change.nudge.name === "feed") ||
       (change.kind === "event" && ["feed_gap", "config_applied"].includes(change.event.name)),
   );
-  const feeds = loaded.status === "ready" ? loaded.value.feeds.filter((feed) => feed.has_feed) : [];
-  if (feeds.length === 0) return null;
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const feeds = loaded.value.feeds.filter((feed) => feed.has_feed);
+  if (feeds.length === 0) return <Empty title="No Feeds" />;
   return (
-    <>
-      <h2 className="section-title">Feeds</h2>
-      <ColumnTable columns={FEED_COLUMNS} className="stack">
-        <tbody>
-          {feeds.map((feed) => (
-            <TableRow rowStyle="plain" key={feed.indexer_id}>
-              <td>
-                <b>
-                  <TrackerName id={feed.indexer_id} />
-                </b>
-              </td>
-              <td className="muted">
-                {feed.error && <span className="pill pill-trouble">Failing</span>}{" "}
-                {feed.polled_at && feed.error ? (
-                  <span>
-                    Tried <When at={feed.polled_at} />
-                  </span>
-                ) : feed.quota_resets_at ? (
-                  <QuotaSpent resetsAt={feed.quota_resets_at} />
-                ) : feed.waits_until ? (
-                  <Waiting until={feed.waits_until} />
-                ) : feed.polled_at ? (
-                  <Joined
-                    parts={[
-                      <>
-                        Read <When at={feed.polled_at} />
-                      </>,
-                      countOf(feed.seen, "new Release"),
-                      `${feed.matched} wanted`,
-                    ]}
-                  />
-                ) : (
-                  NOT_READ_LABEL
-                )}
-                {feed.gap_open && (
-                  <span className="cell-note">
-                    {FEED_GAP_LABEL} <Help tip="feed.gap" about={FEED_GAP_LABEL} />
-                  </span>
-                )}
-                {feed.error && <span className="cell-note">{shownError(feed.error)}</span>}
-                {feed.failing && feed.failing !== feed.error && <span className="cell-note">{shownError(feed.failing)}</span>}
-              </td>
-            </TableRow>
-          ))}
-        </tbody>
-      </ColumnTable>
-    </>
+    <ColumnTable columns={FEED_COLUMNS} className="stack">
+      <tbody>
+        {feeds.map((feed) => (
+          <TableRow rowStyle="plain" key={feed.indexer_id}>
+            <td>
+              <b>
+                <TrackerName id={feed.indexer_id} />
+              </b>
+            </td>
+            <td className="muted">
+              {feed.error && <span className="pill pill-trouble">Failing</span>}{" "}
+              {feed.polled_at && feed.error ? (
+                <span>
+                  Tried <When at={feed.polled_at} />
+                </span>
+              ) : feed.quota_resets_at ? (
+                <QuotaSpent resetsAt={feed.quota_resets_at} />
+              ) : feed.waits_until ? (
+                <Waiting until={feed.waits_until} />
+              ) : feed.polled_at ? (
+                <Joined
+                  parts={[
+                    <>
+                      Read <When at={feed.polled_at} />
+                    </>,
+                    countOf(feed.seen, "new Release"),
+                    `${feed.matched} wanted`,
+                  ]}
+                />
+              ) : (
+                NOT_READ_LABEL
+              )}
+              {feed.gap_open && (
+                <span className="cell-note">
+                  {FEED_GAP_LABEL} <Help tip="feed.gap" about={FEED_GAP_LABEL} />
+                </span>
+              )}
+              {feed.error && <span className="cell-note">{shownError(feed.error)}</span>}
+              {feed.failing && feed.failing !== feed.error && <span className="cell-note">{shownError(feed.failing)}</span>}
+            </td>
+          </TableRow>
+        ))}
+      </tbody>
+    </ColumnTable>
   );
 }
 

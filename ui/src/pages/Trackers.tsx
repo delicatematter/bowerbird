@@ -4,7 +4,7 @@ import { Th } from "../columns";
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
-import { When, Empty, ErrorBox, ItemTrouble, Loading, SeedingWords, useAction, useLoad } from "../common";
+import { When, Empty, ErrorBox, ItemTrouble, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { ButtonPrimary } from "../button";
 import { Help } from "../help";
@@ -17,9 +17,9 @@ import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedTracker } from
 import {
   holdWords,
   NOT_READ_LABEL,
+  seedingWords,
   TRACKER_STATE_WORDS,
   pillClass,
-  trackersOnWords,
   trackerState,
   itemTroubleWord,
   type TrackerState,
@@ -80,15 +80,9 @@ export function Trackers() {
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
-  const states = saved.map((file) => {
-    const on = switchedOn(file.item);
-    return { on, state: trackerState(listedOf(file.id), feedOf(file.id), on, itemTroubleWord(file) !== null) };
-  });
   return (
     <section>
-      {head(
-        saved.length > 0 && trackersOnWords(states),
-      )}
+      {head()}
       {saved.length === 0 ? (
         <Empty title="No Trackers" />
       ) : (
@@ -136,7 +130,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
       <td data-label="Adapter">
         {typeof adapterId === "string" && <Named id={adapterId} name={names.adapter(adapterId)} />}
       </td>
-      <td data-label="Seeding">{listed && <SeedingWords rule={listed.seeding} />}</td>
+      <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
       {/* Its last poll, not on or off: beside the On tick, a plain "on" read as a second one. */}
       <td data-label="Feed">
         {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at ? <When at={feed.polled_at} /> : <span className="muted">{NOT_READ_LABEL}</span>}

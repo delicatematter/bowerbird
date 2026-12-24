@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { MAX_PAGE, call } from "../api";
 import { Empty, ErrorBox, Loading, NoMatches, type Loaded, useChoices, useLoad, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
-import { Link, redirect, useLocation } from "../router";
+import { redirect, useLocation } from "../router";
 import type { ListedTitle, MediaPathId, TitleId, TitleListOutput } from "../types";
 import {
   KINDS,
@@ -28,7 +28,6 @@ import { TitlesToMatch, useNoMatch, useUnmatched } from "../unmatched";
 import { countOfWhole } from "../words";
 import { hasTag, tagSuggestions, tagsOf, tagsText } from "../placement-rules";
 import { ScanHead } from "../scan";
-import { ARR_STEP_PATH } from "../onboarding";
 import { PageHead } from "../page-head";
 import { useLeaveGuard } from "../fields";
 import type { Marks } from "../organizer";
@@ -36,13 +35,6 @@ import { Checkbox } from "../checkbox";
 import { Organizer } from "./Organizer";
 
 const PAGE = 60;
-
-/** Back to setup's Import from Radarr and Sonarr, at any time. */
-const ImportLink = () => (
-  <Link className="button" to={ARR_STEP_PATH}>
-    Radarr and Sonarr
-  </Link>
-);
 
 /** The Library's Titles, read once; filters and sorts run on them in the page. `mediaPaths`: every Media path in order. */
 type Listed = { rows: ListedTitle[]; mediaPaths: MediaPathId[] };
@@ -156,7 +148,6 @@ export function Library() {
           actions={
             <>
               <ScanHead mediaPath="" />
-              <ImportLink />
               <button type="button" onClick={() => redirect(addressOf({ ...filterOf(new URLSearchParams()), organize: true }))}>
                 Organize
               </button>
@@ -280,7 +271,6 @@ function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | und
       actions={
         <>
           <ScanHead key={props.mediaPath} mediaPath={props.mediaPath} />
-          <ImportLink />
           {!props.none && (
             <button type="button" onClick={() => props.setFilters({ organize: true })}>
               Organize

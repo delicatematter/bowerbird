@@ -2,7 +2,7 @@ import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useState } from "react";
 import { type OperationError, call } from "../api";
 import { ButtonPrimary, ButtonSecondary } from "../button";
-import { ListHead, PageHead } from "../page-head";
+import { PageHead } from "../page-head";
 import {
   When,
   Empty,
@@ -29,6 +29,7 @@ import { pickAtParts } from "../release-pick";
 import { isWantable } from "../rematch";
 import { Link, navigate, useLocation } from "../router";
 import { ScanButton, refusalWords } from "../scan";
+import { ColumnTable, type Columns } from "../columns";
 import { TableRow } from "../table-row";
 import { TitlePick } from "../title-pick";
 import { type Names, TrackerName, useNames } from "../tracker-names";
@@ -49,6 +50,7 @@ import {
   partNumbers,
   warningAnswerLabel,
   warningWord,
+  sizesFound,
   countOf,
   warningReason,
 } from "../words";
@@ -137,6 +139,14 @@ export function Warnings() {
     <section>
       <PageHead
         title="Warnings"
+        actions={
+          !dismissed &&
+          shown.length > 0 && (
+            <button type="button" onClick={() => send(shown.map((w) => w.id), {})}>
+              Dismiss all
+            </button>
+          )
+        }
         tabs={
           <Segmented label="Show">
             {filters.map(({ on, label, count, to }) => (
@@ -147,17 +157,6 @@ export function Warnings() {
           </Segmented>
         }
       />
-      <ListHead
-        title="Warnings"
-        add={
-          !dismissed &&
-          shown.length > 0 && (
-            <button type="button" onClick={() => send(shown.map((w) => w.id), {})}>
-              Dismiss all
-            </button>
-          )
-        }
-      />
       {failed && <ErrorBox error={failed} />}
       {list.error && <ErrorBox error={list.error} />}
       {!list.items && list.loading && <Loading />}
@@ -165,46 +164,110 @@ export function Warnings() {
         (shown.length === 0 ? (
           <Empty title={dismissed ? "No dismissed Warnings" : "No Warnings"} />
         ) : (
-          <ul className="warnings">
-            {grouped(shown).map((group) => {
-              const first = group[0] as WarningDetail;
-              const about = `${aboutWords(first, names)} ${warningWord(first)}`;
-              const control = (members: WarningDetail[], words: string) =>
-                dismissed ? (
-                  <button
-                    type="button"
-                    aria-label={`Restore ${words}`}
-                    onClick={() => members.forEach((one) => send([one.id], { warning_id: one.id, undo: true }))}
-                  >
-                    Restore
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="dismiss"
-                    title="Dismiss"
-                    aria-label={`Dismiss ${words}`}
-                    onClick={() => members.forEach((one) => send([one.id], { warning_id: one.id }))}
-                  >
-                    ×
-                  </button>
+          <ColumnTable columns={WARNING_COLUMNS} className="stack">
+            <thead>
+              <TableRow rowStyle="head">
+                <th>About</th>
+                <th>Warning</th>
+                <th>Found</th>
+                <th>Raised</th>
+                <th />
+              </TableRow>
+            </thead>
+            <tbody>
+              {shown.map((one) => {
+                const words = `${aboutWords(one, names)} ${warningWord(one)}`;
+                return (
+                  <WarningLine
+                    key={one.id}
+                    warning={one}
+                    control={
+                      dismissed ? (
+                        <button type="button" aria-label={`Restore ${words}`} onClick={() => send([one.id], { warning_id: one.id, undo: true })}>
+                          Restore
+                        </button>
+                      ) : (
+                        <button type="button" aria-label={`Dismiss ${words}`} onClick={() => send([one.id], { warning_id: one.id })}>
+                          Dismiss
+                        </button>
+                      )
+                    }
+                  />
                 );
-              return group.length === 1 ? (
-                <WarningItem key={first.id} warning={first} control={control(group, about)} />
-              ) : (
-                <WarningGroup
-                  key={first.id}
-                  warnings={group}
-                  control={control(group, about)}
-                  rowControl={(one) => control([one], `${aboutWords(one, names)} ${warningWord(one)}`)}
-                />
-              );
-            })}
-          </ul>
+              })}
+            </tbody>
+          </ColumnTable>
         ))}
       {shown.length > 0 && <MoreOnScroll list={list.scroll} />}
     </section>
   );
+}
+
+const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["30%", "130px", null, "130px", "260px"] };
+
+/** A Warning in one line: what it is about, what was found, and its answer at the end of the row. */
+function WarningLine({ warning, control }: { warning: WarningDetail; control: ReactNode }) {
+  const answers = useAnswers(warning);
+  const episodes = episodesLabel(partNumbers(warning.parts));
+  return (
+    <>
+      <TableRow rowStyle="plain" opens={warning.kind !== "unknown_key"}>
+        <td className="row-name" title={warning.paths.join("\n") || undefined}>
+          <WarningSubject warning={warning} />
+          {episodes && <span className="muted"> {episodes}</span>}
+        </td>
+        <td data-label="Warning">
+          <WarningPill warning={warning} />
+        </td>
+        <td data-label="Found">
+          <Found warning={warning} />
+        </td>
+        <td className="muted nowrap" data-label="Raised">
+          <When at={warning.raised_at} />
+        </td>
+        <td>
+          <div className="warning-row-actions">
+            {answers && !answers.panel && answers.buttons}
+            {control}
+          </div>
+        </td>
+      </TableRow>
+      {answers && (answers.panel || answers.error) && (
+        <TableRow rowStyle="more">
+          <td colSpan={5}>
+            {answers.panel}
+            {answers.error}
+          </td>
+        </TableRow>
+      )}
+    </>
+  );
+}
+
+/** Its reason, else the Titles, the Release or the files it names. */
+function Found({ warning }: { warning: WarningDetail }) {
+  if (hasReason(warning))
+    return (
+      <>
+        {warning.kind === "no_match" && "Tried "}
+        <ReasonValue warning={warning} />
+      </>
+    );
+  if (warning.titles && warning.titles.length > 0)
+    return (
+      <>
+        {warning.kind === "not_merged" && "Same as "}
+        {warning.titles.map((title, at) => (
+          <span key={title.id}>
+            {at > 0 && ", "}
+            <Link to={`/titles/${title.id}`}>{title.name}</Link>
+          </span>
+        ))}
+      </>
+    );
+  if (warning.release_name) return <ReleaseName name={warning.release_name} />;
+  if (warning.paths.length > 1) return <>{countOf(warning.paths.length, "file")}</>;
+  return warning.paths[0] ? <code>{warning.paths[0]}</code> : null;
 }
 
 /** What a Warning is about, by name, linked to its page: a Title, Metadata source, Tracker or Media path. */
@@ -298,26 +361,20 @@ export function WarningPill({ warning }: { warning: Warning }) {
   return <span className="pill pill-trouble">{warningWord(warning)}</span>;
 }
 
-/** One Warning and its answers; `control` (dismiss or restore) takes the place of its Dismissed pill. */
-export function WarningItem({ warning, compact, control }: { warning: WarningDetail; compact?: boolean; control?: ReactNode }) {
+/** One Warning, whole, on its own page, whose head says what it is about. */
+export function WarningItem({ warning }: { warning: WarningDetail }) {
   const episodes = episodesLabel(partNumbers(warning.parts));
   const answers = useAnswers(warning);
-  const aside = control ?? (warning.dismissed && <span className="pill">Dismissed</span>);
   return (
     <li className="panel warning">
       <div className="panel-head">
         <h2>
-          {!compact && (
-            <>
-              <WarningSubject warning={warning} />{" "}
-            </>
-          )}
           <WarningPill warning={warning} />
         </h2>
-        {(answers || aside) && (
+        {(answers || warning.dismissed) && (
           <div className="warning-row-actions">
             {answers && !answers.panel && answers.buttons}
-            {aside}
+            {warning.dismissed && <span className="pill">Dismissed</span>}
           </div>
         )}
       </div>
@@ -363,7 +420,7 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
         )}
         {hasReason(warning) && (
           <>
-            <dt>{warning.kind === "no_match" ? "Tried" : "Reason"}</dt>
+            <dt>{warning.kind === "no_match" ? "Tried" : ["file_incomplete", "file_longer"].includes(warning.kind) ? "Found" : "Reason"}</dt>
             <dd>
               <ReasonValue warning={warning} />
             </dd>
@@ -386,115 +443,7 @@ const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "
 function ReasonValue({ warning }: { warning: Warning }) {
   const reason = warning.reason ?? "";
   if (warning.kind === "scan_refused" && warning.media_path_id) return <RefusalReason mediaPathId={warning.media_path_id} reason={reason} />;
-  return <>{warning.kind === "relay_too_old" ? withCode(reason) : warningReason(warning)}</>;
-}
-
-/** Warnings of one kind about one Title, or about Media paths, share a card, in the list's order. */
-function grouped(warnings: WarningDetail[]): WarningDetail[][] {
-  const groups = new Map<string, WarningDetail[]>();
-  for (const warning of warnings) {
-    const key = warning.title
-      ? `${warning.kind}:${warning.title.id}`
-      : warning.media_path_id
-        ? `${warning.kind}:media_paths`
-        : warning.id;
-    groups.set(key, [...(groups.get(key) ?? []), warning]);
-  }
-  return [...groups.values()];
-}
-
-/** One card for a Title's Warnings of one kind: a row each, its answers in the row, an open answer under it. */
-function WarningGroup({ warnings, control, rowControl }: { warnings: WarningDetail[]; control: ReactNode; rowControl: (warning: WarningDetail) => ReactNode }) {
-  const first = warnings[0] as WarningDetail;
-  const columns = {
-    mediaPath: !first.title && !!first.media_path_id,
-    episodes: warnings.some((one) => one.parts.length > 0),
-    paths: warnings.some((one) => one.paths.length > 0),
-    reason: warnings.some(hasReason),
-  };
-  // Media path takes two columns: its name and its path.
-  const span = 2 + Object.values(columns).filter(Boolean).length + (columns.mediaPath ? 1 : 0);
-  return (
-    <li className="panel warning">
-      <div className="panel-head">
-        <h2>
-          {columns.mediaPath ? <Link to="/settings/storage">Media paths</Link> : <WarningSubject warning={first} />} <WarningPill warning={first} />
-        </h2>
-        {control}
-      </div>
-      <table>
-        <thead>
-          <TableRow rowStyle="head">
-            {columns.mediaPath && (
-              <>
-                <th>Media path</th>
-                <th>Path</th>
-              </>
-            )}
-            {columns.episodes && <th>Episodes</th>}
-            {columns.paths && <th>{pathsHead(first)}</th>}
-            {columns.reason && <th>{first.kind === "no_match" ? "Tried" : "Reason"}</th>}
-            <th>Raised</th>
-            <th />
-          </TableRow>
-        </thead>
-        <tbody>
-          {warnings.map((warning) => (
-            <WarningRow key={warning.id} warning={warning} columns={columns} span={span} control={rowControl(warning)} />
-          ))}
-        </tbody>
-      </table>
-    </li>
-  );
-}
-
-type GroupColumns = { mediaPath: boolean; episodes: boolean; paths: boolean; reason: boolean };
-
-function WarningRow({ warning, columns, span, control }: { warning: WarningDetail; columns: GroupColumns; span: number; control: ReactNode }) {
-  const answers = useAnswers(warning);
-  return (
-    <>
-      <TableRow rowStyle="plain" opens={columns.mediaPath}>
-        {columns.mediaPath && <MediaPathCells warning={warning} />}
-        {columns.episodes && <td className="nowrap">{episodesLabel(partNumbers(warning.parts))}</td>}
-        {columns.paths && (
-          <td className="lines">
-            {warning.paths.map((path) => (
-              <code key={path}>{path}</code>
-            ))}
-          </td>
-        )}
-        {columns.reason && <td>{hasReason(warning) && <ReasonValue warning={warning} />}</td>}
-        <td className="nowrap">
-          <When at={warning.raised_at} />
-        </td>
-        <td className="warning-row-actions">
-          {answers && !answers.panel && answers.buttons}
-          {control}
-        </td>
-      </TableRow>
-      {answers && (answers.panel || answers.error) && (
-        <TableRow rowStyle="more">
-          <td colSpan={span}>
-            {answers.panel}
-            {answers.error}
-          </td>
-        </TableRow>
-      )}
-    </>
-  );
-}
-
-function MediaPathCells({ warning }: { warning: Warning }) {
-  const path = useMediaPathPath(warning.media_path_id ?? "");
-  return (
-    <>
-      <td>
-        <WarningSubject warning={warning} />
-      </td>
-      <td>{path && <code>{path}</code>}</td>
-    </>
-  );
+  return <>{warning.kind === "relay_too_old" ? withCode(reason) : capitalized(sizesFound(warningReason(warning)))}</>;
 }
 
 function pathsHead(warning: Warning): string {
@@ -663,7 +612,12 @@ export function WarningPage({ warningId }: { warningId: string }) {
   if (loaded.status === "failed" && loaded.error.kind === "not_found") return <NotFound back={{ to: WARNINGS_PATH, label: "Warnings" }} />;
   return (
     <section>
-      <PageHead title="Warning" />
+      <p className="form-page-back">
+        <Link to={WARNINGS_PATH}>← Warnings</Link>
+      </p>
+      <PageHead
+        title={loaded.status === "ready" ? (loaded.value.title ? titleWords(loaded.value) : <WarningSubject warning={loaded.value} />) : "Warning"}
+      />
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" && (

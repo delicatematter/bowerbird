@@ -102,7 +102,7 @@ export function ScanHead({ mediaPath, figures = true, scan = true }: { mediaPath
   return (
     <div className="library-scan">
       <span className="library-scan-state" role="status">
-        {counted && <>{countOf(held.files, "file")} · {sizeLabel(held.bytes)}</>}
+        {counted && <>{sizeLabel(held.bytes)}</>}
         {!one && refusing.length > 0 ? (
           <>
             {counted && " · "}

@@ -36,14 +36,14 @@ export function SizePanel(props: { heading: ReactNode; sizes: Sizes; scale: numb
       <h2 className="type-title">{heading}</h2>
       <SizeSlider sizes={sizes} {...slider} />
       <p className="size-legend type-small">
-        {sizes.target !== null && <Mark kind="target" name="Target" value={sizeLabel(sizes.target)} />}
+        {sizes.target !== null && <Mark kind="target" name="Target" />}
         <Mark kind="range" name="Allowed" value={sizeSpan(sizes.min, sizes.max)} />
       </p>
     </section>
   );
 }
 
-function Mark({ kind, name, value }: { kind: "target" | "range"; name: string; value: ReactNode }) {
+function Mark({ kind, name, value }: { kind: "target" | "range"; name: string; value?: ReactNode }) {
   return (
     <span>
       <span className={`size-legend-mark size-slider-${kind}`} aria-hidden="true" />
@@ -118,7 +118,7 @@ export function TitleSizes({ got, profileId, wanted }: { got: TitleGetOutput; pr
       sizes={sizes}
       scale={scaleTo([sizes], held && [held.bytes])}
       held={held?.bytes}
-      label={size === undefined ? undefined : `${show ? "Average episode" : "This file"}, ${sizeLabel(size)}`}
+      label={size === undefined ? undefined : show ? "Average episode" : "This file"}
     />
   );
 }

@@ -200,6 +200,22 @@ function Drafted({ got }: { got: TitleGetOutput }) {
   const wanted = wantedAfter(got, edits);
   const fits = useFits(got, profileId);
   const looks = useLooks(got, edits);
+  const seasonTable =
+    seasons.length === 0 ? (
+      <Empty title="No episodes" />
+    ) : (
+      <SeasonTable
+        got={got}
+        edits={edits}
+        looks={looks}
+        profileId={profileId}
+        refused={refused}
+        again={again}
+        wantable={isWantable(title)}
+        onEdits={setEdits}
+        onPick={(season) => setPanel({ pick: { season } })}
+      />
+    );
   return (
     <article className="title-page">
       <TitleSide got={got} />
@@ -231,23 +247,8 @@ function Drafted({ got }: { got: TitleGetOutput }) {
             </section>
           )}
           <TitleSizes got={got} profileId={profileId} wanted={wanted} />
+          {show && seasonTable}
           <TitleLines got={got} edits={edits} looks={looks} profileId={profileId} refused={refused} again={again} onEdit={edit} onPanel={setPanel} />
-          {show &&
-            (seasons.length === 0 ? (
-              <Empty title="No episodes" />
-            ) : (
-              <SeasonTable
-                got={got}
-                edits={edits}
-                looks={looks}
-                profileId={profileId}
-                refused={refused}
-                again={again}
-                wantable={isWantable(title)}
-                onEdits={setEdits}
-                onPick={(season) => setPanel({ pick: { season } })}
-              />
-            ))}
         </DraftProvider>
         {want && <Refused title={title} parts={parts} want={want} />}
         {(!want || !want.matched) && <Identify title={title} />}
@@ -347,7 +348,8 @@ function LookupFailed({ attempt }: { attempt: MatchAttempt }) {
 function Identify({ title }: { title: Title }) {
   const loaded = useAttempt(title);
   const attempt = loaded.status === "ready" ? loaded.value.items[0] : undefined;
-  if (!attempt) return null;
+  // With no close match to pick from, the Match line's own Search… is all there is.
+  if (!attempt || (attempt.candidates.length === 0 && attempt.not_found)) return null;
   return (
     <section className="panel">
       <AttemptPick attempt={attempt} head={<h2>Match</h2>} lead={<KeptApart title={title} attempt={attempt} />} />
