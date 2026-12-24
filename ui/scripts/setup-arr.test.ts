@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, answerRefused, arrInput, broughtWords, carriesArr, filesNotFound, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, libraryWith, scanShown, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtWords, connected, carriesArr, filesNotFound, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, libraryWith, onlyOf, scanShown, scansToStart, shownFound, toConnect, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
-const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, outside: 0, absent: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
+const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
 const arr: Arr = {
   ...NO_ARR,
   given: { radarr: { url: "http://radarr:7878", api_key: "k" }, sonarr: { url: " ", api_key: "" } },
@@ -24,7 +24,7 @@ test("an import confirms every Profile shown, and names only the sources given",
   assert.deepEqual(changed.radarr_profiles, { "4K": "any" });
 });
 
-test("setup carries what is typed until Check, and what Check found until the Media paths are saved", () => {
+test("setup carries what is typed until Connect, and what Connect found until the Media paths are saved", () => {
   const typed: Arr = { ...arr, found: undefined, given: { ...NO_ARR.given, sonarr: { url: "", api_key: "k" } } };
   const rows: [string, Arr, boolean, boolean][] = [
     ["nothing typed", NO_ARR, false, false],
@@ -138,7 +138,7 @@ test("a removed Media path leaves the Library and the confirmed root folders", (
   assert.deepEqual(foldersWithout({ radarr: { "/data/movies": "films", "/data/docs": "shows" }, sonarr: { "/data/tv": "shows" } }, "shows"), { radarr: { "/data/movies": "films" }, sonarr: {} });
 });
 
-test("Rescan answers with what was typed, else the suggestion, and leaves an empty row waiting", () => {
+test("Next answers a folder with what was typed, else the suggestion, and leaves an empty row waiting", () => {
   const one = (folder: string, suggested?: string) => ({
     source: "radarr" as const, folder, titles: 2, files: 2,
     suggested: suggested === undefined ? null : { path: suggested, files_found: 2, files_differ: 0, refused: null },
@@ -183,8 +183,34 @@ test("a placed folder goes to the Media path that holds it, and to no other with
   assert.deepEqual(foldersPlaced({ radarr: { "/data/movies": "movies" }, sonarr: {} }, placed, saved), { radarr: { "/data/movies": "movies", "/data/films": "old" }, sonarr: {} });
 });
 
-test("a refused Rescan names the row it was sent for, and any other error names none", () => {
+test("a refused answer names the row it was sent for, and any other error names none", () => {
   const sent = [{ source: "radarr" as const, folder: "/a", path: "/x" }, { source: "sonarr" as const, folder: "/b", path: "/x" }];
   assert.deepEqual(answerRefused("folders.1.path: no such folder", sent), { key: unseenKey({ source: "sonarr", folder: "/b" }), why: "no such folder" });
   for (const message of [undefined, "no import waits for a folder", "folders.2.path: no such folder"]) assert.equal(answerRefused(message, sent), undefined);
+});
+
+test("Connect asks each app that is filled in and not connected, so again only the one that failed", () => {
+  const both: Arr = { ...arr, found: undefined, given: { radarr: { url: "http://r", api_key: "k" }, sonarr: { url: "http://s", api_key: "k" } } };
+  assert.deepEqual(toConnect(both), ["radarr", "sonarr"]);
+  assert.deepEqual(toConnect({ ...both, given: { ...both.given, sonarr: { url: "http://s", api_key: "" } } }), ["radarr"], "no key yet");
+  const one = { ...both, found: foundWith(undefined, "radarr", source([])) };
+  assert.deepEqual([connected(one), toConnect(one)], [["radarr"], ["sonarr"]]);
+  assert.deepEqual(Object.keys(arrInput(onlyOf(one, connected(one)), "any")).filter((key) => key.endsWith("_url")), ["radarr_url"], "the one that failed is left out");
+  assert.equal(foundWith(one.found, "radarr", null), undefined, "typed over: nothing is connected");
+});
+
+test("Scan starts by itself only what was never scanned", () => {
+  const path = (media_path_id: string, of: object) => ({ media_path_id, scanning: false, last_scan: null, refused: null, ...of }) as Parameters<typeof scansToStart>[0][number];
+  const scanned = { last_scan: { at: "2026-12-24T10:00:00Z", files: 3 } };
+  assert.deepEqual(scansToStart([path("new", {}), path("scanned", scanned), path("running", { scanning: true }), path("refused", { refused: { reason: "no_folder" } })]), ["new"]);
+});
+
+test("a card shows what was read before a reload, until its address or key is typed over", () => {
+  const read = { radarr: source(["/films"]), sonarr: null };
+  const fresh = { found: undefined, edited: undefined };
+  assert.equal(shownFound(fresh, read, "radarr"), read.radarr);
+  assert.equal(shownFound(fresh, read, "sonarr"), null, "never given");
+  assert.equal(shownFound({ ...fresh, edited: { "radarr.url": true } }, read, "radarr"), null);
+  const again = source([]);
+  assert.equal(shownFound({ found: { radarr: again, sonarr: null }, edited: { "radarr.url": true } }, read, "radarr"), again, "connected again");
 });

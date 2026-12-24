@@ -84,11 +84,11 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `priorityWords`, `factCell` (`words.ts`).
 - **40. A kind (film, show) is told by a glyph or a shape,** never by color.
   Code: `KindTag`, `KindMark` (`common.tsx`).
-- **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. Two kinds of work have a drawing of their own, the same wherever that work shows. Neither moves for a person who asked for less motion.
-  - A running import shows two film reels beside its count: the full one winds onto the empty one. It is on setup's Scan step and over the Import list.
+- **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. There is one spinner, a film reel in `--beam` that turns. Two kinds of work have a drawing of their own, the same wherever that work shows. Neither moves for a person who asked for less motion.
+  - A running import shows two film reels beside its count: the full one winds onto the empty one. It is on setup's Import and Scan steps and over the Import list.
   - A dialog that is working out what a change will do (rule 67) shows a strip of film whose frames fill one by one, beside Calculating…. It stays for 1 second at the least, so it never flashes. It is in the Tuner's and a Title page's Preview, Organize's Apply and Search, and Go Active.
 
-  Code: `Loading`, `CountedBar` (`common.tsx`); `ImportReels`, `Calculating` (`film.tsx`); `leastWait` (`least-wait.ts`).
+  Code: `Loading`, `Spinner`, `CountedBar` (`common.tsx`); `ImportReels`, `Calculating` (`film.tsx`); `leastWait` (`least-wait.ts`).
 - **16. An explainer uses a fixed example that ships with the binary,** never the Library.
   Code: `ExplainPanel` (`explain-placement.tsx`), drawn from `placement-example.json`.
 - **24. A decision (a pick, a refusal, a replacement) shows its reason in fixed words,** one short line for each reason, over a table of held against chosen. The same reason reads the same on every page. It has no generated sentence, and only the API and MCP show the constant (`score_up`).
@@ -183,6 +183,12 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `BinButton` (`bin.tsx`) opens it itself; any other button uses `AskDelete` (`delete.tsx`). A Title's Remove… and the Organizer keep their plan as the question.
 - **25. An action on a row sits in the row or in its expansion,** never in a new column. While it runs, the row shows a spinner. A finished Test or Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason behind a `?`. When the answer takes the button off the page, a Notice says it instead. The row's state word updates with it.
   Code: `ButtonSecondary` with `ask` (`button.tsx`): a spinner over its word, then the mark.
+- **72. Every step of setup has Next and Skip.** The buttons that do the step's work, such as Connect, and then Next stand at the left. Skip stands alone at the right end of the same line, plain on every step, and on a line below where it does not fit. What Next found wrong stands above the buttons and may move them (rule 34). On Import, an app that refused Connect does not hold Next once the other is connected (rule 60).
+  - Next applies and tests what the step holds. The spinner beside it turns meanwhile, then a check stands there, and only then the next step opens. When something fails, the step stays and says what.
+  - Next is disabled while there is nothing to confirm. Skip always goes on.
+  - The line stays at the window's bottom on a long step.
+
+  Code: `StepButtons`, `useStepNext` (`step-buttons.tsx`).
 
 ## Lists and tables
 
@@ -397,8 +403,8 @@ A custom property set outside the theme block.
 
 Two steps of setup break a first rule by design, and nothing else may cite them:
 
-- **Scan** (first rules 3 and 8, rules 10, 25 and 32) holds how far each Media path's scan is and, under them, what is on disk, because that list is what the scans found. Its Import bar stays at the window's bottom. The Media paths stand two to a line, with an odd last one alone at the left, since each has only a bar and one fact. The bar stands for the spinner of a running row. After an import from Radarr or Sonarr, one sentence on the page says why the disk is scanned too.
-- **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows.
+- **Scan** (first rules 3 and 8, rules 10, 25 and 32) holds how far each Media path's scan is and, under them, what is on disk, because that list is what the scans found. Its Import bar stays at the window's bottom. The Media paths stand two to a line, with an odd last one alone at the left, since each has only a bar and one fact. The bar stands for the spinner of a running row. While files wait there, Import stands in the place of Next. After an import from Radarr or Sonarr, one sentence on the page says why the disk is scanned too.
+- **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its one button finishes setup, so it has no Next and no Skip (rule 72).
 
 What `design-check` lets through, each with its reason:
 

@@ -3,7 +3,7 @@ import { call } from "../api";
 import { MetadataPowered } from "../attribution";
 import { ButtonPrimary } from "../button";
 import { Checkbox } from "../checkbox";
-import { ErrorBox, Loading, toOperationError, type Loaded, useAction, useChoices, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, Loading, Spinner, toOperationError, type Loaded, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { keptConnection } from "../compare-connection";
 import { useSecretList } from "../fields";
 import { GoActive } from "../go-active";
@@ -11,14 +11,12 @@ import { IMPORTABLE } from "../import-rows";
 import { importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { inShadow } from "../nav";
-import { say } from "../notice";
-import { ASKED, STEPS, awaitSaved, importDone, importWaits, isPast, markOf, nextStep, passedWith, scanDone, stepAt, stepFailed, stepPath, toolsDone, type Step } from "../onboarding";
+import { ASKED, STEPS, awaitSaved, importDone, importWaits, isPast, markOf, nextStep, scanDone, skipped, stepAt, stepFailed, stepPath, toolsDone, type Step } from "../onboarding";
 import { ListHead, PageHead } from "../page-head";
 import { navigate, redirect, useCarried, useLocation } from "../router";
-import { NO_ARR, allScanned, arrInput, carriesArr, foldersPlaced, foldersWithout, type Arr } from "../setup-arr";
+import { NO_ARR, allScanned, arrInput, carriesArr, connected, foldersPlaced, foldersWithout, goesOnInput, onlyOf, type Arr } from "../setup-arr";
 import { SetupSteps, type SetupStep } from "../setup-steps";
 import type { ClientState, ImportGetOutput, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep, OperationError } from "../types";
-import { SKIPPED_LABEL } from "../words";
 import { ClientAndTrackersStep } from "./ClientAndTrackersStep";
 import { useClientState } from "./Downloads";
 import { ARR_SOURCES, ImportStep, importRunChanged, loadImport } from "./ImportStep";
@@ -46,9 +44,12 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const [left, setLeft] = useState<ReadonlySet<Step>>(new Set());
   const imported = useLoad("import_get", loadImport, importRunChanged);
   const waits = imported.status === "ready" && importWaits(imported.value);
-  const passed = passedWith(new Set([...left, ...(state.status === "ready" ? state.value.passed : [])]), waits);
-  const { done, half, read: known } = useStepsDone(state, imported, client, arr);
-  useCarried(carriesArr(arr, !!done.paths));
+  const passed: ReadonlySet<Step> = new Set([...left, ...(state.status === "ready" ? state.value.passed : [])]);
+  const { done, half, read: known } = useStepsDone(state, imported, client, arr, passed.has("scan"));
+  // Read already, and kept over a reload: its folders fill the Media paths in.
+  const read = imported.status === "ready" ? (imported.value.waits_for_path && imported.value.found) || undefined : undefined;
+  const filled = { ...arr, found: arr.found ?? read };
+  useCarried(carriesArr(arr, !!done.paths || !!read));
   const step = stepAt(query, done, passed, ended);
   const title = STEPS.find((one) => one.step === step)?.title ?? "";
   // Named in the address, so a setting read or saved while the step is open never moves the page to another.
@@ -59,38 +60,51 @@ export function Onboarding({ mode }: { mode?: Mode }) {
     if (opens && !named) redirect(stepPath(step));
   }, [opens, named, step]);
   const leaving = useAction();
-  /** Records the step as gone on from, then opens `next`, or after the last asked step the first one still to do. */
-  const pass = (next?: Step, before?: () => Promise<unknown>, then?: () => void) =>
+  /** Skip was pressed, not Next, whose own spinner turns. */
+  const [skipping, setSkipping] = useState(false);
+  /** Records the step, or `steps`, as gone on from, then opens `next`, or after the last asked step the first one still to do. */
+  const pass = (next?: Step, before?: () => Promise<unknown>, steps: Step[] = [step]) =>
     void leaving.run(
       async () => {
         await before?.();
-        if (!ended && !passed.has(step)) await call<OnboardingSkipOutput>("onboarding_skip", { step });
+        for (const one of steps) if (!ended && !passed.has(one)) await call<OnboardingSkipOutput>("onboarding_skip", { step: one });
       },
       () => {
-        const now = new Set(passed).add(step);
+        const now = new Set([...passed, ...steps]);
         setLeft(now);
-        then?.();
         navigate(stepPath(next ?? nextStep(done, now)));
       },
     );
   const [finished, setFinished] = useState<ReadonlySet<Step>>(new Set());
   const saved = (next?: Step) => {
     setFinished((now) => new Set(now).add(step));
+    setSkipping(false);
     pass(next);
   };
   // Once read as done it answers for itself: a Tracker removed later reads No Trackers.
-  const read = ASKED.filter((one) => finished.has(one) && done[one]);
-  if (read.length > 0) setFinished(new Set([...finished].filter((one) => !read.some((of) => of === one))));
-  /** A step's Skip. `answer` is what stays as it is, as the step shows it; `before` is done first. */
-  const skip = (answer?: string, before?: () => Promise<unknown>): ReactNode => (
-    <button
-      type="button"
-      disabled={leaving.pending}
-      onClick={() => pass(STEPS[STEPS.findIndex((one) => one.step === step) + 1]?.step, before, () => say({ word: SKIPPED_LABEL, name: title, to: stepPath(step), answer }))}
-    >
-      Skip
-    </button>
-  );
+  const settled = ASKED.filter((one) => finished.has(one) && done[one]);
+  if (settled.length > 0) setFinished(new Set([...finished].filter((one) => !settled.some((of) => of === one))));
+  /** A step's Skip; `before` is done first. */
+  const skip = (before?: () => Promise<unknown>): ReactNode => {
+    const steps = skipped(step, state.status === "ready" ? state.value.media_paths : undefined);
+    const following = STEPS[STEPS.findIndex((one) => one.step === steps.at(-1)) + 1]?.step;
+    return (
+      <>
+        {/* Turning Shadow off restarts Bowerbird first. */}
+        {skipping && leaving.pending && <Spinner />}
+        <button
+          type="button"
+          disabled={leaving.pending}
+          onClick={() => {
+            setSkipping(true);
+            pass(following, before, steps);
+          }}
+        >
+          Skip
+        </button>
+      </>
+    );
+  };
   if (!opens) return <Loading />;
   const open = ended || nextStep(done, passed) === "complete";
   const steps = STEPS.map(({ step: one, title: name }): SetupStep => {
@@ -103,19 +117,21 @@ export function Onboarding({ mode }: { mode?: Mode }) {
     <section className="onboarding">
       <SetupSteps steps={steps} current={stepPath(step)} />
       <PageHead title={title} />
-      {step === "import" && <ImportStep mode={mode} ended={ended} arr={arr} onArr={setArr} onNext={() => saved("paths")} skip={(before) => skip(undefined, before)} />}
+      {step === "import" && (
+        <ImportStep mode={mode} ended={ended} follow={!passed.has("import")} arr={arr} onArr={setArr} onNext={() => saved("paths")} skip={skip} />
+      )}
       {step === "paths" && (
         <MediaPathsStep
-          arr={arr}
+          arr={filled}
           onSaved={async (added, folders) => {
             setNames(added);
-            if (folders) {
-              const confirmed = { ...arr, folders };
-              setArr(confirmed);
-              await bringing.run(confirmed);
-            }
-            saved("scan");
+            if (!folders) return;
+            const confirmed = { ...filled, folders };
+            setArr(confirmed);
+            await bringing.run(confirmed, !!read);
           }}
+          onNext={() => saved("scan")}
+          skip={skip()}
           onRemoved={(id) => {
             setNames((now) => now.filter((name) => name !== id));
             setArr((now) => ({ ...now, folders: foldersWithout(now.folders, id) }));
@@ -127,26 +143,30 @@ export function Onboarding({ mode }: { mode?: Mode }) {
           names={names}
           onPlaced={(placed, paths) => setArr((now) => ({ ...now, folders: foldersPlaced(now.folders, placed, paths) }))}
           error={bringing.error}
-          onImport={arr.found && (() => bringing.run(arr))}
+          onImport={arr.found && (() => bringing.run(arr, !!read))}
           onNext={() => saved("client_and_trackers")}
-          onBack={() => navigate(stepPath("paths"))}
+          skip={skip()}
         />
       )}
-      {step === "client_and_trackers" && <ClientAndTrackersStep shown={shown} onNext={() => pass()} skip={skip} />}
+      {step === "client_and_trackers" && <ClientAndTrackersStep shown={shown} onNext={() => saved()} skip={skip()} />}
       {step === "complete" && <CompleteStep mode={mode} ended={ended} />}
       {leaving.error && <ErrorBox error={leaving.error} />}
     </section>
   );
 }
 
-/** Starts the import with the addresses, keys and what was confirmed; `error` is why the last one did not start. */
+/**
+ * Starts the import with the addresses, keys and what was confirmed, or goes on with the one that waits for a Media
+ * path (`waits`); `error` is why the last one did not start.
+ */
 function useBringIn() {
   const choices = useChoices();
   const [error, setError] = useState<OperationError>();
-  const run = async (from: Arr) => {
+  const run = async (from: Arr, waits: boolean) => {
     setError(undefined);
     if (choices.status !== "ready") return setError(choices.status === "failed" ? choices.error : undefined);
-    await call("import_run", arrInput(from, choices.value.new_want_profile_id)).catch((failed: unknown) => setError(toOperationError(failed)));
+    const input = waits ? goesOnInput(from) : arrInput(onlyOf(from, connected(from)), choices.value.new_want_profile_id);
+    await call("import_run", input).catch((failed: unknown) => setError(toOperationError(failed)));
   };
   return { error, run };
 }
@@ -203,6 +223,7 @@ function useStepsDone(
   imported: Loaded<ImportGetOutput>,
   client: ClientState | undefined,
   arr: Arr,
+  scanPassed: boolean,
 ): { done: Record<OnboardingStep, boolean | undefined>; half?: string; read: boolean } {
   const settings = useSettings();
   const secrets = useSecretList();
@@ -217,7 +238,7 @@ function useStepsDone(
   const done = {
     import: arr.found ? true : kept === undefined ? undefined : from(imported, (run) => importDone(run, kept)),
     paths: from(state, (onboarding) => onboarding.media_paths > 0),
-    scan: from(imported, (run) => scanDone(run, given, nothingLeft)),
+    scan: from(imported, (run) => scanDone(run, given, nothingLeft, scanPassed)),
     client_and_trackers: tools.done,
   };
   return { done, half: tools.word, read: [state, imported, settings, secrets, media, waiting].every(({ status }) => status !== "loading") };

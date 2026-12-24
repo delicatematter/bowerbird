@@ -45,11 +45,11 @@ export function sessionEnded() {
 }
 
 /**
- * Whether a proxy answered for a Bowerbird that is not up, as during a deploy: 502 to 504, or a 404 without JSON, as
- * a reverse proxy gives with nothing to route to. Bowerbird's own 404s are JSON.
+ * Whether a proxy answered for a Bowerbird that is not up, as during a deploy: 502 to 504, or a 404, as a reverse proxy
+ * gives with nothing to route to. JSON is Bowerbird's own answer, such as a 503 for a Radarr that did not answer.
  */
 const unanswered = ({ status, headers }: Pick<Response, "status" | "headers">): boolean =>
-  (status >= 502 && status <= 504) || (status === 404 && !headers.get("content-type")?.includes("json"));
+  ((status >= 502 && status <= 504) || status === 404) && !headers.get("content-type")?.includes("json");
 
 /** Throws a failed answer's error. A body that is no error gets the status as its message: HTTP/2 has no `statusText`. */
 export async function refused(response: Response): Promise<never> {

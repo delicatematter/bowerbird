@@ -10,7 +10,7 @@ use bowerbird_core::store::StoreError;
 use bowerbird_core::{ErrorKind, Library, OperationError};
 use rusqlite::Connection;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::import::import_source::ImportSource;
 use crate::import::monitored::{SourceFile, SourceItem};
@@ -31,7 +31,7 @@ pub struct Place {
 }
 
 /// One root folder of a source, as `import_check` shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RootFolderFound {
     /// As the source gave it.
     pub path: String,

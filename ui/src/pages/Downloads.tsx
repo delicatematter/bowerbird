@@ -54,7 +54,7 @@ const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qb
 const clientAsked = ({ client, error }: Pick<DownloadListOutput, "client" | "error">): Asked =>
   client === "ready" ? { ok: true } : { ok: false, reason: shownError(error) ?? CLIENT_STATE_WORDS[client] };
 
-type ClientHeadProps = { title: ReactNode; /** The Save of the fields under it: the head is then a section's, not the page's. */ save?: ReactNode };
+type ClientHeadProps = { title: ReactNode; /** A section's head, in setup, whose Next tests the client. */ section?: boolean };
 
 /** The client's state and a Test of the saved client settings, off while one is edited. Needs a DraftProvider. */
 export function ClientHead(props: ClientHeadProps) {
@@ -62,7 +62,7 @@ export function ClientHead(props: ClientHeadProps) {
 }
 
 /** `ClientHead` for a page that already reads the client's state, so it asks the client once. */
-export function ClientHeadOf({ title, shown, save }: ClientHeadProps & { shown: ReturnType<typeof useClientState> }) {
+export function ClientHeadOf({ title, shown, section }: ClientHeadProps & { shown: ReturnType<typeof useClientState> }) {
   const draft = useDraft();
   // Any Secret: the password is the only one on either page, and a custom name is keyed by that name.
   const edited = Object.keys(draft.settings).some(isClientKey) || Object.keys(draft.secrets).length > 0;
@@ -100,17 +100,11 @@ export function ClientHeadOf({ title, shown, save }: ClientHeadProps & { shown: 
   );
   return (
     <>
-      {save ? (
+      {section ? (
         <ListHead
           title={
             <>
               {title} <span className="type-body tone-info">{pill}</span>
-            </>
-          }
-          add={
-            <>
-              {button}
-              {save}
             </>
           }
         />

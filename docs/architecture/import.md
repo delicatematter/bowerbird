@@ -7,14 +7,14 @@ An Import brings what Radarr and Sonarr hold into Bowerbird: their films and sho
   <img src="../diagrams/import-light.svg" alt="One film or show from Radarr or Sonarr. With no id, or removed here before, it is skipped. Each of its files is sorted: on disk under a Media path is adopted, missing on disk can be wanted, under no Media path or on one not mounted is left alone and not wanted. The item then finds its Title by ids, else by the files a Title holds, else a new one. A monitored item gets a Want or widens the one it has. A canceled Want or a Locked Title stays as it is. A held item the source does not monitor is set Locked.">
 </picture>
 
-A run lists each source's films and shows, then takes them one at a time through the steps above. It only adds, so running it again is safe. Setup runs it once, when its Media paths are saved. In Shadow the Compare poller runs it again and again ([compare.md](compare.md)).
+A run lists each source's films and shows, then takes them one at a time through the steps above. It only adds, so running it again is safe. Setup runs it once, in two parts: the Titles on its first step, their files when its Media paths are saved. In Shadow the Compare poller runs it again and again ([compare.md](compare.md)).
 
 ## When it runs
 
 ### Radarr and Sonarr are read once, at setup; only Shadow follows them
-**Chose:** an Import (`import_check`, `import_run`, and setup) reads them once. Address and API key come in the call's input and live in memory for that call or run. No setting, table, Event or answer holds them, and the keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`). There the Compare poller runs the Import again over the stored connections: once each first answers, then every hour, and over what was added at each poll between.
+**Chose:** an Import (`import_check`, `import_run`, and setup) reads them once. Address and API key come in the call's input and live in memory for that call or run. No table, Event or answer holds them, and the keys are secret inputs (`writeOnly`). Setup's Import step stores the connection, so it shows after a reload what was connected: settings `compare`, the key a Secret (`bowerbird-compare`). In Shadow the Compare poller runs the Import again over the stored connections: once each first answers, then every hour, and over what was added at each poll between.
 **Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply; storing the Import's own key for every setup.
-**Because:** Bowerbird replaces them, so the link matters once, as a setup step that can be skipped. A stored key would be a secret kept for nothing. Shadow runs beside them for a while and reads them every few minutes, so there the key is needed.
+**Because:** Bowerbird replaces them, so the link matters once, as a setup step that can be skipped. An Import outside setup stores no key: it would be a secret kept for nothing. Shadow runs beside them for a while and reads them every few minutes, so there the key is needed.
 **Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long outside Shadow.
 
 ### Each Shadow poll imports what was added since
@@ -23,10 +23,10 @@ A run lists each source's films and shows, then takes them one at a time through
 **Because:** they search the moment something is added and grab within a minute, while the hourly run brought it after their file was in. An addition they have not grabbed still gets its Want, so a Feed's Release for it is taken as early. An Import starts no search ([searching.md](searching.md#what-an-import-or-a-scan-finds-missing-starts-no-search)). The list is one call per source, as the full run makes. The cost: `import_get` shows the small run as the last.
 **Revisit if:** a large source's list is slow to answer every 15 minutes.
 
-### Setup reads the sources first and imports once the Media paths are saved
-**Chose:** setup's first step only checks. Its root folders fill in the Media paths step, and saving that starts the scans and the Import together. What a scan finds that is no Title then waits on the Scan step ([library.md](library.md)).
-**Over:** the Import before the Media paths, with every file outside.
-**Because:** a file counts only under a Media path, and the sources already know the folders. What an Import takes in leaves the list of what waits (`unmatched::settle_held`), whichever ends first.
+### Setup imports the Titles first, and their files once the Media paths are saved
+**Chose:** Connect (`import_check`) reads only each source's lists: counts and quality profiles. The run after it reads everything. With no Media path it makes only the Titles, keeps the rest (`import_waiting`) and waits (`waits_for_path`). Its root folders fill in the Media paths step. An `import_run` without an address then goes on from what was kept. What a scan finds that is no Title waits on the Scan step ([library.md](library.md)).
+**Over:** a check that reads every episode and looks for every file, which took minutes on a large library; the whole Import before the Media paths, with every file outside.
+**Because:** a person sees that it works and sees their films and shows at once. A file counts only under a Media path, and the sources already know the folders. What an Import takes in leaves the list of what waits (`unmatched::settle_held`), whichever ends first.
 
 ### Setup's first scan does not wait for the Import
 **Chose:** a Media path saved in setup is scanned at once, like any other ([library.md](library.md)).
@@ -34,9 +34,9 @@ A run lists each source's films and shows, then takes them one at a time through
 **Because:** adding a Media path starts a scan everywhere else. Waiting left a Library empty until its Schedule ran.
 
 ### In setup, a run waits while a source's folder is not seen here
-**Chose:** in setup a run reads every item first, then groups the files not found by the highest folder where none is found (`unseen::groups`). With such a folder it brings nothing in until `import_rescan` answers each: the folder here, kept beside the root folders (`import_root_folder`, and `import_unseen_folder` for the place inside the Media path), or none. It then goes on with what it read, so it needs no key again. `unseen::suggest` proposes a folder only on file sizes, never on names alone. The exact rule is in BEHAVIORS.md 8.7.
+**Chose:** in setup a run reads every item first, then groups the files not found by the highest folder where none is found (`unseen::groups`). With such a folder it brings no file in until `import_rescan` answers each: the folder here, kept beside the root folders (`import_root_folder`, and `import_unseen_folder` for the place inside the Media path), or none. It then goes on with what it read, so it needs no key again. `unseen::suggest` proposes a folder only on file sizes, never on names alone. The exact rule is in BEHAVIORS.md 8.7.
 **Over:** a list to fix after the import; matching after each scan ends; a mapping setting kept after setup.
-**Because:** before the first item, nothing has to be undone: no Want for a held film, no second Title. The wait is in the server, so an agent is held as a page is. Walking the disk does not depend on when a scan ends. After setup a run may be Shadow's, with no one to ask, so it never waits.
+**Because:** before the first file, nothing has to be undone: no Want for a held film. The wait is in the server, so an agent is held as a page is. Walking the disk does not depend on when a scan ends. After setup a run may be Shadow's, with no one to ask, so it never waits.
 **Cost:** setup's run holds every item in memory.
 **Revisit if:** people move their disks after setup and ask for the same help.
 
@@ -44,6 +44,7 @@ A run lists each source's films and shows, then takes them one at a time through
 **Chose:** a run in setup writes what it read (`import_waiting`, and `import_waiting_item` with a row per film or show) before it looks on disk, and deletes it when all of it is in. A start goes on with it (`Importer::resume`): it looks on disk again, then waits or brings the rest in. What a person typed and has not confirmed is kept with it (`import_rescan` with `draft`).
 **Over:** asking for the addresses and keys again; keeping the keys; keeping the folders found, which the disk may contradict by then.
 **Because:** a restart is routine, and the person has answered already. The items hold no key.
+What was read is counted per source in `import_found`, which stays after the run, so the step shows it again.
 **Cost:** a restart before the sources are read stops the run, as after setup.
 **Revisit if:** an import after setup has to go on after a restart too.
 

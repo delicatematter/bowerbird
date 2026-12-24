@@ -39,7 +39,10 @@ struct World {
     importer: Importer,
     registry: Registry,
     library_config: LibraryConfig,
+    libraries: tokio::sync::watch::Sender<Arc<BTreeMap<LibraryId, Library>>>,
     url: String,
+    /// Calls for one show's episodes.
+    read_episodes: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl World {
@@ -57,12 +60,18 @@ impl World {
             serde_json::from_value(json!({"media_paths": media_paths.to_vec()})).unwrap();
         let libraries = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
         let bus = EventBus::default();
-        let library_config = LibraryConfig::new(tokio::sync::watch::channel(Arc::new(libraries)).1);
+        let (libraries, read) = tokio::sync::watch::channel(Arc::new(libraries));
+        let library_config = LibraryConfig::new(read);
         let (importer, registry) = started(&store, &bus, &library_config);
         let begin = |c: &mut rusqlite::Connection| bowerbird_library::onboarding::begin(c, Some(0));
         store.call(begin).await.unwrap();
         let (films, shows) = (films.to_vec(), shows.to_vec());
+        let read_episodes = Arc::<std::sync::atomic::AtomicU32>::default();
+        let reads = Arc::clone(&read_episodes);
         let url = replay(dir.path().to_owned(), move |call| {
+            if call.query.contains_key("seriesId") {
+                reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             answer(&films, &shows, call)
         });
         let url = url.await.unwrap();
@@ -73,7 +82,9 @@ impl World {
             importer,
             registry,
             library_config,
+            libraries,
             url,
+            read_episodes,
         }
     }
 
@@ -191,7 +202,7 @@ fn answer(films: &[Film], shows: &[Film], call: &Call) -> Answer {
             let folder = format!("{root}/{}", name.trim_end_matches(COPY));
             json!({
                 "title": name, "tmdbId": id, "monitored": true, "rootFolderPath": root,
-                "path": folder,
+                "path": folder, "qualityProfileId": 4,
                 "movieFile": {"path": format!("{folder}/film.mkv"), "size": bytes},
             })
         }),
@@ -199,9 +210,11 @@ fn answer(films: &[Film], shows: &[Film], call: &Call) -> Answer {
             json!({
                 "id": id, "title": name, "tvdbId": id, "monitored": true,
                 "rootFolderPath": "/data/tv", "path": format!("/data/tv/{name}"),
+                "statistics": {"episodeFileCount": id},
                 "seasons": [{"seasonNumber": 1, "monitored": true}],
             })
         }),
+        "qualityprofile" => json!([{"id": 4, "name": "Ultra-HD"}]),
         "episode" => json!([{
             "seasonNumber": 1, "episodeNumber": 1, "monitored": true, "hasFile": true,
             "episodeFileId": 1,
@@ -582,4 +595,90 @@ async fn a_restart_finishes_an_import_whose_folders_are_answered() {
     assert!(state["error"].is_object(), "{state}");
     let state = world.restart().await;
     assert_eq!(state["started_at"], Value::Null, "{state}");
+}
+
+/// With no Media path yet, setup's import brings in the Titles alone and lists the root folders.
+/// Once there is one it goes on from what it read, also after a restart with Radarr and Sonarr gone.
+#[tokio::test]
+async fn with_no_media_path_titles_come_first_and_their_files_once_there_is_one() {
+    for restarted in [false, true] {
+        let mut world = World::new(&[HEAT, RONIN], &[("Andor", 8)]).await;
+        world.put("movies", &[HEAT, RONIN]);
+        write(&world.at("tv/Andor/Season 1/S01E01.mkv"), 8);
+        let saved = world.libraries.send_replace(Arc::default());
+        let wants = async |world: &World| {
+            let count = |c: &mut rusqlite::Connection| {
+                Ok(c.query_row("SELECT count(*) FROM want", [], |row| row.get::<_, u32>(0))?)
+            };
+            world.store.call(count).await.unwrap()
+        };
+
+        let mut state = world.import().await;
+        assert_eq!(state["counts"]["titles_added"], 3, "{state}");
+        if restarted {
+            state = world.restart().await;
+        }
+        assert_eq!((world.titles().await, wants(&world).await), (3, 0));
+        let folders = |state: &Value| {
+            let of = |source: &str| state["found"][source]["root_folders"][0].clone();
+            (of("radarr")["path"].clone(), of("sonarr")["titles"].clone())
+        };
+        assert_eq!(folders(&state), (json!("/data/movies"), json!(1)));
+        assert_eq!(state["unseen"], json!([]), "nothing to look in yet");
+        let error = world.call("import_run", json!({})).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Conflict, "still no Media path");
+
+        world.libraries.send_replace(saved);
+        let confirmed = json!({
+            "radarr_root_folders": {"/data/movies": "movies"},
+            "sonarr_root_folders": {"/data/tv": "tv"},
+        });
+        let state = world.settled("import_run", confirmed).await;
+        assert_eq!(state["counts"]["files_adopted"], 3, "{state}");
+        assert_eq!(state["waits_for_path"], json!(false));
+        assert_eq!((world.titles().await, wants(&world).await), (3, 3));
+    }
+}
+
+/// The step shows what was connected after the import too, and after a restart: the counts, and
+/// each quality profile with the Profile a person gave it since.
+#[tokio::test]
+async fn what_setup_read_is_shown_again_once_it_is_in() {
+    let mut world = World::new(&[HEAT, RONIN], &[("Andor", 8)]).await;
+    world.put("movies", &[HEAT, RONIN]);
+    write(&world.at("tv/Andor/Season 1/S01E01.mkv"), 8);
+    let read = world.import().await["found"].clone();
+    assert_eq!(
+        (&read["radarr"]["titles"], &read["sonarr"]["titles"]),
+        (&json!(2), &json!(1))
+    );
+    let picked = json!({"keep_only": true, "radarr_profiles": {"Ultra-HD": "any"}});
+    world.call("import_run", picked).await.unwrap();
+
+    let state = world.restart().await;
+    assert_eq!(state["found"]["radarr"]["files"], read["radarr"]["files"]);
+    assert_eq!(
+        state["found"]["radarr"]["profiles"][0]["profile_id"],
+        json!("any")
+    );
+    assert_eq!(state["found"]["sonarr"], read["sonarr"]);
+}
+
+/// A Check reads the lists alone, never a show's episodes, so a large Sonarr answers at once.
+#[tokio::test]
+async fn a_check_counts_from_the_lists_alone() {
+    let world = World::new(&[HEAT], &[("Andor", 8), ("Severance", 9)]).await;
+    let found = world.call("import_check", world.input()).await.unwrap();
+    let counts = |source: &str| {
+        let of = &found[source];
+        ["titles", "files", "wanted", "locked"].map(|key| of[key].as_u64().unwrap())
+    };
+    assert_eq!(counts("radarr"), [1, 1, 1, 0]);
+    assert_eq!(counts("sonarr"), [2, 3, 2, 0]);
+    assert_eq!(
+        world
+            .read_episodes
+            .load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
 }

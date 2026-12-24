@@ -214,35 +214,11 @@ async fn onboarding_goes_on_past_the_media_paths_until_it_is_ended() {
     }
 }
 
-/// With no Media path a skip is refused and onboarding stays unfinished; with
-/// one it is skipped once.
+/// A person ends setup with every step skipped, a Media path included.
 #[tokio::test]
-async fn onboarding_is_skipped_only_once_a_media_path_exists() {
+async fn onboarding_is_skipped_once_with_no_media_path() {
     let dir = tempfile::tempdir().unwrap();
     let registry = &crate::app_offline(dir.path()).registry;
-    let media = dir.path().join("media");
-    std::fs::create_dir_all(&media).unwrap();
-
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let refused = registry
-        .call(context, "onboarding_skip", json!({}))
-        .await
-        .expect_err("no Media path yet");
-    assert_eq!(
-        refused.kind,
-        bowerbird_core::ErrorKind::Conflict,
-        "{refused}"
-    );
-    let state = call(registry, "onboarding_get", json!({})).await;
-    assert_eq!(
-        (&state["skipped"], &state["unfinished"]),
-        (&json!(false), &json!(true)),
-        "{state}"
-    );
-
-    save_media_paths(registry, &[("media", &media)]).await;
     let skipped = call(registry, "onboarding_skip", json!({})).await;
     assert_eq!(
         (

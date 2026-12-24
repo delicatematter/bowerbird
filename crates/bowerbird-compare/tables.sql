@@ -82,6 +82,13 @@ CREATE TABLE IF NOT EXISTS import_unseen_folder (
     PRIMARY KEY (source, folder)
 ) STRICT;
 
+-- What setup's last import read of each source, so its step shows it again; `body` is a
+-- `SourceFound`.
+CREATE TABLE IF NOT EXISTS import_found (
+    source TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
 -- Every film or show a source held at its last whole read, by its TMDB or TVDB id. Only older
 -- builds filled `path`.
 CREATE TABLE IF NOT EXISTS import_title (

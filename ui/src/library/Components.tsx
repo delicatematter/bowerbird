@@ -27,6 +27,7 @@ import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { SaveCancel, type Saving } from "../save-cancel";
 import { Segment, Segmented } from "../segmented";
 import { SetupSteps } from "../setup-steps";
+import { StepButtons } from "../step-buttons";
 import { STEPS, type Step, type StepMark } from "../onboarding";
 import { SettingLine } from "../setting-line";
 import { SizePanel } from "../size-slider";
@@ -538,6 +539,11 @@ export function Components() {
         </Part>
         <Part name="Spinner" from="common.tsx">
           <Spinner />
+        </Part>
+        <Part name="StepButtons" from="step-buttons.tsx" wide>
+          {([undefined, "working", "confirmed"] as const).map((mark) => (
+            <StepButtons key={mark ?? "rest"} next={{ mark, stands: () => true, press: () => undefined }} onNext={() => undefined} before={<ButtonSecondary>Connect</ButtonSecondary>} skip={<ButtonSecondary>Skip</ButtonSecondary>} />
+          ))}
         </Part>
       </Section>
 

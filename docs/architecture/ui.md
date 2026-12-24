@@ -340,7 +340,7 @@ The search is never narrower than its placeholder. A long account name gives way
 **Revisit if:** a save takes long enough to need its progress.
 
 ### A Test or Check leaves a mark beside its button
-**Chose:** every Test and Check is a `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it runs, a spinner covers its word at the button's own size, and the button is busy, not disabled. Its answer is a check, or a cross with the reason behind a `?`. The mark stays until the page is left or it runs again, and follows a newer answer the page reads (`latest`). Setup's Check leaves no mark, since what it found shows above it.
+**Chose:** every Test and Check is a `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it runs, a spinner covers its word at the button's own size, and the button is busy, not disabled. Its answer is a check, or a cross with the reason behind a `?`. The mark stays until the page is left or it runs again, and follows a newer answer the page reads (`latest`). Setup's Connect leaves no mark, since what it found shows above it.
 **Over:** the row's state word alone; a notice; the word changing to Testing.
 **Because:** a Test often answers too fast to see, and an unchanged state word reads as if nothing happened. A longer word would resize the button. A disabled button looks unavailable.
 **Revisit if:** a Test's answer needs more than passed or failed.

@@ -41,7 +41,18 @@ export function useFolderCheck(folders: string[], moving?: string) {
     const timer = setTimeout(() => folders.forEach(check), PAUSE);
     return () => clearTimeout(timer);
   }, [folders.join("\n")]);
-  return { checks, check };
+  /** Asks about each afresh, whatever it answered before: whether all can be Media paths. */
+  const recheck = async (all: string[]): Promise<boolean> => {
+    const answers = await Promise.all(
+      all.map(async (folder): Promise<[string, Check]> => [
+        folder,
+        await call<MediaPathCheckOutput>("media_path_check", { path: folder, media_path_id: moving }).catch((error: unknown) => ({ folder: false, failed: true, error: shownError(toOperationError(error).message) })),
+      ]),
+    );
+    setChecks((was) => ({ ...was, ...Object.fromEntries(answers) }));
+    return answers.every(([, answer]) => answer.folder && !overlapOf(answer, false));
+  };
+  return { checks, check, recheck };
 }
 
 /** Not picked, the check's word, or a saved folder's Found while its check is out. No method: placement uses the saved kind. */

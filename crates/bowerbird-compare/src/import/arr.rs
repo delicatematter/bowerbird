@@ -74,6 +74,22 @@ impl Listed {
         self.films.len() + self.series.len()
     }
 
+    /// Each film or show with how many files the source has of it, as the list alone says: a show
+    /// comes without its episodes and files.
+    pub(crate) fn counted(self) -> Vec<(SourceItem, usize)> {
+        let films = self.films.into_iter().map(|movie| {
+            let item = film(movie, Vec::new());
+            let files = item.files.len();
+            (item, files)
+        });
+        let shows = self.series.into_iter().map(|series| {
+            let files = series.statistics.episode_file_count.unwrap_or_default();
+            let files = usize::try_from(files).unwrap_or(usize::MAX);
+            (show(series, Vec::new(), Vec::new(), Vec::new()), files)
+        });
+        films.chain(shows).collect()
+    }
+
     /// Only the films and shows added there at or after `since`, Unix seconds. One whose
     /// time does not read is left to the full run.
     pub fn added_since(self, since: i64) -> Self {
@@ -149,15 +165,21 @@ impl Arr {
         self.source
     }
 
-    /// Every film or show, the tag labels and the quality profiles: four calls.
+    /// Every film or show, the tag labels and the quality profiles: three calls at once, so an
+    /// address that never answers fails within one call's timeout.
     pub async fn list(&self) -> Result<Listed, OperationError> {
-        let tags: Vec<SourceTag> = self.get("/api/v3/tag", &[]).await?;
-        let tags = tags.into_iter().map(|tag| (tag.id, tag.label)).collect();
-        let profiles = self.get("/api/v3/qualityprofile", &[]).await?;
-        let (films, series) = match self.source {
-            ImportSource::Radarr => (self.get("/api/v3/movie", &[]).await?, Vec::new()),
-            ImportSource::Sonarr => (Vec::new(), self.get("/api/v3/series", &[]).await?),
+        let titles = async {
+            Ok(match self.source {
+                ImportSource::Radarr => (self.get("/api/v3/movie", &[]).await?, Vec::new()),
+                ImportSource::Sonarr => (Vec::new(), self.get("/api/v3/series", &[]).await?),
+            })
         };
+        let (tags, profiles, (films, series)) = tokio::try_join!(
+            self.get::<Vec<SourceTag>>("/api/v3/tag", &[]),
+            self.get("/api/v3/qualityprofile", &[]),
+            titles
+        )?;
+        let tags = tags.into_iter().map(|tag| (tag.id, tag.label)).collect();
         Ok(Listed {
             films,
             series,

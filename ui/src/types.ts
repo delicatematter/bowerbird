@@ -1494,6 +1494,11 @@ export type ImportCounts = {
   wants_added: number;
 };
 
+export type ImportFound = {
+  radarr: SourceFound | null;
+  sonarr: SourceFound | null;
+};
+
 /** A service an Import reads. */
 export type ImportSource = "radarr" | "sonarr";
 
@@ -4070,13 +4075,9 @@ export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv
 
 /** What one source holds. */
 export type SourceFound = {
-  /** Files under a Media path that may not be mounted: held, so not wanted. */
-  absent: number;
   files: number;
   /** Holding a file and not monitored: comes in Locked. */
   locked: number;
-  /** Files under no Media path of the Library; zero while it has none. */
-  outside: number;
   /** Its quality profiles in use, each with the Profile its items take. */
   profiles: ProfileMapped[];
   /** Its root folders by path. */
@@ -5556,6 +5557,8 @@ export type ImportGetOutput = {
   /** Why the run stopped short, its message led by the input field to fix. */
   error: OperationError | null;
   finished_at: string | null;
+  /** `import_get` alone: what setup's last run read of each, with the Profiles kept since. */
+  found: ImportFound | null;
   /** The first files under no Media path, as their source gave them. */
   outside: string[];
   running: boolean;
@@ -5567,6 +5570,11 @@ export type ImportGetOutput = {
    * brought in, until import_rescan has an answer for each.
    */
   unseen: UnseenFolder[];
+  /**
+   * In setup alone: what a run read while the Library had no Media path. Its Titles are in;
+   * import_run with no address brings in their files and Wants once there is one.
+   */
+  waits_for_path: boolean;
 };
 
 export type ImportRescanOutput = {
@@ -5582,6 +5590,8 @@ export type ImportRescanOutput = {
   /** Why the run stopped short, its message led by the input field to fix. */
   error: OperationError | null;
   finished_at: string | null;
+  /** `import_get` alone: what setup's last run read of each, with the Profiles kept since. */
+  found: ImportFound | null;
   /** The first files under no Media path, as their source gave them. */
   outside: string[];
   running: boolean;
@@ -5593,6 +5603,11 @@ export type ImportRescanOutput = {
    * brought in, until import_rescan has an answer for each.
    */
   unseen: UnseenFolder[];
+  /**
+   * In setup alone: what a run read while the Library had no Media path. Its Titles are in;
+   * import_run with no address brings in their files and Wants once there is one.
+   */
+  waits_for_path: boolean;
 };
 
 export type ImportRunOutput = {
@@ -5608,6 +5623,8 @@ export type ImportRunOutput = {
   /** Why the run stopped short, its message led by the input field to fix. */
   error: OperationError | null;
   finished_at: string | null;
+  /** `import_get` alone: what setup's last run read of each, with the Profiles kept since. */
+  found: ImportFound | null;
   /** The first files under no Media path, as their source gave them. */
   outside: string[];
   running: boolean;
@@ -5619,6 +5636,11 @@ export type ImportRunOutput = {
    * brought in, until import_rescan has an answer for each.
    */
   unseen: UnseenFolder[];
+  /**
+   * In setup alone: what a run read while the Library had no Media path. Its Titles are in;
+   * import_run with no address brings in their files and Wants once there is one.
+   */
+  waits_for_path: boolean;
 };
 
 export type IndexerResponseOutput = {

@@ -30,6 +30,7 @@ Paths are under `ui/src/`.
 | Section head | The h2 over every block of a Settings page (rule 56), a list's `Add` at the right | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
 | Settings group | A group of settings: h2 above, its `add` or Save bar at the right, rows in one panel, values beside the group's own widest key, two rows to a line where they fit (rule 61) | `SettingsGroup` from `page-head.tsx` | `--key-col` `--value-col` `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
 | Settings pane | What a Settings page's groups are drawn in | `SettingsPane` from `pages/Settings.tsx` | |
+| Step buttons | A setup step's buttons ([rule 72](design-language.md#buttons-and-actions)): its own, Next and its mark at the left, Skip at the right end | `StepButtons`, `useStepNext` from `step-buttons.tsx` | `--page` `--success` |
 | Setup steps | Setup's steps over each of its pages, with what each came to | `SetupSteps` from `setup-steps.tsx` | `--selected` `--selected-ink` `--line-strong` `--success` `--error` `--dim` `--faint` |
 | Page not found | An address that names nothing, on every page | `NotFound` from `not-found.tsx` | `--red` `--beam` `--panel` `--raised` `--page` |
 | Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--error` |
@@ -91,7 +92,7 @@ Paths are under `ui/src/`.
 | Error box | A refusal, its whole message as text; `children` for lines that are not one error | `ErrorBox` from `common.tsx` | `--red-ground` `--red` `--red-dim` `--radius` |
 | State word | One capitalized state word | `StatePill`, `WantPill` from `common.tsx`; every state with its word and color in `states.ts` | `--type-s` `--ink` `--dim` `--error` |
 | Loading | Where a fetched result will be | `Loading` from `common.tsx` | `--faint` |
-| Spinner | Something running where no word fits | `Spinner` from `common.tsx` | `--line` `--beam` |
+| Spinner | Something running where no word fits: a turning film reel, the only spinner | `Spinner` from `common.tsx` | `--beam` |
 | Empty list | "No <things>" and at most one action | `Empty`, `NoMatches` from `common.tsx` | `--panel` `--line-faint` `--radius` `--dim` |
 | Time | A moment, ticking, full time on hover | `When` from `common.tsx` | none |
 
