@@ -7352,17 +7352,11 @@ export type MatchAttemptListInput = {
 };
 
 export type MediaPathCheckInput = {
-  /**
-   * `path` is a `download_folder`, as qBittorrent sees it: says only whether it is a folder
-   * here and what it `overlaps`.
-   */
+  /** `path` is a `download_folder`, as qBittorrent sees it. */
   downloads?: boolean;
-  /**
-   * Also try to hard link into it: a trial file from the folder the download client saves
-   * in, and a finished download. In Shadow only during setup.
-   */
+  /** Also try a hard link from its downloads. In Shadow only during setup. */
   hardlink?: boolean;
-  /** The Media path being moved to `path`, so not one to overlap. */
+  /** The Media path being moved to `path`. */
   media_path_id?: MediaPathId | null;
   /** As Bowerbird sees it. */
   path: string;

@@ -5215,6 +5215,8 @@ table.account-list td[data-label="User"] {
 
 .dialog-scroll {
   display: grid;
+  /* A field has a min-height, so an auto row would shrink to it instead of scrolling. */
+  grid-auto-rows: max-content;
   gap: var(--space-6);
   /* Room for a field's mark in the gutter, which the scroll box would clip. */
   margin-inline: -12px;

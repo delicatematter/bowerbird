@@ -2196,15 +2196,13 @@ impl Operation for TitleMove {
 pub struct MediaPathCheckInput {
     /// As Bowerbird sees it.
     pub path: std::path::PathBuf,
-    /// The Media path being moved to `path`, so not one to overlap.
+    /// The Media path being moved to `path`.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Also try to hard link into it: a trial file from the folder the download client saves
-    /// in, and a finished download. In Shadow only during setup.
+    /// Also try a hard link from its downloads. In Shadow only during setup.
     #[serde(default)]
     pub hardlink: bool,
-    /// `path` is a `download_folder`, as qBittorrent sees it: says only whether it is a folder
-    /// here and what it `overlaps`.
+    /// `path` is a `download_folder`, as qBittorrent sees it.
     #[serde(default)]
     pub downloads: bool,
 }
@@ -2215,8 +2213,8 @@ pub struct MediaPathCheck {
 
 impl Operation for MediaPathCheck {
     const NAME: &'static str = "media_path_check";
-    const DESCRIPTION: &'static str = "Say whether a folder is at a path and what placing a file \
-        there can do, before it is a Media path. Records nothing; the probe's files are removed.";
+    const DESCRIPTION: &'static str = "Say whether a folder is there and what placing a file in it \
+        can do, before it is a Media path. Records nothing.";
     const READ_ONLY: bool = true;
     type Input = MediaPathCheckInput;
     type Output = FolderCheck;
