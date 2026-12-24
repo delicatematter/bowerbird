@@ -182,8 +182,10 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `DeleteDialog` (`delete.tsx`) and `Confirm` (`confirm.tsx`) draw `button.danger`.
 - **59. Every delete and remove asks first,** in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. A season's Delete on a Title's page does not: its Preview names what goes, and the button there reads Save and delete. Dismiss, Cancel and closing ask nothing.
   Code: `BinButton` (`bin.tsx`) opens it itself; any other button uses `AskDelete` (`delete.tsx`). A Title's Remove… and the Organizer keep their plan as the question.
-- **25. An action on a row sits in the row or in its expansion,** never in a new column. While it runs, the row shows a spinner. A finished Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason behind a `?`. A Connect's reason stands beside its cross in words, and a refused key or password reads Unauthorized; on a phone it is a line under the buttons that comes with the failure, as a field's refusal does (rule 60). When the answer takes the button off the page, a Notice says it instead. A state such a mark can say is said by the mark alone, with no word for it on the row or in the heading. On the pages that know the state unasked, the mark stands from the start.
+- **25. An action on a row sits in the row or in its expansion,** never in a new column. While it runs, the row shows a spinner. A finished Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason behind a `?`. A Connect's reason stands beside its cross in words, and a refused key or password reads Unauthorized; on a phone it is a line under the buttons that comes with the failure, as a field's refusal does (rule 60). When the answer takes the button off the page, it stands where the button stood. A state such a mark can say is said by the mark alone, with no word for it on the row or in the heading. On the pages that know the state unasked, the mark stands from the start.
   Code: `ButtonSecondary` with `ask` (`button.tsx`): a spinner over its word, then the mark.
+- **75. No message pops up to say that an action worked.** The page itself shows the result, such as the new row, the changed value or the check beside Save. A failure, or a fact the page shows nowhere else, stands in place, where the action was taken.
+  Code: the check beside a save, `SaveButton` (`save-cancel.tsx`). Checked: anything fixed over the page fails, unless it is listed.
 - **72. Every step of setup has Next and Skip.** The buttons that do the step's work, and then Next, stand at the left. Skip stands alone at the right end of the same line, plain on every step, and on a line below where it does not fit. What Next found wrong stands above the buttons and may move them (rule 34). On Import, an app that refused Connect does not hold Next once the other is connected (rule 60). What connects one thing, such as Connect, stands with that thing.
   - Next applies and tests what the step holds. The spinner beside it turns meanwhile, then a check stands there, and only then the next step opens. When something fails, the step stays and says what.
   - Next is disabled while there is nothing to confirm. Skip always goes on.
@@ -441,6 +443,9 @@ What `design-check` lets through, each with its reason:
 | `scroll` | `code.path` | A path longer than its box |
 | `scroll` | `.source-editor` | Code, whose lines do not wrap |
 | `scroll` | `.organizer-scroll` `.organizer-foot` | The Organizer has a column per Profile and Media path |
+| `popup` | `a.skip-link` | The keyboard's link past the menu |
+| `popup` | `.tooltip` | The text of a `?`, opened by a person |
+| `popup` | `.dialog-backdrop` | A dialog, opened by a person |
 | `width` | `.search input` | It fills the header's search, which has the search width |
 | `width` | `.unit-input select.unit-menu` | A unit reads as a word, as wide as it is |
 | `width` | `.tuner-levels select:not(.unit-menu)` `.tuner-levels td:nth-child(3) select` | A Tuner Level's row (rule 44) |

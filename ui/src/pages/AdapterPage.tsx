@@ -183,7 +183,7 @@ function AdapterForm({ id }: { id: string }) {
       onSubmit={() =>
         draft.save().then((worked) => {
           if (!worked) void check().catch(() => undefined);
-          return worked && { name };
+          return worked;
         })
       }
       after={removable && <RemovePageItem kind={KIND} id={id} name={name} to={ADAPTERS_LIST} />}

@@ -110,9 +110,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `want::fulfill`, `want::wanting_better_titles` (`bowerbird-wants/src/want.rs`); `WantProgress::done`, `Scope::closed`, `counts_toward_done`, `WantsBetterReason` (`bowerbird-core/src/want.rs`); `HeldJudgment::judged` (`bowerbird-engine/src/engine.rs`); `open_want!`, `done_want!`, `want::wants_waiting` (`bowerbird-wants/src/want.rs`)
 - **1.7** Removing a film or show takes it out of the library. Neither a scan nor an import brings it back. A setting decides if its files are deleted too (8.5). Files that stay on disk no longer count in the library's number of files and size.
 
-  After you remove it, a notice reads Removed and links to it. Its page and its search result read Removed and offer Add. Add asks for it again and brings it back with any of its files still on disk. The add dialog counts those files under On disk. Matching another request to it also brings it back, and that request takes the place of its canceled one.
+  After you remove it, the Library opens without it. Its page and its search result read Removed and offer Add. Add asks for it again and brings it back with any of its files still on disk. The add dialog counts those files under On disk. Matching another request to it also brings it back, and that request takes the place of its canceled one.
   - Tests: `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed`; `an_import_leaves_a_removed_title_removed`; `a_removed_title_asked_again_adopts_its_kept_file_and_a_better_one_replaces_it`; `an_adopted_title_removed_takes_its_kept_file_back_by_an_add_and_by_a_match`; `a_match_takes_the_place_of_a_canceled_want_and_not_of_an_open_one` (`crates/bowerbird-engine/tests/kept_files.rs`); `a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced`; `a_removed_films_kept_file_is_listed_taken_back_and_ignored` (`crates/bowerbird-engine/tests/kept_files.rs`); `a_removed_film_is_found_as_removed_and_asked_for_again`; `media_path_list_counts_what_each_media_path_holds`
-  - Code: `want::bring_back`; `KEPT_FILES` (`bowerbird-wants/src/want.rs`); `AddDialog` (`ui/src/search.tsx`); `want::known_titles`, `want::by_ids` (`bowerbird-wants/src/want.rs`); `say`, `Notice` (`ui/src/notice.tsx`); `media_file::live_files_by_media_path`
+  - Code: `want::bring_back`; `KEPT_FILES` (`bowerbird-wants/src/want.rs`); `AddDialog` (`ui/src/search.tsx`); `want::known_titles`, `want::by_ids` (`bowerbird-wants/src/want.rs`); `RemoveDialog` (`ui/src/title-dialogs.tsx`); `media_file::live_files_by_media_path`
 - **1.8** The Library lists only films and shows with a file on disk. One you asked for with nothing on disk is listed only on Wants. It joins the Library when its first file arrives and leaves when its last file is gone.
 
   So a film is always exactly one of three things: in the library, asked for with no file yet, or neither.
@@ -254,7 +254,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Searching for a canceled request starts nothing and says Canceled. Picking a release by name reopens it (4.8).
   - Tests: `asking_one_season_of_a_held_show_takes_that_season_alone` (`crates/bowerbird-engine/tests/held_asks.rs`); `a_canceled_want_holding_nothing_lists_canceled` (`crates/bowerbird-wants/src/want.rs`); `a_season_asked_for_is_searched_at_once_and_the_rest_waits` (`crates/bowerbird-engine/tests/asked_again.rs`); `a_canceled_wants_search_result_offers_its_ask_again`; `a_pick_reopens_a_canceled_film_and_takes_it`
-  - Code: `WantState::of_title` (`bowerbird-core/src/want.rs`), read by `summaries` (`bowerbird-wants/src/want.rs`) and `with_states` (`bowerbird-metadata/src/operations.rs`); `TitleSide` (`ui/src/title-side.tsx`); `WantSearch` (`bowerbird-engine/src/operations.rs`); `with_searched_at`, `wants_of_titles` (`bowerbird-wants/src/want.rs`); `ResultRow` (`ui/src/search.tsx`); `searchedNotice` (`ui/src/title-head.tsx`)
+  - Code: `WantState::of_title` (`bowerbird-core/src/want.rs`), read by `summaries` (`bowerbird-wants/src/want.rs`) and `with_states` (`bowerbird-metadata/src/operations.rs`); `TitleSide` (`ui/src/title-side.tsx`); `WantSearch` (`bowerbird-engine/src/operations.rs`); `with_searched_at`, `wants_of_titles` (`bowerbird-wants/src/want.rs`); `ResultRow` (`ui/src/search.tsx`); `searchedNothing` (`ui/src/title-head.tsx`)
 - **1.30** You can add a tag to a film or show on its page. It is kept once you save (1.40). The box offers the tags other films and shows have.
 
   A tag is saved in lowercase, with its words joined by `-`. The page shows that form as you type, so `Favorite Films!!` reads `favorite-films`. A tag you add has at most 40 characters. The page refuses a longer one as you type, and an agent's call is refused too.
@@ -2014,7 +2014,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A tracker you add starts a search for everything missing (3.2), so the Scan step comes before it. Once the scans and the import end, Scan says how many files of Radarr and Sonarr are not found here, when there are any. It holds up nothing. `import_get` also gives what is missing under each media path.
 
-  Setup can end without a media path. Going on, skipping and adding a tracker show no notice, because the page and the steps' line show it. The last of these steps leads to the first step still to do, or to Complete when none is.
+  Setup can end without a media path. The last of these steps leads to the first step still to do, or to Complete when none is.
 
   A step reads Done once its setting is in place:
   - Import, once Radarr or Sonarr is connected, one of them is kept, or an import has their films and shows.
@@ -2356,7 +2356,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   It then reads the clock at up to 40 evenly spaced places, 2 MiB each, and adds up the steady runs between the jumps. The bytes at a jump count at the pace of the steady runs. In the third case it keeps the longer of the two readings. So a file joined from two clips reads the two clips' sum, not about 26 hours.
   - Tests: `a_clock_that_restarts_reads_both_clips_added_up`, `a_restart_that_a_wrap_could_explain_reads_both_clips_added_up`, `a_clock_that_jumps_further_than_its_bytes_hold_reads_both_clips_added_up`, `a_straight_clock_makes_no_sample_read`, `a_clock_that_wraps_once_reads_straight`, `a_straight_clock_of_uneven_pace_reads_last_minus_first` (`crates/bowerbird-files/src/process/mpeg_ts.rs`)
   - Code: `mpeg_ts::read`, `Clocks::sampled` (`crates/bowerbird-files/src/process/mpeg_ts.rs`); `read_headers` (`crates/bowerbird-files/src/process/header_reader.rs`)
-- **8.48** Library Doctor finds wrong files in the library and lets you act on them. Run Doctor in the Organizer (8.40) queues a scan of every media path. The list then sorts Findings first, an order only the Organizer has. When the scan ends, a notice says that Doctor ran and how many findings there are, or that there are none.
+- **8.48** Library Doctor finds wrong files in the library and lets you act on them. Run Doctor in the Organizer (8.40) queues a scan of every media path. The list then sorts Findings first, an order only the Organizer has. When the scan ends, the number of films and shows with findings stands over the button, or No findings. A media path whose scan was refused is named there with the reason.
 
   A finding is one of five:
   - `short`: a film under half its listed running time (8.1).
@@ -2548,13 +2548,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/words.test.ts`, `ui/scripts/tuner.test.ts`; `an_adapter_saved_under_the_id_new_is_refused`, `a_tracker_saved_under_the_id_new_is_refused`, `a_profile_saved_under_the_id_new_is_refused`
   - Waits on #14: a local run, by hand
   - Code: `typedName` (`ui/src/words.ts`); `is_file_stem` (`crates/bowerbird-core/src/id.rs`)
-- **9.21** When a Save or an Add works, a short notice at the bottom of the window says Saved or Added, then fades. If the changed thing has a name, the notice names it. A film or show is a link.
-  - A refused save shows no such notice, and setup shows none (8.12).
+- **9.21** No message pops up to say that an action worked. The page shows the result: the new row, the changed value, or a check beside Save. What the page does not show stands where the action was taken, such as why a search started nothing.
   - Adding from search closes the search.
   - A schedule you start with Run now reads Running until its result shows.
-  - Scan in the library reads Running until the scan ends. Then the notice says Scanned and what the scan found, or why the scan was refused.
+  - Scan in the library reads Running until the scan ends. Then the Library's head says when it was scanned, or why the scan was refused. Activity says what the scan found.
   - Waits on #14: a local run, by hand
-  - Code: `sayDone`, `Notice` (`ui/src/notice.tsx`); `SaveCancel` (`ui/src/save-cancel.tsx`); `Dialog`, `FormPage` (`ui/src/form.tsx`); `DONE_LABEL`, `RUNNING_LABEL` (`ui/src/words.ts`)
+  - Code: `SaveCancel` (`ui/src/save-cancel.tsx`); `Dialog`, `FormPage` (`ui/src/form.tsx`); `searchedNothing` (`ui/src/title-head.tsx`); `DONE_LABEL`, `RUNNING_LABEL` (`ui/src/words.ts`)
 - **9.25** Every list, settings and form page has the same head. The page's name comes first, with one count or state beside it, and tabs sit on the line below. Add stands at the end of a list's heading. A list with no rows shows no column labels. The page of a film or show and the sign-in page have heads of their own.
   - Waits on #14: a local run, by hand
   - Code: `PageHead`, `ListHead` (`ui/src/page-head.tsx`); `FieldKey`, `ListInput` (`ui/src/fields.tsx`)
@@ -2586,7 +2585,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/words.test.ts`
   - Waits on #14: a local run, by hand
   - Code: `ItemTrouble` (`ui/src/common.tsx`); `itemTroubleWord` (`ui/src/words.ts`)
-- **9.32** Red means one of three things: a refusal or a problem, a button that deletes, or a switch or tick that is on. Red never marks the page you are on, a pressed filter, the control you are in, a download in progress, a wanted episode, a level's target or a notice. The film strip on Page not found is the one drawing in red.
+- **9.32** Red means one of three things: a refusal or a problem, a button that deletes, or a switch or tick that is on. Red never marks the page you are on, a pressed filter, the control you are in, a download in progress, a wanted episode or a level's target. The film strip on Page not found is the one drawing in red.
 
   With color off, in the browser's high-contrast mode, these still differ by shape or fill:
   - a switch that is on and one that is off

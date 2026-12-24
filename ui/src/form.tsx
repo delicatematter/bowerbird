@@ -8,19 +8,18 @@ import { FormHold, useFormHold } from "./form-hold";
 import { stopAt, useDraft } from "./fields";
 import { enterStays, Modal } from "./modal";
 import { Link, navigate } from "./router";
-import type { Saved, Submit } from "./notice";
-import { SaveCancel, useSaving, type Saving } from "./save-cancel";
+import { SaveCancel, useSaving, type Saving, type Submit } from "./save-cancel";
 
 type FormProps = {
-  /** What Save reads; Saved or Added follows once it worked. */
+  /** What Save reads. */
   submit: Submit;
   /** False keeps Save disabled: what a refused field does by itself (`FormHold`) needs no word here. */
   ready?: boolean;
   busy?: boolean;
   /** Beside Save and Cancel: what refused the whole save. */
   actions?: ReactNode;
-  /** What it saved, for the Notice, or false when it did not. */
-  onSubmit: () => Promise<Saved>;
+  /** Whether it saved. */
+  onSubmit: () => Promise<boolean>;
   children: ReactNode;
 };
 
@@ -57,7 +56,7 @@ function Buttons(props: FormProps & { saving: Saving; changed?: boolean; onCance
 export function Dialog(
   props: FormProps & { label: string; head?: ReactNode; className?: string; dirty?: boolean; loading?: boolean; onClose: () => void },
 ) {
-  const saving = useSaving(props.submit);
+  const saving = useSaving();
   const hold = useFormHold();
   // While asking: what had focus, to go back to on Keep.
   const [asking, setAsking] = useState<Element | null>();
@@ -127,7 +126,7 @@ type PageParts = { title: ReactNode; summary?: ReactNode; side?: ReactNode; back
  */
 export function FormPage(props: FormProps & PageParts & { changed: boolean; reset?: () => void }) {
   const leave = () => navigate(props.back.to);
-  const saving = useSaving(props.submit);
+  const saving = useSaving();
   const hold = useFormHold();
   const { reset } = props;
   const cancel = reset
@@ -178,7 +177,7 @@ export function Refusals() {
   return draft.failed ? <ErrorBox error={draft.failed} /> : null;
 }
 
-type DraftForm = Omit<FormProps, "busy" | "actions" | "before" | "onSubmit"> & { /** What the Notice names once saved. */ name: string };
+type DraftForm = Omit<FormProps, "busy" | "actions" | "before" | "onSubmit">;
 
 /** A Dialog over a form `DraftProvider`: Save sends its Draft. */
 export function DraftDialog(props: DraftForm & { label: string; head?: ReactNode; dirty?: boolean; loading?: boolean; onClose: () => void }) {
@@ -190,7 +189,7 @@ export function DraftDialog(props: DraftForm & { label: string; head?: ReactNode
       ready={props.ready !== false && draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
-      onSubmit={() => draft.save().then((worked) => worked && { name: props.name, kept: draft.keeps })}
+      onSubmit={() => draft.save()}
     />
   );
 }
@@ -205,7 +204,7 @@ export function DraftPage(props: DraftForm & PageParts) {
       reset={props.submit === "Add" ? undefined : draft.cancel}
       busy={draft.saving}
       actions={<Refusals />}
-      onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
+      onSubmit={() => draft.save()}
     />
   );
 }

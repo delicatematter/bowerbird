@@ -186,13 +186,13 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
       .then(
         () => {
           props.onDone(true);
-          return { name };
+          return true;
         },
         (error: unknown) => {
           const refused = refusedFields(error);
           setErrors(refused);
           if (refused.length === 0) setFailed(toOperationError(error));
-          return false as const;
+          return false;
         },
       )
       .finally(() => setBusy(false));

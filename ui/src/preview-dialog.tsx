@@ -49,7 +49,7 @@ export function previewed(input: SettingsSaveInput): Promise<Going | undefined> 
   });
 }
 
-/** Mounted once, beside the Notice. */
+/** Mounted once, in the app's frame. */
 export function Preview() {
   const [asked, setAsked] = useState<Asked>();
   useEffect(() => {

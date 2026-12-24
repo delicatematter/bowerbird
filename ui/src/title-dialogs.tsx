@@ -5,14 +5,13 @@ import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
 import { ErrorBox, Loading, PathName, Poster, toOperationError, useAction, useLoad, useMediaPaths } from "./common";
 import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
-import { say, titleNamed } from "./notice";
 import { Lengths } from "./pick";
 import { heldRunningSeconds } from "./rematch";
 import { navigate } from "./router";
 import { movedAs } from "./title-draft";
 import { placesOf } from "./title-places";
 import type { OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleRemoveOutput, TitleSearchOutput } from "./types";
-import { MATCHED_NOW, REMOVED_LABEL, countOf, filesMoved, isShow, kindWord, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
+import { MATCHED_NOW, countOf, filesMoved, isShow, kindWord, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
 
@@ -204,10 +203,7 @@ export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; 
     void removing
       .run(
         () => call<TitleRemoveOutput>("title_remove", { title_id: title.id, deletes_files: shown.deletes_files }),
-        () => {
-          say({ word: REMOVED_LABEL, ...titleNamed(title) });
-          navigate("/");
-        },
+        () => navigate("/"),
       )
       .then((removed) => {
         if (removed) return;

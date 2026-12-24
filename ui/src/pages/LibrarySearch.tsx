@@ -3,9 +3,8 @@ import { Fragment, useEffect, useState } from "react";
 import { ActionList } from "../action-list";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Bar, ErrorBox, Loading, useAction } from "../common";
-import { actOnSearch, sayCanceled, searchActive, useLibrarySearch } from "../library-search";
+import { actOnSearch, searchActive, useLibrarySearch } from "../library-search";
 import { useNow } from "../live";
-import { say } from "../notice";
 import { PageHead } from "../page-head";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { Link, navigate, redirect } from "../router";
@@ -15,7 +14,6 @@ import { TUNER_PATH } from "../tuner";
 import type { FoundRelease, LibrarySearchGetOutput, RankedRelease } from "../types";
 import { STATES } from "../states";
 import { LIBRARY_SEARCH_WORDS, NEW_FILES, RELEASE_ROW_LABEL, YOUR_FILES, countOf, dotJoined, reasonWords, sizeLabel, timeLeftLabel, waitingUntilLabel } from "../words";
-import { DOWNLOADS_PATH } from "./Downloads";
 
 export function LibrarySearch() {
   const loaded = useLibrarySearch(true);
@@ -35,15 +33,8 @@ function Searched({ search }: { search: LibrarySearchGetOutput }) {
   const { state, titles, searched, replacements, added, bytes, waits, found, not_searched } = search;
   const done = state === "searched";
   const leave = () => navigate(TUNER_PATH);
-  const apply = () =>
-    void action.run(
-      () => actOnSearch("apply"),
-      ({ started }) => {
-        if (started > 0) say({ word: LIBRARY_SEARCH_WORDS.applied, name: countOf(started, "download"), to: DOWNLOADS_PATH });
-        leave();
-      },
-    );
-  const cancel = () => void action.run(() => actOnSearch("cancel"), () => (sayCanceled(search), leave()));
+  const apply = () => void action.run(() => actOnSearch("apply"), leave);
+  const cancel = () => void action.run(() => actOnSearch("cancel"), leave);
   const missed = titles > 0 ? not_searched.length : 0;
   const left = done || waits ? undefined : timeLeftLabel(search.started_at, searched, titles, now);
   return (

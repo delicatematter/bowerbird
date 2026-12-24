@@ -1,12 +1,11 @@
 // The parts of a Title's page that read more than `title_get`: its search, its Want, its match, its Tags and where it lands.
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { ErrorBox, KindTag, PathName, ReleaseName, useAction, useLoad, useMediaPaths, Year } from "./common";
 import { FieldError } from "./fields";
 import { named } from "./live";
 import { MissedWords, missedMore } from "./missed-words";
-import { say, titleNamed } from "./notice";
 import { hasTag, TAG_MAX_CHARS, tagOf, tagTooLong, typedTag } from "./placement-rules";
 import type { PickAt } from "./release-pick";
 import { offersRematch } from "./rematch";
@@ -34,6 +33,7 @@ import { picksChanged } from "./unmatched";
 import { offers, searchNow } from "./want-actions";
 import {
   METADATA_SOURCE_LABEL,
+  NOT_SEARCHED,
   NO_MEDIA_PATH_LABEL,
   SHOW_STATUS_LABEL,
   durationLabel,
@@ -112,8 +112,8 @@ export function useSearchPlan(title: Title) {
 }
 
 /** Why a search started nothing; Already running only when no other cause holds. */
-export function searchedNotice({ jobs, not_searched }: WantSearchOutput): string | undefined {
-  if (not_searched) return STATES[not_searched].word;
+export function searchedNothing({ jobs, not_searched }: WantSearchOutput): string | undefined {
+  if (not_searched) return `${NOT_SEARCHED}: ${STATES[not_searched].word}`;
   return jobs.length === 0 ? "Already running" : undefined;
 }
 
@@ -123,22 +123,26 @@ export function searchedNotice({ jobs, not_searched }: WantSearchOutput): string
 export function SearchNow(props: { title: Title; want: Want | null; parts: DatedPart[]; planned: Part["id"][]; refused: boolean }) {
   const { title, want, parts, planned, refused } = props;
   const offered = searchNow(want, !isShow(title.kind), parts, planned);
-  return offered && <SearchNowButton title={title} disabled={refused || offered === "off"} />;
+  return offered && <SearchNowButton title={title} state={want?.state} disabled={refused || offered === "off"} />;
 }
 
-/** The one Search now button: the Title's page and a Stopped Want's card draw it. */
-export function SearchNowButton({ title, disabled }: { title: Title; disabled?: boolean }) {
+/** Why a click started nothing stands before the button until its Want's state changes: in a right-aligned row nothing moves (rule 34). */
+function SearchNowButton({ title, state, disabled }: { title: Title; state?: WantState; disabled?: boolean }) {
   const action = useAction();
-  const search = () =>
-    action.run(
+  const [nothing, setNothing] = useState<string>();
+  useEffect(() => setNothing(undefined), [state]);
+  const search = () => {
+    setNothing(undefined);
+    void action.run(
       () => call<WantSearchOutput>("want_search", { title_id: title.id }),
-      (answer) => {
-        const word = searchedNotice(answer);
-        if (word) say({ word, ...titleNamed(title) });
-      },
+      (answer) => setNothing(searchedNothing(answer)),
     );
+  };
   return (
     <>
+      <span className="tone-info" role="status">
+        {nothing}
+      </span>
       <button type="button" disabled={action.pending || disabled} onClick={search}>
         Search now
       </button>

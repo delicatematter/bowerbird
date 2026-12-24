@@ -106,7 +106,7 @@ function Connection({ url, pinned }: { url: string; pinned?: string }) {
             void test();
           }}
         >
-          <DraftDialog label={PROWLARR} name={PROWLARR} submit="Save" onClose={() => setEditing(false)}>
+          <DraftDialog label={PROWLARR} submit="Save" onClose={() => setEditing(false)}>
             <ProwlarrFields />
           </DraftDialog>
         </DraftProvider>

@@ -6,7 +6,7 @@ import { call } from "../api";
 import { Bin } from "../bin";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Checkbox } from "../checkbox";
-import { sayScanEnded } from "../scan";
+import { scanEnd } from "../scan";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
 import { Calculating } from "../film";
@@ -48,7 +48,7 @@ import { FileCopies } from "../file-copies";
 import { liveFindings } from "../library-filter";
 import { GridRow } from "../table-row";
 import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { DOING_LABEL, HDR_SHORT, RUNNING_LABEL, YOUR_FILES, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, shownError } from "../words";
+import { DOING_LABEL, HDR_SHORT, doctorWords, RUNNING_LABEL, YOUR_FILES, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, shownError } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -174,8 +174,6 @@ export function Organizer(props: {
   bar: ReactNode;
   /** After Run Doctor queued its scans: the list sorts findings first. */
   onDoctor: () => void;
-  /** How many findings the Library holds now, read again. */
-  findings: () => Promise<number>;
 }) {
   const choices = useChoices();
   const mediaPaths = useMediaPaths();
@@ -202,7 +200,6 @@ export function Organizer(props: {
       deleting={settings.status === "ready" && deletesFiles(settings.value)}
       bar={props.bar}
       onDoctor={props.onDoctor}
-      findings={props.findings}
       profiles={choices.value.profiles.map((profile) => ({ id: profile.id, tolerance: parseFloat(profile.tolerance) || 0 }))}
       pathIds={mediaPaths.value.media_paths.map((path) => path.media_path_id)}
       tasks={tasks.status === "ready" ? tasks.value.titles : []}
@@ -243,8 +240,6 @@ function Board(props: {
   deleting: boolean;
   bar: ReactNode;
   onDoctor: () => void;
-  /** How many findings the Library holds now, read again. */
-  findings: () => Promise<number>;
   profiles: { id: string; tolerance: number }[];
   pathIds: string[];
   tasks: TitleTasks[];
@@ -440,6 +435,7 @@ function Board(props: {
   const pickedCount = picked.size;
   const countWords = `${pickedCount} picked, ${shown.length} shown`;
   const grid = gridOf(columns);
+  const doctor = useDoctor(props.onDoctor, rows);
 
   return (
     <>
@@ -447,6 +443,7 @@ function Board(props: {
       <div className="organizer-card">
         <div className="organizer-tools" data-over={over || undefined} style={over ? { height: bandHeight } : undefined}>
           <div className="organizer-picks" ref={tools} style={over ? { width: room } : undefined}>
+            {doctor.result}
             <Help
               about="Keys"
               label={countWords}
@@ -464,7 +461,7 @@ function Board(props: {
               None
             </ButtonSecondary>
             <span className="organizer-picks">
-              <RunDoctor onRan={props.onDoctor} found={props.findings} />
+              {doctor.button}
               <ButtonSecondary disabled={pickedCount === 0} onClick={() => setSearching(true)}>
                 {pickedCount > 0 ? `Search ${pickedCount}` : "Search"}
               </ButtonSecondary>
@@ -840,7 +837,7 @@ const searchCount = (items: TaskAdded[] | undefined) => items && countOf(searche
 
 /** The one list of everything Apply does, in groups, and the one confirmation, which covers the removals. */
 function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting: boolean; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
-  const saving = useSaving("Apply", true); // `onQueued` says what was queued.
+  const saving = useSaving();
   const busy = saving.now === "running";
   const [error, setError] = useState<OperationError>();
   const [search, setSearch] = useState(true);
@@ -851,11 +848,11 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
     return call<TaskAddOutput>("task_add", { changes, search }).then(
       (answer) => {
         onQueued(answer, changes);
-        return {};
+        return true;
       },
       (failed: unknown) => {
         setError(toOperationError(failed));
-        return false as const;
+        return false;
       },
     );
   };
@@ -923,7 +920,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
 
 /** What Search asks first: each picked Title it searches for missing and better files, and why one is left out. */
 function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => void }) {
-  const saving = useSaving("Search", true); // Each row says its Task.
+  const saving = useSaving();
   const busy = saving.now === "running";
   const [error, setError] = useState<OperationError>();
   const [asked] = useState(rows);
@@ -946,11 +943,11 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
       () => {
         announceChange();
         onClose();
-        return {};
+        return true;
       },
       (failed: unknown) => {
         setError(toOperationError(failed));
-        return false as const;
+        return false;
       },
     );
   };
@@ -1150,37 +1147,45 @@ function Opened(props: {
   );
 }
 
-/** Run Doctor: a scan of every Media path through the Task queue; the list then sorts findings first, and the notice says how many it found. */
-function RunDoctor({ onRan, found }: { onRan: () => void; found: () => Promise<number> }) {
+/**
+ * Run Doctor: a scan of every Media path through the Task queue; the list then sorts findings first. `result`, what it
+ * came to, stands over the buttons until it runs again. Its line is always there, so nothing moves (rule 34).
+ */
+function useDoctor(onRan: () => void, rows: ListedTitle[]): { button: ReactNode; result: ReactNode } {
   const loaded = useMediaPaths();
   const scan = useAction();
   const [started, setStarted] = useState<LibraryScanOutput>();
+  const [end, setEnd] = useState<ReturnType<typeof scanEnd>>();
   useEffect(() => {
-    if (started && loaded.status === "ready" && sayScanEnded(started, loaded.value.media_paths, found)) setStarted(undefined);
+    const ended = started && loaded.status === "ready" ? scanEnd(started, loaded.value.media_paths) : undefined;
+    if (!ended) return;
+    setEnd(ended);
+    setStarted(undefined);
   }, [started, loaded]);
   const scanning = scan.pending || (loaded.status === "ready" && loaded.value.media_paths.some((media_path) => media_path.scanning));
-  return (
-    <>
-      {scan.error && (
-        <span className="trouble" role="alert">
-          {errorWords(scan.error)}
-        </span>
-      )}
-      <button
-        type="button"
-        disabled={scanning}
-        onClick={() =>
-          void scan.run(
-            () => call<LibraryScanOutput>("library_scan", {}),
-            (answer) => {
-              setStarted(answer);
-              onRan();
-            },
-          )
-        }
-      >
+  const run = () => {
+    setEnd(undefined);
+    void scan.run(
+      () => call<LibraryScanOutput>("library_scan", {}),
+      (answer) => {
+        setStarted(answer);
+        onRan();
+      },
+    );
+  };
+  return {
+    button: (
+      <button type="button" disabled={scanning} onClick={run}>
         {scanning ? RUNNING_LABEL : "Run Doctor"}
       </button>
-    </>
-  );
+    ),
+    result: (
+      <span className="organizer-doctor" role="status">
+        {scan.error && <span className="trouble">{errorWords(scan.error)}</span>}
+        {end?.scanned && <span className="tone-info">{doctorWords(rows.filter((row) => liveFindings(row).length > 0).length)}</span>}
+        {end?.scanned && end.refused && " · "}
+        {end?.refused && <span className="trouble">{end.refused}</span>}
+      </span>
+    ),
+  };
 }

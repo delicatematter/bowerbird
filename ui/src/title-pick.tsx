@@ -6,20 +6,20 @@ import { useClientDown } from "./hard-errors";
 import { touchesTitle } from "./live";
 import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
-import { sayTaken } from "./notice";
 import { openingSeason, type PickAt } from "./release-pick";
 import { ReleasePicker, headWords, useReleaseList } from "./release-picker";
 import type { Picked } from "./title-draft";
 import type { DatedPart, ListedRelease, NotSearched, Part, Title, TitleGetOutput, WantSearchOutput } from "./types";
-import { episodeCode, isShow, seasonLabel, sizeTextLabel, withoutYear } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, WANTED_LABEL, dotJoined, episodeCode, episodesLabel, isShow, seasonLabel, sizeTextLabel, withoutYear } from "./words";
 
 /**
  * Pick Release on a Title or its Want: a film, or a show's season or episode, held or not. A show's season and episode
  * start at `at`, else at `openingSeason`; one opened at a season stays on it. Warnings pass plain Parts, which carry no
- * `out`, and set `at` themselves. With `onChoose` the page takes the Release; else Choose asks for it at once.
+ * `out`, and set `at` themselves. With `onChoose` the page takes the Release; else Choose asks for it at once, and
+ * `onTaken` gets its words: Taken, then the episodes it widened the Want by.
  */
-export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at: PickAt; onClose: () => void; onChoose?: (picked: Picked, season?: number) => void }) {
-  const { title, parts, at, onClose, onChoose } = props;
+export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at: PickAt; onClose: () => void; onChoose?: (picked: Picked, season?: number) => void; onTaken?: (words: string) => void }) {
+  const { title, parts, at, onClose, onChoose, onTaken } = props;
   const show = isShow(title.kind);
   const wanted = parts.filter((part) => part.state !== "skipped" && part.season != null);
   const seasons = [...new Set([...wanted.map((part) => part.season as number), ...(at.season == null ? [] : [at.season])])].sort((a, b) => a - b);
@@ -67,7 +67,7 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
       () => call<WantSearchOutput>("want_search", { title_id: title.id, release_name: picked.name }),
       (answer) => {
         if (answer.not_searched) return setRefused(answer.not_searched);
-        sayTaken(title, answer);
+        onTaken?.(dotJoined([ATTEMPT_OUTCOME_LABEL.taken, answer.widened.length > 0 && `${WANTED_LABEL} ${episodesLabel(answer.widened)}`]));
         onClose();
       },
     );

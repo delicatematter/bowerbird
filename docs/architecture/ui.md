@@ -64,7 +64,7 @@ A page never works out new data from a message. It checks if the message names s
 ### An open tab moves to a new UI at its next page
 **Chose:** every answer names the UI's entry script in `x-bowerbird-ui`. When that is not the script the tab runs, the next page is loaded from the server. It waits while a leave guard or `useCarried` says the page holds unsaved values.
 **Over:** the build's version in the header; a service worker; polling; a line that asks for a reload.
-**Because:** `no-cache` on the page helps only a tab that loads one, and an app that changes pages itself never does. Vite's hash changes only with the UI, so an upgrade of the server alone reloads nothing, and the UI build needs no version. The cost: a Notice shown while going to that page is lost.
+**Because:** `no-cache` on the page helps only a tab that loads one, and an app that changes pages itself never does. Vite's hash changes only with the UI, so an upgrade of the server alone reloads nothing, and the UI build needs no version.
 **Revisit if:** the UI is split into several bundles that load as pages open.
 
 ## Reading and the Live stream
@@ -327,11 +327,11 @@ The search is never narrower than its placeholder. A long account name gives way
 **Over:** a link in the same tab; keeping the dialog's choices in the address.
 **Because:** a dialog's choices are in the page that opened it, and following a link lost them.
 
-### An action's sign is one notice, faded by CSS
-**Chose:** `say` (`ui/src/notice.tsx`) shows one notice, a word and what was touched, fixed at the bottom of the app. A CSS fade ends it, and hovering pauses the fade. The shared form code says Saved or Added for every page. `ScanButton` says Scanned with what was found once each Media path it started has ended, since a scan answers as it starts.
-**Over:** a notice line on each page; a timer in script; a `say` call left to each page.
-**Because:** Remove leaves the page it was pressed on, so its sign must outlive that page. Being fixed, it moves nothing as it goes. The form's type asks for what was saved, so a new form cannot compile without it.
-**Revisit if:** a sign needs more than a word and a link, such as Undo.
+### No message pops up after an action
+**Chose:** the page is the sign that an action worked: its row, its value, or the check beside Save. What the page cannot show, such as why a search started nothing, stands beside the button that was pressed.
+**Over:** one notice at the bottom of the window, faded by CSS.
+**Because:** nearly every notice repeated what the page had just shown, and a failure in it faded before it was read.
+**Revisit if:** an action's result can be seen on no page.
 
 ### A save's edits stay until the page reads them back
 **Chose:** `useSaving` and `SaveButton` (`ui/src/save-cancel.tsx`) draw every save as it runs and ends. A page lets go of its edits after `readBack`: once every load on it has read again, or after 3 seconds.
@@ -341,7 +341,7 @@ The search is never narrower than its placeholder. A long account name gives way
 
 ### A Connect or Check leaves a mark beside its button
 **Chose:** every place that saves and tests a thing at an address is a `ConnectButton` (`ui/src/connect-button.tsx`); a Check of a page's own content is a `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it runs, a spinner covers its word at the button's own size, and the button is busy, not disabled. Its answer is a check, or a cross with the reason: beside a Connect in words, behind a `?` for a Check. A Connect's mark follows what the page itself knows (`known`), also before any click, and goes when what is typed (`typed`) changes. It is then the one place the state shows.
-**Over:** the row's state word alone; a notice; the word changing to Testing.
+**Over:** the row's state word alone; a pop-up message; the word changing to Testing.
 **Because:** an answer often comes too fast to see, and an unchanged state word reads as if nothing happened. A longer word would resize the button. A disabled button looks unavailable.
 **Revisit if:** an answer needs more than passed or failed.
 

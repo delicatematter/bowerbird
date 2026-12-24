@@ -269,7 +269,6 @@ input,
 select,
 textarea,
 .known,
-.notice,
 .filter-check,
 .meta,
 .seasons td,
@@ -1549,41 +1548,6 @@ td .field-error {
   padding-left: calc(10px + var(--space-6));
 }
 
-.notice {
-  margin: 0 var(--space-7) var(--space-6);
-  padding: var(--space-4) var(--space-6);
-  border-radius: var(--radius);
-  background: var(--sunken);
-  box-shadow: inset 2px 0 0 var(--ink);
-}
-
-/* Fixed, so its going moves nothing on the page. It goes only on animationend: a reduced-motion
-   rule must never set `animation: none` on it, or it stays forever. */
-.action-notice {
-  position: fixed;
-  bottom: 24px;
-  left: 50%;
-  z-index: var(--layer-popover);
-  max-width: calc(100vw - 32px);
-  margin: 0;
-  box-shadow:
-    inset 2px 0 0 var(--ink),
-    var(--shadow-float);
-  transform: translateX(-50%);
-  animation: notice-fades 0.4s ease-in 5s forwards;
-}
-
-.action-notice:hover,
-.action-notice:focus-within {
-  animation-play-state: paused;
-}
-
-@keyframes notice-fades {
-  to {
-    opacity: 0;
-  }
-}
-
 /* Kept 1px tall when empty so the observer has something to see. */
 .more-on-scroll {
   display: flex;
@@ -1839,7 +1803,6 @@ td .field-error {
   }
 
   /* Its edge is a shadow, which color off drops. */
-  .notice,
   .dialog:not(.dialog-waiting) {
     outline: 1px solid CanvasText !important;
   }
@@ -2644,7 +2607,14 @@ td .field-error {
 .setting-line-actions {
   display: flex;
   flex: none;
+  align-items: center;
   gap: var(--space-4);
+}
+
+.refused-answer {
+  display: block;
+  margin-top: var(--space-4);
+  min-height: 1lh;
 }
 
 /* The mark of a Settings row, in the gutter. */
@@ -5926,6 +5896,13 @@ li.skipped .setup-step-word {
     padding-left: calc(116px + var(--space-7));
   }
 
+  /* Why a search started nothing goes under the buttons, its room held (rule 34). */
+  .setting-line-actions > [role="status"] {
+    flex-basis: 100%;
+    min-height: 1lh;
+    order: 1;
+  }
+
   /* A show's drafted words wrap to three lines, over a state and its last search in two. */
   .setting-line-stack:has(> span > .pill) {
     min-height: 70px;
@@ -7286,6 +7263,11 @@ td .compare-title .fold {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-5);
+}
+
+.organizer-doctor {
+  flex-basis: 100%;
+  min-height: 1lh;
 }
 
 .organizer-count {

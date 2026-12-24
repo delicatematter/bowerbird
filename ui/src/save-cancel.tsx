@@ -1,17 +1,18 @@
 // The one Save on every page, always with Cancel beside it.
-// Once a save works it says so through the Notice: `onSave` must answer what it saved, or false.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, type Asked } from "./button";
 import { cancelOff } from "./cancel-off";
 import { useHeld } from "./form-hold";
-import { sayDone, type Saved, type Submit } from "./notice";
 import { CHECKING_LABEL, DOING_LABEL, DONE_LABEL } from "./words";
 
 /** How long the check of a save that worked stands. */
 const CHECK_MS = 2000;
 
-/** What a save answers: what it saved, or that it was refused, with why where no field on the page says it. */
-export type Outcome = Saved | { refused: ReactNode };
+/** What a Save button reads. */
+export type Submit = keyof typeof DONE_LABEL;
+
+/** What a save answers: whether it worked, or that it was refused, with why where no field on the page says it. */
+export type Outcome = boolean | { refused: ReactNode };
 
 /**
  * Asked before a save: false stops there with nothing sent, "refused" with the cross of a refused save. The button reads
@@ -26,8 +27,8 @@ export type Saving = {
   run: (work: () => Promise<Outcome>, before?: Before) => Promise<void>;
 };
 
-/** One save's state, for every button that sends it. The Notice says it worked, unless `quiet`. */
-export function useSaving(submit: Submit = "Save", quiet = false): Saving {
+/** One save's state, for every button that sends it. */
+export function useSaving(): Saving {
   const [now, setNow] = useState<Saving["now"]>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -45,11 +46,10 @@ export function useSaving(submit: Submit = "Save", quiet = false): Saving {
     clearTimeout(timer.current);
     setNow("running");
     const outcome = await work().catch(() => false as const);
-    if (!outcome || "refused" in outcome) {
+    if (outcome !== true) {
       setNow({ ok: false, reason: outcome ? outcome.refused : undefined });
       return;
     }
-    if (!quiet) void sayDone(submit, Promise.resolve(outcome));
     setNow({ ok: true });
     timer.current = setTimeout(() => setNow(undefined), CHECK_MS);
   };
@@ -105,7 +105,7 @@ export function SaveCancel(props: {
   className?: string;
   children?: ReactNode;
 }) {
-  const own = useSaving(props.submit);
+  const own = useSaving();
   const saving = props.saving ?? own;
   return (
     <div className={`save-cancel${props.className ? ` ${props.className}` : ""}`}>

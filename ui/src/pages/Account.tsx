@@ -268,7 +268,7 @@ function AddUserDialog({ passwordNeeded, passwords, onClose }: { passwordNeeded:
       dirty={email !== "" || password !== "" || again !== ""}
       busy={pending}
       actions={error && !taken && <ErrorBox error={error} />}
-      onSubmit={() => run(() => call<User>("user_add", password === "" ? { email } : { email, password }), onClose).then((worked) => worked && { name: email })}
+      onSubmit={() => run(() => call<User>("user_add", password === "" ? { email } : { email, password }), onClose)}
       onClose={onClose}
     >
       <Row id="user-email" label="Email" typed={email} required refusal={emailProblem(email) ?? taken}>
@@ -309,8 +309,6 @@ const useTokens = () => useLoad("token_list", () => call<TokenListOutput>("token
 function Tokens() {
   const loaded = useTokens();
   const action = useAction();
-  // `token_list` lists valid Tokens only, so the revoked one is named here.
-  const [revoked, setRevoked] = useState<Token>();
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<TokenAddOutput>();
 
@@ -340,7 +338,6 @@ function Tokens() {
           )
         }
       />
-      {revoked && <p className="notice">Revoked {revoked.name}</p>}
       {action.error && <ErrorBox error={action.error} />}
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
@@ -372,7 +369,7 @@ function Tokens() {
                     {token.expires_at ? <When at={token.expires_at} /> : "Never"}
                   </td>
                   <td className="row-actions">
-                    <BinButton word="Revoke" what={`Token ${token.name}`} onDelete={() => call<Token>("token_remove", { token_id: token.id }).then(setRevoked)} />
+                    <BinButton word="Revoke" what={`Token ${token.name}`} onDelete={() => call<Token>("token_remove", { token_id: token.id })} />
                   </td>
                 </TableRow>
               ))}
@@ -396,7 +393,7 @@ function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) 
       dirty={name !== ""}
       busy={pending}
       actions={error && <ErrorBox error={error} />}
-      onSubmit={() => run(add, onClose).then((worked) => worked && { name })}
+      onSubmit={() => run(add, onClose)}
       onClose={onClose}
     >
       <Row id="token-name" label="Name" typed={name} required refusal={displayNameProblem(name)}>

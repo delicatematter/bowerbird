@@ -34,7 +34,6 @@ Paths are under `ui/src/`.
 | Setup steps | Setup's steps over each of its pages, with what each came to | `SetupSteps` from `setup-steps.tsx` | `--selected` `--selected-ink` `--line-strong` `--success` `--error` `--dim` `--faint` |
 | Page not found | An address that names nothing, on every page | `NotFound` from `not-found.tsx` | `--red` `--beam` `--panel` `--raised` `--page` |
 | Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--error` |
-| Toast | The word after an action is done | `say`, `sayDone`, `sayTaken` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |
 
 ## Settings rows
 

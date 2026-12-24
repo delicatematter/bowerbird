@@ -52,7 +52,6 @@ import type {
 } from "../types";
 import {
   CERTIFICATE_WORDS,
-  DONE_LABEL,
   EXPLAIN_LABEL,
   FILESYSTEM_LABEL,
   FOLDER_STATE_LABEL,
@@ -85,7 +84,6 @@ import {
   shownError,
 } from "../words";
 import { Help, HintScope, tipText } from "../help";
-import { say } from "../notice";
 import { rowClick, TableRow } from "../table-row";
 
 export type SettingsPage = keyof typeof HOMES;
@@ -843,13 +841,12 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const named = configItemWords(kind, id) ?? id;
   const label = adding ? `Add ${one}` : named;
   return back ? (
-    <DraftPage title={adding ? label : id} back={back} name={named} submit={adding ? "Add" : "Save"} ready={ready} after={props.after}>
+    <DraftPage title={adding ? label : id} back={back} submit={adding ? "Add" : "Save"} ready={ready} after={props.after}>
       {body}
     </DraftPage>
   ) : (
     <DraftDialog
       label={label}
-      name={named}
       dirty={dirty}
       submit={adding ? "Add" : "Save"}
       ready={ready}
@@ -1009,7 +1006,7 @@ export function MediaPaths(props: {
     };
     const remove = (id: string, defaults: Record<string, string>) => save(libraryWithout(item, id, defaults), () => props.onRemoved?.(id));
     const change = (kind: string, id: string) =>
-      save({ ...item, [defaultKey(kind)]: id }, () => say({ word: DONE_LABEL.Save, name: `${everyOther(kind)} → ${id}` }));
+      save({ ...item, [defaultKey(kind)]: id });
     // The first place a Media path shows keeps its controls' plain names; a later one names its column.
     const first = new Map<string, string>();
     for (const column of columns) {
@@ -1696,7 +1693,6 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   return (
     <DraftDialog
       label={adding ? "Add Media path" : id}
-      name={id}
       dirty={adding ? !same(added, BLANK_MEDIA_PATH) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}
       ready={id !== "" && folderReady}

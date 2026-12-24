@@ -135,7 +135,7 @@ export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
 /** A Title taken out of the Library; asking for it again brings it back. */
 export const REMOVED_LABEL = "Removed";
 
-/** What a Save or Add button says once its save worked. */
+/** What the check beside a Save or Add button means. */
 export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Add: "Added", Search: "Searching", "Switch to Active": "Switched" } as const;
 
 /** The Tuner's Save, when only its last step failed. */
@@ -154,12 +154,11 @@ export const IMPORTED_LABEL = "Imported";
 /** An onboarding step passed over with Skip. */
 export const SKIPPED_LABEL = "Skipped";
 
-/** A Library scan that ended: its Activity row and its notice. */
+/** A Library scan that ended. */
 export const SCANNED_LABEL = "Scanned";
 
-/** Run Doctor's end, before how many findings the Library holds. */
-export const DOCTOR_RAN_LABEL = "Doctor ran";
-export const NO_FINDINGS = "no findings";
+/** Run Doctor's end, beside its button: the Titles with a finding. */
+export const doctorWords = (titles: number): string => (titles === 0 ? "No findings" : `${countOf(titles, "Title")} with findings`);
 
 /** An onboarding step's mark in the step line. */
 /** The folders an import waits for in setup: their list, and the mark of the step that has it. */
@@ -2422,8 +2421,6 @@ export const LIBRARY_SEARCH_WORDS = {
   holds: "Cancel it to edit these values",
   done: "Library search is done",
   doneHolds: "Apply or cancel it to edit these values",
-  canceled: "Search canceled",
-  applied: "Started",
   notSearched: NOT_SEARCHED,
   /** Why the rest waits: a daily limit used up, or a pause a site asked for. */
   waitsFor: (trackers: string[], why: NotSearched) =>

@@ -23,7 +23,7 @@ export function EditableTitle(props: {
   const [typed, setTyped] = useState<string>();
   const [saved, setSaved] = useState<string>();
   const [refused, setRefused] = useState<string>();
-  const saving = useSaving("Save", true);
+  const saving = useSaving();
   const busy = saving.now === "running";
   const opener = useRef<HTMLButtonElement>(null);
   const returning = useRef(false);
@@ -65,7 +65,7 @@ export function EditableTitle(props: {
       }
       setSaved(typed);
       close(true);
-      return {};
+      return true;
     });
   };
   return (
