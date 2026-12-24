@@ -5,6 +5,7 @@ import { When, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { onChange } from "./live";
 import { say } from "./notice";
+import { scansReached } from "./scan-progress";
 import type { LibraryScanOutput, MediaPathStatus, ScanProgress, ScanRefusal } from "./types";
 import { DOCTOR_RAN_LABEL, NOT_LOADED_LABEL, NO_FINDINGS, RUNNING_LABEL, SCANNED_LABEL, WARNING_KIND_LABEL, countOf, errorWords, scanWords, sizeTextLabel, sizeLabel } from "./words";
 
@@ -14,12 +15,7 @@ export function useScanProgress(): ReadonlyMap<string, ScanProgress> {
   useEffect(
     () =>
       onChange((change) => {
-        if (change.kind === "reload") return setLive(new Map());
-        if (change.kind !== "nudge") return;
-        const { nudge } = change;
-        // At a start and an end what the last scan reached is over.
-        if (nudge.name === "scan") setLive((now) => new Map([...now].filter(([id]) => id !== nudge.media_path_id)));
-        if (nudge.name === "scan_progress") setLive((now) => new Map(now).set(nudge.media_path_id, { files: nudge.files, done: nudge.done ?? undefined }));
+        if (change.kind === "nudge") setLive((now) => scansReached(now, change.nudge));
       }),
     [],
   );

@@ -1,5 +1,6 @@
 // The two film drawings that move while work goes on: the reels of a scan or an import and the strip of a Preview.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { eased } from "./film-ease";
 import { PREVIEW_WORDS, wholeCountOf, wholeNumber } from "./words";
 
 /** Draws the share done, and says whether more is to move. `way`: how far the film went since the last drawing, `run` in all; `dt` in seconds. */
@@ -46,8 +47,7 @@ function useFilm(share: number | undefined, make: (svg: SVGSVGElement) => Draw):
         round = (round + dt) % ROUND;
         shown = Math.min(1, round / FILL);
       } else {
-        shown = goal.current < shown ? goal.current : shown + (goal.current - shown) * (1 - Math.exp(-dt * 12));
-        if (goal.current - shown < 0.0005) shown = goal.current;
+        shown = eased(shown, goal.current, dt);
       }
       const way = SPEED * dt;
       run += way;
