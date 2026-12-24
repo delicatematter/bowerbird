@@ -51,7 +51,7 @@ A copy stuck in the kernel cannot be stopped from user space. The move stops wai
 - its `not_before`, if it has one, is past
 - no Task of its Title runs, and none of its Title comes before it in the order (`waits_behind`)
 - it changes files (`OnFiles::Changes`) and no other such Task and no scan runs
-- it is a scan (`OnFiles::Scans`), fewer than 8 run (`SCANS`), and no Task that changes files runs. While a scan runs, a queued change that could start holds back every new scan
+- it is a scan (`OnFiles::Scans`), fewer than 8 run (`SCANS`), and no Task that changes files runs. While a scan runs or no place is free, a queued change that waits for nothing else holds back every new scan
 - it searches and fewer than 3 such Tasks run (`SEARCHING_PLACES`)
 
 A Task whose stored plan counted no search does not count as searching. One stored with no count does. While three search, `next_queued` reads only Tasks planned with none, through index `task_searches`, so a long list of searching Tasks is never walked.

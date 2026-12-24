@@ -8545,6 +8545,15 @@ button.bin-button:active {
 .scan-paths > li:hover {
   background: var(--row-hover);
 }
+.scan-refused {
+  display: grid;
+  gap: var(--space-5);
+  justify-items: start;
+}
+/* As tall as the Scan button it takes the place of. */
+.scan-refused > .counted-bar {
+  min-height: var(--control);
+}
 .counted-bar {
   display: flex;
   align-items: center;

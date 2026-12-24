@@ -696,7 +696,8 @@ pub(crate) fn decoded(
 /// no search first, then those that wait on one, then bulk kinds ([`Kinds::group`]); each
 /// group in the order queued, an index walk per kind. A kind that changes files is not walked
 /// while a Task on files runs, a scan while one changes them or [`SCANS`] run. While a scan runs
-/// and a change waits only for it, no other scan starts, so the change is next. While every place
+/// or every place is taken, a change that waits holds back every new scan, so scans never keep it
+/// waiting in turn. While every place
 /// is taken only scans are walked. While every searching place is taken, a searching kind's walk
 /// reads only Tasks planned with no search (index `task_searches`). A Task whose `not_before` is
 /// after `now` is not read, and holds nothing. A Task passed over holds its Title, and so does an
@@ -712,7 +713,7 @@ fn next_queued(
     let scans_run = busy.scans > 0;
     let no_scan = busy.changing
         || busy.scans >= SCANS
-        || (scans_run && !busy.full && change_waits(connection, kinds, run, busy, &now)?);
+        || ((scans_run || busy.full) && change_waits(connection, kinds, run, busy, &now)?);
     let (held, walking): (Vec<&str>, Vec<&str>) = (kinds.ahead.iter().chain(&kinds.bulk))
         .partition(|kind| {
             if kinds.scanning.contains(kind) {
@@ -775,8 +776,8 @@ fn next_queued(
     Ok(None)
 }
 
-/// Whether a Task that changes files could start but for the scans that run: queued, and no Task
-/// of its Title runs.
+/// Whether a Task that changes files waits only for the scans that run or for a place: queued, and
+/// no Task of its Title runs.
 fn change_waits(
     connection: &Connection,
     kinds: &Kinds,
@@ -2665,7 +2666,7 @@ mod tests {
     }
 
     /// A change of files waits for the scan that runs and goes before the scan queued ahead of
-    /// it, which then waits for the change.
+    /// it, which then waits for the change. It also does while every place is taken.
     #[tokio::test(start_paused = true)]
     async fn a_change_of_files_runs_beside_no_scan_and_before_the_next() {
         let probed = probed().await;
@@ -2691,6 +2692,31 @@ mod tests {
         assert_eq!(probed.settled_states().await, [Done, Queued, Running]);
         probed.file_probe.permits.add_permits(1);
         assert_eq!(probed.settled_states().await, [Done, Running, Done]);
+
+        let mut titles = Vec::new();
+        for name in ["Birch", "Cedar", "Dogwood", "Elm", "Fir"] {
+            titles.push(probed.title(name).await);
+        }
+        let [others @ .., changed] = &titles[..] else {
+            unreachable!()
+        };
+        let tasks: Vec<(&str, &TitleId)> = others.iter().map(|id| (PROBE, id)).collect();
+        probed.add_each(&tasks).await;
+        assert_eq!(probed.settled_states().await[3..], [Running; 4]);
+        probed.add_each(&[(FILE_PROBE, changed)]).await;
+        probed.add_scans(&["c"]).await;
+        let states = probed.settled_states().await;
+        assert_eq!(
+            states[7..],
+            [Queued, Queued],
+            "beside a scan, no place free"
+        );
+        probed.scan_probe.permits.add_permits(1);
+        let states = probed.settled_states().await;
+        assert_eq!(states[7..], [Queued, Queued], "no scan runs, no place free");
+        probed.probe.permits.add_permits(1);
+        let states = probed.settled_states().await;
+        assert_eq!(states[7..], [Running, Queued], "a place is free");
         probed.release();
         worker.await.unwrap();
     }

@@ -7739,8 +7739,7 @@ mod tests {
         assert!(after.status("media").last_scan.is_some());
     }
 
-    /// `media_path_list` and the stream carry the same numbers: the total once every folder is
-    /// listed, then each file the scan is done with. A sample is settled by its name.
+    /// The total comes once every folder is listed, then each file the scan is done with counts.
     #[tokio::test(start_paused = true)]
     async fn a_scan_counts_the_files_it_is_done_with_against_all_it_found() {
         let dir = tempfile::tempdir().unwrap();

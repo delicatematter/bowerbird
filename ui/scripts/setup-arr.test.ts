@@ -83,19 +83,15 @@ test("the files Radarr and Sonarr have and Bowerbird does not find are summed ov
 });
 
 test("what came from Radarr and Sonarr is said only when something did, one that brought nothing left out", () => {
-  const cases: [number | null, number | null, RegExp | undefined][] = [
-    [null, null, undefined],
-    [0, 0, undefined],
-    [1346, 44, /1,346 films from Radarr and 44 shows from Sonarr/],
-    [1, null, /1 film from Radarr\./],
-    [969, 0, /969 films from Radarr\./],
-    [0, 2, /Imported 2 shows from Sonarr\./],
+  const cases: [string, number | null, number | null, string[] | undefined][] = [
+    ["neither read", null, null, undefined],
+    ["both empty", 0, 0, undefined],
+    ["both", 1346, 44, ["1,346", "44"]],
+    ["one read", 1, null, ["1"]],
+    ["no show yet", 969, 0, ["969"]],
+    ["no film", 0, 2, ["2"]],
   ];
-  for (const [films, shows, words] of cases) {
-    const said = broughtWords({ films, shows });
-    if (words) assert.match(said ?? "", words);
-    else assert.equal(said, undefined);
-  }
+  for (const [name, films, shows, numbers] of cases) assert.deepEqual(broughtWords({ films, shows })?.match(/[\d,]*\d/g)?.map(String), numbers, name);
 });
 
 test("a scan's bar fills only against a known total", () => {

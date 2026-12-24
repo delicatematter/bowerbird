@@ -77,9 +77,10 @@ function ImportRan({ state }: { state: ImportGetOutput }) {
   );
 }
 
-/** One Media path: its name, its folder and how far its scan is, or why it cannot be read. */
+/** One Media path: its name, its folder and how far its scan is. Why it could not be read stays until a scan ends, so Scan moves nothing. */
 function PathScan({ path, live }: { path: MediaPathStatus; live?: ScanProgress }) {
-  const refused = path.scanning ? undefined : path.refused;
+  const { refused } = path;
+  const bar = <CountedBar {...scanShown(path, live)} />;
   return (
     <li>
       <span>
@@ -89,14 +90,14 @@ function PathScan({ path, live }: { path: MediaPathStatus; live?: ScanProgress }
         </span>
       </span>
       {refused ? (
-        <span className="import-state">
+        <span className="scan-refused">
           <span className="tone-error">
             {refusalLabel(refused)} · {refusalWords(refused)}
           </span>
-          <ScanButton mediaPath={path.media_path_id} />
+          {path.scanning ? bar : <ScanButton mediaPath={path.media_path_id} />}
         </span>
       ) : (
-        <CountedBar {...scanShown(path, live)} />
+        bar
       )}
     </li>
   );

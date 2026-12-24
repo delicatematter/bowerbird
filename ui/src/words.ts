@@ -263,12 +263,12 @@ export const nameAndYear = (name: string, year?: number | null) =>
 /** Pieces of one line joined by " · ", empty ones left out, so no line ends on a separator. */
 export const dotJoined = (pieces: (string | false | null | undefined)[]) => pieces.filter(Boolean).join(" · ");
 
-/** "1 episode", "4 releases": every count says what it counts. */
 export const wholeNumber = (n: number): string => n.toLocaleString("en-US");
 
 /** `countOf` for a number that may pass a thousand: "1,297 files". */
 export const wholeCountOf = (n: number, one: string): string => `${wholeNumber(n)} ${n === 1 ? one : `${one}s`}`;
 
+/** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Removing a Title asks this wherever it is offered, from `title_remove`'s plan. With no plan, no files sentence. */

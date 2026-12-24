@@ -394,7 +394,7 @@ A custom property set outside the theme block.
 
 Two steps of setup break a first rule by design, and nothing else may cite them:
 
-- **Scan** (first rules 3 and 8, rules 10 and 32) holds how far each Media path's scan is and, under them, what is on disk, because that list is what the scans found. Its Import bar stays at the window's bottom. The Media paths stand two to a line, with an odd last one alone at the left, since each has only a bar and one fact. After an import from Radarr or Sonarr, one sentence on the page says why the disk is scanned too.
+- **Scan** (first rules 3 and 8, rules 10, 25 and 32) holds how far each Media path's scan is and, under them, what is on disk, because that list is what the scans found. Its Import bar stays at the window's bottom. The Media paths stand two to a line, with an odd last one alone at the left, since each has only a bar and one fact. The bar stands for the spinner of a running row. After an import from Radarr or Sonarr, one sentence on the page says why the disk is scanned too.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows.
 
 What `design-check` lets through, each with its reason:
