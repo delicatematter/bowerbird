@@ -5969,6 +5969,11 @@ li.skipped .setup-step-word {
     align-content: start;
   }
 
+  /* The buttons stand at the bottom, as under what takes its place. */
+  .title-preview > .calculating {
+    margin-bottom: auto;
+  }
+
   .add-dialog > .actions {
     bottom: 0;
     margin: 0 -16px -16px;
@@ -7334,17 +7339,13 @@ table.file-copies .file-copies-path {
   font: inherit;
 }
 
-/* As wide calculating as with its rows: the numbers arrive in place. */
+/* Wide enough for two Release names, and as wide while it calculates: the numbers arrive in place. */
 .preview-dialog {
-  width: min(440px, 100%);
-}
-
-/* Wide enough for two Release names. */
-.preview-dialog.wide {
   width: min(1040px, 100%);
 }
 
 .preview-dialog > p {
+  min-height: 72px;
   margin: 0;
 }
 
@@ -7410,11 +7411,14 @@ table.file-copies .file-copies-path {
   justify-content: flex-end;
 }
 
-/* As tall as the two rows that replace it, so no button moves (rule 34). */
-.preview-dialog > .loading {
+/* What takes its place is as tall at the least, so no button moves up (rule 34). */
+.calculating {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
   min-height: 72px;
   margin: 0;
-  padding: 0;
+  color: var(--dim);
 }
 
 .organizer-dialog {
@@ -7427,6 +7431,7 @@ table.file-copies .file-copies-path {
 }
 
 .apply-list {
+  min-height: 72px;
   max-height: 60vh;
   overflow-y: auto;
 }
@@ -8395,11 +8400,12 @@ button.bin-button:active {
 }
 
 /* The Import screen and setup's steps. */
+/* As tall as an import's reels, so the table stays in place when one starts. */
 .import-band {
   display: flex;
   align-items: center;
   gap: var(--space-5);
-  min-height: var(--control);
+  min-height: 56px;
   margin-bottom: var(--space-5);
 }
 .import-band > .import-bulk {
@@ -8483,6 +8489,8 @@ button.bin-button:active {
 @media (max-width: 40rem) {
   .import-band {
     flex-wrap: wrap;
+    /* Its controls take two lines there. */
+    min-height: calc(2 * var(--control) + var(--space-5));
   }
 }
 @media (max-width: 45rem) {
@@ -8571,4 +8579,76 @@ button.bin-button:active {
 }
 .saved-paths {
   margin-top: var(--space-7);
+}
+
+/* The film drawings (film.tsx): an import's reels and a Preview's strip. */
+.reels,
+.film-strip {
+  flex: none;
+  display: block;
+  height: 56px;
+}
+/* As wide as a scan's bar, so the counts beside both line up. */
+.reels {
+  width: 140px;
+}
+.film-strip {
+  width: 188px;
+}
+.import-reels {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+.film-dark {
+  fill: var(--black);
+}
+.reel-film {
+  fill: var(--beam);
+}
+.reel-strip {
+  stroke: var(--beam);
+  stroke-width: 4;
+}
+.reel-holes {
+  stroke: var(--black);
+  stroke-width: 1.6;
+  stroke-dasharray: 2 3;
+}
+.reel-rim {
+  fill: none;
+  stroke: var(--faint);
+  stroke-width: 2;
+}
+.reel-spoke {
+  stroke: var(--stack-plate);
+  stroke-width: 3;
+}
+.reel-hub {
+  fill: var(--faint);
+}
+.reel-done > circle {
+  fill: var(--black);
+  stroke: var(--selected);
+  stroke-width: 2;
+}
+.reel-done > path {
+  fill: none;
+  stroke: var(--success);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.strip-film {
+  fill: var(--line-strong);
+}
+.strip-part {
+  fill: var(--stack-plate);
+}
+.strip-frame > :first-child {
+  fill: var(--beam);
+  fill-opacity: 0.78;
+}
+.strip-frame > :last-child {
+  fill: var(--white);
 }

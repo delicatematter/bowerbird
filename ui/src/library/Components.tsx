@@ -19,6 +19,7 @@ import { ResetIconButton } from "../icons";
 import { NotFound } from "../not-found";
 import { PageHead } from "../page-head";
 import type { Plan } from "../preview";
+import { Calculating, ImportReels } from "../film";
 import { PreviewDialog } from "../preview-dialog";
 import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
@@ -481,6 +482,12 @@ export function Components() {
           </button>
           {going && <GoActiveDialog plan={PLAN} onClose={() => setGoing(false)} onSwitch={async () => false} />}
         </Part>
+        <Part name="Calculating" from="film.tsx">
+          <Calculating />
+          {[0, 0.5, 1].map((share) => (
+            <Calculating key={share} share={share} />
+          ))}
+        </Part>
         <Part name="PreviewDialog" from="preview-dialog.tsx">
           <button type="button" className="primary" onClick={() => setPreviewing(true)}>
             Preview
@@ -541,6 +548,11 @@ export function Components() {
               <TitleCard key={card.title.id} summary={card} to="#" />
             ))}
           </ul>
+        </Part>
+        <Part name="ImportReels" from="film.tsx">
+          {[0, 1655, 3310].map((done) => (
+            <ImportReels key={done} done={done} of={3310} unit="Title" />
+          ))}
         </Part>
         <Part name="Bar" from="common.tsx">
           <div className="part-bars">

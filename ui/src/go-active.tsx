@@ -4,8 +4,10 @@ import { ActionList, type ActionGroup } from "./action-list";
 import { call } from "./api";
 import { ErrorBox, toOperationError, useLoad } from "./common";
 import { planGroups, storageChange } from "./compare";
+import { Calculating } from "./film";
 import { Dialog } from "./form";
 import { useMissing } from "./hard-errors";
+import { leastWait } from "./least-wait";
 import { restarted } from "./live";
 import type { Saved } from "./notice";
 import { saveSettings } from "./settings-save";
@@ -17,7 +19,7 @@ import { GO_ACTIVE_WORDS, countOf, dotJoined, nameAndYear, signedSize, sizeLabel
 export function GoActive({ onClose, onSwitched }: { onClose: () => void; onSwitched?: () => void }) {
   const plan = useLoad(
     "shadow_plan",
-    () => call<ShadowPlanOutput>("shadow_plan", {}),
+    () => leastWait(call<ShadowPlanOutput>("shadow_plan", {})),
     (change) => change.kind === "event" && change.event.name === "release_shadowed",
   );
   const [refused, setRefused] = useState<OperationError>();
@@ -36,17 +38,18 @@ export function GoActive({ onClose, onSwitched }: { onClose: () => void; onSwitc
   };
   const failed = plan.status === "failed" ? plan.error : refused;
   return (
-    <GoActiveDialog plan={plan.status === "ready" ? plan.value : undefined} missing={useMissing()} onClose={onClose} onSwitch={switchToActive}>
+    <GoActiveDialog plan={plan.status === "ready" ? plan.value : undefined} calculating={plan.status === "loading"} missing={useMissing()} onClose={onClose} onSwitch={switchToActive}>
       {failed && <ErrorBox error={failed} />}
     </GoActiveDialog>
   );
 }
 
-/** The dialog alone, drawn from `plan`; Loading until it is given. */
-export function GoActiveDialog(props: { plan?: ShadowPlanOutput; /** What keeps Active from downloading, a sentence each. */ missing?: string[]; onClose: () => void; onSwitch: () => Promise<Saved>; children?: ReactNode }) {
+/** The dialog alone, drawn from `plan`. */
+export function GoActiveDialog(props: { plan?: ShadowPlanOutput; calculating?: boolean; /** What keeps Active from downloading, a sentence each. */ missing?: string[]; onClose: () => void; onSwitch: () => Promise<Saved>; children?: ReactNode }) {
   const { plan, missing = [] } = props;
   return (
-    <Dialog label={GO_ACTIVE_WORDS.title} className="go-active" submit="Switch to Active" loading={!plan} onClose={props.onClose} onSubmit={props.onSwitch} actions={props.children}>
+    <Dialog label={GO_ACTIVE_WORDS.title} className="go-active" submit="Switch to Active" ready={!!plan} onClose={props.onClose} onSubmit={props.onSwitch} actions={props.children}>
+      {props.calculating && <Calculating />}
       {plan && (
         <>
           {missing.length > 0 && (

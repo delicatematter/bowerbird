@@ -8,6 +8,7 @@ import { announceChange, Bar, Empty, ErrorBox, KindMark, Loading, Spinner, toOpe
 import { FieldError } from "./fields";
 import { FileCopies } from "./file-copies";
 import { keepChange } from "./file-keep";
+import { ImportReels } from "./film";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { useMatches } from "./import-matches";
@@ -157,7 +158,10 @@ export function ImportScreen({ setup, also }: { setup?: { onSkip: () => void; on
             <>
               <div className="import-band">
                 {run ? (
-                  <Progress label="Importing" done={run.done} total={run.total} />
+                  <span className="import-progress" role="status">
+                    <span className="tone-info">Importing</span>
+                    <ImportReels done={run.done} of={run.total} />
+                  </span>
                 ) : (
                   <>
                     <span className="organizer-count">
@@ -261,7 +265,7 @@ export function ImportScreen({ setup, also }: { setup?: { onSkip: () => void; on
   );
 }
 
-export function Progress({ label, done, total }: { label: string; done: number; total: number }) {
+function Progress({ label, done, total }: { label: string; done: number; total: number }) {
   return (
     <span className="import-progress" role="status" aria-label={`${label} ${done} of ${total}`}>
       <span className="tone-info">{label}</span>

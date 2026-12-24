@@ -120,7 +120,8 @@ Paths are under `ui/src/`.
 | Kind | Film or show by shape | `KindTag`, `KindMark` from `common.tsx` | `--kind` `--dim` |
 | Names | Never an id on a page | `TrackerName` from `tracker-names.tsx`; `ReleaseName`, `PathName` from `common.tsx` | `--mono` |
 | Progress | Frames held and fetching | `Frames`, `Bar`, `DownloadBar` from `common.tsx` | `--film-frame` `--selected` `--beam` `--line-faint` |
-| Counted work | How far a scan or an import is: a short bar, then its numbers | `CountedBar` from `common.tsx` | as Progress |
+| Counted work | How far a scan is: a short bar, then its numbers | `CountedBar` from `common.tsx` | as Progress |
+| Running import | How far an import is, wherever it shows: two film reels, then its count | `ImportReels` from `film.tsx` | `--beam` `--black` `--faint` `--stack-plate` `--selected` `--success` |
 
 ## Dialogs
 
@@ -129,7 +130,8 @@ Paths are under `ui/src/`.
 | Dialog | A form over the page; asks before dropping edits | `Dialog`, `DraftDialog` from `form.tsx` | `--panel` `--radius` `--line-strong` `--shadow-dialog` `--scrim` `--layer-dialog` |
 | Agent Instructions | The text that tells an agent how to add or change an Adapter, selected, with Copy and Close | `AgentInstructions` from `agent-instructions.tsx` | as above |
 | Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` | as above |
-| Preview | What a save would change, estimated, asked before it is saved; it reads Calculating… until the numbers are known. Only the Tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
+| Preview | What a save would change, estimated, asked before it is saved. Only the Tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
+| Calculating | What a dialog shows while it works out what a change will do: a strip of film that fills, for 1 second at the least | `Calculating` from `film.tsx`; its answer goes through `leastWait` from `least-wait.ts` | `--line-strong` `--black` `--stack-plate` `--beam` `--white` `--dim` |
 | Start searches switch | Whether a change of many Titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` | `Checkbox` tokens, `--dim` |
 | Title Preview | What a Title page's save will do, and nothing it will not; red Save and delete when files go | `TitlePreviewDialog` from `title-preview.tsx` | `Dialog` tokens, `--error` |
 | Go Active | Shadow's plan before the switch to Active | `GoActive`, `GoActiveDialog` from `go-active.tsx` | `Dialog` tokens, `ActionList` tokens |

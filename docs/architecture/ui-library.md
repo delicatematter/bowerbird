@@ -160,7 +160,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** one Title can have two Wants.
 
 ### The page is a draft until Save
-**Chose:** every setting edits a draft (`ui/src/title-draft.ts`). Preview sends `title_save` with `plan`, and the dialog lists only what will be done: searches, downloads, moves, deletes, stops and settings. Its Save sends the same input without `plan`. All of it is saved, or none. A refused plan opens a dialog with the reasons, and each also stands under its line.
+**Chose:** every setting edits a draft (`ui/src/title-draft.ts`). Preview sends `title_save` with `plan`, and the dialog lists only what will be done: searches, downloads, moves, deletes, stops and settings. Its Save sends the same input without `plan`. All of it is saved, or none. A refused plan shows its reasons in the same dialog, and each also stands under its line.
 **Over:** each control saving as it changes; listing what stays the same; searching the Trackers for the preview; a question per change.
 **Because:** the page works as Settings does. What will not change is noise in a preview, and a search before Save would cost calls for a plan nobody may accept.
 **Revisit if:** most saves are one change, so the second click costs more than it tells.

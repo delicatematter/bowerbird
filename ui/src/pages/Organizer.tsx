@@ -9,9 +9,11 @@ import { Checkbox } from "../checkbox";
 import { sayScanEnded } from "../scan";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
+import { Calculating } from "../film";
 import { Help } from "../help";
 import { HitAndRuns } from "../hit-and-runs";
 import { HINTS } from "../hints";
+import { leastWait } from "../least-wait";
 import { Modal } from "../modal";
 import { SaveButton, useSaving } from "../save-cancel";
 import { StartSearches } from "../start-searches";
@@ -859,6 +861,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   };
   const moved = plan.moves.reduce((sum, { row }) => sum + row.bytes, 0);
   const { planned, failed } = usePlanned(plan);
+  const calculating = !planned && !failed;
   const shown = error ?? failed;
   const searches = planned ? searchesOf(Object.values(planned).flat()) : 0;
   const deletes = (i: number) => planned?.removals[i]?.deletes_files;
@@ -867,32 +870,36 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   const deletesSome = planned ? planned.removals.some((one) => one.deletes_files ?? deleting) : deleting;
   const removalFiles = removalFilesWords(bytesWhere(true), bytesWhere(false));
   return (
-    <Modal label="Apply" className="organizer-dialog" busy={busy} onClose={onClose}>
+    <Modal label="Apply" className="organizer-dialog" busy={busy || calculating} onClose={onClose}>
       <h2>Apply</h2>
-      <div className="apply-list">
-        <Group
-          head={dotJoined([`Profiles · ${plan.profiles.length}`, searchCount(planned?.profiles)])}
-          lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])}
-        />
-        <Group
-          head={dotJoined([`Locked · ${plan.locks.length}`, searchCount(planned?.locks)])}
-          lines={plan.locks.map(({ row, to }) => [row, to ? "Lock" : "Unlock"])}
-        />
-        <Group
-          head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
-          lines={plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])}
-        />
-        <Group head={dotJoined([`${deletesSome ? "Deletions" : "Removals"} · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
-        <Group head={`Replace · ${plan.replaces.length}`} lines={plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])} />
-        <Group
-          head={`Ignore · ${plan.ignores.length}`}
-          lines={plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])}
-        />
-        <Group
-          head={`Keep · ${plan.keeps.length}`}
-          lines={plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])}
-        />
-      </div>
+      {calculating ? (
+        <Calculating />
+      ) : (
+        <div className="apply-list">
+          <Group
+            head={dotJoined([`Profiles · ${plan.profiles.length}`, searchCount(planned?.profiles)])}
+            lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])}
+          />
+          <Group
+            head={dotJoined([`Locked · ${plan.locks.length}`, searchCount(planned?.locks)])}
+            lines={plan.locks.map(({ row, to }) => [row, to ? "Lock" : "Unlock"])}
+          />
+          <Group
+            head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
+            lines={plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])}
+          />
+          <Group head={dotJoined([`${deletesSome ? "Deletions" : "Removals"} · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
+          <Group head={`Replace · ${plan.replaces.length}`} lines={plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])} />
+          <Group
+            head={`Ignore · ${plan.ignores.length}`}
+            lines={plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])}
+          />
+          <Group
+            head={`Keep · ${plan.keeps.length}`}
+            lines={plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])}
+          />
+        </div>
+      )}
       <HitAndRuns lines={[...(planned?.locks ?? []), ...(planned?.removals ?? [])].flatMap((one) => one.hit_and_run ?? [])} />
       {searches > 0 && <StartSearches on={search} count={countOf(searches, "search", "searches")} disabled={busy} onChange={setSearch} />}
       {shown && <ErrorBox error={shown} />}
@@ -901,7 +908,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
           <Confirm action={busy ? DOING_LABEL.Apply : `Apply and ${deletesSome ? "delete" : "remove"} ${countOf(removals, "Title")}`} back="Cancel" onConfirm={() => void saving.run(apply)} onBack={onClose} busy={busy} refused={!planned} as="div" />
         ) : (
           <>
-            <SaveButton submit="Apply" saving={saving} onSave={apply} />
+            <SaveButton submit="Apply" saving={saving} disabled={calculating} onSave={apply} />
             <button type="button" disabled={busy} onClick={onClose}>
               Cancel
             </button>
@@ -923,7 +930,7 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
     call<TaskAddOutput>("task_add", { changes: asked.map(({ title }): AddedChange => ({ kind: "title.search", title_id: title.id })), plan, search: !plan });
   useEffect(() => {
     let current = true;
-    add(true).then(
+    leastWait(add(true)).then(
       ({ items }) => current && setPlanned(items),
       (failed: unknown) => current && setError(toOperationError(failed)),
     );
@@ -949,7 +956,7 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
   const searched = asked.filter((_, i) => planned && !refused(i));
   const left = asked.flatMap((row, i): [ListedTitle, string][] => (refused(i) ? [[row, refused(i) ?? ""]] : []));
   return (
-    <Modal label="Search" className="organizer-dialog" busy={busy} onClose={onClose}>
+    <Modal label="Search" className="organizer-dialog" busy={busy || (!planned && !error)} onClose={onClose}>
       <h2>Search</h2>
       {planned ? (
         <div className="apply-list">
@@ -957,7 +964,7 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
           <Group head={`Not searched · ${left.length}`} lines={left} />
         </div>
       ) : (
-        !error && <Loading />
+        !error && <Calculating />
       )}
       {error && <ErrorBox error={error} />}
       <div className="apply-actions">
@@ -998,7 +1005,7 @@ function usePlanned(plan: Plan): { planned?: Planned; failed?: OperationError } 
     const asked = JSON.parse(changes) as AddedChange[];
     if (asked.length === 0) return;
     let current = true;
-    call<TaskAddOutput>("task_add", { changes: asked, plan: true }).then(
+    leastWait(call<TaskAddOutput>("task_add", { changes: asked, plan: true })).then(
       (answer) => {
         if (!current) return;
         const ends = [profiles, locks, moves, removals, replaces, ignores].reduce<number[]>((at, count) => [...at, (at.at(-1) ?? 0) + count], []);
