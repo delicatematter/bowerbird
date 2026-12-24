@@ -126,7 +126,7 @@ export function UnseenFolders({ unseen, onPlaced }: { unseen: UnseenFolder[]; on
                     </span>
                   </td>
                   <td data-label="Folder">
-                    <input type="text" aria-label={`Folder for ${one.folder}`} spellCheck={false} disabled={out} value={path} onChange={(event) => change(one, { path: event.target.value })} />
+                    <input type="text" className="text-long" aria-label={`Folder for ${one.folder}`} spellCheck={false} disabled={out} value={path} onChange={(event) => change(one, { path: event.target.value })} />
                     {why && (
                       <FieldError aside={held} held={held}>
                         {why}

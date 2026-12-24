@@ -148,6 +148,7 @@ function Slots({ saved, kinds, onSaved }: { saved: unknown; kinds: readonly stri
                   </span>
                   <input
                     type="text"
+                    className="text-long"
                     aria-label={`Folder for ${kindsWord(kind)}`}
                     autoFocus={at === 0}
                     spellCheck={false}

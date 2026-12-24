@@ -89,9 +89,12 @@
 
   --gutter: clamp(16px, 3.6vw, 72px);
   --max: 1600px;
-  /* Rule 44: the one width of a number box and of a text box; the px are its padding and border. */
+  /* Rule 44: the width of each kind of input; the px are its padding and border. */
   --number-box: calc(7ch + 26px);
   --text-box: 15rem;
+  --long-box: 24rem;
+  --search-box: 22rem;
+  --filter-box: 10.75rem;
 
   color-scheme: dark;
   background: var(--black);
@@ -610,6 +613,34 @@ textarea {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--sunken);
+}
+
+/* Rule 44: an input's kind sets its width, here and nowhere else. It gives way only where its place is narrower. */
+input,
+select {
+  width: var(--text-box);
+  min-width: 0;
+  max-width: 100%;
+}
+
+input.text-long {
+  width: var(--long-box);
+}
+
+input[type="search"] {
+  width: var(--search-box);
+}
+
+.filter-fields input,
+.filter-fields select {
+  width: var(--filter-box);
+}
+
+input.year,
+input.tuner-number,
+.unit-input input {
+  flex: none;
+  width: var(--number-box);
 }
 
 /* Meets 4.5:1 on a field. Italic: dimmer alone read as a disabled field. */
@@ -1227,7 +1258,7 @@ main {
  * only once the search is at its least. */
 .search {
   position: relative;
-  flex: 0 100000 clamp(200px, 26vw, 460px);
+  flex: 0 100000 var(--search-box);
   min-width: 16rem;
   margin-left: auto;
 }
@@ -1889,16 +1920,6 @@ td .field-error {
   margin-bottom: var(--space-8);
 }
 
-.toolbar input {
-  flex: 0 1 280px;
-  min-width: 10rem;
-}
-
-.toolbar input.year {
-  flex: 0 0 var(--number-box);
-  min-width: 0;
-}
-
 .segmented {
   display: inline-flex;
   gap: 0;
@@ -1954,14 +1975,7 @@ td .field-error {
 .toolbar .text-filter {
   display: flex;
   flex-direction: column;
-  flex: 0 1 280px;
-  min-width: 10rem;
-}
-
-/* Undoes `.toolbar input`: the span above sizes the box. */
-.toolbar .text-filter input {
-  flex: none;
-  min-width: 0;
+  max-width: 100%;
 }
 
 .toolbar:has(.text-filter .field-error) {
@@ -1988,12 +2002,6 @@ td .field-error {
 
 .filters-open {
   gap: var(--space-3);
-}
-
-/* One width for every text filter (rule 44), so nine filters fit one row at 1400 px (rule 33). */
-.filter-fields .text-filter {
-  flex: 0 0 8rem;
-  min-width: 0;
 }
 
 /* An empty text filter reads "Any Tag" as its neighbor menus read "Any quality". */
@@ -2539,10 +2547,6 @@ td .field-error {
   background: var(--pending);
 }
 
-.setting-line select {
-  width: var(--text-box);
-}
-
 .setting-line .profile-pick-line {
   column-gap: var(--space-7);
 }
@@ -2586,9 +2590,6 @@ td .field-error {
 }
 
 .setting-line .toolbar input {
-  flex: none;
-  width: var(--text-box);
-  min-width: 0;
   min-height: var(--control-s);
   padding-inline: var(--space-5);
 }
@@ -2860,10 +2861,6 @@ td .field-error {
 .remove-files {
   display: grid;
   gap: var(--space-3);
-}
-
-.move-dialog select {
-  min-width: var(--text-box);
 }
 
 .dialog.pick-dialog {
@@ -3605,10 +3602,9 @@ tr.arrived {
   gap: var(--space-3) var(--space-6);
 }
 
-/* Never narrower than the chosen name: the Profiles link wraps first. */
+/* The Profiles link wraps before the select gives way. */
 .profile-select select {
   flex: none;
-  max-width: 100%;
 }
 
 /* Its own width, under the Profile select. */
@@ -4081,7 +4077,8 @@ td .download {
 
 .rule-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  /* Both boxes give way alike in a narrow dialog. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
 }
@@ -4121,10 +4118,6 @@ td .download {
   display: inline-flex;
   align-items: center;
   gap: var(--space-5);
-}
-
-.search-for input {
-  width: min(26rem, 100%);
 }
 
 .probe-line {
@@ -4411,10 +4404,6 @@ td .download {
   margin: 0 0 var(--space-4);
 }
 
-.toolbar.add-item input {
-  flex-basis: 320px;
-}
-
 /* Rule 61: a group's rows pack two to a line when two fit: its own widest key beside its widest kind of control;
    420px: never three. No percentage track: Chrome then sizes the fit-content page wrong. */
 .settings-form {
@@ -4663,29 +4652,19 @@ button.tip-value:active {
   min-width: 0;
 }
 
-.field-value > input:not(.tuner-number),
-.field-value > .secret,
-.secret input,
-.map-row input:not(.map-key) {
-  flex: 1;
-  min-width: min(12rem, 100%);
-  max-width: 560px;
+/* It gives way before Reset wraps under it. */
+.field-value > input.text-long {
+  flex: 1 1 var(--text-box);
+  max-width: var(--long-box);
 }
 
-.field-value > input:not(.text-long, .tuner-number),
 .field-value > .secret {
-  flex: 0 1 var(--text-box);
-}
-
-/* One width, a long option cut, so a long Media path neither widens the row nor pushes Reset under it. */
-select {
-  max-width: 100%;
-  text-overflow: ellipsis;
-}
-
-.field-value > select {
-  flex: 0 1 var(--text-box);
   min-width: 0;
+}
+
+/* A long option is cut, so a long Media path neither widens the row nor pushes Reset under it. */
+select {
+  text-overflow: ellipsis;
 }
 
 /* In a Settings row the select gives way before Reset does: Reset stays on its input's line. */
@@ -4703,8 +4682,6 @@ select {
 
 .field-value > .profile-select select {
   flex: 0 1 auto;
-  width: var(--text-box);
-  min-width: 6rem;
 }
 
 /* Reset sits right after its control. */
@@ -4719,10 +4696,6 @@ select {
 
 .field-value > .secret + button {
   flex: none;
-}
-
-.facts dd > select {
-  width: min(var(--text-box), 100%);
 }
 
 /* A refusal under the input makes the row taller: the key stays level with the input. */
@@ -4777,12 +4750,6 @@ select {
   width: 100%;
 }
 
-.list-row > input,
-.list-row > select {
-  flex: 0 1 var(--text-box);
-  min-width: 8rem;
-}
-
 .list-input > .table-scroll {
   max-width: 100%;
 }
@@ -4811,13 +4778,6 @@ select {
   align-items: center;
   gap: var(--space-4);
   width: 100%;
-}
-
-.map-key,
-.map-row > select,
-.probe-line > select,
-table.rows select {
-  width: var(--text-box);
 }
 
 .item-editor {
@@ -5170,6 +5130,11 @@ main:only-child > .not-found {
   padding-block: clamp(24px, 25vh, 280px) var(--space-9);
 }
 
+/* As wide as its boxes. */
+.sign-in:has(.sign-in-form) {
+  max-width: calc(var(--text-box) + 2 * (var(--space-10) + var(--gutter)));
+}
+
 .sign-in-card {
   padding: var(--space-10);
   border-radius: var(--radius);
@@ -5222,6 +5187,8 @@ main:only-child > .not-found {
   position: absolute;
   bottom: 0;
   left: 0;
+  /* A long one runs into the card's padding, not onto a second line over the input. */
+  white-space: nowrap;
 }
 
 .sign-in-form label.check {
@@ -5536,9 +5503,9 @@ li.skipped .setup-step-word {
   grid-template-columns: 6rem minmax(0, 1fr);
 }
 
-/* The address and the API key fill their card alike. */
-.import-step .field-value > input:not(.tuner-number) {
-  flex: 1;
+/* The card is narrower than an address: the address and the API key are one width, up to an address's. */
+.import-step .field-value > input {
+  width: var(--long-box);
 }
 
 /* The placeholder no longer fits beside the nav: the search takes a row of its own.
@@ -5564,8 +5531,15 @@ li.skipped .setup-step-word {
 
   .search {
     order: 2;
-    flex: 1 1 100%;
-    margin: 0 0 var(--space-7);
+    flex: none;
+    width: var(--search-box);
+    margin: 0 calc(100% - var(--search-box)) var(--space-7) 0;
+  }
+
+  /* The search stands at the left here, so its panel opens to the right. */
+  .search-panel {
+    right: auto;
+    left: 0;
   }
 }
 
@@ -5586,8 +5560,15 @@ li.skipped .setup-step-word {
 
   .site-mode ~ .search {
     order: 2;
-    flex: 1 1 100%;
-    margin: 0 0 var(--space-7);
+    flex: none;
+    width: var(--search-box);
+    margin: 0 calc(100% - var(--search-box)) var(--space-7) 0;
+  }
+
+  /* The search stands at the left here, so its panel opens to the right. */
+  .site-mode ~ .search .search-panel {
+    right: auto;
+    left: 0;
   }
 }
 
@@ -5618,6 +5599,7 @@ li.skipped .setup-step-word {
 
   .search {
     flex: 1 1 10rem;
+    max-width: var(--search-box);
   }
 
   .settings-layout {
@@ -5832,9 +5814,10 @@ li.skipped .setup-step-word {
   }
 
   .search {
-    flex: 1 1 100%;
     order: 2;
-    margin-left: 0;
+    flex: none;
+    width: min(var(--search-box), 100%);
+    margin: 0 max(0px, calc(100% - var(--search-box))) 0 0;
   }
 
   .search-key {
@@ -5842,6 +5825,8 @@ li.skipped .setup-step-word {
   }
 
   .search-panel {
+    right: auto;
+    left: 0;
     max-height: calc(100dvh - 8rem);
   }
 
@@ -6239,15 +6224,10 @@ td.row-actions {
 /* One line: the pick gives way before Open and who saved it do. */
 .adapter-pick {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--space-4);
   align-items: center;
   min-width: 0;
-}
-
-.adapter-pick select {
-  flex: 0 1 auto;
-  width: var(--text-box);
-  min-width: 6rem;
 }
 
 .adapter-pick .button,
@@ -7296,11 +7276,7 @@ table.file-copies .file-copies-path {
 
 /* ---- Tuner: Settings sections on top, Fitting below; the page scrolls as every Settings page does. */
 
-.tuner-number,
-.field-value > input.tuner-number {
-  flex: none;
-  width: var(--number-box);
-  min-width: 0;
+.tuner-number {
   text-align: right;
 }
 
@@ -7311,7 +7287,6 @@ table.file-copies .file-copies-path {
 }
 
 .unit-input input {
-  width: var(--number-box);
   text-align: right;
 }
 
@@ -7424,10 +7399,10 @@ table.file-copies .file-copies-path {
   background: var(--raised);
 }
 
+/* It gives way before Save wraps under it. */
 .editable-title > input {
   flex: 1 1 0;
-  min-width: 0;
-  max-width: 20rem;
+  max-width: var(--text-box);
   min-height: var(--control-s);
 }
 
@@ -8241,7 +8216,6 @@ button.bin-button:active {
   margin-bottom: var(--space-5);
 }
 .import-band > .import-bulk {
-  width: 210px;
   margin-left: auto;
 }
 .import-progress {
@@ -8252,9 +8226,6 @@ button.bin-button:active {
 }
 .import-progress > .bar {
   flex: 1;
-}
-.import-table :is(select, input) {
-  width: 100%;
 }
 /* One line under the seasons, with nothing below to part it from. */
 .import-table .setting-line {
@@ -8312,9 +8283,6 @@ button.bin-button:active {
   flex-wrap: wrap;
   gap: var(--space-8);
   margin: var(--space-7) 0;
-}
-.import-defaults select {
-  width: var(--text-box);
 }
 .paths-step > .import-add {
   margin: var(--space-5) 0 0;
