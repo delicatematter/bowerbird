@@ -861,7 +861,7 @@ impl Engine {
             .map(|media_path| media_path.storage.methods().to_vec())
             .unwrap_or_else(|| bowerbird_core::Storage::default().methods().to_vec());
         let Some(client) = (self.inner.plugins.download_client)() else {
-            return HardlinkCheck::not_checked("the download client is not set up");
+            return HardlinkCheck::not_checked("there is no download client");
         };
         let files = match client.finished_files().await {
             Ok(files) => files,

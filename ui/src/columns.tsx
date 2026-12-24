@@ -30,5 +30,5 @@ export function Th({ tip, className, children }: { tip?: string; className?: str
   );
 }
 
-/** Name, Address and the actions, whose width holds a Test's mark or a Remove's question; every connection list lines up. */
-export const CONNECTION_COLUMNS: Columns = { name: "connections", widths: ["140px", null, "300px"], narrow: ["120px", null, "210px"] };
+/** Name, Address and the actions, whose width holds a Connect's mark and reason; every connection list lines up. */
+export const CONNECTION_COLUMNS: Columns = { name: "connections", widths: ["140px", null, "580px"], narrow: ["120px", null, "300px"] };

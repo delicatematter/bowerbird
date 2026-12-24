@@ -11,7 +11,7 @@ import { Modal } from "../modal";
 import { useRefusal } from "../form-hold";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenAddOutput, TokenListOutput, User, UserListOutput } from "../types";
-import { displayNameProblem, emailProblem, NOT_SET_UP, passwordMismatch, passwordProblem, REQUIRED } from "../words";
+import { displayNameProblem, emailProblem, NOT_SET, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 import { Help } from "../help";
 import { SecretBox } from "../secret-box";
 import { TableRow } from "../table-row";
@@ -426,7 +426,7 @@ function NewTokenDialog({ made, onClose }: { made: TokenAddOutput; onClose: () =
   );
 }
 
-/** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; Not set up without the DNS name. */
+/** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; Not set without the DNS name. */
 function McpAddress({ address }: { address: string | null }) {
-  return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">{NOT_SET_UP}</span>;
+  return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">{NOT_SET}</span>;
 }

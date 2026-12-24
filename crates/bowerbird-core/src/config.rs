@@ -141,7 +141,7 @@ pub fn foreign_secrets<'a, F: Into<String>>(
         .map(|(field, name)| {
             ValidationError::new(
                 field,
-                format!("Secret {name} is not this item's: name one under {own}"),
+                format!("Secret {name} is not for this item. Its name must start with {own}"),
             )
         })
         .collect()

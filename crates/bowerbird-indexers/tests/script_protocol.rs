@@ -2247,7 +2247,7 @@ async fn an_unsaved_indexer_is_sent_only_the_values_given_with_it() {
             keyed("key", json!({})),
             json!({
                 "field": "tracker.api_key",
-                "message": "Secret key is not this item's: name one under tracker.draft.",
+                "message": "Secret key is not for this item. Its name must start with tracker.draft.",
             }),
         ),
         (

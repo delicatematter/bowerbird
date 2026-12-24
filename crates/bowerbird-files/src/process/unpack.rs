@@ -434,17 +434,16 @@ impl<'a> Declared<'a> {
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<(), Extract> {
-        self.left = self
-            .left
-            .checked_sub(bytes.len() as u64)
-            .ok_or_else(|| Extract::Unread("damaged: longer than its header says".to_owned()))?;
+        self.left = self.left.checked_sub(bytes.len() as u64).ok_or_else(|| {
+            Extract::Unread("the archive is longer than its header says".to_owned())
+        })?;
         self.out.write_all(bytes).map_err(Extract::Io)
     }
 
     fn finish(self) -> Result<(), Extract> {
         if self.left > 0 {
             return Err(Extract::Unread(
-                "damaged: shorter than its header says".to_owned(),
+                "the archive is shorter than its header says".to_owned(),
             ));
         }
         Ok(())
@@ -478,13 +477,15 @@ impl RarSet {
             None => self.start().map_err(Extract::CannotRead)?,
         };
         let Some((name, bytes)) = self.wanted.get(index) else {
-            return Err(Extract::Unread("damaged: a member is missing".to_owned()));
+            return Err(Extract::Unread(
+                "a file is missing from the archive".to_owned(),
+            ));
         };
         let mut out = Declared::new(*bytes, out);
         loop {
             // The thread ends without an `End` only by a panic.
             let Ok(next) = pass.recv() else {
-                return Err(Extract::Unread("damaged: its reader stopped".to_owned()));
+                return Err(Extract::Unread("the archive's reader stopped".to_owned()));
             };
             match next {
                 Pass::Bytes(bytes) if self.at.as_ref() == Some(name) => {
@@ -501,7 +502,9 @@ impl RarSet {
                 Pass::End(Err(error)) => return Err(Extract::rar(&error)),
                 Pass::End(Ok(())) if self.at.as_ref() == Some(name) => return out.finish(),
                 Pass::End(Ok(())) => {
-                    return Err(Extract::Unread("damaged: a member is missing".to_owned()));
+                    return Err(Extract::Unread(
+                        "a file is missing from the archive".to_owned(),
+                    ));
                 }
             }
         }
@@ -765,8 +768,8 @@ fn rar_reason(error: &rars::Error) -> String {
         Kind::UnsupportedFeature | Kind::ResourceLimit => {
             format!("{cause}, which Bowerbird cannot unpack")
         }
-        Kind::ChecksumMismatch => "damaged: checksum mismatch in extracted data".to_owned(),
-        Kind::InvalidArchive => format!("damaged: {cause}"),
+        Kind::ChecksumMismatch => "the archive's checksum does not match".to_owned(),
+        Kind::InvalidArchive => format!("the archive is damaged: {cause}"),
         _ => cause.to_string(),
     }
 }
@@ -956,7 +959,7 @@ mod tests {
             set
         };
         let subs = zip_of(&[("film.idx", b"subtitles"), ("film.srt", b"subtitles")]);
-        let damaged = "film.rar: Film.2021.mkv: damaged: checksum mismatch in extracted data";
+        let damaged = "film.rar: Film.2021.mkv: the archive's checksum does not match";
 
         let video = ["Film.2021.mkv"];
         let cases: Vec<(&str, Download, Ran)> = vec![
@@ -1037,7 +1040,7 @@ mod tests {
                 ],
                 ran(
                     &["Other.2021.mkv"],
-                    &["film-subs.rar: Film.2021.mkv: damaged: checksum mismatch in extracted data"],
+                    &["film-subs.rar: Film.2021.mkv: the archive's checksum does not match"],
                 ),
             ),
             (
@@ -1313,7 +1316,7 @@ mod tests {
             (
                 "shorter than it says",
                 zip_declaring(&[("a.mkv", 10 << 20)]),
-                "film.zip: a.mkv: damaged: shorter than its header says",
+                "film.zip: a.mkv: the archive is shorter than its header says",
             ),
             (
                 "a name too long",
@@ -1377,7 +1380,7 @@ mod tests {
             run(&[first, second(true)]),
             ran(
                 &[],
-                &["show.rar: Show.S01E02.mkv: damaged: checksum mismatch in extracted data"]
+                &["show.rar: Show.S01E02.mkv: the archive's checksum does not match"]
             ),
             "a damaged second video keeps nothing of the set"
         );

@@ -11,13 +11,14 @@ import { DraftPage } from "../form";
 import { SettingsGroup } from "../page-head";
 import { Link, redirect } from "../router";
 import { adapterPage } from "./AdapterPage";
-import { ButtonSecondary, type Asked } from "../button";
+import type { Asked } from "../button";
 import { CONDITIONS, type Condition, checked, enabled, NEEDS_CONDITION, needsCondition, withChecked, withEnabled } from "../seeding-rule";
 import { useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
 import { RULE_KINDS, kindsWord, tagsOf, tagsText } from "../placement-rules";
 import { readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from "../search-for";
 import { Checkbox } from "../checkbox";
+import { ConnectButton } from "../connect-button";
 import { TagsBox } from "../tags-box";
 import { ruleWords } from "../placement-rule-list";
 import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
@@ -28,14 +29,14 @@ import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, Place
 import {
   holdWords,
   capitalized,
-  countOf,
+  NO_API_KEY,
   NOT_SEARCHED,
   adapterSavedWords,
   trackerOn,
   trackerState,
+  trackerTroubleWord,
   TRACKER_SECRETS_GO,
   TRACKER_STATE_WORDS,
-  shownError,
 } from "../words";
 import { ProwlarrFields } from "./ProwlarrConnection";
 import { ItemErrors, RemovePageItem, Rules, useItemAccess, useSettings } from "./SettingsBlocks";
@@ -126,10 +127,10 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const typed = at(item, "name");
   const drafted = (typeof typed === "string" && typed.trim()) || undefined;
   const title = connecting ? PROWLARR : adding ? (drafted ?? "Add Tracker") : (tracker?.name ?? id);
-  const state = trackerState(tracker, feed, switchedOn(file?.item));
+  const state = trackerState(tracker, feed, switchedOn(file?.item), !!file && !!trackerTroubleWord(file));
   const known = stateAsked(state, feed);
-  // The rest its Test's mark says.
-  const summary = file && !known && (
+  // The rest its Connect's mark says, or its want of one.
+  const summary = file && !known && state !== "not_read" && (
     <>
       <StateWord file={file} listed={tracker} feed={feed} />
       {tracker?.refused_until && (
@@ -140,7 +141,18 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       )}
     </>
   );
-  const side = !adding && <TrackerTest id={id} name={title} disabled={draft.changes > 0 || !trackerOn(state)} known={known} />;
+  const edited = draft.changes > 0;
+  const side = !adding && (
+    <ConnectButton
+      name={title}
+      typed={[draft.items, draft.secrets]}
+      // An edit may be what turns it on again, such as the key it lacks.
+      form
+      disabled={draft.saving || !(edited ? switchedOn(item) : trackerOn(state))}
+      known={edited ? undefined : known}
+      connect={async () => (edited && !(await draft.save(true)) ? undefined : trackerAsked(id))}
+    />
+  );
   return (
     <DraftPage
       title={title}
@@ -232,7 +244,33 @@ const siteRows = (fields: Field[], adapter: ListedAdapter | undefined, item: unk
 ];
 
 function SiteRows({ rows, access }: { rows: VariableRow[]; access: Access }) {
-  return rows.map(({ field, label, help }) => <FieldEditor key={field.key} field={field} access={access} label={label} plain={label !== undefined} reason={help} />);
+  return rows.map(({ keyless, ...row }) => {
+    const { field, label, help } = row;
+    return keyless ? <KeyRow key={field.key} row={row} access={access} /> : <FieldEditor key={field.key} field={field} access={access} label={label} plain={label !== undefined} reason={help} />;
+  });
+}
+
+/** An API key some of its Adapter's sites do without: it must be given, unless No API key says there is none. */
+function KeyRow({ row: { field, label, help }, access }: { row: VariableRow; access: Access }) {
+  const draft = useDraft();
+  const { value, original } = access.read(field.key);
+  // A saved Tracker without a key has none, until the draft holds "" for one to come. A new one says so here.
+  const [said, setSaid] = useState(false);
+  const none = !value && (access.fresh ? said : value == null);
+  const say = (on: boolean) => {
+    if (typeof value === "string" && value !== "") draft.setSecret(value, undefined);
+    setSaid(on);
+    access.write(field.key, on || access.fresh ? undefined : (original ?? ""));
+  };
+  const input: Access["input"] = (props) => <Input {...props} label={field.key} disabled={props.disabled || none} fresh />;
+  return (
+    <>
+      <FieldEditor field={{ ...field, required: !none, nullable: false }} access={{ ...access, input }} label={label} plain={label !== undefined} reason={help} />
+      <PlainRow name={NO_API_KEY} changed={none !== (!access.fresh && original == null)}>
+        <Checkbox type="switch" on={none} label={NO_API_KEY} onChange={say} />
+      </PlainRow>
+    </>
+  );
 }
 
 /** A new Tracker's Site: its Adapter, then its name, its address and what the Adapter asks for. `picked`: the id it will have. */
@@ -245,7 +283,9 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (id: stri
   const draft = useDraft();
   const adapters = listed.status === "ready" ? listed.value.adapters : [];
   const connecting = picked === PICKED_PROWLARR;
-  const own = useItemAccess({ kind: "tracker", id: connecting ? "" : (picked ?? ""), base: BASE });
+  // Saved by Connect and not answering: it stays here to be put right.
+  const file = configured.status === "ready" ? configured.value.kinds[0]?.items.find((item) => item.id === picked) : undefined;
+  const own = useItemAccess({ kind: "tracker", id: connecting ? "" : (picked ?? ""), file, base: BASE });
   const { item } = own;
   const adapter = adapters.find((adapter) => adapter.id === at(item, "adapter"));
   const failed = [listed, configured, schema, secrets, settings].find((load) => load.status === "failed");
@@ -260,7 +300,8 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (id: stri
     }
   };
   const pickProwlarr = () => {
-    if (picked) {
+    if (file) draft.cancel();
+    else if (picked) {
       draft.setItem("tracker", picked, null, null);
       for (const { from } of renamedSecrets(draft.secrets, picked, picked)) draft.setSecret(from, undefined);
     }
@@ -291,15 +332,16 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (id: stri
     fresh: adapter !== undefined && own.access.fresh,
     input: (props) =>
       props.field.key === "adapter" ? (
-        <SitePick adapters={offeredAdapters(adapters)} prowlarr={offersProwlarr} picked={connecting ? PICKED_PROWLARR : adapter?.id} describedBy={props.describedBy} onPick={(id) => props.onChange(id)} />
+        <SitePick adapters={offeredAdapters(adapters)} prowlarr={offersProwlarr || connecting} picked={connecting ? PICKED_PROWLARR : adapter?.id} describedBy={props.describedBy} onPick={(id) => props.onChange(id)} />
       ) : (
         trackerInputs(adapters, adapter)?.(props)
       ),
     write: (key, value) => {
       const next = key === "adapter" && adapters.find((a) => a.id === value);
       if (key === "adapter" && value === PICKED_PROWLARR) pickProwlarr();
+      else if (next && file) own.replace(switchedAdapter(item, next, own.original));
       else if (next) pick(next);
-      else if (key === "name" && adapter) put(withAt(item, "name", value), adapter.id, draft.secrets);
+      else if (key === "name" && adapter && !file) put(withAt(item, "name", value), adapter.id, draft.secrets);
       else own.access.write(key, variableValue(key, value, adapter?.variables ?? []));
     },
   };
@@ -390,7 +432,7 @@ function SearchForSwitches({ field, access, tags, served, said }: { field: Field
         {RULE_KINDS.map((kind) => {
           const word = capitalized(kindsWord(kind));
           return (
-            <span key={kind} className="search-for-switch">
+            <span key={kind} className="switch-word">
               <Checkbox type="switch"
                 on={said.on.includes(kind)}
                 label={word}
@@ -401,7 +443,7 @@ function SearchForSwitches({ field, access, tags, served, said }: { field: Field
             </span>
           );
         })}
-        <span className="search-for-switch">
+        <span className="switch-word">
           <Checkbox type="switch" on={said.tags !== undefined} label={ONLY_TAGS} disabled={access.disabled} onChange={(on) => write({ on: said.on, ...(on && { tags: [] }) })} />
           <span>
             {ONLY_TAGS} <Help tip="tracker.search_for.tags" about={ONLY_TAGS} />
@@ -522,37 +564,14 @@ function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
   return saved ? <span className="adapter-saved muted">{saved}</span> : null;
 }
 
-/**
- * Reads the saved Tracker's first Feed page under its Rate limit and quota; it calls the site, so only a click runs
- * it. `known`: what its mark says before that.
- */
-export function TrackerTest({ id, name, disabled, known }: { id: string; name: string; disabled: boolean; known?: Asked }) {
-  const [last, setLast] = useState<Asked>();
-  const [read, setRead] = useState<number>();
-  const test = (): Promise<Asked> =>
-    call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true })
-      .then(
-        (answer): Asked => {
-          setRead(answer.releases.length);
-          return { ok: true };
-        },
-        (error: unknown): Asked => {
-          setRead(undefined);
-          return { ok: false, reason: shownError(toOperationError(error).message) };
-        },
-      )
-      .then((answer) => {
-        setLast(answer);
-        return answer;
-      })
-      .finally(announceChange);
-  return (
-    <span className="tracker-test">
-      {read !== undefined && countOf(read, "Release")}
-      <ButtonSecondary label={`Test ${name}`} disabled={disabled} latest={last ?? known} ask={test}>Test</ButtonSecondary>
-    </span>
-  );
-}
+/** Reads the saved Tracker's first Feed page under its Rate limit and quota: a real call to its site, so only a click makes it. */
+export const trackerAsked = (id: string): Promise<Asked> =>
+  call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true })
+    .then(
+      (): Asked => ({ ok: true }),
+      (error: unknown): Asked => ({ ok: false, reason: toOperationError(error).message }),
+    )
+    .finally(announceChange);
 
 /** Clearing a Sign-in hold: the next poll or search signs in once. */
 function Held({ id, name, hold }: { id: string; name: string; hold: SignInHold }) {

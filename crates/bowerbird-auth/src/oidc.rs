@@ -208,7 +208,7 @@ impl Oidc {
         self.allowed_emails.is_empty() && self.allowed_domains.is_empty()
     }
 
-    /// Its client secret is set: until then OIDC is not set up.
+    /// Its client secret is set: until then OIDC is off.
     pub(crate) fn ready(&self) -> bool {
         self.secrets.is_set(&self.client_secret)
     }

@@ -14,7 +14,8 @@ import { SecretBox } from "../secret-box";
 import { refusedFields, saveSettings } from "../settings-save";
 import { AddressCell } from "../address-cell";
 import { askRow, reachedAsked, useReachTest } from "../reach";
-import { ButtonPrimary, ButtonSecondary } from "../button";
+import { ButtonPrimary } from "../button";
+import { ConnectButton } from "../connect-button";
 import { TableRow } from "../table-row";
 import { REQUIRED } from "../words";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput } from "../types";
@@ -85,7 +86,6 @@ export function CompareConnections() {
           </tbody>
         </ColumnTable>
       )}
-      {failed && <ErrorBox error={failed} />}
       {open && settings.status === "ready" && (
         <ConnectionDialog
           stored={stored.find((s) => s.source === open.source)}
@@ -122,26 +122,27 @@ function ConnectionRow(props: {
       <td className="row-name">{name}</td>
       <AddressCell url={connection.url} />
       <td className="row-actions">
-        <ButtonSecondary label={`Test ${name}`} ask={askRow(props.onTest, (answer) => answer[source])} latest={reachedAsked(reached, props.failed, props.testing)}>Test</ButtonSecondary>
-        {connection.pinned ? (
-          <span>
-            Pinned <Help text={connection.pinned} about={`${name} pinned`} />
-          </span>
-        ) : (
-          <>
-            <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>
-              Edit
-            </button>
-            <BinButton what={`${name} connection`} onDelete={remove} />
-          </>
-        )}
+        <ConnectButton name={name} connect={askRow(props.onTest, (answer) => answer[source])} known={reachedAsked(reached, props.failed, props.testing)}>
+          {connection.pinned ? (
+            <span>
+              Pinned <Help text={connection.pinned} about={`${name} pinned`} />
+            </span>
+          ) : (
+            <>
+              <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>
+                Edit
+              </button>
+              <BinButton what={`${name} connection`} onDelete={remove} />
+            </>
+          )}
+        </ConnectButton>
       </td>
     </TableRow>
   );
 }
 
 /** One key of a Sonarr or Radarr connection, by its raw name with its help mark. */
-export function ConnectionField(props: { fields: Field[]; setting: string; leaf: string; typed: string; /** Edited over what is kept. */ changed?: boolean; /** Refused before any save. */ refusal?: string; /** The form cannot be saved without it. */ required?: boolean; error?: ReactNode; /** An error that is no refusal of the value: the same one may be tried again. */ aside?: boolean; children: ReactNode }) {
+export function ConnectionField(props: { fields: Field[]; setting: string; leaf: string; typed: string; /** Edited over what is kept. */ changed?: boolean; /** Refused before any save. */ refusal?: string; /** The form cannot be saved without it. */ required?: boolean; error?: ReactNode; children: ReactNode }) {
   const field = fieldAt(props.fields, props.setting);
   const [shown, leave] = useRefusal(props.refusal, props.typed);
   const error = shown ?? props.error;
@@ -153,7 +154,7 @@ export function ConnectionField(props: { fields: Field[]; setting: string; leaf:
       </FieldKey>
       <div className="field-value">
         {props.children}
-        {error && <FieldError aside={shown === undefined && props.aside}>{error}</FieldError>}
+        {error && <FieldError>{error}</FieldError>}
       </div>
     </div>
   );

@@ -72,6 +72,8 @@ test("a variable emptied is left out, a Secret it needs is not", () => {
   assert.equal(written("passkey", ""), undefined);
   assert.equal(written("api_key", ""), "");
   assert.equal(written("variables.path", "v2"), "v2");
+  const keyless = [{ ...secret("api_key"), optional: true }];
+  assert.deepEqual([null, ""].map((value) => variableValue("api_key", value, keyless)), [undefined, ""], "none, and one to come");
 });
 
 test("a switched Tracker keeps what both Adapters ask for, and drops the rest", () => {

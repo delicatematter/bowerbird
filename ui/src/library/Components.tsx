@@ -238,7 +238,7 @@ export function Components() {
           <div className="part-line">
             <ButtonSecondary>Scan</ButtonSecondary>
             <ButtonSecondary disabled>Scan</ButtonSecondary>
-            <ButtonSecondary ask={() => new Promise((done) => setTimeout(done, 1500, { ok: true }))}>Test</ButtonSecondary>
+            <ButtonSecondary ask={() => new Promise((done) => setTimeout(done, 1500, { ok: true }))}>Check</ButtonSecondary>
             <AskedMark asked={{ ok: true }} />
             <AskedMark asked={{ ok: false, reason: tipText("reached.down") }} />
           </div>
@@ -542,7 +542,7 @@ export function Components() {
         </Part>
         <Part name="StepButtons" from="step-buttons.tsx" wide>
           {([undefined, "working", "confirmed"] as const).map((mark) => (
-            <StepButtons key={mark ?? "rest"} next={{ mark, stands: () => true, press: () => undefined }} onNext={() => undefined} before={<ButtonSecondary>Connect</ButtonSecondary>} skip={<ButtonSecondary>Skip</ButtonSecondary>} />
+            <StepButtons key={mark ?? "rest"} next={{ mark, stands: () => true, press: () => undefined }} onNext={() => undefined} skip={<ButtonSecondary>Skip</ButtonSecondary>} />
           ))}
         </Part>
       </Section>

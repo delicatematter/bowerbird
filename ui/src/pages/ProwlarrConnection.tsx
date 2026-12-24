@@ -2,9 +2,9 @@
 import { useState } from "react";
 import { AddressCell } from "../address-cell";
 import { BinButton } from "../bin";
-import { ButtonSecondary } from "../button";
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { ErrorBox, Loading, announceChange } from "../common";
+import { ConnectButton } from "../connect-button";
 import { DraftProvider, SecretNamesUnder } from "../fields";
 import { DraftDialog } from "../form";
 import { Help, HintScope } from "../help";
@@ -24,6 +24,22 @@ export function ProwlarrFields() {
         <SettingRows page="trackers" only={PROWLARR_KEYS} together />
       </SecretNamesUnder>
     </HintScope>
+  );
+}
+
+/** Takes the connection off, and with it its Trackers. */
+export function ProwlarrBin({ onDeleted }: { onDeleted?: () => void }) {
+  return (
+    <BinButton
+      what={`${PROWLARR} connection`}
+      onDelete={async () => {
+        await saveSettings(PROWLARR_REMOVED);
+        onDeleted?.();
+        announceChange();
+      }}
+    >
+      <p>Also deletes its Trackers</p>
+    </BinButton>
   );
 }
 
@@ -63,32 +79,24 @@ function Connection({ url, pinned }: { url: string; pinned?: string }) {
             <td className="row-name">{PROWLARR}</td>
             <AddressCell url={url} />
             <td className="row-actions">
-              <ButtonSecondary label={`Test ${PROWLARR}`} ask={askRow(test, (answer) => answer.prowlarr)} latest={reachedAsked(answer?.prowlarr, failed, testing)}>Test</ButtonSecondary>
-              {pinned ? (
-                <span>
-                  Pinned <Help text={pinned} about={`${PROWLARR} pinned`} />
-                </span>
-              ) : (
-                <>
-                  <button type="button" aria-label={`Edit ${PROWLARR}`} onClick={edit}>
-                    Edit
-                  </button>
-                  <BinButton
-                    what={`${PROWLARR} connection`}
-                    onDelete={async () => {
-                      await saveSettings(PROWLARR_REMOVED);
-                      announceChange();
-                    }}
-                  >
-                    <p>Also deletes its Trackers</p>
-                  </BinButton>
-                </>
-              )}
+              <ConnectButton name={PROWLARR} connect={askRow(test, (answer) => answer.prowlarr)} known={reachedAsked(answer?.prowlarr, failed, testing)}>
+                {pinned ? (
+                  <span>
+                    Pinned <Help text={pinned} about={`${PROWLARR} pinned`} />
+                  </span>
+                ) : (
+                  <>
+                    <button type="button" aria-label={`Edit ${PROWLARR}`} onClick={edit}>
+                      Edit
+                    </button>
+                    <ProwlarrBin />
+                  </>
+                )}
+              </ConnectButton>
             </td>
           </TableRow>
         </tbody>
       </ColumnTable>
-      {failed && <ErrorBox error={failed} />}
       {editing && (
         <DraftProvider
           inHead

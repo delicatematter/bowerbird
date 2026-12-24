@@ -15,7 +15,7 @@ import { RULE_KINDS, defaultKey, kindsWord, libraryChanges, libraryWithout, move
 import { redirect, useLocation } from "../router";
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
-import { DraftProvider, FieldEditor, Input, PlainRow, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
+import { DraftProvider, FieldEditor, Input, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { GoActive } from "../go-active";
 import { storedOn, turned } from "../lets-encrypt";
@@ -29,6 +29,7 @@ import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
 import { API_KEY, PASSWORD, USERNAME, signInWith, signInWrites, type SignInWith } from "../sign-in-with";
 import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
+import { ConnectButton } from "../connect-button";
 import { askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { at, withAt } from "../tree";
@@ -324,11 +325,7 @@ export function SignInMethods({ signIn, account, lists, password }: { signIn: Se
           })}
       </SettingsGroup>
       <SettingsGroup
-        title={
-          <>
-            OIDC {on && <NotSetUp field={group} access={access} />}
-          </>
-        }
+        title="OIDC"
       >
         <FeatureSwitch field={oidcField} access={oidcAccess} lock={oidcLock} />
         {on &&
@@ -716,7 +713,7 @@ const TESTS: Record<string, string> = { jellyfin_sink: "jellyfin_test", plex_ser
 type Tested = JellyfinTestOutput | PlexTestOutput;
 const answersOf = (tested: Tested): Record<string, Reached | null> => ("sinks" in tested ? tested.sinks : tested.servers);
 
-/** Servers of `kind`, each with whether it answers: tested when drawn, and by its Test. */
+/** Servers of `kind`, each with whether it answers: tested when drawn, and by its Connect. */
 function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) => void }) {
   const { kind } = props;
   const { answer, testing, failed, test } = useReachTest<Tested>(TESTS[kind]);
@@ -738,12 +735,11 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
               file={file}
               onEdit={() => props.onEdit(file.id)}
               address={addressOf(file)}
-              test={<ButtonSecondary label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} latest={reachedAsked(answer && answersOf(answer)[file.id], failed, testing)}>Test</ButtonSecondary>}
+              connect={{ connect: askRow(test, (tested) => answersOf(tested)[file.id]), known: reachedAsked(answer && answersOf(answer)[file.id], failed, testing) }}
             />
           ))}
         </tbody>
       </ColumnTable>
-      {failed && <ErrorBox error={failed} />}
     </>
   );
 }
@@ -754,9 +750,17 @@ function addressOf(file: Item): string {
   return typeof url === "string" ? url : "";
 }
 
-function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; address?: string; test?: ReactNode }) {
+function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; address?: string; connect?: Pick<Parameters<typeof ConnectButton>[0], "connect" | "known"> }) {
   const { kind, file } = props;
   const id = file.id;
+  const actions = (
+    <>
+      <button type="button" aria-label={`Edit ${id}`} onClick={props.onEdit}>
+        Edit
+      </button>
+      <RemoveItem kind={kind} id={id} />
+    </>
+  );
   return (
     <TableRow rowStyle="plain" data-item={`${kind}/${id}`} opens={props.onEdit}>
       <td className="row-name">
@@ -765,11 +769,13 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; addres
       </td>
       {props.address !== undefined && <AddressCell url={props.address} />}
       <td className="row-actions">
-        {props.test}
-        <button type="button" aria-label={`Edit ${id}`} onClick={props.onEdit}>
-          Edit
-        </button>
-        <RemoveItem kind={kind} id={id} />
+        {props.connect ? (
+          <ConnectButton name={id} {...props.connect}>
+            {actions}
+          </ConnectButton>
+        ) : (
+          actions
+        )}
       </td>
     </TableRow>
   );

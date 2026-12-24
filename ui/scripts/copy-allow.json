@@ -130,11 +130,6 @@
     "reason": "A Hard error banner: what is wrong, as a sentence; \"No Tracker on\" was not understood."
   },
   {
-    "file": "src/words.ts",
-    "text": "The download client is not set up",
-    "reason": "A Hard error banner: what is wrong, as a sentence; \"No Tracker on\" was not understood."
-  },
-  {
     "file": "src/hard-errors.tsx",
     "text": "The download client is not answering",
     "reason": "A Hard error banner: what is wrong, as a sentence; \"No Tracker on\" was not understood."

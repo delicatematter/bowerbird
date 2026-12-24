@@ -272,7 +272,7 @@ test("a typed name becomes one a file can have", () => {
   for (const [typed, name] of Object.entries(cases)) assert.equal(typedName(typed), name, typed);
 });
 
-test("a Tracker's state: not set up unlisted, then off, sign-in stopped, refused, paused, failing, down, working, not checked", () => {
+test("a Tracker's state: unset unlisted, then off, sign-in stopped, refused, paused, failing, down, working, not checked", () => {
   const listed = (more: Partial<ListedTracker> = {}) =>
     ({ id: "site", rate_limit: { calls: "10/m", at_once: 5 }, standing: "none", ...more }) as ListedTracker;
   const feed = (more: Partial<Feed>) => ({ polled_at: "2026-12-13T04:00:00Z", worked_at: "2026-12-13T04:00:00Z", error: null, failing: null, ...more }) as Feed;
@@ -296,7 +296,7 @@ test("a Tracker's state: not set up unlisted, then off, sign-in stopped, refused
   assert.equal(trackerState(listed(), feed({ polled_at: null, worked_at: null }), true), "not_read", "its Feed never polled");
   assert.equal(trackerState(listed(), feed({ worked_at: null, error: "y" }), true), "not_read", "a poll that failed did not work");
   assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null }), true), "working", "a search answered, no Feed, no Access");
-  // A Tracker Config leaves out reads Invalid, not Not set up beside Invalid.
+  // A Tracker Config leaves out reads Invalid, not Not checked beside Invalid.
   assert.equal(trackerState(undefined, undefined, true, true), "ignored");
   assert.equal(trackerState(undefined, undefined, true), "unset");
   assert.equal(trackerOn("ignored"), false);
@@ -845,15 +845,16 @@ test("a stored failure reads in plain words with its host or free room, never it
     return said;
   });
   assert.equal(new Set(plain).size, 4, "each failure has its own words");
-  assert.match(shownError("signed out: dns_failed · tracker.example"), /^signed out: [^·_]+ tracker\.example$/);
+  assert.match(shownError("signed out: dns_failed · tracker.example"), /^[^·_:]+ tracker\.example$/);
   assert.equal(shownError("disk_full · no room for 3 GB"), "no room for 3 GB");
-  for (const text of ["Ruled out · Level", "signed out: the site set no pass cookie"]) assert.equal(shownError(text), text);
+  for (const text of ["Ruled out · Level", "signed out"]) assert.equal(shownError(text), text);
+  for (const text of ["signed out: banned", "signed out: sign-in refused: banned"]) assert.equal(shownError(text), "banned");
   assert.equal(shownError(null), undefined);
 });
 
 test("a failing Tracker's Warning says all its message holds past the Tracker's id; another's says its reason", () => {
   const warning = { kind: "indexer_failing", indexer_id: "north", reason: "signed out" } as const;
-  assert.equal(warningReason({ ...warning, message: "north: signed out: paste a new cookie" }), "signed out: paste a new cookie");
+  assert.equal(warningReason({ ...warning, message: "north: signed out: paste a new cookie" }), "paste a new cookie");
   assert.equal(warningReason({ ...warning, message: "north: signed out" }), "signed out");
   assert.equal(warningReason({ ...warning, kind: "tracker_unavailable", message: "north: signed out: more" }), "signed out");
 });

@@ -1796,8 +1796,8 @@ export type TrackerState = "unset" | "ignored" | "off" | "sign_in_held" | "refus
 /** A Feed or a Tracker nothing was read from yet. */
 export const NOT_READ_LABEL = "Not checked";
 
-/** What is missing a value it needs to work: a Tracker, or a settings group without its required Secret. */
-export const NOT_SET_UP = "Not set up";
+/** What a site without a key is marked with, in place of its key. */
+export const NO_API_KEY = "No API key";
 
 /** A value nobody gave. */
 export const NOT_SET = "Not set";
@@ -1808,9 +1808,9 @@ export const WORKING = "Working";
 /** A Config item the running process leaves out. */
 export const INVALID = "Invalid";
 
-/** `unset` says what `CLIENT_STATE_WORDS`' `off` says; `down` and `refused` say what its own say. */
+/** `unset`, which lacks its key or password, was never checked; `down` and `refused` say what `CLIENT_STATE_WORDS` says. */
 export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
-  unset: NOT_SET_UP,
+  unset: NOT_READ_LABEL,
   ignored: INVALID,
   off: "Off",
   sign_in_held: "Sign-in stopped",
@@ -1823,7 +1823,7 @@ export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
 };
 
 /**
- * Invalid when `tracker_list` lacks it because Config leaves its item out, Not set up when it lacks it otherwise; else the first that holds: switched
+ * Invalid when `tracker_list` lacks it because Config leaves its item out, unset when it lacks it otherwise; else the first that holds: switched
  * off (its item's `enabled`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
  * cause, its polls and searches unanswered, a Site session, a key the site answered, no answer yet. Working says a
  * call worked, so a Tracker never answered is not Working.
@@ -1843,7 +1843,7 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
 /** What a field that holds a number before its unit says to anything else. */
 export const A_NUMBER = "A number, at least 0";
 
-/** A Test whose call failed. */
+/** A Check or save that failed, and a Check that passed. */
 export const TEST_FAILED = "Failed";
 export const TEST_PASSED = "Passed";
 
@@ -1878,7 +1878,7 @@ export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | n
 /** `UNSET_SECRET` in bowerbird-settings' items.rs. */
 const UNSET_SECRET = /^Secret is not set$/;
 
-/** `itemTroubleWord` for a Tracker's file: one that only waits for a Secret is not set up, not wrong. */
+/** `itemTroubleWord` for a Tracker's file: one that only waits for a Secret is not wrong. */
 export const trackerTroubleWord = (file: Pick<Item, "item" | "errors">) =>
   itemTroubleWord({ item: file.item, errors: file.errors.filter((error) => !UNSET_SECRET.test(error.message)) });
 
@@ -1929,7 +1929,7 @@ const NO_ANSWER_WORDS: Record<string, string> = {
 const DISK_FAULTS = ["disk_full", "read_only", "no_permission", "disk_error"];
 
 /** The download client is off, in the banner and as a Job's reason. */
-export const CLIENT_NOT_SET_UP = "The download client is not set up";
+export const NO_CLIENT = "No download client";
 
 /** The last part of an error that opens with its code: `connection_closed · tracker.example`, `disk_full · no room for 3 GB`. */
 const CODED = /(^|: )([a-z_]+) · (.+)$/s;
@@ -1942,7 +1942,9 @@ export function shownError(text: string): string;
 export function shownError(text: string | null | undefined): string | undefined;
 export function shownError(text: string | null | undefined): string | undefined {
   if (text == null) return undefined;
-  if (text === "no download client configured") return CLIENT_NOT_SET_UP;
+  if (text === "no download client configured") return NO_CLIENT;
+  // What the site did says it whole, without the state before it.
+  text = text.replace(/^signed out: (sign-in refused: )?/, "");
   const chain = STORED_CHAIN.exec(text);
   const coded = chain ? `${CHAIN_WORDS.find(([pattern]) => pattern.test(chain[2]))?.[1] ?? "failed"} · ${chain[1]}` : text;
   const said = coded.replace(CODED, (whole, before: string, code: string, rest: string) => {
@@ -2168,15 +2170,15 @@ export function clientSays(d: DownloadWordOf & Pick<DownloadProgress, "message">
   return said ? `${DOWNLOAD_CLIENT_NAME}: ${said}` : null;
 }
 
-/** The download client's state's tone: anything but working or not set up is trouble. */
+/** The download client's state's tone: anything but working or off is trouble. */
 export const clientTone = (state: ClientState): Tone => (state === "ready" ? undefined : state === "off" ? "off" : "trouble");
 
 /** The download client's state, the same on both Downloads pages and its Warning. */
-/** What leads to a client never set up: on Downloads, its Warning and the banner. */
+/** What leads to the client's settings while there is none: on Downloads, its Warning and the banner. */
 export const CLIENT_SET_UP = "Set up";
 
 export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
-  off: NOT_SET_UP,
+  off: NO_CLIENT,
   down: "Not answering",
   refused: "Refused",
   error: "Error",

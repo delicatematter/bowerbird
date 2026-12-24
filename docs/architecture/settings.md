@@ -46,7 +46,7 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** a secret must not sit in plain text in the environment. It is typed on the page and sealed before it is stored ([secrets.md](secrets.md)).
 
 ### A Secret field holding no name is left out at start
-**Chose:** a Secret field holds a Secret's name ([secrets.md](secrets.md#a-field-holds-a-name)). When `settings.yaml` holds something else there, the start goes on without the field. Nothing says so, since nobody edits the file by hand. The next save removes the field from the file. A required one (`auth.oidc.client_secret`) then names its own place and reads Not set up until the Secret is filled.
+**Chose:** a Secret field holds a Secret's name ([secrets.md](secrets.md#a-field-holds-a-name)). When `settings.yaml` holds something else there, the start goes on without the field. Nothing says so, since nobody edits the file by hand. The next save removes the field from the file. A required one (`auth.oidc.client_secret`) then names its own place and reads Not set until the Secret is filled.
 **Over:** stopping the start, as a known key of the wrong type does.
 **Because:** such a value is most likely a secret typed in by hand (invariant 6). The start must not serve, log or repeat it, and it must still start. The cost: the setting runs at its default until the name is fixed.
 

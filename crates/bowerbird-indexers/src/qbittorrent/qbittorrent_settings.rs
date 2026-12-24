@@ -130,11 +130,11 @@ impl SettingsSection for QbittorrentSettings {
         match (self.username(), &self.password) {
             (Some(_), None) => errors.push(ValidationError::new(
                 "qbittorrent.password",
-                "empty: give its password too",
+                "Enter the password for this user name.",
             )),
             (None, Some(_)) => errors.push(ValidationError::new(
                 "qbittorrent.username",
-                "empty: give its user name too",
+                "Enter the user name for this password.",
             )),
             _ => {}
         }

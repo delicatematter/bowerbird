@@ -840,8 +840,9 @@ mod tests {
                     json!({"config": [hook("leak", json!({"X-A": header}))]}),
                 )
                 .await;
-                let expected =
-                    format!("Secret {header} is not this item's: name one under hook.leak.");
+                let expected = format!(
+                    "Secret {header} is not for this item. Its name must start with hook.leak."
+                );
                 assert_eq!(messages, [expected]);
             }
             assert_eq!(hooks_on_disk(fixture.dir.path()), Vec::<String>::new());

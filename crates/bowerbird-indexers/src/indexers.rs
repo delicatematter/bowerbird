@@ -312,7 +312,7 @@ impl Indexers {
             {
                 errors.push(ValidationError::new(
                     "indexer_id",
-                    format!("nests with Tracker {other}: pick one that does not"),
+                    format!("Pick an id that does not nest with Tracker {other}."),
                 ));
             }
         }

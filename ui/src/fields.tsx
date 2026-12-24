@@ -49,7 +49,7 @@ import {
 import { ResetIconButton } from "./icons";
 import { TableRow } from "./table-row";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { capitalized, choiceWords, groupWords, NOT_SET, NOT_SET_UP, REQUIRED, saveUnchecked, type FieldMark } from "./words";
+import { capitalized, choiceWords, groupWords, NOT_SET, REQUIRED, saveUnchecked, type FieldMark } from "./words";
 
 
 // ---- The Draft: every unsaved edit on a page.
@@ -150,7 +150,7 @@ export function useLeaveGuard(held: boolean): ReactNode {
 /** Scrolls to the first refused field and focuses its input, else to the error: in the open dialog, as the page behind is inert. False when no field shows a refusal. */
 export function stopAt(): boolean {
   const where = document.querySelector("[role=dialog]") ?? document;
-  const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, .setting-line, tr, .list-row");
+  const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, .setting-line, td:has(input), td:has(select), tr, .list-row");
   if (!field) {
     where.querySelector(".error-box")?.scrollIntoView?.({ block: "center" });
     return false;
@@ -758,7 +758,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           {states.length === 0 && <Help tip={tip} about={name} id={about} />}
         </FieldKey>
         <div className="field-value">
-          {field.pinned ? <span className="pinned-value">{NOT_SET_UP}</span> : <span className="pill pill-off">{NOT_SET_UP}</span>}
+          {field.pinned ? <span className="pinned-value">{NOT_SET}</span> : <span className="pill pill-off">{NOT_SET}</span>}
           {field.nullable && !field.pinned && (
             <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => setOpen(true)}>
               Edit
@@ -799,7 +799,6 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           <span className="group-name">{groupWords(lastKey(name))}</span>
           {states.length === 0 && <Help tip={tip} about={name} id={about} />}
         </span>
-        {field.fields.some(needsSecret) && <NotSetUp field={field} access={inner} />}
         {states.length > 0 && <StateMarks tip={tip} name={name} id={about} states={states} />}
         {refusal}
       </legend>
@@ -824,22 +823,6 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       )}
     </fieldset>
   );
-}
-
-const needsSecret = (field: Field) => field.shape === "secret" && field.required && !field.nullable;
-
-/** A group reads Not set up while a Secret it needs is neither set nor typed: it works once that Secret is filled. */
-export function NotSetUp({ field, access }: { field: Field; access: Access }) {
-  const draft = useDraft();
-  const list = useSecretList();
-  const prefix = useContext(SecretPrefix);
-  if (list.status !== "ready") return null;
-  const missing = field.fields.filter(needsSecret).some((child) => {
-    const name = secretNamed(access.read(child.key).value, child.nullable, secretName(prefix, child.key));
-    const set = list.value.secrets.some((entry) => entry.name === name && entry.set);
-    return name === null || (!set && draft.secrets[name] === undefined);
-  });
-  return missing ? <span className="pill pill-off">{NOT_SET_UP}</span> : null;
 }
 
 /** The input for one value; `label` names it for a screen reader and is its key, which `errors` takes for a map entry's fields. */

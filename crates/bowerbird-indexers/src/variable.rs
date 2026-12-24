@@ -180,7 +180,7 @@ pub(crate) fn tracker_errors(variables: &[Variable], tracker: &Tracker) -> Vec<V
             if variable.required() && !tracker.access.contains_key(name) {
                 errors.push(ValidationError::new(
                     name.clone(),
-                    "the Adapter needs it: name a Secret",
+                    "The Adapter needs a Secret here. Name one.",
                 ));
             }
             continue;
@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(
             errors(json!({})),
             [
-                "api_key: the Adapter needs it: name a Secret",
+                "api_key: The Adapter needs a Secret here. Name one.",
                 "variables.key_header: the Adapter needs it, e.g. X-Api-Key",
                 "variables.key_in: the Adapter needs it, one of header, query",
             ]

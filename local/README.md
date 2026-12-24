@@ -75,6 +75,6 @@ jq -Rs '{secrets: {"tracker.<id>.api_key": .}}' < file \
 
 ## Add a Tracker
 
-Go to Settings > Trackers, press Add, pick an Adapter, fill in its fields and press Add. A site that no Adapter fits needs one first: [adapters.md](../docs/adapters.md). A Tracker whose Secret is not set reads Not set up, and Bowerbird starts without it.
+Go to Settings > Trackers, press Add, pick an Adapter, fill in its fields and press Add. A site that no Adapter fits needs one first: [adapters.md](../docs/adapters.md). A Tracker whose Secret is not set reads Not checked, and Bowerbird starts without it.
 
 Prowlarr and Bowerbird behind one public address count together against a tracker's limits.
