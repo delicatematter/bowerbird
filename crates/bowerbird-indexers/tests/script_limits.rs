@@ -70,6 +70,48 @@ fn growing_a_string_hits_the_size_limit() {
     );
 }
 
+/// Bowerbird's own versions of these measure first, and answer as Rhai's do.
+#[test]
+fn replace_and_to_json_answer_as_rhais_own() {
+    let host = host();
+    let within = r#"fn main(x) { let s = "aba"; s.replace("a", "cc"); s.replace('b', 'd');
+        s.replace("x", 'y'); let none = ""; none.replace("", "x");
+        [s, none, #{ a: 1 }.to_json()] }"#;
+    let made = run(&host, within, json!(null)).unwrap();
+    assert_eq!(made, json!(["ccdcc", "", r#"{"a":1}"#]));
+}
+
+/// Rhai looks at the clock every 1,024 operations, and each of these may work long.
+#[test]
+fn a_host_function_stops_once_the_time_is_over() {
+    let mut host = ScriptHost::new(ScriptLimits {
+        max_wall_time: Span::from_seconds(0),
+        ..ScriptLimits::default()
+    });
+    bowerbird_indexers::register_host_functions(host.engine_mut());
+    for call in [
+        r#"json(#{ body: "{}" })"#,
+        r#"html(#{ body: "<p>" })"#,
+        r#"regex_match("a", "a")"#,
+        r#"regex_captures("a", "a")"#,
+    ] {
+        limit_error(&host, &format!("fn main(x) {{ {call} }}"));
+    }
+}
+
+#[test]
+fn a_regex_past_its_length_is_refused() {
+    let mut host = host();
+    bowerbird_indexers::register_host_functions(host.engine_mut());
+    let matches = |length: usize| {
+        let source = "fn main(x) { regex_match(x, x) }";
+        run(&host, source, json!("a".repeat(length)))
+    };
+    assert_eq!(matches(4_096).unwrap(), json!(true));
+    let error = matches(4_097).expect_err("too long");
+    assert!(error.message.contains("bad regex"), "{error:?}");
+}
+
 #[test]
 fn growing_an_array_hits_the_size_limit() {
     let host = ScriptHost::new(ScriptLimits {

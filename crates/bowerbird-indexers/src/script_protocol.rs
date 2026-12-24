@@ -597,11 +597,14 @@ impl AdapterIndexer {
             SiteMethod::Post => Method::POST,
         };
         well_formed(request).map_err(|error| error.indexer_failing(FailingCause::Changed))?;
+        let session = jar.and_then(Jar::header);
+        keys_at_own_address(request, session.is_some(), &url, &self.hosts)
+            .map_err(|error| error.indexer_failing(FailingCause::Changed))?;
         let mut builder = self.http.request_unfollowed(method, url.as_str());
         for (name, value) in &request.headers {
             builder = builder.header(name.as_str(), fill(value)?);
         }
-        if let Some(cookie) = jar.and_then(Jar::header) {
+        if let Some(cookie) = session {
             builder = builder.header(COOKIE, cookie);
         }
         if let Some(body) = &request.body {
@@ -1138,15 +1141,55 @@ pub(crate) fn well_formed(request: &SiteRequest) -> Result<(), OperationError> {
     Ok(())
 }
 
-/// What sending `request` would refuse it for: its URL, its form, or a marker `access` has
-/// no value for.
+/// Refuses `request` if it carries a Secret, or the Site session, to another scheme or port of
+/// the Tracker's own host.
+fn keys_at_own_address(
+    request: &SiteRequest,
+    session: bool,
+    url: &Url,
+    hosts: &Hosts,
+) -> Result<(), OperationError> {
+    if !hosts.off_own_address(url) {
+        return Ok(());
+    }
+    // Neither is sent.
+    let sent = SiteRequest {
+        state: None,
+        terms: None,
+        ..request.clone()
+    };
+    let keyed = serde_json::to_string(&sent)
+        .map_or(true, |text| SecretMarker::names_in(&text).next().is_some());
+    if session || keyed {
+        return Err(off_own_address("the Adapter's request", url));
+    }
+    Ok(())
+}
+
+fn off_own_address(what: &str, url: &Url) -> OperationError {
+    OperationError::new(
+        ErrorKind::InvalidInput,
+        format!(
+            "{what} takes a Secret to {}, which is not the Tracker's address",
+            url.origin().ascii_serialization()
+        ),
+    )
+    .with_hint(
+        "a Secret goes only to the scheme, host and port of the Tracker's url: if the site \
+         moved, change the url and give the Secrets again",
+    )
+}
+
+/// What sending `request` would refuse it for: its URL, its form, a Secret off the Tracker's
+/// address, or a marker `access` has no value for.
 pub(crate) fn check_request(
     request: &SiteRequest,
     access: &Access,
     hosts: &Hosts,
 ) -> Result<(), OperationError> {
-    request_url(&request.url, access, hosts)?;
+    let url = request_url(&request.url, access, hosts)?;
     well_formed(request)?;
+    keys_at_own_address(request, false, &url, hosts)?;
     let texts = (request.query.values())
         .chain(request.headers.values())
         .chain(request.form.iter().flat_map(BTreeMap::values))
@@ -1380,6 +1423,16 @@ impl IndexerProtocol for AdapterIndexer {
             let within = |url: &Url| self.hosts.allow(url);
             let headers = (self.link_headers(release.link.as_str(), &access).await)
                 .map_err(|e| self.redacted(e))?;
+            let link = release.link.as_str();
+            let keyed = !headers.is_empty() || SecretMarker::names_in(link).next().is_some();
+            // A magnet has no host. One off the Hosts is refused below.
+            if keyed
+                && let Ok(url) = Url::parse(access.fill(&release.link)?.expose())
+                && within(&url)
+                && self.hosts.off_own_address(&url)
+            {
+                return Err(self.redacted(off_own_address("the Release link", &url)));
+            }
             self.http
                 .fetch_link(
                     &self.rate_limit_key,

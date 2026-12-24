@@ -147,7 +147,7 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Revisit if:** a stated behavior prefers freeleech or internal releases.
 
 ### A Release keeps its category as the site writes it
-**Chose:** a Listing's optional `category` is the site's own text for it: a code, a number or a word. The Release and its `judged` step keep it, and `release_explain` shows it.
+**Chose:** a Listing's optional `category` is the site's own text for it, up to 200 characters: a code, a number or a word. The Release and its `judged` step keep it, and `release_explain` shows it.
 **Over:** a readable name per category in each header.
 **Because:** it answers one question: which category a language verdict came from. A table of names is upkeep that no verdict reads.
 **Revisit if:** a page shows the category to a person.
@@ -171,7 +171,7 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Revisit if:** many such downloads are refused as `wrong_language`.
 
 ### A Release's id holds the site's own id
-**Chose:** `ReleaseId::with_site_id` hashes the Tracker's id, the name and, when the Listing has one, its `site_id`. Without one, the hash is exactly `ReleaseId::of`'s. The code calls this rule C.
+**Chose:** `ReleaseId::with_site_id` hashes the Tracker's id, the name and, when the Listing has one, its `site_id`. Without one, or with one over 8,192 bytes, the hash is exactly `ReleaseId::of`'s. The code calls this rule C.
 **Over:** Tracker and name alone; Tracker and `site_id` alone.
 **Because:** every distinct torrent needs its own id. By name alone, a new upload under the same name reads as already seen. By `site_id` alone, a renamed torrent keeps its old verdict, and a reused id hides a new torrent for 14 days.
 **Revisit if:** a site changes the id of the same torrent.
@@ -235,5 +235,5 @@ Activity reads the hosts a save added from the `values` of `config_applied`.
 ### The last Site responses stay in memory, for repair
 **Chose:** each Adapter Indexer keeps its last 4 Site requests and responses, with bodies cut at 256 KB. `indexer_response` reads them: all, one with `index`, or a part of each body with `offset` and `length`. `indexer_test` adds the fields read for each Listing, and for a dropped one its reason, field and value. A page that fails names the Adapter, `parse`, the field and the value. `date` hands back text it cannot read, so the Listing is dropped as `bad_published_at` with that text shown.
 **Over:** storing responses; `date` returning `()`, which drops the Listing with no value to show.
-**Because:** a repair needs what `parse` saw, and a stored copy would outlive its use. Responses are marked before anything sees them. What is kept also has every parameter with a secret-like name redacted (`passkey=`, `rsskey=`), since a page can carry a key that Bowerbird was never given. Once an Adapter or Tracker names such a key, the kept answers are marked again before they are read. A key under any other name can still be there, so a fixture still goes through the scrubber.
+**Because:** a repair needs what `parse` saw, and a stored copy would outlive its use. Responses are marked before anything sees them. What is kept also has every parameter with a secret-like name redacted (`passkey=`, `rsskey=`), since a page, or a request as it was written, can carry a key that Bowerbird was never given. Once an Adapter or Tracker names such a key, the kept answers are marked again before they are read. A key under any other name can still be there, so a fixture still goes through the scrubber.
 **Revisit if:** a repair needs a response from before a restart.

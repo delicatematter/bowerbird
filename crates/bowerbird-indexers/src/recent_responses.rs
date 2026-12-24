@@ -67,11 +67,15 @@ impl RecentResponses {
             response.body.truncate(end);
         }
         // Marking hid only the values Bowerbird was given; a page can carry a key no
-        // Access names, such as an RSS passkey.
+        // Access names, such as an RSS passkey, and so can a request as it was written.
+        request.url = redact_names(&request.url);
         response.url = redact_names(&response.url);
         response.body = redact_names(&response.body);
-        let headers = request.headers.iter_mut().chain(&mut response.headers);
-        for (name, value) in headers {
+        let named = (request.headers.iter_mut())
+            .chain(&mut request.query)
+            .chain(request.form.iter_mut().flatten())
+            .chain(&mut response.headers);
+        for (name, value) in named {
             *value = redact_header(name, value);
         }
         // A poisoned lock loses only what repair would have shown.
@@ -166,8 +170,11 @@ mod tests {
     fn a_key_bowerbird_was_never_given_is_not_kept() {
         let responses = RecentResponses::default();
         let indexer = IndexerId::new("tracker");
-        let request: SiteRequest = serde_json::from_value(json!({"url": "https://t/browse",
-                "headers": {"X-Api-Key": "⟦access:api_key⟧", "X-Auth-Token": "made-up"}}))
+        let request: SiteRequest = serde_json::from_value(
+            json!({"url": "https://t/browse?passkey=p1&k=⟦access:api_key⟧",
+                "query": {"passkey": "p1", "page": "1"}, "form": {"password": "p1"},
+                "headers": {"X-Api-Key": "⟦access:api_key⟧", "X-Auth-Token": "made-up"}}),
+        )
         .unwrap();
         let response = SiteResponse {
             status: 200,
@@ -191,6 +198,11 @@ mod tests {
         let kept = responses.of(&indexer).remove(0);
         assert_eq!(kept.request.headers["X-Api-Key"], "⟦access:api_key⟧");
         assert_eq!(kept.request.headers["X-Auth-Token"], "REDACTED");
+        let url = "https://t/browse?passkey=REDACTED&k=⟦access:api_key⟧";
+        assert_eq!(kept.request.url, url);
+        assert_eq!(kept.request.query["passkey"], "REDACTED");
+        assert_eq!(kept.request.query["page"], "1");
+        assert_eq!(kept.request.form.unwrap()["password"], "REDACTED");
         let kept = kept.response;
         assert_eq!(kept.headers["x-api-token"], "REDACTED");
         assert_eq!(kept.url, "https://t/browse?rsskey=REDACTED");

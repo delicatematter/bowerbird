@@ -8,7 +8,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 use bowerbird_core::{SecretMarker, percent_encode_marked};
 use jiff::tz::TimeZone;
 use regex::{Regex, RegexBuilder};
-use rhai::{Array, Dynamic, Engine, EvalAltResult, Map};
+use rhai::{Array, Dynamic, Engine, EvalAltResult, Map, NativeCallContext};
+
+use crate::script::{check_deadline, too_long};
 
 type Answer = Result<Dynamic, Box<EvalAltResult>>;
 
@@ -193,9 +195,12 @@ pub fn register_host_functions(engine: &mut Engine) {
         .register_fn("regex_match", regex_match)
         .register_fn("regex_captures", regex_captures)
         .register_fn("url", |base: &str, path: &str| url(base, path, &Map::new()))
-        .register_fn("url", |base: &str, path: &str, query: Map| {
-            url(base, path, &query)
-        })
+        .register_fn(
+            "url",
+            |context: NativeCallContext, base: &str, path: &str, query: Map| {
+                url_with(context.engine(), base, path, &query)
+            },
+        )
         .register_fn("url_encode", |text: &str| percent_encode_marked(text))
         .register_fn("episode_tag", episode_tag)
         .register_fn("access", |name: &str| SecretMarker::new(name).to_string());
@@ -217,6 +222,7 @@ fn body(response: &Map) -> Result<String, Box<EvalAltResult>> {
 }
 
 fn parse_json(text: &str) -> Answer {
+    check_deadline()?;
     let value: serde_json::Value =
         serde_json::from_str(text).map_err(|e| error(format!("not JSON: {e}")))?;
     rhai::serde::to_dynamic(value)
@@ -421,10 +427,20 @@ static PATTERNS: LazyLock<Mutex<HashMap<String, Arc<Regex>>>> = LazyLock::new(Mu
 /// The most a regex may take compiled.
 pub(crate) const REGEX_BYTES: usize = 1 << 20;
 
+/// The most a regex may be long: compiling a longer one takes memory [`REGEX_BYTES`] does not
+/// bound.
+pub(crate) const REGEX_TEXT_BYTES: usize = 4_096;
+
 /// An Adapter's patterns are few; this only stops one built from data from growing forever.
 const MAX_PATTERNS: usize = 256;
 
 fn pattern(pattern: &str) -> Result<Arc<Regex>, Box<EvalAltResult>> {
+    check_deadline()?;
+    if pattern.len() > REGEX_TEXT_BYTES {
+        return Err(error(format!(
+            "bad regex: longer than {REGEX_TEXT_BYTES} bytes"
+        )));
+    }
     let compile = || {
         RegexBuilder::new(pattern)
             .size_limit(REGEX_BYTES)
@@ -486,6 +502,22 @@ pub(crate) fn url(base: &str, path: &str, query: &Map) -> String {
         separator = '&';
     }
     out
+}
+
+/// [`url`], its `query` measured before the text is made.
+fn url_with(
+    engine: &Engine,
+    base: &str,
+    path: &str,
+    query: &Map,
+) -> Result<String, Box<EvalAltResult>> {
+    let mut room = engine.max_string_size();
+    for value in query.values() {
+        engine.ensure_data_size_within_limits(value)?;
+        let size = (value.as_immutable_string_ref()).map_or(0, |text| text.len());
+        room = room.checked_sub(size).ok_or_else(too_long)?;
+    }
+    Ok(url(base, path, query))
 }
 
 /// How a release name writes the Part searched for: `S02E05`, `S02`, `2024 03 05` for a
@@ -659,6 +691,28 @@ mod tests {
             .unwrap();
         let error = host.call::<Value, Value>(&adapter, "main", &json!(null));
         assert!(error.unwrap_err().to_string().contains("Mars/Olympus"));
+    }
+
+    /// Called apart from Rhai, which refuses the same address, but only once it is made.
+    #[test]
+    fn an_address_past_the_size_limit_is_refused_before_it_is_made() {
+        let mut engine = Engine::new();
+        engine.set_max_string_size(100);
+        let map = |names: &[&str]| -> Map {
+            (names.iter())
+                .map(|name| ((*name).into(), "a".repeat(60).into()))
+                .collect()
+        };
+        let mut nested = Map::new();
+        nested.insert("q".into(), map(&["a", "b"]).into());
+        for (query, fits) in [
+            (map(&["a"]), true),
+            (map(&["a", "b"]), false),
+            (nested, false),
+        ] {
+            let made = url_with(&engine, "https://t.example/", "p", &query);
+            assert_eq!(made.is_ok(), fits, "{query:?}");
+        }
     }
 
     /// A marker in a URL stays whole, in its encoded form, so the value is filled

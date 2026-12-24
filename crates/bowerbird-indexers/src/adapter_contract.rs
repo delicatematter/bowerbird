@@ -14,7 +14,9 @@ use serde_json::Value;
 use crate::adapter::{Adapter, FUNCTIONS, SHIPPED, read_schema, shipped};
 use crate::adapter_check::{AdapterProblem, ListedCheck};
 use crate::adapter_fixture::FixtureName;
-use crate::host_functions::{FAILURES, HOST_FUNCTIONS, REGEX_BYTES, UNTYPED_ERROR};
+use crate::host_functions::{
+    FAILURES, HOST_FUNCTIONS, REGEX_BYTES, REGEX_TEXT_BYTES, UNTYPED_ERROR,
+};
 use crate::indexers::Indexers;
 use crate::sign_in::{SIGN_IN_STEPS, SIGN_INS_PER_DAY};
 use crate::tracker::{MAX_PAGES, default_pages_per_search};
@@ -158,6 +160,8 @@ pub struct AdapterContractLimits {
     pub selector: Size,
     /// The most a regex may take compiled.
     pub regex: Size,
+    /// The longest regex.
+    pub regex_text: Size,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -332,6 +336,7 @@ fn contract(limits: ScriptLimits, feed_pages: u32) -> AdapterContractBody {
             html_elements: crate::html::MAX_ELEMENTS,
             selector: bytes(crate::html::MAX_SELECTOR),
             regex: bytes(REGEX_BYTES),
+            regex_text: bytes(REGEX_TEXT_BYTES),
         },
         header: read_schema::<Adapter>(),
         shipped: shipped_adapters().collect(),

@@ -40,6 +40,7 @@ source: |
 "#;
 
 async fn keyed(
+    headers: axum::http::HeaderMap,
     Query(query): Query<BTreeMap<String, String>>,
 ) -> ([(&'static str, String); 1], String) {
     assert_eq!(
@@ -48,7 +49,8 @@ async fn keyed(
         "the key was sent"
     );
     let encoded: String = url::form_urlencoded::byte_serialize(KEY.as_bytes()).collect();
-    let body = json!({ "you": KEY, "link": format!("http://127.0.0.1/dl/1?passkey={encoded}") });
+    let own = headers["host"].to_str().unwrap();
+    let body = json!({ "you": KEY, "link": format!("http://{own}/dl/1?passkey={encoded}") });
     (
         [("set-cookie", format!("sid={}; Path=/", made_up(32)))],
         body.to_string(),
