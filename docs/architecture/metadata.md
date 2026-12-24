@@ -299,15 +299,15 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Revisit if:** a caller needs to know which Parts each show gained.
 
 ### Every filled Title is refreshed at five months
-**Chose:** each Title is looked up again once its facts are 150 days old, one at a time, with the whole library spread over 30 days (`AgedRefresh`). A failed one waits a day, then longer, up to a week. The clock is in memory. One `metadata_expired` Warning names the Titles past 180 days.
+**Chose:** each Title is looked up again once its facts are 150 days old, one at a time, with the whole library spread over 30 days (`AgedRefresh`). A failed one waits a day, then longer, up to a week. The clock is in memory. One `metadata_expired` Warning names the Titles past 180 days. A removed film is refreshed the same way, with no Event, no Warning and no new id, so it never merges with a Title of the Library.
 **Over:** only Titles filled from TMDB; spreading refreshes over the whole five months; a daily cap in the store.
 **Because:** TMDB's terms forbid keeping its data for more than six months. The store does not say which source filled a Title, and a show can switch. A library that aged on one day still finishes before the limit. A restart costs one lookup, never a burst.
 **Revisit if:** a source's terms set a shorter limit, or the store records which source filled a Title.
 
-### Text that nothing refreshes is dropped at five months
-**Chose:** no text a source describes a Title with (`title::DESCRIBED`) is kept past `METADATA_REFRESH_AGE` unless refreshed. A new Event never stores it. Retention removes it from older Events and from removed Titles, by deleting each such Event and inserting it again with its id and `seq`. A removed Title keeps `metadata_at`, so asking for it again refreshes it at once.
+### Text that nothing refreshes is dropped
+**Chose:** the text a source describes a Title with (`title::DESCRIBED`) goes once a Title is `METADATA_LIMIT` past its last refresh, or `METADATA_REFRESH_AGE` for a removed show, which nothing refreshes. A show in the Library keeps its status and Episode orders. A new Event never stores the text. Retention removes it from Events older than `METADATA_REFRESH_AGE`, by deleting each such Event and inserting it again with its id and `seq`. A Title keeps `metadata_at`, so it stays Expired, and asking for a removed one again refreshes it at once.
 **Over:** deleting those Events, which loses an open Want's history; dropping the text when the Title is removed; clearing `metadata_at`, after which nothing would refill a canceled Want's Title.
-**Because:** Activity names a Title by name and year, and the rest serves no history. The log refuses updates and the store is frozen, so delete and insert is the only way.
+**Because:** Activity names a Title by name and year, and the rest serves no history. A show's status and orders decide whether its Want is done and which episodes a pack holds, so dropping them would change what is downloaded. The log refuses updates and the store is frozen, so delete and insert is the only way.
 **Revisit if:** something that reads Events needs one of those fields.
 
 ### Run now of `title_refresh` looks up every filled Title once

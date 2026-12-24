@@ -318,8 +318,8 @@ type Refreshable = (Title, Option<i64>, Option<i64>);
 /// What `title_refresh` looks up, each with its rest ([`pacing::refresh_rest`]) and its fill
 /// time from `filled` ([`want::filled_titles`]): shows a lookup may add to or redate, and
 /// films waiting on a date, until out. Every other filled Title is looked up by age
-/// ([`AgedRefresh`]), or, with `every` (a Run now going on), once in the run: those
-/// have no rest.
+/// ([`AgedRefresh`]), or, with `every` (a Run now going on) and unless removed, once in the
+/// run: those have no rest.
 fn refreshed_titles(
     connection: &rusqlite::Connection,
     now: i64,
@@ -339,7 +339,7 @@ fn refreshed_titles(
     }
     if every {
         let others: Vec<_> = (filled.iter())
-            .filter(|(title, _)| !rested.iter().any(|(t, _, _)| t.id == title.id))
+            .filter(|(title, _)| !title.removed && !rested.iter().any(|(t, _, _)| t.id == title.id))
             .map(|(title, at)| (title.clone(), None, Some(*at)))
             .collect();
         rested.extend(others);
@@ -2565,11 +2565,11 @@ impl Engine {
         Ok(())
     }
 
-    /// Makes the one `metadata_expired` name the filled Titles past
+    /// Makes the one `metadata_expired` name the filled Titles in the Library past
     /// [`METADATA_LIMIT`](bowerbird_core::title::METADATA_LIMIT).
     async fn warn_expired(&self, filled: &[(Title, i64)], now: i64) -> Result<(), StoreError> {
         let expired: Vec<Title> = (filled.iter())
-            .filter(|(_, at)| pacing::expired(*at, now))
+            .filter(|(title, at)| !title.removed && pacing::expired(*at, now))
             .map(|(title, _)| title.clone())
             .collect();
         let logged = self
