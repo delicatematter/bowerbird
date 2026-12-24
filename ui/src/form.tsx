@@ -42,9 +42,9 @@ const send = (submit: FormProps["onSubmit"], hold: ReturnType<typeof useFormHold
   return saved;
 };
 
-function Buttons(props: FormProps & { saving: Saving; onCancel: () => void; className?: string }) {
+function Buttons(props: FormProps & { saving: Saving; changed?: boolean; onCancel: () => void; className?: string }) {
   return (
-    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} saving={props.saving} disabled={props.busy || props.ready === false} onCancel={props.onCancel}>
+    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} saving={props.saving} disabled={props.busy || props.ready === false} idle={props.changed === false} onCancel={props.onCancel}>
       {props.actions}
     </SaveCancel>
   );
@@ -121,9 +121,10 @@ type PageParts = { title: ReactNode; summary?: ReactNode; side?: ReactNode; back
 
 /**
  * A thing with sections, on its own address: back to its list above the heading; Cancel and Escape go back there.
+ * Until `changed`, Save and Cancel are off.
  * `top` puts Save and Cancel at the head's right end too. `after` is a tool that is not a field, under Save (ui-settings.md).
  */
-export function FormPage(props: FormProps & PageParts) {
+export function FormPage(props: FormProps & PageParts & { changed: boolean }) {
   const cancel = () => navigate(props.back.to);
   const saving = useSaving(props.submit);
   const hold = useFormHold();
@@ -192,7 +193,7 @@ export function DraftPage(props: DraftForm & PageParts) {
   return (
     <FormPage
       {...props}
-      ready={props.ready !== false && draft.changes > 0}
+      changed={draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
       onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}

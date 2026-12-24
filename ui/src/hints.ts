@@ -194,9 +194,6 @@ export const HINTS: Record<string, string> = {
   "want.stalled": "A download gets no data, or too little.",
   "want.unreleased": "Everything out so far is here, and more is coming.",
   "want.unreleased.film": "It waits for its cinema, digital or disc date.",
-  "wants_better.below_top_level": "A file is below the Profile's top Level, or meets none.",
-  "wants_better.language_standing": "A file's language is not your first choice.",
-  "wants_better.off_target": "A file is off its Level's size target.",
 
   // Searches
   "kept_apart.ids_differ": "Their other ids differ.",
@@ -211,8 +208,6 @@ export const HINTS: Record<string, string> = {
   "kept_apart.held_twice": "The other holds two files for one episode.",
   "kept_apart.kept_apart": "Joining them would lose something.",
   "attempt.failed": "The last try hit an error, or no Tracker answered.",
-  "attempt.none_fit": "It found Releases, but none fit the Profile.",
-  "attempt.nothing_found_yet": "Nothing found so far, and it is still looking.",
   "job.failed": "It hit an error, or no Tracker answered.",
   "job.none_fit": "It found Releases, but none fit the Profile.",
   "job.nothing_found": "No Tracker it asked had anything.",

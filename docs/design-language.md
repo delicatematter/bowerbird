@@ -96,7 +96,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 - **4. Settings holds settings.** It never links to Onboarding or another one-time setup.
   Checked.
-- **56. A Settings page is its title, then sections.** Every block stands under a section heading, also when the page has one block: Trackers has a Trackers section. An action on a list, such as `Add`, is on its heading's line. A name inside a section is smaller than the heading.
+- **56. A Settings page is its title, then sections.** Every block stands under a section heading, also when the page has one block: Trackers has a Trackers section. An action on a list, such as `Add`, is on its heading's line. A name inside a section is smaller than the heading. Warnings has no section heading: its tabs name the list.
   Code: `ListHead`, and `SettingsGroup` which draws it (`page-head.tsx`): one size, one gap above and below, with or without an `Add`.
 - **2. Every setting sits in a group:** its h2 above, its rows in one panel, as Connections draws it. Related settings share a group, such as `qbittorrent.username` and `qbittorrent.password`.
   Code: `SettingsGroup` (`page-head.tsx`); `ListHead` for a list.
@@ -397,7 +397,7 @@ What `design-check` lets through, each with its reason.
 | `enter` | `src/editable-title.tsx` | One field is the whole edit (rule 62) |
 | `enter` | `src/unmatched.tsx` | A search |
 | `input` | `src/pages/Account.tsx (2)` `src/pages/SignIn.tsx (3)` | A password being chosen or typed to sign in, not a stored Secret |
-| `word` | `src/common.tsx` `src/paged-list.tsx` `src/pages/Warnings.tsx` | The × inside a tag or at a Warning's corner; its label says the word |
+| `word` | `src/common.tsx` `src/paged-list.tsx` | The × inside a tag; its label says the word |
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |
 | `row` | `.organizer-row[data-odd]` | The alternating gray: the list draws only the rows in view, so CSS cannot count them |
 | `row` | `.organizer-row[data-keyed]` | The keyboard's place, an outline over any row style |

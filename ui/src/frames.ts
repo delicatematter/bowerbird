@@ -4,17 +4,17 @@
 /** Past this many episodes the cells would be slivers; a plain bar stands in. */
 export const MAX_FRAMES = 24;
 
-export type Frame = "held" | "fetching" | "wanted" | "upcoming" | "empty" | "off";
+export type Frame = "held" | "fetching" | "wanted" | "empty" | "off";
 
 /** One frame each, or undefined past MAX_FRAMES. */
 export function framesOf<T>(items: T[]): T[] | undefined {
   return items.length > MAX_FRAMES ? undefined : items;
 }
 
-/** A card's frames from its counts: held, then the Parts being fetched, then `rest`, the last `upcoming` not out yet. */
-export function countedFrames(total: number, held: number, fetching: number, rest: Frame, upcoming = 0): Frame[] | undefined {
+/** A card's frames from its counts: held, then the Parts being fetched, then `rest`. */
+export function countedFrames(total: number, held: number, fetching: number, rest: Frame): Frame[] | undefined {
   const frames = Array.from({ length: total }, (_, at): Frame =>
-    at < held ? "held" : at < held + fetching ? "fetching" : at >= total - upcoming ? "upcoming" : rest,
+    at < held ? "held" : at < held + fetching ? "fetching" : rest,
   );
   return framesOf(frames);
 }

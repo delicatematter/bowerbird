@@ -6,7 +6,7 @@ What every page shares is in [ui.md](ui.md). What a Want is and how it is counte
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/ui-library-dark.svg">
-  <img src="../diagrams/ui-library-light.svg" alt="A card on the Library or Wants opens the Title's page. So does a search result that Bowerbird holds or wants; any other result opens the add dialog, which adds a Want. On the page every edit waits in a draft. Preview asks the server for the plan. A refused plan goes back to the draft with its reasons. A good plan lists what will be done, and Save does all of it or none.">
+  <img src="../diagrams/ui-library-light.svg" alt="A Title on the Library or Wants opens the Title's page. So does a search result that Bowerbird holds or wants; any other result opens the add dialog, which adds a Want. On the page every edit waits in a draft. Preview asks the server for the plan. A refused plan goes back to the draft with its reasons. A good plan lists what will be done, and Save does all of it or none.">
 </picture>
 
 A Title has one page, and every list links to it. The lists differ only in what they hold: the Library what is on disk, Wants what is still wanted. On the page nothing happens until Save, except Search now, Cancel, Retry, Want it again and Remove, which act at once.
@@ -62,10 +62,10 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ## Cards and counts
 
 ### One Title, one card
-**Chose:** `TitleCard` draws a Title on the Library and on Wants. `want_list` serves each Want's Title as `title_list` counts it (`summary`), Downloads included. Wants puts the Want's facts under the card, outside its link. Only `TitleCard` and a Title's own page draw a full-size `Poster`.
-**Over:** a card of Wants' own; progress from `job_list`.
-**Because:** one film read differently on two pages, and `job_list` leaves out a Download queued in the client. The cost: `want_list` serves the Title twice.
-**Revisit if:** a Want's facts outgrow the card's width.
+**Chose:** `TitleCard` draws a Title on the Library. Wants is a table, a row for each Want, and `want_list` serves its Title as `title_list` counts it (`summary`), Downloads included. Only `TitleCard` and a Title's own page draw a full-size `Poster`.
+**Over:** cards on Wants too, with the Want's facts under each; progress from `job_list`.
+**Because:** a card with its facts let five Wants fit a screen, and search times are compared down a column. `job_list` leaves out a Download queued in the client. The cost: `want_list` serves the Title twice.
+**Revisit if:** a Want gets more facts than a row has room for.
 
 ### A card's lines sit level across a row
 **Chose:** a card's name keeps room for two lines and is cut after the second, with the full name as its `title`. The state line follows the year, and the bar is last.
@@ -79,7 +79,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 - An episode is out the day after it airs (BEHAVIORS.md 6.1), wanted or not.
 - A special counts once it is held, or wanted and out.
 - A season with none out counts every Part it has.
-- A Wants card counts only its Want's Scope, and only what is out. Later episodes show as upcoming frames.
+- A row on Wants counts only its Want's Scope, and only what is out.
 - What a Shadow choice holds counts as missing.
 
 **Over:** wanted episodes only; every Part the show has.

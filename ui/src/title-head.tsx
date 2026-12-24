@@ -159,6 +159,8 @@ export function useAttempt(title: Title) {
 /** Not offered while the Match panel is the picker: the worker has not matched it. */
 export function ChangeMatch({ title, want, onOpen }: { title: Title; want: Want | WantDetail | null; onOpen: () => void }) {
   const loaded = useAttempt(title);
+  const attempt = loaded.status === "ready" ? loaded.value.items[0] : undefined;
+  if (attempt && attempt.candidates.length === 0) return <ButtonSecondary onClick={onOpen}>Search…</ButtonSecondary>;
   if (!offersRematch(title, want) || loaded.status !== "ready" || loaded.value.items.length > 0) return null;
   return <ButtonSecondary onClick={onOpen}>Change match…</ButtonSecondary>;
 }

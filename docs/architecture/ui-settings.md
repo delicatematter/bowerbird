@@ -31,7 +31,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** a settings save may restart the server, so nothing can follow it.
 
 ### Save and Cancel are one control
-**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save with Cancel beside it. The bar at the top stays, idle, when nothing changed; the one at the bottom shows only with edits. On Storage they stand on the heading of the first group they save (`inHead`), since its Media paths save at once. A page's Cancel empties the Draft without asking. A dialog's asks once when something is unsaved, since Escape and a click beside it close it too.
+**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save with Cancel beside it. On a page both are off until something changed (`cancelOff`). In a dialog Cancel stays on, as it is the way out. The bar at the top stays, idle, when nothing changed; the one at the bottom shows only with edits. On Storage they stand on the heading of the first group they save (`inHead`), since its Media paths save at once. A page's Cancel empties the Draft without asking. A dialog's asks once when something is unsaved, since Escape and a click beside it close it too.
 **Over:** a Cancel added page by page.
 **Because:** a page showed Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view.
 

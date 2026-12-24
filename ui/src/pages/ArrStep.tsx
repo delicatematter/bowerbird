@@ -1,4 +1,4 @@
-// Setup's first step, and the Library's Radarr and Sonarr button: what they hold, and which Profile each of theirs becomes.
+// Setup's first step: what they hold, and which Profile each of theirs becomes.
 import { useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import { call, type OperationError } from "../api";
 import { ButtonSecondary } from "../button";

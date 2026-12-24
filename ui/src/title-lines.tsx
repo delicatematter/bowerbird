@@ -123,11 +123,15 @@ export function TitleLines(props: {
           )}
         </div>
       </SettingLine>
-      <SettingLine {...line("locked")}>
-        <span className="locked-line">
-          <Checkbox type="switch" label="Locked" on={edits.locked ?? title.locked} onChange={(locked) => onEdit({ locked })} />
-          Locked <Help about="Locked" tip="title.locked" />
-        </span>
+      <SettingLine
+        label={
+          <>
+            Locked <Help about="Locked" tip="title.locked" />
+          </>
+        }
+        {...line("locked")}
+      >
+        <Checkbox type="switch" label="Locked" on={edits.locked ?? title.locked} onChange={(locked) => onEdit({ locked })} />
       </SettingLine>
     </div>
   );

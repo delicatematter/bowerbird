@@ -8,7 +8,7 @@ import { STATES } from "./states";
 import type { DatedPart, TitleFile, TitleGetOutput } from "./types";
 import {
   GONE_LABEL,
-  INCOMPLETE_WORD,
+  warningWord,
   LENGTH_LABEL,
   NOT_FOUND,
   RECOGNIZED_BY,
@@ -16,7 +16,6 @@ import {
   audioFacts,
   dateLabel,
   daysAhead,
-  durationLabel,
   isShow,
   momentLabel,
   notFoundLabel,
@@ -89,12 +88,10 @@ function filmFacts(got: TitleGetOutput): Row[] {
   return filled([
     ["File", got.not_found > 0 ? notFound(wrong) : wrong],
     ["Files", files.length > 1 && files.length],
-    ["Size", sizeLabel(bytes)],
     ["Quality", shortQuality(file.quality, file.revision)],
     ["Video", videoFacts({ ...file, bytes, running_seconds: seconds })],
     ["Audio", audioFacts(file.tracks)],
     ["Subtitles", subtitleFacts(file.tracks)],
-    ["Runs", seconds && durationLabel(seconds)],
     ["Added", dateLabel(file.added_at)],
   ]);
 }
@@ -138,9 +135,10 @@ const filled = (rows: Row[]) => rows.filter(([, value]) => value);
 
 /** What a scan or a check found wrong with the files, in the words their cards use. */
 function fileTrouble(got: TitleGetOutput, files: TitleFile[]): string {
-  const named = (warnings: TitleGetOutput["file_gone"] | undefined) => files.some((file) => (warnings ?? []).some((warning) => warning.paths.includes(file.path)));
+  const named = (warnings: TitleGetOutput["file_gone"] | undefined) => (warnings ?? []).find((warning) => files.some((file) => warning.paths.includes(file.path)));
+  const incomplete = named(got.file_incomplete);
   const unchecked = files.find((file) => file.unchecked)?.unchecked;
-  return [files.some((file) => file.not_found) && NOT_FOUND, unchecked ? UNCHECKED_WORD[unchecked] : named(got.file_incomplete) && INCOMPLETE_WORD, named(got.file_longer) && LENGTH_LABEL.longer]
+  return [files.some((file) => file.not_found) && NOT_FOUND, unchecked ? UNCHECKED_WORD[unchecked] : incomplete && warningWord(incomplete), named(got.file_longer) && LENGTH_LABEL.longer]
     .filter(Boolean)
     .join(", ");
 }

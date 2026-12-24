@@ -109,7 +109,7 @@ A page never works out new data from a message. It checks if the message names s
 ### Words on pages
 **Chose:** a page reads like a control panel. It shows names, states, numbers, times and actions, and does not narrate.
 
-- One state has one word everywhere. A count says what it counts: "0 Wants · Open".
+- One state has one word everywhere. A count says what it counts: "0 Wants".
 - A reason is a short phrase with its numbers. What was a sentence becomes a labeled value, a column or a short reason.
 - When no operation gives a value, the page leaves it out, and an issue asks for it.
 - A line never ends on a separator (`dotJoined`). Two times side by side each say what they measure.

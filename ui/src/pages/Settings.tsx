@@ -168,13 +168,15 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       );
     case "advanced":
       return (
-        <Subpage page={page} head={<PageHead title="Advanced" />}>
-          <Build />
-          <Server />
-          <LetsEncrypt />
-          <Matching />
+        <>
+          <Subpage page={page} head={<PageHead title="Advanced" />}>
+            <Server />
+            <LetsEncrypt />
+            <Matching />
+          </Subpage>
           <Secrets />
-        </Subpage>
+          <Build />
+        </>
       );
   }
 }

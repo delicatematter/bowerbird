@@ -252,7 +252,7 @@ Rust `JobState`, column `state`.
 
 | Job | Word |
 |---|---|
-| `running` | Its Stage's Want state: Searching, Choosing, Moving…, or Moving in Move. In Fetch, its Download's word. On Activity, Shadowed while it holds a Shadow choice |
+| `running` | Its Stage's Want state: Searching, Choosing, Moving…, or Moving in Move. In Fetch, its Download's word. On Activity, Would take while it holds a Shadow choice |
 | `succeeded` | In Library; Moved in Move |
 | `failed`, outcome `canceled` | Canceled, then who canceled |
 | `failed`, outcome `nothing_found` | Nothing found |
@@ -640,7 +640,7 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Column table | `ColumnTable`, `Columns` (UI) | | A list's table whose columns keep set widths, so every table of one kind lines up. |
 | Page head | `PageHead`, `ListHead` (UI), `ui/src/page-head.tsx` | | The top of a list, settings or form page: heading, one summary, actions, tabs below. Not a Title's or Want's poster head. |
 | Frame | `Frame`, `Frames`, `Bar`, `MAX_FRAMES` (UI) | | One cell per Part on a Library card and a season's strip. Not a video frame. |
-| Title card | `TitleCard` (UI) | | A Title drawn as its poster with its facts, state word and Frames, the same on the Library and Wants. |
+| Title card | `TitleCard` (UI) | | A Title drawn as its poster with its facts, state word and Frames, on the Library. |
 | Kind mark | `KindMark`, `KindTag` (UI) | | A film's clapperboard or a show's television, in no color of its own. `KindTag` adds the word. |
 | Type scale | `--type-*` (`style.css`) | | The font sizes a page may use. |
 | Settings subpage | `SettingsPage` (UI), `ui/src/settings-homes.json` | `/settings/<page>` | One area of the UI's Settings, with the keys and Config kinds homed on it. |

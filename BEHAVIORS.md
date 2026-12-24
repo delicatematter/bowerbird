@@ -97,13 +97,13 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Two kinds of episode do not keep a request open. One is an episode the metadata source no longer lists. The other is an episode of an ended show with no air date, unless 6.1 counts it as out. A done show's request opens again when new episodes join it.
 
-  A request that holds everything it asks for reads In Library, even while a file wants better (2.9). So does a show while later episodes may still join, on its Library card and on its own page. Only its card on Wants says why it is still there: May return, or Not out yet when a later episode is already listed.
+  A request that holds everything it asks for reads In Library, even while a file wants better (2.9). So does a show while later episodes may still join, on its Library card and on its own page. Only its row on Wants says why it is still there: May return, or Not out yet when a later episode is already listed.
 
-  The Wants page gives one reason when a request has a file that wants better. When its files have different reasons, it shows the first of these:
+  Agents get one reason when a request has a file that wants better. When its files have different reasons, it shows the first of these:
   - Level: a file is below the profile's top level (`below_top_level`).
   - Size: a file is off its size target (`off_target`).
 
-  A request with no such file shows no reason. That is so when its files are at the top level near the target, or when it is Locked. The Library's Wants better filter lists exactly the films and shows that have a reason.
+  A request with no such file has no reason. That is so when its files are at the top level near the target, or when it is Locked. The Library's Wants better filter lists exactly the films and shows that have a reason.
   - Tests: `a_fulfilled_want_stays_done_and_is_logged_once`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_one`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `a_dropped_part_raises_no_still_wanted_and_settles_an_open_one`; `a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay`; one core test per row of the done table, `a_film_held_is_done_at_once_whatever_its_quality` to `a_dropped_part_counts_only_with_a_file`; `a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at_once` (`crates/bowerbird-engine/tests/held_below_profile.rs`), `the_wants_page_and_wants_better_agree_for_each_cause` (`crates/bowerbird-engine/tests/in_library_reason.rs`), `a_want_reads_the_first_reason_among_its_held_files`, "Off target lists under In Library, from either address" (`ui/scripts/wants-filter.test.ts`); `a_done_want_on_a_title_with_no_id_reads_open_and_is_tried_for_a_match`, `a_title_kept_apart_from_the_wanted_one_reads_refused_and_not_merged` (`crates/bowerbird-engine/tests/no_match.rs`); `an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_empty_answer` (`crates/bowerbird-engine/tests/flow.rs`); `a_canceled_or_removed_film_asked_again_comes_back_on_its_want` (`crates/bowerbird-engine/tests/asked_again.rs`)
   - Code: `want::fulfill`, `want::wanting_better_titles` (`bowerbird-wants/src/want.rs`); `WantProgress::done`, `Scope::closed`, `counts_toward_done`, `WantsBetterReason` (`bowerbird-core/src/want.rs`); `HeldJudgment::judged` (`bowerbird-engine/src/engine.rs`); `open_want!`, `done_want!`, `want::wants_waiting` (`bowerbird-wants/src/want.rs`)
 - **1.7** Removing a film or show takes it out of the library. Neither a scan nor an import brings it back. A setting decides if its files are deleted too (8.5). Files that stay on disk no longer count in the library's number of files and size.
@@ -223,18 +223,19 @@ A pull request that changes a behavior edits its statement here. Under each stat
   An agent can list only the films and shows rated at least a given score. Those with no rating are then left out.
   - Tests: `a_film_has_its_genre_and_a_rating_once_voted_on`; `a_rating_is_stored_and_served_as_its_score`; `a_title_is_refreshed_at_five_months_and_takes_what_the_source_says` (`crates/bowerbird-engine/tests/aged_refresh.rs`), `a_lowest_rating_lists_only_titles_at_or_above_it` (`crates/bowerbird-engine/tests/library_tabs.rs`); `an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it` (`crates/bowerbird-engine/tests/adopted.rs`)
   - Code: `fill_in`, `TitleFilter::min_rating` (`bowerbird-wants/src/want.rs`); `Rating`, `TitleFacts::genre` (`bowerbird-upstream/src/metadata_types/metadata.rs`); `TitleCard`, `KindMark` (`ui/src/title-card.tsx`)
-- **1.18** Each request on Wants is a card for its film or show, drawn as in the Library, and it opens the same page. The card always gives the request's state, In Library included. A show's card says how many episodes are missing.
+- **1.18** Each request on Wants is one row, and it opens the page of its film or show. The row gives the request's state, In Library included, its Profile, and what you hold: a film's size, or how many of a show's episodes.
 
-  Under the card you see:
+  The row also shows:
   - When Bowerbird last searched, and what came of it in a word or two. The time is when the trackers were asked, not when the search ended. The film's or show's page gives the same time.
-  - When the next search is due, if one is. For a request that is not matched yet, both lines are about matching instead.
-  - With nothing on disk, the best release the last search saw and did not take. It shows the quality, the trackers that offered it and why it was not taken. A show has this for each season with no episode on disk.
-  - While it downloads, the download's facts. The percent is given once.
+  - When the next search is due, if one is. For a request that is not matched yet, both times are about matching instead.
+  - While it downloads, the download's facts, on a line of their own under the row.
 
-  A download's facts come in the same order on Downloads, on this card and in Activity: percent, speed, time left, seeders, leechers, size. A film's own page leaves out the leechers. A show's own page sums up its downloads in one line. A download waiting in qBittorrent's queue reads Queued. If it already fetched some, as in a recheck, the card's bar still shows that part.
+  With nothing on disk, agents get the best release the last search saw and did not take. It has the quality, the trackers that offered it and why it was not taken. A show has this for each season with no episode on disk.
+
+  A download's facts come in the same order on Downloads, on Wants and in Activity: percent, speed, time left, seeders, leechers, size. A film's own page leaves out the leechers. A show's own page sums up its downloads in one line. A download waiting in qBittorrent's queue reads Queued. If it already fetched some, as in a recheck, its bar still shows that part.
   - Tests: `the_last_attempt_reads_the_newest_job_not_canceled_or_the_match_try`; `a_jobs_outcome_is_one_word`; `a_missing_film_serves_its_next_search_and_the_best_release_the_last_one_saw` (`crates/bowerbird-engine/tests/want_cards.rs`); `ui/scripts/words.test.ts`; `a_show_serves_the_best_release_seen_only_for_seasons_with_nothing_held` (`crates/bowerbird-engine/tests/want_cards.rs`); `want_list_serves_each_wants_title_as_title_list_counts_it` (`crates/bowerbird-engine/tests/want_cards.rs`)
   - Waits on #14: a local run, by hand
-  - Code: `want::with_last_attempt`, `want::want_summaries` (`bowerbird-wants/src/want.rs`); `Engine::search_starts` (`bowerbird-engine/src/engine.rs`); `WantCard` (`ui/src/pages/Wants.tsx`); `TitleCard` (`ui/src/title-card.tsx`); `AttemptFacts` (`ui/src/common.tsx`); `want::with_best_seen` (`bowerbird-wants/src/want.rs`); `BestSeenWords` (`ui/src/pages/Wants.tsx`); `want::want_summaries` (`bowerbird-wants/src/want.rs`); `DownloadBar` (`ui/src/common.tsx`); `wantLine` (`ui/src/words.ts`)
+  - Code: `want::with_last_attempt`, `want::want_summaries` (`bowerbird-wants/src/want.rs`); `Engine::search_starts` (`bowerbird-engine/src/engine.rs`); `WantRow` (`ui/src/pages/Wants.tsx`); `want::with_best_seen` (`bowerbird-wants/src/want.rs`); `want::want_summaries` (`bowerbird-wants/src/want.rs`); `DownloadBar` (`ui/src/common.tsx`); `wantLine` (`ui/src/words.ts`)
 - **1.24** A release you pick can replace a running download. When one download holds everything you ask about, Pick Release still lists the releases. The page of a film you already hold is the exception: it offers no Pick Release while a better file downloads (1.14). The running download's release reads Running and cannot be picked. When you pick another, the dialog names the download it replaces before you press Choose, and says when stopping it is likely a hit and run (5.47).
 
   Bowerbird then removes the running download with its files and blocks its release (4.8). The one you picked downloads instead. If you pick one episode out of a season pack that is downloading, only that episode is taken from the pack. The pack goes on for the others.
@@ -520,7 +521,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A profile file that Bowerbird cannot accept at start is no profile until it is fixed. The Tuner shows the reason at the wrong field.
   - Tests: `removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it`, `profile_list_serves_the_refusal_the_save_gives` (`crates/bowerbird/src/settings_save.rs`); "a Profile offers Remove only where it works" (`ui/scripts/tuner.test.ts`); `want_add_lands_on_no_profile_removed_after_its_check` (`crates/bowerbird-wants/src/operations.rs`)
   - Code: `Config::refuse_delete_in_use`, `Config::delete_refused` (`bowerbird-settings/src/config/items.rs`); `profile_in_use` (`bowerbird-wants/src/want.rs`); `recheck_profile` (`bowerbird-wants/src/operations.rs`); `LibraryScan::scan_media_path` (`bowerbird-library/src/library_scan.rs`); `Profiles::unknown` (`bowerbird-profiles/src/profiles.rs`); `validate_library` (`bowerbird-library/src/media_path_choice.rs`); `RemoveItem`, `ItemErrors` (`ui/src/pages/SettingsBlocks.tsx`); `ProfileDialog` (`ui/src/pages/Tuner.tsx`); `changesOf` (`ui/src/tuner.ts`)
-- **2.18** Settings > Tuner is where you set the profiles, the points and each tracker's points. Its head shows how many films and shows in Fitting would get another pick (2.19), then Preview (2.20). Cancel appears once you change something. The page has these parts, in this order:
+- **2.18** Settings > Tuner is where you set the profiles, the points and each tracker's points. Its head shows how many films and shows in Fitting would get another pick (2.19), then Preview (2.20). The page has these parts, in this order:
   - Scoring: each kind of points (4.3) and the two upgrade thresholds (2.3).
   - Tracker Priority: each tracker's points for films and for shows. Languages stands beside it, with each language and its points.
   - General: `scoring.wait_for_better` (4.6) and `profiles.default`, your own default profile (2.12).
@@ -906,7 +907,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A clean restart loses no calls, because Bowerbird writes the exact count as it stops. A crash can lose at most 5, which count as used until midnight UTC.
 
-  The tracker's page shows all this beside Used today: the calls used, left, kept for the feed and lost to a crash.
+  The tracker's page shows the calls used and left beside Used today. Agents also get those kept for the feed and those lost to a crash.
   - Tests: `searches_stop_with_exactly_the_feeds_share_left_and_the_next_poll_still_runs`, `searches_of_a_tracker_with_no_feed_spend_the_whole_quota` (`crates/bowerbird-engine/tests/feed_share.rs`); `the_feeds_share_is_the_days_polls_left_times_their_pages` (`crates/bowerbird-http/src/rate_limiter.rs`); `a_clean_restart_keeps_the_count_and_a_crash_loses_the_calls_counted_ahead` (`crates/bowerbird-engine/tests/feed_share.rs`); `a_clean_stop_loses_no_calls_and_keeps_those_a_crash_lost` (`crates/bowerbird-http/src/rate_limiter.rs`)
   - Code: `feed_share`, `RateLimiter::wait_search_turn` (`bowerbird-http/src/rate_limiter.rs`); `StoredFeedPaces` (`bowerbird-engine/src/follow.rs`); `AdapterIndexer::search_wait` (`bowerbird-indexers/src/script_protocol.rs`); `RateLimiter::settle` (`bowerbird-http/src/rate_limiter.rs`); `RateLimitStore::replace`; `serve` (`bowerbird/src/serve.rs`)
 - **3.42** Every search stores what the trackers answered, with the date and the trackers that answered. Bowerbird keeps the last answer for each film, season or episode searched for, as long as the film or show stays.
@@ -1591,7 +1592,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A wrong TheTVDB key raises a Warning that names TheTVDB. Choosing another source for shows closes that Warning.
   - Neither the key nor its sign-in reaches a log or a page.
   - Tests: `shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_id`; `a_show_lists_every_aired_episode_with_its_tvdb_id`; `a_show_keeps_the_orders_it_has_by_episode_id`; `a_show_stored_without_episode_ids_gains_them_and_orders_and_keeps_its_files`; `a_wrong_key_raises_a_warning_naming_thetvdb`; `a_refused_token_signs_in_again`; `a_title_and_a_part_stored_before_episode_ids_read`; `a_show_stored_from_skyhook_reads` (`crates/bowerbird-wants/src/want.rs`); `a_warning_closes_once_no_call_goes_to_its_source`
-- **6.8** A request for a show whose source lists no episode yet reads Not out yet, on its page and on its card on Wants. It never reads done, even if the show has ended.
+- **6.8** A request for a show whose source lists no episode yet reads Not out yet, on its page and on Wants. It never reads done, even if the show has ended.
   - When the source lists its first episodes, a request for the whole show takes them, even with New episodes off.
   - Tests: `a_show_listing_no_episode_reads_unreleased`; `new_episodes_only_on_a_running_show_is_never_done`; `ui/scripts/words.test.ts`; `a_whole_show_matched_before_any_episode_takes_the_first_ones_listed` (`crates/bowerbird-engine/tests/refresh.rs`); `a_title_listing_nothing_takes_its_first_parts_as_before_or_later`; `a_name_is_not_listed_when_the_scope_would_take_what_the_title_lacks`; `a_feed_release_not_listed_yet_looks_the_show_up_hourly_until_it_is_and_is_chosen` (`crates/bowerbird-engine/tests/unlisted_episodes.rs`)
   - Code: `WantFacts::lists_none`, `WantState::of` (`bowerbird-core/src/want.rs`); `titleState` (`ui/src/words.ts`); `Announced::given`, `Scope::includes_at` (`bowerbird-core/src/want.rs`)
@@ -1696,12 +1697,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_want_long_out_with_nothing_found_asks_if_still_wanted`; `a_still_wanted_warning_closes_when_it_no_longer_applies`; `a_search_under_an_unknown_profile_sends_the_part_back_to_missing`; `a_month_of_finding_nothing_keeps_one_job_per_part`
   - Code: `warning::ask_still_wanted` (`bowerbird-wants/src/warning.rs`); Decide sends the Part back to missing
 - **7.6** Open questions and problems are Warnings, listed on Settings > Warnings. While at least one is open and not set aside, Settings in the header shows how many, in red, and opens the Warnings page. With none, Settings opens its first page and shows no number. No other header entry shows a number.
-  - You can set a Warning aside without answering it. Its × does that at once. Dismiss all sets every open Warning aside in one step.
+  - You can set a Warning aside without answering it. Its Dismiss does that at once. Dismiss all sets every open Warning aside in one step.
   - A Warning set aside does not count and leaves the list. It returns when its problem comes back, changes or grows.
   - The Dismissed tab lists the Warnings set aside. Each one can be restored there.
-  - Several Warnings of one kind about one film or show share one card, and so do those of one kind about media paths. Each has its own row, with its answers and its ×.
+  - Each Warning has its own row: what it is about, what was found, when it was raised, its answers and its Dismiss.
   - Tests: `a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back`; `a_dismissed_file_gone_shows_again_when_another_file_goes`; `all_open_warnings_are_dismissed_at_once_and_one_is_restored` (`crates/bowerbird-engine/tests/client.rs`)
-  - Code: `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-wants/src/warning.rs`); `WarningsLink` (`ui/src/App.tsx`), `useOpenWarnings` (`ui/src/pages/Warnings.tsx`); `warning::dismiss` (`bowerbird-wants/src/warning.rs`); `Warnings`, `WarningGroup` (`ui/src/pages/Warnings.tsx`)
+  - Code: `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-wants/src/warning.rs`); `WarningsLink` (`ui/src/App.tsx`), `useOpenWarnings` (`ui/src/pages/Warnings.tsx`); `warning::dismiss` (`bowerbird-wants/src/warning.rs`); `Warnings`, `WarningLine` (`ui/src/pages/Warnings.tsx`)
 - **7.9** The top of every page, under the top menu, shows only hard errors. A hard error means Bowerbird cannot do its work until a person fixes something. Everything else is a Warning (7.6). Each hard error has a line that names what is broken and links to the settings that fix it. During setup the line links to the step that sets the same thing, and to nothing when no step does. Agents read the same list, apart from the Warnings. A page that already shows an error leaves its line out: Downloads for the download client, and Warnings for errors that have a Warning it lists. Dismissing the Warning does not clear the error, so its line then stays on the Warnings page too. Until onboarding is finished, only errors with a Warning or a Config file behind them show. There are five hard errors:
   - The download client is off or not answering. The line uses the word Downloads shows for its state, such as not set up. A client that answers but stopped a download is only a Warning.
   - No media path is set, or every one is not mounted or is read-only.
@@ -1821,7 +1822,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Bowerbird deletes nothing while the drive looks empty or unreadable, in case it is not mounted. It keeps a file it cannot prove is that film's or episode's own, and points it out to you. It also keeps a file another film or show uses.
 
-  An upgrade deletes only the file its film or episode holds. A video put beside a held file is not taken as a second copy. A scan lists it as Found duplicate file, beside the held file. The same holds for a gone file that comes back after its film or episode took another. It also holds for a film's old pieces put back beside its new ones.
+  An upgrade deletes only the file its film or episode holds. A video put beside a held file is not taken as a second copy. A scan lists it as Duplicate file, beside the held file. The same holds for a gone file that comes back after its film or episode took another. It also holds for a film's old pieces put back beside its new ones.
 
   A file with two episodes may arrive while one of them has its own file. The double file is taken for that episode once its own file goes.
 
@@ -1970,8 +1971,6 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Start in Shadow is saved at once and restarts Bowerbird, so every later step runs in Shadow. Turning it off opens Go Active (5.13). A setup that does not choose runs Active. In Shadow, Next on the first step keeps the Radarr and Sonarr you gave. It asks each first. When one does not answer, Next keeps neither and shows why.
 
   The download client's user name and password are both optional, but one without the other is refused. The password is kept as a secret. A save is never refused because the client does not answer. The save tests the client at once. Test saves nothing, so it is off while the address is unsaved. It says in one word whether Bowerbird reaches the client and signs in, and why not. This holds on the step and on Settings > Downloads.
-
-  Radarr and Sonarr on the Library page opens the first step again at any time. Its Import then brings in what they hold.
   - Tests: `the_library_is_scanned_when_onboarding_timed_it`; `the_hardlink_check_claims_only_what_it_tried`; `in_shadow_no_hardlink_is_tried`; `a_tried_hardlink_leaves_nothing_and_tells_a_refused_file_from_no_links`; `ui/scripts/hardlink-check.test.ts`; `the_folder_check_probes_a_folder_and_records_nothing`; `onboarding_is_skipped_only_once_a_media_path_exists`; `onboarding_says_whether_a_tracker_is_set`; `the_download_client_step_saves_a_secret_and_its_test_answers`; `an_onboarding_ended_without_a_download_client_leaves_it_off`; `onboarding_goes_on_past_the_media_paths_until_it_is_ended`; `a_step_gone_on_from_stays_passed_and_does_not_end_setup`; `an_install_already_set_up_never_goes_back_to_setup`; `ui/scripts/onboarding.test.ts`; `ui/scripts/setup-arr.test.ts`; `after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing` (`crates/bowerbird/src/import.rs`); `a_client_address_saves_whether_or_not_it_answers_and_its_test_says_which`; `ui/scripts/live-downloads.test.ts`; `setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart`; `ui/scripts/compare-connection.test.ts`; `what_onboarding_has_not_set_up_waits_for_it_to_end`, `no_media_path_waits_for_onboarding_to_end`, `a_skipped_onboarding_wakes_the_worker`
   - Code: `onboarding::unfinished` (`bowerbird-library/src/onboarding.rs`); `library_compared` (`bowerbird-compare/src/import/library_compared.rs`); `Onboarding` (`ui/src/pages/Onboarding.tsx`)
 - **8.13** Before you remove a media path, Bowerbird says how many films and shows it holds, counted together, and how many files. They stay on disk and in the library, but are no longer scanned. After that they are under no media path. The Library counts them in Everything and in no media path's tab.
@@ -2034,7 +2033,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Ignored.
   - Cannot import: files a scan could not recognize (8.3), each with its reason.
 
-  The page's address keeps the open list and the name filter, so a reload shows the same.
+  The tab opens on To import. When that list is empty, it opens on Needs a match or Cannot import, the first of them with something in it. The page's address keeps the open list and the name filter, so a reload shows the same.
 
   You can say which film or show a video is, and for a show its season and episode. You can ignore a file, so no scan lists it again.
 
@@ -2307,11 +2306,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - `long`: a film half again its listed running time or more (8.1).
   - `unreadable`: a file whose headers do not parse, or that is empty or cut short (8.1). A file that could not be opened is no finding.
   - `no_audio`: a video with no audio track, or only commentary (5.40).
-  - `duplicate`: two films or shows were kept apart (8.17), and both hold a file for the same film or episode. It reads Found duplicate file.
+  - `duplicate`: two films or shows were kept apart (8.17), and both hold a file for the same film or episode. It reads Duplicate file.
 
   An episode is never `short` or `long`, because no running time of its own is stored for it.
 
-  A row with a finding is tinted, and its title shows the finding, such as "Incomplete: 16 / 147 min". With several it shows the first and how many more. A click opens the row and lists its files:
+  A row with a finding is tinted, and its title shows the finding, such as "Shorter · 16 mins, listed 147 mins". With several it shows the first and how many more. A click opens the row and lists its files:
   - Replace searches for the file again, past Locked and the upgrade threshold. The film or show stays Locked. The held file is replaced only by one that passes every check after download (5.42). In Shadow, Replace records the release it would take and fetches nothing (5.10). With the searches switched off (8.40), the file counts as missing, and waits for a feed or a search you ask for (3.2).
   - Ignore sets the finding aside until the file changes on disk. The row loses its tint and its place at the top. The file reads Ignored, with Unignore to bring the finding back.
   - Keep this stands on each file of a duplicate, in place of Replace and Ignore. Both files are listed with their path, size, resolution, HDR, language and score.
@@ -2431,7 +2430,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_test_says_whether_each_stored_connection_answers`; `a_test_reads_each_server_in_the_client_state_words`; `a_test_reads_each_plex_in_the_client_state_words`
   - Code: `ui/src/secrets-column.tsx`, `ui/src/pages/CompareConnections.tsx`, `ui/src/compare-connection.ts`, `ui/src/reach.tsx`; `compare_test` (`bowerbird-compare/src/operations.rs`); `jellyfin_test`, `plex_test` (`bowerbird/src/events/operations.rs`)
 - **9.14** A form changes nothing until you press its Save, and every Save has Cancel beside it.
-  - Cancel puts every changed field back.
+  - Cancel puts every changed field back. On a page it is off until something changed, as Save is. In a dialog it stays on, because it closes the dialog.
   - Escape cancels a dialog. If something was changed, the dialog asks first. On a page, leaving with unsaved changes asks first too.
   - Escape in one field of a page never silently drops what you changed in the others.
   - Enter never saves a form. The exception is where one field is the whole edit, such as a profile's name.
@@ -2441,7 +2440,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Add Tracker shows one Add and one Cancel.
   - Escape closes the dialogs Pick Release, Change match and Move to, wherever the cursor is.
   - If you type `/` and some letters before the page has drawn the search bar, the letters are in the search box once it appears.
-  - Tests: `a_save_with_the_unchanged_form_of_a_secret_keeps_it`; `errors_name_the_nested_key_in_the_fields_words`
+  - Tests: `a_save_with_the_unchanged_form_of_a_secret_keeps_it`; `errors_name_the_nested_key_in_the_fields_words`; `ui/scripts/cancel-off.test.ts`
   - Waits on #14: a local run, by hand
   - Code: `AddBox`, `choicesMatching`, `ListInput` (`ui/src/fields.tsx`)
 - **9.15** A new password needs at least 10 characters. There is no maximum and no rule about which characters. This holds at setup, when you change your password, and when you add a user.

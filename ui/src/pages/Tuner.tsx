@@ -22,7 +22,7 @@ import { say } from "../notice";
 import { previewed } from "../preview-dialog";
 import { refusedFields, saveSettings } from "../settings-save";
 import { LibrarySearchLine, searchActive, useLibrarySearch } from "../library-search";
-import { SaveButton, useSaving, type Outcome } from "../save-cancel";
+import { SaveCancel, useSaving, type Outcome } from "../save-cancel";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { TOP, topRows } from "../release-pick";
 import { ReleaseTable } from "../release-table";
@@ -114,7 +114,6 @@ function Board({ live, fields, band, removeRefused, shipped }: BoardProps) {
   // A box may hold what it never drafted, as `-` for a number: put back with the rest.
   const [resets, setResets] = useState(0);
   const saving = useSaving("Preview");
-  const busy = saving.now === "running";
   // Each Fitting Title's ranking, once it answered: whether its Releases are known and its pick differs.
   const [ranked, setRanked] = useState<Record<string, Ranked>>({});
   const changes = changeCount(draft, saved);
@@ -214,12 +213,7 @@ function Board({ live, fields, band, removeRefused, shipped }: BoardProps) {
         <>
           {/* The count stands before Preview, as every Settings page's stands before Save, and grows leftward (rule 34). */}
           {changes > 0 && <span className="changed-count">{changes} changed</span>}
-          <SaveButton submit="Preview" saving={saving} disabled={refused || locked} idle={changes === 0} before={before} onSave={apply} />
-          {changes > 0 && (
-            <ButtonSecondary disabled={busy} onClick={reset}>
-              Cancel
-            </ButtonSecondary>
-          )}
+          <SaveCancel submit="Preview" saving={saving} disabled={refused || locked} idle={changes === 0} before={before} onSave={apply} onCancel={reset} />
         </>
       }
     />
