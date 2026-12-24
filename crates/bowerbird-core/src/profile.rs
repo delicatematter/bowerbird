@@ -127,6 +127,31 @@ impl Level {
             && (self.compression).is_none_or(|one| one == Compression::of(quality))
     }
 
+    /// `quality` with the resolution and compression this Level takes in place of any it does not.
+    #[must_use]
+    pub fn nearest(&self, quality: &Quality) -> Quality {
+        let mut near = *quality;
+        if !self.resolution.takes(near.resolution, near.source) {
+            near.resolution = match self.resolution {
+                LevelResolution::P2160 => Some(Resolution::P2160),
+                LevelResolution::P1080 => Some(Resolution::P1080),
+                LevelResolution::P720 => Some(Resolution::P720),
+                LevelResolution::Sd => Some(Resolution::P576),
+                LevelResolution::Any => near.resolution,
+            };
+        }
+        if self
+            .compression
+            .is_some_and(|one| one != Compression::of(&near))
+        {
+            near.modifier = match self.compression {
+                Some(Compression::Lossless) => Some(Modifier::Remux),
+                _ => None,
+            };
+        }
+        near
+    }
+
     /// `2160p lossless`, or `2160p` when it takes both.
     pub fn kind(&self) -> String {
         match self.compression {

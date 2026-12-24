@@ -138,6 +138,12 @@ pub fn register(
         })?
         .register(crate::task_handlers::LibraryScanOp {
             engine: engine.clone(),
+        })?
+        .register(crate::shadow_plan::ShadowPlan {
+            engine: engine.clone(),
+        })?
+        .register(crate::shadow_plan::ShadowLeave {
+            engine: engine.clone(),
         })?;
     Ok(())
 }

@@ -10389,7 +10389,7 @@ impl Looking {
     }
 
     /// [`Looking::of`] each of the Titles, in one read.
-    fn of_titles(
+    pub(crate) fn of_titles(
         connection: &rusqlite::Connection,
         title_ids: &[&TitleId],
     ) -> Result<HashMap<TitleId, Self>, StoreError> {
@@ -11456,8 +11456,7 @@ fn shadow_choice_dropped() -> Transition {
                 Stage::Fetch,
                 SHADOW_STEP,
                 StepOutcome::Ok,
-                // Stored step words, read back by the kept-state tests: they keep "pick".
-                "Shadow pick dropped",
+                job::SHADOW_DROPPED,
             )],
         )
     }

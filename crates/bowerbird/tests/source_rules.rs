@@ -751,7 +751,7 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
         "ui/src/nav.ts",
         1,
         "in Shadow the header says so and shows Compare in place of Activity, /compare is a page, setup's last step explains it, and \
-         Settings leaves it only through Go Active",
+         Settings leaves it only through Switch to Active",
     ),
 ];
 

@@ -52,7 +52,10 @@ const UNPAGED: &[(&str, &str)] = &[
         "at most the four Profiles setup asks about",
     ),
     ("schedule_list", "one per Schedule"),
-    ("shadow_plan", "every waiting choice: Go Active totals them"),
+    (
+        "shadow_plan",
+        "every Title not met: Switch to Active totals them",
+    ),
     (
         "system_info",
         "one Hard error of each kind, and one per Config file, written by a person",
