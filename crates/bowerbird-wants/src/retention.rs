@@ -203,7 +203,7 @@ impl Retention {
     }
 
     /// Deletes what `pruning.keep_activity` and `pruning.keep_jobs` let go and Feed rejects past
-    /// [`feed_reject::KEPT_FOR`], drops Described text past [`METADATA_REFRESH_AGE`], and
+    /// [`feed_reject::KEPT_FOR`], drops Described text kept too long, and
     /// logs `history_pruned` when an Event or a Job went.
     pub async fn prune(&self, now: i64) -> Result<Pruned, StoreError> {
         let pruned = self.prune_batches(now).await?;
@@ -242,17 +242,16 @@ impl Retention {
             pruned.held_by = self.store.call(move |c| holding_sinks(c, before)).await?;
         }
         // After the prune, so no Event is rewritten only to be deleted.
-        self.forget_described(now.saturating_sub(METADATA_REFRESH_AGE))
-            .await?;
+        self.forget_described(now).await?;
         Ok(pruned)
     }
 
-    /// TMDB's terms cap how long its text is kept, whatever `pruning.keep_activity` says. A
-    /// Title not removed is refreshed by age instead.
-    async fn forget_described(&self, before: i64) -> Result<(), StoreError> {
+    /// TMDB's terms cap how long its text is kept, whatever `pruning.keep_activity` says.
+    async fn forget_described(&self, now: i64) -> Result<(), StoreError> {
+        let before = now.saturating_sub(METADATA_REFRESH_AGE);
         let titles = self
             .store
-            .call(move |c| want::forget_removed(c, before))
+            .call(move |c| want::forget_described(c, now))
             .await?;
         let mut events = 0;
         let mut seq = 0;
@@ -266,7 +265,7 @@ impl Retention {
             seq = last;
         }
         if titles + events > 0 {
-            tracing::info!(titles, events, "Described text past five months dropped");
+            tracing::info!(titles, events, "Described text kept too long dropped");
         }
         Ok(())
     }
@@ -295,12 +294,17 @@ fn cutoff(now: i64, keep: Span) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::date;
+    use bowerbird_core::id::TitleId;
+    use bowerbird_core::plugin::{
+        EpisodeOrder, EpisodeOrderName, PartMetadata, ShowStatus, TitleFacts, TitleMetadata,
+    };
+    use bowerbird_core::{ExternalIds, Kind, Scope, date};
     use bowerbird_settings::testing::{save, started};
     use serde_json::json;
 
     use super::*;
     use crate::testing::{event_at, ids, job, store, title};
+    use crate::want::NewWant;
 
     const DAY: i64 = 86_400;
 
@@ -806,98 +810,140 @@ mod tests {
         assert_eq!(after[1], before[1], "{recent} is younger than five months");
     }
 
-    #[tokio::test]
-    async fn a_removed_titles_source_text_goes_at_five_months_and_asked_again_it_is_refreshed() {
-        use crate::want::{self, NewWant};
-        use bowerbird_core::plugin::{PartMetadata, TitleMetadata};
-        use bowerbird_core::{ExternalIds, Kind, Scope};
+    /// A `kind` with every Described field set, a tmdb id and, for a show, a DVD order.
+    fn described(kind: Kind) -> TitleMetadata {
+        let mut metadata = TitleMetadata {
+            ids: ExternalIds {
+                tmdb_id: Some(438_631),
+                ..ExternalIds::default()
+            },
+            parts: vec![PartMetadata::default()],
+            poster: Some("https://image.example/p.jpg".into()),
+            aliases: vec!["Other Name".into()],
+            facts: TitleFacts {
+                genres: vec!["Science Fiction".into()],
+                ..TitleFacts::default()
+            },
+            ..TitleMetadata::new(kind, "Dune", Some(2021))
+        };
+        if kind.is_show() {
+            metadata.parts[0].season = Some(1);
+            metadata.parts[0].number = Some(1);
+            metadata.status = Some(ShowStatus::Ended);
+            metadata.orders = vec![EpisodeOrder {
+                order: EpisodeOrderName::Dvd,
+                episodes: Vec::new(),
+            }];
+        }
+        metadata
+    }
 
-        let dir = tempfile::tempdir().unwrap();
-        let (_settings, _saved, live) = started(&PruningSettings::default());
-        let retention = Retention::new(store(&dir), EventBus::default(), live);
-        let now = date::now_seconds();
-        let input = NewWant {
-            kind: Kind::Film,
+    /// `metadata` wanted and matched now, then removed when `removed`.
+    async fn matched(
+        retention: &Retention,
+        input: NewWant,
+        metadata: TitleMetadata,
+        removed: bool,
+    ) -> TitleId {
+        let matched = retention.store.call(move |c| {
+            let bus = EventBus::default();
+            let want = want::add(c, &bus, input, "local")?;
+            let now = date::now_seconds();
+            let adopts = want::adopts_nothing();
+            let today = "2026-12-11";
+            want::match_title(
+                c, &bus, &want.id, &metadata, None, today, now, &adopts, None,
+            )?;
+            if removed {
+                let transaction = c.transaction()?;
+                want::remove_title(&transaction, &want.title.id, "local")?;
+                transaction.commit()?;
+            }
+            Ok(want.title.id)
+        });
+        matched.await.unwrap()
+    }
+
+    fn asked(kind: Kind) -> NewWant {
+        NewWant {
+            kind,
             name: "Dune".into(),
             year: Some(2021),
             ids: ExternalIds::default(),
             scope: Scope::default(),
             profile_id: bowerbird_core::id::ProfileId::new("hd"),
-        };
-        let ids = ExternalIds {
-            tmdb_id: Some(438_631),
-            ..ExternalIds::default()
-        };
-        let metadata = TitleMetadata {
-            ids: ids.clone(),
-            parts: vec![PartMetadata::default()],
-            poster: Some("https://image.example/p.jpg".into()),
-            aliases: vec!["Other Name".into()],
-            facts: bowerbird_core::plugin::TitleFacts {
-                genres: vec!["Science Fiction".into()],
-                ..Default::default()
-            },
-            ..TitleMetadata::new(Kind::Film, "Dune", Some(2021))
-        };
-        let title_id = {
-            let input = input.clone();
-            retention
-                .store
-                .call(move |c| {
-                    let bus = EventBus::default();
-                    let want = want::add(c, &bus, input, "local")?;
-                    let adopts = want::adopts_nothing();
-                    want::match_title(
-                        c,
-                        &bus,
-                        &want.id,
-                        &metadata,
-                        None,
-                        "2026-12-11",
-                        now,
-                        &adopts,
-                        None,
-                    )?;
-                    let transaction = c.transaction()?;
-                    want::remove_title(&transaction, &want.title.id, "local")?;
-                    transaction.commit()?;
-                    Ok(want.title.id)
+        }
+    }
+
+    /// With no refresh since the match, the text goes past six months, or five for a removed
+    /// show, which nothing looks up. A show in the Library keeps its status and orders.
+    #[tokio::test]
+    async fn a_title_not_refreshed_loses_its_source_text_and_keeps_what_names_it() {
+        for (case, kind, removed, days, keeps_status) in [
+            ("film", Kind::Film, false, 180, false),
+            ("removed film", Kind::Film, true, 180, false),
+            ("show", Kind::Show, false, 180, true),
+            ("removed show", Kind::Show, true, 150, false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (_settings, _saved, live) = started(&PruningSettings::default());
+            let retention = Retention::new(store(&dir), EventBus::default(), live);
+            let metadata = described(kind);
+            let now = date::now_seconds();
+            let id = matched(&retention, asked(kind), metadata.clone(), removed).await;
+            let read = || {
+                let id = id.clone();
+                (retention.store).call(move |c| {
+                    let (title, orders) = want::title_and_orders(c, &id)?;
+                    Ok((title, orders, want::parts(c, &id)?))
                 })
-                .await
-                .unwrap()
-        };
-        let read =
-            |id: bowerbird_core::id::TitleId| retention.store.call(move |c| want::title(c, &id));
+            };
+            let whole = read().await.unwrap();
+            assert!(
+                whole.0.poster.is_some() && whole.0.genre.is_some(),
+                "{case}"
+            );
 
-        retention.prune(now + 149 * DAY).await.unwrap();
-        let kept = read(title_id.clone()).await.unwrap();
-        assert!(kept.poster.is_some() && kept.genre.is_some(), "{kept:?}");
+            // The setup's Events, logged at the real now, fall before the later cutoff;
+            // `append` already stripped them, so none is rewritten (a rewrite would hit
+            // `event_no_delete`).
+            retention.prune(now + (days - 1) * DAY).await.unwrap();
+            assert_eq!(read().await.unwrap(), whole, "{case}, a day before");
 
-        // The setup's Events, logged at the real now, fall before this cutoff; `append`
-        // already stripped them, so none is rewritten (a rewrite would hit `event_no_delete`).
-        retention.prune(now + 151 * DAY).await.unwrap();
-        let forgot = read(title_id.clone()).await.unwrap();
-        assert_eq!(
-            (forgot.poster, forgot.aliases, forgot.genre),
-            (None, Vec::new(), None)
-        );
-        assert_eq!(
-            (forgot.name.as_str(), forgot.year, &forgot.ids),
-            ("Dune", Some(2021), &ids)
-        );
+            retention.prune(now + (days + 1) * DAY).await.unwrap();
+            let (title, orders, parts) = read().await.unwrap();
+            let expected = bowerbird_core::Title {
+                poster: None,
+                aliases: Vec::new(),
+                genre: None,
+                status: whole.0.status.filter(|_| keeps_status),
+                ..whole.0.clone()
+            };
+            assert_eq!(title, expected, "{case}, a day after");
+            assert_eq!(!orders.is_empty(), keeps_status, "{case}, its orders");
+            assert_eq!(parts, whole.2, "{case}, its Parts");
+        }
+    }
 
-        let (again, filled) = retention
-            .store
-            .call(move |c| {
-                let again = want::add(c, &EventBus::default(), input, "local")?;
-                Ok((again, want::filled_titles(c)?))
-            })
-            .await
-            .unwrap();
-        assert_eq!(again.title.id, title_id, "the same Title comes back");
-        let due = (filled.iter()).any(|(title, at)| {
-            title.id == title_id && *at + METADATA_REFRESH_AGE <= now + 151 * DAY
+    #[tokio::test]
+    async fn a_title_asked_for_again_after_its_text_went_is_due_for_a_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_settings, _saved, live) = started(&PruningSettings::default());
+        let retention = Retention::new(store(&dir), EventBus::default(), live);
+        let later = date::now_seconds() + 151 * DAY;
+        let id = matched(&retention, asked(Kind::Show), described(Kind::Show), true).await;
+        retention.prune(later).await.unwrap();
+
+        let asking = retention.store.call(move |c| {
+            let gone = want::filled_titles(c)?;
+            let again = want::add(c, &EventBus::default(), asked(Kind::Show), "local")?;
+            Ok((gone, again, want::filled_titles(c)?))
         });
+        let (gone, again, filled) = asking.await.unwrap();
+        assert!(gone.is_empty(), "nothing looks up a removed show: {gone:?}");
+        assert_eq!(again.title.id, id, "the same Title comes back");
+        let due = (filled.iter())
+            .any(|(title, at)| title.id == id && *at + METADATA_REFRESH_AGE <= later);
         assert!(due, "due for a refresh by age at once: {filled:?}");
     }
 

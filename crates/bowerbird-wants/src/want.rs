@@ -16,7 +16,10 @@ use bowerbird_core::plugin::{
     ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
-use bowerbird_core::title::{LanguageName, comparable, comparable_without_year, name_and_year};
+use bowerbird_core::title::{
+    LanguageName, METADATA_LIMIT, METADATA_REFRESH_AGE, comparable, comparable_without_year,
+    name_and_year,
+};
 use bowerbird_core::want::whole_seasons;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
@@ -2066,9 +2069,20 @@ fn refresh_in(
         (metadata.language_names.iter().chain(&earlier))
             .map(|named| (named.name.clone(), named.language)),
     );
+    // A removed film is only kept within its source's terms: nobody sees it change, and it
+    // keeps its ids, so it never takes in a Title of the Library that holds a new one.
+    let removed = record.removed_at.is_some();
     // Taken before merge_holders: a holder's merge logs its own Event.
-    let change = refresh_change(&shown, &record.title(), says);
-    let (mut logged, moved) = merge_holders(transaction, &mut record, &before)?;
+    let change = (!removed)
+        .then(|| refresh_change(&shown, &record.title(), says))
+        .flatten();
+    let (mut logged, moved) = if removed {
+        record.ids = before;
+        write_title(transaction, &record)?;
+        (Vec::new(), Vec::new())
+    } else {
+        merge_holders(transaction, &mut record, &before)?
+    };
     if let Some(change) = change {
         logged.push(event_log::append(
             transaction,
@@ -3063,37 +3077,48 @@ pub fn unreleased_films(connection: &Connection) -> Result<Vec<Title>, StoreErro
     )
 }
 
-/// Drops what a source described each removed Title with ([`DESCRIBED`], and its Episode
-/// orders) once filled before `before` (Unix seconds): nothing refreshes a removed Title.
-/// Its name, year, ids and Parts stay. So does `metadata_at`: asked for again, it
-/// is due for a refresh by age at once. Answers how many.
+/// Drops the text a source described a Title with ([`DESCRIBED`]) once it is too old at `now`,
+/// Unix seconds: past [`METADATA_LIMIT`] when every refresh since failed, and past
+/// [`METADATA_REFRESH_AGE`] for a removed show, which nothing refreshes. Name, year, ids,
+/// Tags and Parts stay. So does `metadata_at`: a Title in the Library stays Expired, and one
+/// asked for again is due for a refresh by age at once. Answers how many.
+///
+/// A show in the Library keeps its status and Episode orders: they decide whether its Want is
+/// done and which episodes a Release holds. TMDB gives no orders.
 ///
 /// [`DESCRIBED`]: bowerbird_core::title::DESCRIBED
-pub fn forget_removed(connection: &Connection, before: i64) -> Result<u64, StoreError> {
+pub fn forget_described(connection: &Connection, now: i64) -> Result<u64, StoreError> {
     let records = title_records_where(
         connection,
-        "json_extract(title.body, '$.removed_at') IS NOT NULL
-             AND json_extract(title.body, '$.metadata_at') IS NOT NULL",
+        "json_extract(title.body, '$.metadata_at') IS NOT NULL",
         [],
     )?;
     let mut forgot = 0;
     for record in records {
+        let removed_show = record.removed_at.is_some() && record.kind.is_show();
+        let kept_for = if removed_show {
+            METADATA_REFRESH_AGE
+        } else {
+            METADATA_LIMIT
+        };
         let at = record.metadata_at.as_deref().and_then(date::seconds);
-        if at.is_none_or(|at| at >= before) {
+        if at.is_none_or(|at| at >= now.saturating_sub(kept_for)) {
             continue;
         }
         // `title::DESCRIBED`'s fields, plus `orders`.
-        let named = TitleRecord {
+        let mut named = TitleRecord {
             poster: None,
             aliases: Vec::new(),
             language_names: Vec::new(),
             show_type: None,
-            status: None,
             genre: None,
             rating: None,
-            orders: Vec::new(),
             ..record.clone()
         };
+        if record.removed_at.is_some() {
+            named.status = None;
+            named.orders = Vec::new();
+        }
         if named != record {
             write_title(connection, &named)?;
             forgot += 1;
@@ -3102,17 +3127,18 @@ pub fn forget_removed(connection: &Connection, before: i64) -> Result<u64, Store
     Ok(forgot)
 }
 
-/// Every Title a Metadata source filled in and not removed, with when it last did, Unix
-/// seconds: what TMDB's terms cap the age of. A removed one's text is dropped
-/// instead ([`forget_removed`]).
+/// Every Title refreshed by age, with when a Metadata source last filled it in, Unix seconds:
+/// those in the Library, and removed films, whose name, ids and dates TMDB's terms cap the age
+/// of too. A removed show is not: its text is dropped instead ([`forget_described`]).
 pub fn filled_titles(connection: &Connection) -> Result<Vec<(Title, i64)>, StoreError> {
     let records = title_records_where(
         connection,
         concat!(
             matched_title!(),
-            " AND json_extract(title.body, '$.removed_at') IS NULL ORDER BY title.id"
+            " AND (json_extract(title.body, '$.removed_at') IS NULL
+                 OR json_extract(title.body, '$.kind') = ?1) ORDER BY title.id"
         ),
-        [],
+        [Kind::Film.as_str()],
     )?;
     Ok(records
         .into_iter()

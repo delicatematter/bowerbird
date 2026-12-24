@@ -1,6 +1,6 @@
 //! BEHAVIORS.md 6.15: a filled Title's stored metadata is looked up again from
 //! five months old, or at once with a Run now, spread so a library never bursts, and one
-//! Warning names those past six months.
+//! Warning names those past six months. A removed film is looked up by age too, silently.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -332,6 +332,66 @@ async fn a_failing_refresh_keeps_the_stored_data_and_backs_off() {
     let title = library.title(&ids[0]).await;
     assert_eq!(title.name, "Quay Film 0", "stored data kept");
     assert_eq!(expired(&library).await, [vec![ids[0].clone()]]);
+}
+
+/// A removed film is looked up again at five months, not a day before, and takes what the source
+/// says. It leaves no Event and no Warning, a Run now passes it by, and an id it learns that a
+/// film in the Library holds merges nothing.
+#[tokio::test(start_paused = true)]
+async fn a_removed_film_is_refreshed_at_five_months_and_says_nothing() {
+    let start = now();
+    let films = [film("Lantern Bay", 7801), film("Tide Clock", 7802)];
+    let (library, ids) = Library::new(&films, start, 149 * DAY).await;
+    let (gone, held) = (&ids[0], &ids[1]);
+    filled_at(&library, held, start).await;
+    let removing = gone.clone();
+    library
+        .store
+        .call(move |c| {
+            let transaction = c.transaction()?;
+            want::remove_title(&transaction, &removing, "local")?;
+            // The film in the Library also has the IMDb id the source gives the removed one.
+            transaction.execute(
+                "UPDATE title SET body = json_set(body, '$.ids.imdb_id', 'tt9007801')
+                 WHERE json_extract(body, '$.ids.tmdb_id') = 7802",
+                [],
+            )?;
+            Ok(transaction.commit()?)
+        })
+        .await
+        .unwrap();
+    let events = || {
+        library.store.call(|c| {
+            let count = "SELECT count(*) FROM event";
+            Ok(c.query_row(count, [], |row| row.get::<_, i64>(0))?)
+        })
+    };
+    let before = events().await.unwrap();
+
+    run(&library, start).await;
+    assert_eq!(library.source.lookups(7801), 0, "under five months");
+    let mut renamed = film("Lantern Bay Returns", 7801);
+    renamed.ids.imdb_id = Some("tt9007801".into());
+    renamed.poster = Some("https://image.example/new.jpg".into());
+    library.source.set(renamed);
+    run(&library, start + DAY + 1).await;
+    assert_eq!(library.source.lookups(7801), 1, "five months old");
+
+    let title = library.title(gone).await;
+    assert_eq!(title.name, "Lantern Bay Returns", "refreshed");
+    assert!(title.removed, "still removed");
+    assert_eq!(title.ids.imdb_id, None, "the film in the Library keeps it");
+    assert_eq!(library.title(held).await.name, "Tide Clock", "not merged");
+
+    library.source.down.lock().unwrap().insert(7801);
+    filled_at(&library, gone, start - 200 * DAY).await;
+    run(&library, start + 20 * DAY).await;
+    assert_eq!(library.source.lookups(7801), 2, "past six months, tried");
+    assert!(expired(&library).await.is_empty(), "no Warning names it");
+    assert_eq!(events().await.unwrap(), before, "no Event");
+
+    let due = library.engine.refresh_titles_since(start + 21 * DAY, true);
+    assert_eq!(due.await.unwrap(), 1, "Run now takes the Library's alone");
 }
 
 /// A show whose source lists no episodes holds one a scan numbered. Its weekly

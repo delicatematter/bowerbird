@@ -184,7 +184,8 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 | Seen Release ids | at each Feed poll, after 14 days | |
 | Feed rejects | after 14 days; past 200 for a Title, the oldest at once | |
 | Schedule runs | at each run of that Schedule, past the newest 10 | |
-| Metadata text of removed Titles and in Events | after 150 days, whatever the settings say: TMDB's terms cap it | |
+| Metadata text of removed shows and in Events | after 150 days, whatever the settings say | |
+| Metadata text of any other Title | 180 days after its last refresh, whatever the settings say: TMDB's terms cap it | |
 
 ### Retention runs apart from the Engine
 **Chose:** `Retention::prune`, run by the `pruning` Schedule ([schedules.md](schedules.md)) in its own task, in batches of 500 rows.

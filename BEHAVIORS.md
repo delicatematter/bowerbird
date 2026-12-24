@@ -1649,22 +1649,24 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **6.15** Bowerbird looks each matched film and show up again once its stored data is five months old, because TMDB's terms let its data be kept six months.
   - These look-ups start at the first `title_refresh` run after a start. They go one at a time, spaced so a whole library is done within a month. For 500 films and 150 shows that is at most 22 a day.
   - A first start over an old library sends one look-up, then waits the spacing.
-  - A failed look-up keeps what is stored. It is tried again after a day, then two, up to a week.
-  - One Warning shows only when stored data is older than six months. It names those films and shows, and closes once none is left.
-  - Run now on `title_refresh` looks up every matched film and show once, whatever its age. It takes one per start spacing, a minute by default, so 650 take about 11 hours.
+  - A failed look-up keeps what is stored, up to six months from the last good answer (6.16). It is tried again after a day, then two, up to a week.
+  - One Warning shows only when stored data is older than six months. It names those films and shows, never a removed one, and closes once none is left.
+  - Run now on `title_refresh` looks up every matched film and show that is not removed once, whatever its age. It takes one per start spacing, a minute by default, so 650 take about 11 hours.
   - A Run now goes on through a restart and a scheduled run. Whatever was looked up since it started is not looked up again.
-  - A removed film or show is not looked up. Its text is dropped instead (6.16).
+  - A removed film is looked up by age too. It leaves no line in Activity, and it stays removed. A removed show is not looked up. Its text is dropped instead (6.16).
   - Posters are not stored. The browser loads them from the source.
-  - Tests: `a_title_is_refreshed_at_five_months_and_takes_what_the_source_says`, `an_old_library_is_refreshed_one_at_a_time_and_never_bursts`, `a_failing_refresh_keeps_the_stored_data_and_backs_off`, `run_now_looks_up_every_held_title_once_one_a_minute_across_a_restart` (`crates/bowerbird-engine/tests/aged_refresh.rs`), `a_start_resumes_the_last_run_now_of_title_refresh` (`crates/bowerbird/src/schedule_work.rs`)
+  - Tests: `a_title_is_refreshed_at_five_months_and_takes_what_the_source_says`, `an_old_library_is_refreshed_one_at_a_time_and_never_bursts`, `a_failing_refresh_keeps_the_stored_data_and_backs_off`, `a_removed_film_is_refreshed_at_five_months_and_says_nothing`, `run_now_looks_up_every_held_title_once_one_a_minute_across_a_restart` (`crates/bowerbird-engine/tests/aged_refresh.rs`), `a_start_resumes_the_last_run_now_of_title_refresh` (`crates/bowerbird/src/schedule_work.rs`)
   - Code: `AgedRefresh` (`bowerbird-engine/src/pacing.rs`); `refreshed_titles`, `Engine::resume_run_now` (`bowerbird-engine/src/engine.rs`); `schedule_work::resume` (`bowerbird/src/schedule_work.rs`); `METADATA_LIMIT`, `METADATA_REFRESH_AGE` (`bowerbird-core/src/title.rs`); `want::filled_titles`; `warning::metadata_expired`
-- **6.16** Bowerbird keeps no text a source describes a film or show with past five months, unless it looks the film or show up again. That text is its poster link, other names, genre, rating, show type and status.
-  - A removed film or show loses the text at five months. Its name, year, ids and episodes stay.
-  - Asked for again after that, it is looked up by age (6.15). Until that look-up, it matches releases by its name alone.
-  - Activity keeps a film's or show's name, year and ids, never that text. An older Activity entry that still holds the text loses it at five months and keeps its place.
+- **6.16** Bowerbird drops the text a source describes a film or show with once it is too old. That text is its poster link, other names, genre, rating, show type and status.
+  - A film or show whose look-ups keep failing loses the text 180 days after the last good answer. A removed film does too. The Warning of 6.15 stays until a look-up succeeds, and that look-up brings the text back.
+  - A removed show loses the text at five months.
+  - The name, year, ids, tags, release dates and episodes stay. A show that is not removed also keeps its status and its other episode orders, because they decide which episodes a release holds.
+  - Without the text, a film or show matches releases by its name alone. A removed show asked for again is looked up by age (6.15).
+  - An Activity entry keeps the name, year and ids of its film or show for as long as the entry itself is kept, removed or not and however old they are. It never holds that text. An older Activity entry that still holds the text loses it at five months and keeps its place.
   - The daily `pruning` run drops the text, whatever `pruning.keep_activity` says.
-  - Tests: `an_event_keeps_a_titles_name_and_year_and_not_how_its_source_describes_it` (`crates/bowerbird-core/src/store/event_log.rs`); `an_event_older_than_five_months_loses_its_titles_source_text_and_keeps_its_place`, `a_removed_titles_source_text_goes_at_five_months_and_asked_again_it_is_refreshed` (`crates/bowerbird-wants/src/retention.rs`)
-  - Code: `DESCRIBED` (`bowerbird-core/src/title.rs`); `event_log::append`, `event_log::forget_described_before`; `want::forget_removed`; `Retention::forget_described`
-- **6.17** A look-up that changes what a film or show shows leaves one line in Activity. The line names a new name, the tags added and removed, and a new poster. A look-up that changes none of these leaves no line.
+  - Tests: `an_event_keeps_a_titles_name_and_year_and_not_how_its_source_describes_it` (`crates/bowerbird-core/src/store/event_log.rs`); `an_event_older_than_five_months_loses_its_titles_source_text_and_keeps_its_place`, `a_title_not_refreshed_loses_its_source_text_and_keeps_what_names_it`, `a_title_asked_for_again_after_its_text_went_is_due_for_a_refresh` (`crates/bowerbird-wants/src/retention.rs`)
+  - Code: `DESCRIBED` (`bowerbird-core/src/title.rs`); `event_log::append`, `event_log::forget_described_before`; `want::forget_described`; `Retention::forget_described`
+- **6.17** A look-up that changes what a film or show shows leaves one line in Activity, unless the film is removed. The line names a new name, the tags added and removed, and a new poster. A look-up that changes none of these leaves no line.
   - A look-up changes only the tags the Classifier gave. A tag a person added or removed stays as it is.
   - Tests: `a_refresh_logs_the_tags_and_poster_it_changed_but_keeps_a_persons_tags`, `a_refresh_that_changes_nothing_logs_nothing`, `a_refresh_takes_the_new_name_and_keeps_the_old_as_an_alias` (`crates/bowerbird-wants/src/want.rs`)
   - Code: `want::refresh_change`, `tag::replace_classified` (`bowerbird-wants`)
