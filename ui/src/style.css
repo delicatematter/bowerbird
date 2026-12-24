@@ -5634,6 +5634,21 @@ li.skipped .setup-step-word {
   }
 }
 
+/* Grows from room for Sign out to what it holds: a long name shortens before the row wraps. */
+@media (max-width: 75rem) {
+  .site-header .account {
+    flex: 100 1 9rem;
+    max-width: max-content;
+  }
+}
+
+/* The mode and a count beside Settings leave the account too little. */
+@media (min-width: 901px) and (max-width: 64rem) {
+  .site-header nav a {
+    padding-inline: var(--space-4);
+  }
+}
+
 /* In Shadow the mode takes the room of the account's name: the search leaves the row sooner. */
 @media (max-width: 80rem) and (width > 75rem) {
   .site-header:has(.site-mode + nav) {
@@ -5702,8 +5717,9 @@ li.skipped .setup-step-word {
     padding: 0 var(--space-3);
   }
 
+  /* As wide as its placeholder needs; the account's name takes the free room first. */
   .search {
-    flex: 1 1 10rem;
+    flex: 1 1 18rem;
     max-width: var(--search-box);
   }
 
@@ -5857,6 +5873,25 @@ li.skipped .setup-step-word {
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     gap: var(--space-7) var(--space-6);
+  }
+}
+
+/* In Shadow the search leaves the account no room here: it takes its phone row. */
+@media (40rem < width <= 45rem) {
+  .site-mode ~ .account {
+    margin-left: auto;
+  }
+
+  .site-mode ~ .search {
+    order: 2;
+    flex: none;
+    width: var(--search-box);
+    margin-right: calc(100% - var(--search-box));
+  }
+
+  .site-mode ~ .search .search-panel {
+    right: auto;
+    left: var(--gutter);
   }
 }
 
