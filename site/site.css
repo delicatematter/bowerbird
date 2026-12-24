@@ -122,10 +122,6 @@ header::before {
 }
 
 @media (max-width: 520px) {
-  .owner {
-    display: none;
-  }
-
   .name,
   .stars {
     padding-inline: 10px;
@@ -133,8 +129,10 @@ header::before {
 }
 
 @media (max-width: 350px) {
-  .name span {
-    display: none;
+  .name,
+  .stars {
+    gap: 4px;
+    padding-inline: 6px;
   }
 }
 
