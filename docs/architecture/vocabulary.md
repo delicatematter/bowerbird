@@ -745,7 +745,6 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Restart key | `SettingsSection::RESTART`, `Field::restarts` | `restarts` | A setting that only a restart of `serve` applies, with why. |
 | Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `pinned`, `restarts`, `description`, `example`, `x-order` | One key of a settings section or Config kind as an input sees it. |
 | Draft | `DraftProvider`, `useDraft`, `ui/src/draft.ts`, `OwnEdit` (UI) | | The unsaved edits of a Settings subpage or a list item's form. An `OwnEdit` is one the page saves by its own operation. |
-| Notice | `say`, `sayDone`, `Notice`, `ui/src/notice.tsx` (UI) | | A short sign that an action worked: a word, the name of what it touched, and what it answered. Not a page's own `.notice` line, nor TMDB's credit. |
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/trackers/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections. |
 | Modal | `Modal`, `ui/src/modal.tsx` (UI) | | The one shell every dialog opens in. It holds the keyboard until it closes. |
 | Confirm | `Confirm`, `useConfirm`, `KEEP_LABEL` (UI) | | The question a destructive action asks in place: the action, then Keep. |

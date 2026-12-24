@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { call } from "./api";
 import { ButtonPrimary, ButtonSecondary } from "./button";
 import { ErrorBox, useAction, useLoad, When } from "./common";
-import { say } from "./notice";
 import { navigate } from "./router";
 import { TUNER_PATH } from "./tuner";
 import type { LibrarySearchAction, LibrarySearchOutput, LibrarySearchGetOutput } from "./types";
@@ -24,15 +23,11 @@ export const searchActive = (search: LibrarySearchGetOutput) => search.state ===
 
 export const actOnSearch = (action: LibrarySearchAction) => call<LibrarySearchOutput>("library_search", { action });
 
-/** Said once a Cancel worked: what the Trackers answered is not lost. */
-export const sayCanceled = (search: LibrarySearchGetOutput) =>
-  say({ word: LIBRARY_SEARCH_WORDS.canceled, answer: search.searched > 0 ? `${countOf(search.searched, "Title")} kept for 12 hrs` : undefined });
-
 /** The Tuner's line under its head: a search offered, or the one that holds its values. */
 export function LibrarySearchLine({ search }: { search: LibrarySearchGetOutput }) {
   const action = useAction();
   if (search.state === "none") return null;
-  const cancel = () => void action.run(() => actOnSearch("cancel"), () => sayCanceled(search));
+  const cancel = () => void action.run(() => actOnSearch("cancel"));
   const line = (lead: ReactNode, rest: string, buttons: ReactNode) => (
     <div className="panel library-search-line">
       <p>

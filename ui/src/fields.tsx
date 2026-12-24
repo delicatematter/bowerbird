@@ -6,7 +6,6 @@ import { ButtonDanger, ButtonSecondary } from "./button";
 import { BinButton } from "./bin";
 import { ErrorBox, announceChange, readBack, toOperationError, useCopy, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
-import type { Submit } from "./notice";
 import { SecretBox } from "./secret-box";
 import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
 import { refusedFields, saveSettings } from "./settings-save";
@@ -20,7 +19,7 @@ import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
 import { afterPress } from "./press";
 import { refusalsIn, type Refusal } from "./refusals";
-import { SaveCancel, useSaving, type Before, type Saving } from "./save-cancel";
+import { SaveCancel, useSaving, type Before, type Saving, type Submit } from "./save-cancel";
 import { at, withAt } from "./tree";
 import { refusalLine } from "./tuner";
 import { defaultOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, storedOf, unitOf, wordAfter, unitWords, type Unit } from "./units";
@@ -86,8 +85,6 @@ type Draft = {
   bar?: ReactNode;
   /** The Config items the last save wrote, with what it says of each (an Adapter's `hosts_added`). */
   written: Written[];
-  /** Its save only hands the edits to the page (`keep`). */
-  keeps: boolean;
 };
 
 /** Edits a page keeps itself, counted and saved with the Draft's: its own `save` is false where any was refused. */
@@ -369,9 +366,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, kee
       setSaving(false);
     }
   };
-  // The page's own Save names nothing: the page it is on says what it holds.
-  const savePage = () => save().then((worked) => worked && {});
-  const pageSaving = useSaving(edits?.submit);
+  const pageSaving = useSaving();
 
   const cancel = () => {
     setSettings({});
@@ -388,7 +383,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, kee
     edits?.cancel();
   };
 
-  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} submit={edits?.submit} before={edits?.before} onSave={savePage} onCancel={cancel} />;
+  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} submit={edits?.submit} before={edits?.before} onSave={() => save()} onCancel={cancel} />;
 
   return (
     <DraftContext.Provider
@@ -413,7 +408,6 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, kee
         cancel,
         bar: inHead ? bar("head") : undefined,
         written,
-        keeps: keep !== undefined,
       }}
     >
       {leaving}

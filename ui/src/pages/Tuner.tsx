@@ -18,7 +18,6 @@ import { BinButton } from "../bin";
 import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
-import { say } from "../notice";
 import { previewed } from "../preview-dialog";
 import { refusedFields, saveSettings } from "../settings-save";
 import { LibrarySearchLine, searchActive, useLibrarySearch } from "../library-search";
@@ -66,7 +65,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, DONE_LABEL, countOf, itemTroubleWord, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, trackerTroubleWord, typedName, percentValue, NOT_SET, REQUIRED, withoutYear } from "../words";
+import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, countOf, itemTroubleWord, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, rateBytes, rateLabel, sizeLabel, trackerTroubleWord, typedName, percentValue, NOT_SET, REQUIRED, withoutYear } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 import { TableRow, rowClick } from "../table-row";
@@ -118,7 +117,7 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
   const [failed, setFailed] = useState<OperationError>();
   // A box may hold what it never drafted, as `-` for a number: put back with the rest.
   const [resets, setResets] = useState(0);
-  const saving = useSaving("Preview");
+  const saving = useSaving();
   // Each Fitting Title's ranking, once it answered: whether its Releases are known and its pick differs.
   const [ranked, setRanked] = useState<Record<string, Ranked>>({});
   const changes = changeCount(draft, saved);
@@ -150,8 +149,7 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
     };
     setFailed(undefined);
     try {
-      const answer = await saveSettings({ ...changed(), search: starts.current });
-      const ruledOut = starts.current ? (answer.ruled_out ?? 0) : 0;
+      await saveSettings({ ...changed(), search: starts.current });
       setRefusals([]);
       // After the save: it may name a Profile that save made.
       if (draft.default !== saved.draft.default) {
@@ -163,7 +161,7 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
       // The edits stand until the page shows them saved; one made since stays.
       await readBack();
       setEdited((now) => (now === edited ? null : now));
-      return { answer: ruledOut > 0 ? `${RULED_OUT_LABEL} ${ruledOut}` : undefined };
+      return true;
     } catch (error) {
       const errors = refusedFields(error);
       if (errors.length > 0) {
@@ -187,10 +185,7 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
   };
   const rename = async (from: string, to: string): Promise<void> => {
     // One never saved is known to this page alone.
-    if (live.draft.profiles[from] !== undefined) {
-      await saveSettings({ config: renameChanges(from, to, live) });
-      say({ word: DONE_LABEL.Save });
-    }
+    if (live.draft.profiles[from] !== undefined) await saveSettings({ config: renameChanges(from, to, live) });
     const key = panelKey(from);
     delete panelKeys.current[to];
     panelKeys.current[to] = key;
@@ -875,6 +870,7 @@ function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
   const { offered, waiting } = useTitlesLookup(typed, true);
   // The text Enter was pressed on before its lookup answered.
   const [entered, setEntered] = useState<string>();
+  const [unknown, setUnknown] = useState<string>();
   const list = "tuner-titles";
   const pick = (text: string) => {
     const title = titleNamed(text, offered);
@@ -886,7 +882,7 @@ function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
   useEffect(() => {
     if (entered === undefined || waiting) return;
     setEntered(undefined);
-    if (!pick(entered)) say({ word: `No Title named "${entered}"` });
+    if (!pick(entered)) setUnknown(entered);
   });
   return (
     <>
@@ -898,6 +894,7 @@ function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
         value={typed}
         autoComplete="off"
         onChange={(event) => {
+          setUnknown(undefined);
           // A choice from the list arrives as its whole label.
           if (offered.some((title) => titleWords(title) === event.target.value) && pick(event.target.value)) return;
           setEntered(undefined);
@@ -908,7 +905,7 @@ function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
             event.preventDefault();
             if (!typed.trim()) return;
             if (waiting) setEntered(typed);
-            else if (!pick(typed)) say({ word: `No Title named "${typed}"` });
+            else if (!pick(typed)) setUnknown(typed);
           }
         }}
       />
@@ -917,6 +914,7 @@ function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
           <option key={title.id} value={titleWords(title)} />
         ))}
       </datalist>
+      {unknown !== undefined && <FieldError aside role="alert">{`No Title named "${unknown}"`}</FieldError>}
     </>
   );
 }

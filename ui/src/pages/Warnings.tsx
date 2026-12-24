@@ -483,6 +483,7 @@ function useAnswers(warning: WarningDetail) {
     );
   };
   const [picking, setPicking] = useState(false);
+  const [taken, setTaken] = useState<string>();
   const refusedPath = warning.kind === "scan_refused" ? warning.media_path_id : undefined;
   const pickable = warning.kind === "file_incomplete" && warning.title && isWantable(warning.title) ? warning.title : undefined;
   // Failed: the answers come back, with the error beside them. One the Warning no longer takes was settled.
@@ -494,8 +495,10 @@ function useAnswers(warning: WarningDetail) {
   const film = warning.title?.kind === "film" ? warning.title : undefined;
   const panel = answered ? (
     <p className="muted">{warningAnswerLabel(warning.kind, answered)}…</p>
+  ) : taken ? (
+    <p className="muted">{taken}</p>
   ) : picking && pickable ? (
-    <TitlePick title={pickable} parts={warning.parts} at={pickAtParts(warning.parts)} onClose={() => setPicking(false)} />
+    <TitlePick title={pickable} parts={warning.parts} at={pickAtParts(warning.parts)} onClose={() => setPicking(false)} onTaken={setTaken} />
   ) : choosing ? (
     <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
   ) : undefined;

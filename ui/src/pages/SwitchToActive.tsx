@@ -35,7 +35,7 @@ export function SwitchToActive() {
     (change) => change.kind === "event" && change.event.name === "release_shadowed",
   );
   const settings = useSettings();
-  const saving = useSaving(SWITCH_TO_ACTIVE);
+  const saving = useSaving();
   const [judged, setJudged] = useState<ReadonlyMap<string, Judged>>(new Map());
   const [leaving, setLeaving] = useState<LeaveUpgrades>();
   const [refused, setRefused] = useState<{ upgrades: LeaveUpgrades; error: OperationError }>();
@@ -98,7 +98,7 @@ export function SwitchToActive() {
         </div>
       ) : (
         <div className="switch-press">
-          <SaveButton submit={SWITCH_TO_ACTIVE} saving={saving} disabled={off} onSave={async () => (await leave("skip")) && {}} />
+          <SaveButton submit={SWITCH_TO_ACTIVE} saving={saving} disabled={off} onSave={() => leave("skip")} />
           {refused && (
             <FieldError role="alert">{shownError(refused.error.message)}</FieldError>
           )}

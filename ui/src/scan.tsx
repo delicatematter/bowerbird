@@ -4,10 +4,9 @@ import { call } from "./api";
 import { When, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { onChange } from "./live";
-import { say } from "./notice";
 import { scansReached } from "./scan-progress";
 import type { LibraryScanOutput, MediaPathStatus, ScanProgress, ScanRefusal } from "./types";
-import { DOCTOR_RAN_LABEL, NOT_LOADED_LABEL, NO_FINDINGS, RUNNING_LABEL, SCANNED_LABEL, WARNING_KIND_LABEL, countOf, errorWords, scanWords, sizeTextLabel, sizeLabel } from "./words";
+import { NOT_LOADED_LABEL, RUNNING_LABEL, WARNING_KIND_LABEL, countOf, errorWords, sizeTextLabel, sizeLabel } from "./words";
 
 /** The newest progress the Live stream carried of each running scan, by Media path. */
 export function useScanProgress(): ReadonlyMap<string, ScanProgress> {
@@ -56,31 +55,12 @@ function refusalsNamed(media_paths: MediaPathStatus[]): [label: string, named: s
 
 const refusalsLine = (media_paths: MediaPathStatus[]) => refusalsNamed(media_paths).map((one) => one.join(": ")).join(" · ");
 
-/**
- * The notice once every Media path a scan started shows its end in `media_path_list`: Scanned with
- * what it found, or the title of each refusal and what it refused. False while one has not ended. `findings`: Run Doctor's scan,
- * which says how many findings the Library holds now, none too.
- */
-export function sayScanEnded(started: LibraryScanOutput, listed: MediaPathStatus[], findings?: () => Promise<number>): boolean {
-  const scanned = started.media_paths.map((id) => listed.find((media_path) => media_path.media_path_id === id));
+/** What a scan started came to, once each of its Media paths shows its end in `media_path_list`: whether any was scanned, and each refusal. */
+export function scanEnd(started: LibraryScanOutput, listed: MediaPathStatus[]): { scanned: boolean; refused: string } | undefined {
   const since = (at: string | undefined) => !!at && at >= started.started_at;
-  const ended = (media_path: MediaPathStatus | undefined) =>
-    !media_path || (!media_path.scanning && (since(media_path.last_scan?.at) || since(media_path.refused?.at)));
-  if (!scanned.every(ended)) return false;
-  const found = scanned.flatMap((media_path) => (media_path?.last_scan && since(media_path.last_scan.at) ? [media_path.last_scan] : []));
-  const refused = scanned.flatMap((media_path) => (media_path && since(media_path.refused?.at) ? [media_path] : []));
-  if (found.length === 0) {
-    const [first, ...others] = refusalsNamed(refused);
-    if (first) say({ word: first[0], answer: [first[1], ...others.map((one) => one.join(": "))].join(" · ") });
-    return true;
-  }
-  const sum = (key: "adopted" | "known" | "unmatched" | "gone") => found.reduce((total, scan) => total + scan[key], 0);
-  const name = started.media_paths.length === 1 ? started.media_paths[0] : undefined;
-  const answer = (said: string) => [said, refusalsLine(refused)].filter(Boolean).join(" · ");
-  const saySummed = () => say({ word: SCANNED_LABEL, name, answer: answer(scanWords({ adopted: sum("adopted"), known: sum("known"), unmatched: sum("unmatched"), gone: sum("gone") })) });
-  if (findings) findings().then((count) => say({ word: DOCTOR_RAN_LABEL, answer: answer(count === 0 ? NO_FINDINGS : countOf(count, "finding")) }), saySummed);
-  else saySummed();
-  return true;
+  const covered = listed.filter((one) => started.media_paths.includes(one.media_path_id));
+  if (covered.some((one) => one.scanning || !(since(one.last_scan?.at) || since(one.refused?.at)))) return undefined;
+  return { scanned: covered.some((one) => since(one.last_scan?.at)), refused: refusalsLine(covered.filter((one) => since(one.refused?.at))) };
 }
 
 /** The files are really gone…, then the confirm that marks them gone. */
@@ -182,10 +162,6 @@ export function ScanHead({ mediaPath, figures = true, scan = true }: { mediaPath
 export function ScanButton({ mediaPath, answers = false }: { mediaPath: string; answers?: boolean }) {
   const loaded = useMediaPaths();
   const scan = useAction();
-  const [started, setStarted] = useState<LibraryScanOutput>();
-  useEffect(() => {
-    if (started && loaded.status === "ready" && sayScanEnded(started, loaded.value.media_paths)) setStarted(undefined);
-  }, [started, loaded]);
   if (loaded.status !== "ready") return null;
   const listed = loaded.value.media_paths;
   const one = mediaPath ? listed.find((media_path) => media_path.media_path_id === mediaPath) : undefined;
@@ -194,10 +170,7 @@ export function ScanButton({ mediaPath, answers = false }: { mediaPath: string; 
   const scanning = scan.pending || covered.some((media_path) => media_path.scanning);
   const refused = one && !scanning ? one.refused : undefined;
   const start = (confirmGone = false) =>
-    scan.run(
-      () => call<LibraryScanOutput>("library_scan", { ...(one ? { media_path_id: one.media_path_id } : {}), ...(confirmGone ? { confirm_gone: true } : {}) }),
-      setStarted,
-    );
+    scan.run(() => call<LibraryScanOutput>("library_scan", { ...(one ? { media_path_id: one.media_path_id } : {}), ...(confirmGone ? { confirm_gone: true } : {}) }));
   // A refusal already says why; the call's error would only repeat it.
   const error = scan.error && !covered.some((media_path) => media_path.refused) ? scan.error : undefined;
   return (

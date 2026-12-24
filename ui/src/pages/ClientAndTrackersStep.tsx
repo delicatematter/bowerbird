@@ -17,7 +17,6 @@ import { useKeyColumn } from "../key-column";
 import { enterStays } from "../modal";
 import { ListHead } from "../page-head";
 import { PICKED_PROWLARR, PROWLARR, throughProwlarr } from "../prowlarr";
-import { say } from "../notice";
 import { askRow } from "../reach";
 import { SecretBox } from "../secret-box";
 import { refusedFields, saveSettings } from "../settings-save";
@@ -27,7 +26,7 @@ import { idsWithSecrets, newTrackerId } from "../tracker-add";
 import { trackersFailing } from "../tracker-confirm";
 import { Named, useAdapterList, useNames, useTrackerList } from "../tracker-names";
 import type { ConfigListOutput, DownloadListOutput, FeedListOutput, ImportOffers, ProwlarrTestOutput, SaveFieldError, TrackerListOutput } from "../types";
-import { trackerTroubleWord, CONNECTED_LABEL, DOWNLOAD_CLIENT_NAME, NO_API_KEY, NO_CLIENT, REQUIRED, trackerOn, trackerState } from "../words";
+import { trackerTroubleWord, DOWNLOAD_CLIENT_NAME, NO_API_KEY, NO_CLIENT, REQUIRED, trackerOn, trackerState } from "../words";
 import { ClientConnect, type useClientState } from "./Downloads";
 import { HardlinkChecks, useHardlinks } from "./HardlinkChecks";
 import { importRunChanged, loadImport } from "./ImportStep";
@@ -398,7 +397,6 @@ function Trackers({ half, onTyped, onHeld, offers, loading, answers, ask }: { ha
   // It is in the list above now, and the form is free for one more.
   useEffect(() => {
     if (!works || !picked) return;
-    say({ word: CONNECTED_LABEL, name: picked === PICKED_PROWLARR ? PROWLARR : names.tracker(picked) });
     setPicked(undefined);
   }, [works]);
   half.current = {

@@ -4,9 +4,8 @@ import { call } from "./api";
 import { ErrorBox, ReleaseName, StatePill, When, announceChange, toOperationError, useLoad } from "./common";
 import { FileCompared } from "./comparison";
 import { Confirm, useConfirm } from "./confirm";
-import { say, titleNamed } from "./notice";
 import { TableRow } from "./table-row";
-import { searchedNotice } from "./title-head";
+import { searchedNothing } from "./title-head";
 import type { OperationError, Part, Refusal, RefusalClearInput, RefusalClearOutput, RefusalListOutput, Title, Want, WantSearchOutput } from "./types";
 import { offers } from "./want-actions";
 import { episodesLabel, partNumbers, reasonWords } from "./words";
@@ -16,7 +15,7 @@ async function clearAndSearch(clears: RefusalClearInput[], want: Want): Promise<
   for (const clear of clears) {
     await call<RefusalClearOutput>("refusal_clear", clear);
   }
-  return searchedNotice(await call<WantSearchOutput>("want_search", { want_id: want.id }));
+  return searchedNothing(await call<WantSearchOutput>("want_search", { want_id: want.id }));
 }
 
 /** Refusals by Release name, as Decide matches them, newest first. */
@@ -34,13 +33,11 @@ function byRelease(refusals: Refusal[]): [Refusal, ...Refusal[]][] {
 /** The Releases refused for the Want's Parts, whatever state the Parts are in. Forget lets them be taken again. */
 export function Refused({ title, parts, want }: { title: Title; parts: Part[]; want: Want }) {
   const titleId = title.id;
-  const onChanged = (said?: string) => {
-    if (said) say({ word: said, ...titleNamed(title) });
-    announceChange();
-  };
   const [busy, setBusy] = useState(false);
   const confirm = useConfirm();
   const [error, setError] = useState<OperationError>();
+  /** Why the search after a Forget started nothing. */
+  const [nothing, setNothing] = useState<string>();
   const ids = parts.map((part) => part.id).join(",");
   const loaded = useLoad(
     `refusal_list:${titleId}:${ids}`,
@@ -53,7 +50,19 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
   const seeding = loaded.status === "ready" ? loaded.value.seeding : [];
   const mine = refusals.filter((refusal) => parts.some((part) => part.id === refusal.part_id));
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  if (mine.length === 0) return null;
+  const unsearched = (
+    <span className="refused-answer tone-info" role="status">
+      {nothing}
+    </span>
+  );
+  // The last one forgotten takes the table with it, not the answer.
+  if (mine.length === 0)
+    return nothing ? (
+      <section className="panel">
+        <h2>Refused</h2>
+        {unsearched}
+      </section>
+    ) : null;
   const rows = byRelease(mine);
   const forgets = offers(want.state, "forget");
   const episodes = parts.some((part) => part.season != null);
@@ -63,15 +72,16 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
   const forget = async (row?: Refusal[]) => {
     setBusy(true);
     setError(undefined);
+    setNothing(undefined);
     const clears = row
       ? row.map((refusal) => ({ part_id: refusal.part_id, refusal_id: refusal.id }))
       : [...new Set(mine.map((refusal) => refusal.part_id))].map((part_id) => ({ part_id }));
     try {
-      onChanged(await clearAndSearch(clears, want));
+      setNothing(await clearAndSearch(clears, want));
     } catch (e: unknown) {
       setError(toOperationError(e));
-      onChanged();
     } finally {
+      announceChange();
       setBusy(false);
       confirm.done();
     }
@@ -122,6 +132,8 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
           Forget and search again…
         </button>
       )}
+      {/* Its line is always there, so nothing moves (rule 34). */}
+      {forgets && unsearched}
       {error && <ErrorBox error={error} />}
     </section>
   );

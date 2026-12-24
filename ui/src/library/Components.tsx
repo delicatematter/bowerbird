@@ -69,7 +69,7 @@ const SAVE_STATES: [string, Saving["now"]][] = [
   ["done", { ok: true }],
   ["refused", { ok: false, reason: "tracker.alpha.url: required" }],
 ];
-const slowSave = () => new Promise<{ name: string }>((done) => setTimeout(done, 1500, { name: "Glass Harbour" }));
+const slowSave = () => new Promise<true>((done) => setTimeout(done, 1500, true));
 
 const COPIES: FileCopy[] = [
   { media_path_id: "movies", path: "Quiet Orchard (1931)/Quiet Orchard (1931) 1080p BluRay.mkv", title_id: "title_1", bytes: 11_700_000_000, resolution: "1080p", hdr: "sdr", language: "english", score: 540 },

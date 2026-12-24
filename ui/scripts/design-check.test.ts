@@ -397,6 +397,7 @@ function sourceFaults(source: Source): Found[] {
   if (SETTINGS.test(file) && imports.some((from) => /(^|\/)onboarding$/i.test(from))) add("setup", 1, "rule 4: Settings never leads to a one-time setup");
   for (const { text, line } of strings) if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$|^(?:rgb|hsl|oklch|oklab)a?\(/i.test(text.trim()) || /\bcolor-mix\(/.test(text)) add("color", line, `rule 53: \`${text.trim()}\` in a component; use a class with a color token`);
   for (const { name, attributes, children, line } of elements) {
+    if (attributes.has("popover") || /"value":"fixed"/.test(JSON.stringify(attributes.get("style") ?? null))) add("popover", line, POPUP);
     const given = classes(attributes.get("className")).names;
     for (const paint of ["fill", "stroke", "color", "stopColor", "bgcolor"]) {
       const value = /^[a-z]/.test(name) ? literal(attributes.get(paint)) : undefined;
@@ -505,9 +506,9 @@ test("design-check: rule 21, a feature's switch is the first row of its section"
   assert.equal(found.length, 0, `\n${found.join("\n")}\n`);
 });
 
-const SOURCE_CHECKS = ["setup", "color", "drawn", "button", "word", "save", "fold", "heading", "enter", "input", "unit"];
+const SOURCE_CHECKS = ["setup", "color", "drawn", "button", "word", "save", "fold", "heading", "enter", "input", "unit", "popover"];
 
-test("design-check: rules 1 to 62 a component's source shows", () => {
+test("design-check: rules 1 to 75 a component's source shows", () => {
   const of = (jsx: string, file = "src/x.tsx") => sourceFaults(sourceOf(file, `const x = ${jsx};`)).map(({ check }) => check);
   assert.deepEqual(of(`<svg><path fill="tomato" /><path stroke="currentColor" /></svg>`), ["color"]);
   assert.deepEqual(of(`<button className="primary">Go</button>`), ["button"]);
@@ -518,10 +519,13 @@ test("design-check: rules 1 to 62 a component's source shows", () => {
   assert.deepEqual(of("<p>{n}d <b>{m} days</b></p>"), ["unit"]);
   assert.deepEqual(of(`<input placeholder="120 GB" />`), ["unit"]);
   assert.deepEqual(of(`<p className={open ? "tooltip" : ""} />`), ["drawn"]);
+  assert.deepEqual(of(`<p><b popover="manual">Saved</b><b style={{ position: "fixed" }}>Saved</b></p>`), ["popover", "popover"]);
   holds(SOURCE_CHECKS, SOURCES.filter(({ file }) => !file.startsWith("src/library/")).flatMap(sourceFaults));
 });
 
 // ---- Rules the stylesheet shows
+
+const POPUP = "rule 75: no message pops up over a page; the page shows the result, and a failure stands where the action was taken";
 
 function layoutFaults(file: string, rules: Rule[]): Found[] {
   return outside(rules).flatMap((rule) =>
@@ -534,6 +538,7 @@ function layoutFaults(file: string, rules: Rule[]): Found[] {
         // One with a height is a checkbox.
         if (/^((min-|max-)?width|flex|flex-basis|inline-size)$/.test(property) && !rule.declarations.some((one) => one.property === "height") && /^(input|select)/.test(on) && !on.includes("::") && !/^((\d \d )?var\(--(number|text|long|search|filter)-box\)|none|0|1 1 0|0 1 auto)$/.test(value) && !(property === "max-width" && value === "100%")) return fault("width", "rule 44: an input is as wide as its kind: --number-box, --text-box, --long-box, --search-box or --filter-box");
         if (/^(max-|min-)?width$/.test(property) && compounds(first).length === 1 && tagOf(first) === "main" && !/^(100%|var\(--max\))$/.test(value)) return fault("page", "rule 55: every page is --max wide");
+        if (property === "position" && value === "fixed") return fault("popup", POPUP);
         if (/^(border|background)/.test(property) && /^\.(pill|kind)(?![\w-])/.test(on) && !/^(0|none)$/.test(value)) return fault("plain", "rule 12: only a thing that can be clicked has a border or a fill");
         return [];
       }),
@@ -541,10 +546,10 @@ function layoutFaults(file: string, rules: Rule[]): Found[] {
   );
 }
 
-test("design-check: rules 12, 17, 31, 44 and 55, the stylesheet's layout", () => {
+test("design-check: rules 12, 17, 31, 44, 55 and 75, the stylesheet's layout", () => {
   const of = (css: string) => layoutFaults("x.css", rulesOf(css)).map(({ check }) => check);
-  assert.deepEqual(of(".a { overflow: auto; } .b { overflow-y: auto; } .x select { width: 90px; } .y input { min-width: 100%; } .x input { width: var(--number-box); max-width: 100%; } main { max-width: 60rem; } .pill { border: 1px solid var(--line); }"), ["scroll", "width", "width", "page", "plain"]);
-  holds(["scroll", "width", "page", "plain"], STYLES.flatMap(({ file, rules }) => layoutFaults(file, rules)));
+  assert.deepEqual(of(".a { overflow: auto; } .b { overflow-y: auto; } .x select { width: 90px; } .y input { min-width: 100%; } .x input { width: var(--number-box); max-width: 100%; } main { max-width: 60rem; } .pill { border: 1px solid var(--line); } .toast { position: fixed; }"), ["scroll", "width", "width", "page", "plain", "popup"]);
+  holds(["scroll", "width", "page", "plain", "popup"], STYLES.flatMap(({ file, rules }) => layoutFaults(file, rules)));
   assert.ok(!/prefers-color-scheme/.test(read("src/style.css")), "rule 17: the dark theme only");
 });
 

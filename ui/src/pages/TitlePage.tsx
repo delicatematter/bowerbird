@@ -9,7 +9,6 @@ import { keepChange } from "../file-keep";
 import { Help } from "../help";
 import { leastWait } from "../least-wait";
 import { named, touchesTitle, type LiveMessage } from "../live";
-import { wantNamed, type Saved } from "../notice";
 import { duplicateOf } from "../organizer";
 import { isWantable } from "../rematch";
 import { Link, redirect, useLocation } from "../router";
@@ -110,18 +109,12 @@ function Removed({ got }: { got: TitleGetOutput }) {
           profileId={title.profile_id ?? undefined}
           adding={adding.pending}
           error={adding.error}
-          onAdd={(chosen, profileId, scope, mediaPathId, tags, releaseName) => {
-            let added: Saved = false;
-            return adding
-              .run(
-                () => addWant(chosen, profileId, scope, mediaPathId, tags, releaseName),
-                ({ want }) => {
-                  added = wantNamed(want);
-                  setAsking(false);
-                },
-              )
-              .then(() => added);
-          }}
+          onAdd={(chosen, profileId, scope, mediaPathId, tags, releaseName) =>
+            adding.run(
+              () => addWant(chosen, profileId, scope, mediaPathId, tags, releaseName),
+              () => setAsking(false),
+            )
+          }
           onClose={() => {
             adding.clear();
             setAsking(false);

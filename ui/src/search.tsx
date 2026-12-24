@@ -9,7 +9,6 @@ import { AskAgain } from "./ask-again";
 import { Dialog } from "./form";
 import { FieldError } from "./fields";
 import { call, type OperationError } from "./api";
-import { wantNamed, type Saved } from "./notice";
 import { Help } from "./help";
 import {
   ErrorBox,
@@ -198,8 +197,8 @@ export function SearchBar() {
     setOpen(true);
     input.current?.focus();
   };
-  // Added, the search ends: the Notice names what was added, and a list reopened under it would re-sort as it re-reads.
-  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string): Promise<Saved> => {
+  // Added, the search ends: a list reopened under it would re-sort as it re-reads.
+  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string): Promise<boolean> => {
     const key = keyOf(pick);
     if (added[key]?.status === "adding" || added[key]?.status === "added") return Promise.resolve(false);
     setAdded((now) => ({ ...now, [key]: { status: "adding" } }));
@@ -210,7 +209,7 @@ export function SearchBar() {
         setOpen(false);
         setText("");
         announceChange();
-        return wantNamed(done.want);
+        return true;
       },
       (e: unknown) => {
         setAdded((now) => ({ ...now, [key]: { status: "failed", error: toOperationError(e) } }));
@@ -486,7 +485,7 @@ export function AddDialog(props: {
   profileId?: string;
   /** The Title holds files, so a pick of another Profile replaces `profileId` (BEHAVIORS 1.4). */
   holdsFiles?: boolean;
-  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string) => Promise<Saved>;
+  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string) => Promise<boolean>;
   onClose: () => void;
   adding: boolean;
   /** Why the last Add was refused. */

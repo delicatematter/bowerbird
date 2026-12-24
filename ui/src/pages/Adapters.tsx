@@ -132,10 +132,10 @@ function AddAdapter({ choices, onClose }: { choices: ShippedAdapter[]; onClose: 
       const { shipped_item } = await call<AdapterContractOutput>("adapter_contract", { shipped: id });
       await saveSettings({ config: [{ kind: "adapter", id, item: shipped_item }] });
       onClose();
-      return { name: choices.find((choice) => choice.id === id)?.name ?? id };
+      return true;
     } catch (error) {
       setFailed(toOperationError(error));
-      return false as const;
+      return false;
     } finally {
       setBusy(false);
     }

@@ -26,7 +26,6 @@ import { ONBOARDING_PATH, closedBySetup } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { Mode, AppearanceSettings, SystemInfoOutput, User, WantGetOutput } from "./types";
 import { Help } from "./help";
-import { Notice } from "./notice";
 import { LIBRARY_SEARCH_PATH } from "./library-search";
 import { LibrarySearch } from "./pages/LibrarySearch";
 import { Preview } from "./preview-dialog";
@@ -179,7 +178,6 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <Page path={drawn} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
         )}
       </main>
-      <Notice />
       <Preview />
     </Closed.Provider>
   );
