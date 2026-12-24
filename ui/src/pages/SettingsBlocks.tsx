@@ -7,11 +7,11 @@ import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { AskDelete } from "../delete";
 import { useRefusal } from "../form-hold";
-import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
+import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, Spinner, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { NotFound } from "../not-found";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { BrowseFolder } from "../folder-pick";
-import { RULE_KINDS, defaultKey, kindsWord, libraryWithout, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
+import { RULE_KINDS, defaultKey, kindsWord, libraryChanges, libraryWithout, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
 import { redirect, useLocation } from "../router";
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
@@ -21,10 +21,10 @@ import { GoActive } from "../go-active";
 import { storedOn, turned } from "../lets-encrypt";
 import { inShadow } from "../nav";
 import { DraftDialog, DraftPage } from "../form";
-import { ListHead, SettingsGroup } from "../page-head";
+import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
-import { saveSettings } from "../settings-save";
+import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
 import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { askRow, reachedAsked, useReachTest } from "../reach";
@@ -71,6 +71,7 @@ import {
   REQUIRED,
   SHADOW,
   ordinal,
+  wholeCountOf,
   configItemWords,
   configKindMany,
   configKindOne,
@@ -867,7 +868,13 @@ type Placed = {
   status?: MediaPathStatus;
   /** In the Library item, so Edit and Remove change it. */
   editable: boolean;
+  said?: SaidOfPath;
+  /** Edited in a Library not saved yet. */
+  changed?: boolean;
 };
+
+/** What setup says of a Media path: its folder's state now, what Radarr and Sonarr have there, and what refused it. */
+export type SaidOfPath = { state?: ReactNode; theirs?: ReactNode; refused?: ReactNode };
 
 /** One Kind's column: the Media paths with a rule for it, in Config's order, then its Default. */
 type Column = { kind: string; cards: Placed[]; defaultId?: string; fallback?: Placed };
@@ -881,14 +888,29 @@ function columnsOf(kinds: readonly string[], placed: Placed[], item: unknown): C
   });
 }
 
+/** The folder the Library gives a Media path. */
+const folderIn = (item: unknown, id?: string): string | undefined => {
+  const path = at(mediaPathList(at(item, "media_paths"))?.find((entry) => idOf(entry) === id), "path");
+  return typeof path === "string" ? path : undefined;
+};
+
 /** A card's or Default card's move; `n` makes each one new, so a second move the same way refocuses too. */
 type Moving = Moved & { id: string; kind: string };
 
 /**
  * The Media paths as a board: a column per Kind, each its cards in Config's order and its Default last, then
- * those that take nothing new. The one form adds and edits one.
+ * those that take nothing new. The one form adds and edits one. Setup's step is the same board: `page` puts its name and
+ * buttons in the page's head, and `held` is a Library not saved yet, which every change goes to in place of a save.
  */
-export function MediaPaths(props: { kinds?: readonly string[] }) {
+export function MediaPaths(props: {
+  kinds?: readonly string[];
+  page?: boolean;
+  /** `from`: the Library as its edits began. */
+  held?: { item: Record<string, unknown>; from: Record<string, unknown>; onChange: (item: Record<string, unknown>) => void };
+  said?: (id: string) => SaidOfPath;
+  onRemoved?: (id: string) => void;
+}) {
+  const { held } = props;
   const kinds = props.kinds ?? RULE_KINDS;
   const loaded = useMediaPaths();
   const list = useLibraryConfig();
@@ -909,7 +931,8 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
   const queue = useRef<{ last: Promise<void>; waiting: number }>({ last: Promise.resolve(), waiting: 0 });
   // The card last moved, so its arrow keeps focus after React reorders the cards.
   const [moving, setMoving] = useState<Moving>();
-  const savedItem = list.status === "ready" ? list.value.kinds[0]?.items.find((entry) => entry.id === LIBRARY) : undefined;
+  const stored = list.status === "ready" ? list.value.kinds[0]?.items.find((entry) => entry.id === LIBRARY) : undefined;
+  const savedItem: Item | undefined = held ? { id: LIBRARY, item: held.item, errors: [] } : stored;
   useEffect(() => {
     if (queue.current.waiting === 0) setSent(undefined);
   }, [list.status === "ready" ? list.value : undefined]);
@@ -918,14 +941,20 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
     if (shown) document.querySelector(`[data-media-path="${CSS.escape(shown)}"]`)?.scrollIntoView({ block: "start" });
   }, [shown, ready]);
   const failed = [loaded, list, schema].find((load) => load.status === "failed");
+  // An unreadable Library file is fixed on disk, not here.
+  const addable = list.status === "ready" && schema.status === "ready" && savedItem?.item !== null;
+  const add = addable && <ButtonPrimary label="Add Media path" onClick={() => setOpen({})}>Add</ButtonPrimary>;
+  // With none there is nothing to explain.
+  const none = loaded.status === "ready" && loaded.value.media_paths.length === 0 && !mediaPathList(at(held?.item ?? sent ?? savedItem?.item, "media_paths"))?.length;
+  const changes = held && libraryChanges(held.from, held.item);
   const body = () => {
     if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
     if (loaded.status !== "ready" || list.status !== "ready" || schema.status !== "ready") return <Loading />;
     const mediaPathField = schema.value.fields.library?.find((field) => field.key === "media_paths")?.item ?? undefined;
-    const item = sent ?? mapping(savedItem?.item) ?? {};
+    const item = held?.item ?? sent ?? mapping(savedItem?.item) ?? {};
     const media_paths = mediaPathList(at(item, "media_paths"));
     const statuses = loaded.value.media_paths;
-    const ids = [...new Set([...(media_paths ?? []).map(idOf), ...statuses.map((status) => status.media_path_id)])];
+    const ids = [...new Set([...(media_paths ?? []).map(idOf), ...(held ? [] : statuses.map((status) => status.media_path_id))])];
     const rulesIn = (entry: unknown) => (Array.isArray(at(entry, "placement")) ? (at(entry, "placement") as PlacementRule[]) : []);
     const placed: Placed[] = ids.map((id) => {
       const status = statuses.find((s) => s.media_path_id === id);
@@ -937,10 +966,13 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
         rules: entry ? rulesIn(entry) : (status?.placement ?? []),
         status,
         editable: entry !== undefined && mediaPathField !== undefined,
+        said: props.said?.(id),
+        changed: held && changes?.paths.includes(id),
       };
     });
     // Only what `next` changes: a move saves the order, a new Default its key.
     const save = (next: Record<string, unknown>, onSaved?: () => void) => {
+      if (held) return held.onChange(next);
       setSent(next);
       setRefused(undefined);
       queue.current.waiting++;
@@ -971,7 +1003,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
       save({ ...item, media_paths: movedPast(entries, entry, past, by) });
       setMoving((last) => ({ id: entry.id as string, kind, by, n: (last?.n ?? 0) + 1 }));
     };
-    const remove = (id: string, defaults: Record<string, string>) => save(libraryWithout(item, id, defaults));
+    const remove = (id: string, defaults: Record<string, string>) => save(libraryWithout(item, id, defaults), () => props.onRemoved?.(id));
     const change = (kind: string, id: string) =>
       save({ ...item, [defaultKey(kind)]: id }, () => say({ word: DONE_LABEL.Save, name: `${everyOther(kind)} → ${id}` }));
     // The first place a Media path shows keeps its controls' plain names; a later one names its column.
@@ -1049,6 +1081,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
                     placed={placed}
                     suffix={fallback ? suffix(fallback.id, `${kind} default`, everyOther(kind)) : ""}
                     error={defaultError(kind)}
+                    changed={fallback?.changed || changes?.defaults.some((one) => one === kind)}
                     onChange={(id) => change(kind, id)}
                     onEdit={() => fallback && setOpen({ id: fallback.id })}
                     removal={fallback && removal(fallback, suffix(fallback.id, `${kind} default`, everyOther(kind)))}
@@ -1091,6 +1124,14 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
             field={mediaPathField}
             defaults={(schema.value.fields.library ?? []).filter((child) => DEFAULT_KEYS.includes(child.key))}
             file={savedItem}
+            folder={folderIn(stored?.item, open.id)}
+            keep={held && (async (next, id) => {
+              // Asked of the save itself, for this Media path alone: another may still have no folder here.
+              const refused = await saveSettings({ config: [{ kind: LIBRARY, id: LIBRARY, item: next, was: stored?.item }], plan: true }).then(() => [], refusedFieldsOrThrow);
+              const own = refused.filter((error) => error.field.startsWith(`media_paths.${id}.`));
+              if (own.length === 0) held.onChange(next);
+              return own;
+            })}
             tags={loaded.value.tags}
             onDone={(saved) => {
               setOpen(undefined);
@@ -1102,26 +1143,24 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
       </>
     );
   };
-  // An unreadable Library file is fixed on disk, not here.
-  const addable = list.status === "ready" && schema.status === "ready" && savedItem?.item !== null;
   const actions = (
     <>
-      <button type="button" aria-pressed={explained} onClick={() => setExplained(!explained)}>
-        {EXPLAIN_LABEL}
-      </button>
-      {addable && <ButtonPrimary label="Add Media path" onClick={() => setOpen({})}>Add</ButtonPrimary>}
+      {!none && (
+        <button type="button" aria-pressed={explained} onClick={() => setExplained(!explained)}>
+          {EXPLAIN_LABEL}
+        </button>
+      )}
+      {add}
+    </>
+  );
+  const title = (
+    <>
+      Media paths <MediaPathOrderHelp />
     </>
   );
   return (
     <>
-      <ListHead
-        title={
-          <>
-            Media paths <MediaPathOrderHelp />
-          </>
-        }
-        add={actions}
-      />
+      {props.page ? <PageHead title={title} actions={actions} /> : <ListHead title={title} add={actions} />}
       {body()}
     </>
   );
@@ -1139,8 +1178,9 @@ function methodOf(status?: MediaPathStatus): { word: string; tip?: string; detai
   return undefined;
 }
 
-/** Its scan's refusal, as the Library head reads it, then `methodOf`. */
-function PathState({ id, status, suffix }: { id: string; status?: MediaPathStatus; suffix: string }) {
+/** Its scan's refusal, as the Library head reads it, then `methodOf`. In setup, its folder's state now. */
+function PathState({ entry: { id, status, said }, suffix }: { entry: Placed; suffix: string }) {
+  if (said?.state) return <span className="nowrap media-method">{said.state}</span>;
   const method = methodOf(status);
   const refused = status?.refused && !status.scanning ? status.refused : undefined;
   return (
@@ -1157,6 +1197,33 @@ function PathState({ id, status, suffix }: { id: string; status?: MediaPathStatu
           <Help tip={method.tip} text={method.detail} about={`${method.word} on ${id}${suffix}`} />
         </span>
       )}
+    </>
+  );
+}
+
+/** Its name, with the edited mark while a change to it, or to the Default it is, is not saved. */
+function PathId({ entry, changed = entry.changed }: { entry: Placed; changed?: boolean }) {
+  return (
+    <span className={changed ? "row-name tone-pending" : "row-name"}>
+      {entry.id}
+      {changed && <span className="visually-hidden"> changed</span>}
+    </span>
+  );
+}
+
+/** Its folder, then the films and shows in it; in setup, those Radarr and Sonarr have there. */
+function PathHolds({ entry: { path, status, said } }: { entry: Placed }) {
+  const held = (["film", "show"] as const).map((kind) => ({ kind, count: status?.held[`${kind}s`] ?? 0 })).filter(({ count }) => count > 0);
+  return (
+    <>
+      {path && <PathName path={path} />}
+      {said?.theirs ??
+        held.map(({ kind, count }) => (
+          <span key={kind} className="kind media-holds">
+            <KindMark kind={kind} decorative />
+            {wholeCountOf(count, kind)}
+          </span>
+        ))}
     </>
   );
 }
@@ -1201,7 +1268,7 @@ type Removal = {
 };
 
 /** The last Media path cannot go; a Default goes in one save with the Default picked in its place (BEHAVIORS 8.32). */
-export function RemovePath(props: Removal) {
+function RemovePath(props: Removal) {
   const { id, named, others, defaultOf, status } = props;
   const [picked, setPicked] = useState<Record<string, string>>({});
   const what = `Media path ${id}`;
@@ -1263,7 +1330,7 @@ function MediaPathCard(props: {
     <li className="media-card" data-media-path={id} {...rowClick(entry.editable && props.onEdit)}>
       <MoveArrows place={ordinal(props.position)} name={id} within={` in ${column}`} movable={entry.editable} up={props.up} down={props.down} moved={props.moved} onFocused={props.onFocused} />
       <span className="media-card-line">
-        <span className="row-name">{id}</span>
+        <PathId entry={entry} />
         <RuleTags rules={entry.rules} kind={kind} />
       </span>
       <span className="row-actions">
@@ -1277,10 +1344,11 @@ function MediaPathCard(props: {
         )}
       </span>
       <span className="media-card-line media-card-sub">
-        {entry.path && <PathName path={entry.path} />}
-        <PathState id={id} status={entry.status} suffix={suffix} />
+        <PathHolds entry={entry} />
+        <PathState entry={entry} suffix={suffix} />
         {props.also.length > 0 && <span className="muted">· also {props.also.map(kindsWord).join(", ")}</span>}
       </span>
+      {entry.said?.refused && <span className="media-card-sub">{entry.said.refused}</span>}
     </li>
   );
 }
@@ -1297,6 +1365,8 @@ function DefaultCard(props: {
   removal?: Removal;
   /** What refused this Kind's Default, in the last save or on disk. */
   error?: string;
+  /** The Default or its Media path is edited, not saved. */
+  changed?: boolean;
 }) {
   const { kind, entry, suffix } = props;
   const [changing, setChanging] = useState(false);
@@ -1308,7 +1378,6 @@ function DefaultCard(props: {
           {words}
           <Help tip={`storage.default.${kind}`} about={words} />
         </span>
-        {entry && <PathState id={entry.id} status={entry.status} suffix={suffix} />}
       </span>
       {changing ? (
         <DefaultPicks
@@ -1327,7 +1396,7 @@ function DefaultCard(props: {
           <span className="muted" aria-hidden="true">
             →
           </span>
-          {entry ? <span className="row-name">{entry.id}</span> : <span className="trouble">{NOT_SET}</span>}
+          {entry ? <PathId entry={entry} changed={props.changed} /> : <span className="trouble">{NOT_SET}</span>}
           <span className="row-actions">
             <button type="button" aria-label={`Change ${words}`} onClick={() => setChanging(true)}>
               Change
@@ -1343,11 +1412,13 @@ function DefaultCard(props: {
           </span>
         </span>
       )}
-      {!changing && entry?.path && (
+      {!changing && entry && (
         <span className="media-card-line">
-          <PathName path={entry.path} />
+          <PathHolds entry={entry} />
+          <PathState entry={entry} suffix={suffix} />
         </span>
       )}
+      {entry?.said?.refused}
       {props.error && <FieldError>{props.error}</FieldError>}
     </div>
   );
@@ -1421,9 +1492,9 @@ function TrayCard(props: {
             ::
           </span>
         )}
-        <span className="row-name">{entry.id}</span>
-        {entry.path && <PathName path={entry.path} />}
-        <PathState id={entry.id} status={entry.status} suffix="" />
+        <PathId entry={entry} />
+        <PathHolds entry={entry} />
+        <PathState entry={entry} suffix="" />
       </span>
       <span className="row-actions">
         {entry.editable && (
@@ -1440,6 +1511,7 @@ function TrayCard(props: {
           </>
         )}
       </span>
+      {entry.said?.refused && <span className="media-card-sub">{entry.said.refused}</span>}
     </li>
   );
 }
@@ -1492,11 +1564,19 @@ function MediaPathDialog(props: {
   /** The Library's `default_for_films` and `default_for_shows`. */
   defaults: Field[];
   file?: Item;
+  /** Its folder as saved, absent for one not saved yet. */
+  folder?: string;
+  /** Takes the Library as edited, in place of a save, with the name of the one edited; answers what it refused of it. */
+  keep?: (item: Record<string, unknown>, id: string) => Promise<SaveFieldError[]>;
   tags: string[];
   onDone: (saved: boolean) => void;
 }) {
+  const { keep } = props;
   return (
-    <DraftProvider onSaved={() => props.onDone(true)}>
+    <DraftProvider onSaved={() => props.onDone(true)} keep={keep && ((items) => {
+      const item = mapping(items[`${LIBRARY}/${LIBRARY}`]?.item) ?? {};
+      return keep(item, props.id ?? idOf(mediaPathList(item.media_paths)?.at(-1)));
+    })}>
       <MediaPathFields {...props} />
     </DraftProvider>
   );
@@ -1522,7 +1602,9 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const [nameRefused, leave] = useRefusal(!adding ? undefined : id === "" ? REQUIRED : taken ? "taken" : undefined, id);
   const write = (next: Record<string, unknown>) => {
     if (adding) setAdded(next);
-    draft.setItem(LIBRARY, LIBRARY, { ...current, media_paths: put(was, next) }, file ? base : undefined);
+    // The first one takes whatever no rule takes: there is no other.
+    const usual = was.length === 0 ? Object.fromEntries(props.defaults.map((child) => [child.key, idOf(next)])) : {};
+    draft.setItem(LIBRARY, LIBRARY, { ...current, ...usual, media_paths: put(was, next) }, file ? base : undefined);
   };
   const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
   const own = `media_paths.${id}`;
@@ -1570,7 +1652,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
       ),
   };
   // A save without both defaults is refused, so one the Library lacks is picked here, adding or editing.
-  const unset = props.defaults.filter((child) => !listed(at(base, child.key)));
+  const unset = was.length === 0 ? [] : props.defaults.filter((child) => !listed(at(base, child.key)));
   const library: Access = {
     read: (key) => ({ value: at(current, key), original: at(base, key) }),
     write: (key, next) => draft.setItem(LIBRARY, LIBRARY, withAt(current, key, next) as Record<string, unknown>, file ? base : undefined),
@@ -1602,24 +1684,14 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const folder = folderOf(typeof typedFolder === "string" ? typedFolder : "");
   // A result is the folder's it probed.
   useEffect(() => setProbed(undefined), [folder]);
-  const savedFolder = at(before, "path");
-  const { checks, check } = useFolderCheck([folder], adding ? undefined : id);
-  const savedHere = folder !== "" && folder === savedFolder;
+  const { checks, check } = useFolderCheck([folder], () => (adding ? undefined : id));
+  const savedHere = folder !== "" && folder === props.folder;
   const overlaps = overlapOf(checks[folder], savedHere);
   // As onboarding's step: a folder is added or moved only once it is found and overlaps nothing (BEHAVIORS 8.10).
   const folderReady = folder !== "" && (savedHere || (checks[folder]?.folder === true && !overlaps));
   return (
     <DraftDialog
       label={adding ? "Add Media path" : id}
-      head={
-        adding ? (
-          <div className="dialog-head">
-            <h2>
-              Add Media path <Help tip="storage.scan_reads_only" about="Add Media path" />
-            </h2>
-          </div>
-        ) : undefined
-      }
       name={id}
       dirty={adding ? !same(added, BLANK_MEDIA_PATH) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}

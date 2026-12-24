@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, carriesArr, filesNotFound, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, libraryWith, onlyOf, posterMix, scanShown, scansToStart, shownFound, toConnect, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, carriesArr, filesNotFound, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, libraryFilled, onlyOf, posterMix, scanShown, scansToStart, shownFound, toConnect, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -37,44 +37,46 @@ test("setup carries what is typed until Connect, and what Connect found until th
   for (const [name, held, saved, carried] of rows) assert.equal(carriesArr(held, saved), carried, name);
 });
 
-test("each root folder starts at its own path, or at the Media path it goes to", () => {
-  const saved = [{ id: "films", path: "/media/films" }, { id: "kids", path: "/media/kids" }];
-  assert.deepEqual(
-    folderRows(arr, []).map((row) => row.folder),
-    ["/data/docs", "/data/movies", "/data/tv"],
-  );
-  const again = folderRows({ ...arr, folders: { radarr: { "/data/movies": "films" }, sonarr: {} } }, saved);
-  assert.deepEqual(
-    again.map((row) => [row.from?.path, row.folder]),
-    [["/data/docs/", "/data/docs"], ["/data/movies", "/media/films"], ["/data/tv", "/data/tv"], [undefined, "/media/kids"]],
-  );
-});
+const pathsOf = (item: Record<string, unknown>) => (item.media_paths as { id: string; path: string }[]).map(({ id, path }) => `${id} ${path}`);
 
-test("no two folders share a name, and a saved one keeps its own", () => {
-  const names = folderNames(["/a/Movies", "/b/movies", "/c/b/movies", "/media/tv", ""], [{ id: "shows", path: "/media/tv" }]);
-  assert.deepEqual([...names], [["/media/tv", "shows"], ["/a/Movies", "movies"], ["/b/movies", "b-movies"], ["/c/b/movies", "b-movies-2"]]);
-});
-
-test("a kind goes by default where most of its Titles are", () => {
-  const rows = folderRows(arr, []);
-  assert.equal(usualFolder("film", rows, {}, []), "/data/movies");
-  assert.equal(usualFolder("show", rows, {}, []), "/data/tv");
-  assert.equal(usualFolder("show", rows.slice(0, 2), {}, []), "/data/docs", "no show folder: the first");
-  assert.equal(usualFolder("show", rows, { default_for_shows: "kids" }, [{ id: "kids", path: "/media/kids" }]), "/media/kids", "a saved one stays");
-});
-
-test("a folder two rows name is one Media path, and what the Library has stays", () => {
-  const rows = folderRows(arr, []).map((row) => ({ ...row, folder: row.from?.source === "radarr" ? "/media/films" : row.folder }));
-  const folders = rows.map((row) => row.folder);
-  const names = folderNames(folders, []);
-  const kids = { id: "kids", path: "/media/kids", placement: [{ tags: ["kids"] }] };
-  assert.deepEqual(libraryWith({ media_paths: [kids], keep: 1 }, folders, names, { film: "/media/films", show: "/data/tv" }), {
-    keep: 1,
-    media_paths: [kids, { id: "films", path: "/media/films" }, { id: "tv", path: "/data/tv" }],
-    default_for_films: "films",
+test("each root folder is filled in at its own path, and a kind goes by default where most of its Titles are", () => {
+  const { item, roots, filled } = libraryFilled(arr, {});
+  assert.deepEqual(item, {
+    media_paths: [{ id: "docs", path: "/data/docs" }, { id: "movies", path: "/data/movies" }, { id: "tv", path: "/data/tv" }],
+    default_for_films: "movies",
     default_for_shows: "tv",
   });
-  assert.deepEqual(foldersConfirmed(rows, names), { radarr: { "/data/docs/": "films", "/data/movies": "films" }, sonarr: { "/data/tv": "tv" } });
+  assert.equal(filled, true);
+  assert.deepEqual(roots.map(({ kind, id, titles }) => [kind, id, titles]), [["film", "docs", 4], ["film", "movies", 90], ["show", "tv", 20]]);
+  const films = libraryFilled({ ...arr, found: { radarr: arr.found?.radarr ?? null, sonarr: null } }, {});
+  assert.equal(films.item.default_for_shows, "docs", "no show folder: the first");
+});
+
+test("what the Library has stays, and a root folder of a Media path adds none", () => {
+  const kids = { id: "kids", path: "/media/kids", placement: [{ kind: "film", tags: ["kids"] }] };
+  const saved = { media_paths: [kids, { id: "films", path: "/media/films" }], default_for_films: "kids", default_for_shows: "gone", keep: 1 };
+  const { item, roots } = libraryFilled({ found: { radarr: source([folder("/data/movies", 90, "films")]), sonarr: arr.found?.sonarr ?? null }, folders: NO_ARR.folders }, saved);
+  assert.deepEqual(item, { ...saved, media_paths: [...saved.media_paths, { id: "tv", path: "/data/tv" }], default_for_shows: "tv" });
+  assert.deepEqual(roots.map((one) => one.id), ["films", "tv"]);
+});
+
+test("with every root folder a Media path nothing is filled in, and one left out once stays out", () => {
+  const saved = { media_paths: [{ id: "films", path: "/media/films" }, { id: "tv", path: "/data/tv" }], default_for_films: "films", default_for_shows: "tv" };
+  const again = libraryFilled({ ...arr, folders: { radarr: { "/data/movies": "films" }, sonarr: {} } }, saved);
+  assert.equal(again.filled, false);
+  assert.equal(again.item, saved);
+  assert.deepEqual(again.roots.map(({ path, id }) => [path, id]), [["/data/movies", "films"], ["/data/tv", "tv"]]);
+});
+
+test("no two Media paths filled in share a name, and one folder both apps use is one", () => {
+  const { item, roots } = libraryFilled({ found: { radarr: source([folder("/a/Movies", 1), folder("/b/movies", 1), folder("/c/b/movies/", 1)]), sonarr: source([folder("/a/Movies/", 1)]) }, folders: NO_ARR.folders }, {});
+  assert.deepEqual(pathsOf(item), ["movies /a/Movies", "b-movies /b/movies", "b-movies-2 /c/b/movies"]);
+  assert.equal(roots.at(-1)?.id, "movies");
+});
+
+test("Next confirms each root folder's Media path, but for one removed", () => {
+  const { roots } = libraryFilled(arr, {});
+  assert.deepEqual(foldersConfirmed(roots, ["movies", "tv", "added"]), { radarr: { "/data/movies": "movies" }, sonarr: { "/data/tv": "tv" } });
 });
 
 test("the files Radarr and Sonarr have and Bowerbird does not find are summed over the Media paths", () => {

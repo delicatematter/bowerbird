@@ -190,7 +190,7 @@ export function DraftDialog(props: DraftForm & { label: string; head?: ReactNode
       ready={props.ready !== false && draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
-      onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
+      onSubmit={() => draft.save().then((worked) => worked && { name: props.name, kept: draft.keeps })}
     />
   );
 }

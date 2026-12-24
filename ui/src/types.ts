@@ -2746,6 +2746,10 @@ export type MediaPathHeld = {
    * neither. Nor not found ones: a refused scan did not find them.
    */
   files: number;
+  /** The films of `titles`. */
+  films: number;
+  /** The shows of `titles`. */
+  shows: number;
   /** Held Titles with a live file in the Media path, found or not. */
   titles: number;
 };

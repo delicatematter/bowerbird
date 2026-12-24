@@ -22,6 +22,13 @@ export async function saveSettings(input: SettingsSaveInput): Promise<SettingsSa
 /** What a thrown save refused, for a form that shows each at its field; empty when it failed another way. */
 export const refusedFields = (thrown: unknown): SaveFieldError[] => (thrown instanceof SaveRefused ? thrown.errors : []);
 
+/** For a save's `catch`: what it refused, or the error thrown on when it failed another way. */
+export const refusedFieldsOrThrow = (thrown: unknown): SaveFieldError[] => {
+  const refused = refusedFields(thrown);
+  if (refused.length === 0) throw thrown;
+  return refused;
+};
+
 /** For a save's `catch`: gives `show` what was refused, and throws on. */
 export const atFields = (show: (refused: SaveFieldError[]) => void) => (thrown: unknown): never => {
   show(refusedFields(thrown));

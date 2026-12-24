@@ -38,8 +38,6 @@ export const HINTS: Record<string, string> = {
   "scoring.on_target": "Points for a file at the Level's target size.",
   "scoring.recorded_from_tv": "Points for a TV recording, like HDTV.",
   "scoring.upscaled": "Points for a Release marked as upscaled.",
-  "storage.downloads_apart": "Removing a download in here could remove a Library file.",
-  "storage.scan_reads_only": "A scan only reads; files change on your ask or an upgrade.",
   "matching.refuse_film_under_half_length": "Refuses a film less than half as long as it should be.",
   "matching.refuse_one_disc_of_a_set": "Refuses one disc of a film split over several discs.",
   "matching.refuse_replacement_of_other_length": "Refuses a replacement much longer or shorter than your file.",

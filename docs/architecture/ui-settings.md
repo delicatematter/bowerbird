@@ -159,6 +159,11 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** where a film goes reads down one column, and a third Kind is one more entry. A Media path in two columns shows twice, and a move in one moves it in both, since placing keeps one order ([placement.md](placement.md)). Arrows work by keyboard and on a phone.
 **Revisit if:** a column gets longer than a screen.
 
+### Setup's step is the same board
+**Chose:** setup's Media paths step draws `MediaPaths`. After an Import it passes a Library not saved yet (`held`), made from the root folders (`libraryFilled`). Every change goes to that Library, and Next saves it. The dialog asks `settings_save` with `plan` first, and shows only what it refuses of the Media path being edited, since another may still have no folder here.
+**Over:** a form of its own for setup; saving each root folder at its own path when the step opens.
+**Because:** two designs for one list confused people. A root folder's path is often another inside Bowerbird's container, and a save refuses a folder that is not there.
+
 ### A new Media path goes last
 **Chose:** Settings and setup add a Media path at the bottom, just above the Default (`put`). One given its first rule of a Kind lands there too.
 **Over:** first in the order.

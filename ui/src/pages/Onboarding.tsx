@@ -115,7 +115,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   return (
     <section className="onboarding">
       <SetupSteps steps={steps} current={stepPath(step)} />
-      <PageHead title={title} />
+      {step !== "paths" && <PageHead title={title} />}
       {step === "import" && (
         <ImportStep mode={mode} ended={ended} follow={!passed.has("import")} arr={arr} onArr={setArr} onNext={() => saved("paths")} skip={skip} />
       )}

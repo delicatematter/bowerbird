@@ -93,7 +93,7 @@ const HUB = 7.5;
 const FULL = 23;
 const RIM = 26;
 const LEFT = 28;
-const RIGHT = 100;
+const RIGHT = 120;
 const MIDDLE = 28;
 
 /** A roll's radius when it holds `share` of the film: film winds by area. */
@@ -131,7 +131,7 @@ const SPOKES = [0, 1, 2, 3, 4].map((i) => ((i * 72 - 90) * Math.PI) / 180);
 function Reels({ share }: { share: number }) {
   const svg = useFilm(share, drawReels);
   return (
-    <svg ref={svg} className="reels" viewBox="0 0 128 56" aria-hidden="true">
+    <svg ref={svg} className="reels" viewBox="0 0 148 56" aria-hidden="true">
       {[LEFT, RIGHT].map((x) => (
         <g key={x}>
           <circle className="film-dark" cx={x} cy={MIDDLE} r={RIM} />
