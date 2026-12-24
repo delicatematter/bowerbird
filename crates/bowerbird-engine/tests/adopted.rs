@@ -577,6 +577,41 @@ async fn a_title_the_source_does_not_know_stays_as_it_is_with_the_reason() {
     assert_eq!(listed["total"], 0, "its file gone: {listed:#}");
 }
 
+/// An imported film has a Want. Without a match it is listed as one with no Want is, by name
+/// and by pick, with its file; a Want that holds no file is on neither list.
+#[tokio::test]
+async fn a_held_film_with_a_want_and_no_match_is_listed_as_no_match() {
+    let h = Harness::new();
+    let unknown = h.adopt("Home Video", 2019, ExternalIds::default()).await;
+    let several = h
+        .adopt_from("Dune", None, ExternalIds::default(), false)
+        .await;
+    h.want(Kind::Film, "Home Video", Some(2019), ExternalIds::default())
+        .await;
+    h.want(Kind::Film, "Dune", None, ExternalIds::default())
+        .await;
+    h.want(Kind::Film, "Lost Video", Some(2018), ExternalIds::default())
+        .await;
+
+    for second in 1..=5 {
+        h.engine.pace_at(now() + second).await;
+    }
+
+    let tried = h.attempts(json!({})).await;
+    assert_eq!(tried["total"], 3, "{tried:#}");
+    for (filter, id) in [("not_found", &unknown), ("needs_pick", &several)] {
+        let listed = h.attempts(json!({ filter: true })).await;
+        assert_eq!(listed["total"], 1, "{filter}: {listed:#}");
+        let attempt = &listed["items"][0];
+        assert_eq!(attempt["title_id"], id.as_str(), "{filter}: {listed:#}");
+        assert!(attempt["want_id"].is_string(), "{filter}: {listed:#}");
+        assert_eq!(
+            attempt["file"]["media_path_id"], "films",
+            "{filter}: {listed:#}"
+        );
+    }
+}
+
 /// A library of 120 films fills in within minutes on the default budget, oldest
 /// first, never faster than it, and a Want added meanwhile is matched at its own pace.
 #[tokio::test]

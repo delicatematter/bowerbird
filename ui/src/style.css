@@ -8368,6 +8368,9 @@ button.bin-button:active {
 .import-band > .import-bulk {
   margin-left: auto;
 }
+.import-list + .panel {
+  margin-top: var(--space-6);
+}
 .import-progress {
   display: flex;
   flex: 1;

@@ -74,9 +74,26 @@ export function navigate(to: string) {
   go(to);
 }
 
+/** Where a page was left: how far down, and the link followed with its distance from the window's top. */
+type Place = { scroll: number; to: string; top?: number };
+
+const linkTo = (to: string) => document.querySelector(`main a[href="${CSS.escape(to)}"]`);
+
+/** By the link first: the Library's off-screen cards have only a guessed height, so the same distance down can be another card. */
+function returnTo(place: Place | null) {
+  window.scrollTo(0, place?.scroll ?? 0);
+  const align = () => {
+    const top = place?.top === undefined ? undefined : linkTo(place.to)?.getBoundingClientRect().top;
+    if (top !== undefined && place?.top !== undefined) window.scrollBy(0, top - place.top);
+  };
+  align();
+  // Again once the cards now in the window have their own height.
+  requestAnimationFrame(align);
+}
+
 function go(to: string) {
   // Back to this entry returns to where the person was.
-  history.replaceState({ scroll: window.scrollY }, "");
+  history.replaceState({ scroll: window.scrollY, to, top: linkTo(to)?.getBoundingClientRect().top } satisfies Place, "");
   history.pushState(null, "", to);
   shown = location.pathname + location.search;
   if (reloaded()) return;
@@ -98,9 +115,8 @@ export function useLocation(): { path: string; query: URLSearchParams } {
     const update = () => setHref(location.pathname + location.search);
     const back = (event: PopStateEvent) => {
       update();
-      const scroll = (event.state as { scroll?: number } | null)?.scroll ?? 0;
       // After React draws the page from what it remembers.
-      requestAnimationFrame(() => window.scrollTo(0, scroll));
+      requestAnimationFrame(() => returnTo(event.state as Place | null));
     };
     window.addEventListener("popstate", back);
     window.addEventListener(CHANGE, update);

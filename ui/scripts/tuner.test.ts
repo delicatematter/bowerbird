@@ -45,6 +45,13 @@ test("an edit is sent on the item it began on, as its file holds it, and still a
   assert.deepEqual(changesOf({ ...edited, profiles: { mine: null } }, from).config[1], { kind: "profile", id: "mine", item: null, was: file });
 });
 
+test("removing a Profile whose file does not load is a change, sent with the save", () => {
+  const from: Saved = { ...saved, profileItems: { broken: undefined } };
+  const removed: Draft = { ...draft, profiles: { ...draft.profiles, broken: null } };
+  assert.equal(changeCount(removed, from), 1);
+  assert.deepEqual(changesOf(removed, from).config, [{ kind: "profile", id: "broken", item: null, was: undefined }]);
+});
+
 test("the default is a change of its own", () => {
   assert.equal(changeCount({ ...draft, default: "other" }, saved), 1);
 });
@@ -75,9 +82,11 @@ test("a Profile offers Remove only where it works, and one in use says why", () 
   assert.deepEqual(removal("other", [], { ...now, default: "other" }), isDefault, "picked, not applied");
 });
 
-test("a name is refused when empty or a Profile's already here", () => {
-  assert.ok(nameRefusal("", draft));
-  assert.ok(nameRefusal("other", draft));
-  assert.equal(nameRefusal("fresh", draft), undefined);
+test("a name is refused when empty or a Profile's already here, one whose file does not load too", () => {
+  const files: Saved = { ...saved, profileItems: { broken: undefined } };
+  assert.ok(nameRefusal("", draft, files));
+  assert.ok(nameRefusal("other", draft, files));
+  assert.ok(nameRefusal("broken", draft, files));
+  assert.equal(nameRefusal("fresh", draft, files), undefined);
 });
 

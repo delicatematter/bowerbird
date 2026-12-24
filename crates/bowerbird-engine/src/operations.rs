@@ -573,11 +573,11 @@ impl Operation for RefusalClear {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MatchAttemptListInput {
-    /// Only Titles a scan adopted whose name fits several Titles.
+    /// Only Titles with a file on disk whose name fits several Titles.
     #[serde(default)]
     pub needs_pick: bool,
-    /// Only Titles a scan adopted that the metadata source found nothing for, not those
-    /// it failed to answer for.
+    /// Only Titles with a file on disk that the metadata source found nothing for, not
+    /// those it failed to answer for.
     #[serde(default)]
     pub not_found: bool,
     /// Only this Title's attempt.

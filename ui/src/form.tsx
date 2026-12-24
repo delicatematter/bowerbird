@@ -120,19 +120,27 @@ function DialogScroll({ children }: { children: ReactNode }) {
 type PageParts = { title: ReactNode; summary?: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean; /** False: only the head's Save and Cancel, so a page draws one set. */ bottom?: boolean; after?: ReactNode };
 
 /**
- * A thing with sections, on its own address: back to its list above the heading; Cancel and Escape go back there.
+ * A thing with sections, on its own address: back to its list above the heading; Escape goes back there, and so does
+ * the Cancel of a new one. `reset`: Cancel puts back a saved one's fields.
  * Until `changed`, Save and Cancel are off.
  * `top` puts Save and Cancel at the head's right end too. `after` is a tool that is not a field, under Save (ui-settings.md).
  */
-export function FormPage(props: FormProps & PageParts & { changed: boolean }) {
-  const cancel = () => navigate(props.back.to);
+export function FormPage(props: FormProps & PageParts & { changed: boolean; reset?: () => void }) {
+  const leave = () => navigate(props.back.to);
   const saving = useSaving(props.submit);
   const hold = useFormHold();
+  const { reset } = props;
+  const cancel = reset
+    ? () => {
+        reset();
+        hold.attempt(false);
+      }
+    : leave;
   return (
     <form
       className="form-page"
       noValidate
-      onKeyDown={formKeys(cancel)}
+      onKeyDown={formKeys(leave)}
       onSubmit={(event) => {
         event.preventDefault();
         hold.attempt(true);
@@ -194,6 +202,7 @@ export function DraftPage(props: DraftForm & PageParts) {
     <FormPage
       {...props}
       changed={draft.changes > 0}
+      reset={props.submit === "Add" ? undefined : draft.cancel}
       busy={draft.saving}
       actions={<Refusals />}
       onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}

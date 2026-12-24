@@ -3,7 +3,7 @@
 // through `release_rank`; nothing is written before Apply.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, call } from "../api";
-import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
+import { ErrorBox, ErrorWords, ItemTrouble, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
 import { same } from "../draft";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
 import { refusalsIn, standing } from "../refusals";
@@ -55,6 +55,7 @@ import type {
   ConfigListOutput,
   ConfigSchemaOutput,
   Field,
+  Item,
   Level,
   LevelResolution,
   OperationError,
@@ -65,7 +66,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, NOT_SET, REQUIRED, withoutYear } from "../words";
+import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, DONE_LABEL, countOf, itemTroubleWord, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, trackerTroubleWord, typedName, percentValue, NOT_SET, REQUIRED, withoutYear } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 import { TableRow, rowClick } from "../table-row";
@@ -87,23 +88,27 @@ export function Tuner() {
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (settings.status !== "ready" || trackers.status !== "ready" || profiles.status !== "ready" || profileItems.status !== "ready" || schema.status !== "ready") return <Loading />;
   const engine = settings.value.values.engine as Engine;
+  const files: Files = { trackers: trackers.value.kinds[0]?.items ?? [], profiles: profileItems.value.kinds[0]?.items ?? [] };
   const saved = savedOf(
     { languages: engine.languages },
     settings.value.values.scoring as SavedScoring,
-    trackers.value.kinds[0]?.items ?? [],
+    files.trackers,
     profiles.value,
-    profileItems.value.kinds[0]?.items ?? [],
+    files.profiles,
   );
   const band = fieldAt(schema.value.fields.profile ?? [], "tolerance");
-  return <Board live={saved} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} shipped={profiles.value.shipped} />;
+  return <Board live={saved} files={files} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} shipped={profiles.value.shipped} />;
 }
 
 /** An edit is ranked once typing stops this long. */
 const EDIT_WAIT_MS = 400;
 
-type BoardProps = { live: Saved; fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> };
+/** Each Tracker and Profile as Config lists it, one that does not load too. */
+type Files = { trackers: Item[]; profiles: Item[] };
 
-function Board({ live, fields, band, removeRefused, shipped }: BoardProps) {
+type BoardProps = { live: Saved; files: Files; fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> };
+
+function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps) {
   const loadedSearch = useLibrarySearch(false);
   const search = loadedSearch.status === "ready" ? loadedSearch.value : undefined;
   // The edits, with what was saved when they began: another tab's save is then no edit of this page.
@@ -223,11 +228,11 @@ function Board({ live, fields, band, removeRefused, shipped }: BoardProps) {
     <fieldset key={resets} className="tuner-fields" disabled={locked}>
       <Scoring draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       <SideBySide>
-        <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
+        <TrackerPriority files={files.trackers} draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
         <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       </SideBySide>
       <General draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
-      <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} shipped={shipped} edit={edit} refusalAt={refusalAt} onRename={rename} panelKey={panelKey} />
+      <Profiles draft={draft} saved={saved} files={files.profiles} band={band} removeRefused={removeRefused} shipped={shipped} edit={edit} refusalAt={refusalAt} onRename={rename} panelKey={panelKey} />
     </fieldset>
   );
   // Known before the sections render, so the top box holds only what no field shows.
@@ -360,7 +365,7 @@ export function Scoring({ draft, saved, fields, edit, refusalAt }: SectionProps 
   );
 }
 
-function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
+function TrackerPriority({ files, draft, saved, edit, refusalAt }: SectionProps & { files: Item[] }) {
   const names = useNames();
   const trackers = Object.keys(draft.trackers).sort();
   if (trackers.length === 0) return null;
@@ -390,10 +395,12 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
           <tbody>
             {trackers.map((id) => {
               const changed = !same(draft.trackers[id], saved.draft.trackers[id]);
+              const file = files.find((one) => one.id === id);
               return (
                 <TableRow rowStyle={changed ? "changed" : "plain"} key={id} data-tracker={id}>
                   <td>
                     {names.tracker(id)}
+                    {file && trackerTroubleWord(file) && <ItemTrouble file={file} />}
                     {changed && <span className="visually-hidden"> changed</span>}
                   </td>
                   {columns.map(([key, label]) => (
@@ -464,15 +471,17 @@ function Profiles({
   draft,
   saved,
   band,
+  files,
   removeRefused,
   shipped,
   edit,
   refusalAt,
   onRename,
   panelKey,
-}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile>; onRename: (from: string, to: string) => Promise<void>; panelKey: (id: string) => string }) {
+}: SectionProps & { files: Item[]; band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile>; onRename: (from: string, to: string) => Promise<void>; panelKey: (id: string) => string }) {
   const [adding, setAdding] = useState(false);
-  const profiles = Object.keys(draft.profiles).sort();
+  const troubled = files.filter((file) => itemTroubleWord(file) !== null);
+  const profiles = Object.keys(draft.profiles).filter((id) => !troubled.some((file) => file.id === id)).sort();
   const bandByDefault = typeof band?.default === "string" ? band.default : undefined;
   const rangesOf = (profile: Profile) => profile.levels.map((level) => levelRange(level, percentValue(profile.tolerance ?? bandByDefault ?? "") ?? 0));
   return (
@@ -496,7 +505,7 @@ function Profiles({
           <ProfilePanel
             key={panelKey(id)}
             id={id}
-            nameRefusal={(name) => nameRefusal(name, draft)}
+            nameRefusal={(name) => nameRefusal(name, draft, saved)}
             onRename={(name) => onRename(id, name)}
             profile={profile}
             was={saved.draft.profiles[id] ?? null}
@@ -515,8 +524,25 @@ function Profiles({
           />
         );
       })}
+      {troubled.map((file) => {
+        const removed = draft.profiles[file.id] === null;
+        return (
+          <section key={file.id} className={`tuner-profile${removed ? " tuner-removed" : ""}`} aria-label={file.id}>
+            <div className={`tuner-profile-head${removed ? " changed" : ""}`}>
+              <EditableTitle title={file.id} label="Profile name" />
+              {removed && <span className="visually-hidden"> changed</span>}
+              <span className="tuner-band">
+                <ItemTrouble file={file} />
+              </span>
+              <span className="tuner-profile-actions">
+                {!removed && <BinButton what={`Profile ${file.id}`} onDelete={() => edit((d) => void (d.profiles[file.id] = null))} />}
+              </span>
+            </div>
+          </section>
+        );
+      })}
       </div>
-      {adding && <AddProfile draft={draft} shipped={shipped} from={saved.draft.default} onClose={() => setAdding(false)} onAdd={(id, profile) => edit((d) => void (d.profiles[id] = profile))} />}
+      {adding && <AddProfile draft={draft} saved={saved} shipped={shipped} onClose={() => setAdding(false)} onAdd={(id, profile) => edit((d) => void (d.profiles[id] = profile))} />}
     </>
   );
 }
@@ -711,9 +737,10 @@ function LevelRow(props: {
 }
 
 /** A new Profile under a new id, starting from the Levels of one already here, or of one a new install has. */
-function AddProfile({ draft, shipped, from: start, onClose, onAdd }: { draft: Draft; shipped: Record<string, Profile>; from: string; onClose: () => void; onAdd: (id: string, profile: Profile) => void }) {
+function AddProfile({ draft, saved, shipped, onClose, onAdd }: { draft: Draft; saved: Saved; shipped: Record<string, Profile>; onClose: () => void; onAdd: (id: string, profile: Profile) => void }) {
   const [id, setId] = useState("");
   const hold = useFormHold();
+  const start = saved.draft.default;
   const from = Object.keys(draft.profiles).filter((other) => draft.profiles[other]);
   const [copy, setCopy] = useState(draft.profiles[start] ? start : (from[0] ?? ""));
   const others = Object.keys(shipped).filter((id) => !draft.profiles[id]);
@@ -724,7 +751,7 @@ function AddProfile({ draft, shipped, from: start, onClose, onAdd }: { draft: Dr
   };
   const add = () => {
     hold.attempt(true);
-    if (nameRefusal(id, draft)) return;
+    if (nameRefusal(id, draft, saved)) return;
     const { description: _, ...levels } = structuredClone(draft.profiles[copy] ?? shipped[copy] ?? { levels: [] });
     onAdd(id, levels);
     onClose();
@@ -740,7 +767,7 @@ function AddProfile({ draft, shipped, from: start, onClose, onAdd }: { draft: Dr
     >
       <FormHold hold={hold}>
         <h2>Add Profile</h2>
-        <NewName id={id} refusal={nameRefusal(id, draft)} onChange={setId} />
+        <NewName id={id} refusal={nameRefusal(id, draft, saved)} onChange={setId} />
         <div className="field">
           <label className="field-key" htmlFor="tuner-new-from">
             Levels from

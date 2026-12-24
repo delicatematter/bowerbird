@@ -122,12 +122,13 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const ready = id !== "" && draft.changes > 0;
   // An unsaved Tracker is not listed yet: its typed name or its picked Adapter names it.
   const typed = at(item, "name");
-  const title = adding ? ((typeof typed === "string" && typed.trim()) || adapter?.name || "Add Tracker") : (tracker?.name ?? id);
+  const drafted = (typeof typed === "string" && typed.trim()) || adapter?.name;
+  const title = adding ? (drafted ?? "Add Tracker") : (tracker?.name ?? id);
   const state = trackerState(tracker, feed, switchedOn(file?.item));
   // One that works says nothing.
-  const summary = !adding && state !== "working" && (
+  const summary = file && state !== "working" && (
     <>
-      <StateWord listed={tracker} feed={feed} on={switchedOn(file?.item)} />
+      <StateWord file={file} listed={tracker} feed={feed} />
       {tracker?.refused_until && (
         <>
           {" "}
@@ -143,7 +144,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       summary={summary}
       side={side}
       back={{ to: "/settings/trackers", label: "Trackers" }}
-      name={title}
+      name={drafted ?? title}
       submit={adding ? "Add" : "Save"}
       ready={ready}
       top={!adding}

@@ -823,12 +823,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   The request's Last search row and Pick Release show what each tracker was asked, in the words sent, and how many releases each query brought: `tt0000042 · 0`. So you can tell a site that has nothing from a query the site does not understand.
   - Tests: `nothing_on_offer_says_what_each_tracker_was_asked`; `the_search_terms_are_the_words_sent`; `an_episode_is_asked_by_its_shows_name_and_tag` (`crates/bowerbird-indexers/tests/fixtures.rs`); `a_film_not_found_by_id_is_found_by_name`, `a_tracker_with_nothing_more_to_ask_is_asked_once` (`crates/bowerbird-engine/tests/name_after_id.rs`); `a_film_with_punctuation_is_found_by_its_release_spelling`, `a_show_is_asked_by_its_release_spelling` (`crates/bowerbird-engine/tests/name_search_words.rs`); `a_name_is_sent_as_release_names_spell_it` (`crates/bowerbird-upstream/src/metadata_types/title.rs`); `each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for` (`crates/bowerbird-engine/tests/pick_scope.rs`)
   - Code: `IndexerProtocol::search_terms`, `SiteRequest::terms`, `Missed::write_words`, `engine::asked_terms`; `queries_after`, `Engine::gather` (`bowerbird-engine/src/engine.rs`); `release_spelling` (`bowerbird-upstream/src/metadata_types/title.rs`), `search_query` (`bowerbird-engine/src/engine.rs`)
-- **3.25** A tracker's page has a Test button. Test reads the first page of the tracker's feed once, under its rate limit and daily quota. It runs only when you click it, and opening the page calls no tracker. Test shows how many releases it found, or Failed with the reason behind a question mark.
+- **3.25** A tracker's page has a Test button. Test reads the first page of the tracker's feed once, under its rate limit and daily quota. It runs only when you click it, and opening the page calls no tracker. Test shows how many releases it found, or a cross with the reason behind a question mark.
 
   You cannot test a tracker that has unsaved changes, or that reads Off, Not set up, Invalid, Paused or Sign-in stopped (3.26).
   - Waits on #14: a local run, by hand
   - Code: `Test` (`ui/src/pages/TrackerPage.tsx`), `indexer_test`
-- **3.26** A tracker shows one word for its state, the same on Settings > Trackers and on its own page. It shows the first of these that is true:
+- **3.26** A tracker shows one word for its state, the same on Settings > Trackers and on its own page. Its own page shows no word while it is Working. The word is the first of these that is true:
   - Invalid: its settings file has an error.
   - Not set up: a key it needs is missing. Bowerbird starts without the tracker.
   - Off: you switched it off (3.10).
@@ -842,7 +842,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A restart keeps a tracker Working, and removing the tracker clears that. A list that is already open changes its word when a feed poll signs in or has its key answered.
 
-  When you choose nothing under Used for, it shows the kinds the tracker is searched for, never None. A tracker whose Adapter has no search, such as RSS Feed, is read for its newest releases alone, films and shows. Its page says Not searched in place of the number of pages a search reads. Settings > Trackers with no tracker reads No Trackers.
+  With nothing set under `tracker.search_for`, it shows the kinds the tracker is searched for, never None. A tracker whose Adapter has no search, such as RSS Feed, is read for its newest releases alone, films and shows. Its page says Not searched in place of the number of pages a search reads. Settings > Trackers with no tracker reads No Trackers.
   - Tests: `ui/scripts/words.test.ts`; `a_tracker_with_no_feed_reads_worked_from_its_search_until_removed` (`crates/bowerbird-engine/tests/unanswered.rs`); `an_indexer_without_its_secret_is_off_and_with_it_ready`; `tracker_list_says_a_key_works_or_is_refused`; `tracker_list_says_signed_in_refused_and_paused`
   - Waits on #14: a local run, by hand
   - Code: `useTrackerList` (`ui/src/tracker-names.tsx`), `StateWord` (`ui/src/pages/Trackers.tsx`); `trackerState` (`ui/src/words.ts`); `feed::worked` (`bowerbird-engine/src/feed.rs`); `kinds_used_for` (`bowerbird-indexers/src/tracker.rs`); `RuleRows` (`ui/src/pages/TrackerPage.tsx`); `namesOf` (`ui/src/tracker-names.tsx`)
@@ -1433,7 +1433,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   With neither Sonarr nor Radarr connected and no row to show, the page says so and links to Settings > Connections.
 
-  The page follows new choices as they come and reads again after each poll of Sonarr and Radarr. For each of the two that is stored, it says how far its history is read and when, like `Sonarr read to 06:30, 4 min ago`. One not read for over two polls reads Late, on an open page too. A poll that fails keeps the times of the last one that answered.
+  The page follows new choices as they come and reads again after each poll of Sonarr and Radarr. For each of the two that is stored, it says when its history was last read, like `Sonarr read 4 mins ago`. One not read for over two polls reads Late, on an open page too. A poll that fails keeps the times of the last one that answered.
   - Tests: `ui/scripts/compare.test.ts`; `every_poll_nudges_whether_it_keeps_records_keeps_none_or_fails`; `compare_list_serves_how_far_each_source_is_read_and_which_is_late`; `a_source_that_never_answered_is_late_from_its_first_poll`
   - Waits on #14: a local run, by hand
   - Code: `ui/src/pages/Compare.tsx`; `comparedLines` (`ui/src/compare.ts`)
@@ -2059,7 +2059,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A film or show with no match says No match on its card in the Library, where other cards show their state. It still counts in Everything and in its media path's tab, and again under Import.
 
   When you pick a match for a film, each entry shows its listed running time beside the file's, with Shorter or Longer as in 8.14.
-  - Tests: `library_unmatched_counts_agree_with_what_each_filter_lists`; `library_unmatched_filters_and_pages`; `a_removed_title_stays_removed`; `a_removed_films_kept_file_is_listed_taken_back_and_ignored` (`crates/bowerbird-engine/tests/kept_files.rs`); `what_a_person_settles_stays_settled`; `a_person_picks_the_show_and_episode_a_file_holds`; `an_ignore_is_listed_repeated_without_a_change_and_taken_back`; `an_ignore_taken_back_lists_what_the_last_scan_found_at_once`; `an_ignore_taken_back_lists_what_a_scan_would_adopt_at_once`
+  - Tests: `a_held_film_with_a_want_and_no_match_is_listed_as_no_match` (`crates/bowerbird-engine/tests/adopted.rs`); `library_unmatched_counts_agree_with_what_each_filter_lists`; `library_unmatched_filters_and_pages`; `a_removed_title_stays_removed`; `a_removed_films_kept_file_is_listed_taken_back_and_ignored` (`crates/bowerbird-engine/tests/kept_files.rs`); `what_a_person_settles_stays_settled`; `a_person_picks_the_show_and_episode_a_file_holds`; `an_ignore_is_listed_repeated_without_a_change_and_taken_back`; `an_ignore_taken_back_lists_what_the_last_scan_found_at_once`; `an_ignore_taken_back_lists_what_a_scan_would_adopt_at_once`
   - Waits on #14: a local run, by hand
   - Code: `Unmatchable::waits`; `unmatched_page` (`bowerbird-library/src/library_scan.rs`); `of_removed`, `Adoption::known_at`, `adopt_kept` (`bowerbird-library/src/media_file.rs`); `media_file::removed_title_at`; `ImportScreen` (`ui/src/import-screen.tsx`); `useUnmatched`, `TitlesToMatch`, `useNoMatch`, `useHeldSeconds`, `TitleSearch` (`ui/src/unmatched.tsx`); `TitleCard` (`ui/src/title-card.tsx`)
 - **8.29** The top of the Library says what the last scan really did. A media path that is not loaded (8.4) reads Media path not loaded until it is loaded. One whose scan was refused for another cause, an overlap or a failure, reads Scan refused until a scan of it succeeds. Dismissing its warning does not hide either. Its own tab says why, and gives the path of one that is not loaded. Everything and Import name the media path.
@@ -2474,8 +2474,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_display_name_over_the_limit_is_refused`, `a_name_nobody_typed_is_cut_to_the_limit`; `setup_refuses_a_password_shorter_than_10_characters`; `a_new_password_shorter_than_10_characters_is_refused`; `a_new_password_ends_every_session_of_its_user_at_once`; `a_new_password_ends_codes_not_yet_redeemed`; `ten_sign_ins_a_minute_then_one_each_6_seconds`; `after_an_hour_of_attempts_the_next_fits_within_36_seconds`; `over_the_limit_no_password_signs_in_and_oidc_does`
   - Code: `ui/src/words.ts`, `ui/src/pages/Account.tsx`, `ui/src/pages/SignIn.tsx`; `operations::display_name`, `user::display_name_cut` (`bowerbird-auth`)
 - **9.16** A page address that names nothing reads Page not found, and the page looks the same everywhere. That covers an unknown path, also for a person who is not signed in, and an address of a film, show, request, warning, profile, tracker or adapter whose id is wrong. Its one button opens the library. A closed warning also reads Page not found, because Bowerbird keeps no page for closed warnings.
+  - Tests: `ui/scripts/address.test.ts`
   - Waits on #14: a local run, by hand
-  - Code: `itemId` (`ui/src/App.tsx`); `NotFound` (`ui/src/not-found.tsx`); `ItemForm` (`ui/src/pages/SettingsBlocks.tsx`); `WarningPage` (`ui/src/pages/Warnings.tsx`)
+  - Code: `itemId`, `addressedId` (`ui/src/nav.ts`); `NotFound` (`ui/src/not-found.tsx`); `ItemForm` (`ui/src/pages/SettingsBlocks.tsx`); `WarningPage` (`ui/src/pages/Warnings.tsx`)
 - **9.17** Each setting has one name, its key. The key is the same on the page, in the files and for agents, and the page shows it whole.
   - Every setting has one question mark that says what the setting does. A question mark with nothing to say is never drawn.
   - The question mark also says File when the value is saved in the settings file. It says Pinned when no save can change the value, and gives the reason. It says Restarts when a change restarts Bowerbird (9.8).
@@ -2497,7 +2498,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A name never starts with `.`, `_` or `-`, and stops at 100 characters.
   - If the name is taken, the field says Taken and Add waits.
   - The name `new` is refused for every kind of item, because the page that adds one has that address, as in `/settings/trackers/new`. An item already stored as `new` keeps working, but only an agent or its file can change it.
-  - Tests: `an_adapter_saved_under_the_id_new_is_refused`, `a_tracker_saved_under_the_id_new_is_refused`, `a_profile_saved_under_the_id_new_is_refused`
+  - Tests: `ui/scripts/words.test.ts`, `ui/scripts/tuner.test.ts`; `an_adapter_saved_under_the_id_new_is_refused`, `a_tracker_saved_under_the_id_new_is_refused`, `a_profile_saved_under_the_id_new_is_refused`
   - Waits on #14: a local run, by hand
   - Code: `typedName` (`ui/src/words.ts`); `is_file_stem` (`crates/bowerbird-core/src/id.rs`)
 - **9.21** When a Save or an Add works, a short notice at the bottom of the window says Saved or Added, then fades. If the changed thing has a name, the notice names it. A film or show is a link.
@@ -2535,6 +2536,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_refusal_says_what_its_field_takes`; `commanding_refusals_are_found`; `a_refused_media_path_names_the_example_its_field_shows`; `a_refused_path_names_the_example_its_field_shows`
   - Code: `FieldError` (`ui/src/fields.tsx`); `useSubmit` (`ui/src/pages/SignIn.tsx`); `ValidationError` (`bowerbird-core/src/config.rs`); `Field::check`, `Field::wording` (`bowerbird-settings/src/field.rs`); `invalid` (`ui/src/fields.tsx`)
 - **9.31** A tracker, profile or other item whose file has a refused value is left out, and reads Invalid. Its question mark names what was refused. In a list with a State column, Invalid is the state. In any other list it follows the name. A file that is not valid YAML reads Not valid YAML instead. A tracker that is left out, or whose key is missing, shows its On tick faded.
+  - Tests: `ui/scripts/words.test.ts`
   - Waits on #14: a local run, by hand
   - Code: `ItemTrouble` (`ui/src/common.tsx`); `itemTroubleWord` (`ui/src/words.ts`)
 - **9.32** Red means one of three things: a refusal or a problem, a button that deletes, or a switch or tick that is on. Red never marks the page you are on, a pressed filter, the control you are in, a download in progress, a wanted episode, a level's target or a notice.
