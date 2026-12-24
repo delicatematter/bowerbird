@@ -5525,6 +5525,18 @@ export type FeedListOutput = {
   feeds: Feed[];
 };
 
+export type FolderListOutput = {
+  /** Why the folder there cannot be listed, such as no permission; `items` is then empty. */
+  error?: string | null;
+  items: string[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** The folder listed. */
+  path: string;
+  /** Across every page. */
+  total: number;
+};
+
 export type ImportCheckOutput = {
   radarr: SourceFound | null;
   sonarr: SourceFound | null;
@@ -7045,6 +7057,15 @@ export type EventListInput = {
 
 export type FeedListInput = Record<string, never>;
 
+export type FolderListInput = {
+  /** The page's size. */
+  limit?: number;
+  /** The previous page's `next_offset`. */
+  offset?: number;
+  /** As Bowerbird sees it; `/` is the top. */
+  path: string;
+};
+
 export type ImportCheckInput = {
   /**
    * import_run alone: only keep the folders and Profiles named, for the Imports Shadow runs by
@@ -8033,6 +8054,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "download_list",
   "event_list",
   "feed_list",
+  "folder_list",
   "import_check",
   "import_folder_check",
   "import_get",

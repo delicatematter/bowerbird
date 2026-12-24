@@ -10,6 +10,7 @@ import type {
   ConfigListOutput,
   Field,
   FeedListOutput,
+  FolderListOutput,
   JellyfinTestOutput,
   MediaPathListOutput,
   MediaPathStatus,
@@ -176,7 +177,7 @@ export const WARNINGS: WarningDetail[] = [
 
 const CHECK = { passes: true, total: 4 };
 
-const ANSWERS: Record<string, (input: { kind?: string }) => unknown> = {
+const ANSWERS: Record<string, (input: { kind?: string; path?: string }) => unknown> = {
   adapter_contract: (): AdapterContractOutput => ({
     adapter: {
       id: "example",
@@ -213,6 +214,7 @@ const ANSWERS: Record<string, (input: { kind?: string }) => unknown> = {
   }),
   config_schema: () => ({ fields: KINDS }),
   feed_list: (): FeedListOutput => ({ feeds: [] }),
+  folder_list: ({ path }): FolderListOutput => ({ path: path ?? "/", items: ["films", "shows"], next_offset: null, total: 2 }),
   jellyfin_test: (): JellyfinTestOutput => ({ sinks: { den: "ready", attic: "down" } }),
   media_path_list: (): MediaPathListOutput => ({ held: { bytes: 0, files: 0, titles: 0 }, media_paths: PATHS.map(([id, placement]) => mediaPath(id, placement)), tags: ["standup"] }),
   profile_list: () => PROFILES,

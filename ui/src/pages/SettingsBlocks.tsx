@@ -10,6 +10,7 @@ import { useRefusal } from "../form-hold";
 import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { NotFound } from "../not-found";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
+import { BrowseFolder } from "../folder-pick";
 import { RULE_KINDS, defaultKey, kindsWord, libraryWithout, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
 import { redirect, useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
@@ -1517,7 +1518,12 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
     fresh: adding,
     ...lookup,
     input: (input) =>
-      input.field.key !== FILESYSTEM ? undefined : (
+      input.field.key === "path" ? (
+        <>
+          <Input field={input.field} value={input.value} disabled={input.disabled} label={input.field.key} describedBy={input.describedBy} errors={input.errors} onChange={input.onChange} />
+          <BrowseFolder folder={folder} label={input.field.key} disabled={input.disabled} onPick={input.onChange} />
+        </>
+      ) : input.field.key !== FILESYSTEM ? undefined : (
         <span className="probe-line">
           <Input field={input.field} value={input.value} disabled={input.disabled} label={input.field.key} describedBy={input.describedBy} errors={input.errors} onChange={input.onChange} />
           <ProbeMark probed={probed} />

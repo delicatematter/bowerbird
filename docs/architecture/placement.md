@@ -76,6 +76,12 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Because:** only writing a file tells a read-only mount from a writable one, so a folder that takes no write reads Read-only before it is saved. The method shown comes from the saved kind, not this probe. The probe removes its files.
 **Revisit if:** writing into a folder a person only typed, during setup, is ever unwelcome.
 
+### Browse lists any folder the process can read
+**Chose:** `folder_list` names the folders in one folder, a page at a time, anywhere on the server. It names no files, and one read ends after 10 s.
+**Over:** only some folders, such as those under `/media`; a limit on how many entries are read.
+**Because:** a Media path may be anywhere, and a signed-in person or a Token may already save any folder as one. A local folder of 50,000 entries took 34 ms, while a network share that is gone may never answer, so the bound is time.
+**Revisit if:** accounts get different rights.
+
 ### A refused hardlink is found by making one
 **Chose:** `media_path_check` with `hardlink` links a file the download client finished into the Media path, under a throwaway name, and removes it. A placement that copied sets `Placed::copied_because`, which raises the one `hardlink_refused` Warning.
 **Over:** comparing user ids, groups and modes.

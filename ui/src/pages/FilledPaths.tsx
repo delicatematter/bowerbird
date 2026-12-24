@@ -6,6 +6,7 @@ import { ColumnTable, Th, type Columns } from "../columns";
 import { ErrorBox, useAction } from "../common";
 import { FieldError } from "../fields";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
+import { BrowseFolder } from "../folder-pick";
 import { FormHold, SubmitButton } from "../form-hold";
 import { Help } from "../help";
 import { defaultKey, kindsWord } from "../placement-rules";
@@ -92,7 +93,10 @@ export function FilledPaths({ arr, saved, onSaved }: { arr: Arr; saved: unknown;
                     )}
                   </td>
                   <td data-label="Folder">
-                    <input type="text" className="text-long" aria-label={label} spellCheck={false} value={row.folder} onChange={(event) => type(at, event.target.value)} onBlur={() => check(folder)} />
+                    <span className="folder-field">
+                      <input type="text" className="text-long" aria-label={label} spellCheck={false} value={row.folder} onChange={(event) => type(at, event.target.value)} onBlur={() => check(folder)} />
+                      <BrowseFolder folder={folder} label={label} onPick={(picked) => type(at, picked)} />
+                    </span>
                     {errors.map((error) => (
                       <FieldError key={error.field + error.message}>{error.message}</FieldError>
                     ))}

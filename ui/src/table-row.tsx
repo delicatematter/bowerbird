@@ -17,7 +17,9 @@ export function rowClick(opens: Opens | undefined) {
       // A dialog a row opened is outside it on the page, and its clicks still bubble here through React.
       if (!(target instanceof Element) || !row.contains(target)) return;
       // These keep their own click; `.compare-opened` is what a Compare row opened to.
-      if (target.closest("a, button, input, select, textarea, label, summary, [role=dialog], .compare-opened")) return;
+      const own = target.closest("a, button, input, select, textarea, label, summary, [role=dialog], .compare-opened");
+      // One around the row, such as the dialog its table is in, takes nothing from it.
+      if (own && row.contains(own)) return;
       // The end of a drag that selected text, such as a Release's name to copy.
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || getSelection()?.isCollapsed === false) return;
       if (typeof opens === "function") opens();

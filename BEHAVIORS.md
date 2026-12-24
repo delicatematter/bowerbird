@@ -1915,10 +1915,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The Add Media path dialog and setup check a typed folder before the save, in the same words. Add, Save or Next waits until the folder is found and overlaps nothing. The check writes nothing in a folder that overlaps. A media path you are moving does not count as overlapping itself.
 
+  A media path's folder can be typed, or picked from the server's folders with Browse. Browse opens at the folder in the field, or at the top when there is none there. It lists folders only, never files. A folder Bowerbird may not read says so and cannot be picked.
+
   A media path that comes to overlap later is not scanned, and nothing in it is written or deleted.
 
   A media path and the folder downloads are saved in must also lie apart (8.31).
-  - Tests: `a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused`; `a_refused_media_path_says_what_its_path_takes`; `nothing_changes_in_a_media_path_that_now_overlaps_an_own_folder`; `a_typed_folder_is_refused_for_the_overlap_it_would_make`
+  - Tests: `a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused`; `a_refused_media_path_says_what_its_path_takes`; `nothing_changes_in_a_media_path_that_now_overlaps_an_own_folder`; `a_typed_folder_is_refused_for_the_overlap_it_would_make`; `folder_list_names_only_the_folders_a_page_at_a_time`, `folder_list_refuses_what_is_no_folder`, `folder_list_says_why_a_folder_cannot_be_listed` (`crates/bowerbird-library/src/folder_list.rs`)
 - **8.11** Bowerbird never renames or moves what is already in your library, unless you ask with Move to (8.33). Changing a tag or a placement rule moves nothing.
 
   A new file joins the folder its film or show already has. An upgrade or a removal acts on a file where it is now, even if you moved it.

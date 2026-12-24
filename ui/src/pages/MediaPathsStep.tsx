@@ -3,6 +3,7 @@ import { useState, type CSSProperties, type Dispatch, type SetStateAction } from
 import { call, type OperationError } from "../api";
 import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
+import { BrowseFolder } from "../folder-pick";
 import { FieldError, RequiredMark } from "../fields";
 import { Help } from "../help";
 import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
@@ -99,6 +100,7 @@ function Slots({ saved, kinds, onSaved }: { saved: unknown; kinds: readonly stri
     folder !== "" && (folder === savedPath(kind) || (checks[folder]?.folder === true && !overlapOf(checks[folder], held(folder))));
   const allReady = kinds.every((kind, at) => ready(kind, folders[at] ?? ""));
   const unchanged = kinds.every((kind, at) => folders[at] === savedPath(kind));
+  const type = (at: number, folder: string) => setTyped(typed.map((was, i) => (i === at ? folder : was)));
   const next = () => {
     const all = [...new Set([...entries.map((entry) => entry.id), ...folders.map(nameOf)])];
     if (unchanged) return onSaved(all);
@@ -142,27 +144,33 @@ function Slots({ saved, kinds, onSaved }: { saved: unknown; kinds: readonly stri
                     </label>
                   )}
                 </div>
-                <label className={errors.length > 0 ? "invalid" : undefined}>
-                  <span>
-                    Folder for {kindsWord(kind)} <RequiredMark when />
+                <div className="kind-slot-folder">
+                  <label htmlFor={`folder-${kind}`}>
+                    <span>
+                      Folder for {kindsWord(kind)} <RequiredMark when />
+                    </span>
+                  </label>
+                  <span className="folder-field">
+                    <input
+                      id={`folder-${kind}`}
+                      type="text"
+                      className="text-long"
+                      aria-label={`Folder for ${kindsWord(kind)}`}
+                      autoFocus={at === 0}
+                      spellCheck={false}
+                      placeholder={`/media/${kindsWord(kind)}`}
+                      disabled={same[at]}
+                      value={same[at] ? (typed[0] ?? "") : (typed[at] ?? "")}
+                      onChange={(event) => type(at, event.target.value)}
+                      onBlur={() => check(folder)}
+                    />
+                    <BrowseFolder folder={folder} label={`Folder for ${kindsWord(kind)}`} disabled={same[at]} onPick={(picked) => type(at, picked)} />
                   </span>
-                  <input
-                    type="text"
-                    className="text-long"
-                    aria-label={`Folder for ${kindsWord(kind)}`}
-                    autoFocus={at === 0}
-                    spellCheck={false}
-                    placeholder={`/media/${kindsWord(kind)}`}
-                    disabled={same[at]}
-                    value={same[at] ? (typed[0] ?? "") : (typed[at] ?? "")}
-                    onChange={(event) => setTyped(typed.map((was, i) => (i === at ? event.target.value : was)))}
-                    onBlur={() => check(folder)}
-                  />
                   {errors.map((error) => (
                     <FieldError key={error.field + error.message}>{error.message}</FieldError>
                   ))}
                   {errors.length === 0 && overlapOf(checks[folder], held(folder)) && <FieldError>{overlapOf(checks[folder], held(folder))}</FieldError>}
-                </label>
+                </div>
                 <p className="folder-state">
                   <FolderState folder={folder} check={checks[folder]} saved={folder !== "" && held(folder)} />
                 </p>

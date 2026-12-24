@@ -13,6 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::doctor::FactsOf;
+use crate::folder_list::FolderList;
 use crate::gauges::Statting;
 use crate::library_config::LibraryConfig;
 use crate::library_scan::{LibraryScan, no_library};
@@ -40,6 +41,7 @@ pub fn register(
             remove_refused_of: remove_refused_of.clone(),
             scanning: scan.scanning(),
         })?
+        .register(FolderList)?
         .register(scan.unmatched(facts_of))?
         .register(LibraryAdopt {
             store: store.clone(),
