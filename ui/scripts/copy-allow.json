@@ -186,11 +186,6 @@
   },
   {
     "file": "src/words.ts",
-    "text": "x x . The search goes on by itself.",
-    "reason": "The words of the agreed Library search design."
-  },
-  {
-    "file": "src/words.ts",
     "text": "'s daily search limit is used up",
     "reason": "The words of the agreed Library search design."
   },
@@ -266,7 +261,7 @@
   },
   {
     "file": "src/pages/ImportStep.tsx",
-    "text": "Welcome to Bowerbird. Give it Radarr, Sonarr or both, and it brings in their films and shows. It changes nothing in them.",
+    "text": "Welcome to Bowerbird. Give it Radarr, Sonarr or both, and it brings in their films and shows.",
     "reason": "Setup's first step welcomes a person and says what it does (BEHAVIORS.md 8.12)."
   },
   {

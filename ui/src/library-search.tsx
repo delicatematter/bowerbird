@@ -49,7 +49,7 @@ export function LibrarySearchLine({ search }: { search: LibrarySearchGetOutput }
             <span title={search.changed.join(", ")}>
               {LIBRARY_SEARCH_WORDS.changed} {search.changed_at && <When at={search.changed_at} />}
             </span>,
-            LIBRARY_SEARCH_WORDS.mayBeBetter(titles),
+            LIBRARY_SEARCH_WORDS.toSearch(titles),
             <>
               <ButtonPrimary disabled={action.pending} onClick={() => void action.run(() => actOnSearch("start"), () => navigate(LIBRARY_SEARCH_PATH))}>
                 {LIBRARY_SEARCH_WORDS.start}

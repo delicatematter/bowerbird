@@ -462,7 +462,7 @@ An Adapter does not report freeleech, and Bowerbird does not prefer it. There is
 
 Seeding is set on the Tracker, not in the script:
 
-- `seeding`: when Bowerbird may remove a finished torrent. `{"enabled": true, "seed_time": "72h", "ratio": 1.0, "remove_when": "all"}` waits for both. `"any"` is the default, and waits for the first. Without `seeding`, Bowerbird never removes this Tracker's torrents. That is always safe, so leave it out unless the person wants it.
+- `seeding`: when Bowerbird may remove a finished torrent. `{"enabled": true, "seed_time": "72h", "ratio": 1.0, "remove_when": "all"}` waits for both. `"any"` is the default, and waits for the first. Without `seeding`, Bowerbird never removes this Tracker's torrents. Leave it out unless the person wants it.
 - `hit_and_run_threshold`: from what share a torrent counts for Hit and Run on this site, like `"10%"`. Past it, Bowerbird never cancels one for a better copy. An Adapter for one site can hold it in its header.
 
 Take the numbers from the site's rules, with a margin on the safe side: a longer time and a higher ratio, but a smaller `hit_and_run_threshold`, like `"5%"` where the site says 10%.

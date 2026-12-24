@@ -1582,8 +1582,8 @@ export function changedValueWords(value: unknown): string | undefined {
   return items.every((item, index) => item !== undefined && !Array.isArray(value[index])) ? items.join(", ") : undefined;
 }
 
-/** A Feed with a gap open (`feed_list` `gap_open`); its tip is `feed.gap`. */
-export const FEED_GAP_LABEL = "Some Releases may have been missed";
+/** A Feed with a gap open (`feed_list` `gap_open`). */
+export const FEED_GAP_LABEL = "More Releases came out than Bowerbird read";
 
 export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   disc: "Disc image",
@@ -2402,7 +2402,7 @@ export const PREVIEW_WORDS = {
   nothing: "Nothing is searched or replaced.",
   /** The switch of a change of many Titles. */
   start: "Start searches and replacements",
-  files: "Current file and likely replacement",
+  files: "Current file and replacement",
   searched: "searched",
 };
 
@@ -2415,7 +2415,7 @@ export const LIBRARY_SEARCH_WORDS = {
   start: "Search library",
   cancel: "Cancel search",
   changed: "Tuner values changed",
-  mayBeBetter: (titles: number) => `about ${countOf(titles, "Title")} may have a better fitting file`,
+  toSearch: (titles: number) => `${countOf(titles, "Title")} to search`,
   active: "Library search is running",
   holds: "Cancel it to edit these values",
   done: "Library search is done",
@@ -2425,7 +2425,7 @@ export const LIBRARY_SEARCH_WORDS = {
   notSearched: NOT_SEARCHED,
   /** Why the rest waits: a daily limit used up, or a pause a site asked for. */
   waitsFor: (trackers: string[], why: NotSearched) =>
-    `${trackers.join(" and ")}${why === "quota_spent" ? `'s daily search limit is used up` : " asked for a pause"}. The search goes on by itself.`,
+    `${trackers.join(" and ")}${why === "quota_spent" ? `'s daily search limit is used up` : " asked for a pause"}`,
 };
 
 /** "Waiting until 00:00", the day named when it is not today. */

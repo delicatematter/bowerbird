@@ -624,7 +624,7 @@ fn publish(
             error.kind(),
             format!(
                 "this filesystem can neither rename without replacing ({refused}) nor hard \
-                 link ({error}); nothing is placed rather than risk replacing a file"
+                 link ({error}); nothing is placed"
             ),
         )),
     }

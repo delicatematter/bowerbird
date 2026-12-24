@@ -193,7 +193,7 @@ impl Operation for LibraryAdopt {
         }
         let bytes = found.map_err(|e| {
             OperationError::new(ErrorKind::NotFound, format!("{}: {e}", input.path))
-                .with_hint("scan the Media path again; the file may have moved")
+                .with_hint("scan the Media path again")
         })?;
         if !bytes.is_file() || !is_main_video(Path::new(input.path.as_str())) {
             return Err(OperationError::new(
@@ -340,7 +340,7 @@ impl LibraryAdopt {
                 ErrorKind::NotFound,
                 format!("the files of {} are not there any more", input.path),
             )
-            .with_hint("scan the Media path again; they may have moved"));
+            .with_hint("scan the Media path again"));
         }
         let by = context.caller.to_string();
         let bus = self.bus.clone();

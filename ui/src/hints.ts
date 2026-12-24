@@ -127,7 +127,7 @@ export const HINTS: Record<string, string> = {
   "import.match": "The film or show the files are taken as.",
   "import.missing": "Searched for once a Tracker is on.",
   "import.issues": "Files on disk that wait for you to import or ignore them.",
-  "import.held": "Import deletes nothing, and you choose which file to keep.",
+  "import.held": "You choose which file to keep.",
   "import.locked": "Not monitored there: the file is never upgraded.",
   "setup.trackers": "The sites Bowerbird finds Releases on.",
   "import.leave_out": "The import goes on without these files.",
@@ -218,7 +218,6 @@ export const HINTS: Record<string, string> = {
   "job.failed": "It hit an error, or no Tracker answered.",
   "job.none_fit": "It found Releases, but none fit the Profile.",
   "job.nothing_found": "No Tracker it asked had anything.",
-  "feed.gap": "More came out than one poll reads, so it moved on.",
   "search.on_disk": "Files of this film or show that a scan found on disk.",
   "search.pick_release": "Pick Release works on one season or one episode.",
   "search.whole_season": "A whole season also gets the episodes added to it later.",
@@ -252,8 +251,8 @@ export const HINTS: Record<string, string> = {
   "column.used_by": "The Trackers that use this Adapter.",
   "column.won_on": "What put it above the other Releases.",
   // Preview
-  "preview.searches": "The Titles whose files the new values may replace.",
-  "preview.replacements": "Estimated from each Title's last search.",
+  "preview.searches": "The Titles the new values affect.",
+  "preview.replacements": "From each Title's last search.",
   "preview.ruled_out": "Running downloads the new Levels turn down.",
   // Compare
   "compare.matched": "Both chose the same Release.",
