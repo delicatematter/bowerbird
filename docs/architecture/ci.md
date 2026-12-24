@@ -177,7 +177,7 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 **Because:** a run that has started is never canceled, so main always gets a finished image. Main cannot go ahead of branch runs, because GitHub has no priority among runs on the same runners ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
 
 ### The published image restarts in place under rootless runc
-**Chose:** after the push, image.yml's `hardened-restart` job starts the image by digest under the CI image's runc, without root. It runs under strict settings: user 65534, a read-only root, no capabilities, no new privileges and Docker's default seccomp profile. The check reads these back from the running process, saves `server.mode` and checks that Bowerbird restarted in place. A second start hides `/proc`. There, a save must exit non-zero and name `/proc/self/exe`.
+**Chose:** after the push, image.yml's `hardened-restart` job starts the image by digest under the CI image's runc, without root. It runs under strict settings: user 65534, a read-only root, no capabilities, no new privileges and Docker's default seccomp profile. The check reads these back from the running process, checks that a new install starts in Shadow, saves Active and checks that Bowerbird restarted in place. A second start hides `/proc`. There, a save must exit non-zero and name `/proc/self/exe`. ci.yml's `test` job runs the same script on the binary its tests built, so a change that breaks it is red before it merges.
 **Over:** a Docker daemon or a privileged pod, which widen the runner for one check; `setpriv` on the unpacked image.
 **Because:** a hardened deployment uses these settings, and runc is already in the runner image.
 **What it takes:**
@@ -185,7 +185,7 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 - A setuid `newuidmap` fails in a container without `CAP_SYS_ADMIN`. A file capability works, because it keeps the caller's uid, which owns the new namespace. install.sh sets it.
 - A pod's `/proc` has masked entries, so the kernel refuses a new procfs. The container binds the pod's.
 - There is no network namespace. Bowerbird serves on the pod's loopback.
-- Under Docker the job container is privileged, because Docker's own profile refuses user namespaces.
+- Under Docker the job container is privileged, because Docker's own profile refuses user namespaces. That gives `test` nothing new: the runner mounts Docker's socket into every job container.
 - The profile is moby's `seccomp/default.json`, pinned in install.sh and resolved as dockerd does for a container with no capabilities.
 
 **Revisit if:** job pods set `allowPrivilegeEscalation: false`, which strips the file capability.

@@ -182,7 +182,13 @@ jobs:
     # 25 minutes measured on x86_64 with a cold cache.
     runs-on: catflap-linux
     timeout-minutes: 45
-    container: *ci
+    container:
+      image: ghcr.io/delicatematter/bowerbird-ci:ad6cdc23025830b8@sha256:136ad662e39bce9409396f162b228d4f36604d54f88dda2d8fa18ec3eaf13cf4
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # For hardened-restart.sh, as in image.yml.
+      options: --privileged
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -220,6 +226,19 @@ jobs:
           else
             cargo test --locked --all-features --workspace
           fi
+
+      # image.yml runs it on the published image. This is the binary cargo test built, laid out
+      # and configured as image.yml's push step does; nothing here may reach the real relay.
+      - name: the hardened restart
+        run: |
+          root="$RUNNER_TEMP/root"
+          mkdir -p "$root"/{state,secrets,cache,key}
+          strip -o "$root/bowerbird" "target/$CARGO_BUILD_TARGET/debug/bowerbird"
+          chmod 0755 "$root/bowerbird"
+          jq -n '{config: {Entrypoint: ["/bowerbird"], User: "65534:65534", Env: [
+            "BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979", "BOWERBIRD_METADATA__RELAY_URL=http://127.0.0.1:9"]}}' \
+            >"$RUNNER_TEMP/config.json"
+          .github/hardened-restart.sh "$root" "$RUNNER_TEMP/config.json" /usr/local/share/seccomp/default.json
 
   # Apart from the jobs that run dependencies' code: only this token may delete caches.
   prune:
