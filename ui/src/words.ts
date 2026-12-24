@@ -66,7 +66,6 @@ import type {
   Placed,
   ShowStatus,
   FilesystemPreset,
-  HardlinkState,
   Quality,
   RecognizedBy,
   Revision,
@@ -1404,14 +1403,6 @@ export const FOLDER_STATE_LABEL = {
   save_path_unknown: "qBittorrent did not say where downloads go",
 } as const;
 
-/** Whether a finished download can be hard linked into a Media path, tried by `media_path_check`. */
-export const HARDLINK_LABEL: Record<HardlinkState, string> = {
-  works: "Works",
-  refused: "Refused",
-  not_checked: "Unchecked",
-  not_needed: "Shared",
-};
-
 /** A save of qBittorrent's settings that could not learn where it saves. */
 export const saveUnchecked = (why: string) => `Saved. qBittorrent did not say where it saves downloads: ${why}`;
 
@@ -1727,7 +1718,7 @@ export function findingWords(finding: Finding): string {
 }
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
-const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
+export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   still_wanted: "no longer waiting",
   file_gone: "back on disk",
   videos_beside: "closed",

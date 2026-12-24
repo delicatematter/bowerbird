@@ -276,7 +276,7 @@
   },
   {
     "file": "src/pages/Onboarding.tsx",
-    "text": "Shadow Mode is on: Bowerbird picks Releases and downloads nothing. Keep it on for a day, and see on the Compare page where its picks differ from those of Radarr and Sonarr. Then turn it off on that page.",
+    "text": "Shadow Mode is on: Bowerbird picks Releases and downloads nothing. Keep it on for a day, and see on the Compare page where its picks differ from those of Radarr and Sonarr. Turn it off here, or later on the Compare page.",
     "reason": "Setup's last step explains Shadow Mode beside its switch (BEHAVIORS.md 8.12)."
   },
   {

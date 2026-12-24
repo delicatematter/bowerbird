@@ -5,7 +5,7 @@ import { toOperationError } from "./common";
 import { Help } from "./help";
 import { afterPress } from "./press";
 import type { MediaPathCheckOutput } from "./types";
-import { FOLDER_STATE_LABEL, HARDLINK_LABEL, shownError } from "./words";
+import { FOLDER_STATE_LABEL, shownError } from "./words";
 
 /** How long typing rests before the folder is checked. */
 const PAUSE = 400;
@@ -60,27 +60,6 @@ export function FolderState({ folder, check, saved }: { folder: string; check?: 
       </>
     );
   return <>{FOLDER_STATE_LABEL.found}</>;
-}
-
-/** Whether hard links into the Media path work, once tried; its folder's state where that kept it from being tried. */
-export function HardlinkWord({ folder, check }: { folder: string; check?: Check }) {
-  const link = check?.hardlink;
-  if (!link) return <FolderState folder={folder} check={check} saved={false} />;
-  const word = HARDLINK_LABEL[link.state];
-  if (link.state === "refused") return <span className="trouble">{word}</span>;
-  if (link.state === "not_checked")
-    return (
-      <>
-        {word} <Help text={link.reason ?? undefined} about={word} />
-      </>
-    );
-  const tip = { works: undefined, not_needed: "storage.shares_blocks" }[link.state];
-  return (
-    <>
-      {word}
-      {tip && <Help tip={tip} about={word} />}
-    </>
-  );
 }
 
 /** A state word that keeps nothing from the step, its cause behind a mark. */

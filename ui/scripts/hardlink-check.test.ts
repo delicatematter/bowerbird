@@ -1,25 +1,19 @@
-// Setup's Next past the hardlink check: a save goes on by itself only when every Media path has an answer.
+// Setup shows the hardlink check, and holds Next, only for a Media path whose files would be copied.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hardlinkRefusals, hardlinksSettled } from "../src/hardlink-check.ts";
+import { hardlinkRefusals } from "../src/hardlink-check.ts";
 import type { HardlinkState } from "../src/types.ts";
 
-const found = (...states: (HardlinkState | undefined)[]) =>
-  Object.fromEntries(states.map((state, at) => [`path-${at}`, state ? { hardlink: { state, reason: state === "refused" ? "fix" : null } } : { failed: true }]));
+const path = (id: string, state?: HardlinkState, reason?: string) => ({ id, path: `/${id}`, ...(state && { hardlink: { state, reason } }) });
 
-for (const [name, checks, settled, held] of [
-  ["all known", found("works", "not_needed"), true, false],
-  ["one refused", found("works", "refused"), false, true],
-  ["one not known", found("works", "not_checked"), false, false],
-  ["one whose check failed", found("works", undefined), false, false],
-] as const) {
-  test(`${name}: goes on ${settled}, holds Next ${held}`, () => {
-    assert.equal(hardlinksSettled(checks), settled);
-    assert.equal(hardlinkRefusals(checks).length > 0, held);
-  });
-}
+test("works, shared, unchecked and a failed check are no refusal", () => {
+  assert.deepEqual(hardlinkRefusals([path("films", "works"), path("shows", "not_needed"), path("kids", "not_checked", "why"), path("docs")]), []);
+});
 
-test("two causes give both fixes, once each", () => {
-  const refused = (reason: string) => ({ hardlink: { state: "refused" as const, reason } });
-  assert.deepEqual(hardlinkRefusals({ films: refused("a"), shows: refused("b"), kids: refused("a") }), ["a", "b"]);
+test("each cause comes once, with the Media paths it holds for", () => {
+  const [films, shows, kids] = [path("films", "refused", "a"), path("shows", "refused", "b"), path("kids", "refused", "a")];
+  assert.deepEqual(hardlinkRefusals([films, shows, path("docs", "works"), kids]), [
+    { fix: "a", mediaPaths: [films, kids] },
+    { fix: "b", mediaPaths: [shows] },
+  ]);
 });

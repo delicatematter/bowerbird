@@ -178,7 +178,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `DeleteDialog` (`delete.tsx`) and `Confirm` (`confirm.tsx`) draw `button.danger`.
 - **59. Every delete and remove asks first,** in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. A season's Delete on a Title's page does not: its Preview names what goes, and the button there reads Save and delete. Dismiss, Cancel and closing ask nothing.
   Code: `BinButton` (`bin.tsx`) opens it itself; any other button uses `AskDelete` (`delete.tsx`). A Title's Remove… and the Organizer keep their plan as the question.
-- **25. An action on a row sits in the row or in its expansion,** never in a new column. While it runs, the row shows a spinner. A finished Test or Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason behind a `?`. The row's state word updates with it.
+- **25. An action on a row sits in the row or in its expansion,** never in a new column. While it runs, the row shows a spinner. A finished Test or Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason behind a `?`. When the answer takes the button off the page, a Notice says it instead. The row's state word updates with it.
   Code: `ButtonSecondary` with `ask` (`button.tsx`): a spinner over its word, then the mark.
 
 ## Lists and tables
