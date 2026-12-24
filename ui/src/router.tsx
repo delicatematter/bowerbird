@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { leaveGuards } from "./leave-guards";
 import { loadsNewUi } from "./newer-ui";
+import { isStepChange } from "./onboarding";
 
 const CHANGE = "bowerbird:navigate";
 
@@ -84,9 +85,12 @@ function returnTo(place: Place | null) {
 }
 
 function go(to: string) {
-  // Back to this entry returns to where the person was.
-  history.replaceState({ scroll: window.scrollY, to, top: linkTo(to)?.getBoundingClientRect().top } satisfies Place, "");
-  history.pushState(null, "", to);
+  if (isStepChange(location.pathname, to)) history.replaceState(null, "", to);
+  else {
+    // Back to this entry returns to where the person was.
+    history.replaceState({ scroll: window.scrollY, to, top: linkTo(to)?.getBoundingClientRect().top } satisfies Place, "");
+    history.pushState(null, "", to);
+  }
   shown = location.pathname + location.search;
   if (reloaded()) return;
   window.dispatchEvent(new Event(CHANGE));
@@ -100,13 +104,17 @@ export function redirect(to: string) {
   window.dispatchEvent(new Event(CHANGE));
 }
 
-/** The path and query string, e.g. `/wants?state=stuck`; a new query alone re-renders too. */
-export function useLocation(): { path: string; query: URLSearchParams } {
-  const [href, setHref] = useState(location.pathname + location.search);
+/** The path and query string, e.g. `/wants?state=stuck`; a new query alone re-renders too. `popped`: Back or Forward led here. */
+export function useLocation(): { path: string; query: URLSearchParams; popped: boolean } {
+  const [{ href, popped }, setAt] = useState({ href: location.pathname + location.search, popped: false });
   useEffect(() => {
-    const update = () => setHref(location.pathname + location.search);
+    const at = (popped: boolean) => setAt((was) => {
+      const href = location.pathname + location.search;
+      return was.href === href && was.popped === popped ? was : { href, popped };
+    });
+    const update = () => at(false);
     const back = (event: PopStateEvent) => {
-      update();
+      at(true);
       // After React draws the page from what it remembers.
       requestAnimationFrame(() => returnTo(event.state as Place | null));
     };
@@ -118,7 +126,7 @@ export function useLocation(): { path: string; query: URLSearchParams } {
     };
   }, []);
   const url = new URL(href, location.origin);
-  return { path: url.pathname, query: url.searchParams };
+  return { path: url.pathname, query: url.searchParams, popped };
 }
 
 /** Set by `Modal`: a dialog's state lives in the page that opened it, which a same-tab link would drop. */
