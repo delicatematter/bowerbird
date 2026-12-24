@@ -20,17 +20,16 @@ export function leadWords(unmet: number, titles: number): string {
 }
 
 /** Unset when nothing is missing. */
-export const missingWords = (missing: number): string | undefined =>
-  missing > 0 ? `Switching also downloads ${missing === 1 ? "1 missing film or episode" : `${wholeNumber(missing)} missing films and episodes`}.` : undefined;
+export const missingWords = (titles: number): string | undefined =>
+  titles > 0 ? `Switching also downloads missing files for ${wholeCountOf(titles, "Title")}.` : undefined;
 
 /** The three tiles, in their order. */
 export function choicesOf(rows: UnmetTitle[]): { upgrades: LeaveUpgrades; title: string; words: string; button: string }[] {
-  const files = wholeCountOf(rows.reduce((sum, row) => sum + row.files, 0), "file");
   const titles = wholeCountOf(rows.length, "Title");
   return [
-    { upgrades: "queue", title: "Queue up upgrades", words: `Upgrade ${files}. Searches will be spaced out`, button: `Queue ${titles}` },
-    { upgrades: "lock", title: "Lock in current quality", words: `Do not upgrade ${files}. Missing episodes still get downloaded`, button: `Lock ${titles}` },
-    { upgrades: "skip", title: "Skip upgrades", words: "Do nothing. Upgrades may happen over time as Trackers receive new uploads", button: `Skip ${titles}` },
+    { upgrades: "queue", title: "Queue up upgrades", words: `Upgrade ${titles}. Searches will be spaced out`, button: `Queue ${titles}` },
+    { upgrades: "lock", title: "Lock in current quality", words: `Do not upgrade ${titles}. Missing episodes still get downloaded`, button: `Lock ${titles}` },
+    { upgrades: "skip", title: "Skip upgrades", words: "Do nothing. Upgrades may happen over time as Trackers receive new uploads", button: "Do nothing" },
   ];
 }
 

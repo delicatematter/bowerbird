@@ -3,7 +3,8 @@ import { call } from "../api";
 import { MetadataPowered } from "../attribution";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ErrorBox, Loading, Spinner, toOperationError, type Loaded, useAction, useChoices, useLoad, useMediaPaths } from "../common";
-import { SWITCH_PATH } from "../compare";
+import { openLibraryBehind } from "../blackout";
+import { FROM_SETUP, SWITCH_PATH } from "../compare";
 import { keptConnection } from "../compare-connection";
 import { useSecretList } from "../fields";
 import { importChanged } from "../import-screen";
@@ -15,7 +16,7 @@ import { navigate, redirect, useCarried, useLocation } from "../router";
 import { NO_ARR, allScanned, arrInput, carriesArr, connected, foldersPlaced, foldersWithout, goesOnInput, onlyOf, type Arr } from "../setup-arr";
 import { SetupSteps, type SetupStep } from "../setup-steps";
 import type { ClientState, ImportGetOutput, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep, OperationError } from "../types";
-import { CONTINUE_IN_SHADOW, SWITCH_TO_ACTIVE } from "../words";
+import { CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCH_TO_ACTIVE } from "../words";
 import { ClientAndTrackersStep } from "./ClientAndTrackersStep";
 import { useClientState } from "./Downloads";
 import { ARR_SOURCES, ImportStep, importRunChanged, loadImport } from "./ImportStep";
@@ -179,7 +180,9 @@ function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
   const [leads, setLeads] = useState<string>();
   // There only once `onboarding_get` reads it ended: before that every page but setup is closed.
   useEffect(() => {
-    if (leads && ended) navigate(leads);
+    if (!leads || !ended) return;
+    if (leads === "/") void openLibraryBehind(SETUP_COMPLETE);
+    else navigate(leads);
   }, [leads, ended]);
   const off = finish.pending || leads !== undefined;
   const end = (to: string) => void finish.run(() => call<OnboardingSkipOutput>("onboarding_skip"), () => setLeads(to));
@@ -195,7 +198,7 @@ function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
             <b>In Shadow,</b> Bowerbird downloads nothing. The Compare page shows its picks beside those of Radarr and Sonarr.
           </p>
           <p className="actions">
-            <ButtonPrimary disabled={off || pinned} onClick={() => end(SWITCH_PATH)}>
+            <ButtonPrimary disabled={off || pinned} onClick={() => end(`${SWITCH_PATH}?${FROM_SETUP}`)}>
               {SWITCH_TO_ACTIVE}…
             </ButtonPrimary>
             <ButtonSecondary disabled={off} onClick={() => end("/")}>

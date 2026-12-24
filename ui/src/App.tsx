@@ -26,6 +26,7 @@ import { ONBOARDING_PATH, closedBySetup } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { Mode, AppearanceSettings, SystemInfoOutput, User, WantGetOutput } from "./types";
 import { Help } from "./help";
+import { Blackout } from "./blackout";
 import { LIBRARY_SEARCH_PATH } from "./library-search";
 import { LibrarySearch } from "./pages/LibrarySearch";
 import { Preview } from "./preview-dialog";
@@ -86,7 +87,12 @@ export function App() {
   if (!state.user) return <SignIn state={state} onDone={signedIn} />;
   if (!state.user.display_name) return <ChooseName user={state.user} onDone={recheck} />;
   if (path === AUTHORIZE_PAGE) return <Consent user={state.user} />;
-  return <Shell user={state.user} onChanged={recheck} />;
+  return (
+    <>
+      <Shell user={state.user} onChanged={recheck} />
+      <Blackout />
+    </>
+  );
 }
 
 function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {

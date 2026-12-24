@@ -48,7 +48,7 @@ function Searched({ search }: { search: LibrarySearchGetOutput }) {
           <>
             {/* While a Tracker's limit holds the rest back, what is found can be taken; the Titles left out keep their files. */}
             <ButtonPrimary disabled={action.pending || !(done || (waits && found.length > 0))} onClick={apply}>
-              {!done && waits && found.length > 0 ? `Apply ${found.length} found` : done && found.length === 0 ? "Done" : "Apply"}
+              {!done && waits && found.length > 0 ? `Apply ${countOf(new Set(found.map((one) => one.title_id)).size, "Title")}` : done && found.length === 0 ? "Done" : "Apply"}
             </ButtonPrimary>
             <ButtonSecondary disabled={action.pending} onClick={cancel}>
               Cancel
@@ -64,8 +64,8 @@ function Searched({ search }: { search: LibrarySearchGetOutput }) {
         </span>
         <span className="tone-info">
           {dotJoined([
-            `${countOf(replacements, "replacement")} found`,
-            added > 0 && `${countOf(added, "missing file")} found`,
+            `Replacements for ${countOf(replacements, "Title")}`,
+            added > 0 && `missing files for ${countOf(added, "Title")}`,
             left,
             (done || waits) && bytes > 0 && `${sizeLabel(bytes)} to download`,
           ])}

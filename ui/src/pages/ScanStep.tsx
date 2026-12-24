@@ -13,7 +13,7 @@ import { importWaits, readUntil } from "../onboarding";
 import { ListHead } from "../page-head";
 import { platesFor } from "../plate-colors";
 import { refusalLabel, refusalWords, useScanProgress } from "../scan";
-import { allScanned, broughtIn, entriesOf, filesNotFound, posterMix, scanShown, scanSucceeded, scansToStart, type SavedPath } from "../setup-arr";
+import { allScanned, broughtIn, entriesOf, posterMix, scanShown, scanSucceeded, scansToStart, titlesNotFound, type SavedPath } from "../setup-arr";
 import { cardsOnce } from "../setup-cards";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TitleCard } from "../title-card";
@@ -103,12 +103,12 @@ async function drawn({ title }: TitleSummary) {
 /** The scans that ended, as one line that opens to them, over the cards. */
 function Ended({ paths, films, shows, cards }: { paths: MediaPathStatus[]; films: number; shows: number; cards: TitleSummary[] }) {
   const [open, setOpen] = useState(false);
-  const files = { held: paths.reduce((sum, one) => sum + one.held.files, 0), found: paths.reduce((sum, one) => sum + (one.last_scan?.files ?? 0), 0) };
+  const found = paths.reduce((sum, one) => sum + (one.last_scan?.files ?? 0), 0);
   return (
     <>
       <button type="button" className="season-open scan-ended" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="chevron" aria-hidden="true" />
-        <span>{broughtIn({ ...files, films, shows })}</span>
+        <span>{broughtIn({ found, films, shows })}</span>
       </button>
       {open && <Paths paths={paths} />}
       {cards.length > 0 && (
@@ -243,7 +243,7 @@ export function ScanStep(props: {
   if (!now || (done && !cards && !seen.current.scan)) return <Loading />;
   const { run, issues } = now;
   const { counts, compared, unseen } = run;
-  const notFound = done && compared ? filesNotFound(compared) : 0;
+  const notFound = done && compared ? titlesNotFound(compared) : 0;
   const pause = () => after(ASK_MS);
   /** What went wrong is tried again. What that brings to this page is looked at before the next press. */
   const apply = async (): Promise<boolean> => {
@@ -274,7 +274,7 @@ export function ScanStep(props: {
         <div className="paths-step">
           <Ended paths={paths} films={now.films} shows={now.shows} cards={cards} />
           {error && <ErrorBox error={error} />}
-          {notFound > 0 && <p className="trouble">Radarr and Sonarr have {wholeCountOf(notFound, "file")} not found here</p>}
+          {notFound > 0 && <p className="trouble">Radarr and Sonarr have files of {wholeCountOf(notFound, "Title")} not found here</p>}
           <Outside paths={run.outside} />
         </div>
         {issues > 0 ? (

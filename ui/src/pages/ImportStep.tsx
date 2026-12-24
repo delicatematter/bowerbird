@@ -55,7 +55,6 @@ export function Facts({ rows }: { rows: Fact[] }) {
 
 const foundRows = (titles: string, found: SourceFound): Fact[] => [
   [titles, found.titles],
-  ["Files", found.files],
   ["Monitored", found.wanted],
   ["Locked", found.locked, "import.locked"],
 ];

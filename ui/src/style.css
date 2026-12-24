@@ -86,6 +86,7 @@
   --layer-dialog: 50;
   --layer-tooltip: 60;
   --layer-skip: 70;
+  --layer-blackout: 80;
 
   --gutter: clamp(16px, 3.6vw, 72px);
   --max: 1600px;
@@ -1545,6 +1546,41 @@ td .field-error {
 /* Under the season's name, past its chevron. */
 .season-open + .field-error {
   padding-left: calc(10px + var(--space-6));
+}
+
+/* Over everything while the Library is made ready. It moves on only at animationend: reduced motion shortens its fades and never takes them away. */
+.blackout {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-blackout);
+  display: grid;
+  place-items: center;
+  padding: var(--gutter);
+  background: var(--page);
+  text-align: center;
+  animation: blackout-fades 1s ease-in-out both;
+}
+
+.blackout.leaving {
+  animation-name: blackout-leaves;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blackout {
+    animation-duration: 1ms;
+  }
+}
+
+@keyframes blackout-fades {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes blackout-leaves {
+  to {
+    opacity: 0;
+  }
 }
 
 /* Kept 1px tall when empty so the observer has something to see. */
@@ -6883,12 +6919,6 @@ td .compare-title .fold {
   gap: var(--space-4);
 }
 
-/* A show's episodes. */
-.switch-name > .figure {
-  flex: none;
-  margin-left: auto;
-}
-
 /* A Profile being saved: room for its spinner, always held. */
 .switch-busy {
   flex: none;
@@ -7019,19 +7049,6 @@ td .compare-title .fold {
     padding: var(--space-4) var(--space-5);
     border-bottom: 1px solid var(--line-strong);
     background: var(--raised);
-  }
-}
-
-/* No room beside the name: a show's episodes go under it. */
-@media (max-width: 75rem) {
-  .switch-name {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-
-  .switch-name > .figure {
-    width: 100%;
-    padding-left: calc(13px + var(--space-4));
   }
 }
 
@@ -8703,8 +8720,9 @@ button.bin-button:active {
 
 .search-progress {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-2) var(--space-5);
   margin-bottom: var(--space-6);
 }
 

@@ -1,20 +1,22 @@
 // Switch to Active: the Titles that do not meet their Profile, and what becomes of them. BEHAVIORS 5.13.
 import { useEffect, useState } from "react";
 import { call } from "../api";
+import { openLibraryBehind } from "../blackout";
 import { ButtonLink, ButtonSecondary } from "../button";
+import { FROM_SETUP } from "../compare";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, KindMark, Loading, Spinner, Year, toOperationError, useLoad } from "../common";
 import { FieldError } from "../fields";
 import { restarted } from "../live";
 import { PageHead } from "../page-head";
 import { ProfileSelect } from "../profile-select";
-import { Link, navigate, redirect } from "../router";
+import { Link, navigate, redirect, useLocation } from "../router";
 import { SaveButton, useSaving } from "../save-cancel";
 import { saveSettings } from "../settings-save";
 import { choicesOf, leadWords, missingWords, qualityWords, rowsNow, type Judged } from "../switch-active";
 import { TableRow } from "../table-row";
 import type { LeaveUpgrades, OperationError, ShadowLeaveOutput, ShadowPlanInput, ShadowPlanOutput, TitleSaveOutput, UnmetTitle } from "../types";
-import { CONTINUE_IN_SHADOW, SWITCH_TO_ACTIVE, isShow, shownError, sizeLabel, wholeNumber, withoutYear } from "../words";
+import { CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCHING_TO_ACTIVE, SWITCH_TO_ACTIVE, shownError, sizeLabel, withoutYear } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const askPlan = (input: ShadowPlanInput) => call<ShadowPlanOutput>("shadow_plan", input);
@@ -34,6 +36,7 @@ export function SwitchToActive() {
     },
     (change) => change.kind === "event" && change.event.name === "release_shadowed",
   );
+  const fromSetup = useLocation().query.has(FROM_SETUP);
   const settings = useSettings();
   const saving = useSaving();
   const [judged, setJudged] = useState<ReadonlyMap<string, Judged>>(new Map());
@@ -58,8 +61,7 @@ export function SwitchToActive() {
     try {
       await call<ShadowLeaveOutput>("shadow_leave", { upgrades });
       const saved = await saveSettings({ values: { "server.mode": "active" } });
-      if (saved.restarting) await restarted(saved.restart_in ?? 0);
-      navigate("/");
+      await openLibraryBehind(SWITCHING_TO_ACTIVE, saved.restarting ? restarted(saved.restart_in ?? 0) : undefined);
       return true;
     } catch (failed) {
       setLeaving(undefined);
@@ -68,10 +70,10 @@ export function SwitchToActive() {
     }
   };
 
-  const downloads = missingWords(plan.missing);
+  const downloads = missingWords(plan.missing_titles);
   return (
     <section className={rows.length > 0 ? "switch-page fill-window" : "switch-page"}>
-      <PageHead title={SWITCH_TO_ACTIVE} actions={<ButtonLink disabled={!!leaving} onClick={() => navigate("/")}>{CONTINUE_IN_SHADOW}</ButtonLink>} />
+      <PageHead title={SWITCH_TO_ACTIVE} actions={<ButtonLink disabled={!!leaving} onClick={() => (fromSetup ? void openLibraryBehind(SETUP_COMPLETE) : navigate("/"))}>{CONTINUE_IN_SHADOW}</ButtonLink>} />
       {plan.titles > 0 && (
         <p>
           <b>{leadWords(rows.length, plan.titles)}</b>
@@ -164,11 +166,6 @@ function UnmetRow({ row, disabled, onProfile }: { row: UnmetTitle; disabled: boo
               </span>
             )}
           </span>
-          {isShow(row.kind) && (
-            <span className="tone-info figure">
-              {wholeNumber(row.parts)} of {wholeNumber(row.held_parts)} episodes
-            </span>
-          )}
         </span>
       </td>
       <td data-label="Quality">{yours}</td>

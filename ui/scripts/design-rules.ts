@@ -121,13 +121,18 @@ export type Node = { type: string; start: number; [key: string]: unknown };
 export type Element = { name: string; node: Node; attributes: Map<string, Node | null>; spread: boolean; children: Node[]; inside: string[]; line: number; /** Drawn in a table row, not in what a row opens to nor in a dialog. */ inRow: boolean; /** The component that draws it. */ by: string };
 /** `prefixes`: the start of a class whose end is known only on the page, `task-${state}`. */
 export type Classes = { names: Set<string>; prefixes: Set<string>; /** Each string as written, `a b` as one. */ whole: Set<string> };
-export type Source = { file: string; elements: Element[]; classes: (value: Node | null | undefined) => Classes; strings: { text: string; line: number }[]; imports: string[]; /** The components and functions it declares. */ declares: Set<string> };
+export type Source = { file: string; elements: Element[]; classes: (value: Node | null | undefined) => Classes; strings: { text: string; line: number }[]; /** What each number in a sentence counts, `files` or `episodes`. */ counted: { what: string; line: number }[]; imports: string[]; /** The components and functions it declares. */ declares: Set<string> };
 
 export function sourceOf(file: string, code: string): Source {
   const { program, errors } = parseSync(file, code);
   if (errors.length > 0) throw new Error(`${file}: ${errors[0].message}`);
   const elements: Element[] = [];
   const strings: Source["strings"] = [];
+  const counted: Source["counted"] = [];
+  const count = (what: unknown, at: number) => {
+    const unit = typeof what === "string" ? /^(?:[a-z]+ )?(file|episode)s?\b/i.exec(what.trim())?.[1] : undefined;
+    if (unit) counted.push({ what: `${unit.toLowerCase()}s`, line: lineOf(at) });
+  };
   const imports: string[] = [];
   const declares = new Set<string>();
   const constants = new Map<string, Node[]>();
@@ -159,6 +164,13 @@ export function sourceOf(file: string, code: string): Source {
       if (name) constants.set(name, [...(constants.get(name) ?? []), n.init as Node]);
     }
     if (n.type === "Literal" && typeof n.value === "string") strings.push({ text: n.value, line: lineOf(n.start) });
+    if (n.type === "CallExpression" && /^(wholeC|c)ountOf$/.test((n.callee as { name?: string }).name ?? "")) count((n.arguments as Node[])[1]?.value, n.start);
+    // A word right after a value: `${n} files`, {n} episodes.
+    if (n.type === "TemplateLiteral") for (const quasi of (n.quasis as Node[]).slice(1)) count(/^ /.test((quasi.value as { raw: string }).raw) && (quasi.value as { raw: string }).raw, quasi.start);
+    if (n.type === "JSXElement" || n.type === "JSXFragment") {
+      const children = n.children as Node[];
+      children.forEach((child, at) => at > 0 && child.type === "JSXText" && children[at - 1].type === "JSXExpressionContainer" && /^\s/.test(child.value as string) && count(child.value, child.start));
+    }
     if (n.type === "TemplateElement") strings.push({ text: (n.value as { raw: string }).raw, line: lineOf(n.start) });
     let within = inside;
     let row = inRow;
@@ -236,7 +248,7 @@ export function sourceOf(file: string, code: string): Source {
     read(value, "");
     return { names, prefixes, whole };
   };
-  return { file, elements, classes, strings, imports, declares };
+  return { file, elements, classes, strings, counted, imports, declares };
 }
 
 /** The rows of the table under `heading`, each cell as written; a cell's backticked names: `names`. */

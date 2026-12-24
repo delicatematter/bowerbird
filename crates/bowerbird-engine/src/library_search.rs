@@ -91,9 +91,9 @@ pub struct LibrarySearchOutput {
     pub titles: u32,
     /// Those done.
     pub searched: u32,
-    /// Held files something better was found for.
+    /// Titles with a held file something better was found for.
     pub replacements: u32,
-    /// Releases found for what is missing.
+    /// Titles with something missing that was found.
     pub added: u32,
     /// What Apply downloads.
     pub bytes: u64,
@@ -542,12 +542,10 @@ impl Engine {
                     reason,
                 });
             }
+            let any = |held: bool| searched.found.iter().any(|one| one.held.is_some() == held);
+            output.replacements += u32::from(any(true));
+            output.added += u32::from(any(false));
             for found in searched.found {
-                if found.held.is_some() {
-                    output.replacements += 1;
-                } else {
-                    output.added += 1;
-                }
                 output.bytes += found.release.bytes.unwrap_or(0);
                 if rows {
                     output.found.push(FoundRelease {

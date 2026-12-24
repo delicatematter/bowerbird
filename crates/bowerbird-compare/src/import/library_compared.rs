@@ -39,6 +39,8 @@ pub struct MediaPathCompared {
     pub found: u32,
     /// Wanted with no file here: what a search for the missing takes.
     pub missing: u32,
+    /// The films and shows with any of `theirs` not `found`.
+    pub titles_not_found: u32,
 }
 
 /// A Title removed here is not counted.
@@ -72,6 +74,7 @@ pub(crate) fn library_compared(
     }
     let here = held_here(connection)?;
     let mut compared: BTreeMap<Option<MediaPathId>, MediaPathCompared> = BTreeMap::new();
+    let mut not_found: HashSet<(bool, u64)> = HashSet::new();
     for part in &theirs {
         let (key, number) = match *part {
             ComparedPart::Film { tmdb_id } => ((false, tmdb_id), None),
@@ -90,6 +93,7 @@ pub(crate) fn library_compared(
         row.theirs += 1;
         let found = title.is_some_and(|title| here.contains(&(title.id.clone(), number)));
         row.found += u32::from(found);
+        row.titles_not_found += u32::from(!found && not_found.insert(key));
     }
     for wanted in want::missing(connection)? {
         let media_path_id = media_path_of.get(&wanted.part.title_id).cloned().flatten();

@@ -55,7 +55,7 @@ export function LibrarySearchLine({ search }: { search: LibrarySearchGetOutput }
             </>,
           )
         : line(
-            search.state === "searching" ? `${LIBRARY_SEARCH_WORDS.active} · ${searched} of ${titles}` : `${LIBRARY_SEARCH_WORDS.done} · ${countOf(replacements, "replacement")}`,
+            search.state === "searching" ? `${LIBRARY_SEARCH_WORDS.active} · ${searched} of ${titles}` : `${LIBRARY_SEARCH_WORDS.done} · replacements for ${countOf(replacements, "Title")}`,
             search.state === "searching" ? LIBRARY_SEARCH_WORDS.holds : LIBRARY_SEARCH_WORDS.doneHolds,
             <>
               <ButtonSecondary onClick={() => navigate(LIBRARY_SEARCH_PATH)}>Open</ButtonSecondary>

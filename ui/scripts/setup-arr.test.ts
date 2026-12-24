@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, carriesArr, filesNotFound, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scansToStart, shownFound, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, carriesArr, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scansToStart, shownFound, titlesNotFound, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -79,9 +79,9 @@ test("Next confirms each root folder's Media path, but for one removed", () => {
   assert.deepEqual(foldersConfirmed(roots, ["movies", "tv", "added"]), { radarr: { "/data/movies": "movies" }, sonarr: { "/data/tv": "tv" } });
 });
 
-test("the files Radarr and Sonarr have and Bowerbird does not find are summed over the Media paths", () => {
-  const row = (theirs: number, found: number) => ({ media_path_id: null, theirs, found, missing: 0 });
-  assert.equal(filesNotFound({ media_paths: [row(6, 0), row(5, 4)], not_matched: 2, read: true }), 7);
+test("the Titles Radarr and Sonarr have files of that Bowerbird does not find are summed over the Media paths", () => {
+  const row = (theirs: number, titles_not_found: number) => ({ media_path_id: null, theirs, found: 0, missing: 0, titles_not_found });
+  assert.equal(titlesNotFound({ media_paths: [row(60, 2), row(5, 1)], not_matched: 2, read: true }), 3);
 });
 
 test("the row of posters takes films and shows in turn, and one kind makes up for the other", () => {
@@ -96,9 +96,9 @@ test("the row of posters takes films and shows in turn, and one kind makes up fo
 
 test("the ended scans say what the Library holds, or what they found while it holds nothing", () => {
   const numbers = (of: Parameters<typeof broughtIn>[0]) => broughtIn(of).match(/\d[\d,]*/g);
-  assert.deepEqual(numbers({ held: 6123, found: 6200, films: 1346, shows: 44 }), ["6,123", "1,346", "44"]);
-  assert.deepEqual(numbers({ held: 5, found: 5, films: 5, shows: 0 }), ["5", "5"], "no show");
-  assert.deepEqual(numbers({ held: 0, found: 12, films: 0, shows: 0 }), ["12"]);
+  assert.deepEqual(numbers({ found: 6200, films: 1346, shows: 44 }), ["1,346", "44"]);
+  assert.deepEqual(numbers({ found: 9, films: 5, shows: 0 }), ["5"], "no show");
+  assert.deepEqual(numbers({ found: 12, films: 0, shows: 0 }), ["12"]);
 });
 
 test("a scan's reels wind only against a known total, and stand once it starts", () => {

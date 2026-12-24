@@ -1272,7 +1272,7 @@ function RemovePath(props: Removal) {
     <BinButton word="Remove" what={what} refused={refused.length > 0 ? <p>{refusalWords(refused)}</p> : undefined} onDelete={() => props.onRemove(chosen)}>
       {held && (
         <p>
-          {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · on disk · in Library · not scanned
+          {countOf(held.titles, "Title")} · on disk · in Library · not scanned
         </p>
       )}
       {defaultOf.map((kind) => (

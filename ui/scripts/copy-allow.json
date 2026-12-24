@@ -281,7 +281,7 @@
   },
   {
     "file": "src/switch-active.ts",
-    "text": "Switching also downloads x .",
+    "text": "Switching also downloads missing files for x .",
     "reason": "What each choice does with the files of many Titles (BEHAVIORS.md 5.13)."
   },
   {

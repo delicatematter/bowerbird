@@ -30,6 +30,8 @@ export const COMPARE_PATH = "/compare";
 
 /** Switch to Active: a page of Compare, there only in Shadow. */
 export const SWITCH_PATH = "/compare/switch";
+/** In that address when setup opened it, whose end it then is. */
+export const FROM_SETUP = "setup";
 
 export const OUTCOMES: CompareOutcome[] = ["matched", "differed"];
 

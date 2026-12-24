@@ -9,7 +9,7 @@ const replacement = { title_id: "t", title: "A", parts: null, held: file, releas
 
 test("a plan reads as estimates, the Titles never searched apart, and an empty one has no rows", () => {
   const said = (plan: Parameters<typeof previewRows>[0]) => previewRows(plan).map(({ key, figure }) => [key, ...numbersIn(figure)]);
-  assert.deepEqual(said({ searches: 263, replacements: [replacement], unknown: 12 }), [["searches", "263"], ["replacements", "1"], ["unknown", "12"]]);
+  assert.deepEqual(said({ searches: 263, replacements: [replacement, replacement, { ...replacement, title_id: "u" }], unknown: 12 }), [["searches", "263"], ["replacements", "2"], ["unknown", "12"]]);
   assert.deepEqual(said({ searches: 1 }), [["searches", "1"], ["replacements", "0"]]);
   assert.deepEqual(said({ ruled_out: 2 }), [["ruled_out", "2"]]);
   assert.deepEqual(said({}), []);

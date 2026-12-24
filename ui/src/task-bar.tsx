@@ -1,4 +1,4 @@
-// The Task queue's progress under the top menu: drawn only while a Task waits.
+// The Task queue's progress under the top menu: drawn only while a Task runs or may start now.
 // Its list opens over the page, so nothing under it moves.
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
@@ -34,11 +34,10 @@ export function TaskBar() {
     };
   }, [open]);
   if (run.status !== "ready") return null;
-  const { queued, running, total } = run.value;
-  const waiting = queued + running.length;
-  if (waiting === 0) return null;
-  const ended = total - waiting;
-  // With nothing running, the queue may only wait for its Trackers or its time.
+  const { running, progress } = run.value;
+  if (!progress) return null;
+  const { ended, total } = progress;
+  // With nothing running, the queue may only wait for its Trackers.
   const next = running.length === 0 ? run.value.items[0] : undefined;
   return (
     <div className="task-bar">
@@ -49,7 +48,7 @@ export function TaskBar() {
             {ended} / {total}
           </span>
           <span className="task-names">
-            {next?.waits ? <Joined parts={[nameOf(next), <Waiting until={next.waits.until} />]} /> : next?.not_before && <Joined parts={[nameOf(next), <When at={next.not_before} due />]} />}
+            {next?.waits && <Joined parts={[nameOf(next), <Waiting until={next.waits.until} />]} />}
             {running.map((task) => (
               <span key={task.id}>{[nameOf(task), task.searching && SEARCHING].filter(Boolean).join(" · ")}</span>
             ))}

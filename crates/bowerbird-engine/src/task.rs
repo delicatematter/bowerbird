@@ -1508,11 +1508,11 @@ impl Engine {
         limit: Limit,
         titles: bool,
     ) -> Result<TaskListOutput, OperationError> {
-        let kinds = self.kinds();
+        let (kinds, now) = (self.kinds(), self.now());
         Ok(self
             .inner
             .store
-            .read(move |c| list(c, &kinds, offset, limit, titles))
+            .read(move |c| list(c, &kinds, offset, limit, titles, now))
             .await?)
     }
 
@@ -1748,6 +1748,7 @@ fn list(
     offset: Offset,
     limit: Limit,
     titles: bool,
+    now: i64,
 ) -> Result<TaskListOutput, StoreError> {
     let Some((run, _)) = newest_run(connection, kinds)? else {
         return Ok(TaskListOutput {
@@ -1756,6 +1757,7 @@ fn list(
             done: 0,
             failed: 0,
             canceled: 0,
+            progress: None,
             titles: Vec::new(),
             page: Page::new(Vec::new(), 0, offset),
         });
@@ -1878,16 +1880,70 @@ fn list(
     } else {
         Vec::new()
     };
-    let total = queued + running + done + failed + canceled;
+    let ended = done + failed + canceled;
+    let progress = progress(connection, kinds, &run, (queued, running, ended), now)?;
+    let total = queued + running + ended;
     Ok(TaskListOutput {
         queued: count(queued),
         running: running_tasks,
         done: count(done),
         failed: count(failed),
         canceled: count(canceled),
+        progress,
         titles,
         page: Page::new(items, count(total), offset),
     })
+}
+
+/// The run without what is put off past `now`. While something is, the run can stay open for
+/// weeks, so only what ended since the oldest Task now due came due counts as ended.
+fn progress(
+    connection: &Connection,
+    kinds: &Kinds,
+    run: &TaskId,
+    (queued, running, ended): (i64, i64, i64),
+    now: i64,
+) -> Result<Option<TaskProgress>, StoreError> {
+    let asked = params![run.as_str(), date::timestamp(now), kinds.handled];
+    let put_off: i64 = connection.query_row(
+        &format!(
+            "SELECT count(*) FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
+                 AND json_extract(body, '$.not_before') > ?2 AND {}",
+            handled(3)
+        ),
+        asked,
+        |row| row.get(0),
+    )?;
+    let due = queued + running - put_off;
+    if due == 0 {
+        return Ok(None);
+    }
+    let ended = if put_off == 0 {
+        ended
+    } else {
+        connection.query_row(
+            &format!(
+                "SELECT count(*) FROM task WHERE run = ?1
+                     AND json_extract(body, '$.state') NOT IN ('queued', 'running') AND {handled}
+                     AND coalesce(json_extract(body, '$.not_before'), '')
+                         <= json_extract(body, '$.ended_at')
+                     AND json_extract(body, '$.ended_at') >= (
+                         SELECT min(max(json_extract(body, '$.queued_at'),
+                                        coalesce(json_extract(body, '$.not_before'), '')))
+                         FROM task WHERE run = ?1
+                             AND json_extract(body, '$.state') IN ('queued', 'running')
+                             AND coalesce(json_extract(body, '$.not_before'), '') <= ?2
+                             AND {handled})",
+                handled = handled(3)
+            ),
+            asked,
+            |row| row.get(0),
+        )?
+    };
+    Ok(Some(TaskProgress {
+        ended: count(ended),
+        total: count(ended + due),
+    }))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1967,11 +2023,21 @@ pub struct TaskListOutput {
     pub done: u32,
     pub failed: u32,
     pub canceled: u32,
+    /// Null while nothing runs or could: every queued one waits for its `not_before`.
+    pub progress: Option<TaskProgress>,
     /// With `titles`; else empty.
     pub titles: Vec<TitleTasks>,
     /// In the order queued.
     #[serde(flatten)]
     pub page: Page<Task>,
+}
+
+/// How far the Tasks that run or may start now are.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TaskProgress {
+    pub ended: u32,
+    /// With `ended`.
+    pub total: u32,
 }
 
 pub struct TaskList {
@@ -2110,12 +2176,74 @@ mod tests {
                     let (ended, ending) = steps(c, |c| end(c, &id, Ok(None)));
                     ended?;
                     let (listed, counting) =
-                        steps(c, |c| list(c, &kinds, Offset::default(), one, false));
+                        steps(c, |c| list(c, &kinds, Offset::default(), one, false, 0));
                     listed?;
                     most = most.max(took).max(ending).max(counting);
                     assert!(most < 2_000, "{most} steps for one Task of {RUN}");
                 }
                 assert!(take_next(c, &kinds, 0)?.is_none());
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Progress leaves out what is put off, and then counts as ended only what ended since the
+    /// oldest Task now due came due. With nothing put off it is the whole run's.
+    #[tokio::test]
+    async fn progress_counts_only_the_tasks_that_can_run_now() {
+        let held = crate::moving::testing::held().await;
+        let kinds = held.engine.kinds();
+        let now = date::now_seconds();
+        let at = move |hours: i64| Some(date::timestamp(now + hours * 3600));
+        (held.store)
+            .call(move |c| {
+                // Hours from now: when each may start, and when it ended.
+                let mut task = |not_before: Option<i64>| {
+                    let new = want::NewWant {
+                        kind: bowerbird_core::Kind::Film,
+                        name: format!("Salt Meridian {not_before:?}"),
+                        year: Some(2015),
+                        ids: bowerbird_core::ExternalIds::default(),
+                        scope: bowerbird_core::Scope::default(),
+                        profile_id: bowerbird_core::id::ProfileId::new("hd"),
+                    };
+                    let bus = bowerbird_core::EventBus::default();
+                    let added = want::add(c, &bus, new, "local").unwrap();
+                    let change = TaskChange {
+                        kind: "title.search".into(),
+                        title_id: Some(added.title.id),
+                        fields: Map::new(),
+                    };
+                    let mut task = TaskRecord::new(change, "ada");
+                    task.queued_at = date::timestamp(now - 72 * 3600);
+                    task.not_before = not_before.and_then(at);
+                    task
+                };
+                let tasks = [None, Some(-1), Some(-2), Some(24)].map(&mut task);
+                queue(c, &kinds, &tasks)?;
+                let ended = |c: &mut Connection, task: &TaskRecord, hours: i64| {
+                    let taken = take_next(c, &kinds, now)?.unwrap();
+                    assert_eq!(taken.id, task.id);
+                    end(c, &task.id, Ok(None))?;
+                    let set =
+                        "UPDATE task SET body = json_set(body, '$.ended_at', ?2) WHERE id = ?1";
+                    c.execute(set, params![task.id.as_str(), at(hours)])?;
+                    Ok::<_, StoreError>(())
+                };
+                let read = |c: &mut Connection, now: i64| {
+                    let one = Limit::try_from(1).unwrap();
+                    let listed = list(c, &kinds, Offset::default(), one, false, now)?;
+                    Ok::<_, StoreError>(listed.progress.map(|one| (one.ended, one.total)))
+                };
+                ended(c, &tasks[0], -70)?;
+                assert_eq!(read(c, now)?, Some((0, 2)), "ended before both came due");
+                ended(c, &tasks[1], 0)?;
+                assert_eq!(read(c, now)?, Some((1, 2)));
+                ended(c, &tasks[2], 0)?;
+                assert_eq!(read(c, now)?, None, "the last waits for tomorrow");
+                let tomorrow = now + 24 * 3600;
+                assert_eq!(read(c, tomorrow)?, Some((3, 4)), "nothing put off");
                 Ok(())
             })
             .await

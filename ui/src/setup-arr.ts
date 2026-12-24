@@ -190,7 +190,7 @@ export function foldersPlaced(folders: Arr["folders"], placed: { source: Source;
 }
 
 /** How many files Radarr and Sonarr have that are not found here. */
-export const filesNotFound = ({ media_paths }: LibraryCompared): number => media_paths.reduce((total, row) => total + row.theirs - row.found, 0);
+export const titlesNotFound = ({ media_paths }: LibraryCompared): number => media_paths.reduce((total, row) => total + row.titles_not_found, 0);
 
 /** Up to `most` posters, films and shows in turn as each list has them. One kind makes up what the other lacks. */
 export function posterMix<T>(films: T[], shows: T[], most: number): T[] {
@@ -200,9 +200,9 @@ export function posterMix<T>(films: T[], shows: T[], most: number): T[] {
 }
 
 /** What the Library holds once the scans and the import ended, a kind it has none of left out; what the scans found while it holds nothing. */
-export function broughtIn({ held, found, films, shows }: { held: number; found: number; films: number; shows: number }): string {
-  if (held === 0) return `Found ${wholeCountOf(found, "file")}`;
-  return [`Imported ${wholeCountOf(held, "file")}`, films > 0 && wholeCountOf(films, "film"), shows > 0 && wholeCountOf(shows, "show")].filter(Boolean).join(" · ");
+export function broughtIn({ found, films, shows }: { found: number; films: number; shows: number }): string {
+  if (films + shows === 0) return `Found ${wholeCountOf(found, "file")}`;
+  return `Imported ${[films > 0 && wholeCountOf(films, "film"), shows > 0 && wholeCountOf(shows, "show")].filter(Boolean).join(" · ")}`;
 }
 
 /** How far a Media path's scan is; `live` is newer than its own numbers. `share` is absent until it starts, and 0 with no total known. */
