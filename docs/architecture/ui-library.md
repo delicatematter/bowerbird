@@ -74,22 +74,21 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** the cut often hides what tells two Titles apart.
 
 ### A show counts held episodes of those that are out
-**Chose:** the card, the Complete filter, the page's head and each season show `parts_available` of `parts_out_all`, both from the server.
+**Chose:** the card's bar, the Complete filter, the show's page and each season use `parts_available` of `parts_out_all`, both from the server. Only the show's page writes the numbers.
 
 - An episode is out the day after it airs (BEHAVIORS.md 6.1), wanted or not.
 - A special counts once it is held, or wanted and out.
 - A season with none out counts every Part it has.
-- A row on Wants counts only its Want's Scope, and only what is out.
 - What a Shadow choice holds counts as missing.
 
 **Over:** wanted episodes only; every Part the show has.
 **Because:** the Library is what is held, so the base is what could be held now. An episode that has not aired is not missing. Specials are outside a show by default (BEHAVIORS.md 1.3), so one nobody asked for is no gap. The Complete filter counts in Rust for the reason in [wants.md](wants.md#the-complete-filter-counts-in-rust).
 **Revisit if:** the Library should count only what a Want covers.
 
-### A card's count reads one way, and its size gives way
-**Chose:** every show card reads "7 of 120". `HeldOf` measures the line and drops the size first. With no room for the count either, the bar alone shows it.
-**Over:** the longest form that fits; a second line; an ellipsis.
-**Because:** a number must never be cut, and "7/1017" beside "14 of 18" read as two kinds of count.
+### A show in a list has no count
+**Chose:** a show's card and its Wants row give its state and size, as a film's do. The card's bar shows how much is held. `Fitted` measures the card's line and drops what does not fit.
+**Over:** "7 of 120", "4 not out yet" and "3 files not found".
+**Because:** beside counts of Titles, counts of episodes and files confuse, and the show's page has them.
 **Revisit if:** measuring hundreds of cards slows the page.
 
 ### A Want's one state word comes from the server

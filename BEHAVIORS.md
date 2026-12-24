@@ -145,7 +145,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - To complete or incomplete films and shows, or to those that want better files (1.6).
   - To Locked ones, or to those with a warning.
 
-  A show is complete when you hold every episode that is out, wanted or not. Its card counts the same episodes.
+  A show is complete when you hold every episode that is out, wanted or not. The bar on its card is drawn from the same episodes.
 
   Each filter that is on shows above the list, and one click takes it off. With two or more on, Clear filters takes them all off. The media path is a tab instead. While a filter is on, the count reads like `0 of 17 Titles`.
 
@@ -225,12 +225,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `usePagedList`, `MoreOnScroll`, `ScrollBox` (`ui/src/paged-list.tsx`); the Back scroll in `useLocation` (`ui/src/router.tsx`)
 - **1.16** A film or show keeps its main genre and its rating from the metadata source's last answer. The genre is the first one the source lists. The rating is the source's score out of 10. TMDB gives films a score, and TheTVDB gives none. When there is no rating, or nobody voted, none is shown. The genre, rating and tags are renewed each time the film or show is looked up again (6.15).
 
-  A card in the Library shows the genre, the rating and the year. A mark and a tint tell a film from a show, never a word. The card gives a state only when there is something to know, so one you simply hold shows none.
+  A card in the Library shows the genre, the rating and the year. A mark and a tint tell a film from a show, never a word. The card gives a state only when there is something to know, so one you simply hold shows none. It gives the size of what you hold, but never a number of episodes or files. When a scan could not find some of its files, it reads File not found for one and Files not found for more.
 
   An agent can list only the films and shows rated at least a given score. Those with no rating are then left out.
   - Tests: `a_film_has_its_genre_and_a_rating_once_voted_on`; `a_rating_is_stored_and_served_as_its_score`; `a_title_is_refreshed_at_five_months_and_takes_what_the_source_says` (`crates/bowerbird-engine/tests/aged_refresh.rs`), `a_lowest_rating_lists_only_titles_at_or_above_it` (`crates/bowerbird-engine/tests/library_tabs.rs`); `an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it` (`crates/bowerbird-engine/tests/adopted.rs`)
   - Code: `fill_in`, `TitleFilter::min_rating` (`bowerbird-wants/src/want.rs`); `Rating`, `TitleFacts::genre` (`bowerbird-upstream/src/metadata_types/metadata.rs`); `TitleCard`, `KindMark` (`ui/src/title-card.tsx`)
-- **1.18** Each request on Wants is one row, and it opens the page of its film or show. The row gives the request's state, In Library included, its Profile, and what you hold: a film's size, or how many of a show's episodes.
+- **1.18** Each request on Wants is one row, and it opens the page of its film or show. The row gives the request's state, In Library included, its Profile, and the size of what you hold.
 
   The row also shows:
   - When Bowerbird last searched, and what came of it in a word or two. The time is when the trackers were asked, not when the search ended. The film's or show's page gives the same time.

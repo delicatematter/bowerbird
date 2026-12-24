@@ -2315,8 +2315,7 @@ td .field-error {
   color: var(--dim);
 }
 
-.card-meta .figure,
-.card-state .figure {
+.card-meta .figure {
   color: var(--faint);
 }
 
@@ -2346,7 +2345,7 @@ td .field-error {
   flex: none;
 }
 
-.held-of {
+.card-size {
   flex: none;
   white-space: nowrap;
 }

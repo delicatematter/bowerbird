@@ -320,10 +320,10 @@ export function notFoundLabel(kind: Kind, n: number): string | undefined {
   return kind === "film" && n === 1 ? NOT_FOUND : `${n} not found`;
 }
 
-/** A card's line for the same count, which names its files so it never reads as a state word: "File not found", "3 files not found". */
+/** A card's line for the same, with no count (design rule 74). It names the files, so it never reads as a state word. */
 export function filesNotFoundLabel(n: number): string | undefined {
   if (n === 0) return undefined;
-  return n === 1 ? "File not found" : `${n} files not found`;
+  return n === 1 ? "File not found" : "Files not found";
 }
 
 /** The Want states a person can clear, or that say why nothing is searched: named as they are, not by what is looked for. */
@@ -495,11 +495,6 @@ export function countsWords(
   const total = countOf(progress.parts, unit);
   const held = said === STATES.available.word ? "" : " in Library";
   return [`${progress.available} of ${total}${held}`, ...restWords(progress, said)].join(" · ");
-}
-
-/** A Want's Parts out: its Scope's, less those not out yet, which show only as frames. */
-export function outOf(progress: Pick<WantProgress, "parts" | "unreleased">): number {
-  return progress.parts - progress.unreleased;
 }
 
 function restWords(progress: Partial<WantProgress>, said?: string): string[] {

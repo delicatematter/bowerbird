@@ -21,9 +21,7 @@ import {
   ATTEMPT_OUTCOME_LABEL,
   countOf,
   countOfWhole,
-  isShow,
   sizeLabel,
-  outOf,
   withoutYear,
 } from "../words";
 
@@ -180,11 +178,10 @@ function WantTable({ wants }: { wants: ListedWant[] }) {
 }
 
 function WantRow({ want }: { want: ListedWant }) {
-  const { title, summary, progress, last_attempt: attempt } = want;
+  const { title, summary, last_attempt: attempt } = want;
   // A search, or a match while it is not matched yet.
   const last = attempt?.at ?? want.searched_at;
   const next = want.matched ? want.search_at : want.match_at;
-  const held = isShow(title.kind) ? `${progress.available} of ${outOf(progress)}` : summary.bytes > 0 && sizeLabel(summary.bytes);
   return (
     <>
       <TableRow rowStyle="plain" opens>
@@ -199,7 +196,7 @@ function WantRow({ want }: { want: ListedWant }) {
         </td>
         <td data-label="Profile">{title.profile_id}</td>
         <td className="num" data-label="In Library">
-          {held}
+          {summary.bytes > 0 && sizeLabel(summary.bytes)}
         </td>
         <td className="muted" data-label="Last try">
           {last && <Joined parts={[<When at={last} />, ...(attempt && attempt.outcome !== "shadowed" ? [ATTEMPT_OUTCOME_LABEL[attempt.outcome]] : [])]} />}
