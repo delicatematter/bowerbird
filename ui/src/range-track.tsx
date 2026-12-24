@@ -21,13 +21,13 @@ export function RangeScale() {
 export function RangeTrack({ range }: { range: LevelRange }) {
   const { bar, band, tick } = trackOf(range);
   return (
-    <span className="range-track" role="img" aria-label={sizeRange(range.min, range.max, "/h")}>
+    <span className="range-track" data-mark="track" role="img" aria-label={sizeRange(range.min, range.max, "/h")}>
       {MEASURES.map(({ gb, at }) => (
-        <span key={gb} className="range-measure" style={{ left: `${at}%` }} />
+        <span key={gb} className="range-measure" data-mark="tick" style={{ left: `${at}%` }} />
       ))}
-      <span className="range-bar" style={across(bar)} />
-      {band && <span className="range-band" style={across(band)} />}
-      {tick !== null && <span className="range-tick" style={{ left: `${tick}%` }} />}
+      <span className="range-bar" data-mark="range" style={across(bar)} />
+      {band && <span className="range-band" data-mark="band" style={across(band)} />}
+      {tick !== null && <span className="range-tick" data-mark="target" style={{ left: `${tick}%` }} />}
     </span>
   );
 }

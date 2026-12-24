@@ -1729,9 +1729,16 @@ td .field-error {
   /* Taller than the track already; the edge parts it from the range. */
   [data-mark="target"] {
     outline: 1px solid Canvas;
-    background: Highlight !important;
+    /* A browser may draw Highlight half clear: Canvas keeps the range from showing through. */
+    background: linear-gradient(Highlight 0 100%) Canvas !important;
   }
 
+  /* A file's place: a ring, so it reads on the line, the range and the target. */
+  [data-mark="dot"] {
+    border: 3px solid CanvasText;
+  }
+
+  [data-mark="band"],
   [data-mark="wanted"] {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
@@ -1751,6 +1758,22 @@ td .field-error {
   /* What lies on a bar (a frame's number, the editor's handles) takes the browser's own colors. */
   [data-mark] > :not([data-mark]) {
     forced-color-adjust: auto;
+  }
+
+  .organizer-row .dot-now::after {
+    border-color: CanvasText !important;
+    background: CanvasText !important;
+    forced-color-adjust: none;
+  }
+
+  .organizer-row .dot-was::after {
+    border-style: dashed !important;
+  }
+
+  .organizer-row .dot-to::after {
+    border-color: Highlight !important;
+    background: Highlight !important;
+    forced-color-adjust: none;
   }
 
   button.switch::before,
@@ -2430,15 +2453,14 @@ td .field-error {
   margin-block: 3px;
 }
 
-.size-slider-track::before,
+.size-slider-line,
 .size-slider-track > .size-slider-range {
   position: absolute;
   top: 4px;
   height: var(--space-3);
 }
 
-.size-slider-track::before {
-  content: "";
+.size-slider-line {
   right: 0;
   left: 0;
   border-radius: var(--radius-round);
@@ -4881,6 +4903,16 @@ table.rows td {
 
 table.rows th {
   background: none;
+}
+
+/* Long boxes side by side share the room alike, and shrink together where it is narrower than they are. */
+table.rows:has(input.text-long) {
+  table-layout: fixed;
+}
+
+/* The bin's. */
+table.rows:has(input.text-long) th:last-child {
+  width: var(--control);
 }
 
 table.rows td > .field-error {

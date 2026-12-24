@@ -74,7 +74,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Over:** queuing a second run; running every missed slot; waiting at launch for every Schedule; waiting one `when`, where a scan put off 6 hours at each restart might never run.
 **Because:** each run covers everything due, so a second one does the same work twice. A download client that started with Bowerbird has an hour to go on before a Download is judged stuck. The others cancel no Download and delete no media file at a launch:
 
-- `library_scan` finds what was added or removed while Bowerbird was down. It changes nothing on a Media path that is missing, unreadable or empty ([library.md](library.md#the-unmounted-disk-guard-refuses-one-media-path-not-the-scan)), as a disk not mounted yet is.
+- `library_scan` finds what was added or removed while Bowerbird was down. It changes nothing on a Media path that is not loaded ([library.md](library.md#the-unmounted-disk-guard-refuses-one-media-path-not-the-scan)), as a disk not mounted yet is.
 - `watch_sync` keeps the plays it has when a Jellyfin or Plex does not answer.
 - `prowlarr_sync` changes nothing unless Prowlarr gives its whole list.
 - `title_refresh` keeps what is stored when a lookup fails.

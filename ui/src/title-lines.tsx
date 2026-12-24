@@ -210,8 +210,20 @@ function FilmDownload({ download, name }: { download: DownloadProgress; name?: s
   return (
     <div className="release-download">
       {name && <ReleaseName name={name} />}
-      <div className="bar" role="progressbar" aria-label="Download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(live.progress * 100)}>
-        <div className={live.state === "queued" ? "bar-fill queued" : "bar-fill fetching"} style={{ width: `${live.progress * 100}%` }} />
+      <div
+        className="bar"
+        data-mark="track"
+        role="progressbar"
+        aria-label="Download"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(live.progress * 100)}
+      >
+        <div
+          className={live.state === "queued" ? "bar-fill queued" : "bar-fill fetching"}
+          data-mark={live.state === "queued" ? "queued" : "fetching"}
+          style={{ width: `${live.progress * 100}%` }}
+        />
       </div>
       <span className="type-small tone-info">
         {downloadLine(live, now)}
