@@ -183,7 +183,7 @@ async fn a_change_of_match_drops_the_old_searches_and_searches_again() {
 
 /// The poll is an hour, so only a wake searches before the next one. No Tracker until the
 /// change, so the first round spends no search the pacer would count.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_change_of_match_wakes_the_worker() {
     let h = Harness::new(|settings| EngineSettings {
         poll_interval_seconds: 3600,
