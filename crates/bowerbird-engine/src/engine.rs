@@ -13,10 +13,10 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
     DownloadClient, DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress, DownloadState,
-    EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol, LinkRefusal,
-    LinkTried, NameChecks, Picture, Placed, PlacementMethod, Processed, RemoveFiles, Retire,
-    SearchQuery, SourcePath, StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread,
-    cannot_read, past_the_cache, unchecked,
+    EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol, NameChecks,
+    Picture, Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath,
+    StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread, cannot_read, past_the_cache,
+    unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -371,62 +371,6 @@ pub struct FolderCheck {
     /// is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub save_path_unknown: Option<String>,
-    /// The filesystem kind there, read without writing, in Shadow too. Absent with no folder
-    /// or an overlap.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub filesystem: Option<FilesystemFound>,
-    /// Only when asked for, and the folder is there and overlaps nothing.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hardlink: Option<HardlinkCheck>,
-}
-
-/// Whether a Media path takes files, and the download client's can be hard linked into it.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub struct HardlinkCheck {
-    pub state: HardlinkState,
-    /// How to fix a `refused`, or why a `not_checked` is not known.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum HardlinkState {
-    /// A trial file or a finished download's file was linked, and the link removed.
-    Works,
-    /// The link was refused, so each file placed is a second copy; or the Media path takes no
-    /// file.
-    Refused,
-    /// Not known: nothing was tried.
-    NotChecked,
-    /// A placement shares the file's blocks, so it links nothing.
-    NotNeeded,
-}
-
-impl From<HardlinkState> for HardlinkCheck {
-    fn from(state: HardlinkState) -> Self {
-        Self {
-            state,
-            reason: None,
-        }
-    }
-}
-
-impl HardlinkCheck {
-    fn not_checked(why: impl Into<String>) -> Self {
-        Self {
-            state: HardlinkState::NotChecked,
-            reason: Some(why.into()),
-        }
-    }
-}
-
-/// A folder's filesystem kind, as `statfs` names it.
-#[derive(Debug, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
-pub struct FilesystemFound {
-    pub kind: bowerbird_core::FilesystemPreset,
-    /// `statfs` named no kind Bowerbird knows, so `kind` is Plain, which is always safe.
-    pub unsure: bool,
 }
 
 async fn folder_exists(path: &Path) -> bool {
@@ -831,7 +775,6 @@ impl Engine {
                 ..FolderCheck::default()
             };
         }
-        let filesystem = Some(self.filesystem_found(&path).await);
         let (found, error) = if self.probes() {
             match self.inner.plugins.placer.probe(path).await {
                 Ok(found) => (Some(found), None),
@@ -846,8 +789,6 @@ impl Engine {
             error,
             overlaps: None,
             save_path_unknown,
-            filesystem,
-            hardlink: None,
         }
     }
 
@@ -878,94 +819,6 @@ impl Engine {
             error: (!folder).then(|| NO_FOLDER.to_owned()),
             overlaps,
             ..FolderCheck::default()
-        }
-    }
-
-    /// Whether a new download can be hard linked into the Media path at `path`, as a placement
-    /// there would: with a trial file in the folder its downloads are saved in, then with a
-    /// file it finished, which can be another user's. Recorded nowhere.
-    pub async fn check_hardlink(&self, path: PathBuf) -> HardlinkCheck {
-        if !self.probes() && !self.in_setup().await {
-            return HardlinkCheck::not_checked("Shadow writes nothing to a Media path");
-        }
-        let library = self.inner.library_config.library();
-        let media_path = (library.iter())
-            .flat_map(|library| &library.media_paths)
-            .find(|media_path| media_path.path == path);
-        let methods = media_path
-            .map(|media_path| media_path.storage.methods().to_vec())
-            .unwrap_or_else(|| bowerbird_core::Storage::default().methods().to_vec());
-        let Some(client) = (self.inner.plugins.download_client)() else {
-            return HardlinkCheck::not_checked("there is no download client");
-        };
-        let files = match client.finished_files().await {
-            Ok(files) => files,
-            Err(error) => return HardlinkCheck::not_checked(error.message),
-        };
-        // One Bowerbird cannot see leaves the finished files to try.
-        let own = media_path.and_then(bowerbird_core::MediaPath::own_download_folder);
-        let saves_in = client.save_path(own).await.ok().flatten();
-        let placer = self.inner.plugins.placer.clone();
-        let tried = tokio::task::spawn_blocking(move || {
-            let own = saves_in.map(|folder| placer.try_hardlink(&folder, &path, &methods));
-            if let Some(Ok(LinkTried::Shares | LinkTried::Refused(_))) = own {
-                return own;
-            }
-            let seen: Vec<PathBuf> = files.into_iter().filter(|file| file.is_file()).collect();
-            // One on the Media path's own filesystem, if any: only that one can be linked.
-            let beside = (seen.iter())
-                .find(|file| placer.same_filesystem(file, &path).unwrap_or(false))
-                .or(seen.first());
-            let theirs = beside.map(|file| placer.try_hardlink(file, &path, &methods));
-            match (&own, &theirs) {
-                // Where new downloads go, the trial file knows better than an old file elsewhere;
-                // whose they are, only the client's file tells.
-                (Some(Ok(_)), theirs)
-                    if !matches!(theirs, Some(Ok(LinkTried::Refused(LinkRefusal::Owner)))) =>
-                {
-                    own
-                }
-                _ => theirs,
-            }
-        })
-        .await;
-        match tried {
-            Ok(Some(Ok(LinkTried::Works))) => HardlinkState::Works.into(),
-            Ok(Some(Ok(LinkTried::Shares))) => HardlinkState::NotNeeded.into(),
-            Ok(Some(Ok(LinkTried::Refused(refusal)))) => HardlinkCheck {
-                state: HardlinkState::Refused,
-                reason: Some(refusal.fix().to_owned()),
-            },
-            Ok(Some(Err(error))) => HardlinkCheck::not_checked(error.to_string()),
-            Ok(None) => HardlinkCheck::not_checked(
-                "Bowerbird cannot write to the download client's folder, and sees no finished \
-                 download to try it with",
-            ),
-            Err(error) => HardlinkCheck::not_checked(error.to_string()),
-        }
-    }
-
-    /// Whether setup still asks. A failed read is logged and says no.
-    async fn in_setup(&self) -> bool {
-        let media_paths = self.inner.library_config.media_paths();
-        let read = (self.inner.store)
-            .call(move |c| onboarding::setup_unfinished(c, media_paths))
-            .await;
-        read.unwrap_or_else(|error| {
-            tracing::error!(%error, "reading whether setup is unfinished");
-            false
-        })
-    }
-
-    async fn filesystem_found(&self, path: &Path) -> FilesystemFound {
-        let (placer, path) = (self.inner.plugins.placer.clone(), path.to_owned());
-        let name = tokio::task::spawn_blocking(move || placer.filesystem_name(&path))
-            .await
-            .unwrap_or_default();
-        let kind = bowerbird_core::FilesystemPreset::of_filesystem(&name);
-        FilesystemFound {
-            kind: kind.unwrap_or_default(),
-            unsure: kind.is_none(),
         }
     }
 
@@ -1322,40 +1175,6 @@ impl Engine {
             "{} · {line} Media path {media_path_id}",
             fault.as_str()
         ))
-    }
-
-    /// Raises the one `hardlink_refused` for a second copy, or closes it once a file placed in
-    /// the same Media path took no space of its own.
-    async fn hardlink_refused(&self, media_path_id: &MediaPathId, placed: &Placed) {
-        let refusal = placed.copied_because;
-        if refusal.is_none()
-            && matches!(placed.method, PlacementMethod::Copy | PlacementMethod::Move)
-        {
-            return;
-        }
-        let library = self.inner.library_config.library();
-        let Some(media_path) =
-            library.and_then(|l| Some(l.media_path(media_path_id)?.path.clone()))
-        else {
-            return;
-        };
-        let logged = (self.inner.store)
-            .call(move |c| {
-                let transaction = c.transaction()?;
-                let path = media_path.to_string_lossy();
-                let logged = warning::hardlink_refused(&transaction, &path, refusal)?;
-                transaction.commit()?;
-                Ok(logged)
-            })
-            .await;
-        match logged {
-            Ok(logged) => {
-                if let Some(event) = logged {
-                    self.inner.bus.publish(event);
-                }
-            }
-            Err(error) => tracing::error!(%error, "recording whether hard links work"),
-        }
     }
 
     /// Raises the Media path's `media_path_full`: it had no room for `source`.
@@ -7848,10 +7667,9 @@ impl Engine {
         if stop.load(Ordering::Relaxed) {
             return Placing::Canceled;
         }
-        let methods = media_path.storage.methods().to_vec();
         // Only a file made in the Unpack folder moves: a Download's keeps seeding.
         let moving: Vec<PlacementMethod> = std::iter::once(PlacementMethod::Move)
-            .chain(methods.iter().copied())
+            .chain(PlacementMethod::ORDER)
             .collect();
         let held_ids: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
         // A Part skipped since the grab is not placed.
@@ -8425,7 +8243,11 @@ impl Engine {
                     destination,
                     (&guard, &media_path_id, &placed_path),
                     retiring,
-                    if made.is_some() { &moving } else { &methods },
+                    if made.is_some() {
+                        &moving
+                    } else {
+                        &PlacementMethod::ORDER
+                    },
                 )
                 .await
             {
@@ -9213,10 +9035,7 @@ impl Engine {
             "placed a file"
         );
         let error = match placed {
-            Ok(placed) => {
-                self.hardlink_refused(media_path_id, &placed).await;
-                return Ok(placed);
-            }
+            Ok(placed) => return Ok(placed),
             Err(error) => error,
         };
         if !still_loaded(guard, media_path_id).await {

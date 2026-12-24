@@ -7,13 +7,12 @@ import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { AskDelete } from "../delete";
 import { useRefusal } from "../form-hold";
-import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, Spinner, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
+import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { SWITCH_PATH } from "../compare";
 import { NotFound } from "../not-found";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { BrowseFolder } from "../folder-pick";
 import { Link, redirect, useLocation } from "../router";
-import { foundFor, probeOf, type Probed, type Settled } from "../filesystem-probe";
 import { RULE_KINDS, defaultKey, kindSwitched, kindsWord, libraryChanges, libraryWithout, movedPast, put, tagsOf, tagsText, takes, withRulesOf, type RuleKind } from "../placement-rules";
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
@@ -30,7 +29,7 @@ import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { ConnectButton } from "../connect-button";
 import { askRow, reachedAsked, useReachTest } from "../reach";
-import { AskedMark, AskingButton, ButtonPrimary, ButtonSecondary } from "../button";
+import { ButtonPrimary, ButtonSecondary } from "../button";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -38,7 +37,6 @@ import type {
   ConfigListOutput,
   ConfigSchemaOutput,
   Field,
-  FilesystemPreset,
   Item,
   JellyfinTestOutput,
   MediaPathStatus,
@@ -54,11 +52,9 @@ import type {
 import {
   CERTIFICATE_WORDS,
   EXPLAIN_LABEL,
-  FILESYSTEM_LABEL,
   FOLDER_STATE_LABEL,
   SWITCH_TO_ACTIVE,
   UNSORTED_LABEL,
-  PROBE_LABEL,
   NOT_SET,
   NOT_VALID_YAML,
   OIDC,
@@ -875,8 +871,8 @@ type Placed = {
   changed?: boolean;
 };
 
-/** What setup says of a Media path: its folder's state now, the filesystem of one that is found, what Radarr and Sonarr have there, and what refused it. */
-export type SaidOfPath = { state?: ReactNode; filesystem?: FilesystemPreset; theirs?: ReactNode; refused?: ReactNode };
+/** What setup says of a Media path: its folder's state now, what Radarr and Sonarr have there, and what refused it. */
+export type SaidOfPath = { state?: ReactNode; theirs?: ReactNode; refused?: ReactNode };
 
 /** One Kind's column: the Media paths with a rule for it, in Config's order, then its Default. */
 type Column = { kind: string; cards: Placed[]; defaultId?: string; fallback?: Placed };
@@ -1148,24 +1144,16 @@ export function MediaPaths(props: {
   );
 }
 
-/** The word for a filesystem that shares blocks: every one but Plain. */
-const sharesBlocks = (filesystem?: FilesystemPreset | null) => (filesystem && filesystem !== "plain" ? { word: FILESYSTEM_LABEL[filesystem], tip: "storage.shares_blocks" } : undefined);
-
-type Method = { word: string; tip?: string; detail?: string; trouble?: string };
-
-/** A Media path's filesystem where it shares blocks, or why nothing can be put there; nothing for a hard link. */
-function methodOf(status?: MediaPathStatus): Method | undefined {
-  // The server gives no effective methods only to a Media path its probe found read-only.
-  const first = status?.effective_methods[0];
-  const probe = status?.probe;
-  if (status !== undefined && first === undefined) return { word: FOLDER_STATE_LABEL.read_only, detail: probe?.error ?? undefined, trouble: "trouble" };
-  if (probe?.error) return { word: FOLDER_STATE_LABEL.failed, detail: probe.error, trouble: "trouble" };
-  return first === "block_share" || first === "reflink" ? sharesBlocks(status?.storage.filesystem) : undefined;
+/** Why nothing can be put in a Media path. */
+function troubleOf(status?: MediaPathStatus): { word: string; detail?: string } | undefined {
+  const error = status?.probe?.error ?? undefined;
+  if (status?.read_only) return { word: FOLDER_STATE_LABEL.read_only, detail: error };
+  return error ? { word: FOLDER_STATE_LABEL.failed, detail: error } : undefined;
 }
 
-/** Its scan's refusal, as the Library head reads it, then `methodOf`. In setup, its folder's state now. */
+/** Its scan's refusal, as the Library head reads it, then `troubleOf`. In setup, its folder's state now. */
 function PathState({ entry: { id, status, said }, suffix }: { entry: Placed; suffix: string }) {
-  const method: Method | undefined = said?.state ? sharesBlocks(said.filesystem) : methodOf(status);
+  const trouble = said?.state ? undefined : troubleOf(status);
   const refused = !said?.state && status?.refused && !status.scanning ? status.refused : undefined;
   return (
     <>
@@ -1176,10 +1164,10 @@ function PathState({ entry: { id, status, said }, suffix }: { entry: Placed; suf
           <Help text={scanRefusalWords(refused)} about={`${refusalLabel(refused)} on ${id}${suffix}`} />
         </span>
       )}
-      {method && (
+      {trouble && (
         <span className="nowrap media-method">
-          <span className={method.trouble}>{method.word}</span>
-          <Help tip={method.tip} text={method.detail} about={`${method.word} on ${id}${suffix}`} />
+          <span className="trouble">{trouble.word}</span>
+          <Help text={trouble.detail} about={`${trouble.word} on ${id}${suffix}`} />
         </span>
       )}
     </>
@@ -1436,7 +1424,7 @@ function DefaultPicks(props: { kind: string; words: string; entry?: Placed; plac
           <span className="row-name">{other.id}</span>
           {other.path && <PathName path={other.path} />}
           <span className="muted">
-            {[methodOf(other.status)?.word, otherKinds(kind, other)].filter(Boolean).join(" · ")}
+            {[troubleOf(other.status)?.word, otherKinds(kind, other)].filter(Boolean).join(" · ")}
           </span>
         </button>
       ))}
@@ -1486,30 +1474,7 @@ function TrayCard(props: {
 
 const BLANK_MEDIA_PATH = { id: "", path: "" };
 
-const FILESYSTEM = "storage.filesystem";
 const DOWNLOAD_FOLDER = "download_folder";
-
-function ProbeMark({ probed }: { probed?: Probed }) {
-  switch (probed?.state) {
-    case undefined:
-      return null;
-    case "running":
-      return <Spinner label={PROBE_LABEL.running} />;
-    case "found":
-      return (
-        <span className="probe-found" role="img" aria-label={PROBE_LABEL.found}>
-          ✓
-        </span>
-      );
-    case "unsure":
-      return (
-        <span className="nowrap">
-          {PROBE_LABEL.unsure}
-          <Help tip="storage.unsure" about={PROBE_LABEL.unsure} />
-        </span>
-      );
-  }
-}
 
 /**
  * Add (no `id`) or edit one Media path, where `put` puts it: the save changes that one, not the others. `onDone` says
@@ -1570,9 +1535,6 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const lookup = errorLookup(
     errors.filter((error) => error.field.startsWith(`${own}.`)).map((error) => ({ ...error, field: error.field.slice(own.length + 1) })),
   );
-  // A saved filesystem stands for its folder; any other is probed for by itself.
-  const [settled, setSettled] = useState<Settled | undefined>(() => (at(before, FILESYSTEM) ? { folder: folderOf(String(at(before, "path") ?? "")), probed: false } : undefined));
-  const [pressed, setPressed] = useState(false);
   const access: Access = {
     read: (key) => ({ value: at(value, key), original: at(adding ? value : before, key) }),
     write: (key, next) => write(withAt(value, key, next) as Record<string, unknown>),
@@ -1585,31 +1547,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
           <Input field={input.field} value={input.value} disabled={input.disabled} label={input.field.key} describedBy={input.describedBy} errors={input.errors} onChange={input.onChange} />
           <BrowseFolder folder={folder} label={input.field.key} disabled={input.disabled} onPick={input.onChange} />
         </>
-      ) : input.field.key !== FILESYSTEM ? undefined : (
-        <span className="probe-line">
-          <Input field={input.field} value={input.value} disabled={input.disabled} label={input.field.key} describedBy={input.describedBy} errors={input.errors} onChange={(kind) => (setSettled({ folder, probed: false }), input.onChange(kind))} />
-          <span className="probe-state">
-            <ProbeMark probed={probed} />
-            {!probed && (unanswered || (settled && !settled.probed && (folder === "" || settled.folder === folder))) && (
-              <AskingButton
-                waits={pressed}
-                disabled={folder === "" || input.disabled}
-                onClick={() => {
-                  if (pressed) return;
-                  setPressed(true);
-                  void recheck([folder]).then(() => {
-                    setPressed(false);
-                    setSettled((was) => (was?.folder === folder ? undefined : was));
-                  });
-                }}
-              >
-                {PROBE_LABEL.probe}
-              </AskingButton>
-            )}
-            {unanswered && <AskedMark asked={{ ok: false, reason: checks[folder]?.error }} held={pressed} />}
-          </span>
-        </span>
-      ),
+      ) : undefined,
   };
   // A save without both defaults is refused, so one the Library lacks is picked here, adding or editing.
   const unset = was.length === 0 ? [] : props.defaults.filter((child) => !listed(at(base, child.key)));
@@ -1621,9 +1559,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
     fresh: true,
     media_paths: [...was.map(idOf), ...(id === "" || listed(id) ? [] : [id])],
   };
-  const storage = field.fields.find((child) => child.key === "storage");
   const placementField = field.fields.find((child) => child.key === "placement");
-  const filesystem = storage?.fields.find((child) => child.key === FILESYSTEM);
   const rules = (Array.isArray(at(value, "placement")) ? at(value, "placement") : []) as PlacementRule[];
   // A rule with no Tag takes its whole Kind, as the Default does: the engine would make this one the Default.
   const kept = (Array.isArray(at(before, "placement")) ? at(before, "placement") : []) as PlacementRule[];
@@ -1659,20 +1595,11 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const nameError = nameRefused ?? lookup.errorOf("id");
   const typedFolder = at(value, "path");
   const folder = folderOf(typeof typedFolder === "string" ? typedFolder : "");
-  const { checks, check, recheck } = useFolderCheck([folder], () => (adding ? undefined : id));
-  const probed = probeOf(folder, checks[folder], settled);
-  const unanswered = checks[folder]?.failed === true;
+  const { checks, check } = useFolderCheck([folder], () => (adding ? undefined : id));
   const typedDownloads = at(value, DOWNLOAD_FOLDER);
   const downloads = folderOf(typeof typedDownloads === "string" ? typedDownloads : "");
   const downloadCheck = useFolderCheck([downloads], () => undefined, true);
   const downloadOverlaps = overlapOf(downloadCheck.checks[downloads], false);
-  const found = foundFor(folder, checks[folder], settled);
-  useEffect(() => {
-    if (!found) return;
-    setSettled({ folder, probed: true });
-    // Plain is what none means, so finding it where none is saved changes nothing.
-    if (found !== (at(value, FILESYSTEM) ?? "plain")) write(withAt(value, FILESYSTEM, found) as Record<string, unknown>);
-  }, [folder, found]);
   const savedHere = folder !== "" && folder === props.folder;
   const overlaps = overlapOf(checks[folder], savedHere);
   // As onboarding's step: a folder is added or moved only once it is found and overlaps nothing (BEHAVIORS 8.10).
@@ -1716,7 +1643,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
           </div>
         )}
         {field.fields
-          .filter((child) => child !== storage && child !== placementField && child.key !== "id")
+          .filter((child) => child !== placementField && child.key !== "id")
           .map((child) =>
             child.key === "path" ? (
               <div key={child.key} onBlur={() => check(folder)}>
@@ -1738,7 +1665,6 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
               <FieldEditor key={child.key} field={child} access={access} />
             ),
           )}
-        {filesystem && <FieldEditor field={filesystem} access={access} />}
         {placementField && (
           <Rules
             field={placementField}

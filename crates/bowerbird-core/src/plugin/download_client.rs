@@ -52,12 +52,6 @@ pub trait DownloadClient: Send + Sync {
     /// Every Download in the client's own category, in one call.
     fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>>;
 
-    /// The largest file of each of the last few Downloads the client finished, newest first, in
-    /// any category: only to try whether its files can be hard linked.
-    fn finished_files(&self) -> BoxFuture<'_, Result<Vec<PathBuf>, OperationError>> {
-        Box::pin(std::future::ready(Ok(Vec::new())))
-    }
-
     /// Why the Download gets no bytes, in the client's words, such as its Tracker's error;
     /// `None` when the client says nothing is wrong. Asked only of a Stuck Download.
     fn why_stuck<'a>(

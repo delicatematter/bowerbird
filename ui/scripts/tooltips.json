@@ -40,8 +40,6 @@
   "library: media_paths.placement": "Add a rule to take new Titles by Kind and Tags.",
   "library: media_paths.placement.kind": "Film or show.",
   "library: media_paths.placement.tags": "The Title must have all these Tags.",
-  "library: media_paths.storage": "How files are put here.",
-  "library: media_paths.storage.filesystem": "The filesystem this path is on.",
   "plex_server: sync_watch_data": "Reads what was watched in Plex.",
   "plex_server: token": "The `X-Plex-Token` of the account to read plays from.",
   "plex_server: url": "Plex's address, like `http://plex:32400`.",

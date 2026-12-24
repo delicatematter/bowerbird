@@ -463,22 +463,6 @@ impl Engine {
         if std::fs::symlink_metadata(&staging).is_ok() {
             self.remove_copy(&to_dir, &staging).await;
         }
-        // Never a hard link: the old file is deleted once the copy is checked.
-        let mut methods: Vec<PlacementMethod> = to
-            .storage
-            .methods()
-            .iter()
-            .copied()
-            .filter(|m| {
-                matches!(
-                    m,
-                    PlacementMethod::BlockShare | PlacementMethod::Reflink | PlacementMethod::Copy
-                )
-            })
-            .collect();
-        if methods.is_empty() {
-            methods.push(PlacementMethod::Copy);
-        }
         let copy = staging.join(moved.path.as_str());
         // The placing name lives in the Task's own folder, removed whole: any id names it.
         let job = JobId::generate();
@@ -488,7 +472,7 @@ impl Engine {
             SourcePath::in_folder(&moved.folders.0, source),
             destination,
             &job,
-            &methods,
+            &PlacementMethod::APART,
             None,
         );
         let Some(placed) = unless_stalled(placing, writing).await else {
@@ -1503,7 +1487,7 @@ pub(crate) mod testing {
     use bowerbird_core::plugin::DownloadClient;
     use bowerbird_core::store::Store;
     use bowerbird_core::{
-        EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, Revision, Scope, Storage,
+        EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, Revision, Scope,
     };
     use bowerbird_library::{LibraryConfig, NewMediaFile};
     use bowerbird_profiles::Profiles;
@@ -1543,7 +1527,6 @@ pub(crate) mod testing {
                     id: MediaPathId::new(*id),
                     path: path.clone(),
                     download_folder: None,
-                    storage: Storage::default(),
                     placement: Vec::new(),
                 })
                 .collect(),

@@ -349,7 +349,7 @@ fn identity(path: &Path) -> Option<(u64, u64)> {
 mod tests {
     use std::os::unix::fs::symlink;
 
-    use bowerbird_core::{MediaPath, Storage};
+    use bowerbird_core::MediaPath;
 
     use super::*;
 
@@ -361,7 +361,6 @@ mod tests {
                     id: MediaPathId::new(*id),
                     path: path.clone(),
                     download_folder: None,
-                    storage: Storage::default(),
                     placement: Vec::new(),
                 })
                 .collect(),

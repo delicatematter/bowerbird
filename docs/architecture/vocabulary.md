@@ -361,11 +361,9 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Placement | `Placement` | `placement` | One file put at a destination in one step, by the first Placement method that works. Not a Placement rule. |
-| Hardlink check | `HardlinkCheck`, `HardlinkState`, `LinkTried`, `LinkRefusal` | `hardlink`: `works`, `refused`, `not_checked`, `not_needed` | Whether a Media path takes files, and a trial file and one the download client finished can be hard linked into it. |
 | Placement method | `PlacementMethod` | `method` | How a file got there: `block_share`, `reflink`, `hardlink`, `copy`, or `move` (only from an Unpack folder). |
-| Storage, filesystem preset | `Storage`, `FilesystemPreset` | `storage`, `filesystem` | The Placement methods tried on a path, in order. A preset (`zfs`, `btrfs`, `xfs`, `plain`) names an order; `plain` when unset. Not the Store. |
-| Probe | `StorageProbe`, `Placer::probe`, `MediaPathProbe` | `media_path_storage`, `read_only` | Placing a small file once by each method in a Media path, to learn what works there and whether it can be written. Never run in Shadow. |
-| Folder check | `Engine::check_folder`, `FolderCheck`, `FilesystemFound`; UI `FOLDER_STATE_LABEL`, `PROBE_LABEL` | `media_path_check`, `folder`, `overlaps`, `filesystem` (`kind`, `unsure`) | A Probe of a typed folder before it is a Media path, recorded nowhere. In Shadow it only looks at the folder and names its filesystem. With `downloads`, the folder is a Download folder, and it says only whether it is found and what it overlaps. |
+| Probe | `StorageProbe`, `Placer::probe`, `MediaPathProbe` | `media_path_storage`, `read_only` | Placing a small file once by each method in a Media path, to learn whether it can be written. What works there is only listed: a Placement tries again for each file. Never run in Shadow. |
+| Folder check | `Engine::check_folder`, `FolderCheck`; UI `FOLDER_STATE_LABEL` | `media_path_check`, `folder`, `overlaps` | A Probe of a typed folder before it is a Media path, recorded nowhere. In Shadow it only looks at the folder. With `downloads`, the folder is a Download folder, and it says only whether it is found and what it overlaps. |
 | Folder list | `FolderList`, `FolderListOutput`; UI `BrowseFolder` | `folder_list` | The names of the folders in one folder on the server, to pick a Media path's folder with Browse. |
 | Guard | `bowerbird_library::guard`, `Guard`, `Clearance`, `Overwrite` | `guard` | The one way a file under a Media path is deleted or placed. [file-safety.md](file-safety.md). |
 | Own folders, overlap | `OwnFolders`, `Overlap` | `overlap` | Bowerbird's own folders, which no Media path may hold or lie in. |

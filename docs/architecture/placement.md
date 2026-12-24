@@ -4,10 +4,10 @@ Placement decides which Media path a finished download goes to, how its bytes ge
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/placement-dark.svg">
-  <img src="../diagrams/placement-light.svg" alt="Where and how a file is placed. The Media path is the one the Title already has files in, else the one a person picked, else the first with a matching rule, else the default for films or for shows. A read-only Media path is refused before anything is downloaded. After the download, a set of numbered pieces that is not certain, or one disc alone, is refused. Then the methods of the saved filesystem are tried in order: ZFS shares blocks, btrfs and XFS reflink, and all fall back to a hardlink, then a copy.">
+  <img src="../diagrams/placement-light.svg" alt="Where and how a file is placed. The Media path is the one the Title already has files in, else the one a person picked, else the first with a matching rule, else the default for films or for shows. A read-only Media path is refused before anything is downloaded. After the download, a set of numbered pieces that is not certain, or one disc alone, is refused. Then each way of placing it is tried in order: a hardlink, a reflink, a copy by the kernel, a plain copy.">
 </picture>
 
-The Media path is chosen first, before any download, so a Title that cannot be placed never costs one. The way the bytes move is chosen last, from the filesystem saved for that Media path. In between, a download in pieces must prove it is one whole film.
+The Media path is chosen first, before any download, so a Title that cannot be placed never costs one. The way the bytes move is chosen last, by trying the cheapest first. In between, a download in pieces must prove it is one whole film.
 
 ## Which Media path
 
@@ -55,25 +55,20 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 
 ## How the bytes get there
 
-| Saved filesystem | Methods, in order |
-|---|---|
-| `zfs` | `block_share`, `hardlink`, `copy` |
-| `btrfs`, `xfs` | `reflink`, `hardlink`, `copy` |
-| `plain` (ext4 and the rest; used when nothing is saved) | `hardlink`, `copy` |
-
-### The saved kind places, else Plain
-**Chose:** a Media path's `storage.filesystem` decides its Placement methods; unset is `plain`.
+### The method is found by trying, for each file
+**Chose:** one order everywhere, `PlacementMethod::ORDER`: `hardlink`, `reflink` (`FICLONE`), `block_share` (`copy_file_range`), `copy`. The first that works places the file, and `fell_back` keeps why each before it did not.
+- A Move to across filesystems uses `PlacementMethod::APART`, the same without `hardlink`. On one filesystem the file is renamed, so a copy is made only where a link cannot reach, and the old name is deleted once the copy is checked.
+- `reflink` goes on to the next method on any error but a full disk, since each filesystem refuses in its own way. ZFS answers `EAGAIN` for data not on disk yet, so that one is tried three times, two seconds apart. A `copy` never goes on.
 - `serve` still writes a 64 KiB file in each Media path at startup, after its path changes, and every ten minutes while it fails or is read-only. That is only to find a read-only mount: `statvfs` first, else the write that fails.
-- The editor probes a folder with no saved kind by itself, from the same `media_path_check` that says the folder is there, and setup fills in what each root folder's check found (`filesystem-probe.ts`). It reads `statfs` without writing, in Shadow too (`FolderCheck::filesystem`), and `FilesystemPreset::of_filesystem` maps it. Saving is what keeps it.
 
-**Over:** using what the probe found when Config was silent, which made placement depend on a write nobody saw; defaulting to ZFS, which left ext4 doing silent kernel copies.
-**Because:** a person sees and saves the kind that decides placement. The cost: an install that never saved a kind loses block sharing on ZFS until each Media path is opened and saved. `statfs` names the filesystem only on Linux; elsewhere a probe reads Unsure.
-**Revisit if:** a filesystem shows cheaply whether one file's blocks are shared.
+**Over:** a filesystem saved for each Media path, found by a probe or picked by hand.
+**Because:** a refused method costs one system call, and the saved filesystem was wrong as soon as the disk under the path changed, or was never saved.
+**Revisit if:** a refused method is ever slow.
 
 ### A typed folder is checked by the real probe
-**Chose:** `media_path_check` runs the Media path probe on a folder not saved yet and records nothing. In Shadow it only looks for the folder and names its filesystem.
+**Chose:** `media_path_check` runs the Media path probe on a folder not saved yet and records nothing. In Shadow it only looks for the folder.
 **Over:** a check that only reads, by `statfs` and permissions.
-**Because:** only writing a file tells a read-only mount from a writable one, so a folder that takes no write reads Read-only before it is saved. The method shown comes from the saved kind, not this probe. The probe removes its files.
+**Because:** only writing a file tells a read-only mount from a writable one, so a folder that takes no write reads Read-only before it is saved. The probe removes its files.
 **Revisit if:** writing into a folder a person only typed, during setup, is ever unwelcome.
 
 ### Browse lists any folder the process can read
@@ -82,28 +77,21 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Because:** a Media path may be anywhere, and a signed-in person or a Token may already save any folder as one. A local folder of 50,000 entries took 34 ms, while a network share that is gone may never answer, so the bound is time.
 **Revisit if:** accounts get different rights.
 
-### A refused hardlink is found by making one
-**Chose:** `media_path_check` with `hardlink` writes a trial file in the Media path, then links one from the folder the download client saves in, then a file the client finished. Each has a throwaway name and is removed. During setup it runs in Shadow too. A placement that copied sets `Placed::copied_because`, which raises the one `hardlink_refused` Warning.
-**Over:** comparing user ids, groups and modes; only a finished file, which a new client does not have.
-**Because:** Linux's `protected_hardlinks` refuses a link to a file this user neither owns nor may write, and the kernel's answer also covers ACLs and mapped ids. The refusal is `EPERM`, which a filesystem without hardlinks gives too, so a file of Bowerbird's own is linked beside it to tell them apart. `EXDEV` is another mount, even of the same filesystem. Each cause has its own fix, `LinkRefusal::fix`.
-- Bowerbird owns the trial file, so only a finished file shows an `Owner` refusal. With none yet, the Warning after the first copy says it.
-- The client's folder need not be writable for anything else, so when it is not, the finished file is tried alone.
-
-### `block_share` on ZFS, `reflink` on btrfs and XFS
-**Chose:** the `zfs` preset uses `copy_file_range` in rounds that follow ZFS's records; `btrfs` and `xfs` use `FICLONE`.
-**Over:** one method for every filesystem.
-**Because:** `FICLONE` fails between ZFS datasets with `EXDEV`, and `copy_file_range` falls back to a copy without saying so.
+### `reflink`, then `block_share`
+**Chose:** `FICLONE` first, then `copy_file_range` in rounds that follow ZFS's records.
+**Over:** either one alone.
+**Because:** `FICLONE` shares every block or fails, but it fails between ZFS datasets with `EXDEV`. `copy_file_range` can share between them, and copies the bytes without saying so when it does not.
 - ZFS shares blocks only when a round starts on a record boundary and covers whole records. So a round is the whole file or a multiple of 1 GiB.
 - Rounds of 2 GiB − 4 KiB, measured on ZFS 2.4.5, silently made full copies: a 3 GiB file took 1968 ms copied against 15 ms shared.
 - On btrfs and XFS `FICLONE` shares every block or fails, so a fallback shows in `fell_back`.
 
 **Revisit if:** ZFS clones across datasets with `FICLONE`.
 
-### Block sharing before hardlink
-**Chose:** in every preset that shares blocks, the sharing method comes before `hardlink`, then `copy`.
-**Over:** hardlink first, as Sonarr and Radarr do.
-**Because:** a hardlinked Library file is the seeding file, so a Processor or a tag edit changes both. A block-shared copy is independent and costs no space on ZFS.
-**Revisit if:** block sharing turns out slow or unreliable on ZFS.
+### Hardlink before block sharing
+**Chose:** `hardlink` first, also where blocks could be shared.
+**Over:** block sharing first, which leaves two independent files.
+**Because:** a link is instant on every filesystem and says for certain that no space was taken. Bowerbird never writes into a placed file, only renames and removes it, so the seeding download stays as it is.
+**Revisit if:** Bowerbird writes tags or anything else into a placed file: it would change the seeding file.
 
 ### Report the method tried, not proof of sharing
 **Chose:** `block_share` means `copy_file_range` succeeded. Between two ZFS pools it is never tried: it falls back with the two pool names, and the next method places the file.

@@ -46,7 +46,7 @@ services:
       - ./cache:/cache
       # The key that opens the secrets. Back it up apart from them.
       - ./key:/key
-      # Your films and shows. qBittorrent must see it at the same path.
+      # Your films and shows, and qBittorrent's folder. qBittorrent must see it at the same path.
       - /path/to/media:/media
 ```
 
@@ -69,7 +69,9 @@ docker run -d --name bowerbird --restart unless-stopped \
 
 There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.5`. A single release, like `v0.5.0`, is kept for 90 days only.
 
-qBittorrent must already run beside it. Give it its own folder in your media, like `/media/incoming`, outside the library folders.
+qBittorrent must already run beside it. Bowerbird must see qBittorrent's folder at the same path qBittorrent uses. The simplest is a folder in your media, like `/media/incoming`, outside the library folders. If it is somewhere else, mount it too. Bowerbird asks qBittorrent which folder that is, and `save_path` in Settings > Downloads names another. A media path can also name its own `download_folder`.
+
+Bowerbird must be able to write every folder you give it: its own four, each media path and qBittorrent's folder. The simplest is one user that owns your media and runs qBittorrent too.
 
 Then open `http://<machine>:7979`, create your account and walk through setup.
 
@@ -79,7 +81,8 @@ Then open `http://<machine>:7979`, create your account and walk through setup.
 - Bowerbird then starts in Shadow: it picks releases but acts on none of them. The Compare page shows where its picks differ from theirs.
 - When you are ready, press Switch to Active on the Compare page and stop Radarr and Sonarr.
 - Without them, press Skip there. Bowerbird is Active from then on.
-- Setup checks that Bowerbird can hardlink qBittorrent's files. If it cannot, each file takes its space twice. Keep downloads and media in one folder on one disk, mounted once. Run qBittorrent as the same user as Bowerbird, or in the same group with umask 002. Change the files it already has too, with `chown` or `chmod -R g+w`.
+- A file takes its space once when Bowerbird can hardlink it: your media and qBittorrent's folder are on one filesystem, in one mount. Where it cannot, Bowerbird asks the filesystem to share the space, which ZFS, Btrfs and XFS can do within one pool or filesystem. Else it copies the file, and the file takes its space twice.
+- To let Bowerbird hardlink, run qBittorrent as the same user as Bowerbird, or in the same group with umask 002. Change the files it already has too, with `chown` or `chmod -R g+w`.
 
 ### Adding trackers
 
@@ -117,7 +120,6 @@ If you only use the CLI, run `tailscale serve --bg 7979` in step 1 instead. That
 
 - The image is built from scratch: one static binary, no shell, no package manager, no system libraries.
 - Bowerbird runs as an ordinary user, not root, and with no special Linux rights.
-- That user must be able to write Bowerbird's four folders and your media, and to read and hardlink qBittorrent's files. The simplest is one user that owns your media and runs qBittorrent too.
 - Few dependencies. CI refuses one with a known advisory or an unapproved license.
 - Automated patching: updates are opened, tested and merged by a bot, and go out with the next daily release.
 - No anonymous access: every page and every API call needs a sign-in, from the first start. An agent gets its own Token, which a signed-in person must allow.

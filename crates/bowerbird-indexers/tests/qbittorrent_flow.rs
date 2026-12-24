@@ -760,22 +760,6 @@ async fn the_list_reads_the_category() {
     assert_eq!(download.figures.bytes, Some(100_663_296));
 }
 
-/// Before Bowerbird's first download, only another program's category holds one.
-#[tokio::test]
-async fn finished_files_are_read_from_any_category() {
-    let (fake, client, _secrets) = start(Answers::Text).await;
-    assert_eq!(
-        client.finished_files().await.unwrap(),
-        Vec::<PathBuf>::new()
-    );
-    fake.lock().unwrap().completed = true;
-    let film = "Night.of.the.Living.Dead.1968.1080p.BluRay.x264-EXAMPLE.mkv";
-    assert_eq!(
-        client.finished_files().await.unwrap(),
-        [Path::new("/data/torrents/bowerbird").join(film)]
-    );
-}
-
 /// The Tracker's own message, in one `torrents/trackers` call; the passkey in its URL stays
 /// in the client.
 #[tokio::test]

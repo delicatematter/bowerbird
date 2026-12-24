@@ -17,7 +17,7 @@ use bowerbird_core::id::{
     IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId, WarningId,
 };
 use bowerbird_core::part;
-use bowerbird_core::plugin::{ClientState, LinkRefusal, MetadataSourceName, ReleaseDates};
+use bowerbird_core::plugin::{ClientState, MetadataSourceName, ReleaseDates};
 use bowerbird_core::words;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
@@ -62,7 +62,7 @@ pub struct NewWarning {
     pub subject: Subject,
     pub want_id: Option<WantId>,
     pub part_ids: Vec<PartId>,
-    /// Relative to their Media path; a `hardlink_refused`'s is the Media path's folder.
+    /// Relative to their Media path.
     pub paths: Vec<String>,
     pub reason: Option<String>,
     /// A `client_unavailable`'s.
@@ -1058,51 +1058,13 @@ fn about_sign_in(
     Ok(vec![insert(connection, &new, Vec::new())?])
 }
 
-/// A file placed under `media_path` is a second copy for `refusal`, or takes no space of its
-/// own: raises the one `hardlink_refused`, or closes it. Only the Media path that raised it
-/// closes or rewords it, so two of them, one linked and one copied to, do not raise and close it
-/// in turns. A dismissed one is left as it is, so it never comes back. Logs in the caller's
-/// transaction.
-pub fn hardlink_refused(
-    connection: &Connection,
-    media_path: &str,
-    refusal: Option<LinkRefusal>,
-) -> Result<Option<LoggedEvent>, StoreError> {
+/// Closes the `hardlink_refused` an older build raised, dismissed or not: nothing raises it now.
+pub(crate) fn close_refused_hardlinks(connection: &Connection) -> Result<(), StoreError> {
     let kind = WarningKind::HardlinkRefused;
-    let open = open_ids(connection, &Subject::DownloadClient, kind)?;
-    let Some(open) = open.first() else {
-        let Some(refusal) = refusal else {
-            return Ok(None);
-        };
-        let new = NewWarning {
-            kind,
-            subject: Subject::DownloadClient,
-            want_id: None,
-            part_ids: Vec::new(),
-            paths: vec![media_path.to_owned()],
-            reason: Some(refusal.fix().to_owned()),
-            client: None,
-            release_id: None,
-            release_name: None,
-            message: refusal.fix().to_owned(),
-        };
-        return insert(connection, &new, Vec::new()).map(Some);
-    };
-    let mut record = read(connection, open)?;
-    if record.dismissed.is_some() || record.paths != [media_path] {
-        return Ok(None);
+    for id in open_ids(connection, &Subject::DownloadClient, kind)? {
+        close(connection, &id)?;
     }
-    let Some(refusal) = refusal else {
-        return close(connection, open).map(Some);
-    };
-    if record.message == refusal.fix() {
-        return Ok(None);
-    }
-    record.reason = Some(refusal.fix().to_owned());
-    record.message = refusal.fix().to_owned();
-    write(connection, &record)?;
-    let warning = get(connection, open)?;
-    event_log::append(connection, &Event::WarningRaised { warning }).map(Some)
+    Ok(())
 }
 
 /// Makes the open `save_path_overlap` Warnings match `found` (Media path to why): raised or
@@ -2001,36 +1963,28 @@ mod tests {
         assert_eq!(record.release_name, None);
     }
 
-    /// The Media path that raised it rewords and closes it; another changes nothing.
     #[tokio::test]
-    async fn only_the_media_path_that_raised_a_refused_hardlink_changes_it() {
+    async fn a_refused_hardlink_an_older_build_warned_of_is_closed() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::testing::store(&dir);
-        store
+        let left = store
             .call(|c| {
-                let (mount, theirs) = (Some(LinkRefusal::Mount), Some(LinkRefusal::Owner));
-                for (path, refusal, says, case) in [
-                    ("/films", None, None, "nothing open"),
-                    ("/films", mount, mount, "raised"),
-                    ("/shows", theirs, mount, "another path copies"),
-                    ("/shows", None, mount, "another path links"),
-                    ("/films", theirs, theirs, "another cause"),
-                    ("/films", None, None, "links"),
-                ] {
-                    hardlink_refused(c, path, refusal)?;
-                    let open =
-                        open_about(c, &Subject::DownloadClient, WarningKind::HardlinkRefused)?;
-                    let messages: Vec<_> = open.iter().map(|w| w.message.as_str()).collect();
-                    assert_eq!(
-                        messages,
-                        Vec::from_iter(says.map(LinkRefusal::fix)),
-                        "{case}"
-                    );
-                }
-                Ok(())
+                let body = r#"{"id":"warning_0VdityugBYurizRqu","kind":"hardlink_refused",
+                    "title_id":null,"media_path_id":null,"indexer_id":null,"client":null,
+                    "want_id":null,"part_ids":[],"paths":["/films"],"reason":"copied",
+                    "message":"copied","raised_at":"2026-12-22T00:00:00Z",
+                    "dismissed":null}"#;
+                c.execute(
+                    "INSERT INTO warning (id, body) VALUES ('warning_0VdityugBYurizRqu', ?1)",
+                    [body],
+                )?;
+                let raised = list(c)?.len();
+                close_refused_hardlinks(c)?;
+                Ok::<_, StoreError>((raised, list(c)?.len()))
             })
             .await
             .unwrap();
+        assert_eq!(left, (1, 0));
     }
 
     /// A Warning stored about Skyhook, a source that is gone, reads, and closes; one

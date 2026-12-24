@@ -4334,25 +4334,6 @@ td .download {
   gap: var(--space-5);
 }
 
-.probe-line {
-  display: contents;
-}
-
-/* A line of its own under the select, as tall as Probe, so what a probe says moves nothing (rule 34). */
-.probe-state {
-  display: flex;
-  flex: 1 0 100%;
-  order: 1;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control);
-}
-
-.probe-found {
-  color: var(--success);
-  font-weight: 600;
-}
-
 .disk-files {
   margin: var(--space-6) 0 0;
   padding: 0;

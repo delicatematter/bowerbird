@@ -63,7 +63,6 @@ import type {
   Part,
   Placed,
   ShowStatus,
-  FilesystemPreset,
   Quality,
   RecognizedBy,
   Revision,
@@ -171,14 +170,6 @@ export const everyOther = (kind: string) => `Every other ${kind}`;
 
 /** A Media path with no rule that is no default: it takes nothing new until it is put to use for a Kind. */
 export const UNSORTED_LABEL = "Media placement not configured";
-
-/** The Media path editor's Probe of its folder's filesystem, each result one word. */
-export const PROBE_LABEL = {
-  probe: "Probe",
-  running: "Probing",
-  found: "Found",
-  unsure: "Unsure",
-} as const;
 
 /** Explain on Settings > Storage: its button, open and shut, and its columns. */
 export const EXPLAIN_LABEL = "Explain";
@@ -1424,14 +1415,6 @@ export const FOLDER_STATE_LABEL = {
 /** A save of qBittorrent's settings that could not learn where it saves. */
 export const saveUnchecked = (why: string) => `Saved. qBittorrent did not say where it saves downloads: ${why}`;
 
-/** A filesystem by its own name. */
-export const FILESYSTEM_LABEL: Record<FilesystemPreset, string> = {
-  zfs: "ZFS",
-  btrfs: "Btrfs",
-  xfs: "XFS",
-  plain: "Plain",
-};
-
 /** 1st, 2nd, 3rd, 4th, 11th, 21st. */
 export function ordinal(n: number): string {
   const teen = n % 100 >= 11 && n % 100 <= 13;
@@ -1762,7 +1745,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   no_match: "matched",
   file_longer: "closed",
   media_path_full: "no longer full",
-  hardlink_refused: "hardlinks work",
+  hardlink_refused: "closed",
 };
 
 /** `WARNING_CLOSED_LABEL`, or for a Media path that was not loaded, that it is. */

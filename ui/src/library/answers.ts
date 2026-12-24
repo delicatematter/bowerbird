@@ -116,11 +116,10 @@ const mediaPath = (id: string, placement: PlacementRule[]): MediaPathStatus => (
   path: `/media/${id}`,
   placement,
   default_for: id === "movies" ? ["film"] : id === "series" ? ["show"] : [],
-  effective_methods: id === "anime" ? ["block_share", "hardlink", "copy"] : ["hardlink", "copy"],
   held: id === "series" ? { bytes: 0, files: 412, titles: 44, films: 0, shows: 44 } : { bytes: 0, files: 90, titles: 90, films: 90, shows: 0 },
+  read_only: false,
   remove_refused: [],
   scanning: false,
-  storage: id === "anime" ? { filesystem: "zfs" } : {},
 });
 
 const run = (outcome: string, more?: Partial<ScheduleRun>): ScheduleRun => ({

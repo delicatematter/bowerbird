@@ -36,7 +36,6 @@ mod seeding_rule;
 pub mod size;
 pub mod span;
 pub mod start;
-pub mod storage;
 #[cfg(feature = "sqlite")]
 pub mod store;
 pub mod tag;
@@ -89,7 +88,6 @@ pub use release::{DownloadLink, InfoHash, Release};
 pub use seeding_rule::{RemoveWhen, SeedingRule};
 pub use size::{Percent, Rate, Size};
 pub use span::{Span, duration_words};
-pub use storage::{FilesystemPreset, Storage};
 pub use tag::{Tag, TagOrigin};
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use title_flag::TitleFlag;
