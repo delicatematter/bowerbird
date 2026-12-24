@@ -1,4 +1,5 @@
 import type { PlacementRule } from "./types";
+import { same } from "./draft.ts";
 
 /** The Kinds a placement rule may name, also the broad Tags (Rust `Tag::broad`); `show` matches every show. */
 export const RULE_KINDS = ["film", "show"] as const;
@@ -100,4 +101,17 @@ export function tagSuggestions(typed: string, known: string[]): string[] {
   return known
     .filter((tag) => !hasTag(before, tag) && tagKey(tag).startsWith(tagKey(typing)) && !(RULE_KINDS as readonly string[]).includes(tag))
     .map((tag) => tagsText([...before, /\s/.test(typing) ? tag.replaceAll("-", " ") : tag]));
+}
+
+type PathEntry = { id?: unknown };
+
+/** What an edited Library changes: its Media paths, those in a new place too, and Defaults to mark, and how many changes in all, with those removed. */
+export function libraryChanges(from: Record<string, unknown>, item: Record<string, unknown>) {
+  const listOf = (library: Record<string, unknown>) => (Array.isArray(library.media_paths) ? (library.media_paths as PathEntry[]) : []);
+  const [was, now] = [listOf(from), listOf(item)];
+  const inBoth = (list: PathEntry[], other: PathEntry[]) => list.map((entry) => entry.id).filter((id) => other.some((entry) => entry.id === id));
+  const [before, after] = [inBoth(was, now), inBoth(now, was)];
+  const paths = now.filter((entry) => !same(entry, was.find((one) => one.id === entry.id)) || before.indexOf(entry.id) !== after.indexOf(entry.id)).map((entry) => entry.id);
+  const defaults = RULE_KINDS.filter((kind) => !same(from[defaultKey(kind)], item[defaultKey(kind)]));
+  return { paths, defaults, count: paths.length + defaults.length + was.length - before.length };
 }

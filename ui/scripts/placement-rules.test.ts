@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { movedPast, put, ruleOf, hasTag, tagSuggestions, tagsOf, tagsText } from "../src/placement-rules.ts";
+import { libraryChanges, movedPast, put, ruleOf, hasTag, tagSuggestions, tagsOf, tagsText } from "../src/placement-rules.ts";
 
 // A card moves past its neighbor in its column; Media paths of other columns between them stay put.
 test("a Media path moved past another lands just before or just after it", () => {
@@ -44,4 +44,14 @@ test("a Tag typed with a space is one Tag, and reads back as one", () => {
 test("stand-up, standup and stand up are one Tag, the first spelling kept", () => {
   for (const typed of ["stand-up", "standup", "stand up"]) assert.ok(hasTag(["standup"], typed) && hasTag(["stand-up"], typed), typed);
   assert.deepEqual(tagsOf("stand up, standup, stand-up"), ["stand-up"]);
+});
+
+test("an edited Library counts each Media path edited, added, moved or removed, and each Default", () => {
+  const from = { media_paths: [{ id: "a", path: "/a" }, { id: "b", path: "/b" }, { id: "c", path: "/c" }], default_for_films: "a", default_for_shows: "b" };
+  const [a, b, c] = from.media_paths;
+  const none = { paths: [], defaults: [], count: 0 };
+  assert.deepEqual(libraryChanges(from, { ...from }), none);
+  assert.deepEqual(libraryChanges(from, { ...from, media_paths: [a, { ...b, path: "/other" }, c, { id: "d", path: "/d" }] }), { paths: ["b", "d"], defaults: [], count: 2 });
+  assert.deepEqual(libraryChanges(from, { ...from, media_paths: [a, b], default_for_shows: "a" }), { paths: [], defaults: ["show"], count: 2 });
+  assert.deepEqual(libraryChanges(from, { ...from, media_paths: [b, a, c] }), { ...none, paths: ["b", "a"], count: 2 });
 });

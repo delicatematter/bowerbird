@@ -102,7 +102,7 @@ fn files_under(folder: &Path) -> Vec<(std::path::PathBuf, u64, std::time::System
     files
 }
 
-/// Onboarding's "A scan only reads the folder." Adding a Media path over a folder of
+/// A scan only reads the folder. Adding a Media path over a folder of
 /// files, its check and its first scan leave each file's name, size and modified time as they
 /// were, in Shadow and in Active.
 #[tokio::test]

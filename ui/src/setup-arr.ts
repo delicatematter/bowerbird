@@ -80,26 +80,49 @@ export const goesOnInput = ({ folders, profiles }: Arr): ImportRunInput => ({
 
 export type SavedPath = { id: string; path: string };
 
-/** One row of the Media paths table: a root folder there with the same folder here, or one a person added. */
-export type FolderRow = { from?: { source: Source; path: string; titles: number }; folder: string };
+/** The Media paths a Library item has. */
+export const entriesOf = (item: Record<string, unknown>): SavedPath[] =>
+  (Array.isArray(item.media_paths) ? item.media_paths : []).flatMap((entry: unknown) => {
+    const { id, path } = (entry ?? {}) as Record<string, unknown>;
+    return typeof id === "string" && typeof path === "string" ? [{ id, path }] : [];
+  });
 
-/** Each root folder at its own path, or at the Media path it goes to already; then the Media paths none of them is. */
-export function folderRows({ found, folders }: Arr, saved: SavedPath[]): FolderRow[] {
-  const rows: FolderRow[] = SOURCES.flatMap((source) =>
-    (found?.[source]?.root_folders ?? []).map(({ path, titles, media_path_id }) => {
-      const id = folders[source][path] ?? media_path_id;
-      return { from: { source, path, titles }, folder: saved.find((one) => one.id === id)?.path ?? path.replace(/(?<=.)\/+$/, "") };
+/** A root folder of Radarr's or Sonarr's, and the Media path that is the same folder here. */
+export type RootFolder = { source: Source; kind: Kind; path: string; titles: number; id: string };
+
+/**
+ * The Library with each root folder a Media path: the one it goes to already, else a new one at its own path. A kind
+ * with no default gets the Media path most of its Titles are in, else the first. `filled`: some are new, for a person to
+ * confirm. Once a source's folders were confirmed, one left out stays out.
+ */
+export function libraryFilled({ found, folders }: Pick<Arr, "found" | "folders">, item: Record<string, unknown>): { item: Record<string, unknown>; roots: RootFolder[]; filled: boolean } {
+  const saved = entriesOf(item);
+  const theirs = SOURCES.flatMap((source) =>
+    (found?.[source]?.root_folders ?? []).flatMap(({ path, titles, media_path_id }) => {
+      const own = path.replace(/(?<=.)\/+$/, "");
+      const to = folders[source][path] ?? media_path_id;
+      const at = saved.find((one) => one.id === to) ?? saved.find((one) => one.path === own);
+      if (!at && Object.keys(folders[source]).length > 0) return [];
+      return [{ source, kind: KIND_OF[source], path, titles, folder: at?.path ?? own }];
     }),
   );
-  return [...rows, ...saved.filter((one) => !rows.some((row) => row.folder === one.path)).map((one) => ({ folder: one.path }))];
+  const names = folderNames(theirs.map((one) => one.folder), saved);
+  const roots = theirs.map(({ folder, ...one }) => ({ ...one, id: names.get(folder) ?? "" }));
+  const added = [...names].filter(([, id]) => !saved.some((one) => one.id === id)).map(([path, id]) => ({ id, path }));
+  if (added.length === 0) return { item, roots, filled: false };
+  const most = (kind: Kind) => roots.filter((one) => one.kind === kind).sort((a, b) => b.titles - a.titles)[0]?.id;
+  const usual = (kind: Kind) => saved.find((one) => one.id === item[defaultKey(kind)])?.id ?? most(kind) ?? [...saved, ...added][0]?.id;
+  const has = Array.isArray(item.media_paths) ? item.media_paths : [];
+  const defaults = Object.fromEntries((["film", "show"] as const).map((kind) => [defaultKey(kind), usual(kind)]));
+  return { item: { ...item, media_paths: [...has, ...added], ...defaults }, roots, filled: true };
 }
 
-/** Each folder's Media path name: the saved one's, else its last part, with its parent's before it where two would read the same. */
-export function folderNames(folders: string[], saved: SavedPath[]): Map<string, string> {
+/** Each new folder's Media path name: its last part, with its parent's before it where two would read the same. */
+function folderNames(folders: string[], saved: SavedPath[]): Map<string, string> {
   const names = new Map(saved.map((one) => [one.path, one.id]));
   const taken = new Set(saved.map((one) => one.id));
   for (const folder of folders) {
-    if (folder === "" || names.has(folder)) continue;
+    if (names.has(folder)) continue;
     const parts = folder.split("/").filter(Boolean);
     const last = typedName(parts.at(-1) ?? "");
     const wider = typedName(parts.slice(-2).join("-"));
@@ -111,30 +134,10 @@ export function folderNames(folders: string[], saved: SavedPath[]): Map<string, 
   return names;
 }
 
-/** The kind's default until a person picks one: the saved one, else the folder most of its Titles are in, else the first. */
-export function usualFolder(kind: Kind, rows: FolderRow[], item: Record<string, unknown>, saved: SavedPath[]): string | undefined {
-  const held = saved.find((one) => one.id === item[defaultKey(kind)])?.path;
-  if (held) return held;
-  const theirs = rows.filter((row) => row.from && KIND_OF[row.from.source] === kind).sort((a, b) => (b.from?.titles ?? 0) - (a.from?.titles ?? 0));
-  return (theirs[0] ?? rows[0])?.folder;
-}
-
-/** The Library as it is saved: the Media paths it has, then each new folder once. */
-export function libraryWith(item: Record<string, unknown>, folders: string[], names: Map<string, string>, defaults: Record<Kind, string>): Record<string, unknown> {
-  const has = (Array.isArray(item.media_paths) ? item.media_paths : []) as { path?: unknown }[];
-  const added = [...new Set(folders)].filter((path) => path !== "" && !has.some((one) => one.path === path)).map((path) => ({ id: names.get(path), path }));
-  const usual = Object.fromEntries((["film", "show"] as const).map((kind) => [defaultKey(kind), names.get(defaults[kind])]));
-  return { ...item, media_paths: [...has, ...added], ...usual };
-}
-
-/** What a person confirmed with the table: each root folder to its row's Media path. */
-export function foldersConfirmed(rows: FolderRow[], names: Map<string, string>): Arr["folders"] {
-  const folders: Arr["folders"] = { radarr: {}, sonarr: {} };
-  for (const { from, folder } of rows) {
-    const id = names.get(folder);
-    if (from && id) folders[from.source][from.path] = id;
-  }
-  return folders;
+/** What Next confirms: each root folder to its Media path, but for one whose Media path was removed. */
+export function foldersConfirmed(roots: RootFolder[], ids: string[]): Arr["folders"] {
+  const of = (source: Source) => Object.fromEntries(roots.filter((one) => one.source === source && ids.includes(one.id)).map((one) => [one.path, one.id]));
+  return { radarr: of("radarr"), sonarr: of("sonarr") };
 }
 
 /** The confirmed root folders once a Media path is removed: an import that still named it would be refused. */

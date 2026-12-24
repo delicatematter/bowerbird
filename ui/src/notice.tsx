@@ -12,7 +12,7 @@ export type NoticeTarget = { name?: string; to?: string };
 export type Said = NoticeTarget & { word: string; answer?: string };
 
 /** What a save names once it worked; false when it did not, which says nothing. */
-export type Saved = (NoticeTarget & { answer?: string }) | false;
+export type Saved = (NoticeTarget & { answer?: string; /** Kept by the page, not saved yet: says nothing. */ kept?: boolean }) | false;
 
 /** What a Save button reads. */
 export type Submit = keyof typeof DONE_LABEL;
@@ -48,7 +48,7 @@ export async function sayDone(submit: Submit, saving: Promise<Saved>): Promise<S
   } catch {
     saved = false;
   }
-  if (saved) say({ word: DONE_LABEL[submit], ...saved });
+  if (saved && !saved.kept) say({ word: DONE_LABEL[submit], ...saved });
   return saved;
 }
 

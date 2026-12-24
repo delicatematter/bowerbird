@@ -5651,8 +5651,8 @@ mod tests {
         assert_eq!(last, good, "a refused scan is no good scan");
         let found = MediaPathHeld {
             titles: 2,
-            files: 0,
-            bytes: 0,
+            films: 2,
+            ..Default::default()
         };
         assert_eq!((held, all), ((0, 0), found));
     }
@@ -6008,7 +6008,7 @@ mod tests {
         assert_eq!(own.by(), None);
     }
 
-    /// Each Media path says what the store holds in it: Held Titles and live files, a
+    /// Each Media path says what the store holds in it: Held films and shows, and live files, a
     /// multi-episode file once, a gone file and a removed Title's kept file not at all. A
     /// Media path leaving the Library leaves its Titles and files as they were.
     #[tokio::test]
@@ -6082,18 +6082,20 @@ mod tests {
                 held
             }
         };
-        let held = |titles, files, bytes| MediaPathHeld {
-            titles,
+        let held = |films, shows, files, bytes| MediaPathHeld {
+            titles: films + shows,
+            films,
+            shows,
             files,
             bytes,
         };
         assert_eq!(
             list(scan.library_config.clone()).await,
             [
-                ("films".to_owned(), held(1, 1, 2000)),
-                ("shows".to_owned(), held(1, 2, 1800)),
-                ("empty".to_owned(), held(0, 0, 0)),
-                ("all".to_owned(), held(2, 3, 3800)),
+                ("films".to_owned(), held(1, 0, 1, 2000)),
+                ("shows".to_owned(), held(0, 1, 2, 1800)),
+                ("empty".to_owned(), held(0, 0, 0, 0)),
+                ("all".to_owned(), held(1, 1, 3, 3800)),
             ]
         );
 
@@ -6116,9 +6118,9 @@ mod tests {
         assert_eq!(
             list(without.clone()).await,
             [
-                ("films".to_owned(), held(1, 1, 2000)),
-                ("empty".to_owned(), held(0, 0, 0)),
-                ("all".to_owned(), held(1, 1, 2000)),
+                ("films".to_owned(), held(1, 0, 1, 2000)),
+                ("empty".to_owned(), held(0, 0, 0, 0)),
+                ("all".to_owned(), held(1, 0, 1, 2000)),
             ]
         );
         let kept = store
@@ -6127,7 +6129,11 @@ mod tests {
             .unwrap()
             .by_media_path
             .remove(&MediaPathId::new("shows"));
-        assert_eq!(kept, Some(held(1, 2, 1800)), "the store still holds them");
+        assert_eq!(
+            kept,
+            Some(held(0, 1, 2, 1800)),
+            "the store still holds them"
+        );
 
         // Free space is read on each call: a folder that is gone has none.
         fs::remove_dir(&media_paths[2].1).unwrap();

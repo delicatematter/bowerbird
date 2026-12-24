@@ -86,6 +86,8 @@ type Draft = {
   bar?: ReactNode;
   /** The Config items the last save wrote, with what it says of each (an Adapter's `hosts_added`). */
   written: Written[];
+  /** Its save only hands the edits to the page (`keep`). */
+  keeps: boolean;
 };
 
 /** Edits a page keeps itself, counted and saved with the Draft's: its own `save` is false where any was refused. */
@@ -163,8 +165,11 @@ export function stopAt(): boolean {
  * edits instead: the form draws its own Save (`DraftDialog`, `DraftPage`), and `onSaved` follows a save nothing refused.
  * With `inHead`, its one Save bar stands on the heading line of the first group it saves (`Draft.bar`).
  */
-/** `suggested`: settings filled in at the start for a person to save or change, lost without asking while untouched. */
-export function DraftProvider({ children, onSaved, inHead, edits, suggested }: { children: ReactNode; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits; suggested?: Record<string, unknown> }) {
+/**
+ * `suggested`: settings filled in at the start for a person to save or change, lost without asking while untouched.
+ * `keep` takes the edited Config items in place of a save, for a page that saves them later, and answers what it refused.
+ */
+export function DraftProvider({ children, onSaved, inHead, edits, suggested, keep }: { children: ReactNode; keep?: (items: ItemsDraft) => Promise<SaveFieldError[]>; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits; suggested?: Record<string, unknown> }) {
   const [settings, setSettings] = useState<Record<string, unknown>>(suggested ?? {});
   const [read, setRead] = useState<SettingsDraft>({});
   const [items, setItems] = useState<ItemsDraft>({});
@@ -293,16 +298,23 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested }: {
   /** With `plan` it only asks whether the save would be refused. */
   const saveValues = async (plan = false): Promise<boolean> => {
     if (settingsChanges === 0) return true;
+    const refuse = (refused: SaveFieldError[]) => {
+      setErrors(refused);
+      unplaced.current = { kind: "invalid_input", message: refused.map(refusalLine).join("; ") };
+      setWritten([]);
+      return false;
+    };
+    if (keep) {
+      const refused = await keep(items);
+      return refused.length === 0 || refuse(refused);
+    }
     let saved: SettingsSaveOutput;
     try {
       saved = await saveSettings({ ...saveInput(settings, items, secrets, read), plan });
     } catch (thrown) {
       const refused = refusedFields(thrown);
       if (refused.length === 0) throw thrown;
-      setErrors(refused);
-      unplaced.current = { kind: "invalid_input", message: refused.map(refusalLine).join("; ") };
-      setWritten([]);
-      return false;
+      return refuse(refused);
     }
     setErrors([]);
     unplaced.current = undefined;
@@ -401,6 +413,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested }: {
         cancel,
         bar: inHead ? bar("head") : undefined,
         written,
+        keeps: keep !== undefined,
       }}
     >
       {leaving}

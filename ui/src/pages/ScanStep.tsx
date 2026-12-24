@@ -13,14 +13,13 @@ import { importWaits, readUntil } from "../onboarding";
 import { ListHead } from "../page-head";
 import { platesFor } from "../plate-colors";
 import { refusalLabel, refusalWords, useScanProgress } from "../scan";
-import { allScanned, broughtIn, filesNotFound, posterMix, scanShown, scanSucceeded, scansToStart, type SavedPath } from "../setup-arr";
+import { allScanned, broughtIn, entriesOf, filesNotFound, posterMix, scanShown, scanSucceeded, scansToStart, type SavedPath } from "../setup-arr";
 import { cardsOnce } from "../setup-cards";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TitleCard } from "../title-card";
 import type { Kind, LibraryScanOutput, LibraryUnmatchedOutput, MediaPathListOutput, MediaPathStatus, ScanProgress, TitleGetOutput, TitleListOutput, TitleRefreshOutput, TitleSummary, WantMatchOutput } from "../types";
 import { wholeCountOf } from "../words";
 import { importRunChanged, loadImport } from "./ImportStep";
-import { entriesOf } from "./MediaPathsStep";
 import { UnseenFolders } from "./UnseenFolders";
 
 /** The files Radarr and Sonarr have where no Media path is. */

@@ -2430,6 +2430,10 @@ pub fn media_path_is_new(
 pub struct MediaPathHeld {
     /// Held Titles with a live file in the Media path, found or not.
     pub titles: u32,
+    /// The films of `titles`.
+    pub films: u32,
+    /// The shows of `titles`.
+    pub shows: u32,
     /// Live files in the Media path, not a removed Title's kept ones: the Library lists
     /// neither. Nor not found ones: a refused scan did not find them.
     pub files: u32,
@@ -2445,7 +2449,7 @@ pub struct Held {
     pub all: MediaPathHeld,
 }
 
-/// Each Media path's live files and their bytes, `titles` left at 0: the one definition of the
+/// Each Media path's live files and their bytes, its Titles left at 0: the one definition of the
 /// Library's bytes.
 pub fn live_files_by_media_path(
     connection: &Connection,
@@ -2470,10 +2474,10 @@ pub fn live_files_by_media_path(
         Ok((
             MediaPathId::new(row.get::<_, String>(0)?),
             MediaPathHeld {
-                titles: 0,
                 files: row.get(1)?,
                 // A sum of file sizes, never negative.
                 bytes: row.get::<_, i64>(2)?.cast_unsigned(),
+                ..MediaPathHeld::default()
             },
         ))
     })?;
@@ -2490,30 +2494,30 @@ pub fn held_by_media_path(
     // once, not once per file. Materialized, so the total's row reads no body again; it has a
     // null Media path.
     let mut titles = connection.prepare(
-        "WITH held AS MATERIALIZED (SELECT placed.media_path_id, placed.title_id
+        "WITH held AS MATERIALIZED (SELECT placed.media_path_id, placed.title_id,
+                 json_extract(title.body, '$.kind') = 'film' AS film
              FROM (SELECT DISTINCT media_file.media_path_id, part.title_id
                  FROM media_file CROSS JOIN part ON part.id = media_file.part_id
                  WHERE json_extract(media_file.body, '$.replaced_by') IS NULL
                      AND json_extract(media_file.body, '$.gone_at') IS NULL) AS placed
              CROSS JOIN title ON title.id = placed.title_id
              WHERE json_extract(title.body, '$.removed_at') IS NULL)
-         SELECT media_path_id, count(*) FROM held GROUP BY media_path_id
-         UNION ALL SELECT NULL, count(DISTINCT title_id) FROM held
+         SELECT media_path_id, count(*), sum(film) FROM held GROUP BY media_path_id
+         UNION ALL SELECT NULL, count(DISTINCT title_id), count(DISTINCT iif(film, title_id, NULL)) FROM held
              WHERE media_path_id IN (SELECT value FROM json_each(?1))",
     )?;
     let ids = serde_json::to_string(media_path_ids)?;
     let mut total = MediaPathHeld::default();
     for row in titles.query_map([ids], |row| {
-        Ok((row.get::<_, Option<String>>(0)?, row.get(1)?))
+        let id: Option<String> = row.get(0)?;
+        Ok((id, row.get::<_, u32>(1)?, row.get::<_, u32>(2)?))
     })? {
-        match row? {
-            (Some(media_path_id), count) => {
-                held.entry(MediaPathId::new(media_path_id))
-                    .or_default()
-                    .titles = count;
-            }
-            (None, count) => total.titles = count,
-        }
+        let (id, count, films) = row?;
+        let of = match id {
+            Some(id) => held.entry(MediaPathId::new(id)).or_default(),
+            None => &mut total,
+        };
+        (of.titles, of.films, of.shows) = (count, films, count.saturating_sub(films));
     }
     for id in media_path_ids {
         if let Some(one) = held.get(id) {
