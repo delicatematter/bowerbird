@@ -1400,13 +1400,9 @@ export function scanNews(scan: { adopted: number; unmatched: number; gone: numbe
   return words.join(", ");
 }
 
-/** A typed folder's state on onboarding's Media paths step, from `media_path_check`, and a Settings Media path's probe. */
-export const FOLDER_STATE_LABEL = {
-  unpicked: "Not picked",
-  checking: "Checking",
-  found: "Found",
+/** Why a folder's check left a cross; the cause it gave follows. */
+export const FOLDER_REASON = {
   missing: "No folder",
-  overlaps: "Overlaps",
   read_only: "Read-only",
   failed: "Check failed",
   save_path_unknown: "qBittorrent did not say where downloads go",

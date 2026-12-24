@@ -3,7 +3,7 @@ import { useState, type ReactNode, type Ref } from "react";
 import { Spinner } from "./common";
 import { Help } from "./help";
 import { CheckIcon, CrossIcon } from "./icons";
-import { TEST_FAILED, TEST_PASSED } from "./words";
+import { CHECKING_LABEL, TEST_FAILED, TEST_PASSED } from "./words";
 
 type Props = {
   children: ReactNode;
@@ -53,6 +53,11 @@ export function AskedMark({ asked, done = TEST_PASSED, held = false }: { asked: 
       {!asked.ok && <Help text={asked.reason} about={word} />}
     </span>
   );
+}
+
+/** The mark of a checked field, after its button: the spinner while the check runs, then a check, or a cross with its reason. It keeps its room, so nothing before it moves. */
+export function CheckedMark({ asked }: { asked: Asked | "asking" | undefined }) {
+  return <span className="checked-mark">{asked === "asking" ? <Spinner label={CHECKING_LABEL} /> : asked && <AskedMark asked={asked} />}</span>;
 }
 
 /** A button that asks: a spinner covers its word while the answer comes, at the button's own size. */

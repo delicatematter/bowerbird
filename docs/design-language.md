@@ -81,6 +81,10 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `Th` (`columns.tsx`), its hint by id in `hints.ts`.
 - **11. A state is one capitalized word in plain text.**
   Code: `.pill`, `StatePill` (`common.tsx`), the one component for the state of a film, show, episode, Job or Download; every word and its color in `states.ts`.
+- **76. A field that is checked shows the result as one mark, never as a word.** The mark stands right after the field's button, or after the field when it has none: the spinner while the check runs, a green check when it passed, a red cross with the reason in its tip when it failed. Nothing stands there while the field is empty. The cross is all that is said, also where a missing folder holds Save. Two reasons are text under the field instead (rule 60), and their cross has no tip: an overlap, which names the other folder, and why a folder on setup's Scan is not Radarr's or Sonarr's.
+  - On a Media path's card the same mark stands after the path. Setup shows every result. Settings > Storage checks by itself, so it shows only the cross.
+  - Inside a button no tip can open, so a Media path to pick as the Default says Read-only or Check failed in words.
+  Code: `CheckedMark` (`button.tsx`), `FolderMark` (`folder-check.tsx`), and `ConnectButton` (`connect-button.tsx`) for a thing at an address. Checked: in a file that checks a field, a state word such as Found, No folder or Checking fails. Not checked: a word a function returns.
 - **71. A Level's number reads "Priority 2" on every page, never "Level 2".** Where no number is shown, the word is Level. The API, the MCP and the setting keys keep `level`.
   Code: `priorityWords`, `factCell` (`words.ts`).
 - **40. A kind (film, show) is told by a glyph or a shape,** never by color.
@@ -435,6 +439,9 @@ What `design-check` lets through, each with its reason:
 | `count` | `src/pages/Warnings.tsx` | The files one Warning is about |
 | `count` | `src/words.ts (12)` `src/title-draft.ts (4)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx` `src/title-preview.tsx` | One Title's files or episodes, on its card, its page and its dialogs |
 | `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
+| `state` | `src/pages/Downloads.tsx` | The download client's state beside its name, in the head of Downloads |
+| `state` | `src/pages/SettingsBlocks.tsx` | The certificate's state, a row of its own with its date |
+| `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |
 | `word` | `src/common.tsx` `src/paged-list.tsx` | The × inside a tag; its label says the word |
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |
 | `row` | `.organizer-row[data-odd]` | The alternating gray: the list draws only the rows in view, so CSS cannot count them |

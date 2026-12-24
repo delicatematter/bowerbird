@@ -2,9 +2,11 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { call } from "../api";
 import { Checkbox } from "../checkbox";
+import { CheckedMark } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
-import { ErrorBox, Spinner, toOperationError, useAction } from "../common";
+import { ErrorBox, toOperationError, useAction } from "../common";
 import { FieldError, RequiredMark } from "../fields";
+import { lookedAsked } from "../folder-mark";
 import { BrowseFolder } from "../folder-pick";
 import { useRefusal } from "../form-hold";
 import { Help } from "../help";
@@ -181,20 +183,18 @@ function UnseenRow(props: {
         <span className="folder-field">
           <input type="text" className="text-long" aria-label={`Folder for ${one.folder}`} spellCheck={false} disabled={out} value={path} onChange={(event) => onChange({ path: event.target.value })} />
           <BrowseFolder folder={path.trim()} label={`Folder for ${one.folder}`} disabled={out} onPick={(picked) => onChange({ path: picked })} />
+          <CheckedMark asked={out ? undefined : lookedAsked(path, found, !props.settling && props.refused !== undefined)} />
         </span>
         <FieldError aside={held} held={held}>
           {why}
         </FieldError>
       </td>
       <td data-label="Files found">
-        {path.trim() !== "" && !found ? (
-          <Spinner />
-        ) : (
-          <span>
-            {(found?.files_found ?? 0).toLocaleString("en-US")} of {one.files.toLocaleString("en-US")}
-            {found !== undefined && found.files_differ > 0 && <span className="cell-note">{countOf(found.files_differ, "file")} of another size</span>}
-          </span>
-        )}
+        {/* While it is looked at, the count keeps its room. */}
+        <span className={path.trim() !== "" && !found ? "held-room" : undefined}>
+          {(found?.files_found ?? 0).toLocaleString("en-US")} of {one.files.toLocaleString("en-US")}
+          {found !== undefined && found.files_differ > 0 && <span className="cell-note">{countOf(found.files_differ, "file")} of another size</span>}
+        </span>
       </td>
       <td data-label="Leave files out">
         <Checkbox type="inside-table-row" on={out} label={`Leave out files in ${one.folder}`} onChange={(on) => onChange({ out: on })} />
