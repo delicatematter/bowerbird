@@ -23,4 +23,4 @@ export const PROWLARR_REMOVED: SettingsSaveInput = { values: Object.fromEntries(
 export const throughProwlarr = (item: unknown) => typeof at(item, "prowlarr") === "number";
 
 /** A Site row a person may set on a Tracker that is Prowlarr's: the others follow Prowlarr. */
-export const isPersons = (key: string) => ["on", "proxy", "must_finish_at"].includes(key);
+export const isPersons = (key: string) => ["enabled", "proxy", "hit_and_run_threshold"].includes(key);

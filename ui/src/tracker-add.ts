@@ -21,12 +21,12 @@ export type VariableRow = { field: Field; label?: string; help?: string };
 
 const PLAIN = "variables.";
 
-/** One row for each variable of the Adapter, in its order, then one for each value `item` still holds that it does not name. */
+/** One row for each variable of the Adapter that the site does not tell, in its order, then one for each value `item` still holds that it does not name. */
 export function variableRows(fields: Field[], variables: Variable[], item: unknown): VariableRow[] {
   const secret = fields.find((field) => field.key === "*");
   const text = fields.find((field) => field.key === "variables")?.item;
   if (!secret || !text) return [];
-  const named = variables.map((variable): VariableRow => {
+  const named = variables.filter((variable) => !variable.found).map((variable): VariableRow => {
     const { name, label, help, choices = [] } = variable;
     const required = !variable.optional;
     const words = { label, ...(help && { help }) };

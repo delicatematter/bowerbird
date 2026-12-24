@@ -92,7 +92,7 @@ pub struct ListedAdapter {
     pub url: Option<String>,
     /// What a new Tracker using it is held to: the Adapter's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
-    pub must_finish_at: Option<Percent>,
+    pub hit_and_run_threshold: Option<Percent>,
     pub sign_in: Vec<SignIn>,
     /// What a Tracker using it fills in: a secret one as `<name>`, any other as
     /// `variables.<name>`.
@@ -251,7 +251,7 @@ impl Operation for AdapterList {
                 name: adapter.name,
                 url: adapter.url,
                 rate_limit: adapter.rate_limit.unwrap_or(RateLimit::INDEXER),
-                must_finish_at: adapter.must_finish_at,
+                hit_and_run_threshold: adapter.hit_and_run_threshold,
                 sign_in: adapter.sign_in,
                 by: saved.and_then(|saved| callers.get(&saved.by).cloned()),
                 saved_at: saved.map(|saved| saved.at.clone()),

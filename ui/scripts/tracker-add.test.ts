@@ -36,7 +36,7 @@ test("a picked Adapter becomes a Tracker at its address with each Secret it need
 });
 
 test("a Tracker has a row for each variable, then one for each value its Adapter no longer reads", () => {
-  const item = { adapter: "key", on: true, variables: { path: "v2", zone: "UTC" }, cookie: "tracker.key.cookie" };
+  const item = { adapter: "key", enabled: true, variables: { path: "v2", zone: "UTC" }, cookie: "tracker.key.cookie" };
   assert.deepEqual(
     variableRows(FIELDS, KEY.variables, item).map(({ field, label, help }) => [field.key, field.shape, field.required, field.default, label, help]),
     [
@@ -49,6 +49,12 @@ test("a Tracker has a row for each variable, then one for each value its Adapter
       ["variables.zone", "text", false, undefined, undefined, undefined],
     ],
   );
+});
+
+test("what the site says by itself has no row, a stored value of it neither", () => {
+  const found = { name: "film_by", label: "Search Films By", found: true, default: "Name" };
+  const rows = variableRows(FIELDS, [found, ...KEY.variables], { adapter: "key", variables: { film_by: "IMDb id" } });
+  assert.ok(rows.every(({ field }) => field.key !== "variables.film_by"));
 });
 
 test("only a value the Adapter does not name is unread", () => {

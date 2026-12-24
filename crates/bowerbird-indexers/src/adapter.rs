@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 use crate::script::{ScriptFunction, ScriptHost};
-use crate::tracker::{Tracker, check_must_finish};
+use crate::tracker::{Tracker, check_threshold, rename_key};
 use crate::variable::{self, Variable};
 use bowerbird_core::id::AdapterId;
 use bowerbird_core::{
@@ -34,7 +34,7 @@ bowerbird_core::text_enum! {
 // Its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["name", "url", "rate_limit", "must_finish_at", "hosts", "variables", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "source"]))]
+#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hit_and_run_threshold", "hosts", "variables", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "source"]))]
 pub struct Adapter {
     /// The site's name as pages show it, like `Example Tracker`.
     ///
@@ -51,14 +51,13 @@ pub struct Adapter {
     /// If empty, 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
-    /// The default for Trackers that use this Adapter.
+    /// At `10%` done, stopping a download counts as a hit and run.
     ///
-    /// How much of a download may be done before it must finish: the share of the whole torrent
-    /// past which the site counts one stopped as a hit and run. If empty, a download may always be
-    /// canceled.
+    /// The default for Trackers that use this Adapter: a share of the whole torrent, from which
+    /// Bowerbird never cancels a download for a better Release. If empty, it always may.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = Percent::whole(10))]
-    pub must_finish_at: Option<Percent>,
+    pub hit_and_run_threshold: Option<Percent>,
     /// The only other hosts the Adapter may reach.
     ///
     /// It may contact or link to these and the host of the Tracker's `url`. Write each name in
@@ -128,6 +127,11 @@ impl Adapter {
         self.sign_in.contains(&SignIn::Form)
     }
 
+    /// Whether the site tells some of its variables.
+    pub(crate) fn finds_variables(&self) -> bool {
+        self.variables.iter().any(|variable| variable.found)
+    }
+
     /// Refuses a search for a Kind the header does not list: none would be sent.
     pub(crate) fn searches(&self, kind: Kind) -> Result<(), OperationError> {
         if self.search.contains(&kind) {
@@ -166,12 +170,17 @@ impl ConfigKind for Adapter {
     const FOLDER: &'static str = "adapters";
     type Id = AdapterId;
 
+    /// `must_finish_at` became `hit_and_run_threshold`.
+    fn rename_old_keys(item: &mut serde_json::Value) {
+        rename_key(item, "must_finish_at", "hit_and_run_threshold");
+    }
+
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         if let Some(url) = &self.url {
             errors.extend(url_field::check("url", url, Some("variables")));
         }
-        errors.extend(check_must_finish(self.must_finish_at));
+        errors.extend(check_threshold(self.hit_and_run_threshold));
         for (index, host) in self.hosts.iter().enumerate() {
             let plain = !host.is_empty()
                 && host
@@ -240,7 +249,7 @@ pub(crate) struct ProtocolFunction {
     pub output: fn() -> serde_json::Value,
 }
 
-pub(crate) const FUNCTIONS: [ProtocolFunction; 4] = [
+pub(crate) const FUNCTIONS: [ProtocolFunction; 5] = [
     ProtocolFunction {
         name: "feed_request",
         required: Required::Always,
@@ -258,9 +267,16 @@ pub(crate) const FUNCTIONS: [ProtocolFunction; 4] = [
     ProtocolFunction {
         name: "parse",
         required: Required::Always,
-        called: "With each Site response to a `feed_request` or `search_request`; for a page that is not a Listing page, it throws a failure instead.",
+        called: "With each Site response to a `feed_request`, `search_request` or `capabilities_request`; for a page that is not a Listing page, it throws a failure instead.",
         input: sent_schema::<ParseInput>,
         output: read_schema::<ListingPage>,
+    },
+    ProtocolFunction {
+        name: "capabilities_request",
+        required: Required::WithFound,
+        called: "Before a search, once a day: asks the site what it can be searched by. `parse` answers with `found`.",
+        input: sent_schema::<FeedInput>,
+        output: read_schema::<SiteRequest>,
     },
     ProtocolFunction {
         name: "login",
@@ -276,6 +292,7 @@ pub(crate) enum Required {
     Always,
     WithSearch,
     WithForm,
+    WithFound,
 }
 
 impl Required {
@@ -284,6 +301,7 @@ impl Required {
             Self::Always => "always",
             Self::WithSearch => "when the header's `search` names a Kind",
             Self::WithForm => "when the header's `sign_in` has `form`",
+            Self::WithFound => "when one of the header's `variables` is `found`",
         }
     }
 }
@@ -331,6 +349,7 @@ pub(crate) fn missing_functions(defined: &[ScriptFunction], adapter: &Adapter) -
             Required::Always => true,
             Required::WithSearch => !adapter.search.is_empty(),
             Required::WithForm => adapter.sign_in.contains(&SignIn::Form),
+            Required::WithFound => adapter.finds_variables(),
         };
         let found: Vec<usize> = defined
             .iter()
@@ -342,7 +361,9 @@ pub(crate) fn missing_functions(defined: &[ScriptFunction], adapter: &Adapter) -
         } else if required && found.is_empty() {
             let reason = match need {
                 Required::Always => "",
-                Required::WithSearch | Required::WithForm => ": the header calls for it",
+                Required::WithSearch | Required::WithForm | Required::WithFound => {
+                    ": the header calls for it"
+                }
             };
             missing.push(format!("define fn {name}(input){reason}"));
         }
@@ -476,7 +497,7 @@ mod tests {
             name: None,
             url: None,
             rate_limit: None,
-            must_finish_at: None,
+            hit_and_run_threshold: None,
             hosts: vec!["https://x".to_owned()],
             variables: vec![Variable {
                 name: "Api-Key".to_owned(),
@@ -484,6 +505,7 @@ mod tests {
                 help: None,
                 secret: true,
                 optional: false,
+                found: false,
                 choices: Vec::new(),
                 default: None,
                 example: None,

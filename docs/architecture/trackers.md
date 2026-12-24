@@ -48,8 +48,8 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 **Revisit if:** a Tracker on plain http needs a proxy. reqwest sends it a plain proxy request, so a proxy's refusal there reads as the site's own 403.
 
 ### An off Tracker is left out of the Indexers
-**Chose:** `on: false` keeps a Tracker in Config and in `tracker_list`, but leaves it out of the Indexers the engine asks. The engine then treats it as removed. It is not searched, polled or signed in to, its `indexer_failing` closes, and a chosen Release of it is refused at the grab. `indexer_test` still calls it when a person asks.
-**Over:** an `on` check in each engine path; a grab that waits for the Tracker to come back.
+**Chose:** `enabled: false` keeps a Tracker in Config and in `tracker_list`, but leaves it out of the Indexers the engine asks. The engine then treats it as removed. It is not searched, polled or signed in to, its `indexer_failing` closes, and a chosen Release of it is refused at the grab. `indexer_test` still calls it when a person asks.
+**Over:** an `enabled` check in each engine path; a grab that waits for the Tracker to come back.
 **Because:** one filter where the Indexers are built covers every path that calls a site, now and later. A Tracker may stay off for good, and a Job waiting on it would hold back a Title that other Trackers have. A live test is how a person checks a site before switching it on.
 **Revisit if:** switching a Tracker off and on often refuses Releases that someone wanted.
 
@@ -302,6 +302,6 @@ A Release whose Tracker left Config is refused.
 **Revisit if:** people keep copying the same site's hit-and-run rule by hand.
 
 ### Where a download must finish comes from the Tracker, else its Adapter
-**Chose:** `must_finish_at` is on both. The Tracker's wins, and the Adapter's stands in for an empty one, read at each round. An Adapter for one site can state its rule. No shipped one does, because its sites differ.
+**Chose:** `hit_and_run_threshold` is on both. The Tracker's wins, and the Adapter's stands in for an empty one, read at each round. An Adapter for one site can state its rule. No shipped one does, because its sites differ.
 **Over:** the Tracker alone, as with `seeding`; copying the Adapter's onto a new Tracker.
 **Because:** the share is a fact of the site, and a person rarely knows it. When to remove a Download is the person's own choice.

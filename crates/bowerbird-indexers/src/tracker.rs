@@ -24,7 +24,7 @@ pub struct Tracker {
     /// When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
     /// Secrets stay.
     #[serde(default = "default_true")]
-    pub on: bool,
+    pub enabled: bool,
     /// The site's address.
     ///
     /// Bowerbird may always reach this host, as well as the hosts its Adapter lists.
@@ -43,7 +43,8 @@ pub struct Tracker {
     pub adapter: AdapterId,
     /// The site's name.
     ///
-    /// Every page calls the Tracker by it. If empty, its Adapter's name.
+    /// Every page calls the Tracker by it. A new one needs it; one saved without goes by its
+    /// Adapter's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "Example Tracker")]
     pub name: Option<String>,
@@ -63,14 +64,14 @@ pub struct Tracker {
     /// If empty, Unmanaged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seeding: Option<SeedingRule>,
-    /// How much of a download may be done before it must finish.
+    /// At `10%` done, stopping a download counts as a hit and run.
     ///
     /// A share of the whole torrent. From there on Bowerbird never cancels it for a better
     /// Release: it marks the Title `search_again` and searches once it is done. If empty, what
     /// its Adapter sets, or else a download may always be canceled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = Percent::whole(10))]
-    pub must_finish_at: Option<Percent>,
+    pub hit_and_run_threshold: Option<Percent>,
     /// Check this site's newest Releases regularly.
     ///
     /// It takes any that are wanted. When off, nothing asks this site by itself: only a search
@@ -105,7 +106,7 @@ pub struct Tracker {
 
 /// The keys no Adapter may name a variable.
 pub(crate) const OWN_KEYS: [&str; 15] = [
-    "on",
+    "enabled",
     "url",
     "proxy",
     "adapter",
@@ -113,7 +114,7 @@ pub(crate) const OWN_KEYS: [&str; 15] = [
     "variables",
     "rate_limit",
     "seeding",
-    "must_finish_at",
+    "hit_and_run_threshold",
     "check_new_releases",
     "pages_per_search",
     "search_for",
@@ -184,13 +185,13 @@ impl ConfigKind for Tracker {
     type Id = IndexerId;
     const SECRETS_FIRST: bool = true;
 
-    /// `seeding.managed` became `seeding.enabled`.
+    /// `on` became `enabled`, `must_finish_at` `hit_and_run_threshold`, and `seeding.managed`
+    /// `seeding.enabled`.
     fn rename_old_keys(item: &mut Value) {
-        let Some(seeding) = item.get_mut("seeding").and_then(Value::as_object_mut) else {
-            return;
-        };
-        if let Some(managed) = seeding.remove("managed") {
-            seeding.entry("enabled").or_insert(managed);
+        rename_key(item, "on", "enabled");
+        rename_key(item, "must_finish_at", "hit_and_run_threshold");
+        if let Some(seeding) = item.get_mut("seeding") {
+            rename_key(seeding, "managed", "enabled");
         }
     }
 
@@ -214,15 +215,37 @@ impl ConfigKind for Tracker {
         if let Some(seeding) = &self.seeding {
             errors.extend(seeding.validate());
         }
-        errors.extend(check_must_finish(self.must_finish_at));
+        errors.extend(check_threshold(self.hit_and_run_threshold));
         errors
     }
 }
 
+/// Gives `item`'s value under the key `old` the key `new`, unless it has one.
+pub(crate) fn rename_key(item: &mut Value, old: &str, new: &str) {
+    let Some(item) = item.as_object_mut() else {
+        return;
+    };
+    if let Some(value) = item.remove(old) {
+        item.entry(new).or_insert(value);
+    }
+}
+
+/// For `Config::kind_checked`: a new Tracker has a name, and one that has a name keeps one. One
+/// saved without, by an older build, stays as it is.
+pub fn needs_name(tracker: &Tracker, was: Option<&Tracker>) -> Vec<ValidationError> {
+    if tracker.name.is_some() || was.is_some_and(|was| was.name.is_none()) {
+        return Vec::new();
+    }
+    vec![ValidationError::new(
+        "name",
+        "the site's name, as pages show it",
+    )]
+}
+
 /// Refuses a share no download can be at or past, and 0%, which every one is.
-pub(crate) fn check_must_finish(at: Option<Percent>) -> Option<ValidationError> {
+pub(crate) fn check_threshold(at: Option<Percent>) -> Option<ValidationError> {
     at.filter(|at| !(at.value() > 0.0 && at.value() <= 100.0))
-        .map(|_| ValidationError::new("must_finish_at", "more than 0% and at most 100%"))
+        .map(|_| ValidationError::new("hit_and_run_threshold", "more than 0% and at most 100%"))
 }
 
 #[cfg(test)]
@@ -254,6 +277,36 @@ mod tests {
         assert_eq!((saved.points(Kind::Film), saved.points(Kind::Show)), (0, 0));
     }
 
+    /// What an older build wrote reads as today's key, and today's key wins.
+    #[test]
+    fn a_trackers_old_keys_read_as_the_new() {
+        let read = |mut item: Value| {
+            Tracker::rename_old_keys(&mut item);
+            item
+        };
+        assert_eq!(
+            read(json!({"on": false, "must_finish_at": "10%", "seeding": {"managed": true}})),
+            json!({"enabled": false, "hit_and_run_threshold": "10%", "seeding": {"enabled": true}}),
+        );
+        assert_eq!(
+            read(json!({"on": true, "enabled": false})),
+            json!({"enabled": false})
+        );
+    }
+
+    #[test]
+    fn a_new_tracker_needs_a_name_and_an_old_one_without_stays() {
+        let (named, bare) = (tracker(json!({"name": "Harbor"})), tracker(json!({})));
+        for (now, was, refused) in [
+            (&bare, None, true),
+            (&bare, Some(&named), true),
+            (&bare, Some(&bare), false),
+            (&named, None, false),
+        ] {
+            assert_eq!(!needs_name(now, was).is_empty(), refused, "{was:?}");
+        }
+    }
+
     /// A Tracker saved before `proxy` reaches its site directly.
     #[test]
     fn a_tracker_saved_before_proxy_reads_with_none() {
@@ -269,8 +322,10 @@ mod tests {
             ("100%", false),
             ("101%", true),
         ] {
-            let errors = tracker(json!({"must_finish_at": at})).validate();
-            let named = errors.iter().any(|error| error.field == "must_finish_at");
+            let errors = tracker(json!({"hit_and_run_threshold": at})).validate();
+            let named = errors
+                .iter()
+                .any(|error| error.field == "hit_and_run_threshold");
             assert_eq!(named, refused, "{at}");
         }
     }

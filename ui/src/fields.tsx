@@ -272,7 +272,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested }: {
     const sent = schedules;
     const answers = await Promise.all(
       Object.entries(sent).map(([id, edit]) =>
-        call("schedule_set", { schedule_id: id, on: edit.on, when: edit.when.trim() }).then(
+        call("schedule_set", { schedule_id: id, enabled: edit.enabled, when: edit.when.trim() }).then(
           () => [id, undefined] as const,
           (error: unknown) => [id, toOperationError(error)] as const,
         ),

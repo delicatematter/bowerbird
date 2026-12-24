@@ -33,10 +33,24 @@ pub struct ServerSettings {
     pub mode: Mode,
     /// The lowest level Bowerbird writes to its own log.
     pub log_level: LogLevel,
+    /// What a Prometheus scraper reads.
+    pub metrics: MetricsSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct MetricsSettings {
     /// Serve `/metrics` for a Prometheus scraper.
     ///
     /// Off, `/metrics` answers 404.
-    pub metrics: bool,
+    pub enabled: bool,
+}
+
+/// On, so a scraper set up before the switch keeps working.
+impl Default for MetricsSettings {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
@@ -52,7 +66,6 @@ pub struct LetsEncryptSettings {
     pub enabled: Option<bool>,
 }
 
-/// Metrics on, so a scraper set up before the switch keeps working.
 impl Default for ServerSettings {
     fn default() -> Self {
         Self {
@@ -62,7 +75,7 @@ impl Default for ServerSettings {
             listen: SocketAddr::from(([127, 0, 0, 1], 7979)),
             mode: Mode::default(),
             log_level: LogLevel::default(),
-            metrics: true,
+            metrics: MetricsSettings::default(),
         }
     }
 }

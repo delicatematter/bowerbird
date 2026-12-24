@@ -89,8 +89,8 @@ Text a person reads is in sentence case. A product noun keeps its capital wherev
 | File list | `FileLists`, `Engine::read_file_lists`; table `release_file_list` | | The paths and lengths in a Release's torrent, read once and kept as long as its Title. A Release chosen over a file is judged again by it (`Engine::judged_by_list`). |
 | Judged size | `MediaFile::judged_bytes` | `judged_bytes` | What a Level measures a media file by: a placed file's share of its Release's size, or an adopted file's own bytes. |
 | Piece | `Piece` | `piece` | One file of a film stored in several (`cd1`, `cd2`). An episode in pieces is refused, and so is one disc alone unless it runs the whole listed length. |
-| Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id`, `name` | One site as configured: its Adapter, Secrets, Rate limit, Seeding rule and any Proxy. `on: false` switches it off. The older word stays in `indexer_id`, the Warning kind `indexer_failing` and the metric names. |
-| Must finish at | `Tracker::must_finish_at`, `Adapter::must_finish_at`, `MustFinish`, `HitAndRuns` | `must_finish_at`, `hit_and_run` | The share of a whole torrent from which Bowerbird never cancels its Download for a better Release, since the site likely counts that a hit and run. |
+| Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id`, `name` | One site as configured: its Adapter, Secrets, Rate limit, Seeding rule and any Proxy. `enabled: false` switches it off. The older word stays in `indexer_id`, the Warning kind `indexer_failing` and the metric names. |
+| Hit and run threshold | `Tracker::hit_and_run_threshold`, `Adapter::hit_and_run_threshold`, `MustFinish`, `HitAndRuns` | `hit_and_run_threshold`, `hit_and_run` | The share of a whole torrent from which Bowerbird never cancels its Download for a better Release, since the site likely counts that a hit and run. |
 | Title flag | `TitleFlag`, `TitleRecord::flags`, `want::flagged` | `flags`, `search_again` | A mark Bowerbird keeps on a Title's Parts for its own later work. `search_again`: a better Release came while a Download had to finish, its Profile rules the running one out, or something was passed over while its Media path was not loaded. |
 | Used for | `Tracker::used_for`, `IndexerProtocol::used_for`, `kinds_used_for` | `search_for`, `used_for` (an `adapter_list` entry) | The Titles a Tracker is searched for and chosen from, as Placement rules. With none, every Kind its Adapter searches. |
 | Tracker points | `Tracker::points`, `TrackerOrder`, `TrackerOrderOf`, `Provenance` (each side's Tracker and number) | `film_points`, `show_points`, `tracker` (score part) | A Tracker's number for films and its number for shows, signed, 0 unless set. It adds to the Score of each Release the Tracker lists, and of each file it gave. |
@@ -763,10 +763,10 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Save items | `SaveItems`, `InSave` | | A save's items as a kind's check sees them, before they are written. |
 | Config action | `ConfigAction` | `action` | `create`, `update` or `delete`. `reset` is only in older Events. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |
-| Observability | `Observability`, `LogLevel` | `server.log_level`, `server.metrics` | Logs and metrics. |
+| Observability | `Observability`, `LogLevel` | `server.log_level`, `server.metrics.enabled` | Logs and metrics. |
 | Log level | `LogLevel` | `log_level`, `--log-level` | The lowest level of Bowerbird's own lines written: `debug`, `info`, `warn`, `error` or `fatal`. Not a Profile's Level. |
 | Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set` | `/metrics` | Metrics read from the store or memory at each scrape. [metrics.md](../metrics.md). |
-| Metrics switch | `ServerSettings::metrics` | `server.metrics` | Whether `/metrics` serves; off, it answers 404. |
+| Metrics switch | `ServerSettings::metrics`, `MetricsSettings` | `server.metrics.enabled` | Whether `/metrics` serves; off, it answers 404. |
 | Health probe | | `/livez`, `/health` | Unauthenticated liveness and store checks. |
 | Memory cache | `MemoryCache` | `memory_cache` | Values kept in the process, lost at a restart. |
 | File cache | `FileCache`, `bowerbird_relay::cache::FileCache`, `past_the_cache`, `is_past_the_cache` | `file_cache` | Responses fetched from outside, kept on disk by URL until they expire. A call inside `past_the_cache` asks the service and stores its answer. |

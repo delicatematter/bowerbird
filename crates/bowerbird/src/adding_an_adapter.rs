@@ -154,7 +154,7 @@ async fn a_cookie_a_person_pastes_reads_a_site_until_it_expires() {
             "config": [
                 {"kind": "adapter", "id": "harbor", "item": cookie_adapter()},
                 {"kind": "tracker", "id": "harbor", "item": {
-                    "adapter": "harbor", "url": url, "cookie": "tracker.harbor.cookie",
+                    "name": "Harbor", "adapter": "harbor", "url": url, "cookie": "tracker.harbor.cookie",
                     "rate_limit": {"calls": "6000/m", "at_once": 100}, "pages_per_search": 1,
                 }},
             ],
@@ -355,7 +355,7 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     .await;
     let mut save = input("settings_save", &adapter, &url);
     let switch = async |save: &mut Value, on: bool| {
-        save["config"][1]["item"]["on"] = json!(on);
+        save["config"][1]["item"]["enabled"] = json!(on);
         let saved = call(&app, "settings_save", save.clone()).await;
         assert_eq!(saved["errors"], json!([]), "{saved}");
     };
@@ -369,7 +369,7 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     let listed = call(&app, "tracker_list", json!({})).await;
     assert_eq!(listed["trackers"][0]["id"], "example", "{listed}");
     // Pages name a Tracker by its Adapter's site name.
-    assert_eq!(listed["trackers"][0]["name"], "Example Tracker", "{listed}");
+    assert_eq!(listed["trackers"][0]["name"], "Example", "{listed}");
     let feeds = call(&app, "feed_list", json!({})).await;
     assert_eq!(feeds["feeds"], json!([]), "{feeds}");
 

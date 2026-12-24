@@ -50,7 +50,7 @@ pub struct ScheduleSetInput {
     pub schedule_id: ScheduleRef,
     /// Off, only schedule_run runs it.
     #[serde(default)]
-    pub on: Option<bool>,
+    pub enabled: Option<bool>,
     /// From `1m` to `365d`: like `15m`, `6h` or `1d`.
     #[serde(default)]
     pub when: Option<Span>,
@@ -60,7 +60,7 @@ pub struct ScheduleSetInput {
 pub struct ScheduleSetOutput {
     #[serde(flatten)]
     pub schedule: Schedule,
-    /// What changed, e.g. `on · every 2h`; null when it already had the `on` and
+    /// What changed, e.g. `on · every 2h`; null when it already had the `enabled` and
     /// `when` given: nothing is logged.
     pub change: Option<String>,
 }
@@ -84,7 +84,7 @@ impl Operation for ScheduleSet {
             .0
             .set(
                 &input.schedule_id,
-                input.on,
+                input.enabled,
                 input.when,
                 context.caller.to_string(),
             )

@@ -119,8 +119,11 @@ source: |
 | `choices` | The only values it takes, as a list. |
 | `default` | The value when a Tracker gives none. |
 | `example` | A value of the right form. The empty field shows it, and a check on recorded answers uses it. |
+| `found` | The site tells it, so no page asks for it. It needs a `default`. |
 
 A plain variable needs one of `optional`, `choices`, `default` or `example`. A secret one takes no `choices` or `default`. There is no other type: the Script splits a list, `"a,b".split(",")`, and reads a number with `number()`.
+
+A `found` variable is what the site can say of itself, such as which ids it searches by. With one, the Script defines `capabilities_request`, which gets what `feed_request` gets. `parse` answers it with `#{ listings: [], found: #{ film_by: "IMDb id" } }`. Bowerbird asks before the first search of a day. A value the site does not tell stays the Tracker's own, else the `default`. `torznab` does this.
 
 What is easy to miss:
 
@@ -259,13 +262,14 @@ Each entry of `indexer_response` can go into `responses` in step 3. Keep a few t
 
 ## 6. Save
 
-Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply at once, or neither does. A Tracker's `name` is what pages call it; without one, its Adapter's. A second site on the same Adapter is one more Tracker with its own id.
+Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply at once, or neither does. A Tracker's `name` is what pages call it, and a new one needs it. A second site on the same Adapter is one more Tracker with its own id.
 
 <!-- example: settings_save -->
 ```json
 {"config": [
   {"kind": "adapter", "id": "example", "item": ADAPTER},
   {"kind": "tracker", "id": "example", "item": {
+    "name": "Example",
     "adapter": "example",
     "url": "https://tracker.example/",
     "variables": {"key_header": "x-api-key"},

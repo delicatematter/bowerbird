@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 350" width="880" height="350" role="img" aria-label="A scrape without a valid sign-in gets 401, and with server.metrics off 404. Otherwise the gauges are read from the store when the last read is over ten seconds old, and the answer joins them with the counters kept in memory.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 350" width="880" height="350" role="img" aria-label="A scrape without a valid sign-in gets 401, and with server.metrics.enabled off 404. Otherwise the gauges are read from the store when the last read is over ten seconds old, and the answer joins them with the counters kept in memory.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -22,7 +22,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="285" y="64.5" class="t" text-anchor="middle">metrics Token, Token</text>
 <text x="285" y="78.5" class="t" text-anchor="middle">or Session</text>
 <rect x="430" y="30" width="170" height="60" rx="2" class="b"/>
-<text x="515" y="55.5" class="n" text-anchor="middle">server.metrics</text>
+<text x="515" y="55.5" class="n" text-anchor="middle">server.metrics.enabled</text>
 <text x="515" y="71.5" class="t" text-anchor="middle">on by default</text>
 <path d="M152,60L197,60" class="l" marker-end="url(#a)"/>
 <path d="M372,60L427,60" class="l g" marker-end="url(#g)"/>

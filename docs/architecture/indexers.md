@@ -121,6 +121,12 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Because:** a plain value under `variables` cannot clash with a key that a later build gives the Tracker. A Secret typed there is refused, and never repeated back. Each further type is one more control and one more check, for what one line of Rhai does.
 **Revisit if:** an Adapter needs a value that one line cannot hold.
 
+### What a site can say of itself is asked of the site
+**Chose:** a variable marked `found` has no row on a page. The Script's `capabilities_request` asks the site, and `parse` answers its values under `found`. Bowerbird asks before the first search of a day, and again after a start or a change of the Tracker or its Adapter, and keeps the answer in memory. A found value wins over the Tracker's own, which stands in while the site does not say. `torznab` reads the ids it searches by from `t=caps` this way.
+**Over:** a choice on the Tracker's page; a test search with an id that is known to match; asking once, as the Tracker is saved.
+**Because:** a person has no way to know which ids a site searches by, and a wrong pick finds nothing and says nothing. The site's answer costs one call a day and follows a change on the site. A test search cannot tell a site without the film from one that ignores the id.
+**Revisit if:** sites state ids that their search ignores.
+
 ### Category numbers of shared software are variables
 **Chose:** the UNIT3D and NexusPHP Adapters take each Kind's category numbers as text variables, and pick by `query.kind`. Their headers have no `categories`.
 **Over:** the header's `categories`; reading a site's own list first.

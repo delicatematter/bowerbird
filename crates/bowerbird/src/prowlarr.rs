@@ -147,7 +147,7 @@ async fn trackers_follow_the_prowlarr_connected() {
     }
     let asked = std::mem::take(&mut prowlarr.lock().unwrap().asked);
     let to = |t: &str| ("/2/api".to_owned(), t.to_owned());
-    assert_eq!(asked, [to("search"), to("movie")]);
+    assert_eq!(asked, [to("search"), to("caps"), to("movie")]);
 
     // A Prowlarr in trouble says nothing about its indexers.
     for (broken, said) in [

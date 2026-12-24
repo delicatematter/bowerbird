@@ -21,19 +21,19 @@ test("an item edit drafts its item whole, and editing it back drafts nothing", (
 });
 
 test("a draft is saved as an edit of the item it began on, whatever was saved since", () => {
-  const read = { on: true, feed: true };
-  const mine = draftItem({}, "tracker", "one", { on: true, feed: false }, read);
-  const more = draftItem(mine, "tracker", "one", { on: true, feed: false, rss: 1 }, { on: false, feed: true });
+  const read = { enabled: true, feed: true };
+  const mine = draftItem({}, "tracker", "one", { enabled: true, feed: false }, read);
+  const more = draftItem(mine, "tracker", "one", { enabled: true, feed: false, rss: 1 }, { enabled: false, feed: true });
   assert.deepEqual(items(more).config[0].was, read);
   // Edited again while `mine` was being saved: what is left is an edit of `mine`.
-  assert.deepEqual(items(itemsLeft(more, mine)).config[0].was, { on: true, feed: false });
+  assert.deepEqual(items(itemsLeft(more, mine)).config[0].was, { enabled: true, feed: false });
   assert.deepEqual(itemsLeft(mine, mine), {});
 });
 
 test("a new item renamed as it is typed leaves nothing under its old name", () => {
-  const typed = draftItem({}, "tracker", "o", { on: true }, undefined);
+  const typed = draftItem({}, "tracker", "o", { enabled: true }, undefined);
   assert.deepEqual(draftItem(typed, "tracker", "o", null, null), {});
-  assert.deepEqual(items(typed).config, [{ kind: "tracker", id: "o", item: { on: true } }]);
+  assert.deepEqual(items(typed).config, [{ kind: "tracker", id: "o", item: { enabled: true } }]);
 });
 
 test("an item edit counts one change per row it marks; a new item counts one", () => {

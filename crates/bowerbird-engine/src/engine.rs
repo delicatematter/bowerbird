@@ -5946,7 +5946,7 @@ impl Engine {
 
     /// The share its Tracker makes the Download of `release` finish from, once past it.
     fn must_finish(&self, release: &Release, figures: &DownloadFigures) -> Option<Percent> {
-        let must_finish = (self.inner.plugins.must_finish_at)(&release.indexer_id)?;
+        let must_finish = (self.inner.plugins.hit_and_run_threshold)(&release.indexer_id)?;
         figures.is_past(must_finish.at).then_some(must_finish.at)
     }
 

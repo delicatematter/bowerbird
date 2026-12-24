@@ -457,6 +457,11 @@ mod tests {
             ),
             ("parse", sent::<ParseInput>(), read_schema::<ListingPage>()),
             (
+                "capabilities_request",
+                sent::<FeedInput>(),
+                read_schema::<SiteRequest>(),
+            ),
+            (
                 "login",
                 sent::<LoginInput>(),
                 read_schema::<Option<SiteRequest>>(),

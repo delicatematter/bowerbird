@@ -141,7 +141,7 @@ const schedule = (name: ScheduleName, when: string, last: ScheduleRun | undefine
   name,
   when,
   description: "",
-  on: true,
+  enabled: true,
   follows: false,
   next_run_at: LATER,
   running_since: null,
@@ -153,7 +153,7 @@ const SCHEDULES: Schedule[] = [
   schedule("new_releases", "15m", run("2 new")),
   schedule("title_refresh", "1d", run("the site answered 503", { failed: true })),
   schedule("library_scan", "6h", run("0 new"), { running_since: AGO }),
-  schedule("pruning", "1d", undefined, { on: false, next_run_at: null }),
+  schedule("pruning", "1d", undefined, { enabled: false, next_run_at: null }),
 ];
 
 const warning = (kind: WarningDetail["kind"], more: Partial<WarningDetail>): WarningDetail => ({
@@ -194,7 +194,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string }) => unkno
         name: "Example",
         differs_from_shipped: false,
         check: CHECK,
-        must_finish_at: null,
+        hit_and_run_threshold: null,
         rate_limit: RATE,
         sign_in: ["form"],
         url: "https://tracker.example.com/",

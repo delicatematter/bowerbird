@@ -1561,7 +1561,7 @@ pub(crate) mod testing {
             container_reader: Arc::new(FakeContainerReader),
             placer: Arc::new(FakePlacer::default()),
             seeding_rules: Arc::new(|_| bowerbird_core::SeedingRule::UNMANAGED),
-            must_finish_at: Arc::new(|_| None),
+            hit_and_run_threshold: Arc::new(|_| None),
         };
         let bus = EventBus::default();
         let engine = Engine::new(

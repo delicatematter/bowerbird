@@ -319,7 +319,8 @@ export function Server() {
   const access = settingsAccess(loaded.value, draft, "advanced");
   return (
     <SettingsGroup title="Server" data-section="server">
-      {section.fields.map((field) =>
+      {/* The metrics' one switch needs no head of its own. */}
+      {section.fields.flatMap((field) => (field.key === METRICS ? field.fields : [field])).map((field) =>
         field.key === LETS_ENCRYPT || field.key === LETS_ENCRYPT_EMAIL ? null : field.key === MODE && !field.pinned && inShadow(at(loaded.value.values, MODE) as Mode) ? (
           <LeaveShadow key={field.key} />
         ) : (
@@ -349,6 +350,7 @@ export function Matching() {
 }
 
 const MODE = "server.mode";
+const METRICS = "server.metrics";
 
 /** `server.mode` while it is Shadow: Active is reached only through Go Active, which lists what it will download. */
 function LeaveShadow() {

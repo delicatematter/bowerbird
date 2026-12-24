@@ -39,8 +39,8 @@ export const ADAPTERS_LIST = "/settings/trackers#adapters";
 
 export const trackerPage = (id?: string) => `${TRACKERS}/${encodeURIComponent(id ?? NEW_TRACKER)}`;
 
-/** A Tracker item's `on`: absent is on. */
-export const switchedOn = (item: unknown) => at(item, "on") !== false;
+/** A Tracker item's `enabled`: absent is on. */
+export const switchedOn = (item: unknown) => at(item, "enabled") !== false;
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
@@ -95,7 +95,7 @@ export function Trackers() {
               <th>Adapter</th>
               <Th tip="column.seeding">Seeding</Th>
               <Th tip="column.feed">Feed</Th>
-              <th>On</th>
+              <th>Enabled</th>
             </TableRow>
           </thead>
           <tbody>
@@ -130,18 +130,18 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
         {throughProwlarr(file.item) ? PROWLARR : typeof adapterId === "string" && <Named id={adapterId} name={names.adapter(adapterId)} />}
       </td>
       <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
-      {/* Its last poll, not on or off: beside the On tick, a plain "on" read as a second one. */}
+      {/* Its last poll, not on or off: beside the Enabled tick, a plain "on" read as a second one. */}
       <td data-label="Feed">
         {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at ? <When at={feed.polled_at} /> : <span className="muted">{NOT_READ_LABEL}</span>}
       </td>
-      <td data-label="On">
+      <td data-label="Enabled">
         <OnTick file={file} name={names.tracker(file.id)} disabled={!runs} />
       </td>
     </TableRow>
   );
 }
 
-/** Saves the item at once with `on` switched. */
+/** Saves the item at once with `enabled` switched. */
 function OnTick({ file, name, disabled }: { file: Item; name: string; disabled: boolean }) {
   const item = file.item;
   if (item === null || typeof item !== "object") return null;
@@ -149,8 +149,8 @@ function OnTick({ file, name, disabled }: { file: Item; name: string; disabled: 
     <SavedCheckbox
       on={switchedOn(item)}
       disabled={disabled}
-      label={`${name} on`}
-      onSet={(on) => saveSettings({ config: [{ kind: "tracker", id: file.id, item: withAt(item, "on", on), was: item }] })}
+      label={`${name} enabled`}
+      onSet={(on) => saveSettings({ config: [{ kind: "tracker", id: file.id, item: withAt(item, "enabled", on), was: item }] })}
     />
   );
 }

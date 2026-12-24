@@ -11,7 +11,7 @@ use crate::tracker::{OWN_KEYS, Tracker};
 /// A value each Tracker using the Adapter fills in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["name", "label", "help", "secret", "optional", "choices", "default", "example"]))]
+#[schemars(extend("x-order" = ["name", "label", "help", "secret", "optional", "found", "choices", "default", "example"]))]
 pub struct Variable {
     /// Its key in the Script and on the Tracker.
     ///
@@ -36,6 +36,12 @@ pub struct Variable {
     /// The Script then gets `()`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
+    /// The site tells it, so no Tracker's page asks for it.
+    ///
+    /// `capabilities_request` asks the site, and `parse` gives the value under `found`. Until the
+    /// site answers, the Tracker's own value holds, else `default`, which it needs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub found: bool,
     /// The only values it takes.
     ///
     /// A Tracker's page offers them in a list. Never for a secret one.
@@ -149,6 +155,9 @@ pub(crate) fn validate(variables: &[Variable]) -> Vec<ValidationError> {
                 "one with a default is never unset: drop `optional`".to_owned(),
             );
         }
+        if variable.found && variable.default.is_none() {
+            refuse("default", "for when the site does not say".to_owned());
+        }
         let shown = variable.example.is_some() || !variable.choices.is_empty();
         if variable.required() && !variable.secret && !shown {
             refuse(
@@ -222,6 +231,25 @@ pub(crate) fn of_tracker(variables: &[Variable], tracker: &Tracker) -> Variables
             (name.clone(), value)
         })
         .collect()
+}
+
+/// `values` with what the site told in place of each `found` one. A value the header does not take
+/// is left out.
+pub(crate) fn with_found(
+    variables: &[Variable],
+    mut values: Variables,
+    found: &BTreeMap<String, String>,
+) -> Variables {
+    for variable in variables.iter().filter(|variable| variable.found) {
+        match found.get(&variable.name) {
+            Some(value) if one_line(value) && variable.takes(value) => {
+                values.insert(variable.name.clone(), Some(value.clone()));
+            }
+            Some(_) => tracing::warn!(variable = variable.name, "found a value it does not take"),
+            None => {}
+        }
+    }
+    values
 }
 
 /// Values for a run on a recorded answer, which has no Tracker: each default, else its example,

@@ -79,11 +79,7 @@ async fn every_form_orders_its_keys() {
 
 /// Switches that stand below a section's first row: each turns one behavior on or off and has no
 /// settings of its own, so it is no feature with a section (rule 21).
-const LONE_SWITCHES: [&str; 3] = [
-    "matching.",
-    "server.metrics",
-    "storage.allow_unchecked_files",
-];
+const LONE_SWITCHES: [&str; 2] = ["matching.", "storage.allow_unchecked_files"];
 
 /// Each on/off setting under `fields` that is not its section's first, by key.
 fn switches_below(fields: &Value, out: &mut Vec<String>) {

@@ -100,6 +100,11 @@ The error lists every one, with its file or variable and the known key it resemb
 **Over:** a key named after the area of the code that reads it (`engine.choose_after`).
 **Because:** a person looks for a setting by where it is shown and what it does.
 
+### An on/off setting that names a feature is `enabled`
+**Chose:** `tracker.enabled`, `server.metrics.enabled`, `auth.oidc.enabled`, and `enabled` on a Schedule. A key that itself says what is done stays as it is: `tracker.check_new_releases`, `storage.allow_unchecked_files`.
+**Over:** `on`; the feature's bare name as the switch.
+**Because:** a person who learned one switch knows them all.
+
 ### A renamed key has no alias
 **Chose:** an old key works nowhere. A start rewrites `settings.yaml` once for each key a save could have written ([how](../conventions/rust.md#settings)). An environment variable is not rewritten: an old name there refuses the start. The code reads or rewrites these old spellings only:
 
@@ -110,10 +115,13 @@ The error lists every one, with its file or variable and the known key it resemb
 | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days` | each Tracker's `seeding` | rewritten at start |
 | A Rate limit's `per_minute`, `per_day`, and `burst` beside them | `calls`, `daily`, `at_once` | rewritten at start |
 | `engine.points`, `engine.min_increase`, and names alone in `engine.languages` | `scoring`, and points per language | rewritten at start |
+| `server.metrics` as one switch | `server.metrics.enabled`, which `BOWERBIRD_SERVER__METRICS` still sets | rewritten at start |
 | `schedules.search_every`, `compare.lock_never_upgraded`, `downloads.replace_not_started_after` | nothing: no such setting now | dropped at start |
 | `downloads.replace_stalled_after` | `downloads.stuck_after` | rewritten at start |
 | A Profile's `min_gb_per_hour`, `max_gb_per_hour`, `target_gb_per_hour`, `tolerance_percent` | `min`, `max`, `target`, `tolerance` | rewritten at start |
 | A stored Schedule named `feed_poll`, or with `when: {every, unit}` | `new_releases`, a Span | when read |
+| `on` in a Tracker and a stored Schedule | `enabled` | when read |
+| `must_finish_at` in a Tracker and an Adapter | `hit_and_run_threshold` | when read |
 | A stored Schedule named `needs_upgrading` | `search_again` | when read |
 | A Title's stored flags `needs_upgrading` and `search_when_loaded` | `search_again`, about the Parts of both | when read |
 | A stored scan refusal's `max_gone_percent` | `max_gone` | when read |

@@ -1,5 +1,5 @@
 //! What is said before a person or an agent stops a Download past the share its Tracker makes it
-//! finish from ([`crate::plugins::MustFinishAt`]). Bowerbird's own choice never stops one.
+//! finish from ([`crate::plugins::HitAndRunThreshold`]). Bowerbird's own choice never stops one.
 
 use std::sync::Arc;
 
@@ -10,11 +10,11 @@ use rusqlite::Connection;
 
 use crate::engine::{Engine, stops_now};
 use crate::job::{self, Stage};
-use crate::plugins::MustFinishAt;
+use crate::plugins::HitAndRunThreshold;
 
 /// The lines, read on the store's thread.
 #[derive(Clone)]
-pub(crate) struct HitAndRuns(Arc<MustFinishAt>);
+pub(crate) struct HitAndRuns(Arc<HitAndRunThreshold>);
 
 impl HitAndRuns {
     /// The line for the Job's Download as its client last reported it; `None` for one that
@@ -71,7 +71,7 @@ fn line(tracker: &str) -> String {
 
 impl Engine {
     pub(crate) fn hit_and_runs(&self) -> HitAndRuns {
-        HitAndRuns(Arc::clone(&self.inner.plugins.must_finish_at))
+        HitAndRuns(Arc::clone(&self.inner.plugins.hit_and_run_threshold))
     }
 
     /// The lines for what locking the Title stops: a Job bettering a held file.

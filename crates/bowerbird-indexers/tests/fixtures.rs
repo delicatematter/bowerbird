@@ -177,14 +177,18 @@ fn episode() -> Value {
 }
 
 #[test]
-fn torznab_asks_by_what_its_tracker_says_the_site_knows() {
+fn torznab_asks_by_what_the_site_said_it_knows() {
     let ask = |query, variables| asked("torznab", "search_request", query, variables).0;
     assert_eq!(
-        ask(film(), json!({ "path": "api/v1" })),
+        ask(film(), json!({ "path": "api/v1", "film_by": "IMDb id" })),
         "/api/v1 cat=2000 extended=1 imdbid=tt0000003 limit=100 offset=0 t=movie"
     );
     assert_eq!(
-        ask(film(), json!({ "film_by": "Name" })),
+        ask(film(), json!({ "film_by": "TMDB id" })),
+        "/api cat=2000 extended=1 limit=100 offset=0 t=movie tmdbid=900001"
+    );
+    assert_eq!(
+        ask(film(), json!({})),
         "/api cat=2000 extended=1 limit=100 offset=0 q=Junbip 2021 t=search"
     );
     assert_eq!(

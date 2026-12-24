@@ -1,6 +1,6 @@
 //! The contract: what a site's answer must become before Bowerbird judges it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
@@ -65,6 +65,9 @@ pub struct ListingPage {
     pub listings: Vec<Listing>,
     #[serde(default)]
     pub next: Option<serde_json::Value>,
+    /// Only for a `capabilities_request`: the value of each `found` variable the site tells.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub found: BTreeMap<String, String>,
 }
 
 /// Text a site may also send as a number, such as an id.

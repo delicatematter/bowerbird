@@ -16,6 +16,13 @@ export type Adapter = {
   /** The site's own categories, each for films or shows. */
   categories: Record<string, Kind>;
   /**
+   * At `10%` done, stopping a download counts as a hit and run.
+   * 
+   * The default for Trackers that use this Adapter: a share of the whole torrent, from which
+   * Bowerbird never cancels a download for a better Release. If empty, it always may.
+   */
+  hit_and_run_threshold?: Percent | null;
+  /**
    * The only other hosts the Adapter may reach.
    * 
    * It may contact or link to these and the host of the Tracker's `url`. Write each name in
@@ -29,14 +36,6 @@ export type Adapter = {
    * other Secret.
    */
   link_access?: string[];
-  /**
-   * The default for Trackers that use this Adapter.
-   * 
-   * How much of a download may be done before it must finish: the share of the whole torrent
-   * past which the site counts one stopped as a hit and run. If empty, a download may always be
-   * canceled.
-   */
-  must_finish_at?: Percent | null;
   /**
    * The site's name as pages show it, like `Example Tracker`.
    * 
@@ -196,6 +195,13 @@ export type AdapterInput = {
   /** The site's own categories, each for films or shows. */
   categories?: Record<string, Kind>;
   /**
+   * At `10%` done, stopping a download counts as a hit and run.
+   * 
+   * The default for Trackers that use this Adapter: a share of the whole torrent, from which
+   * Bowerbird never cancels a download for a better Release. If empty, it always may.
+   */
+  hit_and_run_threshold?: Percent | null;
+  /**
    * The only other hosts the Adapter may reach.
    * 
    * It may contact or link to these and the host of the Tracker's `url`. Write each name in
@@ -209,14 +215,6 @@ export type AdapterInput = {
    * other Secret.
    */
   link_access?: string[];
-  /**
-   * The default for Trackers that use this Adapter.
-   * 
-   * How much of a download may be done before it must finish: the share of the whole torrent
-   * past which the site counts one stopped as a hit and run. If empty, a download may always be
-   * canceled.
-   */
-  must_finish_at?: Percent | null;
   /**
    * The site's name as pages show it, like `Example Tracker`.
    * 
@@ -1928,8 +1926,8 @@ export type ListedAdapter = {
    * it, or a later version changed what it ships.
    */
   differs_from_shipped: boolean;
+  hit_and_run_threshold: Percent | null;
   id: AdapterId;
-  must_finish_at: Percent | null;
   name: string | null;
   /** What a new Tracker using it is held to: the Adapter's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
@@ -2651,10 +2649,10 @@ export type LoggedEvent = {
   started_at: string;
 } | {
   by: string;
+  enabled: boolean;
   name: "schedule_changed";
   /** RFC 3339, UTC; absent while off. */
   next_run_at: string | null;
-  on: boolean;
   schedule: ScheduleName;
   schedule_id: ScheduleId;
   when: Span;
@@ -3564,7 +3562,7 @@ export type RequestAsked = {
 };
 
 /** The Adapter function whose Site request it answered. */
-export type RequestFunction = "feed_request" | "search_request" | "login";
+export type RequestFunction = "feed_request" | "search_request" | "capabilities_request" | "login";
 
 /** Heights below 576 (360, 480, 540) count as 480p. */
 export type Resolution = "480p" | "576p" | "720p" | "1080p" | "2160p";
@@ -3719,13 +3717,13 @@ export type ScanRefusal = {
 /** A Schedule as the operations answer it. */
 export type Schedule = {
   description: string;
+  enabled: boolean;
   /** On exactly while its feature is set up: `schedule_set` cannot switch it. */
   follows: boolean;
   id: ScheduleId;
   name: ScheduleName;
   /** RFC 3339, UTC. Absent while off. */
   next_run_at: string | null;
-  on: boolean;
   /** RFC 3339, UTC: when the run going on now started. Absent when none is. */
   running_since: string | null;
   /** The last few, newest first; the first may still be running. */
@@ -4841,29 +4839,30 @@ export type Tracker = {
    * you or an agent start, and the first search for something new.
    */
   check_new_releases?: boolean;
-  /** Points added to the score of its Releases of films. */
-  film_points?: number;
-  /**
-   * How much of a download may be done before it must finish.
-   * 
-   * A share of the whole torrent. From there on Bowerbird never cancels it for a better
-   * Release: it marks the Title `search_again` and searches once it is done. If empty, what
-   * its Adapter sets, or else a download may always be canceled.
-   */
-  must_finish_at?: Percent | null;
-  /**
-   * The site's name.
-   * 
-   * Every page calls the Tracker by it. If empty, its Adapter's name.
-   */
-  name?: string | null;
   /**
    * Use this site.
    * 
    * When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
    * Secrets stay.
    */
-  on?: boolean;
+  enabled?: boolean;
+  /** Points added to the score of its Releases of films. */
+  film_points?: number;
+  /**
+   * At `10%` done, stopping a download counts as a hit and run.
+   * 
+   * A share of the whole torrent. From there on Bowerbird never cancels it for a better
+   * Release: it marks the Title `search_again` and searches once it is done. If empty, what
+   * its Adapter sets, or else a download may always be canceled.
+   */
+  hit_and_run_threshold?: Percent | null;
+  /**
+   * The site's name.
+   * 
+   * Every page calls the Tracker by it. A new one needs it; one saved without goes by its
+   * Adapter's name.
+   */
+  name?: string | null;
   /** The most pages of results to read per search. */
   pages_per_search?: number;
   /**
@@ -5033,6 +5032,13 @@ export type Variable = {
    * variable has no `default` or `choices` and is not optional.
    */
   example?: string | null;
+  /**
+   * The site tells it, so no Tracker's page asks for it.
+   * 
+   * `capabilities_request` asks the site, and `parse` gives the value under `found`. Until the
+   * site answers, the Tracker's own value holds, else `default`, which it needs.
+   */
+  found?: boolean;
   /** One line of help. */
   help?: string | null;
   /** What a Tracker's page calls it. */
@@ -5373,6 +5379,8 @@ export type Written = {
 /** What the Adapter made of one Site response. */
 export type Yield = {
   dropped: Record<string, number>;
+  /** What the site told of its `found` variables. */
+  found?: Record<string, string>;
   listings: Listing[];
   next: unknown;
 } | {
@@ -6131,18 +6139,18 @@ export type ScheduleRunOutput = {
 
 export type ScheduleSetOutput = {
   /**
-   * What changed, e.g. `on · every 2h`; null when it already had the `on` and
+   * What changed, e.g. `on · every 2h`; null when it already had the `enabled` and
    * `when` given: nothing is logged.
    */
   change: string | null;
   description: string;
+  enabled: boolean;
   /** On exactly while its feature is set up: `schedule_set` cannot switch it. */
   follows: boolean;
   id: ScheduleId;
   name: ScheduleName;
   /** RFC 3339, UTC. Absent while off. */
   next_run_at: string | null;
-  on: boolean;
   /** RFC 3339, UTC: when the run going on now started. Absent when none is. */
   running_since: string | null;
   /** The last few, newest first; the first may still be running. */
@@ -7510,7 +7518,7 @@ export type ScheduleRunInput = {
 
 export type ScheduleSetInput = {
   /** Off, only schedule_run runs it. */
-  on?: boolean | null;
+  enabled?: boolean | null;
   /** Its name, e.g. `library_scan`, or its id. */
   schedule_id: ScheduleRef;
   /** From `1m` to `365d`: like `15m`, `6h` or `1d`. */

@@ -225,7 +225,7 @@ An Adapter is one JSON object: a header of plain data, and `source`, the script 
 | `categories` | The site's categories, each `film` or `show`: `{"12": "film", "15": "show"}`. List only films and shows |
 | `hosts` | Other hosts the site uses, like `api.harbor.example`. Names only. The host of `url` is always allowed |
 | `added_dub` | A language the site dubs into while it keeps the original audio, like `hungarian`. Most sites need none |
-| `must_finish_at` | A share like `"10%"`. See [Hit and Run](#hit-and-run-seeding-and-freeleech) |
+| `hit_and_run_threshold` | A share like `"10%"`. See [Hit and Run](#hit-and-run-seeding-and-freeleech) |
 
 A field with any other name is refused.
 
@@ -236,7 +236,7 @@ An Adapter may declare any field it needs. Each entry of `variables` is one fiel
 {"name": "key_header", "label": "Key Header Name", "help": "The header the site reads its key from.", "example": "X-Api-Key"}
 ```
 
-`name` is lowercase letters, digits and `_`. A plain variable (no `secret`) needs a `default`, `choices`, `optional: true`, or an `example`. All values are text. A Tracker's own field names, such as `url`, `name` and `on`, cannot be used.
+`name` is lowercase letters, digits and `_`. A value the site can tell by itself, such as which ids it searches by, is `found`: no page asks for it ([docs/adapters.md](docs/adapters.md#2-write-the-adapter)). A plain variable (no `secret`) needs a `default`, `choices`, `optional: true`, or an `example`. All values are text. A Tracker's own field names, such as `url`, `name` and `enabled`, cannot be used.
 
 ### The functions
 
@@ -463,9 +463,9 @@ An Adapter does not report freeleech, and Bowerbird does not prefer it. There is
 Seeding is set on the Tracker, not in the script:
 
 - `seeding`: when Bowerbird may remove a finished torrent. `{"enabled": true, "seed_time": "72h", "ratio": 1.0, "remove_when": "all"}` waits for both. `"any"` is the default, and waits for the first. Without `seeding`, Bowerbird never removes this Tracker's torrents. That is always safe, so leave it out unless the person wants it.
-- `must_finish_at`: from what share a torrent counts for Hit and Run on this site, like `"10%"`. Past it, Bowerbird never cancels one for a better copy. An Adapter for one site can hold it in its header.
+- `hit_and_run_threshold`: from what share a torrent counts for Hit and Run on this site, like `"10%"`. Past it, Bowerbird never cancels one for a better copy. An Adapter for one site can hold it in its header.
 
-Take the numbers from the site's rules, with a margin on the safe side: a longer time and a higher ratio, but a smaller `must_finish_at`, like `"5%"` where the site says 10%.
+Take the numbers from the site's rules, with a margin on the safe side: a longer time and a higher ratio, but a smaller `hit_and_run_threshold`, like `"5%"` where the site says 10%.
 
 ### Pages
 
@@ -862,7 +862,8 @@ One `settings_save` holds the Adapter, the Tracker and its Secrets. Send it with
   "config": [
     {"kind": "adapter", "id": "harbor", "item": ADAPTER},
     {"kind": "tracker", "id": "harbor", "item": {
-      "on": false,
+      "enabled": false,
+      "name": "Harbor",
       "adapter": "harbor",
       "url": "https://harbor.example/",
       "username": "tracker.harbor.username",
@@ -885,7 +886,7 @@ The plan answers:
 
 Tell the person what will be saved. Then send the same again without `plan`.
 
-`"on": false` saves the Tracker switched off. Nothing calls the site by itself yet, but `indexer_test` still works, now with `indexer_id` and `feed` or `query` alone.
+`"enabled": false` saves the Tracker switched off. Nothing calls the site by itself yet, but `indexer_test` still works, now with `indexer_id` and `feed` or `query` alone.
 
 Now test the second page: one search with more results than one page holds, such as the name of a long show with no `season`, or `1080p`. `indexer_response` must show the same words and categories in both requests, and `releases` must hold more than one page.
 
@@ -912,7 +913,7 @@ Then `adapter_check` with `{"id": "harbor"}` runs all of them. It should pass. `
 
 ### Switch it on
 
-Send the Tracker's item again, whole, with `"on": true`. An item is always replaced whole: `config_list` with `{"kind": "tracker"}` gives you the saved one to change. Secrets stay as they are, so leave `secrets` out.
+Send the Tracker's item again, whole, with `"enabled": true`. An item is always replaced whole: `config_list` with `{"kind": "tracker"}` gives you the saved one to change. Secrets stay as they are, so leave `secrets` out.
 
 From now on Bowerbird reads the newest list about every 15 minutes. The first good read also starts one search, on this site, for each film and show that is missing in the library. They go one a minute, under the rate limit. Tell the person this before you switch it on. `"check_new_releases": false` on the Tracker turns both off.
 

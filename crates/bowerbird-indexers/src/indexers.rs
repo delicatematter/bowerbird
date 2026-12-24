@@ -122,7 +122,7 @@ impl Indexers {
     /// An off Tracker is left out, so nothing the engine runs can call it.
     fn build(&self, items: &BTreeMap<IndexerId, Tracker>) -> Built {
         let mut indexers = Built::new();
-        for (id, indexer) in items.iter().filter(|(_, indexer)| indexer.on) {
+        for (id, indexer) in items.iter().filter(|(_, indexer)| indexer.enabled) {
             match self.adapter_indexer(id, indexer) {
                 Ok(built) => {
                     indexers.insert(id.clone(), Arc::new(built));
@@ -140,10 +140,10 @@ impl Indexers {
 
     /// The share past which the Tracker's downloads must finish, its own, else its Adapter's,
     /// and its name; `None` when they may always be canceled.
-    pub fn must_finish_at(&self, id: &IndexerId) -> Option<(Percent, String)> {
+    pub fn hit_and_run_threshold(&self, id: &IndexerId) -> Option<(Percent, String)> {
         let tracker = self.get(id)?;
-        let adapters = || self.adapters().get(&tracker.adapter)?.must_finish_at;
-        let at = tracker.must_finish_at.or_else(adapters)?;
+        let adapters = || self.adapters().get(&tracker.adapter)?.hit_and_run_threshold;
+        let at = tracker.hit_and_run_threshold.or_else(adapters)?;
         Some((at, self.name(id, &tracker)))
     }
 
@@ -602,7 +602,7 @@ mod tests {
         assert_eq!(indexers.indexers().keys().collect::<Vec<_>>(), [&id]);
 
         let mut off = indexer;
-        off.on = false;
+        off.enabled = false;
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), off)])));
         assert!(
             indexers.indexers().is_empty(),
@@ -625,7 +625,7 @@ mod tests {
             (
                 IndexerId::new("own"),
                 tracker(serde_json::json!({
-                    "adapter": "example-key", "url": url, "name": "Mine", "must_finish_at": "50%",
+                    "adapter": "example-key", "url": url, "name": "Mine", "hit_and_run_threshold": "50%",
                 })),
             ),
             (
@@ -645,7 +645,7 @@ mod tests {
             Arc::new(|| None),
         );
         let at = |id: &str| {
-            let (at, name) = indexers.must_finish_at(&IndexerId::new(id))?;
+            let (at, name) = indexers.hit_and_run_threshold(&IndexerId::new(id))?;
             Some((at.to_string(), name))
         };
         let expected = |at: &str, name: &str| Some((at.to_owned(), name.to_owned()));
