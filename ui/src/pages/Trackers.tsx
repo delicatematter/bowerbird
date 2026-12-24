@@ -8,6 +8,7 @@ import { When, Empty, ErrorBox, ItemTrouble, Loading, useAction, useLoad } from 
 import { Confirm, useConfirm } from "../confirm";
 import { ButtonPrimary, type Asked } from "../button";
 import { Help } from "../help";
+import { HINTS } from "../hints";
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import { at, withAt } from "../tree";
@@ -162,11 +163,12 @@ function OnTick({ file, name, disabled }: { file: Item; name: string; disabled: 
 
 const TONE: Partial<Record<TrackerState, Tone>> = { unset: "off", ignored: "trouble", off: "off", sign_in_held: "trouble", refused: "trouble", failing: "trouble" };
 
-/** A state its Test's mark can say, for a row with a Test; undefined for one only a word says, such as Off. */
+/** A state its Connect's mark can say; undefined for one only a word says, such as Off, and for one never asked. */
 export function stateAsked(state: TrackerState, feed: Feed | undefined): Asked | undefined {
   if (state === "working") return { ok: true };
+  if (state === "unset") return { ok: false, reason: HINTS["tracker.unset"] };
   if (state !== "refused" && state !== "failing" && state !== "down") return undefined;
-  return { ok: false, reason: shownError(state === "failing" ? feed?.failing : feed?.error) ?? TRACKER_STATE_WORDS[state] };
+  return { ok: false, reason: (state === "failing" ? feed?.failing : feed?.error) ?? TRACKER_STATE_WORDS[state] };
 }
 
 /** The state word, and why behind a question mark; with `held`, a Sign-in hold's why and since when as text, and Retry sign-in. */

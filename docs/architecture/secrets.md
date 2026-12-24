@@ -80,7 +80,7 @@ How Bowerbird keeps keys and passwords, so that [invariant 6](../../INVARIANTS.m
 **Because:** any caller, a Token included, can point an item at an address of its choice. If it could name another item's Secret, or the Session signing key, that Secret would be sent there.
 
 ### An empty Secret field takes its own name when that Secret is set
-**Chose:** a Secret field that is left out or `""` names its own place (`tmdb.api_key`, `tracker.<id>.username`) once that Secret is set. A required setting names it even before, so its group loads and reads Not set up. Null on a field that allows it means none, which is what Remove writes.
+**Chose:** a Secret field that is left out or `""` names its own place (`tmdb.api_key`, `tracker.<id>.username`) once that Secret is set. A required setting names it even before, so its group loads and reads Not set. Null on a field that allows it means none, which is what Remove writes.
 **Over:** a name only when the field holds one; doing this only on the page.
 **Because:** after `bowerbird secret set` and before the first save, every page would otherwise read the Secret as missing, and a new Tracker could not be saved.
 **Given up:** a setting sees a Secret set on the command line only at the next start or settings save.

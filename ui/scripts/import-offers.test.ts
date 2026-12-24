@@ -23,7 +23,7 @@ test("the client's address and user name are filled in, until one is saved", () 
   for (const none of [undefined, null, { ...OFFERS, qbittorrent: null }]) assert.equal(clientFilled(none, {}), undefined);
 });
 
-test("an offer goes once it is added or dismissed", () => {
+test("an offer goes once it is added or removed, but stays on the page that added it", () => {
   const names = (settings: unknown, saved: unknown[], dismissed: string[] = []) => offerRows(OFFERS, settings, saved, dismissed).map(({ name }) => name);
   assert.deepEqual(names({}, []), ["Prowlarr", "Quay", "Lantern"]);
   assert.deepEqual(names({ prowlarr: { url: "http://other:9696" } }, []), ["Quay", "Lantern"]);
@@ -31,18 +31,22 @@ test("an offer goes once it is added or dismissed", () => {
   assert.deepEqual(names({}, [{ url: "https://lantern.example", variables: { path: "other" } }]), ["Prowlarr", "Quay", "Lantern"]);
   const [prowlarr, quay] = offerRows(OFFERS, {}, [], []);
   assert.deepEqual(names({}, [], [prowlarr.key, quay.key]), ["Lantern"]);
+  const added = offerRows(OFFERS, { prowlarr: { url: "http://other:9696" } }, [{ url: "https://quay.example/torznab" }], [prowlarr.key, quay.key], [prowlarr.key, quay.key]);
+  assert.deepEqual(added.map(({ name }) => name), ["Prowlarr", "Quay", "Lantern"]);
   assert.deepEqual(offerRows(null, {}, [], []), []);
 });
 
-test("Next saves a found line once it has the key it needs, with its address as typed", () => {
+test("a found line is complete with its key, or once it says it has none, and keeps its address as typed", () => {
   const [prowlarr, quay, lantern] = offerRows(OFFERS, {}, [], []);
   const cases: [string, typeof quay, OfferTyped | undefined, boolean][] = [
     ["nothing typed", quay, undefined, false],
     ["only an address", quay, { url: "https://other.example" }, false],
     ["a key", quay, { api_key: "k" }, true],
     ["a key and no address", quay, { url: " ", api_key: "k" }, false],
-    ["Prowlarr without its key", prowlarr, undefined, false],
-    ["a site that has none", lantern, undefined, true],
+    ["no key, said by hand", quay, { no_key: true }, true],
+    ["Prowlarr without its key", prowlarr, { no_key: true }, false],
+    ["a site listed with no key", lantern, undefined, true],
+    ["one that has a key after all", lantern, { no_key: false }, false],
   ];
   for (const [name, row, typed, saved] of cases) assert.equal(isComplete(row, typed), saved, name);
   assert.deepEqual(offerSave(prowlarr, { url: "http://other:9696 ", api_key: "k" }, "", TORZNAB), {
@@ -54,6 +58,7 @@ test("Next saves a found line once it has the key it needs, with its address as 
     config: [{ kind: "tracker", id: "quay", item: { ...common, api_key: "tracker.quay.api_key" } }],
     secrets: { "tracker.quay.api_key": "k" },
   });
+  assert.deepEqual(offerSave(quay, { api_key: "", no_key: true }, "quay", TORZNAB), { config: [{ kind: "tracker", id: "quay", item: common }], secrets: {} });
   assert.deepEqual(offerSave(lantern, undefined, "lantern", TORZNAB), {
     config: [{ kind: "tracker", id: "lantern", item: { ...common, name: "Lantern", url: "https://lantern.example", variables: { path: "feed" } } }],
     secrets: {},

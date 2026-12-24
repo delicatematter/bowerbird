@@ -3671,12 +3671,6 @@ tr.arrived {
   margin-top: var(--space-7);
 }
 
-/* Why a Connect failed, on its line, so it moves nothing under it (rule 34). */
-.actions > .tone-error {
-  flex: 1 1 0;
-  align-self: center;
-}
-
 .preview {
   margin: var(--space-6) 0 0;
   font-weight: 500;
@@ -4308,7 +4302,7 @@ td .download {
   padding-block: var(--space-3);
 }
 
-.search-for-switch {
+.switch-word {
   display: inline-flex;
   align-items: center;
   gap: var(--space-5);
@@ -4528,7 +4522,7 @@ td .download {
   gap: var(--space-4);
 }
 
-/* A Test may stand before it: the save's mark has its own room, always held. */
+/* A Connect may stand before it: the save's mark has its own room, always held. */
 .page-head-save {
   position: relative;
   margin-left: auto;
@@ -4541,7 +4535,7 @@ td .download {
   min-width: 8rem;
 }
 
-/* In a section's head the count and the mark stand left of its Test, so no button moves. */
+/* In a section's head the count and the mark stand left of its button, so no button moves. */
 .list-head :is(.save-bar, .save-cancel) {
   display: contents;
 }
@@ -4570,12 +4564,12 @@ td .download {
   white-space: nowrap;
 }
 
-/* The top bar is out of the flow: room for Save, Cancel and their mark, so a Test stands beside them as on a Tracker's page. */
+/* The top bar is out of the flow: room for Save, Cancel and their mark, so a Connect stands beside them as on a Tracker's page. */
 .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
   padding-right: 14.125rem;
 }
 
-/* No room for the count beside a Test: the bar under the rows gives it. */
+/* No room for the count beside a Connect: the bar under the rows gives it. */
 .settings-page:has(.page-head .head-actions) .save-bar.top .changed-count {
   display: none;
 }
@@ -6286,6 +6280,16 @@ li.skipped .setup-step-word {
     color: var(--faint);
   }
 
+  /* Under its key's field, past the label. */
+  .found-trackers td :is(.switch-word, .field-error) {
+    flex: 1 0 100%;
+    padding-inline-start: calc(5.5rem + var(--space-4));
+  }
+
+  .found-trackers td .switch-word {
+    margin-top: 0;
+  }
+
   /* On a filled row a label has the row's own ink. */
   .stack tr:is(.current, .recommended) td[data-label]::before {
     color: inherit;
@@ -6519,12 +6523,6 @@ td.row-actions {
 .client-state {
   display: inline-flex;
   align-items: baseline;
-  gap: var(--space-4);
-}
-
-.tracker-test {
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-4);
 }
 
@@ -8256,12 +8254,12 @@ button.bin-button:active {
   fill: var(--beam);
 }
 
-/* A Test or Check running: the spinner sits over the word, which keeps the button's width. */
+/* A Connect or Check running: the spinner sits over the word, which keeps the button's width. */
 .asking-button {
   position: relative;
 }
 
-/* A finished Test's mark, before its button: in a right-aligned row it grows into free room. */
+/* A finished Check's mark, before its button: in a right-aligned row it grows into free room. */
 .asked,
 .asked-mark {
   display: inline-flex;
@@ -8280,6 +8278,65 @@ button.bin-button:active {
 
 .asked-mark svg {
   display: block;
+}
+
+/* Connect, the rest of its row's buttons, its mark, then why not. */
+.connect {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.connect > * {
+  flex-shrink: 0;
+}
+
+.connect > .connect-why {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* Right-aligned, the mark and the reason grow into the free room before the buttons, so none moves (rule 34). */
+:is(.row-actions, .head-actions) > .connect {
+  justify-content: flex-end;
+}
+
+:is(.row-actions, .head-actions) > .connect > :is(.asked-mark, .connect-word) {
+  order: -1;
+}
+
+:is(.row-actions, .head-actions) > .connect > .connect-why {
+  order: -2;
+  text-align: right;
+}
+
+/* Clear of the ring on the field above it. */
+.found-trackers .field-error {
+  margin-top: var(--space-3);
+}
+
+/* On a phone the reason has a line of its own under the buttons, as a field's refusal does. */
+@media (width <= 45rem) {
+  .connect {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .connect > .connect-why,
+  :is(.row-actions, .head-actions) > .connect > .connect-why {
+    flex: 0 0 100%;
+    order: 1;
+  }
+}
+
+/* Under its key, so a line's fields stay at one x. */
+.found-trackers .switch-word {
+  display: flex;
+  margin-top: var(--space-4);
 }
 
 /* Both labels in one cell, so Save is as wide as Saving… (rule 34). */
@@ -8334,7 +8391,7 @@ button.bin-button:active {
   order: 3;
 }
 
-/* A Check or Connect that stands at the left has its mark after it, so it does not move (rule 34). */
+/* A Check that stands at the left has its mark after it, so it does not move (rule 34). */
 :is(.toolbar, .actions) > .asked {
   flex-direction: row-reverse;
 }

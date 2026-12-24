@@ -17,7 +17,7 @@ const signIn = (item: unknown): Values => Object.fromEntries(Object.entries(valu
 const plainValues = (item: unknown) => valuesOf(valuesOf(item).variables);
 
 /** A row of a Tracker's page: a Field, with its variable's own words where its Adapter names it. */
-export type VariableRow = { field: Field; label?: string; help?: string };
+export type VariableRow = { field: Field; label?: string; help?: string; /** An API key not every site of the Adapter has. */ keyless?: boolean };
 
 const PLAIN = "variables.";
 
@@ -30,7 +30,7 @@ export function variableRows(fields: Field[], variables: Variable[], item: unkno
     const { name, label, help, choices = [] } = variable;
     const required = !variable.optional;
     const words = { label, ...(help && { help }) };
-    if (variable.secret) return { field: { ...secret, key: name, required, nullable: !required }, ...words };
+    if (variable.secret) return { field: { ...secret, key: name, required, nullable: !required }, ...words, ...(isKeyless(variable) && { keyless: true }) };
     const field: Field = {
       ...text,
       key: `${PLAIN}${name}`,
@@ -50,9 +50,12 @@ export function variableRows(fields: Field[], variables: Variable[], item: unkno
 export const isUnread = (key: string, variables: Variable[]) =>
   (key.startsWith(PLAIN) || !OWN_KEYS.includes(key.split(".")[0])) && !variables.some(({ name, secret }) => key === (secret ? name : PLAIN + name));
 
-/** What an edit of `key` writes: a variable emptied is left out, so its default or its absence holds. */
+/** An API key not every site of its Adapter has, which No API key answers. */
+const isKeyless = (variable: Variable) => variable.secret && !!variable.optional && variable.name === "api_key";
+
+/** What an edit of `key` writes: a variable emptied is left out, so its default or its absence holds. A key No API key answers keeps "" for one to come. */
 export const variableValue = (key: string, value: unknown, variables: Variable[]) =>
-  (value === "" || value === null) && (key.startsWith(PLAIN) || variables.some((variable) => variable.optional && variable.name === key)) ? undefined : value;
+  (value === "" || value === null) && (key.startsWith(PLAIN) || variables.some((variable) => variable.optional && variable.name === key && !(value === "" && isKeyless(variable)))) ? undefined : value;
 
 const needed = (variables: Variable[]) => variables.filter((variable) => variable.secret && !variable.optional);
 

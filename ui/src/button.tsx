@@ -39,14 +39,14 @@ export function ButtonCopy({ copied, disabled, onClick }: { copied?: string; dis
   );
 }
 
-/** What a Test or Check came to; `reason` is what its `?` says. */
+/** What a Check or Connect came to. */
 export type Asked = { ok: true } | { ok: false; reason?: ReactNode };
 
-/** The mark a finished Test, Check or save leaves beside its button. */
-export function AskedMark({ asked, done = TEST_PASSED }: { asked: Asked; /** What a check means here. */ done?: string }) {
+/** The mark a finished Check, Connect or save leaves beside its button. */
+export function AskedMark({ asked, done = TEST_PASSED, held = false }: { asked: Asked; /** What a check means here. */ done?: string; /** Only its room. */ held?: boolean }) {
   const word = asked.ok ? done : TEST_FAILED;
   return (
-    <span className="asked-mark" role="status">
+    <span className={`asked-mark${held ? " held-room" : ""}`} role="status">
       <span className={asked.ok ? "tone-success" : "tone-error"} role="img" aria-label={word}>
         {asked.ok ? <CheckIcon /> : <CrossIcon />}
       </span>
@@ -55,49 +55,56 @@ export function AskedMark({ asked, done = TEST_PASSED }: { asked: Asked; /** Wha
   );
 }
 
-/**
- * Any action but the page's main one. With `ask`, a spinner covers its word while the answer comes, at the button's
- * own size, and a mark stands before it once answered, so in a right-aligned row nothing beside it moves (rule 34).
- */
-export function ButtonSecondary(props: Props & { /** Never rejects; undefined leaves no mark. */ ask?: () => Promise<Asked | undefined>; /** What the page itself knows of it, shown unasked and over the button's own answer. */ latest?: Asked | "asking"; /** Marked, not yet applied: drawn pressed in the pending tone. */ pending?: boolean }) {
-  const [asking, setAsking] = useState(false);
-  const [asked, setAsked] = useState<Asked>();
-  const { ask } = props;
-  const waits = asking || props.latest === "asking";
-  const mark = props.latest === "asking" ? undefined : (props.latest ?? asked);
-  const run = ask
-    ? () => {
-        if (waits) return;
-        setAsking(true);
-        void ask()
-          .catch(() => undefined)
-          .then((answer) => {
-            setAsked(answer);
-            setAsking(false);
-          });
-      }
-    : props.onClick;
+/** A button that asks: a spinner covers its word while the answer comes, at the button's own size. */
+export function AskingButton(props: Props & { waits: boolean }) {
   // Busy, not disabled: a disabled button is drawn faded, which reads as unavailable.
-  const drawn = (
+  return (
     <button
       ref={props.ref}
       type="button"
-      className={[ask && "asking-button", props.pending && "pending"].filter(Boolean).join(" ") || undefined}
+      className="asking-button"
       aria-label={props.label}
-      aria-pressed={props.pending}
-      aria-busy={waits || undefined}
+      aria-busy={props.waits || undefined}
       disabled={props.disabled}
-      onClick={run}
+      onClick={props.onClick}
     >
-      {ask ? <span className="asking-word">{props.children}</span> : props.children}
-      {waits && <Spinner />}
+      <span className="asking-word">{props.children}</span>
+      {props.waits && <Spinner />}
     </button>
   );
-  if (!ask) return drawn;
+}
+
+/**
+ * Any action but the page's main one. With `ask`, a spinner covers its word while the answer comes, and a mark stands
+ * before it once answered, so in a right-aligned row nothing beside it moves (rule 34).
+ */
+export function ButtonSecondary(props: Props & { /** Never rejects; undefined leaves no mark. */ ask?: () => Promise<Asked | undefined>; /** Marked, not yet applied: drawn pressed in the pending tone. */ pending?: boolean }) {
+  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState<Asked>();
+  const { ask } = props;
+  if (!ask) {
+    return (
+      <button ref={props.ref} type="button" className={props.pending ? "pending" : undefined} aria-label={props.label} aria-pressed={props.pending} disabled={props.disabled} onClick={props.onClick}>
+        {props.children}
+      </button>
+    );
+  }
+  const run = () => {
+    if (asking) return;
+    setAsking(true);
+    void ask()
+      .catch(() => undefined)
+      .then((answer) => {
+        setAsked(answer);
+        setAsking(false);
+      });
+  };
   return (
     <span className="asked">
-      {mark && !waits && <AskedMark asked={mark} />}
-      {drawn}
+      {asked && !asking && <AskedMark asked={asked} />}
+      <AskingButton ref={props.ref} label={props.label} waits={asking} disabled={props.disabled} onClick={run}>
+        {props.children}
+      </AskingButton>
     </span>
   );
 }

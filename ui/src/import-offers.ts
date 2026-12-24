@@ -19,39 +19,40 @@ export function clientFilled(offers: ImportOffers | null | undefined, settings: 
   return { "qbittorrent.url": client.url, ...(client.username && { "qbittorrent.username": client.username }) };
 }
 
-/** A row to add or dismiss: a Prowlarr, or with `tracker` one site. */
+/** A row to add or remove: a Prowlarr, or with `tracker` one site. */
 export type OfferRow = { key: string; name: string; url: string; from: ImportSource[]; tracker?: TrackerOffer };
 
-/** Those not added yet and not dismissed, a Prowlarr first. `saved`: the Trackers' items. */
-export function offerRows(offers: ImportOffers | null | undefined, settings: unknown, saved: unknown[], dismissed: string[]): OfferRow[] {
+/** Those not added yet and not removed, a Prowlarr first. `saved`: the Trackers' items. `kept`: added on this page, so their lines stay. */
+export function offerRows(offers: ImportOffers | null | undefined, settings: unknown, saved: unknown[], removed: string[], kept: string[] = []): OfferRow[] {
   if (!offers) return [];
   const bare = (url: unknown) => String(url ?? "").replace(/\/+$/, "");
   const held = ({ url, path }: TrackerOffer) => saved.some((item) => bare(at(item, "url")) === url && (at(item, "variables.path") ?? path) === path);
   const { prowlarr, trackers } = offers;
   const rows: OfferRow[] = [
-    ...(prowlarr && prowlarrUrl(settings) === undefined ? [{ key: `prowlarr ${prowlarr.url}`, name: PROWLARR, url: prowlarr.url, from: prowlarr.from }] : []),
-    ...trackers.filter((one) => !held(one)).map((tracker) => ({ key: `${tracker.url} ${tracker.path}`, name: tracker.name, url: tracker.url, from: tracker.from, tracker })),
+    ...(prowlarr ? [{ key: `prowlarr ${prowlarr.url}`, name: PROWLARR, url: prowlarr.url, from: prowlarr.from }] : []),
+    ...trackers.map((tracker) => ({ key: `${tracker.url} ${tracker.path}`, name: tracker.name, url: tracker.url, from: tracker.from, tracker })),
   ];
-  return rows.filter(({ key }) => !dismissed.includes(key));
+  return rows.filter(({ key, tracker }) => kept.includes(key) || (!removed.includes(key) && !(tracker ? held(tracker) : prowlarrUrl(settings) !== undefined)));
 }
 
-/** What a person typed in a row: its address is the offer's until then. */
-export type OfferTyped = { url?: string; api_key?: string };
+/** What a person typed in a row: its address is the offer's until then, and so is whether it has no key. */
+export type OfferTyped = { url?: string; api_key?: string; no_key?: boolean };
 
-/** Many Torznab sites do without a key. */
-export const needsKey = ({ tracker }: OfferRow) => tracker?.has_key ?? true;
+/** Many Torznab sites do without a key; a Prowlarr never does. */
+export const hasNoKey = ({ tracker }: OfferRow, typed: OfferTyped | undefined) => !!tracker && (typed?.no_key ?? !tracker.has_key);
 
-const urlOf = (row: OfferRow, typed: OfferTyped | undefined) => (typed?.url ?? row.url).trim();
+export const urlOf = (row: OfferRow, typed: OfferTyped | undefined) => (typed?.url ?? row.url).trim();
 
-/** Whether Next saves the row: one that lacks its key is left out. */
-export const isComplete = (row: OfferRow, typed: OfferTyped | undefined) => urlOf(row, typed) !== "" && (!needsKey(row) || !!typed?.api_key);
+/** Whether the row can be saved: it has its address, and its key or that it has none. */
+export const isComplete = (row: OfferRow, typed: OfferTyped | undefined) => urlOf(row, typed) !== "" && (hasNoKey(row, typed) || !!typed?.api_key);
 
 /** The save of a complete row; an offered site becomes the Tracker `id`. */
 export function offerSave(row: OfferRow, typed: OfferTyped | undefined, id: string, torznab: ListedAdapter): SettingsSaveInput {
   const url = urlOf(row, typed);
   const secret = row.tracker ? `tracker.${id}.api_key` : PROWLARR_KEYS[1];
-  const secrets = needsKey(row) ? { [secret]: typed?.api_key ?? "" } : {};
+  const keyed = !hasNoKey(row, typed);
+  const secrets = keyed ? { [secret]: typed?.api_key ?? "" } : {};
   if (!row.tracker) return { values: { [PROWLARR_KEYS[0]]: url, [PROWLARR_KEYS[1]]: secret }, secrets };
-  const item = { ...(newTracker(torznab, row.name) as object), url, variables: { path: row.tracker.path }, ...(needsKey(row) && { api_key: secret }) };
+  const item = { ...(newTracker(torznab, row.name) as object), url, variables: { path: row.tracker.path }, ...(keyed && { api_key: secret }) };
   return { config: [{ kind: "tracker", id, item }], secrets };
 }

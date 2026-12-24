@@ -9,7 +9,7 @@ import { WARNINGS_PATH } from "./pages/Warnings";
 import { ONBOARDING_PATH, stepPath, type Step } from "./onboarding";
 import { useLocation } from "./router";
 import type { ClientState, HardError, HardErrorKind, SystemInfoOutput, TrackersCause } from "./types";
-import { CLIENT_NOT_SET_UP, CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords } from "./words";
+import { CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords, NO_CLIENT } from "./words";
 
 /** Every kind but a Config file's, whose line names the file. */
 type StateKind = Exclude<HardErrorKind, "config_item">;
@@ -33,7 +33,7 @@ const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; to: string
 
 /** The client's own state, as its Settings page says it. */
 const CLIENT_BANNER: Record<ClientState, string> = {
-  off: CLIENT_NOT_SET_UP,
+  off: NO_CLIENT,
   down: "The download client is not answering",
   refused: "The download client refused the sign-in",
   error: "The download client answered with an error",
@@ -82,12 +82,12 @@ export function useMissing(): string[] {
 }
 
 /**
- * A page that says it already: Downloads heads with the client's state; Warnings, its shown tab, lists the Warnings not dismissed;
+ * A page that says it already: Downloads heads with the state of a client that has an address; Warnings, its shown tab, lists the Warnings not dismissed;
  * setup's step line shows what is not set yet.
  */
 function saidOnPage(error: HardError, path: string, query: URLSearchParams): boolean {
   if (path === ONBOARDING_PATH && (error.client === "off" || error.trackers === "none_on")) return true;
-  if (path === DOWNLOADS_PATH) return error.kind === "download_client";
+  if (path === DOWNLOADS_PATH) return error.kind === "download_client" && error.client !== "off";
   return path === WARNINGS_PATH && !query.has("show") && error.warning_ids.length > 0 && !error.dismissed;
 }
 

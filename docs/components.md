@@ -72,7 +72,8 @@ Paths are under `ui/src/`.
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
 | Primary button | The page's one main action, an Add over a list | `ButtonPrimary` from `button.tsx`; in a form `SubmitButton` from `form-hold.tsx`, and for a save the Save button above | `--ink` `--selected-ink` `--white` `--black` |
-| Secondary button | Any other action; with `ask`, a Test or Check that spins while it runs, then leaves a check or a cross with its reason (`AskedMark`) | `ButtonSecondary` from `button.tsx` | `--raised` `--line` `--success` `--error` |
+| Secondary button | Any other action; with `ask`, a Check that spins while it runs, then leaves a check or a cross with its reason (`AskedMark`) | `ButtonSecondary` from `button.tsx` | `--raised` `--line` `--success` `--error` |
+| Connect button | Every save and test of a thing at an address: Connect, then the film reel, a check, or a cross with the reason beside it. The row's other buttons are its children | `ConnectButton` from `connect-button.tsx` | `--raised` `--line` `--success` `--error` |
 | Danger button | The one red delete | `ButtonDanger` from `button.tsx` | `--red` |
 | Link button | A quiet action that reads as a link | `ButtonLink` from `button.tsx` | `--dim` `--ink` |
 | Copy button | Copies a text, then says so | `ButtonCopy` from `button.tsx` | as Primary button |

@@ -190,7 +190,7 @@ pub struct Item {
 }
 
 impl Item {
-    /// Why the file does not load, apart from a Secret not set yet: that item is not set up,
+    /// Why the file does not load, apart from a Secret not set yet: that item is unfinished,
     /// not wrong.
     pub fn refusals(&self) -> impl Iterator<Item = &ValidationError> {
         self.errors.iter().filter(|e| e.message != UNSET_SECRET)
@@ -2313,7 +2313,7 @@ mod tests {
             listed.errors,
             [ValidationError::new(
                 "key",
-                "Secret auth.session_signing_key is not this item's: name one under library.films."
+                "Secret auth.session_signing_key is not for this item. Its name must start with library.films."
             )]
         );
     }

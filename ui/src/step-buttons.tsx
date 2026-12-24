@@ -46,8 +46,6 @@ export function StepButtons(props: {
   /** Work the step started by itself. */
   busy?: boolean;
   onNext: () => void;
-  /** A button before Next. */
-  before?: ReactNode;
   /** Beside Next, before the mark. */
   note?: ReactNode;
   skip: ReactNode;
@@ -58,7 +56,6 @@ export function StepButtons(props: {
     <>
       {next.error && <ErrorBox error={next.error} />}
       <div className="actions step-buttons">
-        {props.before}
         <SubmitButton disabled={props.disabled || busy || !!next.mark} onClick={props.onNext}>
           Next
         </SubmitButton>

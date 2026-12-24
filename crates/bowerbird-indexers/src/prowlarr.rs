@@ -64,8 +64,14 @@ impl SettingsSection for ProwlarrSettings {
         const API_KEY: &str = "prowlarr.api_key";
         let error = match (self.url(), &self.api_key) {
             (Some(url), Some(_)) => url_field::check(URL, url, Some(API_KEY)),
-            (Some(_), None) => Some(ValidationError::new(API_KEY, "empty: give its API key too")),
-            (None, Some(_)) => Some(ValidationError::new(URL, "empty: give its address too")),
+            (Some(_), None) => Some(ValidationError::new(
+                API_KEY,
+                "Enter the API key for this address.",
+            )),
+            (None, Some(_)) => Some(ValidationError::new(
+                URL,
+                "Enter the address for this API key.",
+            )),
             (None, None) => None,
         };
         error.into_iter().collect()

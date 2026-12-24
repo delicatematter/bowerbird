@@ -62,12 +62,14 @@ impl SettingsSection for CompareSettings {
                 (Some(url), Some(_)) => {
                     errors.extend(url_field::check(&url_key, url, Some(&key_key)))
                 }
-                (Some(_), None) => {
-                    errors.push(ValidationError::new(key_key, "empty: give its API key too"))
-                }
-                (None, Some(_)) => {
-                    errors.push(ValidationError::new(url_key, "empty: give its address too"))
-                }
+                (Some(_), None) => errors.push(ValidationError::new(
+                    key_key,
+                    "Enter the API key for this address.",
+                )),
+                (None, Some(_)) => errors.push(ValidationError::new(
+                    url_key,
+                    "Enter the address for this API key.",
+                )),
                 (None, None) => {}
             }
         }

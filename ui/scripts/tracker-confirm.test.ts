@@ -3,16 +3,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { trackersFailing, type TrackerNow } from "../src/tracker-confirm.ts";
 
-const one = (id: string, state: TrackerNow["state"], prowlarr = false): TrackerNow => ({ id, name: id, state, prowlarr });
+const one = (id: string, state: TrackerNow["state"], prowlarr = false): TrackerNow => ({ id, state, prowlarr });
 
 /** Who was asked and who failed, where `down` does not answer. */
 async function asked(trackers: TrackerNow[], ...down: string[]) {
   const calls: string[] = [];
   const failing = await trackersFailing(trackers, async (id) => {
     calls.push(id);
-    return down.includes(id) ? "no answer" : undefined;
+    return !down.includes(id);
   });
-  return [calls, failing.map(({ name }) => name)];
+  return [calls, failing];
 }
 
 test("each of a person's own Trackers not Working yet is asked, and one that fails holds Next", async () => {

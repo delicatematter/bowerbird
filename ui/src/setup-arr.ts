@@ -40,10 +40,8 @@ export function arrInput({ given, found, folders, profiles }: Arr, usual: string
   return { ...access("radarr"), ...access("sonarr"), profile_id: usual };
 }
 
-const filled = ({ url, api_key }: Given[Source]) => url.trim() !== "" && api_key !== "";
-
-/** What Connect tries: each app with both fields filled that is not connected yet, so a second press asks only the one that failed. */
-export const toConnect = ({ given, found }: Arr): Source[] => SOURCES.filter((source) => filled(given[source]) && !found?.[source]);
+/** Whether Connect can ask an app: both its fields are typed. */
+export const isFilled = ({ url, api_key }: Given[Source]) => url.trim() !== "" && api_key !== "";
 
 /** One app's part alone, so one that does not answer refuses nothing of the other. */
 export const onlyOf = (arr: Arr, sources: Source[]): Arr => {

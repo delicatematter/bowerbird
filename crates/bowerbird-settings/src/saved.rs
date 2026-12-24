@@ -227,7 +227,10 @@ impl SavedSettings {
             // never pinned: it is filled on the page, never by the environment.
             let secret = find(&all, key).is_some_and(|field| field.shape == Shape::Secret);
             if let Some(why) = listed(key, &next.pinned).filter(|_| !secret) {
-                errors.push(ValidationError::new(key, format!("pinned: {why}")));
+                errors.push(ValidationError::new(
+                    key,
+                    format!("This setting is pinned: {why}"),
+                ));
             }
         }
         if !errors.is_empty() {

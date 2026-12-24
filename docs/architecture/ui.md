@@ -181,7 +181,7 @@ A download's size and its file's size may differ. The download counts the whole 
 | Case | Shows |
 | --- | --- |
 | nothing in the list | `Empty`: "No" and what it lists, with at most one action |
-| nothing, because what feeds the list is not set up | `Empty`: what is missing, linked to where it is set (Compare) |
+| nothing, because what feeds the list is missing | `Empty`: what is missing, linked to where it is set (Compare) |
 | filters hide everything | `NoMatches`: "Nothing matches" and Clear filters |
 | a search with no answer | "Nothing found" |
 
@@ -339,11 +339,11 @@ The search is never narrower than its placeholder. A long account name gives way
 **Because:** edits cleared at the answer showed the old values until the next read. A Tuner save judges every Title before it answers, so with a big library it takes long enough to need a sign.
 **Revisit if:** a save takes long enough to need its progress.
 
-### A Test or Check leaves a mark beside its button
-**Chose:** every Test and Check is a `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it runs, a spinner covers its word at the button's own size, and the button is busy, not disabled. Its answer is a check, or a cross with the reason behind a `?`. The mark stays until the page is left or it runs again, and follows what the page itself knows (`latest`), also before any click. It is then the one place the state shows. Connect on setup's Import step leaves no mark, since each app says above it what it holds.
+### A Connect or Check leaves a mark beside its button
+**Chose:** every place that saves and tests a thing at an address is a `ConnectButton` (`ui/src/connect-button.tsx`); a Check of a page's own content is a `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it runs, a spinner covers its word at the button's own size, and the button is busy, not disabled. Its answer is a check, or a cross with the reason: beside a Connect in words, behind a `?` for a Check. A Connect's mark follows what the page itself knows (`known`), also before any click, and goes when what is typed (`typed`) changes. It is then the one place the state shows.
 **Over:** the row's state word alone; a notice; the word changing to Testing.
-**Because:** a Test often answers too fast to see, and an unchanged state word reads as if nothing happened. A longer word would resize the button. A disabled button looks unavailable.
-**Revisit if:** a Test's answer needs more than passed or failed.
+**Because:** an answer often comes too fast to see, and an unchanged state word reads as if nothing happened. A longer word would resize the button. A disabled button looks unavailable.
+**Revisit if:** an answer needs more than passed or failed.
 
 ### A Switch shows its new value at once
 **Chose:** a tick or Switch that saves on its click is a `SavedCheckbox`. It shows the new value at once and is `busy` until the save answers. `disabled` is only for one that cannot change. Hover draws a ring and never changes the color.

@@ -1,12 +1,11 @@
-// A stored connection's state, tested when its list opens, after a save, and by its Test button: Compare
+// A stored connection's state, tested when its list opens, after a save, and by its Connect: Compare
 // connections and Jellyfin servers (ui-settings.md, "Compare connections are rows, tested when the page opens").
 import { useEffect, useRef, useState } from "react";
 import { call, type OperationError } from "./api";
 import type { Asked } from "./button";
 import { toOperationError } from "./common";
-import { tipText } from "./help";
+import { HINTS } from "./hints";
 import type { Reached } from "./types";
-import { shownError } from "./words";
 
 /** `operation`'s answer, asked once on mount and again by `test`. */
 export function useReachTest<T>(operation: string) {
@@ -38,14 +37,14 @@ export function useReachTest<T>(operation: string) {
   return { answer, testing, failed, test };
 }
 
-/** A row's state, drawn at its Test. `reached` is null with no key set, and undefined before the first answer. */
+/** A row's state, drawn at its Connect. `reached` is null with no key set, and undefined before the first answer. */
 export function reachedAsked(reached: Reached | null | undefined, failed?: OperationError, testing = false): Asked | "asking" | undefined {
-  if (failed) return { ok: false, reason: shownError(failed.message) };
+  if (failed) return { ok: false, reason: failed.message };
   if (reached === undefined) return testing ? "asking" : undefined;
-  return reached === "ready" ? { ok: true } : { ok: false, reason: tipText(`reached.${reached ?? "off"}`) };
+  return reached === "ready" ? { ok: true } : { ok: false, reason: HINTS[`reached.${reached ?? "off"}`] };
 }
 
-/** A row's Test: the whole list is asked again, and the mark says this row's answer. An Invalid one has none. */
+/** A row's Connect: the whole list is asked again, and the mark says this row's answer. An Invalid one has none. */
 export const askRow =
   <T,>(test: () => Promise<{ answer?: T; failed?: OperationError }>, of: (answer: T) => Reached | null | undefined) =>
   () =>

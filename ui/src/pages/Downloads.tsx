@@ -1,6 +1,6 @@
 // The header's Downloads: what Bowerbird holds in the download client, under the client's name and state.
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { call, type OperationError } from "../api";
+import { type ReactNode } from "react";
+import { call } from "../api";
 import { PageHead } from "../page-head";
 import { useCancelDownload } from "../cancel-download";
 import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, announceChange, sameRelease, When, toOperationError } from "../common";
@@ -9,10 +9,11 @@ import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
-import { ButtonSecondary, type Asked } from "../button";
+import { type Asked } from "../button";
+import { ConnectButton } from "../connect-button";
 import { TableRow } from "../table-row";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_SET_UP, CLIENT_STATE_WORDS, capitalized, DOWNLOAD_CLIENT_NAME, REMOVED_LABEL, clientTone, downloadState, nameAndYear, pillClass, shownError } from "../words";
+import { CLIENT_SET_UP, CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, REMOVED_LABEL, clientTone, downloadState, nameAndYear, NO_CLIENT, pillClass, shownError } from "../words";
 
 const PAGE = 100;
 
@@ -29,14 +30,14 @@ function useDownloads() {
 export const DOWNLOADS_PATH = "/downloads";
 const CLIENT_SETTINGS = "/settings/downloads";
 
-/** The client's name beside its state, its reason behind a mark; `linked` makes the name a link to the client's settings. */
+/** The client's name beside its state, with none while it has no address; its reason behind a mark; `linked` makes the name a link to the client's settings. */
 export function ClientPill({ client, linked }: { client?: Pick<DownloadListOutput, "client" | "error">; linked?: boolean }) {
   if (!client) return null;
   const word = CLIENT_STATE_WORDS[client.client];
   return (
     <span className="client-state">
       {linked ? <Link to={CLIENT_SETTINGS}>{DOWNLOAD_CLIENT_NAME}</Link> : DOWNLOAD_CLIENT_NAME}{" "}
-      <span className={pillClass(clientTone(client.client))}>{word}</span>
+      {client.client !== "off" && <span className={pillClass(clientTone(client.client))}>{word}</span>}
       <Help text={shownError(client.error)} about={word} />
     </span>
   );
@@ -49,52 +50,33 @@ export function useClientState(): Pick<DownloadListOutput, "client" | "error"> |
 
 const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qbittorrent.");
 
-/** Under the client's fields: saves what is typed and asks the client. Its mark and the reason are the one place the client's state shows. Needs a DraftProvider. */
+/** Under the client's fields: saves what is typed and asks the client. Needs a DraftProvider. */
 export function ClientConnect({ shown }: { shown: ReturnType<typeof useClientState> }) {
   const draft = useDraft();
+  const { settings, secrets } = draft;
   // Any Secret: the password or the API key is the only one on either page, and a custom name is keyed by that name.
-  const edited = Object.keys(draft.settings).some(isClientKey) || Object.keys(draft.secrets).length > 0;
-  const asking = useRef(false);
-  // What Connect heard, until the page has read the client again.
-  const [heard, setHeard] = useState<ReturnType<typeof useClientState>>();
-  // A mark is about what was asked: an edit since takes it away.
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    if (!edited || asking.current) return;
-    setRound((n) => n + 1);
-    setFailed(undefined);
-  }, [edited, draft.settings, draft.secrets]);
-  useEffect(() => setHeard(undefined), [shown?.client, shown?.error]);
-  const [failed, setFailed] = useState<OperationError>();
-  const connect = async (): Promise<Asked> => {
-    asking.current = true;
-    setFailed(undefined);
+  const edited = Object.keys(settings).some(isClientKey) || Object.keys(secrets).length > 0;
+  const connect = async () => {
     try {
-      if (draft.changes > 0 && !(await draft.save(true))) return { ok: false };
-      // Why not stands beside the button.
-      const { client, error } = await call<DownloadListOutput>("download_list", { limit: 1 });
-      setHeard({ client, error });
-      return { ok: client === "ready" };
+      // What it refused stands at its field, and nothing was asked.
+      if (draft.changes > 0 && !(await draft.save(true))) return undefined;
+      return clientAsked(await call<DownloadListOutput>("download_list", { limit: 1 })) ?? { ok: false as const, reason: NO_CLIENT };
     } catch (error: unknown) {
-      setFailed(toOperationError(error));
-      return { ok: false };
+      return { ok: false as const, reason: toOperationError(error).message };
     } finally {
-      asking.current = false;
       announceChange();
     }
   };
-  const now = edited ? undefined : (heard ?? shown);
-  const known: Asked | undefined = failed ? { ok: false } : !now || now.client === "off" ? undefined : { ok: now.client === "ready" };
-  const why = failed?.message ?? (known?.ok === false ? (now?.error ?? (now && CLIENT_STATE_WORDS[now.client])) : undefined);
   return (
     <div className="actions">
-      <ButtonSecondary key={round} disabled={draft.saving || !shown || (shown.client === "off" && !edited)} latest={known} ask={connect}>
-        Connect
-      </ButtonSecondary>
-      {why && <span className="tone-error">{capitalized(shownError(why))}</span>}
+      <ConnectButton name={DOWNLOAD_CLIENT_NAME} typed={[settings, secrets]} form disabled={draft.saving || !shown || (shown.client === "off" && !edited)} known={edited || !shown ? undefined : clientAsked(shown)} connect={connect} />
     </div>
   );
 }
+
+/** The client's state as its Connect marks it; undefined while there is no client. */
+const clientAsked = ({ client, error }: Pick<DownloadListOutput, "client" | "error">): Asked | undefined =>
+  client === "off" ? undefined : client === "ready" ? { ok: true } : { ok: false, reason: error ?? CLIENT_STATE_WORDS[client] };
 
 export function Downloads() {
   const list = useDownloads();

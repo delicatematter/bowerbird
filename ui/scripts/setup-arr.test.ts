@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, carriesArr, filesNotFound, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, libraryFilled, onlyOf, posterMix, scanShown, scansToStart, shownFound, toConnect, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, carriesArr, filesNotFound, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scansToStart, shownFound, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -196,12 +196,11 @@ test("a refused answer names the row it was sent for, and any other error names 
   for (const message of [undefined, "no import waits for a folder", "folders.2.path: no such folder"]) assert.equal(answerRefused(message, sent), undefined);
 });
 
-test("Connect asks each app that is filled in and not connected, so again only the one that failed", () => {
+test("an app can be connected once both its fields are filled, and one that failed is left out of the import", () => {
   const both: Arr = { ...arr, found: undefined, given: { radarr: { url: "http://r", api_key: "k" }, sonarr: { url: "http://s", api_key: "k" } } };
-  assert.deepEqual(toConnect(both), ["radarr", "sonarr"]);
-  assert.deepEqual(toConnect({ ...both, given: { ...both.given, sonarr: { url: "http://s", api_key: "" } } }), ["radarr"], "no key yet");
+  assert.deepEqual([both.given.radarr, { url: "http://s", api_key: "" }, { url: " ", api_key: "k" }].map(isFilled), [true, false, false]);
   const one = { ...both, found: foundWith(undefined, "radarr", source([])) };
-  assert.deepEqual([connected(one), toConnect(one)], [["radarr"], ["sonarr"]]);
+  assert.deepEqual(connected(one), ["radarr"]);
   assert.deepEqual(Object.keys(arrInput(onlyOf(one, connected(one)), "any")).filter((key) => key.endsWith("_url")), ["radarr_url"], "the one that failed is left out");
   assert.equal(foundWith(one.found, "radarr", null), undefined, "typed over: nothing is connected");
 });
