@@ -289,6 +289,8 @@ pub struct SessionState {
     setup: bool,
     /// The OIDC provider's name, when OIDC sign-in is on.
     oidc: Option<String>,
+    /// The OIDC button on the setup and sign-in pages can be pressed.
+    offers_oidc: bool,
     /// A password signs in, and may be set (`auth.password.enabled`).
     password_sign_in: bool,
     /// Who the bearer Session signs in as.
@@ -313,6 +315,7 @@ async fn session(State(auth): State<Auth>, headers: HeaderMap) -> Response {
     let state = SessionState {
         setup,
         oidc: auth.oidc().map(|oidc| oidc.provider_name().to_owned()),
+        offers_oidc: auth.offers_oidc(),
         password_sign_in: auth.password_sign_in(),
         user,
         by_oidc,
@@ -1376,6 +1379,31 @@ mod tests {
             .await
             .json();
         assert_eq!(state["user"]["email"], json!(ADA), "OIDC set up");
+    }
+
+    /// `/auth/session` offers OIDC where it can let someone in, and where it is the only way.
+    #[tokio::test]
+    async fn oidc_is_offered_unless_it_lets_nobody_in_beside_a_password() {
+        let (email, domain) = (["ada@example.com"].as_slice(), ["example.com"].as_slice());
+        for (case, emails, domains, password, offered) in [
+            ("both lists empty", &[][..], &[][..], true, false),
+            ("an email", email, &[], true, true),
+            ("a domain", &[], domain, true, true),
+            ("both empty, no password", &[], &[], false, true),
+        ] {
+            let mut settings = oidc_settings("http://127.0.0.1:9");
+            settings.password.enabled = password;
+            let oidc = settings.oidc.as_mut().unwrap();
+            oidc.allowed_emails = emails.iter().map(ToString::to_string).collect();
+            oidc.allowed_domains = domains.iter().map(ToString::to_string).collect();
+            let dir = tempfile::tempdir().unwrap();
+            let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
+            let value = Plaintext::new("client secret".to_owned());
+            secrets(&dir).set(name, value).await.unwrap();
+            let app = app(&started(settings, &dir).await);
+            let state = send(&app, "GET", SESSION_PATH, None, None).await.json();
+            assert_eq!(state["offers_oidc"], json!(offered), "{case}");
+        }
     }
 
     const PUBLIC_URL: &str = "http://localhost:7979";

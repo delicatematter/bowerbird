@@ -193,6 +193,12 @@ impl Auth {
         self.inner.oidc.as_ref().is_some_and(Oidc::allows_no_one)
     }
 
+    /// Whether the OIDC button on the setup and sign-in pages can be pressed. One that lets
+    /// nobody in cannot, unless it is all the page has: its refusal then names the empty lists.
+    pub(crate) fn offers_oidc(&self) -> bool {
+        (self.oidc()).is_some_and(|oidc| !oidc.allows_no_one() || !self.password_sign_in())
+    }
+
     /// Refuses signing in with a password, and setting one: while it is off, none could
     /// sign in.
     pub(crate) fn passwords_on(&self) -> Result<(), AuthError> {
