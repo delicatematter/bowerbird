@@ -16,7 +16,8 @@ mod shipped_profiles;
 
 pub use builtin::{ALIAS_WITHOUT_YEAR, EXTRAS_REFUSED, NAME_NOT_THE_TITLES};
 pub use compiled_profile::{
-    CompiledProfile, Fit, HeldFile, LevelCheck, OfferedFit, Provenance, Unmet, pre_release,
+    AtTarget, CompiledProfile, Fit, HeldFile, LevelCheck, OfferedFit, Provenance, Unmet,
+    pre_release,
 };
 pub use operations::register;
 pub use profile_check::{ProfileCheck, ProfileCheckInput, ProfileCheckOutput};

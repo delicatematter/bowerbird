@@ -67,7 +67,7 @@ A Task whose stored plan counted no search does not count as searching. One stor
 A Job's unpack and placement keep [their own limit of one](engine.md#process-and-place-run-apart-from-the-round-one-job-at-a-time).
 
 ### A Task can wait for a time
-**Chose:** `TaskRecord::not_before` is the earliest time a Task may start. The queue skips it until then and wakes for the earliest one (`wake_at`). It holds back no other Task, not even one of its own Title. A Task stored without it starts as soon as there is a place.
+**Chose:** `TaskRecord::not_before` is the earliest time a Task may start. The queue skips it until then and wakes for the earliest one (`wake_at`). It holds back no other Task, not even one of its own Title, and does not count as that Title's one Task of a bulk kind. A Task stored without it starts as soon as there is a place.
 **Over:** a timer per Task, or the list of what comes next, in memory.
 **Because:** staggered searches run over hours, and memory is lost at a restart. After a stop, the ones overdue start as places come free, and each Tracker's limits pace them.
 **Revisit if:** something needs a Task that repeats. That is a [Schedule](schedules.md).
@@ -129,7 +129,7 @@ A scan's quit rule counts that scan's own reads (`ReadCount`), as a scan called 
 **Revisit if:** one Media path's scan often holds up work a person queued. That would need a scan split per folder.
 
 ### One search per Title of many is a bulk Task
-**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does. A Tuner save with its searches on queues one for each Title it judges anew. Organize's Search queues one for each picked Title through `task_add`, whose plan refuses a Title with nothing to search, so its Preview says which are left out. `task_add` refuses it without `search`, as the search is all it does. A scan queues none. A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task).
+**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does. A Tuner save with its searches on queues one for each Title it judges anew. Queue on [Switch to Active](compare.md#queue-spaces-its-searches-with-not_before) queues one for each Title listed, spaced out. Organize's Search queues one for each picked Title through `task_add`, whose plan refuses a Title with nothing to search, so its Preview says which are left out. `task_add` refuses it without `search`, as the search is all it does. A scan queues none. A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task).
 **Over:** searching at once, outside the queue; a Task per scan.
 **Because:** a large Library would otherwise start one search per Title at once. Behind the work people queue, they keep to each Tracker's pace.
 **Revisit if:** these searches leave a Tracker no calls for its Feed.

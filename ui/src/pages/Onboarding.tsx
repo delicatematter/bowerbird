@@ -3,9 +3,9 @@ import { call } from "../api";
 import { MetadataPowered } from "../attribution";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ErrorBox, Loading, Spinner, toOperationError, type Loaded, useAction, useChoices, useLoad, useMediaPaths } from "../common";
+import { SWITCH_PATH } from "../compare";
 import { keptConnection } from "../compare-connection";
 import { useSecretList } from "../fields";
-import { GoActive } from "../go-active";
 import { importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { inShadow } from "../nav";
@@ -172,18 +172,17 @@ function useBringIn() {
   return { error, run };
 }
 
-/** The one way to end setup, which opens the other pages. In Shadow both ways out end it: one switches to Active first (Go Active). */
+/** The one way to end setup, which opens the other pages. In Shadow both ways out end it: one opens Switch to Active. */
 function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
   const finish = useAction();
   const settings = useSettings();
-  const [finishing, setFinishing] = useState(false);
-  const [going, setGoing] = useState(false);
-  // The Library only once `onboarding_get` reads it ended: before that every page but setup is closed.
+  const [leads, setLeads] = useState<string>();
+  // There only once `onboarding_get` reads it ended: before that every page but setup is closed.
   useEffect(() => {
-    if (finishing && ended) navigate("/");
-  }, [finishing, ended]);
-  const off = finish.pending || finishing;
-  const end = () => void finish.run(() => call<OnboardingSkipOutput>("onboarding_skip"), () => setFinishing(true));
+    if (leads && ended) navigate(leads);
+  }, [leads, ended]);
+  const off = finish.pending || leads !== undefined;
+  const end = (to: string) => void finish.run(() => call<OnboardingSkipOutput>("onboarding_skip"), () => setLeads(to));
   const pinned = settings.status === "ready" && fieldAt(settings.value.fields, "server.mode")?.pinned != null;
   return (
     <>
@@ -196,23 +195,21 @@ function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
             <b>In Shadow,</b> Bowerbird downloads nothing. The Compare page shows its picks beside those of Radarr and Sonarr.
           </p>
           <p className="actions">
-            <ButtonPrimary disabled={off || pinned} onClick={() => setGoing(true)}>
+            <ButtonPrimary disabled={off || pinned} onClick={() => end(SWITCH_PATH)}>
               {SWITCH_TO_ACTIVE}…
             </ButtonPrimary>
-            <ButtonSecondary disabled={off} onClick={end}>
+            <ButtonSecondary disabled={off} onClick={() => end("/")}>
               {CONTINUE_IN_SHADOW}
             </ButtonSecondary>
           </p>
         </>
       ) : (
         <p className="actions">
-          <ButtonPrimary disabled={off} onClick={end}>
+          <ButtonPrimary disabled={off} onClick={() => end("/")}>
             Finish setup and take me to Library
           </ButtonPrimary>
         </p>
       )}
-      {/* Beside the mode, which the switch changes while the dialog is still open. */}
-      {going && <GoActive onClose={() => setGoing(false)} onSwitched={end} />}
       {finish.error && <ErrorBox error={finish.error} />}
       <MetadataPowered />
     </>

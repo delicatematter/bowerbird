@@ -8,7 +8,6 @@ mod compare_settings;
 pub mod import;
 mod operations;
 mod poller;
-mod shadow_plan;
 mod their_nothing;
 
 pub use compare_list::{

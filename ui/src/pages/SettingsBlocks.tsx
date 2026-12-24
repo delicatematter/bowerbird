@@ -8,16 +8,16 @@ import { BinButton } from "../bin";
 import { AskDelete } from "../delete";
 import { useRefusal } from "../form-hold";
 import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, Spinner, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
+import { SWITCH_PATH } from "../compare";
 import { NotFound } from "../not-found";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { BrowseFolder } from "../folder-pick";
 import { RULE_KINDS, defaultKey, kindsWord, libraryChanges, libraryWithout, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
-import { redirect, useLocation } from "../router";
+import { Link, redirect, useLocation } from "../router";
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
-import { GoActive } from "../go-active";
 import { storedOn, turned } from "../lets-encrypt";
 import { inShadow } from "../nav";
 import { DraftDialog, DraftPage } from "../form";
@@ -58,7 +58,7 @@ import {
   EXPLAIN_LABEL,
   FILESYSTEM_LABEL,
   FOLDER_STATE_LABEL,
-  GO_ACTIVE_WORDS,
+  SWITCH_TO_ACTIVE,
   UNSORTED_LABEL,
   PROBE_LABEL,
   NOT_SET,
@@ -402,16 +402,14 @@ export function Matching() {
 const MODE = "server.mode";
 const METRICS = "server.metrics";
 
-/** `server.mode` while it is Shadow: Active is reached only through Go Active, which lists what it will download. */
+/** `server.mode` while it is Shadow: Active is reached only through its page. */
 function LeaveShadow() {
-  const [going, setGoing] = useState(false);
   return (
     <PlainRow name={MODE} tip={MODE} code data-key={MODE}>
       <span className="pill">{SHADOW}</span>{" "}
-      <button type="button" onClick={() => setGoing(true)}>
-        {GO_ACTIVE_WORDS.title}…
-      </button>
-      {going && <GoActive onClose={() => setGoing(false)} />}
+      <Link className="button" to={SWITCH_PATH}>
+        {SWITCH_TO_ACTIVE}…
+      </Link>
     </PlainRow>
   );
 }

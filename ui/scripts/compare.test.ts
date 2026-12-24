@@ -11,15 +11,13 @@ import {
   namedWords,
   openedJob,
   pairLines,
-  planGroups,
   readLines,
-  storageChange,
   theirHead,
   theirSides,
   theirWhy,
 } from "../src/compare.ts";
 import { inShadow } from "../src/nav.ts";
-import type { BowerbirdLine, BowerbirdNothing, CompareRow, ShadowPlanOutput, TheirLine } from "../src/types.ts";
+import type { BowerbirdLine, BowerbirdNothing, CompareRow, TheirLine } from "../src/types.ts";
 import { GRABBED_FROM_WORDS } from "../src/words.ts";
 import { numbersIn } from "./numbers-in.ts";
 
@@ -233,35 +231,4 @@ test("a read line writes how far the history is read as a clock time", () => {
   assert.match(readLines({ sonarr: today, radarr: null }, now)[0].words, /\b06:30, 4 mins ago$/);
   const earlier = { ...today, read_to: at(12, 6, 30) };
   assert.match(readLines({ sonarr: earlier, radarr: null }, now)[0].words, /\b12 Dec 2026, 06:30, 4 mins ago$/);
-});
-
-test("Go Active groups each kind with its count and sizes, and the storage change nets out what is replaced", () => {
-  const GB = 1_000_000_000;
-  const choice = (kind: "missing" | "higher_level" | "same_level", name: string) => ({
-    kind,
-    job_id: `job_${name}`,
-    title_id: `title_${name}`,
-    name,
-    year: 2024,
-    parts: null,
-    release: `${name}.2024.1080p-GRP`,
-    bytes: 9 * GB,
-    indexer_id: "tracker",
-    replaced_bytes: 0,
-  });
-  const plan: ShadowPlanOutput = {
-    choices: [choice("missing", "Open Field"), choice("higher_level", "Low Tide")],
-    missing: { count: 2, bytes: 17 * GB, replaced_bytes: 0 },
-    higher_level: { count: 1, bytes: 19 * GB, replaced_bytes: 4 * GB },
-    same_level: { count: 0, bytes: 0, replaced_bytes: 0 },
-    trackers: [],
-  };
-  assert.deepEqual(
-    planGroups(plan).map(({ figures, choices }) => [figures.flatMap(numbersIn), choices.map((c) => c.name)]),
-    [
-      [["2", "17"], ["Open Field"]],
-      [["1", "19", "4"], ["Low Tide"]],
-    ],
-  );
-  assert.equal(storageChange(plan), 32 * GB);
 });

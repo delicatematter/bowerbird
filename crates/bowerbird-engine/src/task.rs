@@ -587,7 +587,12 @@ fn file_has_task(
         .is_some())
 }
 
-/// Whether a queued or running Task of `change`'s kind works on its Title or Media path.
+/// A `task` row whose `not_before` is still to come: RFC 3339 in UTC sorts as text.
+const PUT_OFF: &str =
+    "coalesce(json_extract(body, '$.not_before') > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 0)";
+
+/// Whether a queued or running Task of `change`'s kind works on its Title or Media path. One
+/// put off to a later time does not count: the change asks for now.
 pub(crate) fn kind_has_task(
     connection: &Connection,
     change: &TaskChange,
@@ -603,6 +608,7 @@ pub(crate) fn kind_has_task(
                 "SELECT 1 FROM task WHERE json_extract(body, '{on}') = ?1
                      AND json_extract(body, '$.change.kind') = ?2
                      AND json_extract(body, '$.state') IN ('queued', 'running')
+                     AND NOT (json_extract(body, '$.state') = 'queued' AND {PUT_OFF})
                  LIMIT 1"
             ),
             params![key, change.kind],
@@ -880,10 +886,7 @@ pub(crate) fn queue_missing(
 ) -> Result<usize, StoreError> {
     let mut queued = waiting_tasks(transaction, kinds, TITLE_SEARCH_MISSING)?;
     queued.retain(|task| task.state == TaskState::Queued);
-    let last = (queued.iter())
-        .filter_map(|task| date::seconds(task.not_before.as_deref()?))
-        .max();
-    let mut at = last.map_or(now, |last| last.saturating_add(spacing).max(now));
+    let mut at = after_last(&queued, now, spacing);
     let mut run = waiting_run(transaction, kinds)?;
     let mut added = 0;
     for (title_id, part_ids) in groups {
@@ -918,6 +921,41 @@ pub(crate) fn queue_missing(
         added += 1;
     }
     Ok(added)
+}
+
+/// Queues a `title.search` for each of `title_ids`, one `spacing` seconds after the last put off.
+/// A Title with one queued or running already is left out. How many it queued.
+pub(crate) fn queue_spaced(
+    transaction: &Connection,
+    kinds: &Kinds,
+    title_ids: Vec<TitleId>,
+    by: &str,
+    (now, spacing): (i64, i64),
+) -> Result<usize, StoreError> {
+    let waiting = waiting_tasks(transaction, kinds, TITLE_SEARCH)?;
+    let mut at = after_last(&waiting, now, spacing);
+    let mut run = waiting_run(transaction, kinds)?;
+    let mut added = 0;
+    for title_id in title_ids {
+        if (waiting.iter()).any(|task| task.change.title_id.as_ref() == Some(&title_id)) {
+            continue;
+        }
+        let mut task = TaskRecord::new(search_change(title_id), by);
+        task.not_before = Some(date::timestamp(at));
+        let run = run.get_or_insert_with(|| task.id.clone());
+        insert(transaction, run, &task)?;
+        at = at.saturating_add(spacing);
+        added += 1;
+    }
+    Ok(added)
+}
+
+/// `spacing` seconds after the last of `queued` starts, no sooner than `now`.
+fn after_last(queued: &[TaskRecord], now: i64, spacing: i64) -> i64 {
+    let last = (queued.iter())
+        .filter_map(|task| date::seconds(task.not_before.as_deref()?))
+        .max();
+    last.map_or(now, |last| last.saturating_add(spacing).max(now))
 }
 
 /// When each Title's next `title.search_missing` starts, Unix seconds.
@@ -1037,7 +1075,7 @@ fn end(
     Ok(task.state)
 }
 
-/// Queues `owed` on the Title's `title.search`, waiting: a running one waits again once it
+/// Queues `owed` on the Title's `title.search`, waiting; not on one put off to a later time: a running one waits again once it
 /// ends, and one that has the whole Title to search yet needs nothing more. In the
 /// transaction that ends the search held back, so a restart loses none.
 pub(crate) fn owe(
@@ -1052,9 +1090,12 @@ pub(crate) fn owe(
     }
     let waiting: Option<TaskId> = transaction
         .query_row(
-            "SELECT id FROM task WHERE json_extract(body, '$.change.title_id') = ?1
-                 AND json_extract(body, '$.change.kind') = ?2
-                 AND json_extract(body, '$.state') IN ('queued', 'running') LIMIT 1",
+            &format!(
+                "SELECT id FROM task WHERE json_extract(body, '$.change.title_id') = ?1
+                     AND json_extract(body, '$.change.kind') = ?2
+                     AND json_extract(body, '$.state') IN ('queued', 'running')
+                     AND NOT (json_extract(body, '$.state') = 'queued' AND {PUT_OFF}) LIMIT 1"
+            ),
             params![title_id.as_str(), TITLE_SEARCH],
             |row| row.get(0),
         )

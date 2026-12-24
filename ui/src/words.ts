@@ -30,7 +30,6 @@ import type {
   Missed,
   Span,
   BowerbirdNothing,
-  ChoiceKind,
   AttemptOutcome,
   CompareVerdict,
   CompareOutcome,
@@ -562,7 +561,7 @@ export function inClientWords(download: Pick<DownloadProgress, "progress">): str
 export const pillClass = (tone: Tone): string => (tone ? `pill pill-${tone}` : "pill");
 
 // As `bowerbird_core::words` writes them in reasons, so a page and a reason agree.
-const SOURCE_WORDS: Record<string, string> = {
+export const SOURCE_WORDS: Record<string, string> = {
   cam: "CAM",
   telesync: "telesync",
   telecine: "telecine",
@@ -738,7 +737,7 @@ export const RELEASE_ROW_LABEL = { held: "Current", maybe: "Same file?", best: "
 /** What told that an adopted file is a Release's. */
 export const RECOGNIZED_BY: Record<RecognizedBy, string> = { size: "Inferred · size", file_list: "Inferred · file list" };
 
-const UNKNOWN_FACT = "unknown";
+export const UNKNOWN_FACT = "unknown";
 export const INCOMPLETE_WORD = "Incomplete";
 
 /** A refusal's comparison rows, in the order its table shows them. */
@@ -2447,23 +2446,6 @@ export const SHADOW = "Shadow";
 /** The two ways out of setup in Shadow. */
 export const SWITCH_TO_ACTIVE = "Switch to Active";
 export const CONTINUE_IN_SHADOW = "Continue in Shadow";
-
-/** Go Active's dialog: its title, its rows past the groups, and what follows the switch. */
-export const GO_ACTIVE_WORDS = {
-  title: SWITCH_TO_ACTIVE,
-  storage: "Storage change",
-  trackers: "By Tracker",
-  unknownSize: "size unknown",
-  thenHead: "After the switch",
-  then: ["Bowerbird restarts in Active", "Compare page removed", "Each choice searched again before download"],
-} as const;
-
-/** Go Active's groups: what a Shadow choice does for its films and episodes. */
-export const CHOICE_KIND_WORDS: Record<ChoiceKind, string> = {
-  missing: "Fill missing",
-  higher_level: "Upgrade to a higher Level",
-  same_level: "Upgrade at the same Level",
-};
 
 /** Why their side chose nothing. */
 export const THEIR_NOTHING_WORDS: Record<TheirNothing, string> = {

@@ -136,4 +136,3 @@ Paths are under `ui/src/`.
 | Calculating | What a dialog shows while it works out what a change will do: a strip of film that fills, for 1 second at the least | `Calculating` from `film.tsx`; its answer goes through `leastWait` from `least-wait.ts` | `--line-strong` `--black` `--stack-plate` `--beam` `--white` `--dim` |
 | Start searches switch | Whether a change of many Titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` | `Checkbox` tokens, `--dim` |
 | Title Preview | What a Title page's save will do, and nothing it will not; red Save and delete when files go | `TitlePreviewDialog` from `title-preview.tsx` | `Dialog` tokens, `--error` |
-| Go Active | Shadow's plan before the switch to Active | `GoActive`, `GoActiveDialog` from `go-active.tsx` | `Dialog` tokens, `ActionList` tokens |

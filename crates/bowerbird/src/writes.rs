@@ -13,6 +13,7 @@ const WRITES: &[&str] = &[
     "title_save",
     "title_remove",
     "title_move",
+    "shadow_leave",
     "task_add",
     "task_cancel",
     "title_refresh",

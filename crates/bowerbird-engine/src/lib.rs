@@ -31,6 +31,7 @@ mod schedule_settings;
 pub mod schedules;
 mod scoring_settings;
 mod seeding;
+mod shadow_plan;
 mod stall;
 mod storage_settings;
 mod task;

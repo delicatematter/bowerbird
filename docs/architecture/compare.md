@@ -212,7 +212,7 @@ The first cause that holds is given. A kept search that would take nothing then 
 **Because:** one path keeps one set of rules. The held file is measured by `bowerbird_engine::held_measured`, Decide's measure: a multi-episode file's bytes split across its Parts, over its own running time when its container gives one.
 **Revisit if:** a verdict and Decide disagree.
 
-## Shadow choices and Go Active
+## Shadow choices and Switch to Active
 
 ### A waiting choice is judged again when what it was judged from changes
 **Chose:** each round compares a waiting Shadow choice's Profile and its Parts' live files with what this process last judged it from, kept in memory.
@@ -220,7 +220,14 @@ The first cause that holds is given. A kept search that would take nothing then 
 **Because:** it reads the facts Decide reads, so no writer is missed, for one short read per choice per round. Judging runs off the store lock, and each choice writes in its own short transaction. On a release build with 100 waiting choices, a round takes 0.07 s, 0.11 s when a start judges all of them again, and 0.32 s when a saved Profile ends all of them.
 **Revisit if:** that read shows in a round's time.
 
-### Go Active's plan counts each choice once
-**Chose:** `shadow_plan` puts each waiting choice under the kind most of its Parts get, its whole size there, and counts each held file it replaces once.
-**Over:** a line per Part, the size split between kinds.
-**Because:** a pack over held and missing episodes is one download. Splitting its bytes would show sizes no Tracker gave.
+### Switch to Active judges the files held, not the choices waiting
+**Chose:** `shadow_plan` asks `CompiledProfile::upgrade` whether a Release at the first Level's quality and target size would replace each held file. `shadow_leave` then queues, locks or skips those Titles, and drops the waiting choices over held files. The mode stays `settings_save`'s.
+**Over:** a list of the waiting choices, which holds only what Trackers happened to offer so far; a rule of its own for "meets its Profile".
+**Because:** the list is whole on the first day and needs no Tracker, and it cannot disagree with what Active later replaces. Language and Tracker points are the same on both sides, so they never list a file.
+**Revisit if:** a Title is listed that nothing on its Trackers can improve, often enough to matter.
+
+### Queue spaces its searches with `not_before`
+**Chose:** one `title.search` Task per listed Title, `SEARCH_SPACING` apart.
+**Over:** a Schedule, or a pace of its own.
+**Because:** [a Task can already wait for a time](tasks.md#a-task-can-wait-for-a-time), and the list of Tasks already shows and cancels it.
+**Revisit if:** a run that stays open for weeks hides other Tasks.

@@ -1,9 +1,9 @@
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::words;
 use bowerbird_core::{
-    Comparison, ComparisonReason, Compression, Facts, Hdr, HdrSeen, Kind, Level, LevelResolution,
-    Percent, Point, Profile, Quality, Rate, Resolution, RuledOut, Score, Scoring, Size, Source,
-    Spoken, Target, ValidationError,
+    Comparison, ComparisonReason, Compression, Facts, Hdr, HdrSeen, Kind, Language, Level,
+    LevelResolution, Percent, Point, Profile, Quality, Rate, Resolution, RuledOut, Score, Scoring,
+    Size, Source, Spoken, Target, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -96,6 +96,18 @@ pub type HeldFile<'a> = (&'a Quality, Measured, Spoken);
 
 /// A Release against a held file: its Quality, the Level it meets, its language standing.
 pub type OfferedFit<'a> = (&'a Quality, &'a Fit, Spoken);
+
+/// A held file against one at its Profile's target ([`CompiledProfile::at_target`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AtTarget {
+    /// Whether that file would replace it.
+    pub better: bool,
+    /// Whether the held one's resolution and compression are the first Level's.
+    pub quality_met: bool,
+    /// The size aimed for; with no target there, the held one's brought into the Level's range,
+    /// and `None` when its quality is another.
+    pub rate: Option<Rate>,
+}
 
 /// One Level's answer for one release, for `profile_check`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -474,6 +486,41 @@ impl CompiledProfile {
             ..Comparison::new(reason, held_facts, candidate_facts)
         }
         .with_reason(reason)
+    }
+
+    /// The first Level's resolution, and its compression unless it takes both.
+    pub fn first_level(&self) -> Option<(LevelResolution, Option<Compression>)> {
+        (self.levels.first()).map(|level| (level.resolution, level.compression))
+    }
+
+    /// The held file against one of the first Level's quality and target size, and otherwise like
+    /// it: [`Self::upgrade`] answers, so a file listed here is one a Release at the target
+    /// replaces. `None` for a Profile with no Level.
+    pub fn at_target(&self, on_disk: &Quality, measured: Measured, kind: Kind) -> Option<AtTarget> {
+        let level = self.levels.first()?;
+        let quality_met = pre_release(on_disk).is_none() && level.takes(on_disk);
+        let rate = level.target.or_else(|| {
+            let held = Rate::per_hour(Size::from_bytes(measured.bytes_per_hour()?));
+            let (min, max) = level.ends();
+            let floor = min.map_or(held, |min| held.max(min));
+            quality_met.then(|| max.map_or(floor, |max| floor.min(max)))
+        });
+        let quality = level.nearest(on_disk);
+        let fit = self.fitted(0, rate.map(Rate::bytes), &quality);
+        // The same on both sides, so neither language nor Tracker decides.
+        let spoken = Spoken {
+            language: Language::Original,
+            points: Some(0),
+            alone: true,
+        };
+        let held = (on_disk, measured, spoken);
+        let provenance = Provenance::default();
+        let compared = self.upgrade(held, (&quality, &fit, spoken), &provenance, kind);
+        Some(AtTarget {
+            better: compared.better,
+            quality_met,
+            rate,
+        })
     }
 
     /// The Level's target and the band around it; none with no target there.
@@ -1937,5 +1984,132 @@ mod tests {
             ),
             [None, target("3GB/h")]
         );
+    }
+
+    /// What the page lists is what the upgrade rule does: `at_target` answers as `upgrade` does
+    /// for a real Release of the target quality and size, from the same Tracker and in the
+    /// same language, for every shipped Profile over files of each quality and size.
+    #[test]
+    fn a_file_is_listed_exactly_when_a_release_at_the_target_replaces_it() {
+        let held = [
+            "Dune.2021.480p.WEB-DL-A",
+            "Dune.2021.720p.WEB-DL-A",
+            "Dune.2021.1080p.WEB-DL-A",
+            "Dune.2021.1080p.BluRay.REMUX-A",
+            "Dune.2021.2160p.WEB-DL.HDR10-A",
+            "Dune.2021.2160p.BluRay.REMUX-A",
+            "Dune.2021.1080p.HDCAM-A",
+        ];
+        let mut answers = [0, 0];
+        for (id, profile) in shipped_profiles()
+            .into_iter()
+            .chain(crate::older_profiles())
+        {
+            let compiled = CompiledProfile::new(&id, &profile).unwrap();
+            let level = &profile.levels[0];
+            let Some(target) = level.target else {
+                continue;
+            };
+            for name in held {
+                let quality = FilmParser.parse(name).quality;
+                // The held file's own name, at the Level's resolution and compression.
+                let release = Quality {
+                    hdr: quality.hdr,
+                    ..level.nearest(&FilmParser.parse("Dune.2021.WEB-DL-B").quality)
+                };
+                let sized = Measured {
+                    bytes: Some(target.bytes() * 2),
+                    ..film(0)
+                };
+                let fit = compiled.fit(&release, sized).unwrap();
+                assert_eq!(fit.level, 0, "{id}: the target meets the first Level");
+                for tenths in 1..=800 {
+                    let measured = Measured {
+                        bytes: Some(tenths * GB / 5),
+                        ..film(0)
+                    };
+                    for kind in [Kind::Film, Kind::Show] {
+                        let real = compiled.upgrade(
+                            (&quality, measured, ORIGINAL),
+                            (&release, &fit, ORIGINAL),
+                            &UNKNOWN,
+                            kind,
+                        );
+                        let at = compiled.at_target(&quality, measured, kind).unwrap();
+                        assert_eq!(at.better, real.better, "{id}, {name}, {tenths}");
+                        assert_eq!(at.rate, Some(target));
+                        answers[usize::from(at.better)] += 1;
+                    }
+                }
+            }
+        }
+        assert!(answers.iter().all(|&count| count > 0), "{answers:?}");
+    }
+
+    /// The default threshold of 500 points, 1080p near 3 GB/h: half way to an end of the range
+    /// is replaced. A Profile with no target replaces no file its Level takes, and one out of
+    /// its range aims for the nearest end.
+    #[test]
+    fn at_target_says_whether_quality_or_size_falls_short() {
+        let near =
+            json!([{ "resolution": "1080p", "min": "1GB/h", "max": "11GB/h", "target": "3GB/h" }]);
+        let largest = json!([{ "resolution": "1080p", "min": "1GB/h", "max": "11GB/h" }]);
+        let gb = |gb: u64| Some(Rate::per_hour(Size::from_bytes(gb * GB)));
+        for (case, levels, name, size, wanted) in [
+            (
+                "near its target",
+                &near,
+                "Dune.2021.1080p.WEB-DL-A",
+                12,
+                (false, true, gb(3)),
+            ),
+            (
+                "far over its target",
+                &near,
+                "Dune.2021.1080p.WEB-DL-A",
+                16,
+                (true, true, gb(3)),
+            ),
+            (
+                "another resolution",
+                &near,
+                "Dune.2021.720p.WEB-DL-A",
+                6,
+                (true, false, gb(3)),
+            ),
+            (
+                "a cam",
+                &near,
+                "Dune.2021.1080p.HDCAM-A",
+                6,
+                (true, false, gb(3)),
+            ),
+            (
+                "no target, in range",
+                &largest,
+                "Dune.2021.1080p.WEB-DL-A",
+                4,
+                (false, true, gb(2)),
+            ),
+            (
+                "no target, over it",
+                &largest,
+                "Dune.2021.1080p.WEB-DL-A",
+                30,
+                (true, true, gb(11)),
+            ),
+            (
+                "no target, another",
+                &largest,
+                "Dune.2021.720p.WEB-DL-A",
+                6,
+                (true, false, None),
+            ),
+        ] {
+            let profile = compiled(json!({ "levels": levels })).with_scoring(Scoring::default());
+            let quality = FilmParser.parse(name).quality;
+            let at = profile.at_target(&quality, film(size), Kind::Film).unwrap();
+            assert_eq!((at.better, at.quality_met, at.rate), wanted, "{case}");
+        }
     }
 }

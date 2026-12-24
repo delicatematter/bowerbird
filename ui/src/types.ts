@@ -1461,6 +1461,13 @@ export type HdrFrom = "name" | "source";
 /** A side's HDR: none read is `sdr`; a held file not read for it yet is `unread`. */
 export type HdrSeen = "sdr" | "unread" | Hdr;
 
+export type HeldQuality = {
+  compression: Compression;
+  /** Set for a cam and the like, which no Profile takes. */
+  pre_release: Source | null;
+  resolution: Resolution | null;
+};
+
 /** Why a form sign-in is held. */
 export type HoldWhy = "refused" | "unexpected" | "unanswered";
 
@@ -1775,6 +1782,9 @@ export type LastUse = {
   /** The Config item. */
   id?: ConfigItemId | null;
 };
+
+/** What becomes of the files `shadow_plan` lists. */
+export type LeaveUpgrades = "queue" | "lock" | "skip";
 
 /** One rung of a Profile. Sizes are per hour of running time. */
 export type Level = {
@@ -3132,31 +3142,6 @@ export type PlacementStep = {
 };
 
 export type PlacementVerdict = "takes" | "lacks" | "not_reached";
-
-export type PlanTotal = {
-  /** A Release of unknown size adds none. */
-  bytes: number;
-  count: number;
-  replaced_bytes: number;
-};
-
-/** One waiting choice: a download Active would start. */
-export type PlannedChoice = {
-  /** Absent when the Tracker did not say. */
-  bytes: number | null;
-  indexer_id: IndexerId;
-  job_id: JobId;
-  /** What most of its Parts get; a held file with no comparison reads `same_level`. */
-  kind: ChoiceKind;
-  name: string;
-  /** `S02E01–E03`; absent for a film. */
-  parts: string | null;
-  release: string;
-  /** The held files it would replace, each counted once in the whole plan. */
-  replaced_bytes: number;
-  title_id: TitleId;
-  year: number | null;
-};
 
 /** One row of a score. */
 export type Point = "full_season" | "upscaled" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "on_target" | "level" | "language" | "tracker";
@@ -4925,12 +4910,6 @@ export type TrackerPoints = {
   show_points?: number;
 };
 
-export type TrackerTotal = {
-  bytes: number;
-  count: number;
-  indexer_id: IndexerId;
-};
-
 /** Why nothing can be searched. */
 export type TrackersCause = "none_on" | "none_working";
 
@@ -4966,6 +4945,30 @@ export type TwoHours = {
 export type Unchecked = "disc" | "container" | "cannot_open" | "unreadable" | "empty" | "cut_short";
 
 export type Unmatchable = "no_title" | "no_year" | "no_video" | "titles_below" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "leads_outside" | "not_imported" | "auto_adopt_off" | "unscanned" | "removed";
+
+/** A Title with files that one of its Profile's target quality and size would replace. */
+export type UnmetTitle = {
+  bytes: number;
+  /** Those files. */
+  files: number;
+  held_parts: number;
+  kind: Kind;
+  name: string;
+  /** The episodes they hold, 1 for a film, of `held_parts` held. */
+  parts: number;
+  profile_id: ProfileId;
+  /** Theirs, each once, worst first. */
+  qualities: HeldQuality[];
+  /** False when one of them is not of the target quality; else only their size differs. */
+  quality_met: boolean;
+  /** What those files would weigh; absent when the Profile states no target. */
+  target_bytes: number | null;
+  /** Absent when both do. */
+  target_compression: Compression | null;
+  target_resolution: LevelResolution;
+  title_id: TitleId;
+  year: number | null;
+};
 
 /** A folder of Radarr's or Sonarr's none of whose files are found here. */
 export type UnseenFolder = {
@@ -6221,14 +6224,20 @@ export type SettingsSaveOutput = {
   values?: ChangedValue[];
 };
 
+export type ShadowLeaveOutput = {
+  /** `2 Titles, 1 choice dropped`; null when nothing changed. */
+  change: string | null;
+  /** Titles queued or Locked. */
+  titles: number;
+};
+
 export type ShadowPlanOutput = {
-  /** Newest first. */
-  choices: PlannedChoice[];
-  higher_level: PlanTotal;
-  missing: PlanTotal;
-  same_level: PlanTotal;
-  /** Most bytes first. */
-  trackers: TrackerTotal[];
+  /** Missing films and episodes with a Shadow choice: Active downloads them. */
+  missing: number;
+  /** Titles that hold a file. */
+  titles: number;
+  /** By name. */
+  unmet: UnmetTitle[];
 };
 
 export type SignInHoldClearOutput = {
@@ -7552,7 +7561,14 @@ export type SettingsSaveInput = {
   was?: Record<string, unknown>;
 };
 
-export type ShadowPlanInput = Record<string, never>;
+export type ShadowLeaveInput = {
+  upgrades: LeaveUpgrades;
+};
+
+export type ShadowPlanInput = {
+  /** Only this Title. */
+  title_id?: TitleId | null;
+};
 
 export type SignInHoldClearInput = {
   indexer_id: IndexerId;

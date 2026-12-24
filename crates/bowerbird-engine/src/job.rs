@@ -294,12 +294,61 @@ pub(crate) fn shadow_parts(
     connection: &Connection,
     title_id: &TitleId,
 ) -> Result<Vec<PartId>, StoreError> {
+    Ok(shadow_choices(connection)?
+        .into_iter()
+        .filter(|(_, of, _)| of == title_id)
+        .flat_map(|(_, _, part_ids)| part_ids)
+        .collect())
+}
+
+/// Each waiting Shadow choice's Job, Title and Parts.
+pub(crate) fn shadow_choices(
+    connection: &Connection,
+) -> Result<Vec<(JobId, TitleId, Vec<PartId>)>, StoreError> {
     Ok(running(connection)?
         .into_iter()
-        .filter(|row| row.job.title_id == *title_id && row.job.stage == Stage::Fetch)
-        .filter(|row| row.job.shadowed_at.is_some())
-        .flat_map(|row| row.job.part_ids)
+        .filter(|row| row.job.stage == Stage::Fetch && row.job.shadowed_at.is_some())
+        .map(|row| (row.job.id, row.job.title_id, row.job.part_ids))
         .collect())
+}
+
+/// Takes every Part holding a whole file from the waiting Shadow choices, of `titles` or of all;
+/// a choice left with none ends `canceled`. The Jobs changed.
+pub(crate) fn drop_shadow_upgrades(
+    transaction: &Connection,
+    titles: Option<&BTreeSet<TitleId>>,
+    now: i64,
+) -> Result<Vec<JobId>, StoreError> {
+    let mut changed = Vec::new();
+    for (job_id, title_id, part_ids) in shadow_choices(transaction)? {
+        if titles.is_some_and(|titles| !titles.contains(&title_id)) {
+            continue;
+        }
+        let mut held = Vec::new();
+        for part_id in &part_ids {
+            if media_file::holds_whole(transaction, part_id)? {
+                held.push(part_id);
+            }
+        }
+        if held.is_empty() {
+            continue;
+        }
+        let step = NewStepResult::new(Stage::Fetch, SHADOW_STEP, StepOutcome::Ok, SHADOW_DROPPED);
+        record_step(transaction, &job_id, &step)?;
+        if held.len() < part_ids.len() {
+            for part_id in held {
+                transaction.execute(
+                    "DELETE FROM job_part WHERE job_id = ?1 AND part_id = ?2",
+                    (&job_id, part_id),
+                )?;
+            }
+        } else {
+            // Its Parts' rows stay as its history, as in [`take_from`].
+            cancel(transaction, read(transaction, &job_id)?, now)?;
+        }
+        changed.push(job_id);
+    }
+    Ok(changed)
 }
 
 /// Asks the worker to let go of `downloading` and go on with `pick` in its place
@@ -872,6 +921,10 @@ pub(crate) const QUOTA_STEP: &str = "quota";
 /// As [`QUOTA_STEP`], the first of its Trackers to take a search again kept back by its pace or
 /// a pause the site asked for.
 pub(crate) const RATE_LIMIT_STEP: &str = "rate limit";
+
+/// The [`SHADOW_STEP`] reason of a Shadow choice dropped as Shadow is left. Stored step words, read
+/// back by the kept-state tests: they keep "pick".
+pub(crate) const SHADOW_DROPPED: &str = "Shadow pick dropped";
 
 /// The [`SHADOW_STEP`] reason of a Shadow choice that, judged again, is no longer taken.
 pub const JUDGED_NOT_TAKEN: &str = "judged again: not taken";
@@ -1684,7 +1737,7 @@ fn take_from(
     by: Taker<'_>,
     now: i64,
 ) -> Result<Vec<Release>, StoreError> {
-    let mut record = read(transaction, other)?;
+    let record = read(transaction, other)?;
     // A pick replaces a Shadow choice: it fetched nothing, so there is nothing to let go of.
     let shadow_picked = by.picked_by.is_some() && record.is_shadow_choice();
     // Otherwise unreachable: every caller checks `claim_moved` first. Kept so a stale claim
@@ -1727,13 +1780,19 @@ fn take_from(
     // through a Transition and `apply`, because `apply` is already running for the taker in
     // this transaction. Its `collected_release` rows stay until the next tick's
     // `forget_stale_collected`, harmless as it no longer chooses.
+    cancel(transaction, record, now)?;
+    Ok(fed)
+}
+
+/// Ends a Job `canceled` outside a Transition.
+fn cancel(transaction: &Connection, mut record: JobRecord, now: i64) -> Result<(), StoreError> {
     record.state = JobState::Canceled;
     record.updated_at = date::timestamp(now);
     write(transaction, &record)?;
     let canceled = JobState::Canceled.as_str();
     metrics::counter!("bowerbird_jobs_finished_total", "state" => canceled, "outcome" => canceled)
         .increment(1);
-    Ok(fed)
+    Ok(())
 }
 
 pub(crate) fn replaced_file(file: &media_file::MediaFile) -> ReplacedFile {

@@ -278,5 +278,20 @@
     "file": "src/pages/Onboarding.tsx",
     "text": "Bowerbird downloads nothing. The Compare page shows its picks beside those of Radarr and Sonarr.",
     "reason": "Setup's last step says what its two buttons choose between (BEHAVIORS.md 8.12)."
+  },
+  {
+    "file": "src/switch-active.ts",
+    "text": "Switching also downloads x .",
+    "reason": "What each choice does with the files of many Titles (BEHAVIORS.md 5.13)."
+  },
+  {
+    "file": "src/switch-active.ts",
+    "text": "Upgrade x . Searches will be spaced out",
+    "reason": "What each choice does with the files of many Titles (BEHAVIORS.md 5.13)."
+  },
+  {
+    "file": "src/switch-active.ts",
+    "text": "Do nothing. Upgrades may happen over time as Trackers receive new uploads",
+    "reason": "What each choice does with the files of many Titles (BEHAVIORS.md 5.13)."
   }
 ]

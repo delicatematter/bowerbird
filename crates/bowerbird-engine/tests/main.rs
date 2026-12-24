@@ -98,6 +98,7 @@ mod season_upgrades;
 mod seeding_out;
 mod shadow;
 mod shadow_client;
+mod shadow_leave;
 mod shadow_read_only;
 mod shadow_restarts;
 mod show_life;

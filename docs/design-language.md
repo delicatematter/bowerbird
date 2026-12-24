@@ -87,7 +87,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `KindTag`, `KindMark` (`common.tsx`).
 - **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. There is one spinner, a film reel in `--beam` that turns. Two kinds of work have a drawing of their own, the same wherever that work shows. Neither moves for a person who asked for less motion.
   - A scan and a running import show two film reels beside their count: the full one winds onto the empty one. They are on setup's Import and Scan steps and over the Import list.
-  - A dialog that is working out what a change will do (rule 67) shows a strip of film whose frames fill one by one, beside Calculating…. It stays for 1 second at the least, so it never flashes. It is in the Tuner's and a Title page's Preview, Organize's Apply and Search, and Switch to Active. Each keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
+  - A dialog that is working out what a change will do (rule 67) shows a strip of film whose frames fill one by one, beside Calculating…. It stays for 1 second at the least, so it never flashes. It is in the Tuner's and a Title page's Preview, and Organize's Apply and Search. Each keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
 
   Code: `Loading`, `Spinner` (`common.tsx`); `CountedReels`, `ImportReels`, `Calculating` (`film.tsx`); `leastWait` (`least-wait.ts`).
 - **16. An explainer uses a fixed example that ships with the binary,** never the Library.
@@ -168,7 +168,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **38. In a view that collects changes (Organizer, Tuner), a click only marks.** `Apply` carries the marks out; on the Tuner it is `Preview`, then `Save`. Leaving the view drops them.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
 - **67. A big change says what it will do before it starts,** such as one that searches for many Titles. Its Preview lists what will happen and nothing that will not.
-  Code: `previewed` (`preview-dialog.tsx`) for the Tuner, `TitlePreviewDialog` (`title-preview.tsx`), `ApplyList` and `SearchList` (`pages/Organizer.tsx`), `GoActive` (`go-active.tsx`).
+  Code: `previewed` (`preview-dialog.tsx`) for the Tuner, `TitlePreviewDialog` (`title-preview.tsx`), `ApplyList` and `SearchList` (`pages/Organizer.tsx`), `SwitchToActive` (`pages/SwitchToActive.tsx`).
 - **15. No dialog opens for a reversible action,** other than a delete (rule 59) or a big change (rule 67), or for a single field. The field is edited in its row.
   Code: `FieldEditor`.
 
@@ -404,10 +404,11 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-Two steps of setup break a first rule by design, and nothing else may cite them:
+Two steps of setup and one page break a first rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
+- **Switch to Active** (first rule 12, rule 34) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
 
 What `design-check` lets through, each with its reason:
 

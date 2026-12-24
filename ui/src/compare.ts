@@ -1,7 +1,6 @@
 // The Compare page's logic, apart from its JSX so node --test can import it.
 import type {
   BowerbirdLine,
-  ChoiceKind,
   CompareConnected,
   CompareFirst,
   CompareOutcome,
@@ -10,19 +9,14 @@ import type {
   CompareSide,
   Hdr,
   ImportSource,
-  PlannedChoice,
-  ShadowPlanOutput,
   TheirLine,
 } from "./types";
 import {
-  CHOICE_KIND_WORDS,
   GRABBED_FROM_WORDS,
   hdrLabel,
   SDR_WORD,
   clockLabel,
-  countOf,
   momentLabel,
-  sizeLabel,
   spanLabel,
 } from "./words.ts";
 
@@ -33,6 +27,9 @@ export const COMPARE_SIDE_WORDS: Record<CompareSide, string> = {
 };
 
 export const COMPARE_PATH = "/compare";
+
+/** Switch to Active: a page of Compare, there only in Shadow. */
+export const SWITCH_PATH = "/compare/switch";
 
 export const OUTCOMES: CompareOutcome[] = ["matched", "differed"];
 
@@ -136,31 +133,6 @@ export const namedWords = (line: TheirLine) =>
 /** A line's HDR word, and SDR for a line with none where the row differs by HDR. */
 export const hdrWords = (hdr: Hdr | null, differs: boolean) =>
   hdrLabel(hdr) ?? (differs ? SDR_WORD : undefined);
-
-const KINDS: ChoiceKind[] = ["missing", "higher_level", "same_level"];
-
-/** One group of Go Active's list: its head, its figures, and a line per choice. */
-export type PlanGroup = { kind: ChoiceKind; head: string; figures: string[]; choices: PlannedChoice[] };
-
-/** Go Active's groups by kind, each with its count, the bytes it adds and those it replaces; an empty kind left out. */
-export function planGroups(plan: ShadowPlanOutput): PlanGroup[] {
-  return KINDS.filter((kind) => plan[kind].count > 0).map((kind) => {
-    const { count, bytes, replaced_bytes } = plan[kind];
-    return {
-      kind,
-      head: CHOICE_KIND_WORDS[kind],
-      figures: [countOf(count, "download"), sizeLabel(bytes), ...(replaced_bytes > 0 ? [`${REPLACES} ${sizeLabel(replaced_bytes)}`] : [])],
-      choices: plan.choices.filter((choice) => choice.kind === kind),
-    };
-  });
-}
-
-export const REPLACES = "replaces";
-
-/** Every download's bytes less every replaced file's: what the library grows by. */
-export function storageChange(plan: ShadowPlanOutput): number {
-  return KINDS.reduce((sum, kind) => sum + plan[kind].bytes - plan[kind].replaced_bytes, 0);
-}
 
 /** "Bowerbird 38 min": who chose first, and by how much. */
 export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} ${spanLabel(first.by)}`;

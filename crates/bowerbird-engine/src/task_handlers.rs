@@ -975,6 +975,15 @@ impl TaskHandler for TitleSearchTask {
     ) -> BoxFuture<'a, Result<Option<String>, String>> {
         Box::pin(async move {
             let searching: TitleSearchChange = read(&task.change)?;
+            // One put off long ago: a Title Locked or removed since asks for nothing.
+            if task.not_before.is_some() && task.owed.is_empty() {
+                let id = searching.title_id.clone();
+                let title = (engine.inner.store.read(move |c| want::title(c, &id)).await)
+                    .map_err(|error| error.to_string())?;
+                if title.locked || title.removed {
+                    return Ok(None);
+                }
+            }
             let paced = || engine.inner.tracker_lines.paced(&searching.title_id);
             let search = async {
                 (engine.search_queued(&task.id, &searching.title_id, &task.owed))
