@@ -1729,12 +1729,10 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
             ) : child.key === DOWNLOAD_FOLDER ? (
               <div key={child.key} onBlur={() => downloadCheck.check(downloads)}>
                 <FieldEditor field={child} access={access} />
-                {downloads !== "" && (
-                  <p className="folder-state">
-                    <FolderState folder={downloads} check={downloadCheck.checks[downloads]} saved={false} />
-                    {downloadOverlaps && !lookup.errorOf(DOWNLOAD_FOLDER) && <FieldError>{downloadOverlaps}</FieldError>}
-                  </p>
-                )}
+                <p className="folder-state">
+                  {downloads !== "" && <FolderState folder={downloads} check={downloadCheck.checks[downloads]} saved={false} />}
+                  {downloadOverlaps && !lookup.errorOf(DOWNLOAD_FOLDER) && <FieldError>{downloadOverlaps}</FieldError>}
+                </p>
               </div>
             ) : (
               <FieldEditor key={child.key} field={child} access={access} />

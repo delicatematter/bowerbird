@@ -6473,6 +6473,8 @@ td.row-actions {
 
 /* The folder check under a Media path's path, in its value column. */
 .dialog .folder-state {
+  /* One line, kept while there is no state to say. */
+  min-height: 1lh;
   margin: -4px 0 var(--space-4) calc(var(--key-col, 11rem) + 16px);
 }
 
