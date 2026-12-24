@@ -931,16 +931,17 @@ function describe(event: LoggedEvent, who: Who) {
           {who(event.by)} imported:{" "}
           {[
             countOf(event.titles_added, "Title"),
-            countOf(event.files_adopted, "file"),
             `${event.wants_added} wanted`,
-            `${event.files_outside} outside every Media path`,
-          ].join(", ")}
+            event.files_outside > 0 && "some files outside every Media path",
+          ]
+            .filter(Boolean)
+            .join(", ")}
         </>
       );
     case "shows_refreshed": {
       const found = [
-        event.added > 0 && `${countOf(event.added, "episode")} added`,
-        event.redated > 0 && `${event.redated} redated`,
+        event.added > 0 && "new episodes",
+        event.redated > 0 && "new dates",
         event.failed.length > 0 && `failed: ${event.failed.map((show) => show.name).join(", ")}`,
       ].filter(Boolean);
       return (

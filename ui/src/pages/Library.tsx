@@ -1,6 +1,7 @@
 import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { MAX_PAGE, call } from "../api";
+import { useLibraryDrawn } from "../blackout";
 import { Empty, ErrorBox, Loading, NoMatches, type Loaded, remember, remembered, useChoices, useLoad, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
 import { redirect, useLocation } from "../router";
@@ -93,6 +94,7 @@ export function Library() {
   const listed = useLoad("library:titles", () => everyHeld(setArrived), (change, { rows }) =>
     rereadsLibrary(change, (id) => rows.some((t) => t.downloads.some((d) => d.client_download_id === id))),
   );
+  useLibraryDrawn(listed.status !== "loading");
   const whole = listed.status === "ready" ? listed.value.rows : undefined;
   // Before the last page, only the Recently added order is true: the rows come in it.
   const rows = whole ?? (filters.sort === "added" ? arrived : undefined);

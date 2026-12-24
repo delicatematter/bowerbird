@@ -328,7 +328,7 @@ fn miss(
 }
 
 /// `compared` counts what is found and missing by Media path: a file gone from its Media path, and
-/// a film they do not hold.
+/// a film they do not hold. Two episodes gone are one Title not found.
 #[tokio::test]
 async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing() {
     let dir = tempfile::tempdir().unwrap();
@@ -349,6 +349,8 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let gone = media.join("movies/Metropolis (1927)/Metropolis (1927).mkv");
     bowerbird_core::confined::remove_file(&media, &gone).unwrap();
+    let gone = media.join("tv/Flatmates/Season 1/Flatmates - S01E02-E03.mkv");
+    bowerbird_core::confined::remove_file(&media, &gone).unwrap();
     app.engine.scan_library().await.unwrap();
     let before = call(registry, "import_get", json!({})).await;
     let nothing = json!({"media_paths": [], "not_matched": 0, "read": false});
@@ -368,7 +370,13 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     let counts = |compared: &Value| {
         let rows = compared["media_paths"].as_array().unwrap().iter();
         rows.map(|row| {
-            let keys = ["media_path_id", "theirs", "found", "missing"];
+            let keys = [
+                "media_path_id",
+                "theirs",
+                "found",
+                "missing",
+                "titles_not_found",
+            ];
             Value::Array(keys.map(|key| row[key].clone()).to_vec())
         })
         .collect::<Vec<_>>()
@@ -376,9 +384,9 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     assert_eq!(
         counts(compared),
         [
-            json!([null, 6, 0, 0]),
-            json!(["movies", 5, 4, 0]),
-            json!(["tv", 3, 3, 0]),
+            json!([null, 6, 0, 0, 6]),
+            json!(["movies", 5, 4, 0, 1]),
+            json!(["tv", 3, 1, 0, 1]),
         ],
         "the null row holds what lies under no Media path"
     );
@@ -404,7 +412,7 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     let state = call(registry, "import_get", json!({})).await;
     let compared = &state["compared"];
     assert_eq!(compared["not_matched"], 9);
-    assert_eq!(counts(compared)[1], json!(["movies", 5, 4, 3]));
+    assert_eq!(counts(compared)[1], json!(["movies", 5, 4, 3, 1]));
     let listed = call(registry, "want_list", json!({"missing": true})).await;
     let wants: Vec<_> = (listed["items"].as_array().unwrap().iter())
         .map(|want| (&want["title"]["name"], &want["state"]))

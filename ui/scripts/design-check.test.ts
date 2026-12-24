@@ -506,6 +506,18 @@ test("design-check: rule 21, a feature's switch is the first row of its section"
   assert.equal(found.length, 0, `\n${found.join("\n")}\n`);
 });
 
+/** Pages and the words they take from a `.ts` file: a count of files or episodes that Exceptions does not list. */
+const countFaults = ({ file, counted }: Source): Found[] =>
+  counted.map(({ what, line }) => ({ check: "count", where: file, at: `${file}:${line}`, say: `rule 74: a count of ${what}; films and shows are counted in Titles` }));
+
+test("design-check: rule 74, a count of files or episodes is listed with its reason", () => {
+  const of = (jsx: string) => countFaults(sourceOf("src/x.tsx", `const x = ${jsx};`)).length;
+  for (const bad of [`countOf(n, "file")`, `wholeCountOf(n, "missing file")`, "`${n} of ${m} episodes`", "<p>{n} of {m} episodes</p>", "<p>{n} missing files</p>"]) assert.equal(of(bad), 1, bad);
+  for (const good of [`countOf(n, "Title")`, "`${n} Titles`", "<p>{name}, files kept</p>", `<Help about="files" />`]) assert.equal(of(good), 0, good);
+  const words = globSync("src/**/*.ts", { cwd: new URL("..", import.meta.url) }).filter((file) => file !== "src/types.ts" && !file.startsWith("src/library/"));
+  holds(["count"], [...SOURCES, ...words.map((file) => sourceOf(file, read(file)))].filter(({ file }) => !file.startsWith("src/library/")).flatMap(countFaults));
+});
+
 const SOURCE_CHECKS = ["setup", "color", "drawn", "button", "word", "save", "fold", "heading", "enter", "input", "unit", "popover"];
 
 test("design-check: rules 1 to 75 a component's source shows", () => {

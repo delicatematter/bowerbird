@@ -34,6 +34,7 @@ Paths are under `ui/src/`.
 | Setup steps | Setup's steps over each of its pages, with what each came to | `SetupSteps` from `setup-steps.tsx` | `--selected` `--selected-ink` `--line-strong` `--success` `--error` `--dim` `--faint` |
 | Page not found | An address that names nothing, on every page | `NotFound` from `not-found.tsx` | `--red` `--beam` `--panel` `--raised` `--page` |
 | Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--error` |
+| Cover | The way into the Library after a switch to Active or at setup's end, and nowhere else: the words over a black window until the Library is drawn | `openLibraryBehind` from `blackout.tsx`; `App` draws `Blackout` | `--page` `--layer-blackout` `.type-h1` |
 
 ## Settings rows
 

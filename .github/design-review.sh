@@ -33,6 +33,7 @@ $shots}
 List each place where the change breaks a rule of docs/design-language.md, the first rules included.
 - Only what the added lines cause, or what they show in a screenshot. Nothing that was there before.
 - Only a break you can prove from the rule's own words. Read the code around it before you list it. No taste, no advice, nothing you could not check.
+- Rule 74, for every page the change touches: write down each number it shows and what it counts, from the added lines and the screenshots. Two units for the same films and shows, or a count of episodes in a show's row of a list about something else, is a break. Read a sentence the server writes in the Rust code.
 - What the document lists under Exceptions is allowed.
 One per line: - <first rule N or rule N>: <file:line>: <what breaks it, and what would not>
 If nothing breaks a rule, answer only PASS."

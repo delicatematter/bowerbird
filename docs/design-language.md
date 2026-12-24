@@ -201,6 +201,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: the Tables block in `style.css` styles bare `table`, so every table gets it; a bad value is `.tone-bad`. The Organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
 - **73. A column head names what it measures.** Where a table shows what is held and what would replace it, the heads are Your file and New file, and what is held comes first. Where a row sums several files, they are Your files and New files. No head reads only Size when a row has two sizes.
   Code: `YOUR_FILE`, `NEW_FILE`, `YOUR_FILES`, `NEW_FILES` (`words.ts`).
+- **74. A page counts one thing in one unit, and films and shows are counted in Titles.** A sentence, tile, button and table about the same films and shows all give the same number of Titles, never of files or episodes in one of them. A show's row in a list about something else, such as Switch to Active, names the show as a film's row names the film and gives no count of episodes. Episodes are counted only where the count says how much of a show there is: its card, its Wants row and its own page. Files are counted only where the files themselves are the subject: what a scan reads, what waits to be imported, one Title's files.
+  Code: `choicesOf`, `leadWords` (`switch-active.ts`), `broughtIn` (`setup-arr.ts`). Checked: in a component or its words, a number counted in files or episodes fails unless Exceptions lists it (`count`). Not checked: a sentence the server writes, a number with its unit in a column head, a count passed through a variable. A reviewer reads those, and whether a listed count still stands beside Titles for the same thing.
 - **63. Every table row has exactly one style from [Row styles](#row-styles),** `plain` included.
   Code: `TableRow` for a table, `GridRow` for the Organizer and the Compare list (`table-row.tsx`): `rowStyle` is required and typed by `row-styles.ts`. Checked: a `<tr>` drawn anywhere else fails, and so does a look given to `tr` that is no row style.
 - **37. A click anywhere on a row opens or selects it,** and does nothing more. An action is a labeled button inside. No mark stays after a row is unselected.
@@ -272,7 +274,7 @@ Read this before touching ui/. Colors come from the theme the setting `appearanc
 | Page column | `--max` `--gutter` | 1600px; the space beside it |
 | Field width (rule 44) | `--number-box` `--text-box` `--long-box` `--search-box` `--filter-box` | 7 digits; 15 24 22 10.75rem |
 | Show card plates | `--stack-step` | 7px: how far each plate sits out |
-| Layers | `--layer-under` `--layer-raised` `--layer-header` `--layer-popover` `--layer-dialog` `--layer-tooltip` `--layer-skip` | -1 1 2 40 50 60 70 |
+| Layers | `--layer-under` `--layer-raised` `--layer-header` `--layer-popover` `--layer-dialog` `--layer-tooltip` `--layer-skip` `--layer-blackout` | -1 1 2 40 50 60 70 80 |
 
 ## Styles
 
@@ -405,11 +407,12 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-Two steps of setup and one page break a first rule by design, and nothing else may cite them:
+Two steps of setup, one page and one cover break a rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
-- **Switch to Active** (first rule 12, rule 34) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
+- **Switch to Active** (first rule 12, rules 34 and 36) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. All three buttons switch, as the page's name says, so each names only what it does with the Titles listed: the third reads Do nothing. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
+- **The cover on the way to the Library** (first rule 5, rules 41, 53 and 75) turns the whole window to the page's own black over 1 second, with a few words and the one emoji of the UI. It stands for 2 seconds or until the Library is drawn, whichever is later. It stands in place of the spinner, so nothing half drawn shows while Bowerbird restarts.
 
 What `design-check` lets through, each with its reason:
 
@@ -427,6 +430,11 @@ What `design-check` lets through, each with its reason:
 | `enter` | `src/editable-title.tsx` | One field is the whole edit (rule 62) |
 | `enter` | `src/unmatched.tsx` | A search |
 | `input` | `src/pages/Account.tsx (2)` `src/pages/SignIn.tsx (3)` | A password being chosen or typed to sign in, not a stored Secret |
+| `count` | `src/setup-arr.ts (4)` `src/scan.tsx (2)` | What a scan reads or misses: files on disk, whose Titles are not known until it ends |
+| `count` | `src/pages/UnseenFolders.tsx` | The files of a folder that is not found, against those there |
+| `count` | `src/pages/Warnings.tsx` | The files one Warning is about |
+| `count` | `src/words.ts (12)` `src/title-draft.ts (4)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx` `src/title-preview.tsx` | One Title's files or episodes, on its card, its page and its dialogs |
+| `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
 | `word` | `src/common.tsx` `src/paged-list.tsx` | The × inside a tag; its label says the word |
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |
 | `row` | `.organizer-row[data-odd]` | The alternating gray: the list draws only the rows in view, so CSS cannot count them |
@@ -445,6 +453,7 @@ What `design-check` lets through, each with its reason:
 | `popup` | `a.skip-link` | The keyboard's link past the menu |
 | `popup` | `.tooltip` | The text of a `?`, opened by a person |
 | `popup` | `.dialog-backdrop` | A dialog, opened by a person |
+| `popup` | `.blackout` | The cover on the way to the Library, in place of a half drawn page |
 | `width` | `.search input` | It fills the header's search, which has the search width |
 | `width` | `.unit-input select.unit-menu` | A unit reads as a word, as wide as it is |
 | `width` | `.tuner-levels select:not(.unit-menu)` `.tuner-levels td:nth-child(3) select` | A Tuner Level's row (rule 44) |

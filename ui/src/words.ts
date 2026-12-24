@@ -2446,6 +2446,9 @@ export const SHADOW = "Shadow";
 /** The two ways out of setup in Shadow. */
 export const SWITCH_TO_ACTIVE = "Switch to Active";
 export const CONTINUE_IN_SHADOW = "Continue in Shadow";
+/** What covers the window on the way to the Library: a switch, or setup's end. */
+export const SWITCHING_TO_ACTIVE = "Switching to Active 🎉";
+export const SETUP_COMPLETE = "Setup Complete 🎉";
 
 /** Why their side chose nothing. */
 export const THEIR_NOTHING_WORDS: Record<TheirNothing, string> = {

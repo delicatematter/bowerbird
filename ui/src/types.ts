@@ -2745,6 +2745,8 @@ export type MediaPathCompared = {
   missing: number;
   /** Those Radarr or Sonarr has a file for. */
   theirs: number;
+  /** The films and shows with any of `theirs` not `found`. */
+  titles_not_found: number;
 };
 
 /** What the store holds in a Media path. */
@@ -4406,6 +4408,13 @@ export type TaskChange = {
 /** A `task_` id. */
 export type TaskId = string;
 
+/** How far the Tasks that run or may start now are. */
+export type TaskProgress = {
+  ended: number;
+  /** With `ended`. */
+  total: number;
+};
+
 export type TaskState = "queued" | "running" | "done" | "failed" | "canceled";
 
 /** Why a queued Task waits, and until when. */
@@ -4946,20 +4955,16 @@ export type Unmatchable = "no_title" | "no_year" | "no_video" | "titles_below" |
 
 /** A Title with files that one of its Profile's target quality and size would replace. */
 export type UnmetTitle = {
+  /** What those files weigh. */
   bytes: number;
-  /** Those files. */
-  files: number;
-  held_parts: number;
   kind: Kind;
   name: string;
-  /** The episodes they hold, 1 for a film, of `held_parts` held. */
-  parts: number;
   profile_id: ProfileId;
-  /** Theirs, each once, worst first. */
+  /** Those files', each once, worst first. */
   qualities: HeldQuality[];
-  /** False when one of them is not of the target quality; else only their size differs. */
+  /** False when one of those files is not of the target quality; else only their size differs. */
   quality_met: boolean;
-  /** What those files would weigh; absent when the Profile states no target. */
+  /** What they would weigh at the target; absent when the Profile states no target. */
   target_bytes: number | null;
   /** Absent when both do. */
   target_compression: Compression | null;
@@ -5780,7 +5785,7 @@ export type LibrarySearchOutput = {
 };
 
 export type LibrarySearchGetOutput = {
-  /** Releases found for what is missing. */
+  /** Titles with something missing that was found. */
   added: number;
   /** What Apply downloads. */
   bytes: number;
@@ -5793,7 +5798,7 @@ export type LibrarySearchGetOutput = {
   changed_at: string | null;
   found: FoundRelease[];
   not_searched: TitleNotSearched[];
-  /** Held files something better was found for. */
+  /** Titles with a held file something better was found for. */
   replacements: number;
   /** Those done. */
   searched: number;
@@ -6230,8 +6235,8 @@ export type ShadowLeaveOutput = {
 };
 
 export type ShadowPlanOutput = {
-  /** Missing films and episodes with a Shadow choice: Active downloads them. */
-  missing: number;
+  /** Titles that miss something with a Shadow choice: Active downloads it. */
+  missing_titles: number;
   /** Titles that hold a file. */
   titles: number;
   /** By name. */
@@ -6411,6 +6416,8 @@ export type TaskListOutput = {
   items: Task[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
+  /** Null while nothing runs or could: every queued one waits for its `not_before`. */
+  progress: TaskProgress | null;
   queued: number;
   /** Every running one, also when not on this page. */
   running: Task[];

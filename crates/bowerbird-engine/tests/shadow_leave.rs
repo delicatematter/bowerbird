@@ -115,6 +115,10 @@ impl Library {
     }
 
     /// Queued Tasks, first to start first.
+    async fn progress(&self) -> Value {
+        self.call("task_list", json!({})).await["progress"].clone()
+    }
+
     async fn queued(&self) -> Vec<Value> {
         let listed = self.call("task_list", json!({ "limit": 100 })).await;
         let mut queued: Vec<Value> = (listed["items"].as_array().unwrap().iter())
@@ -132,7 +136,7 @@ fn names(plan: &Value) -> Vec<&str> {
         .collect()
 }
 
-/// Sizes and episodes are of the files that would be replaced alone; one that meets its
+/// Sizes are of the files that would be replaced alone; one that meets its
 /// Profile, a Locked Title's and one nothing asks for are left out. A new Profile judges the one
 /// Title again.
 #[tokio::test]
@@ -164,9 +168,9 @@ async fn the_plan_lists_each_title_with_files_its_profile_would_replace() {
     assert_eq!(plan["titles"], 5, "{plan}");
     assert_eq!(names(&plan), ["Harbor Lights", "The Low Tide"], "{plan}");
     let row = &plan["unmet"][0];
-    let numbers = ["files", "parts", "held_parts", "bytes", "target_bytes"];
+    let numbers = ["bytes", "target_bytes"];
     let numbers = numbers.map(|key| row[key].as_u64().unwrap());
-    assert_eq!(numbers, [2, 2, 3, 11 * GB, 6 * GB], "{row}");
+    assert_eq!(numbers, [11 * GB, 6 * GB], "{row}");
     assert_eq!(row["quality_met"], false);
     let resolutions = ["720p", "1080p"].map(|r| json!(r));
     assert_eq!(
@@ -188,6 +192,7 @@ async fn the_plan_lists_each_title_with_files_its_profile_would_replace() {
 const FILM: &str = "Low.Tide.2021.1080p.WEB-DL-GRP";
 const MISSING: &str = "Open.Field.2021.1080p.WEB-DL-GRP";
 const EPISODE: &str = "Harbor.Lights.S01E02.1080p.WEB-DL-GRP";
+const EPISODE_3: &str = "Harbor.Lights.S01E03.1080p.WEB-DL-GRP";
 
 /// Every choice keeps what is missing for Active and drops the upgrades picked in Shadow. Lock
 /// alone locks, the listed Titles only; Queue alone queues; after Skip a Feed still upgrades.
@@ -207,30 +212,34 @@ async fn queue_lock_and_skip_leave_active_the_missing_and_their_own_share_of_the
         let film = library.film("Low Tide", Some((GB, SMALL))).await;
         library.film("Even Keel", Some((6 * GB, HD))).await;
         library.film("Open Field", None).await;
-        let show = (library.show("Harbor Lights", &[Some((GB, SMALL)), None])).await;
+        let show = (library.show("Harbor Lights", &[Some((GB, SMALL)), None, None])).await;
         let offered = [
             release_gb(FILM, 6),
             release_gb(MISSING, 6),
             release_gb(EPISODE, 3),
+            release_gb(EPISODE_3, 3),
         ];
         library.tracker.publish(offered);
         library.run(now()).await;
         library.run(now() + 60).await;
-        let all = sorted(&[FILM, MISSING, EPISODE]);
+        let all = sorted(&[FILM, MISSING, EPISODE, EPISODE_3]);
         assert_eq!(library.choices().await, all, "{choice}: picked in Shadow");
-        assert_eq!(library.plan().await["missing"], 2, "{choice}");
+        let plan = library.plan().await;
+        assert_eq!(plan["missing_titles"], 2, "{choice}: 2 of one show");
 
         let left = library.leave(choice).await;
         assert_eq!(left["titles"], locked + queued, "{choice}");
-        let missing = sorted(&[MISSING, EPISODE]);
+        let missing = sorted(&[MISSING, EPISODE, EPISODE_3]);
         assert_eq!(library.choices().await, missing, "{choice}: left waiting");
         assert_eq!(library.queued().await.len(), queued, "{choice}");
         let titles = library.call("title_list", json!({ "locked": true })).await;
         assert_eq!(titles["total"], locked, "{choice}: {titles}");
 
-        library
-            .tracker
-            .find(vec![release_gb(MISSING, 6), release_gb(EPISODE, 3)]);
+        library.tracker.find(vec![
+            release_gb(MISSING, 6),
+            release_gb(EPISODE, 3),
+            release_gb(EPISODE_3, 3),
+        ]);
         library.rig.world.mode = Mode::Active;
         library.rig.restart();
         library.run(now() + 120).await;
@@ -254,7 +263,8 @@ async fn queue_lock_and_skip_leave_active_the_missing_and_their_own_share_of_the
 }
 
 /// Ten a day, the first at once, each Title once however often Queue is pressed. One Locked or
-/// removed by its turn is not searched, and one put off can still be searched now.
+/// removed by its turn is not searched, and one put off can still be searched now. Progress
+/// counts only what may start now.
 #[tokio::test(start_paused = true)]
 async fn queued_upgrades_are_searched_ten_a_day() {
     let mut library = Library::new();
@@ -282,6 +292,7 @@ async fn queued_upgrades_are_searched_ten_a_day() {
     assert!((starts[0] - start).abs() <= 5, "the first at once");
     let gaps: Vec<i64> = starts.windows(2).map(|pair| pair[1] - pair[0]).collect();
     assert_eq!(gaps, [DAY / 10; 11]);
+    assert_eq!(library.progress().await, json!({ "ended": 0, "total": 1 }));
 
     library.rig.world.mode = Mode::Active;
     library.rig.restart();
@@ -293,6 +304,7 @@ async fn queued_upgrades_are_searched_ten_a_day() {
         json!({ "search": true, "changes": [{ "kind": "title.search", "title_id": titles[11] }] });
     let added = library.call("task_add", now_too).await;
     assert_eq!(added["items"][0]["refused"], Value::Null, "{added}");
+    assert_eq!(library.progress().await, json!({ "ended": 0, "total": 2 }));
 
     let clock = Instant::now();
     let mut searched = Vec::new();
@@ -304,6 +316,8 @@ async fn queued_upgrades_are_searched_ten_a_day() {
             library.work(30).await;
         }
         library.work(120).await;
+        assert_eq!(library.progress().await, Value::Null, "the rest put off");
+        assert_eq!(library.queued().await.is_empty(), half_days == 3);
         let mut names: Vec<String> = (library.tracker.queries().into_iter())
             .map(|query| query.name)
             .collect();

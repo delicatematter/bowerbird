@@ -13,9 +13,6 @@ const row = (over: Partial<UnmetTitle>): UnmetTitle => ({
   name: "Aliens",
   year: 1986,
   profile_id: "1080p-compressed",
-  files: 1,
-  parts: 1,
-  held_parts: 1,
   qualities: [held("720p")],
   quality_met: false,
   bytes: 1,
@@ -42,19 +39,19 @@ test("compressed is said only beside lossless at the resolution asked for", () =
 });
 
 test("a Title judged since the list was read replaces its row, or leaves it once it meets its Profile", () => {
-  const plan = { titles: 9, missing: 0, unmet: [row({}), row({ title_id: "title_b", files: 48 })] };
+  const plan = { titles: 9, missing_titles: 0, unmet: [row({}), row({ title_id: "title_b", bytes: 48 })] };
   const now = (at: number, again?: UnmetTitle) => rowsNow(plan, 10, new Map([["title_b", { at, row: again }]]));
-  assert.deepEqual(now(20, row({ title_id: "title_b", files: 3 })).map((one) => one.files), [1, 3]);
+  assert.deepEqual(now(20, row({ title_id: "title_b", bytes: 3 })).map((one) => one.bytes), [1, 3]);
   assert.deepEqual(now(20).map((one) => one.title_id), ["title_a"]);
   assert.deepEqual(now(5), plan.unmet);
 });
 
-test("the lines count Titles and files", () => {
-  const rows = [row({}), row({ title_id: "title_b", files: 499 })];
+test("every line and button counts Titles, and the third button counts nothing", () => {
+  const rows = [row({}), row({ title_id: "title_b", kind: "show" })];
   assert.deepEqual(choicesOf(rows).map(({ upgrades, words, button }) => [upgrades, numbersIn(words), numbersIn(button)]), [
-    ["queue", ["500"], ["2"]],
-    ["lock", ["500"], ["2"]],
-    ["skip", [], ["2"]],
+    ["queue", ["2"], ["2"]],
+    ["lock", ["2"], ["2"]],
+    ["skip", [], []],
   ]);
   assert.deepEqual(numbersIn(leadWords(2, 650)), ["2", "650"]);
   assert.deepEqual(numbersIn(leadWords(0, 650)), ["650"]);

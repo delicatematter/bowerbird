@@ -35,8 +35,8 @@ pub struct ShadowPlanInput {
 pub struct ShadowPlanOutput {
     /// Titles that hold a file.
     pub titles: u32,
-    /// Missing films and episodes with a Shadow choice: Active downloads them.
-    pub missing: u32,
+    /// Titles that miss something with a Shadow choice: Active downloads it.
+    pub missing_titles: u32,
     /// By name.
     pub unmet: Vec<UnmetTitle>,
 }
@@ -49,20 +49,16 @@ pub struct UnmetTitle {
     pub name: String,
     pub year: Option<u16>,
     pub profile_id: ProfileId,
-    /// Those files.
-    pub files: u32,
-    /// The episodes they hold, 1 for a film, of `held_parts` held.
-    pub parts: u32,
-    pub held_parts: u32,
-    /// Theirs, each once, worst first.
+    /// Those files', each once, worst first.
     pub qualities: Vec<HeldQuality>,
-    /// False when one of them is not of the target quality; else only their size differs.
+    /// False when one of those files is not of the target quality; else only their size differs.
     pub quality_met: bool,
+    /// What those files weigh.
     pub bytes: u64,
     pub target_resolution: LevelResolution,
     /// Absent when both do.
     pub target_compression: Option<Compression>,
-    /// What those files would weigh; absent when the Profile states no target.
+    /// What they would weigh at the target; absent when the Profile states no target.
     pub target_bytes: Option<u64>,
 }
 
@@ -100,7 +96,7 @@ pub(crate) fn plan(
         .collect();
     let mut out = ShadowPlanOutput {
         titles: count(titles.len()),
-        missing: count(missing(connection, title_id.as_ref())?),
+        missing_titles: count(missing(connection, title_id.as_ref())?),
         unmet: Vec::new(),
     };
     let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
@@ -143,14 +139,13 @@ fn unmet(
     kept: &HashSet<bowerbird_core::id::PartId>,
 ) -> Option<UnmetTitle> {
     let (target_resolution, target_compression) = profile.first_level()?;
-    let (mut parts, mut held_parts, mut bytes, mut target) = (0, 0, 0_u64, Some(0_u64));
+    let (mut bytes, mut target) = (0_u64, Some(0_u64));
     let (mut quality_met, mut qualities) = (true, Vec::new());
     let mut seen = HashSet::new();
     for (part_id, state) in &read.parts {
         let Some((file, quality, measured)) = read.measured(part_id) else {
             continue;
         };
-        held_parts += 1;
         if *state != PartState::Available || kept.contains(part_id) {
             continue;
         }
@@ -160,7 +155,6 @@ fn unmet(
         if !at.better {
             continue;
         }
-        parts += 1;
         // A file of several episodes weighs once.
         if !seen.insert((&file.media_path_id, &file.path)) {
             continue;
@@ -175,15 +169,12 @@ fn unmet(
         }
     }
     qualities.sort_by_key(|held| (held.resolution, held.compression == Compression::Lossless));
-    (parts > 0).then(|| UnmetTitle {
+    (!seen.is_empty()).then(|| UnmetTitle {
         title_id: title.id.clone(),
         kind: title.kind,
         name: title.name.clone(),
         year: title.year,
         profile_id: profile_id.clone(),
-        files: count(seen.len()),
-        parts,
-        held_parts,
         qualities,
         quality_met,
         bytes,
@@ -193,7 +184,7 @@ fn unmet(
     })
 }
 
-/// How many Parts holding no whole file a waiting Shadow choice is for.
+/// How many Titles have a waiting Shadow choice for a Part holding no whole file.
 fn missing(connection: &Connection, title_id: Option<&TitleId>) -> Result<usize, StoreError> {
     let mut missing = HashSet::new();
     for (_, choice_of, parts) in job::shadow_choices(connection)? {
@@ -203,7 +194,8 @@ fn missing(connection: &Connection, title_id: Option<&TitleId>) -> Result<usize,
         for part_id in parts {
             let part = want::part(connection, &part_id)?;
             if part.state != PartState::Skipped && !media_file::holds_whole(connection, &part_id)? {
-                missing.insert(part_id);
+                missing.insert(choice_of);
+                break;
             }
         }
     }
@@ -230,8 +222,8 @@ pub(crate) struct ShadowPlan {
 impl Operation for ShadowPlan {
     const NAME: &'static str = "shadow_plan";
     const DESCRIPTION: &'static str = "What switching from Shadow to Active meets: the Titles whose \
-        files one of their Profile's target quality and size would replace, and how many missing \
-        films and episodes download. shadow_leave settles them.";
+        files one of their Profile's target quality and size would replace, and how many \
+        Titles get something missing downloaded. shadow_leave settles them.";
     const READ_ONLY: bool = true;
     type Input = ShadowPlanInput;
     type Output = ShadowPlanOutput;
