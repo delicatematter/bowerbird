@@ -6883,6 +6883,22 @@ td .compare-title .fold {
   margin-left: auto;
 }
 
+/* A Profile being saved: room for its spinner, always held. */
+.switch-busy {
+  flex: none;
+  width: 18px;
+}
+
+.switch-list .profile-pick-line {
+  flex-wrap: nowrap;
+  column-gap: var(--space-4);
+}
+
+.switch-list .profile-pick-line select {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .switch-heads {
   display: none;
 }
@@ -6982,6 +6998,7 @@ td .compare-title .fold {
 
   .switch-name > .figure {
     width: 100%;
+    padding-left: calc(13px + var(--space-4));
   }
 }
 

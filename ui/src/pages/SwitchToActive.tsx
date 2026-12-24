@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { call } from "../api";
 import { ButtonLink, ButtonSecondary } from "../button";
 import { ColumnTable, type Columns } from "../columns";
-import { ErrorBox, KindMark, Loading, Year, toOperationError, useLoad } from "../common";
+import { ErrorBox, KindMark, Loading, Spinner, Year, toOperationError, useLoad } from "../common";
 import { restarted } from "../live";
 import { PageHead } from "../page-head";
 import { ProfileSelect } from "../profile-select";
@@ -82,7 +82,7 @@ export function SwitchToActive() {
         </p>
       )}
       {rows.length > 0 && <UnmetTable rows={rows} disabled={!!leaving} onProfile={setProfile} />}
-      {downloads && <p>{downloads}</p>}
+      {downloads && <p className="tone-info">{downloads}</p>}
       {error && <ErrorBox error={error} />}
       {rows.length > 0 ? (
         <div className="switch-tiles">
@@ -107,8 +107,8 @@ export function SwitchToActive() {
 
 const COLUMNS: Columns = {
   name: "switch-active",
-  widths: [null, "160px", "176px", "120px", "120px", "230px"],
-  narrow: [null, "140px", "165px", "95px", "105px", "200px"],
+  widths: [null, "160px", "176px", "120px", "120px", "250px"],
+  narrow: [null, "135px", "155px", "90px", "105px", "225px"],
 };
 
 function UnmetTable(props: { rows: UnmetTitle[]; disabled: boolean; onProfile: (row: UnmetTitle, profileId: string) => Promise<void> }) {
@@ -147,7 +147,7 @@ function UnmetRow({ row, disabled, onProfile }: { row: UnmetTitle; disabled: boo
   const { yours, target } = qualityWords(row);
   const name = withoutYear(row.name, row.year);
   return (
-    <TableRow rowStyle="plain">
+    <TableRow rowStyle="plain" opens>
       <td>
         <span className="switch-name">
           <KindMark kind={row.kind} />
@@ -179,6 +179,7 @@ function UnmetRow({ row, disabled, onProfile }: { row: UnmetTitle; disabled: boo
           label={`Profile of ${name}`}
           value={picked ?? row.profile_id}
           disabled={disabled || picked !== undefined}
+          beside={<span className="switch-busy">{picked !== undefined && <Spinner />}</span>}
           onChange={(profileId) => {
             setPicked(profileId);
             void onProfile(row, profileId).finally(() => setPicked(undefined));
