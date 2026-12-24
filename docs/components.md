@@ -63,7 +63,7 @@ Paths are under `ui/src/`.
 | Tick saved on click | A row's on/off that saves at once, outside a draft | `SavedCheckbox` from `saved-checkbox.tsx` | as `Checkbox` |
 | Season ticks | Which seasons of a show are wanted, a row each | `SeasonTable` from `title-seasons.tsx` | as `Checkbox` |
 | Size slider | A file's size against its Profile's Target and Allowed; read only | `SizeSlider` from `size-slider.tsx` | `--success` `--line` |
-| Segmented tabs | One of a few views or filters, or which of two ways a form is filled in; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` | `--panel` `--line` `--radius` `--control-s` `--dim` `--row-alt` `--selected` `--selected-ink` |
+| Segmented tabs | One of a few views or filters; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` | `--panel` `--line` `--radius` `--control-s` `--dim` `--row-alt` `--selected` `--selected-ink` |
 | Editable title | A title that opens into a field where it stands, with Save | `EditableTitle` from `editable-title.tsx` | `--ink`, `--raised` |
 | Range track | A Level's smallest, target and largest size, and the Band around the target, on one scale | `RangeTrack`, `RangeScale` from `range-track.tsx` | `--line`, `--line-bright`, `--faint`, `--ink` |
 

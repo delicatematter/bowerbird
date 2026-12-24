@@ -54,7 +54,7 @@ const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qb
 export function ClientConnect({ shown }: { shown: ReturnType<typeof useClientState> }) {
   const draft = useDraft();
   const { settings, secrets } = draft;
-  // Any Secret: the password or the API key is the only one on either page, and a custom name is keyed by that name.
+  // Any Secret: the password and the API key are the only ones on either page, and a custom name is keyed by that name.
   const edited = Object.keys(settings).some(isClientKey) || Object.keys(secrets).length > 0;
   const connect = async () => {
     try {

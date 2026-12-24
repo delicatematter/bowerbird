@@ -116,8 +116,8 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 **Revisit if:** work that needs no client, such as a search, must start the moment Bowerbird does.
 
 ### An API key goes with every call and makes no session
-**Chose:** with `qbittorrent.api_key` set, every request carries `Authorization: Bearer <key>`, and Bowerbird never calls `auth/login`. A user name or password beside the key is refused. A refused key is not remembered.
-**Over:** the `X-API-Key` header; the key first and the password after it.
+**Chose:** with `qbittorrent.api_key` set, every request carries `Authorization: Bearer <key>`, and Bowerbird never calls `auth/login`. A user name or password beside the key is not used. A refused key is not remembered.
+**Over:** the `X-API-Key` header; the password once the key is refused; refusing a save that has both.
 **Because:** 5.2.0, the first version with API keys, reads only `Bearer`, and every later one does too. The key works for every endpoint but `auth/*`. Seen on 5.3.1: seven wrong keys in a row ban nobody, so a key corrected in qBittorrent works at the next call.
 **Revisit if:** qBittorrent counts wrong keys toward its ban.
 
