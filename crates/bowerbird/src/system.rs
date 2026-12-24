@@ -83,8 +83,7 @@ bowerbird_core::text_enum! {
         /// No Tracker is on, or every one on is Invalid or has an open `indexer_failing` or
         /// `tracker_unavailable` Warning: `trackers` says which.
         Trackers = "trackers",
-        /// There are Media paths, and `default_for_films` or `default_for_shows` is missing:
-        /// `missing` names which.
+        /// There are Media paths, and none takes films, or none takes shows: `missing` names which.
         MediaPathDefaults = "media_path_defaults",
         /// A Config file does not load, so nothing in it is used: `config_item` says which and
         /// why. One Hard error for each file.
@@ -294,7 +293,7 @@ fn switched_on(item: &Item) -> bool {
     on.and_then(serde_json::Value::as_bool) != Some(false)
 }
 
-/// Read off Config alone: placement goes on as before the defaults, so no Warning
+/// Read off Config alone: the other Kind is placed as ever, so no Warning
 /// stands behind it.
 fn defaults_missing(library: &Library) -> Option<HardError> {
     let missing = library.missing_defaults();

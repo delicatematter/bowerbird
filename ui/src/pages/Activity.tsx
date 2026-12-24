@@ -1047,7 +1047,7 @@ function describe(event: LoggedEvent, who: Who) {
   }
 }
 
-/** "added Tracker Juniper Bay · changed Library: `default_for_films` films → movies". */
+/** "added Tracker Juniper Bay · changed Tracker Juniper Bay: `film_points` 100 → 200". */
 function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
   const names = useNames();
   return changes.map((change, index) => {

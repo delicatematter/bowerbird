@@ -132,20 +132,15 @@ export const HINTS: Record<string, string> = {
   "setup.unseen": "Radarr and Sonarr keep these at another path than here.",
 
   // The Library and its Media paths
-  "library.default_for_films": "Where a film goes when no rule takes it.",
-  "library.default_for_shows": "Where a show goes when no rule takes it.",
   "library.media_paths": "Where the Library lives on disk, top first.",
   "library.media_paths.path": "As Bowerbird sees it, apart from qBittorrent's downloads.",
   "library.media_paths.download_folder": "As Bowerbird sees it, outside every Media path.",
-  "library.media_paths.placement": "Which new films and shows go here, by kind and Tags.",
-  "library.media_paths.placement.tags": "Takes only films and shows with all these Tags.",
-  "storage.default.film": "Where a film goes when no card above takes it.",
-  "storage.default.show": "Where a show goes when no card above takes it.",
+  "library.media_paths.films": "New films go here.",
+  "library.media_paths.shows": "New shows go here.",
+  "library.media_paths.tags": "Takes Titles with any of these, and a + needs them all.",
   "storage.copies": "Mount one folder that holds both downloads and media.",
-  "storage.last": "The last Media path cannot be removed.",
-  "storage.only": "The only Media path takes every film and show.",
-  "storage.order": "A new Title goes to the first Media path that takes it.",
-  "storage.unsorted": "Keeps its files, and takes only what you pick or move here.",
+  "storage.only": "No other Media path takes {kinds}.",
+  "storage.order": "A film or show goes to the first Media path in this order whose Tags it has. The last one for films and the last one for shows take the rest: Any.",
 
   // Ranking
   "profile.tolerance": "How far from the target size a file may be.",

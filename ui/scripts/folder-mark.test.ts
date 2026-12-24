@@ -56,9 +56,9 @@ test("a download folder has a check only once its own check and the copy check b
   assert.deepEqual(downloadsAsked("/downloads", found, false), { ok: true });
 });
 
-test("a download folder has a cross with a reason when files would be copied, and keeps its own check's cross", () => {
+test("a download folder passes with an attention mark when files would be copied, and keeps its own check's cross", () => {
   const copied = downloadsAsked("/downloads", found, true);
-  assert.ok(typeof copied === "object" && !copied.ok && copied.reason);
+  assert.ok(typeof copied === "object" && copied.ok && copied.attention);
   const missing = { folder: false, copies: false };
   assert.deepEqual(downloadsAsked("/downloads", missing, undefined), folderAsked("/downloads", missing, false));
 });

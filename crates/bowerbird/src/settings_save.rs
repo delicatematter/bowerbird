@@ -205,7 +205,7 @@ async fn a_refused_value_says_what_its_field_takes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
-        "media_paths": [{"id": "movies", "path": "/m", "placement": [{"kind": "anime"}]}],
+        "media_paths": [{"id": "movies", "path": "/m", "films": "anime"}],
     }});
     let answer = call(
         &app,
@@ -233,7 +233,7 @@ async fn a_refused_value_says_what_its_field_takes() {
                 bowerbird_core::Span::EXPECTS
             ),
             ("storage.allow_unchecked_files", "on or off"),
-            ("media_paths.movies.placement.0.kind", "one of film, show"),
+            ("media_paths.movies.films", "on or off"),
         ],
         "{answer}"
     );
@@ -289,7 +289,7 @@ async fn an_empty_tracker_field_is_refused_as_required() {
 }
 
 /// An agent reorders Media paths with settings_save, and metadata_lookup's choice follows: the
-/// first with a rule the Title matches.
+/// first whose Tags the Title has.
 #[tokio::test]
 async fn moving_a_media_path_up_changes_where_a_title_goes() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -301,12 +301,12 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
         path
     };
     let movies = json!({"id": "movies", "path": folder("movies"),
-        "placement": [{"kind": "film", "tags": ["adventure"]}]});
+        "films": true, "shows": true, "tags": [["adventure"]]});
     let scifi = json!({"id": "scifi", "path": folder("scifi"),
-        "placement": [{"kind": "film", "tags": ["science-fiction"]}]});
+        "films": true, "tags": [["science-fiction"]]});
     let save = |media_paths: Value| {
         json!({"config": [{"kind": "library", "id": "library", "item": {
-            "media_paths": media_paths, "default_for_films": "movies", "default_for_shows": "movies",
+            "media_paths": media_paths,
         }}]})
     };
     let lookup = json!({"kind": "film", "tmdb_id": 9300001});
@@ -316,11 +316,8 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
     let looked = call(&app, "metadata_lookup", lookup.clone()).await;
     let choice = &looked["media_path_choice"];
     assert_eq!(
-        (&choice["media_path_id"], &choice["rule"]),
-        (
-            &json!("movies"),
-            &json!({"kind": "film", "tags": ["adventure"]})
-        ),
+        (&choice["media_path_id"], &choice["tags"]),
+        (&json!("movies"), &json!(["adventure"])),
         "{looked}"
     );
     assert_eq!(choice["matches"], json!(["movies", "scifi"]));
@@ -334,17 +331,13 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
         (&json!("scifi"), &json!("rule")),
         "{looked}"
     );
-    assert_eq!(
-        choice["rule"],
-        json!({"kind": "film", "tags": ["science-fiction"]})
-    );
+    assert_eq!(choice["tags"], json!(["science-fiction"]));
 }
 
-/// A Library stored with a Media path that takes every film above one with a rule, as builds
-/// before saved it: it loads with that one as the default, so the rule below takes its films. The
-/// next save writes it so.
+/// A Library stored with its two defaults named, as builds before saved it: they load as the last
+/// of their Kind, so a rule stored below one takes its films. The next save writes it so.
 #[tokio::test]
-async fn a_stored_media_path_that_takes_everything_loads_as_the_default_below_the_rules() {
+async fn the_two_defaults_an_older_build_stored_load_as_the_last_and_are_gone_at_the_next_save() {
     let dir = tempfile::tempdir().expect("temp dir");
     let folder = |name: &str| {
         let path = dir.path().join(name);
@@ -353,7 +346,7 @@ async fn a_stored_media_path_that_takes_everything_loads_as_the_default_below_th
     };
     let library = json!({
         "media_paths": [
-            {"id": "movies", "path": folder("movies"), "placement": [{"kind": "film"}]},
+            {"id": "movies", "path": folder("movies")},
             {"id": "scifi", "path": folder("scifi"),
                 "placement": [{"kind": "film", "tags": ["science-fiction"]}]},
         ],
@@ -399,7 +392,9 @@ async fn a_stored_media_path_that_takes_everything_loads_as_the_default_below_th
     let written = std::fs::read_to_string(&file).expect("library.yaml");
     let at = |id: &str| written.find(&format!("id: {id}")).expect("listed");
     assert!(at("scifi") < at("movies"), "{written}");
-    assert_eq!(written.matches("kind: film").count(), 1, "{written}");
+    for old in ["default_for", "placement"] {
+        assert!(!written.contains(old), "{written}");
+    }
 }
 
 /// `(field, message)` of each error a save answered.
@@ -415,43 +410,30 @@ fn refusals(answer: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Media paths save only with a default for films and one for shows, each a listed
-/// Media path. One Media path may be both.
+/// Media paths save only while one takes films and one takes shows. One Media path may take both.
 #[tokio::test]
-async fn media_paths_save_only_with_both_defaults() {
+async fn media_paths_save_only_while_films_and_shows_are_both_taken() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let folder = |name: &str| {
-        let path = dir.path().join(name);
+    let entry = |id: &str, takes: &str, tags: &[[&str; 1]]| {
+        let path = dir.path().join(id);
         std::fs::create_dir_all(&path).expect("folder");
-        path
+        json!({"id": id, "path": path, takes: true, "tags": tags})
     };
-    let films = json!({"id": "films", "path": folder("films"), "placement": [{"kind": "film"}]});
-    let shows = json!({"id": "shows", "path": folder("shows"), "placement": [{"kind": "show"}]});
-    let save =
-        |item: Value| json!({"config": [{"kind": "library", "id": "library", "item": item}]});
+    let save = |media_paths: Value| json!({"config": [{"kind": "library", "id": "library", "item": {"media_paths": media_paths}}]});
+    let films = entry("films", "films", &[]);
+    let shows = entry("shows", "shows", &[]);
+    let uhd = entry("uhd", "films", &[["4k"]]);
+    let none = [(
+        "media_paths".to_owned(),
+        "no Media path takes shows".to_owned(),
+    )];
 
-    let answer = call(
-        &app,
-        "settings_save",
-        save(json!({"media_paths": [films, {"id": "shows", "path": folder("shows")}], "default_for_films": "films"})),
-    )
-    .await;
-    assert_eq!(
-        refusals(&answer),
-        [(
-            "default_for_shows".to_owned(),
-            "pick the default for shows".to_owned()
-        )],
-        "{answer}"
-    );
+    let answer = call(&app, "settings_save", save(json!([uhd, films]))).await;
+    assert_eq!(refusals(&answer), none, "{answer}");
 
-    let both = json!({"media_paths": [films, shows], "default_for_films": "shows", "default_for_shows": "shows"});
-    let answer = call(&app, "settings_save", save(both)).await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-
-    let saved = json!({"media_paths": [films, shows], "default_for_films": "films", "default_for_shows": "shows"});
-    let answer = call(&app, "settings_save", save(saved)).await;
+    let all = json!([uhd, films, shows]);
+    let answer = call(&app, "settings_save", save(all)).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let listed = call(&app, "media_path_list", json!({})).await;
     let default_for: Vec<&Value> = listed["media_paths"]
@@ -462,7 +444,7 @@ async fn media_paths_save_only_with_both_defaults() {
         .collect();
     assert_eq!(
         default_for,
-        [&json!(["film"]), &json!(["show"])],
+        [&json!([]), &json!(["film"]), &json!(["show"])],
         "{listed}"
     );
     let info = call(&app, "system_info", json!({})).await;
@@ -474,94 +456,57 @@ async fn media_paths_save_only_with_both_defaults() {
             .any(|e| e["kind"] == "media_path_defaults"),
         "{info}"
     );
-    let without =
-        json!({"media_paths": [shows], "default_for_films": "films", "default_for_shows": "shows"});
-    let answer = call(&app, "settings_save", save(without)).await;
-    assert_eq!(
-        refusals(&answer),
-        [(
-            "default_for_films".to_owned(),
-            "cannot remove `films`: it is the default for films".to_owned()
-        )],
-        "{answer}"
-    );
+    let answer = call(&app, "settings_save", save(json!([uhd, films]))).await;
+    assert_eq!(refusals(&answer), none, "{answer}");
     let listed = call(&app, "config_list", json!({"kind": "library"})).await;
     assert_eq!(
         listed["kinds"][0]["items"][0]["item"]["media_paths"]
             .as_array()
             .map(Vec::len),
-        Some(2),
+        Some(3),
         "nothing saved: {listed}"
     );
 }
 
 /// `media_path_list` says why a Media path cannot be removed in the words the save
-/// refuses its removal with, so Remove says it before asking. A default can go in a save
-/// that names the new default, so its removal is refused only by a save that does not.
+/// refuses its removal with, so Remove says it before asking. The last one of a Kind goes while
+/// another takes that Kind; of two Media paths, the one left takes films and shows.
 #[tokio::test]
 async fn a_media_path_says_what_a_save_removing_it_refuses() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let folder = |name: &str| {
-        let path = dir.path().join(name);
-        std::fs::create_dir_all(&path).expect("folder");
-        path
+    let library = |ids: &[&str]| {
+        let entry = |id: &&str| {
+            let path = dir.path().join(id);
+            std::fs::create_dir_all(&path).expect("folder");
+            let takes = if *id == "shows" { "shows" } else { "films" };
+            json!({"id": id, "path": path, takes: true, "tags": [[id]]})
+        };
+        let media_paths: Vec<Value> = ids.iter().map(entry).collect();
+        json!({"config": [{"kind": "library", "id": "library", "item": {"media_paths": media_paths}}]})
     };
-    let entry = |id: &str| json!({"id": id, "path": folder(id), "placement": [{"kind": "film", "tags": [id]}]});
-    let library = |ids: &[&str], films: &str, shows: &str| {
-        let media_paths: Vec<Value> = ids.iter().map(|id| entry(id)).collect();
-        json!({"config": [{"kind": "library", "id": "library", "item": {
-            "media_paths": media_paths, "default_for_films": films, "default_for_shows": shows,
-        }}]})
-    };
-    let remove_refused = |listed: &Value, id: &str| -> Value {
-        listed["media_paths"]
-            .as_array()
-            .expect("media paths")
-            .iter()
-            .find(|m| m["media_path_id"] == id)
-            .map_or(Value::Null, |m| m["remove_refused"].clone())
-    };
-
-    let answer = call(
-        &app,
-        "settings_save",
-        library(&["films", "shows", "extra"], "films", "shows"),
-    )
-    .await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-    let listed = call(&app, "media_path_list", json!({})).await;
-    for id in ["films", "shows", "extra"] {
-        assert_eq!(remove_refused(&listed, id), json!([]), "{id}: {listed}");
+    for (ids, refused) in [
+        (
+            &["extra", "films", "shows"][..],
+            [&[][..], &[], &["no Media path takes shows"]].as_slice(),
+        ),
+        (&["films", "shows"], &[&[], &[]]),
+        (&["films"], &[&["at least one Media path"]]),
+    ] {
+        let answer = call(&app, "settings_save", library(ids)).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        let listed = call(&app, "media_path_list", json!({})).await;
+        for (at, id) in ids.iter().enumerate() {
+            let said = &listed["media_paths"][at]["remove_refused"];
+            assert_eq!(*said, json!(refused[at]), "{id} of {ids:?}: {listed}");
+            if !refused[at].is_empty() {
+                let left: Vec<&str> = ids.iter().filter(|one| *one != id).copied().collect();
+                let answer = call(&app, "settings_save", library(&left)).await;
+                let messages: Vec<String> = refusals(&answer).into_iter().map(|(_, m)| m).collect();
+                assert_eq!(json!(messages), *said, "{answer}");
+            }
+        }
     }
-    let answer = call(
-        &app,
-        "settings_save",
-        library(&["shows", "extra"], "films", "shows"),
-    )
-    .await;
-    let messages: Vec<String> = refusals(&answer).into_iter().map(|(_, m)| m).collect();
-    assert_eq!(
-        json!(messages),
-        json!(["cannot remove `films`: it is the default for films"]),
-        "{answer}"
-    );
-    let answer = call(
-        &app,
-        "settings_save",
-        library(&["shows", "extra"], "extra", "shows"),
-    )
-    .await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-
-    let answer = call(&app, "settings_save", library(&["films"], "films", "films")).await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-    let listed = call(&app, "media_path_list", json!({})).await;
-    let said = json!(["at least one Media path"]);
-    assert_eq!(remove_refused(&listed, "films"), said.clone(), "{listed}");
-    let answer = call(&app, "settings_save", library(&[], "films", "films")).await;
-    let messages: Vec<String> = refusals(&answer).into_iter().map(|(_, m)| m).collect();
-    assert_eq!(json!(messages), said, "{answer}");
 }
 
 /// An overlap the disk made after the save refuses removing a third Media path, as the
@@ -575,11 +520,11 @@ async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
         std::fs::create_dir_all(&path).expect("folder");
         path
     };
-    let entry = |id: &str| json!({"id": id, "path": folder(id), "placement": [{"kind": "film", "tags": [id]}]});
+    let entry = |id: &str| json!({"id": id, "path": folder(id), "films": true, "shows": true, "tags": [[id]]});
     let library = |ids: &[&str]| {
         let media_paths: Vec<Value> = ids.iter().map(|id| entry(id)).collect();
         json!({"config": [{"kind": "library", "id": "library", "item": {
-            "media_paths": media_paths, "default_for_films": "films", "default_for_shows": "films",
+            "media_paths": media_paths,
         }}]})
     };
     let answer = call(&app, "settings_save", library(&["films", "shows", "extra"])).await;
@@ -609,10 +554,9 @@ async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
     assert_eq!(json!(messages), extra, "{answer}");
 }
 
-/// A `library.yaml` written before the defaults loads, and the Hard error names both.
-/// `no_media_path.rs` shows it places as before.
+/// A `library.yaml` with Media paths that take only films loads, and the Hard error names shows.
 #[tokio::test]
-async fn a_library_without_defaults_loads_with_a_hard_error_naming_them() {
+async fn a_library_that_takes_no_shows_loads_with_a_hard_error_naming_them() {
     let dir = tempfile::tempdir().expect("temp dir");
     let films = dir.path().join("films");
     std::fs::create_dir_all(&films).expect("folder");
@@ -642,15 +586,9 @@ async fn a_library_without_defaults_loads_with_a_hard_error_naming_them() {
     assert_eq!(
         defaults,
         [
-            &json!({"kind": "media_path_defaults", "warning_ids": [], "dismissed": false, "missing": ["film", "show"]})
+            &json!({"kind": "media_path_defaults", "warning_ids": [], "dismissed": false, "missing": ["show"]})
         ],
         "{info}"
-    );
-    let listed = call(&app, "media_path_list", json!({})).await;
-    assert_eq!(
-        listed["media_paths"][0]["default_for"],
-        json!([]),
-        "{listed}"
     );
 }
 
@@ -1221,7 +1159,6 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
     let library = |media_paths: Value| {
         json!({"config": [{"kind": "library", "id": "library", "item": {
             "media_paths": media_paths,
-            "default_for_films": media_paths[0]["id"], "default_for_shows": media_paths[0]["id"],
         }}]})
     };
     let refused = |answer: &Value| -> Vec<(String, String)> {
@@ -1236,15 +1173,15 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
             .collect()
     };
     let pair = |field: &str, message: &str| (field.to_owned(), message.to_owned());
-    let anime = json!([{"kind": "film", "tags": ["anime"]}]);
 
     let answer = call(
         &app,
         "settings_save",
         library(json!([
-            {"id": "films", "path": films}, {"id": "gone", "path": gone, "placement": anime},
-            {"id": "locked", "path": locked, "placement": anime},
-            {"id": "file", "path": file, "placement": anime},
+            {"id": "gone", "path": gone, "films": true, "tags": [["anime"]]},
+            {"id": "locked", "path": locked, "films": true, "tags": [["anime"]]},
+            {"id": "file", "path": file, "films": true, "tags": [["anime"]]},
+            {"id": "films", "path": films, "films": true, "shows": true},
         ])),
     )
     .await;
@@ -1261,7 +1198,10 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
     let answer = call(
         &app,
         "settings_save",
-        library(json!([{"id": "films", "path": films}, {"id": "kept", "path": read_only, "placement": anime}])),
+        library(json!([
+            {"id": "kept", "path": read_only, "films": true, "tags": [["anime"]]},
+            {"id": "films", "path": films, "films": true, "shows": true},
+        ])),
     )
     .await;
     assert_eq!(refused(&answer), [], "{answer}");
@@ -1271,8 +1211,8 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
         &app,
         "settings_save",
         library(json!([
-            {"id": "films", "path": films, "placement": [{"kind": "film"}]},
-            {"id": "kept", "path": read_only, "placement": anime},
+            {"id": "kept", "path": read_only, "films": true, "tags": [["anime"]]},
+            {"id": "films", "path": films, "films": true, "shows": true},
         ])),
     )
     .await;
@@ -1302,7 +1242,6 @@ async fn the_only_media_path_is_replaced_by_two_inside_it_in_one_save() {
                 "settings_save",
                 json!({"config": [{"kind": "library", "id": "library", "item": {
                     "media_paths": media_paths,
-                    "default_for_films": media_paths[0]["id"], "default_for_shows": media_paths[0]["id"],
                 }}]}),
             )
             .await;
@@ -1319,8 +1258,8 @@ async fn the_only_media_path_is_replaced_by_two_inside_it_in_one_save() {
     let (answer, fields) = save(json!([{"id": "library", "path": media.path()}])).await;
     assert_eq!(fields, Vec::<String>::new(), "{answer}");
     let (answer, fields) = save(json!([
-        {"id": "films", "path": films},
-        {"id": "shows", "path": shows, "placement": [{"kind": "show", "tags": ["anime"]}]},
+        {"id": "films", "path": films, "films": true},
+        {"id": "shows", "path": shows, "shows": true, "tags": [["anime"]]},
     ]))
     .await;
     assert_eq!(fields, Vec::<String>::new(), "{answer}");

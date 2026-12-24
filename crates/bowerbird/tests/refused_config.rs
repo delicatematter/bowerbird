@@ -118,9 +118,7 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
         (
             "library",
             "library",
-            library(&format!(
-                "[{{id: a, path: /m, placement: [{{kind: {TYPED}}}]}}]"
-            )),
+            library(&format!("[{{id: a, path: /m, films: {TYPED}}}]")),
         ),
         (
             "library",

@@ -2924,13 +2924,10 @@ mod tests {
                 id: MediaPathId::new("films"),
                 path: "/films".into(),
                 download_folder: None,
-                placement: vec![bowerbird_core::PlacementRule {
-                    kind: Kind::Film,
-                    tags: Vec::new(),
-                }],
+                films: true,
+                shows: false,
+                tags: Vec::new(),
             }],
-            default_for_films: None,
-            default_for_shows: None,
         };
         let library_config = LibraryConfig::new(
             tokio::sync::watch::channel(Arc::new(BTreeMap::from([(
@@ -3083,13 +3080,10 @@ mod tests {
                     id: MediaPathId::new("tv"),
                     path: "/tv".into(),
                     download_folder: None,
-                    placement: vec![bowerbird_core::PlacementRule {
-                        kind: Kind::Show,
-                        tags: Vec::new(),
-                    }],
+                    films: false,
+                    shows: true,
+                    tags: Vec::new(),
                 }],
-                default_for_films: None,
-                default_for_shows: None,
             };
             let library_config = LibraryConfig::new(
                 tokio::sync::watch::channel(Arc::new(BTreeMap::from([(

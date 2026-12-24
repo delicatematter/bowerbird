@@ -5,8 +5,8 @@ import { useEffect, useRef } from "react";
 export type Moved = { by: -1 | 1; n: number };
 
 export function MoveArrows(props: {
-  /** Its place as shown: `1st`, `1`. */
-  place: string;
+  /** Its place as shown: `1st`. Left out where the row shows it itself. */
+  place?: string;
   /** What moves, for a screen reader: `Move <name> up`. */
   name: string;
   /** After "up" or "down" in that name. */
@@ -35,7 +35,7 @@ export function MoveArrows(props: {
   }, [moved, atTop, atBottom]);
   return (
     <span className="move">
-      <span className="position figure">{props.place}</span>
+      {props.place !== undefined && <span className="position figure">{props.place}</span>}
       {props.movable !== false && (
         <span className="arrows">
           <button ref={upButton} type="button" className="link" aria-label={`Move ${props.name} up${within}`} title="Move up" disabled={atTop} onClick={up}>

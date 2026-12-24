@@ -56,7 +56,7 @@ bowerbird_core::text_enum! {
         Taken = "taken",
         /// Too little free space at the destination for the copy.
         NoRoom = "no_room",
-        /// The destination takes only the other Kind (`Library::takes_only`).
+        /// The destination takes only the other Kind (`MediaPath::takes_only`).
         OtherKind = "other_kind",
         /// The Title's folder, at either end, holds another Title's file.
         SharedFolder = "shared_folder",
@@ -1123,7 +1123,7 @@ fn read_for_move(
     let mut refused = Vec::new();
     // `plan_move` already refused an unknown `to`.
     if let Some(media_path) = library.media_path(&to)
-        && library.takes_only(media_path, !title.kind.is_show())
+        && media_path.takes_only(!title.kind.is_show())
     {
         refused.push(MoveRefusal {
             cause: MoveRefused::OtherKind,
@@ -1527,11 +1527,11 @@ pub(crate) mod testing {
                     id: MediaPathId::new(*id),
                     path: path.clone(),
                     download_folder: None,
-                    placement: Vec::new(),
+                    films: false,
+                    shows: false,
+                    tags: Vec::new(),
                 })
                 .collect(),
-            default_for_films: Some(MediaPathId::new("films")),
-            default_for_shows: Some(MediaPathId::new("films")),
         };
         let libraries = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
         let library_config = LibraryConfig::new(tokio::sync::watch::channel(libraries).1);

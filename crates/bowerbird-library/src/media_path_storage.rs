@@ -11,7 +11,7 @@ use bowerbird_core::store::record::{decode, encode};
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
     CallContext, ErrorKind, Kind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError,
-    PlacementRule, Size, Tag, Title, WarningKind, date,
+    Size, Tag, Title, WarningKind, date,
 };
 use bowerbird_wants::tag;
 use bowerbird_wants::want::{
@@ -443,13 +443,15 @@ pub struct MediaPathStatus {
     /// Where qBittorrent saves its downloads, as Config gives it; absent when none is its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub download_folder: Option<PathBuf>,
-    /// Which Titles go here, as Config gives them.
-    pub placement: Vec<PlacementRule>,
-    /// The Kinds it is the default for: where a Title no rule takes goes. Empty while either
-    /// default is missing.
+    /// Whether new films go here, as Config gives it.
+    pub films: bool,
+    /// Whether new shows go here, as Config gives it.
+    pub shows: bool,
+    /// Which of them go here, by their Tags, as Config gives them.
+    pub tags: Vec<Vec<Tag>>,
+    /// The Kinds it is the last to take: a Title no other takes goes here.
     pub default_for: Vec<Kind>,
-    /// What a save without it would refuse, each default it was given to the first Media path
-    /// left; empty when it can be removed. Not the scan's `refused`.
+    /// What a save without it would refuse; empty when it can be removed. Not the scan's `refused`.
     pub remove_refused: Vec<String>,
     /// What placing a file here can do, found by trying each method once with a small file
     /// at startup and after a Config change. Placement does not read it: it tries again for each
@@ -576,7 +578,9 @@ impl Operation for MediaPathList {
                 media_path_id: id,
                 path: media_path.path.clone(),
                 download_folder: media_path.own_download_folder().map(Into::into),
-                placement: media_path.placement.clone(),
+                films: media_path.films,
+                shows: media_path.shows,
+                tags: media_path.tags.clone(),
                 default_for: library.defaults_of(&media_path.id),
                 remove_refused: remove_refused.remove(&media_path.id).unwrap_or_default(),
                 read_only,

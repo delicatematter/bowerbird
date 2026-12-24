@@ -395,7 +395,6 @@ mod tests {
         let library = |media_paths: Value| {
             json!({"config": [{"kind": "library", "id": "library", "item": {
                 "media_paths": media_paths,
-                "default_for_films": media_paths[0]["id"], "default_for_shows": media_paths[0]["id"],
             }}]})
         };
         let saved = call(
@@ -458,8 +457,7 @@ mod tests {
         let media = dir.path().join("media");
         std::fs::create_dir_all(&media).unwrap();
         let library = json!({"config": [{"kind": "library", "id": "library", "item": {
-            "media_paths": [{"id": "media", "path": media}],
-            "default_for_films": "media", "default_for_shows": "media"}}]});
+            "media_paths": [{"id": "media", "path": media}]}}]});
         let saved = call(&app.registry, "settings_save", library).await;
         assert_eq!(saved["errors"], json!([]), "{saved}");
         let input = json!({"kind": "film", "name": "Harbor Film", "year": 2000,

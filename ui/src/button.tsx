@@ -2,8 +2,8 @@
 import { useState, type ReactNode, type Ref } from "react";
 import { Spinner } from "./common";
 import { Help } from "./help";
-import { CheckIcon, CrossIcon } from "./icons";
-import { CHECKING_LABEL, TEST_FAILED, TEST_PASSED } from "./words";
+import { AttentionIcon, CheckIcon, CrossIcon } from "./icons";
+import { CHECKING_LABEL, ATTENTION_LABEL, TEST_FAILED, TEST_PASSED } from "./words";
 
 type Props = {
   children: ReactNode;
@@ -39,23 +39,27 @@ export function ButtonCopy({ copied, disabled, onClick }: { copied?: string; dis
   );
 }
 
-/** What a Check or Connect came to. */
-export type Asked = { ok: true } | { ok: false; reason?: ReactNode };
+/** What a Check or Connect came to. `attention`: it passed, and this is worth knowing. */
+export type Asked = { ok: true; attention?: ReactNode } | { ok: false; reason?: ReactNode };
 
 /** The mark a finished Check, Connect or save leaves beside its button. */
 export function AskedMark({ asked, done = TEST_PASSED, held = false }: { asked: Asked; /** What a check means here. */ done?: string; /** Only its room. */ held?: boolean }) {
-  const word = asked.ok ? done : TEST_FAILED;
+  const [word, tone, Icon, why] = !asked.ok
+    ? [TEST_FAILED, "tone-error", CrossIcon, asked.reason]
+    : asked.attention
+      ? [ATTENTION_LABEL, "tone-attention", AttentionIcon, asked.attention]
+      : [done, "tone-success", CheckIcon, undefined];
   return (
     <span className={`asked-mark${held ? " held-room" : ""}`} role="status">
-      <span className={asked.ok ? "tone-success" : "tone-error"} role="img" aria-label={word}>
-        {asked.ok ? <CheckIcon /> : <CrossIcon />}
+      <span className={tone} role="img" aria-label={word}>
+        <Icon />
       </span>
-      {!asked.ok && <Help text={asked.reason} about={word} />}
+      <Help text={why} about={word} />
     </span>
   );
 }
 
-/** The mark of a checked field, after its button: the spinner while the check runs, then a check, or a cross with its reason. It keeps its room, so nothing before it moves. */
+/** The mark of a checked field, after its button: the spinner while the check runs, then a check, or an attention mark or a cross with its reason. It keeps its room, so nothing before it moves. */
 export function CheckedMark({ asked }: { asked: Asked | "asking" | undefined }) {
   return <span className="checked-mark">{asked === "asking" ? <Spinner label={CHECKING_LABEL} /> : asked && <AskedMark asked={asked} />}</span>;
 }

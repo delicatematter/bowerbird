@@ -20,12 +20,10 @@ type Saved = watch::Sender<Arc<BTreeMap<LibraryId, Library>>>;
 fn library(world: &World, change: impl FnOnce(&mut Value)) -> Arc<BTreeMap<LibraryId, Library>> {
     let mut library = json!({
         "media_paths": [
-            {"id": "kids", "path": world.path("kids"), "placement": [{"kind": "film", "tags": ["kids"]}]},
-            {"id": "films", "path": world.path("films")},
-            {"id": "tv", "path": world.path("tv")},
+            {"id": "kids", "path": world.path("kids"), "films": true, "tags": [["kids"]]},
+            {"id": "films", "path": world.path("films"), "films": true},
+            {"id": "tv", "path": world.path("tv"), "shows": true},
         ],
-        "default_for_films": "films",
-        "default_for_shows": "tv",
     });
     change(&mut library);
     let library: Library = serde_json::from_value(library).unwrap();

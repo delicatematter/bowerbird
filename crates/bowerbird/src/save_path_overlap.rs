@@ -410,16 +410,14 @@ mod tests {
     }
 
     fn library(media_paths: &[(&str, &Path)]) -> Value {
-        let rule = |at: usize| match at {
-            0 => json!([]),
-            _ => json!([{"kind": "film", "tags": ["anime"]}]),
-        };
-        let media_paths: Vec<Value> = (media_paths.iter().enumerate())
-            .map(|(at, (id, path))| json!({"id": id, "path": path, "placement": rule(at)}))
+        let mut media_paths: Vec<Value> = (media_paths.iter().enumerate())
+            .map(|(at, (id, path))| match at {
+                0 => json!({"id": id, "path": path, "films": true, "shows": true}),
+                _ => json!({"id": id, "path": path, "films": true, "tags": [["anime"]]}),
+            })
             .collect();
-        let id = media_paths[0]["id"].clone();
-        let item =
-            json!({"media_paths": media_paths, "default_for_films": id, "default_for_shows": id});
+        media_paths.rotate_left(1);
+        let item = json!({"media_paths": media_paths});
         json!({"config": [{"kind": "library", "id": "library", "item": item}]})
     }
 
@@ -474,7 +472,7 @@ mod tests {
             let path = folder(&base, name);
             let checked = call(&app, "media_path_check", json!({"path": path})).await;
             let mut save = library(&[("films", &films), ("shows", &path)]);
-            save["config"][0]["item"]["media_paths"][1]["download_folder"] = json!(apart);
+            save["config"][0]["item"]["media_paths"][0]["download_folder"] = json!(apart);
             let saved = call(&app, "settings_save", save).await;
             let said = checked["overlaps"].as_str().map(|why| {
                 assert!(why.contains(&downloads.display().to_string()), "{why}");
@@ -504,7 +502,7 @@ mod tests {
         let app = crate::app_in(&base);
         let with = |shows: &Path, download_folder: Value| {
             let mut save = library(&[("films", &films), ("shows", shows)]);
-            save["config"][0]["item"]["media_paths"][1]["download_folder"] = download_folder;
+            save["config"][0]["item"]["media_paths"][0]["download_folder"] = download_folder;
             save
         };
         let fields = |answer: &Value| -> Vec<String> {
@@ -747,7 +745,7 @@ mod tests {
         assert_eq!(checked["folder"], true, "{checked}");
         assert!(checked["save_path_unknown"].is_string(), "{checked}");
         let mut save = library(&[("films", &films), ("shows", &shows)]);
-        save["config"][0]["item"]["media_paths"][1]["download_folder"] =
+        save["config"][0]["item"]["media_paths"][0]["download_folder"] =
             json!(folder(&base, "downloads"));
         let answer = call(&app, "settings_save", save).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");

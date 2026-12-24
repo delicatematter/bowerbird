@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Placer, StorageProbe};
-use bowerbird_core::{Kind, Mode, OperationError, PartState, PlacementRule, Registry};
+use bowerbird_core::{Mode, OperationError, PartState, Registry};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
 use bowerbird_library::{LibraryConfig, media_path_storage};
@@ -602,7 +602,7 @@ async fn a_title_with_no_file_changes_its_media_path_alone() {
             )?)
         };
         lib.store.call(gone).await.unwrap();
-        assert_eq!(lib.placed().await, ("films".into(), "rule".into()));
+        assert_eq!(lib.placed().await, ("films".into(), "default".into()));
         let task = json!({"kind": "file.move", "title_id": title, "media_path_id": "archive"});
         let refused = lib.call("task_add", json!({"changes": [task]})).await;
         let why = refused["items"][0]["refused"].as_str().unwrap();
@@ -644,26 +644,22 @@ async fn files_changed_since_the_plan_refuse_the_move() {
     assert_eq!(lib.jobs().await, Vec::new());
 }
 
-/// `films` is the films default, `shows` has a rule for shows, `both` one for each Kind, and
-/// `series` no rule but is the shows default.
+/// `films` takes films, `shows` and `series` shows, and `both` both Kinds.
 async fn kinds_lib() -> Lib {
     let ids = ["films", "shows", "both", "series"];
     let mut world = World::with_media_paths(|dir| ids.map(|id| (id, dir.join(id))).to_vec());
     let mut items = (*common::library(&ids.map(|id| (id, world.path(id))))).clone();
     let library = items.values_mut().next().unwrap();
-    let rule = |kind| PlacementRule {
-        kind,
-        tags: Vec::new(),
-    };
-    library.media_paths[1].placement = vec![rule(Kind::Show)];
-    library.media_paths[2].placement = vec![rule(Kind::Film), rule(Kind::Show)];
-    library.default_for_films = Some(MediaPathId::new("films"));
-    library.default_for_shows = Some(MediaPathId::new("series"));
+    for media_path in &mut library.media_paths {
+        let id = media_path.id.as_str();
+        media_path.films = ["films", "both"].contains(&id);
+        media_path.shows = id != "films";
+    }
     world.library_config = LibraryConfig::new(watch::channel(Arc::new(items)).1);
     held(world, Arc::new(FilePlacer)).await
 }
 
-/// A Media path that takes only shows, by a rule or as their default, refuses a film in
+/// A Media path that takes only shows, refuses a film in
 /// the plan and the move; one with a rule for each Kind takes it.
 #[tokio::test]
 async fn a_media_path_for_shows_only_refuses_a_film_and_one_for_both_kinds_takes_it() {

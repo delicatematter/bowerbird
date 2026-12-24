@@ -37,6 +37,7 @@ import { type Names, TrackerName, useNames } from "../tracker-names";
 import { trackerPage, useConfigList } from "./Trackers";
 import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
 import {
+  FILES_COPIED,
   CLIENT_SET_UP,
   DOWNLOAD_CLIENT_NAME,
   MATCH_BY_HAND_LABEL,
@@ -322,9 +323,6 @@ const PASSWORD_SIGN_IN = "Password sign-in";
 const PATHS_SHOWN = 20;
 
 const IMPORT_TAB = "/?unmatched";
-
-/** What a `files_copied` found in the Media paths it names. */
-const FILES_COPIED = "Files take their space twice";
 
 /** A `not_imported`'s subject: how many paths wait. */
 const notImportedWords = (warning: Warning) => countOf(warning.paths.length, "path");

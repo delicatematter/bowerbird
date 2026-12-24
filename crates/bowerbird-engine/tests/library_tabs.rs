@@ -52,13 +52,12 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
     // Four Media paths, plus a catch-all for films.
     let rig = over(json!([
         {"id": "comedy-horror", "path": "/comedy-horror",
-            "placement": [{"kind": "film", "tags": ["comedy", "horror"]}]},
+            "films": true, "tags": [["comedy", "horror"]]},
         {"id": "standup", "path": "/standup",
-            "placement": [{"kind": "film", "tags": ["standup"]},
-                {"kind": "film", "tags": ["comedy", "special"]}]},
-        {"id": "anime", "path": "/anime", "placement": [{"kind": "show", "tags": ["anime"]}]},
-        {"id": "series", "path": "/series", "placement": [{"kind": "show"}]},
-        {"id": "movies", "path": "/movies", "placement": [{"kind": "film"}]},
+            "films": true, "tags": [["standup"], ["comedy", "special"]]},
+        {"id": "anime", "path": "/anime", "shows": true, "tags": [["anime"]]},
+        {"id": "series", "path": "/series", "shows": true},
+        {"id": "movies", "path": "/movies", "films": true},
     ]));
     let made = [
         Made {
@@ -211,8 +210,8 @@ struct Held {
 #[tokio::test]
 async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
     let rig = over(json!([
-        {"id": "films", "path": "/films", "placement": [{"kind": "film"}]},
-        {"id": "shows", "path": "/shows", "placement": [{"kind": "show"}]},
+        {"id": "films", "path": "/films", "films": true},
+        {"id": "shows", "path": "/shows", "shows": true},
     ]));
     // In the order their files arrive.
     let held = [
@@ -523,7 +522,7 @@ fn episodes(
 async fn complete_is_every_part_out_held_wanted_or_not() {
     use PartState::{Available, Missing, Skipped, Unreleased};
     let rig = over(json!([
-        {"id": "shows", "path": "/shows", "placement": [{"kind": "show"}]},
+        {"id": "shows", "path": "/shows", "shows": true},
     ]));
     let shows: [(&str, Vec<Episode>); 4] = [
         // Held by a scan with no Want: 4 `available`, 3 held under a `skipped` state.

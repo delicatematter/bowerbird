@@ -33,26 +33,24 @@ pub(crate) async fn app_with_a_media_path(dir: &Path) -> crate::App {
 }
 
 /// `settings_save` of the Library with these Media paths, asserting it gives no errors. The first
-/// is every default, and the others take a Tag.
+/// takes the rest of films and shows, so it goes last, and the others take a Tag.
 pub(crate) async fn save_media_paths(registry: &Registry, media_paths: &[(&str, &Path)]) {
-    let media_paths: Vec<Value> = media_paths
+    let mut media_paths: Vec<Value> = media_paths
         .iter()
         .enumerate()
         .map(|(at, (id, path))| match at {
-            0 => json!({"id": id, "path": path}),
+            0 => json!({"id": id, "path": path, "films": true, "shows": true}),
             _ => {
-                json!({"id": id, "path": path, "placement": [
-                    {"kind": "film", "tags": ["anime"]}, {"kind": "show", "tags": ["anime"]},
-                ]})
+                json!({"id": id, "path": path, "films": true, "shows": true, "tags": [["anime"]]})
             }
         })
         .collect();
+    media_paths.rotate_left(1);
     let saved = call(
         registry,
         "settings_save",
         json!({"config": [{"kind": "library", "id": "library", "item": {
             "media_paths": media_paths,
-            "default_for_films": media_paths[0]["id"], "default_for_shows": media_paths[0]["id"],
         }}]}),
     )
     .await;
@@ -420,10 +418,10 @@ async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() 
     );
 }
 
-/// A Media path takes films or shows, by a Tag or as a default. One that lost its default to
-/// another stays until it is edited.
+/// A Media path takes films or shows, and one above the last of its Kind needs a Tag. One an older
+/// build saved with neither Kind stays until it is edited.
 #[tokio::test]
-async fn a_media_path_that_takes_nothing_is_refused_once_it_is_added_or_edited() {
+async fn a_save_refuses_a_media_path_with_no_kind_or_with_no_tag_above_the_last_of_its_kind() {
     let dir = tempfile::tempdir().unwrap();
     let registry = &crate::app_offline(dir.path()).registry;
     let path = |name: &str| {
@@ -431,30 +429,42 @@ async fn a_media_path_that_takes_nothing_is_refused_once_it_is_added_or_edited()
         std::fs::create_dir_all(&folder).unwrap();
         folder
     };
-    let (films, moved, kids) = (path("films"), path("moved"), path("kids"));
-    let anime = json!([{"kind": "film", "tags": ["anime"]}]);
-    let none = json!([]);
-    for (case, films, kids_placement, default, refused) in [
-        ("added with no rule", &films, &none, "films", Some("kids")),
-        ("added with a Tag", &films, &anime, "films", None),
-        ("its default lost", &films, &anime, "kids", None),
-        ("edited without one", &moved, &anime, "kids", Some("films")),
-        ("a default with no Tag", &films, &none, "kids", None),
+    let (media, moved, kids) = (path("media"), path("moved"), path("kids"));
+    let kids = json!({"id": "kids", "path": kids});
+    let film = json!({"id": "kids", "path": kids["path"], "films": true});
+    let anime = json!({"id": "kids", "path": kids["path"], "films": true, "tags": [["anime"]]});
+    let last_at = |path: &Path| json!({"id": "media", "path": path, "films": true, "shows": true});
+    let last = last_at(&media);
+    for (case, media_paths, refused) in [
+        (
+            "added with no Kind",
+            vec![kids.clone(), last.clone()],
+            Some("kids.films"),
+        ),
+        (
+            "added with no Tag",
+            vec![film, last.clone()],
+            Some("kids.tags"),
+        ),
+        ("added with a Tag", vec![anime.clone(), last.clone()], None),
+        (
+            "a last one moved up",
+            vec![last.clone(), anime.clone()],
+            Some("media.tags"),
+        ),
+        (
+            "another folder, the last still",
+            vec![anime, last_at(&moved)],
+            None,
+        ),
     ] {
-        let item = json!({
-            "media_paths": [
-                {"id": "films", "path": films, "placement": []},
-                {"id": "kids", "path": kids, "placement": kids_placement},
-            ],
-            "default_for_films": default,
-            "default_for_shows": default,
-        });
+        let item = json!({"media_paths": media_paths});
         let save = json!({"config": [{"kind": "library", "id": "library", "item": item}]});
         let answer = call(registry, "settings_save", save).await;
         let fields: Vec<&str> = (answer["errors"].as_array().unwrap().iter())
             .filter_map(|error| error["field"].as_str())
             .collect();
-        let expected = refused.map(|id| format!("media_paths.{id}.placement"));
+        let expected = refused.map(|field| format!("media_paths.{field}"));
         assert_eq!(
             fields,
             Vec::from_iter(expected.as_deref()),
@@ -463,30 +473,28 @@ async fn a_media_path_that_takes_nothing_is_refused_once_it_is_added_or_edited()
     }
 }
 
-/// Becoming a default and losing it leaves a Media path's Tags as they are.
+/// Coming to be the last of its Kind and losing that leaves a Media path's Tags as they are.
 #[tokio::test]
 async fn a_media_path_keeps_its_tags_as_it_becomes_and_loses_a_default() {
     let dir = tempfile::tempdir().unwrap();
     let registry = &crate::app_offline(dir.path()).registry;
-    let media_paths = ["films", "kids", "shows"].map(|name| {
+    let mut media_paths = ["films", "kids", "shows"].map(|name| {
         let folder = dir.path().join(name);
         std::fs::create_dir_all(&folder).unwrap();
-        let rules =
-            json!([{"kind": "film", "tags": [name]}, {"kind": "show", "tags": [name, "anime"]}]);
-        json!({"id": name, "path": folder, "placement": rules})
+        json!({"id": name, "path": folder, "films": true, "shows": true, "tags": [[name], [name, "anime"]]})
     });
     let tags = |listed: &Value| -> Vec<(Value, Value)> {
         (listed["media_paths"].as_array().unwrap().iter())
-            .map(|status| (status["media_path_id"].clone(), status["placement"].clone()))
+            .map(|status| (status["media_path_id"].clone(), status["tags"].clone()))
             .collect()
     };
-    let expected: Vec<(Value, Value)> = (media_paths.iter())
-        .map(|one| (one["id"].clone(), one["placement"].clone()))
-        .collect();
-    for default in ["films", "kids", "shows", "films"] {
-        let item = json!({
-            "media_paths": media_paths, "default_for_films": default, "default_for_shows": default,
-        });
+    for default in ["shows", "films", "kids", "shows"] {
+        let expected: Vec<(Value, Value)> = (media_paths.iter())
+            .map(|one| (one["id"].clone(), one["tags"].clone()))
+            .collect();
+        assert_eq!(expected[2].0, default);
+        let item = json!({"media_paths": media_paths});
+        media_paths.rotate_left(1);
         let save = json!({"config": [{"kind": "library", "id": "library", "item": item}]});
         let answer = call(registry, "settings_save", save).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");

@@ -37,13 +37,11 @@ pub(crate) fn own_folders() -> World {
     let library: Library = serde_json::from_value(json!({
         "media_paths": [
             {"id": "kids", "path": world.path("kids"), "download_folder": world.path("on-kids"),
-             "placement": [{"kind": "film", "tags": ["kids"]}]},
-            {"id": "films", "path": world.path("films"), "download_folder": "", "placement": []},
-            {"id": "vault", "path": world.path("vault"), "download_folder": world.path("on-vault"),
-             "placement": []},
+             "films": true, "tags": [["kids"]]},
+            {"id": "films", "path": world.path("films"), "download_folder": "",
+             "films": true, "shows": true},
+            {"id": "vault", "path": world.path("vault"), "download_folder": world.path("on-vault")},
         ],
-        "default_for_films": "films",
-        "default_for_shows": "films",
     }))
     .unwrap();
     let libraries = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));

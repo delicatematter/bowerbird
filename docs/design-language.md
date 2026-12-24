@@ -81,9 +81,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `Th` (`columns.tsx`), its hint by id in `hints.ts`.
 - **11. A state is one capitalized word in plain text.**
   Code: `.pill`, `StatePill` (`common.tsx`), the one component for the state of a film, show, episode, Job or Download; every word and its color in `states.ts`.
-- **76. A field that is checked shows the result as one mark, never as a word.** The mark stands right after the field's button, or after the field when it has none: the spinner while the check runs, a green check when it passed, a red cross with the reason in its tip when it failed. Nothing stands there while the field is empty. The cross is all that is said, also where a missing folder holds Save. Two reasons are text under the field instead (rule 60), and their cross has no tip: an overlap, which names the other folder, and why a folder on setup's Scan is not Radarr's or Sonarr's.
-  - On a Media path's card the same mark stands after the path. Setup shows every result. Settings > Storage checks by itself, so it shows only the cross.
-  - Inside a button no tip can open, so a Media path to pick as the Default says Read-only or Check failed in words.
+- **76. A field that is checked shows the result as one mark, never as a word.** The mark stands right after the field's button, or after the field when it has none: the spinner while the check runs, a green check when it passed, an amber mark with the reason in its tip when it passed and there is something to know, a red cross with the reason in its tip when it failed. Red means only that the thing cannot be used: a folder whose files are copied is amber. Nothing stands there while the field is empty. The cross is all that is said, also where a missing folder holds Save. Two reasons are text under the field instead (rule 60), and their cross has no tip: an overlap, which names the other folder, and why a folder on setup's Scan is not Radarr's or Sonarr's.
+  - A row of the Media paths table has no mark: what is wrong stands there in words (rule 60), in the cell it is about.
   Code: `CheckedMark` (`button.tsx`), `FolderMark` (`folder-check.tsx`), and `ConnectButton` (`connect-button.tsx`) for a thing at an address. Checked: in a file that checks a field, a state word such as Found, No folder or Checking fails. Not checked: a word a function returns.
 - **71. A Level's number reads "Priority 2" on every page, never "Level 2".** Where no number is shown, the word is Level. The API, the MCP and the setting keys keep `level`.
   Code: `priorityWords`, `factCell` (`words.ts`).
@@ -94,8 +93,6 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   - A dialog that is working out what a change will do (rule 67) shows a strip of film whose frames fill one by one, beside Calculating…. It stays for 1 second at the least, so it never flashes. It is in the Tuner's and a Title page's Preview, and Organize's Apply and Search. Each keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
 
   Code: `Loading`, `Spinner` (`common.tsx`); `CountedReels`, `ImportReels`, `Calculating` (`film.tsx`); `leastWait` (`least-wait.ts`).
-- **16. An explainer uses a fixed example that ships with the binary,** never the Library.
-  Code: `ExplainPanel` (`explain-placement.tsx`), drawn from `placement-example.json`.
 - **24. A decision (a pick, a refusal, a replacement) shows its reason in fixed words,** one short line for each reason, over a table of held against chosen. The same reason reads the same on every page. It has no generated sentence, and only the API and MCP show the constant (`score_up`).
   Code: `comparisonWords`, `reasonWords`, `chosenWords` (`words.ts`).
   Code: `Comparisons`, `FileCompared` (`comparison.tsx`).
@@ -153,7 +150,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `SecretBox` (`secret-box.tsx`), `SecretInput` (`fields.tsx`). Checked.
 - **20. A user name, a password and an API key are plain fields in their rows** (`qbittorrent.username`, `qbittorrent.password`, `qbittorrent.api_key`). Where a key can stand in for the other two, all three show. Secrets are listed only under Advanced. No other list has a Secrets column.
   Code: the Secrets list is `pages/Secrets.tsx`.
-- **60. A refused value says why under its own field,** as soon as the page can know, on every page. Nothing on the form can be saved until it is fixed. Only a refusal that belongs to no field stands in the form's error box.
+- **60. A refused value says why under its own field,** as soon as the page can know, on every page. A refused row of a table has the red edge of a refused field (`invalid`) and its reason in the cell it is about. Nothing on the form can be saved until it is fixed. Only a refusal that belongs to no field stands in the form's error box.
   Code: `useRefusal` and `FormHold` (`form-hold.tsx`). A drawn `FieldError` turns off the form's `SaveButton` or `SubmitButton` by itself; `aside` is for words that refuse no value. The error under the field is checked.
 
 ## Editing and saving
@@ -333,6 +330,7 @@ From ui/src/row-styles.ts, which `TableRow`'s type comes from. Rule 63.
 | `current` | Held, picked or active now |
 | `recommended` | Recommended by Bowerbird |
 | `changed` | Edited, not saved |
+| `invalid` | Refused, or missing something it needs |
 | `off` | Ruled out or not in play |
 | `finding` | Library Doctor found something |
 | `decided` | The fact that decided a comparison |
@@ -348,7 +346,7 @@ The classes that change a thing's look. Rule 64.
 | On | States |
 |---|---|
 | `a` | `skip-link` `button` |
-| `button` | `primary` `danger` `pending` `link` `reset-button` `remove` `switch` `tick` `on` `media-default-pick` `fold` `help-mark` `tip-value` `organizer-finding-word` `organizer-dim` `organizer-planned` `bin-button` |
+| `button` | `primary` `danger` `pending` `link` `reset-button` `remove` `switch` `tick` `on` `fold` `help-mark` `tip-value` `organizer-finding-word` `organizer-dim` `organizer-planned` `bin-button` |
 | `.nav-count` | `alert` |
 | `.search-row` | `on` |
 | `.bar-fill` | `fetching` `queued` |
@@ -361,9 +359,6 @@ The classes that change a thing's look. Rule 64.
 | `code` | `path` `release` |
 | `.dialog` | `match-dialog` `move-dialog` `remove-dialog` `pick-dialog` `leave-dialog` |
 | `h3` | `tone-error` |
-| `.media-default` | `invalid` |
-| `.explain-row` | `lit` |
-| `line` | `lit` |
 | `.field` | `changed` `invalid` |
 | `label` | `check` |
 | `.source-editor` | `changed` |
@@ -404,20 +399,20 @@ A custom property set outside the theme block.
 | `--value-col` | How wide a settings group's values are (rule 61) |
 | `--longest-key` | The characters of an Adapter's longest saved category, which set how many stand in a line (rule 44) |
 | `--fold-gap` | From a folded Event's caret to its text |
-| `--explain-step` | One line of the Explain picture |
 | `--number-box` | Narrower in a Tuner Level, whose row holds three (rule 44) |
 | `--col` `--col-narrow` | A list column's width, and on a narrow window |
 | `--cell` `--priority` `--resolution` `--compression` `--size` `--hdr` `--short` `--long` `--bin` | A Tuner Level's column widths |
 
 ## Exceptions
 
-Three steps of setup, one page, one dialog and one cover break a rule by design, and nothing else may cite them:
+Three steps of setup, one page, one table, one dialog and one cover break a rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
-- **Media paths in setup** (rule 72) says on a Media path's card what still holds Next, in as few words as it takes, such as Needs a Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
+- **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
 - **Switch to Active** (first rule 12, rules 34 and 36) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. All three buttons switch, as the page's name says, so each names only what it does with the Titles listed: the third reads Do nothing. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
-- **The Media path dialog** (rules 22 and 34) names the setting `placement` as Films placement and Shows placement, a row each with the kind's glyph. A row shows only while its kind is on and another Media path takes that kind too, so one folder for each kind asks nothing about Tags.
+- **The Media paths table** (first rule 0, rules 8, 10, 15, 30, 36 and 60) shows only what decides something. With one Media path there is no Tags column and no Remove, and with no two that share a kind there is no Order and no arrow. The `?` beside its name says in two sentences how the order works. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a Media path in need of a Tag opens its dialog, and Cancel there undoes the move. One that takes neither kind says Films, shows or both among its Tags, where there is room for it. On a phone the download folder is labeled Downloads, so its path stays on the same line.
+- **The Media path dialog** (rule 22) names the setting `tags` as Tags, the word the table has over the same Tags.
 - **The cover on the way to the Library** (first rule 5, rules 41, 53 and 75) turns the whole window to the page's own black over 1 second, with a few words and the one emoji of the UI. It stands for 2 seconds or until the Library is drawn, whichever is later. It stands in place of the spinner, so nothing half drawn shows while Bowerbird restarts.
 
 What `design-check` lets through, each with its reason:
@@ -445,7 +440,7 @@ What `design-check` lets through, each with its reason:
 | `count` | `src/fields.tsx` `src/pages/ImportStep.tsx` | Which row of which list, for a screen reader; it counts no Title |
 | `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
 | `state` | `src/pages/Downloads.tsx` | The download client's state beside its name, in the head of Downloads |
-| `state` | `src/pages/SettingsBlocks.tsx` | The certificate's state, a row of its own with its date |
+| `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused Media path |
 | `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |
 | `word` | `src/common.tsx` `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` | The × inside a tag; its label says the word |
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |

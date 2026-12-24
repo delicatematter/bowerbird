@@ -14,7 +14,6 @@ import type {
   JellyfinTestOutput,
   MediaPathListOutput,
   MediaPathStatus,
-  PlacementRule,
   Profile,
   ProfileListOutput,
   ProfileSummary,
@@ -88,18 +87,18 @@ export const PROFILES: ProfileListOutput = {
   titles: { "1080p-compressed": 6 },
 };
 
-const PATHS: [id: string, placement: PlacementRule[]][] = [
-  ["standup", [{ kind: "film", tags: ["standup"] }]],
-  ["anime", [{ kind: "show", tags: ["anime"] }, { kind: "show", tags: ["animation"] }]],
-  ["movies", []],
-  ["series", []],
+const PATHS: (Pick<MediaPathStatus, "films" | "shows" | "tags"> & { id: string })[] = [
+  { id: "standup", films: true, shows: false, tags: [["standup"]] },
+  { id: "anime", films: false, shows: true, tags: [["anime"], ["animation"]] },
+  { id: "movies", films: true, shows: false, tags: [] },
+  { id: "series", films: false, shows: true, tags: [] },
 ];
 
 const RATE = { calls: "10/m", at_once: 5 };
 
 const ITEMS: Record<string, Record<string, unknown>> = {
   library: {
-    library: { media_paths: PATHS.map(([id, placement]) => ({ id, path: `/media/${id}`, placement })), default_for_films: "movies", default_for_shows: "series" },
+    library: { media_paths: PATHS.map((one) => ({ path: `/media/${one.id}`, ...one })) },
   },
   tracker: { example: { adapter: "example", url: "https://tracker.example.com/", username: "tracker.example.username", password: "tracker.example.password", film_points: 200 } },
   jellyfin_sink: {
@@ -111,10 +110,10 @@ const ITEMS: Record<string, Record<string, unknown>> = {
   },
 };
 
-const mediaPath = (id: string, placement: PlacementRule[]): MediaPathStatus => ({
+const mediaPath = ({ id, ...takes }: (typeof PATHS)[number]): MediaPathStatus => ({
   media_path_id: id,
   path: `/media/${id}`,
-  placement,
+  ...takes,
   default_for: id === "movies" ? ["film"] : id === "series" ? ["show"] : [],
   held: id === "series" ? { bytes: 0, files: 412, titles: 44, films: 0, shows: 44 } : { bytes: 0, files: 90, titles: 90, films: 90, shows: 0 },
   read_only: false,
@@ -216,7 +215,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string }) => unkno
   feed_list: (): FeedListOutput => ({ feeds: [] }),
   folder_list: ({ path }): FolderListOutput => ({ path: path ?? "/", items: ["films", "shows"], next_offset: null, total: 2 }),
   jellyfin_test: (): JellyfinTestOutput => ({ sinks: { den: "ready", attic: "down" } }),
-  media_path_list: (): MediaPathListOutput => ({ held: { bytes: 0, files: 0, titles: 0, films: 0, shows: 0 }, media_paths: PATHS.map(([id, placement]) => mediaPath(id, placement)), tags: ["standup"] }),
+  media_path_list: (): MediaPathListOutput => ({ held: { bytes: 0, files: 0, titles: 0, films: 0, shows: 0 }, media_paths: PATHS.map(mediaPath), tags: ["standup"] }),
   profile_list: () => PROFILES,
   relay_about: (): RelayAboutOutput => ({ upstreams: [] }),
   schedule_list: (): ScheduleListOutput => ({ schedules: SCHEDULES }),

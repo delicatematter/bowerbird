@@ -361,11 +361,11 @@ mod tests {
                     id: MediaPathId::new(*id),
                     path: path.clone(),
                     download_folder: None,
-                    placement: Vec::new(),
+                    films: false,
+                    shows: false,
+                    tags: Vec::new(),
                 })
                 .collect(),
-            default_for_films: None,
-            default_for_shows: None,
         }
     }
 

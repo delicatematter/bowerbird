@@ -28,7 +28,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
     Caller, DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, OperationError,
-    PartState, PlacementRule, Profile, Registry, Release, Scope, Span, Want, Warning, WarningKind,
+    PartState, Profile, Registry, Release, Scope, Span, Want, Warning, WarningKind,
 };
 use bowerbird_engine::{
     DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, MatchingSettings,
@@ -584,10 +584,6 @@ pub fn library_config(media_paths: &[(&str, PathBuf)]) -> LibraryConfig {
 
 /// The Config items of [`library_config`]'s Library.
 pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Library>> {
-    let every = |kind| PlacementRule {
-        kind,
-        tags: Vec::new(),
-    };
     let library = Library {
         media_paths: media_paths
             .iter()
@@ -596,15 +592,11 @@ pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Libra
                 id: MediaPathId::new(*id),
                 path: path.clone(),
                 download_folder: None,
-                placement: if at == 0 {
-                    vec![every(Kind::Film), every(Kind::Show)]
-                } else {
-                    Vec::new()
-                },
+                films: at == 0,
+                shows: at == 0,
+                tags: Vec::new(),
             })
             .collect(),
-        default_for_films: None,
-        default_for_shows: None,
     };
     Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]))
 }

@@ -147,28 +147,27 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 
 ## Media paths
 
-### Media paths are a board, a column per Kind
-**Chose:** `MediaPaths` draws one column per entry of `RULE_KINDS`.
+### Media paths are one table in their order
+**Chose:** `MediaPaths` draws a row for each Media path, in Config's order.
 
-- A column lists the Media paths with a rule for its Kind as cards, in Config's order, and ends in that Kind's Default.
-- ↑ and ↓ move a card past its neighbor in the column (`movedPast`). Change on a Default picks another. Both save at once.
-- A Media path with no rule that is no Default sits in a tray under the board, with a button to use it for films, for shows or for both.
-- The editor starts with a switch per Kind, and each Kind has its own list of rules (`kindSwitched`), disabled while it is off so that a switch moves nothing. Both Kinds are one rule each on the one Media path; nothing else is stored.
-- A control on a Media path's second card names its column, so no two share a name.
+- The Kinds it takes are glyphs before its name. Its Tags are one list, eight at most, then a count that opens to the rest. Any marks the last of a Kind.
+- ↑ and ↓ move a row past the next one that shares a Kind with it (`stepPast`), since only between those two does order decide anything. A move saves at once. One that leaves a Media path in need of a Tag opens its editor on the moved Library instead.
+- What is wrong stands in red in the cell it is about, on a row with a red edge (`invalid`).
+- With no Kind shared there are no numbers and no arrows.
 
-**Over:** one ordered table with the Defaults as selects; sentences; dragging a Media path onto a column, which could not be undone the same way; a Kind picked in each rule's row.
-**Because:** where a film goes reads down one column, and a third Kind is one more entry. A Media path in two columns shows twice, and a move in one moves it in both, since placing keeps one order ([placement.md](placement.md)). Arrows work by keyboard and on a phone.
-**Revisit if:** a column gets longer than a screen.
+**Over:** a column of cards for each Kind, each ending in its default; a column of Tags for each Kind.
+**Because:** a Media path in two columns showed twice, and its download folder had no room. One row holds all of it, and the order reads top to bottom, as placing works ([placement.md](placement.md)). Arrows work by keyboard and on a phone.
+**Revisit if:** the list gets longer than a screen.
 
-### Setup's step is the same board
+### Setup's step is the same table
 **Chose:** setup's Media paths step draws `MediaPaths`. After an Import it passes a Library not saved yet (`held`), made from the root folders (`libraryFilled`). Every change goes to that Library, and Next saves it. The dialog asks `settings_save` with `plan` first, and shows only what it refuses of the Media path being edited, since another may still have no folder here.
 **Over:** a form of its own for setup; saving each root folder at its own path when the step opens.
 **Because:** two designs for one list confused people. A root folder's path is often another inside Bowerbird's container, and a save refuses a folder that is not there.
 
-### A new Media path goes last
-**Chose:** Settings and setup add a Media path at the bottom, just above the Default (`put`). One given its first rule of a Kind lands there too.
+### A new Media path goes just above the last
+**Chose:** Settings and setup add a Media path just above the last of its Kinds (`put`). One switched on for a Kind lands there too.
 **Over:** first in the order.
-**Because:** order is the only priority. In last place a new Media path takes only what nothing before it takes, so adding one never moves where things go.
+**Because:** order is the only priority. There a new Media path takes only what nothing before it takes, so adding one never moves where things go.
 
 ## Schedules
 

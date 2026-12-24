@@ -23,22 +23,23 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Because:** a Tag edited later would otherwise split a show across Media paths. Bowerbird moves what exists only when a person asks with Move to (BEHAVIORS.md 8.11, 8.33).
 **Revisit if:** people want a rule edit to place Titles again.
 
-### A Title no rule takes goes to its Kind's default
-**Chose:** the Library names a default Media path for films (`default_for_films`) and one for shows (`default_for_shows`); one may be both. A Title with no files in a Media path, no pick and no rule it matches goes there (reason `default`). A save with Media paths and without both is refused, so a default cannot be removed while it is one.
-**Over:** refusing the Title and warning; sending it to the last Media path; filling the defaults at load from the first `{kind: film}` and `{kind: show}` rules.
-**Because:** every Title is a film or a show, so two defaults leave none without a place. A person picked each one, so nothing lands where nobody asked. Filling them at load would be a guess.
+### A Media path has one list of Tags
+**Chose:** a Media path says if it takes films (`films`) and shows (`shows`), and has one list of Tags for both (`tags`). An entry is one Tag, or several a Title must all have; one entry is enough.
+**Over:** a list of rules for each Kind.
+**Because:** a Tag means the same for a film and a show, and one list reads at a glance. A Media path that wants other Tags for its shows can be two Media paths.
+**Revisit if:** people split one folder in two only to give its Kinds different Tags.
+
+### The last Media path that takes a Kind takes the rest of it
+**Chose:** a Title with no files in a Media path, no pick and no Tags that match goes to the last Media path that takes its Kind (`Library::default_for`, reason `default`). Any other Media path needs a Tag, and a save without a Media path for each Kind is refused.
+**Over:** a setting that names the default for films and one for shows; refusing the Title and warning.
+**Because:** order already decides everything else, so one more setting could only contradict it. A Media path with no Tags above the last would leave nothing for those below it.
 **Revisit if:** a Kind is added beyond film and show.
 
-### What takes everything is the default
-**Chose:** a placement rule with no Tag makes its Media path its Kind's default, and the rule is dropped. Media paths with a rule come before those without. The first such rule wins over the default named, since it took those Titles before. `Library::settle` does this on every load and save, once both defaults name a listed Media path.
-**Over:** a warning on a Media path nothing can reach; a rewrite of the file at start.
-**Because:** a Media path added below one with `{kind: show}` took nothing. The default now always comes last.
-
-### A Library without both defaults places as before
-**Chose:** a `library.yaml` written before the defaults still loads, with no rewrite. Until both name a listed Media path, a Title no rule takes cannot be placed, and a `media_path_defaults` Hard error names the missing ones. Only a save requires them (`library_on_save`).
-**Over:** refusing to load such a Library; filling the defaults at start.
-**Because:** a Library that fails to load drops every Media path at once, and a rewrite at start would guess.
-**Revisit if:** no install from before the two defaults is left.
+### A Library an older build wrote is read into the order
+**Chose:** `rename_old_keys` turns `placement` into `films`, `shows` and the union of its Tags, then puts each named default last and drops `default_for_films` and `default_for_shows`. When their order cannot hold both, the films' default is last for both Kinds. The file changes at the next save. A Kind no Media path takes loads, with a `media_path_defaults` Hard error.
+**Over:** a rewrite of the file at start; refusing to load it.
+**Because:** a Library that fails to load drops every Media path at once.
+**Revisit if:** no install from before this is left.
 
 ### Refuse placement into a read-only Media path before fetching
 **Chose:** the Probe's `read_only` decides. For a Title whose Media path is read-only, `title_create` and a `file_gone`'s `want` refuse, and the worker starts no Job.

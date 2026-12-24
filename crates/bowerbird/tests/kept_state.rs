@@ -783,33 +783,34 @@ async fn a_newer_build_reads_every_kept_row() {
 
     // The fixture's library.yaml holds `holds` and `default_media_path`, which start rewrites.
     let media_paths = bowerbird.call("media_path_list", json!({})).await;
-    let media_paths: Vec<(&str, &Value, &str)> = media_paths["media_paths"]
+    let media_paths: Vec<(&str, Value, &str)> = media_paths["media_paths"]
         .as_array()
         .unwrap()
         .iter()
         .map(|media_path| {
             let id = media_path["media_path_id"].as_str().unwrap();
             let path = media_path["path"].as_str().unwrap();
-            (id, &media_path["placement"], path)
+            let takes = json!([media_path["films"], media_path["shows"], media_path["tags"]]);
+            (id, takes, path)
         })
         .collect();
     let base = dir.path().join("library").display().to_string();
-    let standup = json!([
-        {"kind": "film", "tags": ["standup"]},
-        {"kind": "show", "tags": ["standup"]},
-    ]);
     assert_eq!(
         media_paths,
         [
-            ("standup", &standup, &*format!("{base}/standup")),
+            (
+                "standup",
+                json!([true, true, [["standup"]]]),
+                &*format!("{base}/standup")
+            ),
             (
                 "series",
-                &json!([{"kind": "show"}]),
+                json!([false, true, []]),
                 &*format!("{base}/series")
             ),
             (
                 "movies",
-                &json!([{"kind": "film"}]),
+                json!([true, false, []]),
                 &*format!("{base}/movies")
             ),
         ],
@@ -865,15 +866,15 @@ async fn a_newer_build_reads_every_kept_row() {
     assert_eq!(
         placed,
         [
-            json!(["Copper Fields", "movies", "rule"]),
+            json!(["Copper Fields", "movies", "default"]),
             json!(["Ember Road", "movies", "already_there"]),
             json!(["Glass Harbour", "series", "already_there"]),
             json!(["Harbour Lights", "movies", "already_there"]),
-            json!(["Lantern Harbor", "movies", "rule"]),
+            json!(["Lantern Harbor", "movies", "default"]),
             json!(["Paper Lanterns", "movies", "already_there"]),
             json!(["Quiet Meadow", "movies", "already_there"]),
             json!(["The Quiet Orchard", "movies", "already_there"]),
-            json!(["Salt Meridian", "movies", "rule"]),
+            json!(["Salt Meridian", "movies", "default"]),
         ],
         "every Title goes where it went"
     );

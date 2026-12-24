@@ -276,8 +276,8 @@ pub(crate) mod tests {
     pub(crate) fn library() -> Library {
         serde_json::from_value(serde_json::json!({
             "media_paths": [
-                {"id": "standup", "path": "/standup", "placement": [{"kind": "film", "tags": ["standup"]}]},
-                {"id": "movies", "path": "/movies", "placement": [{"kind": "film"}]},
+                {"id": "standup", "path": "/standup", "films": true, "tags": [["standup"]]},
+                {"id": "movies", "path": "/movies", "films": true},
                 {"id": "comedy", "path": "/comedy"},
             ],
         }))
@@ -368,7 +368,7 @@ pub(crate) mod tests {
             [
                 ("standup".into(), MediaPathReason::Picked, false),
                 ("movies".into(), MediaPathReason::Picked, false),
-                ("movies".into(), MediaPathReason::Rule, false),
+                ("movies".into(), MediaPathReason::Default, false),
             ],
             "/animation has no Media path, so the rules choose"
         );

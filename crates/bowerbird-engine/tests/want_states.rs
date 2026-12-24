@@ -238,8 +238,8 @@ async fn refusals_counts_names_refused_for_missing_parts() {
 /// only when picked there.
 fn films_and_vault(world: &World) -> LibraryConfig {
     let library: Library = serde_json::from_value(json!({"media_paths": [
-        {"id": "films", "path": world.path("films"), "placement": [{"kind": "film"}]},
-        {"id": "vault", "path": world.path("vault"), "placement": []},
+        {"id": "films", "path": world.path("films"), "films": true},
+        {"id": "vault", "path": world.path("vault")},
     ]}))
     .unwrap();
     let libraries = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));

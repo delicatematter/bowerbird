@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::config::{ConfigKind, ValidationError, entry_field};
 use crate::id::{ConfigItemId, LibraryId, MediaPathId};
@@ -39,30 +39,19 @@ impl fmt::Display for LibraryPath {
 // Its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows"]))]
+#[schemars(extend("x-order" = ["media_paths"]))]
 pub struct Library {
     /// Where the Library lives on disk, top first.
     ///
-    /// A new Title goes to the first one with a placement rule it matches.
+    /// A new Title goes to the first one that takes its Kind and whose Tags it has, else to the
+    /// last one that takes its Kind.
     pub media_paths: Vec<MediaPath>,
-    /// Where a film goes when no rule takes it.
-    ///
-    /// Needed once there is a Media path; it may also be the default for shows. Until both
-    /// defaults are set, a film no rule takes is refused.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_for_films: Option<MediaPathId>,
-    /// Where a show goes when no rule takes it.
-    ///
-    /// Needed once there is a Media path; it may also be the default for films. Until both
-    /// defaults are set, a show no rule takes is refused.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_for_shows: Option<MediaPathId>,
 }
 
 /// A place on disk the Library spans.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["id", "path", "download_folder", "placement"]))]
+#[schemars(extend("x-order" = ["id", "path", "download_folder", "films", "shows", "tags"]))]
 pub struct MediaPath {
     /// Its name: letters, digits, `.`, `_` and `-`.
     pub id: MediaPathId,
@@ -78,14 +67,21 @@ pub struct MediaPath {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "/downloads/films")]
     pub download_folder: Option<PathBuf>,
-    /// Add a rule to take new Titles by Kind and Tags.
+    /// New films go here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub films: bool,
+    /// New shows go here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shows: bool,
+    /// Which films and shows go here, by their Tags.
     ///
-    /// With no rules it takes only picks, defaults and what is here. The first Media path with a
-    /// matching rule gets the Title. Media paths are tried top to bottom. A rule matches when the
-    /// Title is that Kind and has all of the rule's Tags. A Title no rule takes goes to its Kind's
-    /// default. A rule with no Tags makes this Media path its Kind's default.
-    #[serde(default)]
-    pub placement: Vec<PlacementRule>,
+    /// Each entry is one Tag, or several a Title must all have; it goes here when it matches any
+    /// entry. Media paths are tried top to bottom. The last that takes films takes every film left,
+    /// and the last that takes shows every show: only where it is the last for all it takes may a
+    /// Media path have no Tags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(example = [["anime"]])]
+    pub tags: Vec<Vec<Tag>>,
 }
 
 /// A Kind and the Tags a Title needs to match it.
@@ -97,7 +93,7 @@ pub struct PlacementRule {
     pub kind: Kind,
     /// The Title must have all these Tags.
     ///
-    /// If none, every film, or every show: this Media path is that Kind's default.
+    /// If none, every film, or every show.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(example = ["anime"])]
     pub tags: Vec<Tag>,
@@ -119,9 +115,17 @@ impl MediaPath {
         (self.download_folder.as_deref()).filter(|folder| !folder.as_os_str().is_empty())
     }
 
-    /// The first of its rules `title` matches.
-    pub fn rule_for(&self, title: &Title) -> Option<&PlacementRule> {
-        self.placement.iter().find(|rule| rule.matches(title))
+    /// Whether new Titles of `kind` go here.
+    pub fn takes(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::Film => self.films,
+            Kind::Show => self.shows,
+        }
+    }
+
+    /// Whether it takes only shows (`show`), or only films. False when it takes neither.
+    pub fn takes_only(&self, show: bool) -> bool {
+        self.films != self.shows && self.shows == show
     }
 }
 
@@ -145,16 +149,11 @@ impl Library {
         self.media_paths.iter().map(|media_path| &media_path.id)
     }
 
-    /// Where a Title of `kind` no rule takes goes. `None` until both defaults name a listed
-    /// Media path: a Library written before them places as it did.
+    /// Where a Title of `kind` no rule takes goes: the last Media path that takes the Kind.
     pub fn default_for(&self, kind: Kind) -> Option<&MediaPathId> {
-        if !self.missing_defaults().is_empty() {
-            return None;
-        }
-        match kind {
-            Kind::Film => self.default_for_films.as_ref(),
-            Kind::Show => self.default_for_shows.as_ref(),
-        }
+        (self.media_paths.iter())
+            .rfind(|media_path| media_path.takes(kind))
+            .map(|media_path| &media_path.id)
     }
 
     /// The Kinds whose default `id` is.
@@ -165,28 +164,26 @@ impl Library {
             .collect()
     }
 
-    /// The Kinds whose default is unset or names no listed Media path.
+    /// The Kinds no Media path takes.
     pub fn missing_defaults(&self) -> Vec<Kind> {
-        [
-            (Kind::Film, &self.default_for_films),
-            (Kind::Show, &self.default_for_shows),
-        ]
-        .into_iter()
-        .filter(|(_, id)| id.as_ref().is_none_or(|id| self.media_path(id).is_none()))
-        .map(|(kind, _)| kind)
-        .collect()
+        [Kind::Film, Kind::Show]
+            .into_iter()
+            .filter(|kind| self.default_for(*kind).is_none())
+            .collect()
     }
 
-    /// Whether `media_path` takes only shows (`show`), or only films: by its rules, a default
-    /// counting as a rule naming its Kind. False when it takes neither.
-    pub fn takes_only(&self, media_path: &MediaPath, show: bool) -> bool {
-        let mut kinds = media_path
-            .placement
-            .iter()
-            .map(|rule| rule.kind)
-            .chain(self.defaults_of(&media_path.id))
-            .peekable();
-        kinds.peek().is_some() && kinds.all(|kind| kind.is_show() == show)
+    /// The Tags of `media_path` that take `title` in its turn, none of them where it takes every
+    /// Title of the Kind. `None` for the default with no Tags: it takes only what is left.
+    pub fn tags_for<'a>(&self, media_path: &'a MediaPath, title: &Title) -> Option<&'a [Tag]> {
+        if !media_path.takes(title.kind) {
+            return None;
+        }
+        if media_path.tags.is_empty() {
+            return (self.default_for(title.kind) != Some(&media_path.id)).then_some(&[]);
+        }
+        (media_path.tags.iter())
+            .find(|tags| tags.iter().all(|tag| title.tags.contains(tag)))
+            .map(Vec::as_slice)
     }
 }
 
@@ -197,7 +194,8 @@ impl ConfigKind for Library {
 
     /// What a scan did with files of no Title: each is a person's to import now. And the share
     /// of files gone past which a scan asked first: it asks once none is left. And each Media
-    /// path's filesystem: every placement finds out by trying.
+    /// path's filesystem: every placement finds out by trying. The rules by Kind become one
+    /// list of Tags, and the two defaults the order.
     fn rename_old_keys(item: &mut Value) {
         let Some(item) = item.as_object_mut() else {
             return;
@@ -216,8 +214,10 @@ impl ConfigKind for Library {
         {
             if let Some(path) = path.as_object_mut() {
                 path.remove("storage");
+                rules_into_tags(path);
             }
         }
+        defaults_into_order(item);
     }
 
     /// invariant 1: one Library. Another id would load and then be ignored.
@@ -233,69 +233,14 @@ impl ConfigKind for Library {
         Some("the Library is never deleted; remove a Media path from `media_paths`".to_owned())
     }
 
-    /// A rule with no Tag takes its whole Kind, which is what a default does: the first Media
-    /// path with one becomes that Kind's default, and every such rule goes. Media paths with a
-    /// rule then come first, each group in its own order, so nothing stands above a rule that
-    /// takes all its Titles for being a default.
-    ///
-    /// A Kind only one Media path takes, as the only one or by its rules, has it as its default.
-    /// An item still without both defaults stays as it is, so the save asks for the one missing and,
-    /// until then, a Title no rule takes is refused.
+    /// The only Media path takes films and shows.
     fn settle(item: &mut Value) {
-        let Some(media_paths) = item.get("media_paths").and_then(Value::as_array) else {
-            return;
-        };
-        let takes_all = |rule: &Value| {
-            rule.get("tags")
-                .and_then(Value::as_array)
-                .is_none_or(Vec::is_empty)
-        };
-        let rules = |media_path: &Value| -> Vec<Value> {
-            let rules = media_path.get("placement").and_then(Value::as_array);
-            rules.cloned().unwrap_or_default()
-        };
-        let alone = |kind: Kind| -> Option<Value> {
-            let names =
-                |rule: &Value| rule.get("kind").and_then(Value::as_str) == Some(kind.as_str());
-            let mut taking = (media_paths.iter())
-                .filter(|media_path| media_paths.len() == 1 || rules(media_path).iter().any(names));
-            let first = taking.next()?;
-            taking.next().is_none().then(|| first["id"].clone())
-        };
-        let mut defaults = Vec::new();
-        for (kind, key) in [
-            (Kind::Film, "default_for_films"),
-            (Kind::Show, "default_for_shows"),
-        ] {
-            let of_kind = |rule: &Value| {
-                rule.get("kind").and_then(Value::as_str) == Some(kind.as_str()) && takes_all(rule)
-            };
-            let ids = || media_paths.iter().map(|media_path| &media_path["id"]);
-            let named = match item.get(key).filter(|id| !id.is_null()) {
-                Some(id) => ids().any(|listed| listed == id).then(|| id.clone()),
-                None => alone(kind),
-            };
-            let Some(set) = named else {
-                return;
-            };
-            let takes_kind = (media_paths.iter())
-                .find(|media_path| rules(media_path).iter().any(of_kind))
-                .map(|media_path| &media_path["id"]);
-            defaults.push((key, takes_kind.cloned().unwrap_or(set)));
-        }
-        let mut settled = media_paths.clone();
-        for media_path in &mut settled {
-            if let Some(rules) = media_path
-                .get_mut("placement")
-                .and_then(Value::as_array_mut)
-            {
-                rules.retain(|rule| !takes_all(rule));
-            }
-        }
-        settled.sort_by_key(|media_path| rules(media_path).is_empty());
-        item["media_paths"] = settled.into();
-        for (key, id) in defaults {
-            item[key] = id;
+        let media_paths = item.get_mut("media_paths").and_then(Value::as_array_mut);
+        if let Some([only]) = media_paths.map(Vec::as_mut_slice)
+            && let Some(only) = only.as_object_mut()
+        {
+            only.insert("films".into(), json!(true));
+            only.insert("shows".into(), json!(true));
         }
     }
 
@@ -326,54 +271,106 @@ impl ConfigKind for Library {
                     format!("an absolute path, like {}", MediaPath::EXAMPLE),
                 ));
             }
+            for (at, _) in (media_path.tags.iter().enumerate()).filter(|(_, tags)| tags.is_empty())
+            {
+                let field = format!("{field}.tags.{at}");
+                errors.push(ValidationError::new(field, "at least one Tag"));
+            }
         }
         errors
     }
 }
 
+/// An older build kept a list of Tags for each Kind, in `placement`: one list has them all, and the
+/// Media path takes each Kind it had a rule for.
+fn rules_into_tags(media_path: &mut serde_json::Map<String, Value>) {
+    let Some(Value::Array(rules)) = media_path.remove("placement") else {
+        return;
+    };
+    let mut tags: Vec<Value> = Vec::new();
+    for rule in &rules {
+        match rule.get("kind").and_then(Value::as_str) {
+            Some("film") => media_path.insert("films".into(), json!(true)),
+            Some("show") => media_path.insert("shows".into(), json!(true)),
+            _ => None,
+        };
+        if let Some(own) = rule.get("tags").filter(|own| **own != json!([]))
+            && !tags.contains(own)
+        {
+            tags.push(own.clone());
+        }
+    }
+    if !tags.is_empty() {
+        media_path.insert("tags".into(), tags.into());
+    }
+}
+
+/// An older build named each Kind's default in `default_for_films` and `default_for_shows`: each
+/// goes last, the films' one last of all when the shows' one also takes films. Where each takes
+/// both Kinds, the films' one is the default for both. No Tag changes.
+fn defaults_into_order(item: &mut serde_json::Map<String, Value>) {
+    let named = [
+        ("shows", item.remove("default_for_shows")),
+        ("films", item.remove("default_for_films")),
+    ];
+    let Some(media_paths) = item.get_mut("media_paths").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let mut last: Vec<Value> = Vec::new();
+    for (takes, id) in named {
+        let is = |media_path: &Value| id.is_some() && media_path.get("id") == id.as_ref();
+        if let Some(both) = last.iter_mut().find(|media_path| is(media_path)) {
+            both[takes] = json!(true);
+        } else if let Some(at) = media_paths.iter().position(is) {
+            let mut media_path = media_paths.remove(at);
+            media_path[takes] = json!(true);
+            last.push(media_path);
+        }
+    }
+    if last.len() == 2 && last[0].get("films") != Some(&json!(true)) {
+        last.reverse();
+    }
+    media_paths.append(&mut last);
+}
+
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn library() -> Library {
         Library {
-            media_paths: vec![media_path("films", "/films", Kind::Film)],
-            default_for_films: None,
-            default_for_shows: None,
+            media_paths: vec![media_path("films", "/films")],
         }
     }
 
     #[test]
     fn media_paths_are_checked() {
         let mut bad = library();
-        bad.media_paths
-            .push(media_path("Standup", "standup", Kind::Film));
-        bad.media_paths
-            .push(media_path("films", "/movies", Kind::Film));
+        bad.media_paths.push(media_path("Standup", "standup"));
+        bad.media_paths.push(media_path("films", "/movies"));
+        bad.media_paths[0].tags.push(Vec::new());
         let errors = bad.validate();
         let fields: Vec<&str> = errors.iter().map(|e| e.field.as_str()).collect();
         assert_eq!(
             fields,
             [
+                "media_paths.films.tags.0",
                 "media_paths.1.id",
                 "media_paths.1.path",
                 "media_paths.films",
             ]
         );
-        assert_eq!(errors[2].message, "taken");
+        assert_eq!(errors[3].message, "taken");
     }
 
-    fn media_path(id: &str, path: &str, kind: Kind) -> MediaPath {
+    fn media_path(id: &str, path: &str) -> MediaPath {
         MediaPath {
             id: MediaPathId::new(id),
             path: path.into(),
             download_folder: None,
-            placement: vec![PlacementRule {
-                kind,
-                tags: Vec::new(),
-            }],
+            films: true,
+            shows: false,
+            tags: Vec::new(),
         }
     }
 
@@ -386,114 +383,109 @@ mod tests {
         item
     }
 
-    fn at(id: &str, placement: Value) -> Value {
-        json!({"id": id, "path": format!("/{id}"), "placement": placement})
-    }
-
-    #[test]
-    fn a_media_path_that_takes_everything_is_the_default_and_stands_below_every_rule() {
-        let anime = json!([{"kind": "show", "tags": ["anime"]}]);
-        let item = settled(json!({
-            "media_paths": [
-                at("movies", json!([{"kind": "film"}])),
-                at("tv", json!([{"kind": "show", "tags": []}])),
-                at("animated", anime.clone()),
-            ],
-            "default_for_films": "movies",
-            "default_for_shows": "tv",
-        }));
-        assert_eq!(
-            item,
-            json!({
-                "media_paths": [at("animated", anime), at("movies", json!([])), at("tv", json!([]))],
-                "default_for_films": "movies",
-                "default_for_shows": "tv",
-            })
-        );
-    }
-
-    #[test]
-    fn a_media_path_given_a_rule_lands_last_of_those_with_one() {
-        let rule = |tag: &str| json!([{"kind": "show", "tags": [tag]}]);
-        let item = settled(json!({
-            "media_paths": [
-                at("anime", rule("anime")),
-                at("tv", json!([])),
-                at("kids", rule("kids")),
-                {"id": "attic", "path": "/attic"},
-                at("news", rule("news")),
-            ],
-            "default_for_films": "tv",
-            "default_for_shows": "tv",
-        }));
-        let ids: Vec<&str> = (item["media_paths"].as_array().unwrap().iter())
-            .filter_map(|media_path| media_path["id"].as_str())
-            .collect();
-        assert_eq!(ids, ["anime", "kids", "news", "tv", "attic"]);
-    }
-
-    /// It took every film before, so it still does.
-    #[test]
-    fn the_first_media_path_that_takes_everything_is_the_default_over_the_one_named() {
-        let item = settled(json!({
-            "media_paths": [
-                at("films", json!([{"kind": "film", "tags": ["standup"]}, {"kind": "film"}])),
-                at("more", json!([{"kind": "film"}])),
-                at("shows", json!([])),
-            ],
-            "default_for_films": "more",
-            "default_for_shows": "shows",
-        }));
-        assert_eq!(item["default_for_films"], "films");
-        assert_eq!(
-            item["media_paths"][0]["placement"],
-            json!([{"kind": "film", "tags": ["standup"]}])
-        );
-        assert_eq!(item["media_paths"][1], at("more", json!([])));
-    }
-
-    #[test]
-    fn a_library_missing_a_default_keeps_its_rules() {
-        for (shows, rules) in [
-            (json!("gone"), json!([{"kind": "show"}])),
-            (json!(null), json!([])),
-        ] {
-            let item = json!({
-                "media_paths": [
-                    at("films", json!([{"kind": "film"}])),
-                    at("shows", rules),
-                ],
-                "default_for_films": "films",
-                "default_for_shows": shows,
-            });
-            assert_eq!(settled(item.clone()), item);
+    /// A Media path as written: `takes` names its Kinds.
+    fn at(id: &str, takes: &[&str], tags: &[&[&str]]) -> Value {
+        let mut media_path = json!({"id": id, "path": format!("/{id}")});
+        for kinds in takes {
+            media_path[kinds] = json!(true);
         }
+        if !tags.is_empty() {
+            media_path["tags"] = json!(tags);
+        }
+        media_path
     }
 
     #[test]
-    fn the_only_media_path_of_a_kind_is_its_default() {
-        let rule = |kind: &str, tags: Value| json!([{"kind": kind, "tags": tags}]);
-        let anime = rule("show", json!(["anime"]));
-        for (case, media_paths, films, shows) in [
-            ("one path", vec![at("all", json!([]))], "all", "all"),
+    fn the_only_media_path_takes_films_and_shows_and_keeps_its_tags() {
+        for tags in [&[][..], &[&["anime"][..]]] {
+            for takes in [&[][..], &["shows"]] {
+                let item = settled(json!({"media_paths": [at("all", takes, tags)]}));
+                let both = at("all", &["films", "shows"], tags);
+                assert_eq!(item, json!({"media_paths": [both]}));
+            }
+        }
+        let two = json!({"media_paths": [at("films", &["films"], &[]), at("attic", &[], &[])]});
+        assert_eq!(settled(two.clone()), two, "one of two takes what it says");
+    }
+
+    #[test]
+    fn the_last_media_path_that_takes_a_kind_is_its_default() {
+        let library = |media_paths: Value| -> Library {
+            serde_json::from_value(json!({"media_paths": media_paths})).unwrap()
+        };
+        let default =
+            |library: &Library, kind| (library.default_for(kind)).map(|id| id.as_str().to_owned());
+        let both = library(json!([
+            at("anime", &["shows"], &[&["anime"]]),
+            at("media", &["films", "shows"], &[]),
+            at("classics", &["films"], &[&["classics"]]),
+            at("attic", &[], &[]),
+        ]));
+        assert_eq!(default(&both, Kind::Film).as_deref(), Some("classics"));
+        assert_eq!(default(&both, Kind::Show).as_deref(), Some("media"));
+        assert_eq!(both.missing_defaults(), []);
+        let films = library(json!([at("films", &["films"], &[])]));
+        assert_eq!(default(&films, Kind::Show), None);
+        assert_eq!(films.missing_defaults(), [Kind::Show]);
+    }
+
+    /// What an older build stored: rules by Kind, and each Kind's default named beside them.
+    #[test]
+    fn the_rules_and_defaults_of_an_older_build_become_one_list_of_tags_and_the_order() {
+        let rule = |kind: &str, tag: &str| json!({"kind": kind, "tags": [tag]});
+        let of = |id: &str, rules: &[Value]| json!({"id": id, "path": format!("/{id}"), "placement": rules});
+        let old_anime = || of("anime", &[rule("show", "anime")]);
+        let anime = || at("anime", &["shows"], &[&["anime"]]);
+        for (case, films, shows, media_paths, read) in [
             (
-                "one path a kind",
+                "a default each",
+                json!("movies"),
+                json!("tv"),
+                vec![of("movies", &[]), of("tv", &[]), old_anime()],
                 vec![
-                    at("tv", anime.clone()),
-                    at("films", rule("film", json!([]))),
+                    anime(),
+                    at("movies", &["films"], &[]),
+                    at("tv", &["shows"], &[]),
                 ],
-                "films",
-                "tv",
+            ),
+            (
+                "one for both, with its Tags",
+                json!("media"),
+                json!("media"),
+                vec![of("media", &[rule("film", "classics")]), old_anime()],
+                vec![anime(), at("media", &["films", "shows"], &[&["classics"]])],
+            ),
+            (
+                "the shows' one takes films too",
+                json!("movies"),
+                json!("tv"),
+                vec![of("movies", &[]), of("tv", &[rule("film", "kids")])],
+                vec![
+                    at("tv", &["films", "shows"], &[&["kids"]]),
+                    at("movies", &["films"], &[]),
+                ],
+            ),
+            (
+                "one unset, one gone, and other Tags for each Kind",
+                json!(null),
+                json!("gone"),
+                vec![of(
+                    "kids",
+                    &[
+                        rule("film", "family"),
+                        rule("show", "kids"),
+                        rule("show", "family"),
+                    ],
+                )],
+                vec![at("kids", &["films", "shows"], &[&["family"], &["kids"]])],
             ),
         ] {
-            let item = settled(json!({"media_paths": media_paths}));
-            assert_eq!(item["default_for_films"], films, "{case}");
-            assert_eq!(item["default_for_shows"], shows, "{case}");
+            let mut item = json!({"media_paths": media_paths, "default_for_films": films, "default_for_shows": shows});
+            Library::rename_old_keys(&mut item);
+            assert_eq!(item, json!({"media_paths": read}), "{case}");
+            Library::rename_old_keys(&mut item);
+            assert_eq!(item, json!({"media_paths": read}), "{case}, read again");
         }
-        let two = json!({"media_paths": [
-            at("tv", anime.clone()), at("more", anime), at("films", rule("film", json!([]))),
-        ]});
-        assert_eq!(settled(two.clone()), two, "two take shows");
     }
 
     #[test]
