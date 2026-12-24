@@ -65,18 +65,28 @@ export async function readUntil<T>(read: () => Promise<T>, ended: (value: T) => 
 /** The first step still to do; the last one once none is. */
 export const nextStep = (done: StepsDone, passed: ReadonlySet<Step>): Step => ASKED.find((step) => !settled(step, done, passed)) ?? "complete";
 
-/** The step `?step=` names. With none, or while the last is named too early, the first still to do; once setup ended, the first. */
-export function stepAt(query: URLSearchParams, done: StepsDone, passed: ReadonlySet<Step>, ended: boolean): Step {
+const place = (step: Step) => STEPS.findIndex((one) => one.step === step);
+
+/** Whether a step may be opened: every one before it is done or gone on from, or setup ended. */
+export const reachable = (step: Step, done: StepsDone, passed: ReadonlySet<Step>, ended: boolean): boolean => ended || place(step) <= place(nextStep(done, passed));
+
+/**
+ * The step to show: the one `?step=` names if it is `reachable`, else the first still to do; once setup ended, the
+ * first. `open` is the one shown already. It stays, whatever is read meanwhile, and also when Back or Forward changed
+ * the address (`popped`): a sideways swipe while scrolling is a Back.
+ */
+export function stepAt(query: URLSearchParams, done: StepsDone, passed: ReadonlySet<Step>, ended: boolean, open?: Step, popped = false): Step {
+  if (open && popped) return open;
   const named = STEPS.find(({ step }) => step === query.get("step"))?.step;
-  if (named && (named !== "complete" || ended || nextStep(done, passed) === "complete")) return named;
-  return ended ? "import" : nextStep(done, passed);
+  if (named && reachable(named, done, passed, ended)) return named;
+  return open ?? (ended ? "import" : nextStep(done, passed));
 }
 
 /** `failed`: the download client is set and does not answer, or the import waits for folders. */
 export type StepMark = "done" | "skipped" | "failed";
 
 /** A person is past a step once they went on from it, or while a later one is open, however they got there. It moves the mark alone, never what is still to do. */
-export const isPast = (step: Step, open: Step, passed: ReadonlySet<Step>): boolean => passed.has(step) || STEPS.findIndex((one) => one.step === step) < STEPS.findIndex((one) => one.step === open);
+export const isPast = (step: Step, open: Step, passed: ReadonlySet<Step>): boolean => passed.has(step) || place(step) < place(open);
 
 /**
  * Done once its setting holds. Skipped when a person is past it without, or setup ended.
@@ -148,6 +158,9 @@ export function modeAfterImport(from: { given: boolean; kept: boolean; shadow: b
   if (from.given) return from.shadow || from.kept ? undefined : "shadow";
   return from.shadow && !from.kept ? "active" : undefined;
 }
+
+/** Setup is one entry in the browser's history: a step opens in place of the one before, so Back leaves setup. */
+export const isStepChange = (from: string, to: string): boolean => from === ONBOARDING_PATH && to.split(/[?#]/)[0] === ONBOARDING_PATH;
 
 /** Pages stay closed to a person until setup is ended. A state that cannot be read closes none. */
 export function closedBySetup(state: Pick<OnboardingGetOutput, "unfinished"> | undefined, to: string): boolean {

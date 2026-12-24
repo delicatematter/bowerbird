@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { MetadataPowered } from "../attribution";
 import { ButtonPrimary, ButtonSecondary } from "../button";
@@ -9,7 +9,7 @@ import { GoActive } from "../go-active";
 import { importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { inShadow } from "../nav";
-import { ASKED, STEPS, awaitSaved, importDone, importWaits, isPast, markOf, nextStep, scanDone, skipped, stepAt, stepFailed, stepPath, toolsDone, type Step } from "../onboarding";
+import { ASKED, STEPS, awaitSaved, importDone, importWaits, isPast, markOf, nextStep, reachable, scanDone, skipped, stepAt, stepFailed, stepPath, toolsDone, type Step } from "../onboarding";
 import { PageHead } from "../page-head";
 import { navigate, redirect, useCarried, useLocation } from "../router";
 import { NO_ARR, allScanned, arrInput, carriesArr, connected, foldersPlaced, foldersWithout, goesOnInput, onlyOf, type Arr } from "../setup-arr";
@@ -29,7 +29,7 @@ export const onboardingChanged = (change: LiveMessage) =>
 export const loadOnboarding = () => call<OnboardingGetOutput>("onboarding_get");
 
 export function Onboarding({ mode }: { mode?: Mode }) {
-  const { query } = useLocation();
+  const { query, popped } = useLocation();
   const state = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const shown = useClientState();
   const client = shown?.client;
@@ -49,15 +49,17 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const read = imported.status === "ready" ? (imported.value.waits_for_path && imported.value.found) || undefined : undefined;
   const filled = { ...arr, found: arr.found ?? read };
   useCarried(carriesArr(arr, !!done.paths || !!read));
-  const step = stepAt(query, done, passed, ended);
+  const shownStep = useRef<Step>(undefined);
+  const step = stepAt(query, done, passed, ended, shownStep.current, popped);
   const title = STEPS.find((one) => one.step === step)?.title ?? "";
-  // Named in the address, so a setting read or saved while the step is open never moves the page to another.
+  // In the address, so a reload opens it again.
   const named = query.get("step") === step;
-  // Until every answer is read, the first step still to do is not known.
-  const opens = named || known;
+  // Until every answer is read, which steps can be opened is not known.
   useEffect(() => {
-    if (opens && !named) redirect(stepPath(step));
-  }, [opens, named, step]);
+    if (!known) return;
+    shownStep.current = step;
+    if (!named) redirect(stepPath(step));
+  }, [known, named, step]);
   const leaving = useAction();
   /** Skip was pressed, not Next, whose own spinner turns. */
   const [skipping, setSkipping] = useState(false);
@@ -104,13 +106,13 @@ export function Onboarding({ mode }: { mode?: Mode }) {
       </>
     );
   };
-  if (!opens) return <Loading />;
-  const open = ended || nextStep(done, passed) === "complete";
+  if (!known) return <Loading />;
   const steps = STEPS.map(({ step: one, title: name }): SetupStep => {
     const to = stepPath(one);
-    if (one === "complete") return { title: name, to, closed: !open };
+    const closed = one !== step && !reachable(one, done, passed, ended);
+    if (one === "complete") return { title: name, to, closed };
     const past = isPast(one, step, passed) || (state.status === "ready" && state.value.skipped);
-    return { title: name, to, ...markOf(awaitSaved(done[one], finished.has(one)), past, stepFailed(one, client, waits), one === "client_and_trackers" ? half : undefined) };
+    return { title: name, to, closed, ...markOf(awaitSaved(done[one], finished.has(one)), past, stepFailed(one, client, waits), one === "client_and_trackers" ? half : undefined) };
   });
   return (
     <section className="onboarding">

@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKED, STEPS, awaitSaved, closedBySetup, importDone, imported, importShare, isPast, markOf, modeAfterImport, nextStep, pressNext, readUntil, scanDone, skipped, stepAt, stepFailed, stepMark, toolsDone, type Step } from "../src/onboarding.ts";
+import { ASKED, STEPS, awaitSaved, closedBySetup, importDone, imported, importShare, isPast, isStepChange, markOf, modeAfterImport, nextStep, pressNext, reachable, readUntil, scanDone, skipped, stepAt, stepFailed, stepMark, toolsDone, type Step } from "../src/onboarding.ts";
 
 const unseen = [{ source: "radarr" as const, folder: "/data/movies", titles: 2, files: 2, suggested: null, typed: null, left_out: false }];
 
@@ -33,15 +33,37 @@ test("Import opened past is asked no more once a later step was gone on from", (
   assert.equal(nextStep({ paths: true }, passed()), "import", "nothing gone on from");
 });
 
-test("?step= opens that step; the last one only when it is its turn", () => {
+test("?step= opens that step only once every one before it is done or gone on from", () => {
   const at = (search: string, of: ReadonlySet<Step>, ended = false) => stepAt(new URLSearchParams(search), { paths: true }, of, ended);
-  assert.equal(at("step=client_and_trackers", passed()), "client_and_trackers");
+  assert.equal(at("step=client_and_trackers", passed("import")), "scan", "Scan is still to do");
+  assert.equal(at("step=client_and_trackers", passed("import", "scan")), "client_and_trackers");
+  assert.equal(at("step=import", passed("import", "scan")), "import", "one gone on from");
   assert.equal(at("", passed("import")), "scan", "the first still to do");
   assert.equal(at("step=gone", passed("import")), "scan");
   assert.equal(at("step=complete", without("client_and_trackers")), "client_and_trackers");
   assert.equal(at("step=complete", passed(...ASKED)), "complete");
   assert.equal(at("", passed(), true), "import", "setup is over");
   assert.equal(at("step=complete", passed(), true), "complete", "setup is over");
+});
+
+test("on a new install an address kept from the last one opens Import, and no other step can be opened", () => {
+  for (const { step } of STEPS) assert.equal(stepAt(new URLSearchParams({ step }), {}, passed(), false), "import", step);
+  assert.deepEqual(STEPS.filter(({ step }) => reachable(step, {}, passed(), false)).map(({ step }) => step), ["import"]);
+});
+
+test("the open step stays through Back, Forward and every read; only a move within setup changes it", () => {
+  const all = Object.fromEntries(ASKED.map((step) => [step, true]));
+  const at = (search: string, done: Parameters<typeof stepAt>[1], open: Step, popped: boolean) => stepAt(new URLSearchParams(search), done, passed(), false, open, popped);
+  assert.equal(at("step=client_and_trackers", all, "paths", true), "paths", "Back or Forward");
+  assert.equal(at("", all, "paths", true), "paths", "Back to a page setup closes");
+  assert.equal(at("step=client_and_trackers", all, "paths", false), "client_and_trackers", "a click on the step");
+  assert.equal(at("step=scan", {}, "scan", false), "scan", "a read that takes back what was done before it");
+  assert.equal(at("step=scan", {}, "import", false), "import", "a link to one not reached");
+});
+
+test("only a move from one step to another replaces the history entry", () => {
+  assert.equal(isStepChange("/start", "/start?step=scan"), true);
+  assert.deepEqual([["/", "/start"], ["/start", "/"], ["/wants", "/wants?state=stuck"]].filter(([from, to]) => isStepChange(from!, to!)), []);
 });
 
 test("a step reads Done by its setting and Skipped once passed without it", () => {

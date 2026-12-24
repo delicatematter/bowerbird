@@ -3,6 +3,7 @@ import { SESSION_KEY, SIGNED_OUT, call } from "./api";
 import { session, signOut } from "./auth";
 import { ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } from "./common";
 import { NotFound } from "./not-found";
+import { keepFor } from "./kept-for";
 import { startLive, useRestartLine } from "./live";
 import { Activity } from "./pages/Activity";
 import { Compare } from "./pages/Compare";
@@ -35,11 +36,17 @@ import { TaskBar } from "./task-bar";
 import { paint } from "./theme";
 import { useSettings } from "./pages/SettingsBlocks";
 
+async function checkSession() {
+  const state = await session();
+  keepFor(state.user?.id, sessionStorage, forgetLoaded);
+  return state;
+}
+
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {
   const [version, setVersion] = useState(0);
   const recheck = () => setVersion((n) => n + 1);
-  const loaded = useLoad(`session:${version}`, session, false);
+  const loaded = useLoad(`session:${version}`, checkSession, false);
   useEffect(followPageName, []);
 
   useEffect(() => {
@@ -92,6 +99,8 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const inSetup = !!setup?.unfinished;
   const closed = useCallback((to: string) => closedBySetup(setup, to), [inSetup]);
   const shut = closed(path);
+  // Drawn before the redirect too, so Back to a closed page leaves the open step as it is.
+  const drawn = shut ? ONBOARDING_PATH : path;
   useEffect(() => {
     if (shut) return redirect(ONBOARDING_PATH);
     const moved = movedTo(path);
@@ -161,12 +170,12 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
       )}
       <main id="main" tabIndex={-1}>
         <HardErrors inSetup={inSetup} />
-        {shut || path === "/settings" ? null : path.startsWith("/settings/") ? (
-          <SettingsLayout path={path}>
-            <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
+        {drawn === "/settings" ? null : drawn.startsWith("/settings/") ? (
+          <SettingsLayout path={drawn}>
+            <Page path={drawn} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
           </SettingsLayout>
         ) : (
-          <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
+          <Page path={drawn} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
         )}
       </main>
       <Notice />
