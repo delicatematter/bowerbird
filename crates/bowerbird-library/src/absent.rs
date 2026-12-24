@@ -25,7 +25,8 @@ pub const LOOK_AGAIN: Duration = Duration::from_secs(10 * 60);
 const FEW: usize = 10;
 
 /// Why a Media path is not loaded: its disk may not be mounted. The scan's refusal gives each
-/// variant as the [`ScanRefusalCause`](crate::ScanRefusalCause) of the same name.
+/// variant as the [`ScanRefusalCause`](crate::ScanRefusalCause) of the same name. The UI knows a Warning by these
+/// words (`NOT_LOADED_REASON` in `ui/src/words.ts`).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Absent {
     #[error("{} does not exist", path.display())]

@@ -171,7 +171,7 @@ const warning = (kind: WarningDetail["kind"], more: Partial<WarningDetail>): War
 });
 
 export const WARNINGS: WarningDetail[] = [
-  warning("scan_refused", { media_path_id: "standup", reason: "Folder missing" }),
+  warning("scan_refused", { media_path_id: "standup", reason: "/library/standup does not exist" }),
   warning("client_unavailable", { client: "off", reason: "no download client configured" }),
 ];
 

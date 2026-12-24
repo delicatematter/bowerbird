@@ -1668,6 +1668,14 @@ export function sizeRange(min: number | null, max: number | null, per: "" | "/h"
   return ANY_SIZE;
 }
 
+/** A Media path whose disk may not be mounted (BEHAVIORS.md 8.4), as its Warning and its scan's refusal name it. */
+export const NOT_LOADED_LABEL = "Media path not loaded";
+
+/** The reasons `Absent` gives (crates/bowerbird-library/src/absent.rs): a `scan_refused` carries no cause of its own. */
+const NOT_LOADED_REASON = /^\/.* (does not exist$|does not read: |holds none of the \d+ media files? recorded there$)/;
+
+const isNotLoaded = (warning: Pick<Warning, "kind" | "reason">) => warning.kind === "scan_refused" && NOT_LOADED_REASON.test(warning.reason ?? "");
+
 /** A Warning's kind as its pill, beside the subject it names (Title, source, Tracker, Media path). */
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   not_imported: "Not imported",
@@ -1718,7 +1726,7 @@ export function findingWords(finding: Finding): string {
 }
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
-export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
+const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   still_wanted: "no longer waiting",
   file_gone: "back on disk",
   videos_beside: "closed",
@@ -1747,9 +1755,15 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   hardlink_refused: "hardlinks work",
 };
 
-/** A Warning's pill: a `client_unavailable` says the client's state, an unreadable file the word its card uses, a file that will not open says so. */
+/** `WARNING_CLOSED_LABEL`, or for a Media path that was not loaded, that it is. */
+export function warningClosedWord(warning: Pick<Warning, "kind" | "reason">): string {
+  return isNotLoaded(warning) ? "loaded again" : WARNING_CLOSED_LABEL[warning.kind];
+}
+
+/** A Warning's pill: a `client_unavailable` says the client's state, an unreadable file the word its card uses, a file that will not open says so, a Media path not loaded says that. */
 export function warningWord(warning: Pick<Warning, "kind" | "client" | "reason">): string {
   if (warning.kind === "client_unavailable" && warning.client) return CLIENT_STATE_WORDS[warning.client];
+  if (isNotLoaded(warning)) return NOT_LOADED_LABEL;
   if (warning.kind === "file_incomplete" && warning.reason === "unreadable") return UNCHECKED_LABEL.unreadable;
   if (warning.kind === "file_incomplete" && warning.reason === "cannot open") return UNCHECKED_LABEL.cannot_open;
   if (warning.kind === "file_incomplete" && / min listed, /.test(warning.reason ?? "")) return LENGTH_LABEL.shorter;

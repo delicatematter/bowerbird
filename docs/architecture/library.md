@@ -309,7 +309,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Revisit if:** something other than a scan finds files missing.
 
 ### A refused scan is a Warning about the Media path, kept until a scan succeeds
-**Chose:** a refusal raises one `scan_refused` Warning naming the Media path, with no answer. A scan that succeeds, or a look that finds the Media path loaded, closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and its path are kept in `library_scan_refusal` while the Warning is open, and `media_path_list` gives it beside the last good `last_scan`. The refusal is written under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
+**Chose:** a refusal raises one `scan_refused` Warning naming the Media path, with no answer. It is titled Media path not loaded, or Scan refused for an overlap or a failed scan. A scan that succeeds, or a look that finds the Media path loaded, closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and its path are kept in `library_scan_refusal` while the Warning is open, and `media_path_list` gives it beside the last good `last_scan`. The refusal is written under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
 **Over:** a Warning per refused scan; an answer that closes it; a table of every refusal; the refusal in memory; its counts on the Warning itself.
 **Because:** a timed scan refuses an unmounted Media path at every interval, unseen until someone opens its Library tab. An answered Warning would come back at the next interval. After a restart the page still shows the refusal. Widening the Warning for one kind would change a type every page reads.
 

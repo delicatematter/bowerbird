@@ -1165,7 +1165,7 @@ impl Operation for ImportRun {
         the Profile its quality profile maps to. A held Title the source monitors nothing of \
         takes that Profile too, set Locked. A Title with a \
         Want widens it; a canceled one stays canceled. Under a Media path that may not be \
-        mounted, files count as held, nothing is wanted, and a scan_refused Warning is raised. A \
+        mounted, files count as held, nothing is wanted, and a scan_refused Warning says Media path not loaded. A \
         Title or file a scan already took in is matched to the imported ids, not doubled. \
         Answers at once; import_get shows its counts and each skipped item with its reason. \
         Running it again adds only what is new and finishes a run a restart stopped; refused \

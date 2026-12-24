@@ -203,7 +203,7 @@ export function Warnings() {
   );
 }
 
-const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["24%", "130px", null, "130px", "360px"], narrow: ["28%", "17%", null, "19%", "20%"] };
+const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["20%", "180px", null, "130px", "360px"], narrow: ["20%", "27%", null, "17%", "19%"] };
 
 /** A Warning in one line: what it is about, what was found, and its answer at the end of the row. */
 function WarningLine({ warning, control }: { warning: WarningDetail; control: ReactNode }) {

@@ -5,7 +5,7 @@ import { When, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { say } from "./notice";
 import type { LibraryScanOutput, MediaPathStatus, ScanRefusal } from "./types";
-import { DOCTOR_RAN_LABEL, NO_FINDINGS, RUNNING_LABEL, SCANNED_LABEL, WARNING_KIND_LABEL, countOf, errorWords, scanWords, sizeTextLabel, sizeLabel } from "./words";
+import { DOCTOR_RAN_LABEL, NOT_LOADED_LABEL, NO_FINDINGS, RUNNING_LABEL, SCANNED_LABEL, WARNING_KIND_LABEL, countOf, errorWords, scanWords, sizeTextLabel, sizeLabel } from "./words";
 
 /** Why a scan changed nothing in a place: "None of 6 files found". */
 export function refusalWords(refused: ScanRefusal): string {
@@ -23,9 +23,27 @@ export function refusalWords(refused: ScanRefusal): string {
   }
 }
 
+/** A refusal's title: what is wrong with the Media path, else that its scan was refused. */
+export function refusalLabel(refused: ScanRefusal): string {
+  return ["none_found", "missing", "unreadable"].includes(refused.cause) ? NOT_LOADED_LABEL : WARNING_KIND_LABEL.scan_refused;
+}
+
+/** Each title and the Media paths it is about: "Media path not loaded" with "films, series", "Scan refused" with "anime". */
+function refusalsNamed(media_paths: MediaPathStatus[]): [label: string, named: string][] {
+  const named = new Map<string, string[]>();
+  for (const { media_path_id, refused } of media_paths) {
+    if (!refused) continue;
+    const label = refusalLabel(refused);
+    named.set(label, [...(named.get(label) ?? []), media_path_id]);
+  }
+  return [...named].map(([label, ids]) => [label, ids.join(", ")]);
+}
+
+const refusalsLine = (media_paths: MediaPathStatus[]) => refusalsNamed(media_paths).map((one) => one.join(": ")).join(" · ");
+
 /**
  * The notice once every Media path a scan started shows its end in `media_path_list`: Scanned with
- * what it found, or Scan refused naming each it refused. False while one has not ended. `findings`: Run Doctor's scan,
+ * what it found, or the title of each refusal and what it refused. False while one has not ended. `findings`: Run Doctor's scan,
  * which says how many findings the Library holds now, none too.
  */
 export function sayScanEnded(started: LibraryScanOutput, listed: MediaPathStatus[], findings?: () => Promise<number>): boolean {
@@ -35,15 +53,15 @@ export function sayScanEnded(started: LibraryScanOutput, listed: MediaPathStatus
     !media_path || (!media_path.scanning && (since(media_path.last_scan?.at) || since(media_path.refused?.at)));
   if (!scanned.every(ended)) return false;
   const found = scanned.flatMap((media_path) => (media_path?.last_scan && since(media_path.last_scan.at) ? [media_path.last_scan] : []));
-  const refused = scanned.flatMap((media_path) => (media_path && since(media_path.refused?.at) ? [media_path.media_path_id] : []));
+  const refused = scanned.flatMap((media_path) => (media_path && since(media_path.refused?.at) ? [media_path] : []));
   if (found.length === 0) {
-    if (refused.length > 0) say({ word: WARNING_KIND_LABEL.scan_refused, answer: refused.join(", ") });
+    const [first, ...others] = refusalsNamed(refused);
+    if (first) say({ word: first[0], answer: [first[1], ...others.map((one) => one.join(": "))].join(" · ") });
     return true;
   }
-  const refusedWords = refused.length > 0 ? `${WARNING_KIND_LABEL.scan_refused}: ${refused.join(", ")}` : undefined;
   const sum = (key: "adopted" | "known" | "unmatched" | "gone") => found.reduce((total, scan) => total + scan[key], 0);
   const name = started.media_paths.length === 1 ? started.media_paths[0] : undefined;
-  const answer = (said: string) => [said, refusedWords].filter(Boolean).join(" · ");
+  const answer = (said: string) => [said, refusalsLine(refused)].filter(Boolean).join(" · ");
   const saySummed = () => say({ word: SCANNED_LABEL, name, answer: answer(scanWords({ adopted: sum("adopted"), known: sum("known"), unmatched: sum("unmatched"), gone: sum("gone") })) });
   if (findings) findings().then((count) => say({ word: DOCTOR_RAN_LABEL, answer: answer(count === 0 ? NO_FINDINGS : countOf(count, "finding")) }), saySummed);
   else saySummed();
@@ -100,19 +118,21 @@ export function ScanHead({ mediaPath, figures = true, scan = true }: { mediaPath
         {!one && refusing.length > 0 ? (
           <>
             {counted && " · "}
-            <span className="trouble">{WARNING_KIND_LABEL.scan_refused}: {refusing.map((media_path) => media_path.media_path_id).join(", ")}</span>
+            <span className="trouble">{refusalsLine(refusing)}</span>
           </>
-        ) : refused ? (
+        ) : one && refused ? (
           <>
             {" · "}
-            <span className="trouble">{WARNING_KIND_LABEL.scan_refused} · {refusalWords(refused)}</span>
-            {one && (refused.cause === "missing" || refused.cause === "unreadable") && (
-              <>
-                {" "}
-                <code>{one.path}</code>
-              </>
-            )}
-            {one?.last_scan && (
+            <span className="trouble">
+              {refusalLabel(refused)}
+              {refusalLabel(refused) === NOT_LOADED_LABEL && (
+                <>
+                  : <code>{one.path}</code>
+                </>
+              )}{" "}
+              · {refusalWords(refused)}
+            </span>
+            {one.last_scan && (
               <>
                 {" "}
                 · last good scan <When at={one.last_scan.at} />

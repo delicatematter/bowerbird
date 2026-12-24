@@ -156,9 +156,10 @@ text_enum! {
         /// An upgrade left videos beside the new file that may be other films: only a
         /// person deletes them.
         VideosBeside = "videos_beside",
-        /// A scan refused a Media path and changed nothing in it: too many files missing, or the
-        /// Media path empty, missing or unreadable. It takes no answer: a later scan of the Media path
-        /// that succeeds closes it.
+        /// A Media path is not loaded (its folder missing or unreadable, or none of its files
+        /// there), or its scan was refused because it overlaps another folder or failed. Nothing
+        /// in it changed. It takes no answer: the Media path loaded again, or a later scan of it
+        /// that succeeds, closes it.
         ScanRefused = "scan_refused",
         /// A Metadata source refused Bowerbird or did not answer. It takes no answer: the
         /// next call it answers closes it, and so do settings that send no call there.
