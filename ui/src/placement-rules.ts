@@ -53,6 +53,42 @@ export const ruleOf = (kind: RuleKind, typed: string): PlacementRule => {
   return tags.length > 0 ? { kind, tags } : { kind };
 };
 
+/** `rules` with those of `kind` replaced by `next`; the others keep their places. */
+export function withRulesOf(rules: PlacementRule[], kind: RuleKind, next: PlacementRule[]): PlacementRule[] {
+  const left = [...next];
+  return [...rules.flatMap((rule) => (rule.kind === kind ? left.splice(0, 1) : [rule])), ...left];
+}
+
+type Library = Record<string, unknown>;
+
+/** A Media path as the Library lists it. */
+type LibraryPath = { id?: unknown; placement?: unknown };
+
+const rulesOf = (mediaPath?: LibraryPath) => (Array.isArray(mediaPath?.placement) ? (mediaPath.placement as PlacementRule[]) : []);
+
+/** Whether a Media path takes Titles of `kind`: by a rule, or as its Default. */
+export const takes = (library: Library, mediaPath: LibraryPath, kind: RuleKind) => library[defaultKey(kind)] === mediaPath.id || names(mediaPath, kind);
+
+/**
+ * A Media path switched on or off for a Kind, and the Default that changes with it. Off drops the Kind's rules, and a
+ * Default goes to the first other Media path. On brings back `own`: what `saved` had for the Kind, else one rule to fill in.
+ */
+export function kindSwitched<T extends LibraryPath>(library: Library, saved: Library, mediaPath: T, kind: RuleKind, on: boolean, own?: PlacementRule[]): { mediaPath: T; defaults: Record<string, unknown> } {
+  const key = defaultKey(kind);
+  const listed = (Array.isArray(saved.media_paths) ? saved.media_paths : []) as LibraryPath[];
+  const before = listed.find((one) => one.id === mediaPath.id);
+  const [rules, kept] = [rulesOf(mediaPath), rulesOf(before)];
+  const had = kept.filter((rule) => rule.kind === kind);
+  const wasDefault = saved[key] === mediaPath.id;
+  const next = withRulesOf(rules, kind, !on ? [] : (own ?? (had.length > 0 || wasDefault ? had : [{ kind }])));
+  // All back as saved: in the saved order, so nothing reads changed.
+  const back = next.length === kept.length && kept.every((rule) => next.some((other) => same(other, rule)));
+  const { placement: _, ...rest } = mediaPath;
+  const placement = back ? before?.placement : next.length > 0 ? next : undefined;
+  const defaults = on ? (wasDefault ? { [key]: mediaPath.id } : {}) : library[key] === mediaPath.id ? { [key]: listed.find((one) => one.id !== mediaPath.id)?.id } : {};
+  return { mediaPath: { ...rest, ...(placement !== undefined && { placement }) } as T, defaults };
+}
+
 /** `list` with `item` just before `past` (`by` -1) or just after it (1): a card moved past its neighbor in a column. */
 export function movedPast<T>(list: T[], item: T, past: T, by: -1 | 1): T[] {
   const rest = list.filter((other) => other !== item);

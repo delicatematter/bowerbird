@@ -356,7 +356,6 @@ The classes that change a thing's look. Rule 64.
 | `.media-default` | `invalid` |
 | `.explain-row` | `lit` |
 | `line` | `lit` |
-| `.media-column` | `drop` |
 | `.field` | `changed` `invalid` |
 | `label` | `check` |
 | `.source-editor` | `changed` |

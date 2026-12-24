@@ -143,6 +143,7 @@ export const HINTS: Record<string, string> = {
   "storage.default.film": "Where a film goes when no card above takes it.",
   "storage.default.show": "Where a show goes when no card above takes it.",
   "storage.last": "The last Media path cannot be removed.",
+  "storage.only": "The only Media path takes every film and show.",
   "storage.order": "A new Title goes to the first Media path that takes it.",
   "storage.shares_blocks": "Files here share the download's blocks: no second copy.",
   "storage.hardlinks": "A hardlinked file takes no extra space.",

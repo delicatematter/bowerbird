@@ -179,7 +179,6 @@ export const PROBE_LABEL = {
   running: "Probing",
   found: "Found",
   unsure: "Unsure",
-  failed: "Failed",
 } as const;
 
 /** Explain on Settings > Storage: its button, open and shut, and its columns. */

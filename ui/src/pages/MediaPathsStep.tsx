@@ -2,7 +2,8 @@
 import { useState, type ReactNode } from "react";
 import { ErrorBox, KindMark, Loading, PathName, useLibraryConfig } from "../common";
 import { DraftProvider, FieldError } from "../fields";
-import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
+import { filesystemOf, withFilesystems } from "../filesystem-probe";
+import { FolderState, folderFine, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { PageHead } from "../page-head";
 import { libraryChanges } from "../placement-rules";
 import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
@@ -48,16 +49,18 @@ function Theirs({ root, folder }: { root: RootFolder; folder: string }) {
 /** What is filled in is saved by Next, and so is each change to it. With nothing filled in, each change saves at once, as in Settings. */
 function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved: unknown }) {
   const kept = (saved ?? {}) as Record<string, unknown>;
-  const { item: proposed, roots, filled } = libraryFilled(arr, kept);
+  const { item: filledIn, roots, filled } = libraryFilled(arr, kept);
   const [edited, setEdited] = useState<Record<string, unknown>>();
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
   const next = useStepNext(onNext);
-  const item = edited ?? proposed;
-  const held = edited || filled ? { item, from: proposed, onChange: (now: Record<string, unknown>) => (setRefused([]), setEdited(now)) } : undefined;
-  const changed = libraryChanges(proposed, item).count;
-  const paths = entriesOf(item);
+  const paths = entriesOf(edited ?? filledIn);
   const ids = paths.map((one) => one.id);
   const { checks, recheck } = useFolderCheck(paths.map((one) => one.path), (folder) => paths.find((one) => one.path === folder)?.id);
+  // In both, so a filesystem found is no change of a person's.
+  const from = withFilesystems(filledIn, checks);
+  const item = withFilesystems(edited ?? filledIn, checks);
+  const held = edited || filled ? { item, from, onChange: (now: Record<string, unknown>) => (setRefused([]), setEdited(now)) } : undefined;
+  const changed = libraryChanges(from, item).count;
   const errorsOf = (id: string) => refused.filter((error) => error.field === `media_paths.${id}` || error.field.startsWith(`media_paths.${id}.`));
   const placed = new Set(ids.flatMap(errorsOf));
   const said = (id: string): SaidOfPath => {
@@ -68,13 +71,15 @@ function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved
     const errors = [...new Set([...(overlap ? [overlap] : []), ...errorsOf(id).map((error) => error.message)])];
     return {
       state: <FolderState folder={path} check={checks[path]} saved={false} />,
+      filesystem: folderFine(checks[path]) ? filesystemOf(item, id) : undefined,
       theirs: theirs.length > 0 ? theirs.map((root) => <Theirs key={`${root.source} ${root.path}`} root={root} folder={path} />) : undefined,
       refused: errors.length > 0 ? errors.map((error) => <FieldError key={error}>{error}</FieldError>) : undefined,
     };
   };
   const apply = async () => {
-    if (!(await recheck(paths.map((one) => one.path)))) return false;
-    const fields = held ? await saveSettings({ config: [{ kind: "library", id: "library", item, was: saved }] }).then(() => [], refusedFieldsOrThrow) : [];
+    const answers = await recheck(paths.map((one) => one.path));
+    if (Object.values(answers).some((answer) => !answer.folder || overlapOf(answer, false))) return false;
+    const fields = held ? await saveSettings({ config: [{ kind: "library", id: "library", item: withFilesystems(item, answers), was: saved }] }).then(() => [], refusedFieldsOrThrow) : [];
     setRefused(fields);
     if (fields.length > 0) return false;
     await onSaved(ids, arr.found && foldersConfirmed(roots, ids));

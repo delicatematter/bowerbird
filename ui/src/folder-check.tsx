@@ -41,19 +41,23 @@ export function useFolderCheck(folders: string[], idAt: (folder: string) => stri
     const timer = setTimeout(() => folders.forEach(check), PAUSE);
     return () => clearTimeout(timer);
   }, [folders.join("\n")]);
-  /** Asks about each afresh, whatever it answered before: whether all can be Media paths. */
-  const recheck = async (all: string[]): Promise<boolean> => {
+  /** Asks about each afresh, whatever it answered before. */
+  const recheck = async (all: string[]): Promise<Record<string, Check>> => {
     const answers = await Promise.all(
       all.map(async (folder): Promise<[string, Check]> => [
         folder,
         await call<MediaPathCheckOutput>("media_path_check", { path: folder, media_path_id: idAt(folder) }).catch((error: unknown) => ({ folder: false, failed: true, error: shownError(toOperationError(error).message) })),
       ]),
     );
-    setChecks((was) => ({ ...was, ...Object.fromEntries(answers) }));
-    return answers.every(([, answer]) => answer.folder && !overlapOf(answer, false));
+    const found = Object.fromEntries(answers);
+    setChecks((was) => ({ ...was, ...found }));
+    return found;
   };
   return { checks, check, recheck };
 }
+
+/** Found, with nothing wrong to say of it. */
+export const folderFine = (check?: Check) => check?.folder === true && !check.overlaps && !check.error && !check.failed && !check.found?.read_only && !check.save_path_unknown;
 
 /** Not picked, the check's word, or a saved folder's Found while its check is out. No method: placement uses the saved kind. */
 export function FolderState({ folder, check, saved }: { folder: string; check?: Check; saved: boolean }) {
