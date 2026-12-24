@@ -2122,7 +2122,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Bowerbird compares the folders as the disk finds them, through symlinks and mappings. A save path that does not exist yet is compared by its name. A relative save path is not checked. The same goes for a download folder.
 
-  The dialog that adds or edits a media path says whether its download folder is found, and what it overlaps. One that is not found can still be saved, because qBittorrent makes it.
+  The dialog that adds or edits a media path says whether its download folder is found. Save waits while it overlaps a media path. A folder that is not found can still be saved, because qBittorrent makes it.
 
   With no save path set, Bowerbird asks qBittorrent which folder it would use, and checks that one. It does so when you set up qBittorrent, when you add or move a media path, at start, and after every save and scan. If qBittorrent does not answer, the form says so and still saves. A save signs in to qBittorrent once, so a wrong password counts once toward its ban.
 
