@@ -30,6 +30,7 @@ import { runsOf } from "../runs";
 import { TrackerName, useNames } from "../tracker-names";
 import { ColumnTable, type Columns } from "../columns";
 import { TableRow } from "../table-row";
+import { Tasks, useTaskRun } from "../task-bar";
 import { Replaced } from "./TitleHistory";
 import { WarningPill, WarningSubject } from "./Warnings";
 import {
@@ -77,6 +78,7 @@ export function Activity() {
   const filter = filterOf(query);
   const tab = query.get("tab") ?? "jobs";
   const names = namesOf(filter);
+  const tasks = useTaskRun();
   const jobsKey = `activity:jobs:${titleId ?? ""}`;
   const jobs = useLoad(
     jobsKey,
@@ -268,7 +270,10 @@ export function Activity() {
   const tabs: [string, string, number | undefined][] = [
     ["jobs", "Jobs", jobs.value.running.length + jobs.value.endedTotal],
     ["events", "Events", read.value.total],
-    ...(titleId ? [] : ([["feeds", "Feeds", undefined]] as [string, string, undefined][])),
+    ...(titleId ? [] : ([
+          ["tasks", "Tasks", tasks.status === "ready" ? tasks.value.total : undefined],
+          ["feeds", "Feeds", undefined],
+        ] as [string, string, number | undefined][])),
   ];
   return (
     <section>
@@ -300,6 +305,7 @@ export function Activity() {
           <MoreOnScroll list={moreEvents} />
         </>
       )}
+      {tab === "tasks" && <Tasks />}
       {tab === "feeds" && <Feeds />}
     </section>
   );
