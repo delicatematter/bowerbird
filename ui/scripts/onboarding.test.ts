@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKED, STEPS, awaitSaved, closedBySetup, heldByImport, importDone, imported, nextStep, opensOnScans, stepAt, stepMark, type Step } from "../src/onboarding.ts";
+import { ASKED, STEPS, awaitSaved, closedBySetup, heldByImport, importDone, imported, isPast, nextStep, opensOnScans, stepAt, stepMark, type Step } from "../src/onboarding.ts";
 
 const unseen = [{ source: "radarr" as const, folder: "/data/movies", titles: 2, files: 2, suggested: null, typed: null, left_out: false }];
 
@@ -44,6 +44,15 @@ test("a step reads Done by its setting and Skipped once passed without it", () =
   assert.equal(stepMark(undefined, true), undefined, "not read yet");
   assert.equal(stepMark(awaitSaved(false, true), true), undefined, "saved, not read back");
   assert.equal(stepMark(awaitSaved(true, true), true), "done");
+});
+
+test("each step before the open one reads Skipped unless its setting holds, and stays to do", () => {
+  const done = { profiles: true, arr: false, paths: false, import: false, missing: false, client: undefined, tracker: false };
+  const marks = (open: Step, of: ReadonlySet<Step>) => ASKED.map((step) => stepMark(done[step], isPast(step, open, of)));
+  assert.deepEqual(marks("missing", passed("arr")), ["skipped", "done", "skipped", "skipped", undefined, undefined, undefined]);
+  assert.deepEqual(marks("tracker", passed()), ["skipped", "done", "skipped", "skipped", "skipped", undefined, undefined], "not read yet");
+  assert.deepEqual(marks("arr", passed("tracker")), [undefined, "done", undefined, undefined, undefined, undefined, "skipped"], "gone on from, then back");
+  assert.equal(nextStep(done, passed("arr")), "paths");
 });
 
 test("a Radarr or Sonarr kept with no import run yet leaves its step unmarked, not Skipped", () => {

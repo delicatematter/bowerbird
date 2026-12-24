@@ -142,7 +142,7 @@ export function MissingStep({ onNext, onStep }: { onNext: () => void; onStep: (s
       <p className="actions">
         <ButtonPrimary onClick={onNext}>Next</ButtonPrimary>
         <ButtonSecondary onClick={() => onStep("paths")}>Media paths</ButtonSecondary>
-        {read && <ButtonSecondary onClick={() => onStep("arr")}>Radarr and Sonarr</ButtonSecondary>}
+        {read && <ButtonSecondary onClick={() => onStep("arr")}>Shadow Mode</ButtonSecondary>}
       </p>
     </>
   );

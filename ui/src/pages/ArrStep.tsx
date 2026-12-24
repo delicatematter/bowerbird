@@ -6,7 +6,7 @@ import { Checkbox } from "../checkbox";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, ErrorWords, fieldOf, Loading, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths, withCode } from "../common";
 import { ADDRESS_PLACEHOLDER, START_IN_SHADOW, connectionTyped, connectionsSave, keptConnection, urlShown, type Source } from "../compare-connection";
-import { HelpMark, judged, useSecretList } from "../fields";
+import { judged, useSecretList } from "../fields";
 import { FormHold, SubmitButton, useHeld } from "../form-hold";
 import { GoActive } from "../go-active";
 import { Help } from "../help";
@@ -280,6 +280,9 @@ export function ArrStep({ mode, arr, onArr, onNext, skip }: { mode?: Mode; arr: 
     <>
       <form className="import-step" onKeyDown={enterStays} onSubmit={(event: FormEvent) => event.preventDefault()}>
         <FormHold>
+          <p>
+            Welcome to Bowerbird. In Shadow Mode, it picks Releases but acts on none of them. The Compare page shows where its picks differ from those of Radarr and Sonarr. Turn on Start in Shadow to try it first.
+          </p>
           <div className="import-sources">
             {ARR_SOURCES.map(({ source, name, titles }) => {
               const stored = keptOf(source);
@@ -397,8 +400,7 @@ export function ArrStep({ mode, arr, onArr, onNext, skip }: { mode?: Mode; arr: 
             </div>
           )}
           <label className="check">
-            <Checkbox type="switch" on={shadow} label="Start in Shadow" disabled={mode === undefined || modeField?.pinned != null || busy !== undefined || state.running} busy={save.pending} onChange={turn} /> Start in Shadow{" "}
-            {modeField && <HelpMark field={modeField} name="Start in Shadow" />}
+            <Checkbox type="switch" on={shadow} label="Start in Shadow" disabled={mode === undefined || modeField?.pinned != null || busy !== undefined || state.running} busy={save.pending} onChange={turn} /> Start in Shadow
           </label>
           {elsewhere.length > 0 && (
             <ErrorBox>

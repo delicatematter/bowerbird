@@ -9,7 +9,7 @@ import { Refusals } from "../form";
 import { hardlinkRefusals, hardlinksSettled } from "../hardlink-check";
 import { IMPORTABLE } from "../import-rows";
 import { ImportScreen, importChanged } from "../import-screen";
-import { ARR_STEP_PATH, ASKED, STEPS, awaitSaved, heldByImport, importDone, importWaits, nextStep, stepAt, stepMark, stepPath, type Step } from "../onboarding";
+import { ARR_STEP_PATH, ASKED, STEPS, awaitSaved, heldByImport, importDone, importWaits, isPast, nextStep, stepAt, stepMark, stepPath, type Step } from "../onboarding";
 import { enterStays } from "../modal";
 import { navigate, redirect, useLocation } from "../router";
 import { say, sayDone } from "../notice";
@@ -62,7 +62,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const imported = useLoad("import_get", loadImport, importRunChanged);
   const { done, read: known } = useStepsDone(state, imported, client, arr, passed);
   const step = stepAt(query, done, passed, ended);
-  const title = STEPS.find((one) => one.step === step)?.title;
+  const title = STEPS.find((one) => one.step === step)?.title ?? "";
   // Named in the address, so a setting read or saved while the step is open never moves the page to another.
   const named = query.get("step") === step;
   // Until every answer is read, the first step still to do is not known.
@@ -124,15 +124,13 @@ export function Onboarding({ mode }: { mode?: Mode }) {
     if (one === "complete") return { title: name, to, closed: !open };
     const failed =
       one === "client" && client && client !== "ready" && client !== "off" ? CLIENT_STATE_WORDS[client] : one === "paths" && imported.status === "ready" && importWaits(imported.value) ? FOLDERS_TO_CONFIRM : undefined;
-    const gone = passed.has(one) || (state.status === "ready" && state.value.skipped);
-    return { title: name, to, mark: failed ? "failed" : stepMark(awaitSaved(done[one], finished.has(one)), gone), word: failed };
+    const past = isPast(one, step, passed) || (state.status === "ready" && state.value.skipped);
+    return { title: name, to, mark: failed ? "failed" : stepMark(awaitSaved(done[one], finished.has(one)), past), word: failed };
   });
-  // The list names the last step in full; its heading keeps every step's form.
-  const heading = `Setup: ${step === "complete" ? "Complete" : title}`;
   const body = (
     <>
       <SetupSteps steps={steps} current={stepPath(step)} />
-      {step === "client" ? <ClientHeadOf title={heading} shown={shown} /> : <PageHead title={heading} />}
+      {step === "client" ? <ClientHeadOf title={title} shown={shown} /> : <PageHead title={title} />}
       {step === "arr" && <ArrStep mode={mode} arr={arr} onArr={setArr} onNext={() => saved("profiles")} skip={skip()} />}
       {step === "profiles" && <ProfilesStep onNext={() => saved("paths")} />}
       {step === "paths" && <MediaPathsStep arr={arr} onArr={setArr} onNext={() => saved("import")} />}
@@ -184,7 +182,7 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, imported: Loaded<Impor
   const from = <T,>(loaded: Loaded<T>, holds: (value: T) => boolean | undefined) => (loaded.status === "ready" ? holds(loaded.value) : undefined);
   const paths = from(state, (onboarding) => onboarding.media_paths > 0);
   // Nothing waits once every scan succeeded: Done without a visit.
-  const nothingLeft = from(media, ({ media_paths }) => (allScanned(media_paths) ? from(waiting, ({ total }) => total === 0) : undefined));
+  const nothingLeft = from(media, ({ media_paths }) => (allScanned(media_paths) ? from(waiting, ({ total }) => total === 0) : false));
   const held = imported.status === "ready" ? heldByImport(imported.value, paths, nothingLeft) : { paths };
   const done = {
     paths: held.paths,
@@ -195,7 +193,7 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, imported: Loaded<Impor
     arr: arr.found ? true : from(imported, (run) => from(settings, ({ values }) => importDone(run, ARR_SOURCES.some(({ source }) => !!at(values, `compare.${source}.url`))))),
     import: held.import,
     // It asks for nothing, so seen is done.
-    missing: passed.has("missing") || undefined,
+    missing: passed.has("missing") || from(state, () => false),
     client: client === undefined ? undefined : client === "ready",
   };
   return { done, read: [state, imported, settings, media, waiting].every(({ status }) => status !== "loading") };

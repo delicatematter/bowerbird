@@ -5415,6 +5415,12 @@ li.skipped .setup-step-word {
   gap: var(--space-8);
 }
 
+/* The welcome, as wide as the cards under it. */
+.import-step > p:first-child {
+  max-width: 54rem;
+  margin: 0;
+}
+
 .import-sources {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));

@@ -71,7 +71,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 ## Words, hints and states
 
-- **30. A tip stands behind a `?` everywhere,** also where there is room for its text. An error message is shown in full as text. A `?` with no text is never drawn.
+- **30. A tip stands behind a `?` everywhere,** also where there is room for its text. An error message is shown in full as text. A `?` with no text is never drawn. Two of setup's steps explain on the page instead (first rules 1 and 3): Shadow Mode, which also welcomes a person, and Profiles.
   Code: `Help` (`help.tsx`) draws nothing without text; `ErrorBox` (`common.tsx`) shows the whole message.
 - **8. A hint is one plain sentence behind a `?`.** A line has at most one `?`. A hint never mentions a default or that nothing is saved.
 - **8a. A hint says what the key does not say.** A key that explains itself has no `?`.
