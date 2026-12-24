@@ -7303,6 +7303,8 @@ export type LibraryScanInput = {
   confirm_gone?: boolean;
   /** Default: every Media path. */
   media_path_id?: MediaPathId | null;
+  /** Only one no scan has ended in yet; none is no error. */
+  unscanned?: boolean;
 };
 
 export type LibrarySearchInput = {

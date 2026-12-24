@@ -800,10 +800,27 @@ impl ContainerReader for FakeContainerReader {
 pub struct FakePlacer {
     destinations: Mutex<Vec<DestinationPath>>,
     probed: Mutex<Vec<std::path::PathBuf>>,
+    held: Mutex<Option<(std::path::PathBuf, HeldProbe)>>,
     bytes: Mutex<u64>,
 }
 
+/// One folder's probe, held by [`FakePlacer::hold_probe`].
+#[derive(Debug, Clone, Default)]
+pub struct HeldProbe {
+    /// Told once the probe began.
+    pub began: std::sync::Arc<tokio::sync::Notify>,
+    /// Lets it end.
+    pub end: std::sync::Arc<tokio::sync::Notify>,
+}
+
 impl FakePlacer {
+    /// The probe of `dir` waits until it is let end.
+    pub fn hold_probe(&self, dir: std::path::PathBuf) -> HeldProbe {
+        let held = HeldProbe::default();
+        *lock(&self.held) = Some((dir, held.clone()));
+        held
+    }
+
     pub fn destinations(&self) -> Vec<DestinationPath> {
         lock(&self.destinations).clone()
     }
@@ -860,14 +877,22 @@ impl Placer for FakePlacer {
         &self,
         dir: std::path::PathBuf,
     ) -> BoxFuture<'_, Result<crate::plugin::StorageProbe, OperationError>> {
+        let held = lock(&self.held).clone();
+        let held = held.filter(|(at, _)| *at == dir).map(|(_, held)| held);
         lock(&self.probed).push(dir);
-        future::ready(Ok(crate::plugin::StorageProbe {
-            filesystem: "fake".into(),
-            methods: vec![PlacementMethod::Copy],
-            fell_back: Vec::new(),
-            read_only: false,
-            denied: None,
-        }))
+        async move {
+            if let Some(held) = held {
+                held.began.notify_one();
+                held.end.notified().await;
+            }
+            Ok(crate::plugin::StorageProbe {
+                filesystem: "fake".into(),
+                methods: vec![PlacementMethod::Copy],
+                fell_back: Vec::new(),
+                read_only: false,
+                denied: None,
+            })
+        }
         .boxed()
     }
 }

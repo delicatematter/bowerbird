@@ -158,7 +158,7 @@ impl Engine {
     async fn scan_one(&self, media_path_id: &MediaPathId) {
         let input = LibraryScanInput {
             media_path_id: Some(media_path_id.clone()),
-            confirm_gone: false,
+            ..LibraryScanInput::default()
         };
         if let Err(error) = self.queue_scans(input, OWN).await {
             tracing::warn!(media_path = %media_path_id, %error, "queuing a Media path's scan");

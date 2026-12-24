@@ -54,6 +54,9 @@ pub struct LibraryScanInput {
     /// Mark a Media path's files gone when none of them is there. Check it is mounted first.
     #[serde(default)]
     pub confirm_gone: bool,
+    /// Only one no scan has ended in yet; none is no error.
+    #[serde(default)]
+    pub unscanned: bool,
 }
 
 #[derive(Debug)]
@@ -329,6 +332,7 @@ impl LibraryScan {
         let LibraryScanInput {
             media_path_id,
             confirm_gone,
+            unscanned: _,
         } = input;
         let media_paths = scanned(&library, media_path_id.as_ref())?;
         if media_path_id.is_none() {

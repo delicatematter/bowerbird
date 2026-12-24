@@ -1068,6 +1068,7 @@ impl Engine {
             return;
         };
         let mut added = Vec::new();
+        let noticed = date::now_seconds();
         if probes.library.as_ref() != Some(&library) {
             probes
                 .media_paths
@@ -1165,7 +1166,10 @@ impl Engine {
         }
         // A refusal also raises a Warning; either way the Media path waits for the next scan.
         for media_path_id in added {
-            if let Err(error) = self.queue_added_path_scan(media_path_id.clone()).await {
+            if let Err(error) = self
+                .queue_added_path_scan(media_path_id.clone(), noticed)
+                .await
+            {
                 tracing::info!(media_path = %media_path_id, %error,
                     "an added Media path was not queued for a scan; it waits for the next Library scan");
             }

@@ -1,7 +1,7 @@
 //! The Library's bytes and each Media path's last scan and free space, for `/metrics` and
 //! `media_path_list`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -11,6 +11,8 @@ use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{Library, date};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+
+use crate::scan_refusal;
 
 /// One Media path's last scan, as the gauges show it and `library_last_scan` stores it. Not the
 /// `library_scanned` payload: that lacks `at`, and a scan that changed nothing logs no
@@ -61,6 +63,21 @@ pub(crate) fn last_scanned(
                 .is_some_and(|media_path| scanned.path == media_path.path)
         })
         .collect())
+}
+
+/// The Media paths where a scan ended, well or refused, at `since` (Unix seconds) or later.
+pub fn scanned_since(
+    connection: &Connection,
+    library: &Library,
+    since: i64,
+) -> Result<BTreeSet<MediaPathId>, StoreError> {
+    let scanned = (last_scanned(connection, library)?.into_iter())
+        .filter(|(_, scanned)| scanned.at >= since)
+        .map(|(id, _)| id);
+    let refused = (scan_refusal::kept(connection, library)?.into_iter())
+        .filter(|(_, refusal)| date::seconds(&refusal.at).is_some_and(|at| at >= since))
+        .map(|(id, _)| id);
+    Ok(scanned.chain(refused).collect())
 }
 
 /// `now` is Unix seconds. Only Media paths in `library` get a series.

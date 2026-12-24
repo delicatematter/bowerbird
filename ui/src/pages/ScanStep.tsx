@@ -153,6 +153,8 @@ const scansChanged = (change: LiveMessage) =>
 const ASK_MS = 1000;
 
 const scan = (media_path_id: string) => call<LibraryScanOutput>("library_scan", { media_path_id });
+/** The list may be older than a scan that ended since, or one the save itself started: the server leaves those out. */
+const scanFirst = (media_path_id: string) => call<LibraryScanOutput>("library_scan", { media_path_id, unscanned: true });
 
 /**
  * Scans every Media path not scanned yet as soon as it opens. `names`: the Media paths just saved, waited for until they
@@ -192,7 +194,7 @@ export function ScanStep(props: {
     fresh.forEach((id) => started.current.add(id));
     if (fresh.length === 0) return;
     seen.current.scan = true;
-    void work.run(() => Promise.all(fresh.map(scan)));
+    void work.run(() => Promise.all(fresh.map(scanFirst)));
   }, [starts.join("\n")]);
   const now = scans.status === "ready" ? (cards && !scans.value.quiet ? (over.current ?? scans.value) : scans.value) : undefined;
   const paths = now?.media_paths ?? [];

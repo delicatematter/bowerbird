@@ -10,7 +10,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{LibraryId, MediaPathId};
 use bowerbird_core::{Kind, Library, Mode, Nudge, PartState, PlacementRule, Tag};
 use bowerbird_engine::Plugins;
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::{LibraryConfig, LibraryScanInput};
 use common::{World, library};
 use serde_json::json;
 use tokio::sync::{broadcast, watch};
@@ -149,4 +149,42 @@ async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() 
 
     assert_eq!(feed.searches(), 1, "no search");
     assert_eq!(feed.pages_read(), Vec::<u32>::new(), "no Feed read");
+}
+
+/// Setup's Scan step asks for the scan of a Media path just saved while the worker still probes
+/// it. A small one is scanned by the time the probe ends, and is not scanned again.
+#[tokio::test(start_paused = true)]
+async fn an_added_media_path_scanned_while_it_is_probed_is_scanned_once() {
+    let world = World::new();
+    let [films, shows, more] = ["films", "shows", "more"].map(|name| world.path(name));
+    for folder in [&shows, &more] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let held = world.placer.hold_probe(shows.clone());
+    let (config, receiver) = watch::channel(library(&[("films", films.clone())]));
+    let library_config = LibraryConfig::new(receiver);
+    let engine = world.engine_in(world.settings(), world.plugins(), library_config);
+    let mut nudges = world.bus.subscribe_nudges();
+    engine.start();
+    let two = [("films", films), ("shows", shows)];
+    config.send_replace(library(&two));
+    held.began.notified().await;
+
+    let asked = LibraryScanInput {
+        media_path_id: Some(MediaPathId::new("shows")),
+        unscanned: true,
+        ..LibraryScanInput::default()
+    };
+    engine.queue_scans(asked, "ada").await.unwrap();
+    assert_eq!(next_scanned(&mut nudges).await, "shows", "the step's scan");
+    let done = |c: &mut rusqlite::Connection| {
+        let sql = "SELECT count(*) FROM task WHERE json_extract(body, '$.state') = 'done'";
+        Ok(c.query_row(sql, [], |row| row.get::<_, i64>(0))?)
+    };
+    while world.store.call(done).await.unwrap() == 0 {}
+    held.end.notify_one();
+
+    let [films, shows] = two;
+    config.send_replace(library(&[films, shows, ("more", more)]));
+    assert_eq!(next_scanned(&mut nudges).await, "more", "shows only once");
 }

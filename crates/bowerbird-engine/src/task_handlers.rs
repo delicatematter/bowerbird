@@ -12,6 +12,7 @@ use bowerbird_core::{
     CallContext, ErrorKind, LoggedEvent, Nudge, Operation, OperationError, Part, Title,
 };
 use bowerbird_library::doctor;
+use bowerbird_library::gauges;
 use bowerbird_library::media_path_storage::unplaceable_of;
 use bowerbird_library::{LibraryScanInput, LibraryScanStarted, ReadCount};
 use bowerbird_profiles::Profiles;
@@ -1074,6 +1075,7 @@ impl TaskHandler for MediaPathScanTask {
             let input = LibraryScanInput {
                 media_path_id: Some(scanning.media_path_id),
                 confirm_gone: scanning.confirm_gone,
+                unscanned: false,
             };
             let by = (task.by != OWN).then(|| task.by.clone());
             // It searches for nothing: a file or Title it takes in waits for a Feed, and what it
@@ -1124,6 +1126,18 @@ impl Engine {
         input: LibraryScanInput,
         by: &str,
     ) -> Result<Vec<MediaPathId>, OperationError> {
+        let since = input.unscanned.then_some(i64::MIN);
+        self.queue_scans_unless(input, by, since).await
+    }
+
+    /// [`Engine::queue_scans`], leaving out a Media path where a scan ended at `since` (Unix
+    /// seconds) or later.
+    async fn queue_scans_unless(
+        &self,
+        input: LibraryScanInput,
+        by: &str,
+        since: Option<i64>,
+    ) -> Result<Vec<MediaPathId>, OperationError> {
         let scan = self.library_scan();
         let media_paths = scan.media_paths(input.media_path_id.as_ref())?;
         if input.media_path_id.is_none() {
@@ -1144,7 +1158,17 @@ impl Engine {
                 TaskRecord::new(change, by)
             })
             .collect();
-        let queued = self.queue_tasks(tasks.clone()).await?;
+        let library = self.inner.library_config.library();
+        // Asked as they are queued: a scan ending in between is either still a Task or ended here.
+        let ended = move |c: &Connection, task: &TaskRecord| match (&library, since) {
+            (Some(library), Some(since)) => {
+                let ended = gauges::scanned_since(c, library, since)?;
+                Ok((task.change.media_path_id())
+                    .is_some_and(|id| ended.contains(&MediaPathId::new(id))))
+            }
+            _ => Ok(false),
+        };
+        let queued = self.queue_tasks_but(tasks.clone(), ended).await?;
         Ok(media_paths
             .into_iter()
             .zip(tasks)
@@ -1153,16 +1177,18 @@ impl Engine {
             .collect())
     }
 
-    /// [`Engine::queue_scans`] for a Media path just added or moved.
+    /// [`Engine::queue_scans`] for a Media path added or moved at `noticed`, unless setup's Scan
+    /// step asked for its scan while it was probed and that one ended already.
     pub(crate) async fn queue_added_path_scan(
         &self,
         media_path_id: MediaPathId,
+        noticed: i64,
     ) -> Result<(), OperationError> {
         let input = LibraryScanInput {
             media_path_id: Some(media_path_id),
             ..LibraryScanInput::default()
         };
-        self.queue_scans(input, OWN).await.map(|_| ())
+        (self.queue_scans_unless(input, OWN, Some(noticed)).await).map(|_| ())
     }
 
     /// Queues a `title.refresh` Task for each of `title_ids`; one waiting already is left out.
@@ -1243,8 +1269,8 @@ impl Operation for LibraryScanOp {
         file_gone Warning. A Media path not loaded (its folder missing or unreadable, or none of \
         its files there) is refused, the last unless confirm_gone is set; one that overlaps \
         another or Bowerbird's own folders always is. A scan_refused Warning, titled Media path \
-        not loaded or Scan refused, stays open until a scan of it succeeds. Queues a media_path.scan Task per Media path not already waiting; \
-        refused when all wait. media_path_list has each result, library_unmatched and \
+        not loaded or Scan refused, stays open until a scan succeeds. Queues a Task per Media path \
+        not waiting; refused when all wait. media_path_list has each result, library_unmatched and \
         warning_list what it found.";
     type Input = LibraryScanInput;
     type Output = LibraryScanStarted;
@@ -1257,8 +1283,9 @@ impl Operation for LibraryScanOp {
         let started_at = bowerbird_core::date::timestamp(bowerbird_core::date::now_seconds());
         let by = context.caller.to_string();
         let configured = (self.engine.library_scan()).media_paths(input.media_path_id.as_ref())?;
+        let unscanned = input.unscanned;
         let media_paths = self.engine.queue_scans(input, &by).await?;
-        if media_paths.is_empty() && !configured.is_empty() {
+        if media_paths.is_empty() && !configured.is_empty() && !unscanned {
             return Err(
                 OperationError::new(ErrorKind::Conflict, QUEUED_ALREADY).with_hint(
                     "a waiting scan keeps its own confirm_gone; call again once \

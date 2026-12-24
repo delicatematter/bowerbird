@@ -1443,12 +1443,29 @@ impl Engine {
         &self,
         tasks: Vec<TaskRecord>,
     ) -> Result<Vec<TaskId>, OperationError> {
+        self.queue_tasks_but(tasks, |_, _| Ok(false)).await
+    }
+
+    /// [`Engine::queue_tasks`] without those `left_out` names, asked in the store call that queues.
+    pub(crate) async fn queue_tasks_but(
+        &self,
+        mut tasks: Vec<TaskRecord>,
+        left_out: impl Fn(&Connection, &TaskRecord) -> Result<bool, StoreError> + Send + 'static,
+    ) -> Result<Vec<TaskId>, OperationError> {
         if tasks.is_empty() {
             return Ok(Vec::new());
         }
         let kinds = self.kinds();
         let queued = (self.inner.store)
-            .call(move |c| queue(c, &kinds, &tasks))
+            .call(move |c| {
+                let mut kept = Vec::new();
+                for task in tasks.drain(..) {
+                    if !left_out(c, &task)? {
+                        kept.push(task);
+                    }
+                }
+                queue(c, &kinds, &kept)
+            })
             .await?;
         self.tasks_changed();
         Ok(queued)
