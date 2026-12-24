@@ -2975,18 +2975,19 @@ impl Engine {
     }
 
     /// Starts a Job for each group [`search_now`] gives, now, and ends a Feed Job's wait for
-    /// the Title (`job::ask`).
+    /// the Title (`job::ask`). The Jobs of [`search_choices`] are answered too.
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
         self.check_placeable(&title_id).await?;
         let profiles = self.inner.plugins.profiles.clone();
-        let (mut jobs, started) = self
+        let (indexers, kinds) = ((self.inner.plugins.indexers)(), self.kinds());
+        let (mut jobs, started, choices) = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 // BEHAVIORS.md 1.2: nothing is searched, and no running Job asked.
                 if want::is_not_matched(&transaction, &title_id)? {
-                    return Ok((Vec::new(), Vec::new()));
+                    return Ok((Vec::new(), Vec::new(), false));
                 }
                 let title = want::title(&transaction, &title_id)?;
                 // Asking for the best again lets picked files be bettered.
@@ -2998,11 +2999,24 @@ impl Engine {
                         asked.push(job::get(&transaction, &row.job.id)?.job);
                     }
                 }
+                let choices = search_choices(&transaction, &profiles, &title)?;
+                for part_id in choices.iter().flatten() {
+                    if let Some(id) = job::held_elsewhere(&transaction, None, part_id)?
+                        && !asked.iter().any(|job| job.id == id)
+                    {
+                        asked.push(job::get(&transaction, &id)?.job);
+                    }
+                }
+                let owed = owed_choices(choices, &indexers, &title);
+                task::ask(&transaction, &kinds, &title_id, &owed, None)?;
                 let started = start_search_now(&transaction, &profiles, &title)?;
                 transaction.commit()?;
-                Ok((asked, started))
+                Ok((asked, started, !owed.is_empty()))
             })
             .await?;
+        if choices {
+            self.searches_owed();
+        }
         jobs.extend(started);
         self.started(jobs.iter().map(|job| &job.id));
         Ok(jobs)
@@ -3074,7 +3088,7 @@ impl Engine {
             },
         };
         let profiles = self.inner.plugins.profiles.clone();
-        let kinds = self.kinds();
+        let (indexers, kinds) = ((self.inner.plugins.indexers)(), self.kinds());
         let id = title_id.clone();
         (self.inner.store)
             .call(move |c| {
@@ -3084,6 +3098,9 @@ impl Engine {
                     search_unlocked(&transaction, &profiles, &title)?
                 } else {
                     job::forget_picks(&transaction, &id)?;
+                    let choices = search_choices(&transaction, &profiles, &title)?;
+                    let owed = owed_choices(choices, &indexers, &title);
+                    task::ask(&transaction, &kinds, &id, &owed, Some(wait))?;
                     search_now(&transaction, &profiles, &title)?
                 };
                 let owed = groups.into_iter().map(OwedSearch::whole).collect();
@@ -3295,11 +3312,10 @@ impl Engine {
             .call(move |c| {
                 // As `search_title` searches; dropping the transaction rolls it back.
                 let transaction = c.transaction()?;
-                search_now(
-                    &transaction,
-                    &profiles,
-                    &want::title(&transaction, &title_id)?,
-                )
+                let title = want::title(&transaction, &title_id)?;
+                let mut groups = search_now(&transaction, &profiles, &title)?;
+                groups.extend(search_choices(&transaction, &profiles, &title)?);
+                Ok(groups)
             })
             .await?;
         Ok((groups.into_iter().flatten().collect(), None))
@@ -10761,7 +10777,39 @@ pub(crate) fn search_now(
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     let held = searched_held(connection, profiles, title)?;
-    searched_with(connection, title, true, &held)
+    searched_with(connection, title, true, &held, job::Held::Free)
+}
+
+/// What an ask for the Title searches beside [`search_now`]: the Parts whose running Job only holds
+/// a Shadow choice. Its Trackers are asked by the queue, which hands the Jobs what they answer as a
+/// Feed's, so each choice waits until a better one is found (BEHAVIORS.md 5.10).
+fn search_choices(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    title: &Title,
+) -> Result<Vec<Vec<PartId>>, StoreError> {
+    let held = searched_held(connection, profiles, title)?;
+    searched_with(connection, title, true, &held, job::Held::ShadowChoice)
+}
+
+/// `choices` as searches of every Tracker used for the Title, naming them: a search naming none
+/// starts a Job, and these have theirs.
+fn owed_choices(
+    choices: Vec<Vec<PartId>>,
+    indexers: &BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>,
+    title: &Title,
+) -> Vec<OwedSearch> {
+    let used = (indexers.iter()).filter(|(_, indexer)| indexer.searched_for(title));
+    let trackers: Vec<IndexerId> = used.map(|(id, _)| id.clone()).collect();
+    if trackers.is_empty() {
+        return Vec::new();
+    }
+    (choices.into_iter())
+        .map(|part_ids| OwedSearch {
+            trackers: trackers.clone(),
+            ..OwedSearch::whole(part_ids)
+        })
+        .collect()
 }
 
 /// What unlocking the Title searches: [`search_now`]'s held files alone, as Locked never kept what
@@ -10772,7 +10820,7 @@ pub(crate) fn search_unlocked(
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     let held = searched_held(connection, profiles, title)?;
-    searched_with(connection, title, false, &held)
+    searched_with(connection, title, false, &held, job::Held::Free)
 }
 
 fn searched_held(
@@ -10793,7 +10841,7 @@ pub(crate) fn search_asked_now(
     title: &Title,
     all: bool,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
-    let mut groups = searched_with(connection, title, true, &HashSet::new())?;
+    let mut groups = searched_with(connection, title, true, &HashSet::new(), job::Held::Free)?;
     if all {
         return Ok(groups);
     }
@@ -10807,12 +10855,13 @@ pub(crate) fn search_asked_now(
 }
 
 /// The Title's searched missing Parts, unless `with_missing` is off, and its available ones in
-/// `held`, grouped a season to a search. Parts a running Job holds are left out.
+/// `held`, grouped a season to a search: those held as `by` says.
 fn searched_with(
     connection: &rusqlite::Connection,
     title: &Title,
     with_missing: bool,
     held: &HashSet<PartId>,
+    by: job::Held,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     let parts = want::parts(connection, &title.id)?;
     let searched: HashSet<PartId> = want::missing_of(connection, &title.id)?
@@ -10820,10 +10869,12 @@ fn searched_with(
         .collect();
     let mut due = Vec::new();
     for part in &parts {
-        if job::held_elsewhere(connection, None, &part.id)?.is_some() {
+        if job::held(connection, &part.id)? != by {
             continue;
         }
         match part.state {
+            // A choice of a missing Part leaves it searching.
+            PartState::Searching if by == job::Held::ShadowChoice => due.push(part.id.clone()),
             // No Want check, unlike `want::missing`: `let_go` skips a gone
             // Want's unavailable Parts, so a Missing one always has a Want.
             PartState::Missing if with_missing && searched.contains(&part.id) => {

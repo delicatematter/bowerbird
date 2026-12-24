@@ -1092,6 +1092,36 @@ pub(crate) fn owe(
     write(transaction, &task)
 }
 
+/// Queues `owed`, what a person asked for, on a `title.search` of its own: one that searches the
+/// whole Title leaves these out. A search queued already is not queued twice.
+pub(crate) fn ask(
+    transaction: &Connection,
+    kinds: &Kinds,
+    title_id: &TitleId,
+    owed: &[OwedSearch],
+    wait: Option<SearchWait>,
+) -> Result<(), StoreError> {
+    let mut statement = transaction.prepare(
+        "SELECT id, body FROM task WHERE json_extract(body, '$.change.title_id') = ?1
+             AND json_extract(body, '$.change.kind') = ?2
+             AND json_extract(body, '$.state') = 'queued'",
+    )?;
+    let queued = decoded(statement.query_map(params![title_id.as_str(), TITLE_SEARCH], pair)?)?;
+    let known = |search: &&OwedSearch| {
+        (queued.iter().flat_map(|task| &task.owed))
+            .any(|known| known.part_ids == search.part_ids && known.trackers == search.trackers)
+    };
+    let owed: Vec<OwedSearch> = owed.iter().filter(|one| !known(one)).cloned().collect();
+    if owed.is_empty() {
+        return Ok(());
+    }
+    let mut task = TaskRecord::new(search_change(title_id.clone()), OWN);
+    task.owed = owed;
+    task.waits = wait.map(TaskWait::from);
+    let run = waiting_run(transaction, kinds)?.unwrap_or_else(|| task.id.clone());
+    insert(transaction, &run, &task)
+}
+
 /// `task` waits for `wait`, or for what it waits for already when that ends first.
 fn sooner(task: &mut TaskRecord, wait: SearchWait) {
     let known = (task.waits.as_ref()).and_then(|known| date::seconds(&known.until));
