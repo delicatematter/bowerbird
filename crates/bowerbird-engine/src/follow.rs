@@ -15,7 +15,7 @@ use bowerbird_core::{
     Announced, Event, Kind, Nudge, OperationError, ParsedRelease, Part, Release, Scope, Title,
 };
 use bowerbird_profiles::{CompiledProfile, Rank, TrackerOrder};
-use bowerbird_wants::want;
+use bowerbird_wants::want::{self, Unplaceable};
 use futures::future::BoxFuture;
 
 use crate::decide::{self, Judged, Wanted};
@@ -657,6 +657,9 @@ impl Engine {
                 return Ok(Vec::new());
             };
             let Some(row) = target.job.clone() else {
+                let passed: Vec<FeedReject> = (judged.iter())
+                    .map(|judged| FeedReject::not_loaded(&target.title.id, &judged.release, now))
+                    .collect();
                 let mut started = Vec::new();
                 for (held, judged) in decide::jobs(judged) {
                     let ids = judged.iter().map(|j| j.release.id.clone());
@@ -667,6 +670,13 @@ impl Engine {
                         tracing::info!(title_id = %target.title.id, title = %target.title.name,
                             parts = ?held, "a Feed offered something wanted");
                         started.extend(ids);
+                    }
+                }
+                if started.is_empty() {
+                    let id = target.title.id.clone();
+                    let unplaceable = self.unplaceable([id.clone()].into()).await?;
+                    if matches!(unplaceable.get(&id), Some(Unplaceable::NotLoaded(_))) {
+                        self.keep_feed_rejects(&id, passed).await;
                     }
                 }
                 return Ok(started);

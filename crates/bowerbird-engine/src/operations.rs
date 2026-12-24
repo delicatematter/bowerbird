@@ -700,8 +700,8 @@ impl Operation for WantSet {
         effect at once: a choice being collected for is judged again, and missing Parts are \
         searched. A running download the new Profile rules out is replaced once another is \
         found. Answers the Want with `change` (null when the Profile was already that), the Jobs \
-        it judged again or started, and `not_searched` (`no_tracker`, `read_only`, `no_place`) \
-        when it searched nothing.";
+        it judged again or started, and `not_searched` (`no_tracker`, `not_loaded`, \
+        `read_only`, `no_place`) when it searched nothing.";
     type Input = WantSetInput;
     type Output = WantSetOutput;
 
@@ -913,8 +913,8 @@ impl Operation for WarningAnswerOp {
         closes once the new file is placed. `want` is refused (a conflict) while the Media path \
         its files were in is read-only. Answers the Warning as it was, the `want_id` its Parts \
         are now under, `title_removed` for a `remove` that took the Title out of the Library, \
-        and for `want` the Jobs started, or `not_searched` (`no_tracker`, `read_only`, \
-        `no_place`).";
+        and for `want` the Jobs started, or `not_searched` (`no_tracker`, \
+        `not_loaded`, `read_only`, `no_place`).";
     type Input = WarningAnswerInput;
     type Output = WarningAnswerOutput;
 
@@ -1010,7 +1010,8 @@ impl Operation for TitleSet {
         what is held are searched for now. Locked means no upgrades: what is missing is \
         still searched for, and unlocking searches for better files. Answers the \
         Title with `change` (null when nothing changed), the Jobs it judged again or started, \
-        and `not_searched` (`no_tracker`, `read_only`, `no_place`) when it searched nothing.";
+        and `not_searched` (`no_tracker`, `not_loaded`, `read_only`, `no_place`) when it \
+        searched nothing.";
     type Input = TitleSetInput;
     type Output = TitleSetOutput;
 
@@ -1400,7 +1401,8 @@ pub struct TitleGetOutput {
     pub suggested_media_path_id: Option<MediaPathId>,
     /// `needs_upgrading`: a better Release came while a download had to finish, or its Profile
     /// rules the running one out. It is searched for once that is done, by the Schedule of
-    /// that name.
+    /// that name. `passed_over`: something it wants was passed over while its Media path was
+    /// not loaded. It is searched for once the Media path is.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub flags: Vec<TitleFlag>,
 }
@@ -3221,7 +3223,6 @@ mod tests {
                     tags: Vec::new(),
                 }],
             }],
-            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             default_for_films: None,
             default_for_shows: None,
         };
@@ -3380,7 +3381,6 @@ mod tests {
                         tags: Vec::new(),
                     }],
                 }],
-                ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
                 default_for_films: None,
                 default_for_shows: None,
             };

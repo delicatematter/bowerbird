@@ -15,6 +15,7 @@ mod judged_library;
 mod last_search;
 mod library_search;
 mod live_progress;
+mod loaded;
 mod match_attempt;
 mod matching_settings;
 mod moving;

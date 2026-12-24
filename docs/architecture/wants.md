@@ -211,10 +211,10 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 
 ## What Compare reads
 
-### A Feed reject keeps the Release, not its verdict, save Passed over and Not listed
-**Chose:** `feed_reject` keeps a Feed Release that Decide turned down for a Title with an open Want: its Tracker, name, size, seeders and links, in Active and in Shadow. It also keeps one from a Tracker not used for the Title, flagged `passed_over`, and one naming an episode the source did not list at the poll, flagged `not_listed`.
+### A Feed reject keeps the Release, not its verdict, save what it cannot work out later
+**Chose:** `feed_reject` keeps a Feed Release that Decide turned down for a Title with an open Want: its Tracker, name, size, seeders and links, in Active and in Shadow. It also keeps one from a Tracker not used for the Title, flagged `passed_over`, and one naming an episode the source did not list at the poll, flagged `not_listed`. One for a Title whose Media path was not loaded is flagged `not_loaded`.
 **Over:** keeping nothing, so Compare reads a Release Bowerbird saw as never seen; keeping the Rule's verdict too.
-**Because:** Compare asks why Bowerbird passed on what Sonarr or Radarr took, and `release_explain` can answer that again from the Release. A stored verdict would go stale. The two flags are facts it cannot work out later. A row is about 500 bytes with its index. A busy Feed shows about 860 Releases a day (from a recorded page of 100 in 2.8 hours), so at most about 430 KB a day per Tracker. The cap of 200 holds one page's 16 Releases of one show from three Trackers four times over.
+**Because:** Compare asks why Bowerbird passed on what Sonarr or Radarr took, and `release_explain` can answer that again from the Release. A stored verdict would go stale. The flags are facts it cannot work out later. A row is about 500 bytes with its index. A busy Feed shows about 860 Releases a day (from a recorded page of 100 in 2.8 hours), so at most about 430 KB a day per Tracker. The cap of 200 holds one page's 16 Releases of one show from three Trackers four times over.
 **Revisit if:** a busy Title keeps hitting the cap, Compare needs the verdict as it was at the poll, or a person changes `search_for` and Compare misreads a kept `passed_over`.
 
 ### Compare reads other areas' tables

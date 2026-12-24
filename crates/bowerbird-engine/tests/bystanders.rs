@@ -175,15 +175,11 @@ impl Lib {
     /// Titles' files is allowed; nothing is placed unread.
     fn new() -> Self {
         let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
-        // One file in ten gone would refuse the scan; this Library is small.
-        let mut libraries = (*common::library(&[("media", world.path("media"))])).clone();
-        for library in libraries.values_mut() {
-            library.ask_when_missing_more_than = bowerbird_core::Percent::whole(100);
-        }
+        let libraries = common::library(&[("media", world.path("media"))]);
         let own_folders = OwnFolders::state(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
         world.library_config =
-            LibraryConfig::new(watch::channel(Arc::new(libraries)).1).with_own_folders(own_folders);
+            LibraryConfig::new(watch::channel(libraries).1).with_own_folders(own_folders);
         world.storage = StorageSettings::default();
         let tracker = FakeFeed::new(false);
         let up = json!({ "up": levels(&["1080p", "720p"]) });
@@ -250,7 +246,7 @@ impl Lib {
                 .unwrap();
                 let part: PartId = want::film_part(c, &collateral)?;
                 want::set_part_state(c, &part, PartState::Available)?;
-                common::hold(
+                common::recorded(
                     c,
                     &part,
                     "media",
@@ -303,6 +299,7 @@ impl Lib {
 async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
     let lib = Lib::new();
     let (dune, severance) = lib.wants().await;
+    lib.another_film_stays("media").await;
     let before = lib.snapshot();
 
     let first = lib.scan().await;
@@ -344,7 +341,7 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
     let media = &second.media_paths[&MediaPathId::new("media")];
     assert_eq!(
         (media.adopted, media.known, media.gone),
-        (0, 6, 0),
+        (0, 7, 0),
         "second scan: {media:#?}"
     );
     assert_eq!(

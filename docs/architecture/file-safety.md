@@ -13,7 +13,7 @@ There are two routes. A media file under a Media path goes through the `Guard` (
 
 ## What holds for every path
 
-- **One `Guard`.** It is built from the disk just before each use. It refuses a Media path that now overlaps another folder, and one that is absent, which may be a drive not mounted. A `Cleared` file comes only from `guard::clear` and `guard::overwrite`, which take a `Guard`, so a new delete cannot skip the checks.
+- **One `Guard`.** It is built from the disk just before each use. It refuses a Media path that now overlaps another folder, and one that is not loaded, its disk maybe not mounted. A `Cleared` file comes only from `guard::clear` and `guard::overwrite`, which take a `Guard`, so a new delete cannot skip the checks.
 - **Clippy refuses the rest.** `clippy.toml` refuses std's and tokio's `remove_file`, `remove_dir`, `remove_dir_all`, `rename`, `copy` and `hard_link`, and rustix's `renameat`, `renameat_with` and `unlinkat`. `crates/bowerbird/tests/source_rules.rs` keeps the `#[allow]`s to tests and to these modules: `guard.rs` in bowerbird-library, `confined.rs` in bowerbird-core, the Placer's `placement.rs` in bowerbird-files, and `cache.rs` and `limit.rs` in bowerbird-relay, which has no Library.
 - **Media paths stay apart** from Bowerbird's own folders and from each other (`OwnFolders`). Config refuses an overlap at load and at `settings_save`. A scan refuses a Media path that has come to overlap since, through a symlink; `media_path_list` gives the reason in `refused`, cause `overlap`.
 - **Folders removed** under a Media path are only a Job's own Unpack folder, a move Task's own move folder, and a Title's old folder that Move to left empty.
@@ -27,7 +27,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 | Short name | File |
 |---|---|
 | `placer` | `crates/bowerbird-files/src/placer/placement.rs` |
-| `flow.rs`, `pieces.rs`, `tasks.rs`, `title_save.rs`, `library_doctor.rs`, `shadow_read_only.rs`, `tests/moving.rs` | `crates/bowerbird-engine/tests/` |
+| `flow.rs`, `pieces.rs`, `tasks.rs`, `title_save.rs`, `library_doctor.rs`, `shadow_read_only.rs`, `unmounted_disk.rs`, `tests/moving.rs` | `crates/bowerbird-engine/tests/` |
 | `src/moving.rs`, `src/engine.rs` | `crates/bowerbird-engine/src/` |
 
 ### Placing and replacing
@@ -50,12 +50,12 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Place under a free name:** `Placer::place` gives its placing file the destination's name
 - **Starts from:** Place of every Job, where nothing is retired.
 - **Can touch:** nothing. A file at the destination fails the step.
-- **Held by:** `guard::overwrite` first: nothing may be there, or only this placement's own file left by a restart, and then nothing is placed. The rename itself refuses to replace (`renameat2` `RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link and an unlink. A file that came after the check is kept and is a `guard` Step.
+- **Held by:** the Media path is loaded, asked before the copy and again right before the rename. `guard::overwrite` first: nothing may be there, or only this placement's own file left by a restart, and then nothing is placed. The rename itself refuses to replace (`renameat2` `RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link and an unlink. A file that came after the check is kept and is a `guard` Step.
 - **Tests:**
   - `placer`: `a_file_already_at_the_destination_is_never_replaced`, `without_a_noreplace_rename_it_links_and_still_never_replaces`, `with_neither_nothing_is_placed`
   - `a_file_put_at_the_destination_after_the_check_is_kept`
   - `a_placement_cut_short_finishes_and_a_strangers_file_is_kept`
-  - `nothing_is_placed_in_an_absent_media_path`
+  - `unmounted_disk.rs`: `a_finished_download_waits_for_the_disk_and_is_placed_once_it_is_back`, `a_disk_that_goes_while_a_file_is_placed_gives_it_no_final_name`
 
 **Replace under the same name:** `guard::overwrite` → `Overwrite::Retire`, then `guard::replace` in the Placer's `retire`
 - **Starts from:** Place of a Job whose new file takes the name of the Parts' own file.
@@ -70,7 +70,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Replace a film's pieces under their names:** `Engine::replace_pieces` → `guard::replace_all`
 - **Starts from:** Place of a Job whose new pieces take the old pieces' names.
 - **Can touch:** those pieces.
-- **Held by:** each new piece waits under its placing name until every piece is placed. Then every old piece is checked as `replace` does, before any is renamed over.
+- **Held by:** each new piece waits under its placing name until every piece is placed. Then the Media path is checked loaded once more, and every old piece as `replace` does, before any is renamed over.
 - **Tests:** `pieces.rs`: `an_upgrade_in_pieces_under_the_same_names_replaces_both`, `a_piece_that_fails_to_place_leaves_every_old_piece`, `a_piece_changed_since_the_check_leaves_every_old_piece`
 
 ### Removing what a person asks to remove
@@ -80,7 +80,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** the Title's live media files.
 - **Held by:**
   - refused in Shadow, its plan too;
-  - an absent Media path of its files refuses the whole removal, its plan too;
+  - a Media path of its files that is not loaded refuses the whole removal, its plan too;
   - then the Guard: a refused file stays on disk and is named in `kept`, in the plan too, and the Title is removed all the same;
   - an apply carrying its plan's `deletes_files` refuses, removing nothing, when deleting changed since.
 - **Tests:**
@@ -89,13 +89,13 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - `a_file_known_under_two_titles_is_never_deleted`
   - `removing_a_title_deletes_nothing_in_a_media_path_that_now_overlaps_an_own_folder`
   - `removing_a_title_follows_no_symlink_out_of_the_media_path`
-  - `removing_a_title_from_an_absent_media_path_is_refused`
+  - `an_absent_media_path_takes_no_removal_that_deletes`
   - `shadow_read_only.rs`: `in_shadow_a_removal_that_deletes_files_is_refused`
 
 **Delete a season not wanted:** `Engine::save_title` → `clear_files` → `guard::clear`, `guard::delete`
 - **Starts from:** `title_save` naming the season.
 - **Can touch:** the live media files of its episodes, except one that also holds an episode of a season that stays.
-- **Held by:** refused in Shadow, for a season still wanted, and while a Media path of its files is absent, its plan too. Then the Guard: a refused file stays on disk and is named in `kept`.
+- **Held by:** refused in Shadow, for a season still wanted, and while a Media path of its files is not loaded, its plan too. Then the Guard: a refused file stays on disk and is named in `kept`.
 - **Tests:** `title_save.rs`: `deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares`, `a_season_still_wanted_is_not_deleted`, `in_shadow_a_save_refuses_a_move_and_a_deletion`
 
 **Keep this on a duplicate:** `Engine::keep_file` → `doctor::keep` → `guard::clear` for a held file, `guard::clear_unrecorded` for a second video; `guard::delete` after the commit
@@ -300,8 +300,8 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Because:** Config is checked when it changes, but a symlink can be repointed any time, and text misses a case-insensitive spelling of the same folder.
 **Revisit if:** people need nested Media paths, such as one per Kind under a whole-disk Media path.
 
-### One rule, read from the disk, says a Media path is absent: for the scan, the Guard and removal
-**Chose:** `absent`, asked each time a scan runs and each time a Guard is built. A Media path is absent when its folder does not exist or does not list. It is also absent when media files are recorded there and it lists only hidden names and entries whose metadata does not read, such as a dangling symlink. Empty with nothing recorded is present.
-**Over:** the Guard refusing only while the scan's `empty` refusal is kept; each caller reading the folder its own way.
-**Because:** a drive that drops between scans would get its next placement written into the bare mount point, and that file then hides the empty folder from the next scan too. A bare mount point can hold hidden names and symlinks into the drive that is not mounted. Every new Media path starts empty and has nothing to lose.
-**Revisit if:** a person keeps a Media path empty on purpose while files are recorded there; `library_scan` with `confirm_gone` clears that today.
+### One rule, read from the disk, says a Media path is loaded: for the scan, the Guard and starting a download
+**Chose:** a Media path is loaded when its folder lists and one media file recorded there is on disk (`absent.rs`). With nothing recorded, the folder alone decides. The file found last is tried first, so a healthy Media path costs one existence check. The answer (`Looks`) stands 30 seconds, and an hour for starting a download. The Placer asks again right before the final name, whatever the last answer was.
+**Over:** an empty folder as the only sign; a share of files that may be missing; a marker file in the Media path; the filesystem's id.
+**Because:** one stray file in a bare mount point made the folder read as not empty, and a new file was then written under the mount. A share refuses deletions a person meant. A person may delete a marker file, and a network or union mount gives no steady id. The recorded files are facts Bowerbird already has. Every new Media path starts empty and has nothing to lose.
+**Revisit if:** a union filesystem loses one branch and its files read gone while another branch still holds one.

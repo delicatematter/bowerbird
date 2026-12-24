@@ -1081,6 +1081,9 @@ const NOT_USED_FOR: &str = "Tracker not used for it";
 /// The reason of a Feed reject naming an episode the source did not list at the poll.
 const NOT_LISTED_THEN: &str = "Source did not list it";
 
+/// The reason of a Feed reject for a Title whose Media path was not loaded at the poll.
+const NOT_LOADED_THEN: &str = "Media path not loaded";
+
 /// One row before it is served: one film, or a run of episodes.
 struct Group {
     first: Key,
@@ -1159,9 +1162,13 @@ impl Group {
                 (Some(BowerbirdNothing::NotSeen { verdict: None }), pending)
             }
             // Passed over first: such a Release was never judged.
-            Some(WhyNothing::Feed(reject)) if reject.passed_over || reject.not_listed => {
+            Some(WhyNothing::Feed(reject))
+                if reject.passed_over || reject.not_listed || reject.not_loaded =>
+            {
                 let reason = if reject.passed_over {
                     NOT_USED_FOR
+                } else if reject.not_loaded {
+                    NOT_LOADED_THEN
                 } else {
                     NOT_LISTED_THEN
                 };

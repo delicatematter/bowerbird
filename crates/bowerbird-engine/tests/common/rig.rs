@@ -2,6 +2,7 @@
 
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::UserId;
@@ -95,6 +96,31 @@ impl Rig {
     pub async fn pace(&self, at: i64) {
         self.engine.pace_at(at).await;
         self.engine.tick_at(at).await.unwrap();
+    }
+
+    /// The Job and Task workers' rounds, once a second, for `seconds`.
+    pub async fn work(&self, seconds: u64) {
+        let engine = &self.engine;
+        let working = async {
+            let mut every = tokio::time::interval(Duration::from_secs(1));
+            loop {
+                tokio::join!(
+                    async {
+                        while tokio::time::timeout(Duration::from_secs(5), engine.run_tasks())
+                            .await
+                            .is_err()
+                        {}
+                    },
+                    async {
+                        for _ in 0..5 {
+                            engine.tick().await.unwrap();
+                            every.tick().await;
+                        }
+                    }
+                );
+            }
+        };
+        let _: Result<(), _> = tokio::time::timeout(Duration::from_secs(seconds), working).await;
     }
 
     pub async fn tick(&self) {

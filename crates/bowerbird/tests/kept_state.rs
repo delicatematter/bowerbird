@@ -280,7 +280,13 @@ fn old_names_copy() -> tempfile::TempDir {
     }
     let dump = std::fs::read_to_string(fixture().join("store.sql")).unwrap();
     let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
-    db.execute_batch(&dump).unwrap();
+    db.execute_batch(&moved_library(dir.path(), &dump)).unwrap();
+    let library = dir.path().join("state/config/library/library.yaml");
+    let yaml = std::fs::read_to_string(&library).unwrap();
+    // A setting since removed: its file still loads.
+    let yaml = format!("ask_when_missing_more_than: 25%\n{yaml}");
+    std::fs::write(&library, moved_library(dir.path(), &yaml)).unwrap();
+    lay_out(dir.path(), &db);
     // Overdue Schedules run at start and would add Jobs, Warnings and Events, or prune them,
     // as the fixture ages; this copy's never come due.
     db.execute(
@@ -298,6 +304,32 @@ fn old_names_copy() -> tempfile::TempDir {
     std::fs::create_dir_all(dir.path().join("cache")).unwrap();
     seal_moved_secrets(dir.path());
     dir
+}
+
+/// `text` with the fixture's Library in `dir`.
+fn moved_library(dir: &Path, text: &str) -> String {
+    let library = dir.join("library");
+    text.replace(
+        "/tmp/bowerbird-kept-state/library",
+        library.to_str().unwrap(),
+    )
+}
+
+/// The Library's disk: every live media file, empty.
+fn lay_out(dir: &Path, db: &rusqlite::Connection) {
+    let mut live = db
+        .prepare(
+            "SELECT media_path_id || '/' || path FROM media_file
+             WHERE json_extract(body, '$.gone_at') IS NULL
+               AND json_extract(body, '$.replaced_by') IS NULL",
+        )
+        .unwrap();
+    let live = live.query_map([], |row| row.get::<_, String>(0)).unwrap();
+    for file in live {
+        let file = dir.join("library").join(file.unwrap());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, b"").unwrap();
+    }
 }
 
 /// The fixture's Secrets are sealed with age, which this build does not read: a person
@@ -757,7 +789,7 @@ async fn a_newer_build_reads_every_kept_row() {
             (id, &media_path["placement"], path)
         })
         .collect();
-    let base = "/tmp/bowerbird-kept-state/library";
+    let base = dir.path().join("library").display().to_string();
     let standup = json!([
         {"kind": "film", "tags": ["standup"]},
         {"kind": "show", "tags": ["standup"]},

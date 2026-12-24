@@ -674,7 +674,7 @@ pub fn adopt_kept_of(library_config: LibraryConfig) -> want::AdoptKeptOf {
         let Some(library) = library_config.library() else {
             return Ok(());
         };
-        let guard = Guard::new(connection, library, library_config.own_folders())?;
+        let guard = Guard::new(connection, library, &library_config)?;
         adopt_kept(connection, &guard, title_id)
     })
 }

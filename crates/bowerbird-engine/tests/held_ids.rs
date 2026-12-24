@@ -20,10 +20,9 @@ use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{
-    ExternalIds, KeptApart, Kind, OperationError, PartState, Percent, Scope, Selection, Title,
-    Warning, WarningKind,
+    ExternalIds, KeptApart, Kind, OperationError, PartState, Scope, Selection, Title, Warning,
+    WarningKind,
 };
-use bowerbird_library::LibraryConfig;
 use bowerbird_wants::want::{self, Commit, NewWant};
 use common::{Rig, WEEK, World, now};
 use futures::FutureExt as _;
@@ -652,12 +651,7 @@ async fn a_moved_episode_the_want_takes_is_missing_and_an_unlisted_one_stays_ski
 /// leaves it `skipped`: nothing a person let go turns back on.
 #[tokio::test(start_paused = true)]
 async fn a_moved_episode_whose_file_a_person_let_go_stays_skipped() {
-    let mut world = World::new();
-    let mut libraries = (*common::library(&[("films", world.path("films"))])).clone();
-    for library in libraries.values_mut() {
-        library.ask_when_missing_more_than = Percent::whole(100);
-    }
-    world.library_config = LibraryConfig::new(tokio::sync::watch::channel(Arc::new(libraries)).1);
+    let world = World::new();
     let gone = THEIRS.replace("S01E02", "S01E04");
     video(&world, THEIRS);
     video(&world, &gone);

@@ -27,7 +27,6 @@ use bowerbird_library::{
     ScanRefusalCause,
 };
 use common::{Rig, World, hd};
-use serde_json::json;
 use tokio::sync::watch;
 
 const SAMPLE: &[u8] = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv");
@@ -86,7 +85,7 @@ impl Deref for Lib {
 impl Lib {
     /// Media paths `films` (every film and show placed there) and `other`; a placed film
     /// and episode from Downloads, an adopted film and episode, and [`STAYS`].
-    async fn new(max_gone_percent: u8) -> Self {
+    async fn new() -> Self {
         let mut world = World::with_media_paths(|dir| {
             vec![("films", dir.join("films")), ("other", dir.join("other"))]
         });
@@ -96,11 +95,7 @@ impl Lib {
             ("films", world.path("films")),
             ("other", world.path("other")),
         ];
-        let mut libraries = (*common::library(&media_paths)).clone();
-        for library in libraries.values_mut() {
-            library.ask_when_missing_more_than = bowerbird_core::Percent::whole(max_gone_percent);
-        }
-        let libraries = watch::channel(Arc::new(libraries)).1;
+        let libraries = watch::channel(common::library(&media_paths)).1;
         world.library_config = LibraryConfig::new(libraries).with_own_folders(own_folders);
         let found: Vec<Release> = [PLACED_FILM, PLACED_EPISODE]
             .iter()
@@ -238,48 +233,6 @@ impl Lib {
         kept
     }
 
-    /// Paths whose live row reads not found.
-    async fn not_found(&self) -> Vec<String> {
-        self.store
-            .call(|c| {
-                let mut statement = c.prepare(
-                    "SELECT path FROM media_file WHERE json_extract(body, '$.not_found') = 1
-                     ORDER BY path",
-                )?;
-                let rows = statement.query_map([], |row| row.get(0))?;
-                Ok(rows.collect::<Result<Vec<String>, _>>()?)
-            })
-            .await
-            .unwrap()
-    }
-
-    /// Every Part's state and every Want's done time, then each Job's
-    /// `[id, state, placed]` as `job_list` serves it: what a pairing must leave as it was.
-    async fn standing(&self) -> (Vec<(String, String)>, serde_json::Value) {
-        let states = self
-            .store
-            .call(|c| {
-                let mut statement = c.prepare(
-                    "SELECT id, json_extract(body, '$.state') FROM part
-                     UNION ALL
-                     SELECT id, coalesce(json_extract(body, '$.done_at'), 'open') FROM want
-                     ORDER BY 1",
-                )?;
-                let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-                Ok(rows.collect::<Result<Vec<(String, String)>, _>>()?)
-            })
-            .await
-            .unwrap();
-        let listed = self.call("job_list", json!({})).await;
-        let placed = listed["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|job| json!([job["id"], job["state"], job["placed"]]))
-            .collect();
-        (states, placed)
-    }
-
     /// Every Event's name since `events` subscribed.
     fn names(
         events: &mut tokio::sync::broadcast::Receiver<bowerbird_core::LoggedEvent>,
@@ -300,8 +253,7 @@ fn file_name(path: &str) -> &str {
 /// nothing adopted, gone or refused.
 #[tokio::test(start_paused = true)]
 async fn a_moved_or_renamed_file_keeps_its_record() {
-    // 4 of 5 files renamed at once is past `ask_when_missing_more_than` unless they follow.
-    let mut lib = Lib::new(10).await;
+    let mut lib = Lib::new().await;
     let before = lib.kept().await;
     assert_eq!(
         before[0].quality["codec"], "h265",
@@ -413,76 +365,12 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
     );
 }
 
-/// Under a refusal, pairs found and Not found marks are kept. Nothing
-/// becomes gone and nothing is adopted. The placed film and episode are renamed while the
-/// adopted film is away, which alone is past `ask_when_missing_more_than`. The scan is refused, yet both
-/// records follow their files. Once the adopted film is back, a scan changes nothing more.
-#[tokio::test(start_paused = true)]
-async fn a_file_paired_during_a_refused_scan_keeps_its_record() {
-    let mut lib = Lib::new(10).await;
-    let before = lib.kept().await;
-    let standing = lib.standing().await;
-    assert!(
-        standing
-            .1
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|job| job[2] == "held"),
-        "{standing:#?}"
-    );
-    lib.shift(0, "films", "Arrow Lake (2019)/Arrow Lake.mkv");
-    lib.shift(1, "films", "Glass Harbour/Season 01/Glass Harbour 1x01.mkv");
-    let away = lib.path("films").join(&lib.at[2].1);
-    let outside = lib.path("outside.mkv");
-    std::fs::rename(&away, &outside).unwrap();
-
-    let refused = lib.scan().await;
-    let films = &refused["films"];
-    assert!(
-        matches!(
-            films.refused.as_ref().map(|r| &r.cause),
-            Some(ScanRefusalCause::TooManyGone(_))
-        ),
-        "{refused:#?}"
-    );
-    assert_eq!(films.moved, 2, "{refused:#?}");
-    assert_eq!(
-        lib.kept_of(&[0, 1, 3]).await,
-        [&before[0], &before[1], &before[3]].map(Clone::clone),
-        "the moved files' rows at their new paths"
-    );
-    assert_eq!(lib.not_found().await, [ADOPTED_FILM], "only the one away");
-    assert_eq!(lib.standing().await, standing);
-    assert_eq!(lib.open_warnings(WarningKind::FileGone).await, []);
-    assert_eq!(lib.live().await.len(), 5, "nothing adopted");
-
-    std::fs::rename(&outside, &away).unwrap();
-    let settled = lib.scan().await;
-    let films = &settled["films"];
-    assert_eq!(
-        (
-            films.refused.as_ref(),
-            films.moved,
-            films.gone,
-            films.adopted
-        ),
-        (None, 0, 0, 0),
-        "{settled:#?}"
-    );
-    assert_eq!(lib.kept().await, before, "the same rows");
-    assert_eq!(lib.not_found().await, Vec::<String>::new());
-    assert_eq!(lib.standing().await, standing);
-    assert_eq!(lib.open_warnings(WarningKind::FileGone).await, []);
-    assert_eq!(lib.live().await.len(), 5);
-}
-
 /// Every file moved out of one Media path into another: the emptied one stays refused and
 /// the other adopts none of its files, so each Title still holds one. `confirm_gone` then
 /// lets each record follow its file.
 #[tokio::test(start_paused = true)]
 async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
-    let mut lib = Lib::new(10).await;
+    let mut lib = Lib::new().await;
     let before = lib.kept().await;
     for (which, to) in [
         "Arrow Lake (2019)/Arrow Lake.mkv",
@@ -548,7 +436,7 @@ async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
 /// nothing.
 #[tokio::test(start_paused = true)]
 async fn what_is_not_the_same_file_is_gone_and_a_gone_one_found_comes_back() {
-    let mut lib = Lib::new(100).await;
+    let mut lib = Lib::new().await;
     let before = lib.kept().await;
     let film = lib.path("films").join(&lib.at[0].1);
     let bytes = std::fs::read(&film).unwrap();
@@ -661,7 +549,7 @@ const UPGRADE: &str = "Brass Kite (2011)/Brass.Kite.2011.1080p.BluRay.x264-NEW.m
 #[tokio::test(start_paused = true)]
 async fn an_outside_upgrade_is_not_refused_as_unmounted() {
     for (case, imported) in [("scanned", false), ("imported first", true)] {
-        let lib = Lib::new(10).await;
+        let lib = Lib::new().await;
         std::fs::remove_file(lib.path("films").join(&lib.at[2].1)).unwrap();
         if imported {
             import_upgrade(&lib).await;
@@ -745,49 +633,31 @@ async fn import_upgrade(lib: &Lib) {
     );
 }
 
-/// Only a new file for the same Part excuses a gone one, and an upgrade its own file only,
-/// an imported one too. Each case deletes files and writes one new file: the
-/// scan still refuses, adopting nothing and marking nothing gone.
+/// With no recorded file left, only a new file for one of their Parts shows the disk is there:
+/// a film of another Title or the next episode of the same show does not. The scan refuses,
+/// adopting nothing and marking nothing gone.
 #[tokio::test(start_paused = true)]
-async fn a_new_file_for_another_part_does_not_excuse_a_gone_one() {
-    let cases = [
-        // A film of another Title.
+async fn a_new_file_for_another_part_does_not_show_the_disk_is_there() {
+    for (case, new) in [
         (
             "unrelated",
-            &[2][..],
             "Iron Meadow (2015)/Iron.Meadow.2015.1080p.BluRay.x264-NEW.mkv",
-            false,
-            (1, 5),
         ),
-        // The next episode of the same show, in the same folder.
         (
             "next episode",
-            &[3],
             "Copper Fields/Season 01/Copper.Fields.S01E02.720p.HDTV.x264-NEW.mkv",
-            false,
-            (1, 5),
         ),
-        // Most of the Media path lost.
-        ("emptied", &[0, 1, 2, 3], UPGRADE, false, (3, 5)),
-        ("emptied, imported", &[0, 1, 2, 3], UPGRADE, true, (3, 6)),
-    ];
-    for (case, deleted, new, imported, counted) in cases {
-        let lib = Lib::new(10).await;
-        for &which in deleted {
-            std::fs::remove_file(lib.path("films").join(&lib.at[which].1)).unwrap();
-        }
-        if imported {
-            import_upgrade(&lib).await;
-        } else {
-            lib.write("films", new, &video(100.0, 999));
-        }
+    ] {
+        let lib = Lib::new().await;
+        std::fs::remove_dir_all(lib.path("films")).unwrap();
+        lib.write("films", new, &video(100.0, 999));
         let live = lib.live().await;
         let scanned = lib.scan().await;
-        let refused = scanned["films"].refused.as_ref();
-        let Some(ScanRefusalCause::TooManyGone(counts)) = refused.map(|r| &r.cause) else {
-            panic!("{case}: {:#?}", scanned["films"]);
-        };
-        assert_eq!((counts.gone, counts.recorded), counted, "{case}");
+        assert_eq!(
+            scanned["films"].refused.as_ref().map(|r| &r.cause),
+            Some(&ScanRefusalCause::NoneFound { recorded: 5 }),
+            "{case}"
+        );
         assert_eq!(
             lib.live().await,
             live,

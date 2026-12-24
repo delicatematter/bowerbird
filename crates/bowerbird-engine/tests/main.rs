@@ -110,6 +110,7 @@ mod tracker_lines;
 mod tracker_rules;
 mod unanswered;
 mod unlisted_episodes;
+mod unmounted_disk;
 mod unreadable_downloads;
 mod waking;
 mod want_cards;

@@ -387,6 +387,28 @@ impl World {
             .unwrap()
     }
 
+    /// A film held in `media_path` with no Want, so the Media path stays loaded when a test
+    /// deletes its own files there.
+    pub async fn another_film_stays(&self, media_path: &'static str) {
+        self.store
+            .call(move |c| {
+                let ids = ExternalIds::default();
+                let title = want::title_for(c, Kind::Film, "Still Water", Some(1998), &ids)?;
+                let part = want::film_part(c, &title.unwrap().0)?;
+                want::set_part_state(c, &part, PartState::Available)?;
+                let path = "Still Water (1998)/Still Water (1998).mkv";
+                hold(c, &part, media_path, path, 0, r#"{"resolution":"1080p"}"#)
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Every look at a Media path was made `seconds` earlier.
+    pub fn age_looks(&self, seconds: u64) {
+        let by = std::time::Duration::from_secs(seconds);
+        self.library_config.looks().age(by);
+    }
+
     /// A Want for the film under `profile`, matched the way a metadata source leaves it:
     /// one Part in `state`, `running` minutes long when known.
     pub async fn matched_film(
@@ -581,7 +603,6 @@ pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Libra
                 },
             })
             .collect(),
-        ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
         default_for_films: None,
         default_for_shows: None,
     };
@@ -612,8 +633,21 @@ pub fn indexers(all: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Arc<Indexers> {
     Arc::new(move || all.clone())
 }
 
-/// A live media file of `part_id`, as a placement records one; `quality` is its JSON.
+/// A live media file of `part_id`, as a placement records one, on disk; `quality` is its JSON.
 pub fn hold(
+    connection: &rusqlite::Connection,
+    part_id: &PartId,
+    media_path: &str,
+    path: &str,
+    bytes: u64,
+    quality: &str,
+) -> Result<MediaFileId, StoreError> {
+    on_disk(connection, media_path, path);
+    recorded(connection, part_id, media_path, path, bytes, quality)
+}
+
+/// [`hold`] with no file on disk.
+pub fn recorded(
     connection: &rusqlite::Connection,
     part_id: &PartId,
     media_path: &str,
@@ -633,6 +667,17 @@ pub fn hold(
             )
         },
     )
+}
+
+/// Writes an empty file at `path` in the World's folder `media_path`, unless one is there: a
+/// Media path with none of its recorded files on disk is not loaded.
+pub fn on_disk(connection: &rusqlite::Connection, media_path: &str, path: &str) {
+    let store = Path::new(connection.path().unwrap());
+    let file = store.parent().unwrap().join(media_path).join(path);
+    if !file.exists() {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, b"").unwrap();
+    }
 }
 
 /// The Job and steps of a `job_get` answer.

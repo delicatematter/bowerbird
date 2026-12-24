@@ -2,14 +2,16 @@ use std::sync::Arc;
 
 use bowerbird_core::{KindReceiver, Library};
 
+use crate::absent::Looks;
 use crate::own_folders::OwnFolders;
 
-/// One handle because the Guard needs the Library and the Own folders together. Cheap to
-/// clone.
+/// One handle because the Guard needs the Library, the Own folders and the last look at each
+/// Media path together. Cheap to clone; every clone shares the looks.
 #[derive(Clone)]
 pub struct LibraryConfig {
     libraries: KindReceiver<Library>,
     own_folders: OwnFolders,
+    looks: Looks,
     on_disk: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
@@ -18,6 +20,7 @@ impl LibraryConfig {
         Self {
             libraries,
             own_folders: OwnFolders::default(),
+            looks: Looks::default(),
             on_disk: Arc::new(|| false),
         }
     }
@@ -41,6 +44,10 @@ impl LibraryConfig {
 
     pub fn own_folders(&self) -> &OwnFolders {
         &self.own_folders
+    }
+
+    pub fn looks(&self) -> &Looks {
+        &self.looks
     }
 
     /// The one Library, as Config holds it now.

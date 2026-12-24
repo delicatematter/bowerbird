@@ -22,11 +22,9 @@ use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, OperationError, PartState, Release, WarningKind,
 };
 use bowerbird_files::placer::FilePlacer;
-use bowerbird_library::LibraryConfig;
 use bowerbird_wants::want;
 use common::{Rig, World, levels, release_gb};
 use serde_json::{Value, json};
-use tokio::sync::watch;
 
 const MINUTE: u32 = 60;
 
@@ -72,13 +70,7 @@ impl Deref for Library {
 impl Library {
     /// `films` holds `files` (relative path, bytes); a Tracker finds `releases`.
     async fn new(files: &[(&str, Vec<u8>)], releases: Vec<Release>) -> Self {
-        let mut world = World::new();
-        // A scan may find the one broken file gone.
-        let mut libraries = (*common::library(&[("films", world.path("films"))])).clone();
-        for library in libraries.values_mut() {
-            library.ask_when_missing_more_than = bowerbird_core::Percent::whole(100);
-        }
-        world.library_config = LibraryConfig::new(watch::channel(Arc::new(libraries)).1);
+        let world = World::new();
         // A held 1080p file has something to upgrade to.
         let profile = json!({ "hd": levels(&["2160p", "1080p"]) });
         let rig = Rig::with(world, profile, |plugins| {
@@ -419,7 +411,13 @@ async fn a_canceled_want_leaves_the_broken_files_warning_until_fetched_gone_or_w
                 library.film_arrives().await;
                 continue;
             }
-            "gone" => std::fs::remove_file(&short).unwrap(),
+            "gone" => {
+                let other = library.path("films/Still Water (1998)");
+                std::fs::create_dir(&other).unwrap();
+                std::fs::write(other.join("Still Water (1998).mkv"), mkv(98 * MINUTE)).unwrap();
+                library.another_film_stays("films").await;
+                std::fs::remove_file(&short).unwrap();
+            }
             _ => std::fs::write(&short, mkv(98 * MINUTE)).unwrap(),
         }
         library.scan().await;

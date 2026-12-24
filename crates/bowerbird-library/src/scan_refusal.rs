@@ -7,20 +7,27 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, Percent, WarningKind};
+use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningKind};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::absent::Absent;
+use crate::media_file;
+
 /// Why a scan refused a Media path.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum ScanRefusalCause {
-    /// More of its media files are missing than the Library's `ask_when_missing_more_than` allows.
-    TooManyGone(GoneCounts),
-    /// It holds nothing, yet media files are recorded there: an unmounted disk.
-    Empty(GoneCounts),
+    /// Its folder reads and holds none of the media files recorded there: an unmounted disk.
+    // An older build stored `empty`, and `too_many_gone` for a Media path with some files left:
+    // that one is found loaded at the first look.
+    #[serde(alias = "empty", alias = "too_many_gone")]
+    NoneFound {
+        /// Media files recorded there.
+        recorded: u32,
+    },
     /// Its folder does not exist.
     Missing,
     /// Bowerbird may not read it.
@@ -29,18 +36,6 @@ pub enum ScanRefusalCause {
     Overlap,
     /// Bowerbird failed while scanning it; the log says why.
     Failed,
-}
-
-/// The files behind a `too_many_gone` or `empty` refusal.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct GoneCounts {
-    /// Media files missing from disk, less those whose every Part got a new file in the
-    /// same scan.
-    pub gone: u32,
-    /// Media files recorded in the Media path.
-    pub recorded: u32,
-    /// The Library's `ask_when_missing_more_than` when it refused. Kept under its older name: stored refusals hold it.
-    pub max_gone: Percent,
 }
 
 /// Why a scan refused a Media path, changing nothing in it.
@@ -81,9 +76,11 @@ impl ScanRefusal {
     /// The operation's error when every Media path refused.
     pub(crate) fn error(&self, media_path_id: &MediaPathId) -> OperationError {
         let kind = match self.cause {
-            ScanRefusalCause::TooManyGone(_) | ScanRefusalCause::Overlap => ErrorKind::Conflict,
+            ScanRefusalCause::Overlap => ErrorKind::Conflict,
             ScanRefusalCause::Missing => ErrorKind::NotFound,
-            ScanRefusalCause::Empty(_) | ScanRefusalCause::Unreadable => ErrorKind::Unavailable,
+            ScanRefusalCause::NoneFound { .. } | ScanRefusalCause::Unreadable => {
+                ErrorKind::Unavailable
+            }
             ScanRefusalCause::Failed => ErrorKind::Internal,
         };
         OperationError::new(kind, format!("media path {media_path_id}: {}", self.reason))
@@ -100,40 +97,27 @@ struct KeptRefusal {
     refusal: ScanRefusal,
 }
 
-/// Bodies kept by an older build hold `max_gone_percent: 10`; they read as `max_gone: "10%"`, and
-/// the Media path's next scan overwrites or drops them.
 fn decode_kept(media_path_id: &str, body: &str) -> Result<KeptRefusal, StoreError> {
-    let table = "library_scan_refusal";
-    let body: serde_json::Value = record::decode(table, media_path_id, body)?;
-    let body = rewrite_max_gone_percent(&body).unwrap_or(body);
-    record::decode(table, media_path_id, &body.to_string())
+    record::decode("library_scan_refusal", media_path_id, body)
 }
 
-/// `None` without the old key, or with a value that is not a number 0 or more.
-fn rewrite_max_gone_percent(item: &serde_json::Value) -> Option<serde_json::Value> {
-    let mut item = item.clone();
-    let map = item.as_object_mut()?;
-    let percent = map
-        .remove("max_gone_percent")?
-        .as_f64()
-        .and_then(Percent::new)?;
-    map.insert("max_gone".to_owned(), percent.to_string().into());
-    Some(item)
-}
-
-fn kept_refusals(connection: &Connection) -> Result<Vec<(MediaPathId, KeptRefusal)>, StoreError> {
-    let mut statement =
-        connection.prepare("SELECT media_path_id, body FROM library_scan_refusal")?;
-    let rows = statement.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    let mut kept = Vec::new();
-    for row in rows {
-        let (media_path_id, body) = row?;
-        let refusal = decode_kept(&media_path_id, &body)?;
-        kept.push((MediaPathId::new(media_path_id), refusal));
-    }
-    Ok(kept)
+/// The kept refusal of the Media path while it is at `path`.
+fn kept_of(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &Path,
+) -> Result<Option<ScanRefusal>, StoreError> {
+    let body = connection
+        .query_row(
+            "SELECT body FROM library_scan_refusal WHERE media_path_id = ?1",
+            [media_path_id.as_str()],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    let kept = body.map(|body| decode_kept(media_path_id.as_str(), &body));
+    Ok((kept.transpose()?)
+        .filter(|kept| kept.path == path)
+        .map(|kept| kept.refusal))
 }
 
 /// Keeps the refusal and raises a `scan_refused` Warning, unless one with the same cause is
@@ -146,17 +130,7 @@ pub(crate) fn refused(
     refusal: &ScanRefusal,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let transaction = connection.transaction()?;
-    let before = transaction
-        .query_row(
-            "SELECT body FROM library_scan_refusal WHERE media_path_id = ?1",
-            [media_path_id.as_str()],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-        .map(|body| decode_kept(media_path_id.as_str(), &body))
-        .transpose()?
-        .filter(|kept| kept.path == path)
-        .map(|kept| kept.refusal);
+    let before = kept_of(&transaction, media_path_id, path)?;
     let kept = KeptRefusal {
         path: path.to_path_buf(),
         refusal: refusal.clone(),
@@ -204,6 +178,56 @@ pub(crate) fn refused(
     )?);
     transaction.commit()?;
     Ok(logged)
+}
+
+/// The Media path is not loaded: keeps the refusal a scan makes of it, raises its Warning, and
+/// shows its files as not found. An unreadable one says nothing of where its files are. Run it
+/// under the store's lock.
+pub fn refuse_absent(
+    connection: &mut Connection,
+    media_path_id: &MediaPathId,
+    path: &Path,
+    absent: &Absent,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    if !matches!(absent, Absent::Unreadable { .. }) {
+        let live = media_file::live_paths(connection, media_path_id)?;
+        media_file::set_not_found(connection, media_path_id, &live.into_iter().collect())?;
+    }
+    refused(connection, media_path_id, path, &absent_refusal(absent))
+}
+
+pub(crate) fn absent_refusal(absent: &Absent) -> ScanRefusal {
+    let (cause, hint) = match absent {
+        Absent::Missing { .. } => (ScanRefusalCause::Missing, CHECK_PATH),
+        Absent::Unreadable { .. } => (ScanRefusalCause::Unreadable, CHECK_PATH),
+        &Absent::NoneFound { recorded, .. } => {
+            let recorded = u32::try_from(recorded).unwrap_or(u32::MAX);
+            let hint = "check the Media path is mounted, or run library_scan with \
+                        confirm_gone: true if its files are really gone";
+            (ScanRefusalCause::NoneFound { recorded }, hint)
+        }
+    };
+    ScanRefusal::new(cause, absent.to_string(), hint)
+}
+
+const CHECK_PATH: &str = "check the Media path's path exists and Bowerbird may read it";
+
+/// The start of the hint on every refusal of a Media path that is not loaded.
+pub const CHECK_MOUNTED: &str = "check the Media path is mounted";
+
+/// The Media path is loaded: [`close`], if it was kept as not loaded. `None` if it was not.
+pub fn loaded_again(
+    connection: &mut Connection,
+    library: &Library,
+    media_path_id: &MediaPathId,
+) -> Result<Option<Vec<LoggedEvent>>, StoreError> {
+    let transaction = connection.transaction()?;
+    if !absent_by_refusal(&transaction, library)?.contains(media_path_id) {
+        return Ok(None);
+    }
+    let logged = close(&transaction, media_path_id)?;
+    transaction.commit()?;
+    Ok(Some(logged))
 }
 
 /// A scan of the Media path succeeded: closes its `scan_refused` Warning and drops its kept
@@ -263,18 +287,16 @@ pub(crate) fn kept(
     connection: &Connection,
     library: &Library,
 ) -> Result<BTreeMap<MediaPathId, ScanRefusal>, StoreError> {
-    Ok(kept_refusals(connection)?
-        .into_iter()
-        .filter(|(id, kept)| {
-            library
-                .media_path(id)
-                .is_some_and(|media_path| media_path.path == kept.path)
-        })
-        .map(|(id, kept)| (id, kept.refusal))
-        .collect())
+    let mut refusals = BTreeMap::new();
+    for media_path in &library.media_paths {
+        if let Some(refusal) = kept_of(connection, &media_path.id, &media_path.path)? {
+            refusals.insert(media_path.id.clone(), refusal);
+        }
+    }
+    Ok(refusals)
 }
 
-/// Media paths whose last scan refused them as Absent.
+/// The Media paths kept as not loaded.
 pub fn absent_by_refusal(
     connection: &Connection,
     library: &Library,
@@ -286,7 +308,7 @@ pub fn absent_by_refusal(
                 refusal.cause,
                 ScanRefusalCause::Missing
                     | ScanRefusalCause::Unreadable
-                    | ScanRefusalCause::Empty(_)
+                    | ScanRefusalCause::NoneFound { .. }
             )
         })
         .map(|(id, _)| id)
@@ -303,62 +325,26 @@ mod tests {
         decode_kept("standup", &body.to_string()).unwrap()
     }
 
-    fn counts(gone: u32, max_gone: u8) -> GoneCounts {
-        GoneCounts {
-            gone,
-            recorded: 100,
-            max_gone: Percent::whole(max_gone),
-        }
-    }
-
+    /// What older builds stored: every cause with its counts, and the two causes
+    /// `none_found` took over.
     #[test]
-    fn counts_only_on_the_causes_that_have_them() {
-        // The kept-state fixture's row, as 9e687df6 wrote it: every cause carried the counts,
-        // zero where unused. Its `max_gone_percent` is rewritten too, then ignored.
-        let missing = decoded(&json!({
-            "path": "/tmp/bowerbird-kept-state/library/standup", "at": "2026-12-13T20:46:06Z",
-            "cause": "missing", "reason": "the folder is not there",
-            "hint": "mount it, or change the Media path",
-            "gone": 0, "recorded": 0, "max_gone_percent": 0,
-        }));
-        assert_eq!(missing.refusal.cause, ScanRefusalCause::Missing);
-        let written = serde_json::to_value(&missing).unwrap();
-        for count in ["gone", "recorded", "max_gone_percent", "max_gone"] {
-            assert!(written.get(count).is_none(), "{written}");
-        }
-
-        let too_many = json!({
-            "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": "too_many_gone",
-            "reason": "11 of 100 media files are missing", "hint": "check it is mounted",
-            "gone": 11, "recorded": 100, "max_gone": "10%",
-        });
-        let kept = decoded(&too_many);
-        assert_eq!(
-            kept.refusal.cause,
-            ScanRefusalCause::TooManyGone(counts(11, 10))
-        );
-        assert_eq!(serde_json::to_value(&kept).unwrap(), too_many);
-    }
-
-    #[test]
-    fn a_limit_kept_before_1290_reads_as_max_gone() {
-        for (cause, gone) in [("too_many_gone", 11), ("empty", 100)] {
-            let before = json!({
-                "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": cause,
-                "reason": "media files are missing", "hint": "check it is mounted",
-                "gone": gone, "recorded": 100, "max_gone_percent": 10,
-            });
-            let kept = decoded(&before);
-            let counts = counts(gone, 10);
-            let expected = if cause == "empty" {
-                ScanRefusalCause::Empty(counts)
-            } else {
-                ScanRefusalCause::TooManyGone(counts)
-            };
-            assert_eq!(kept.refusal.cause, expected);
-            let written = serde_json::to_value(&kept).unwrap();
-            assert_eq!(written["max_gone"], "10%", "{written}");
-            assert!(written.get("max_gone_percent").is_none(), "{written}");
+    fn a_refusal_an_older_build_kept_still_reads() {
+        let none_found = ScanRefusalCause::NoneFound { recorded: 100 };
+        for (cause, reads) in [
+            ("missing", ScanRefusalCause::Missing),
+            ("empty", none_found.clone()),
+            ("too_many_gone", none_found),
+        ] {
+            for limit in [json!({"max_gone_percent": 10}), json!({"max_gone": "10%"})] {
+                let mut body = json!({
+                    "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": cause,
+                    "reason": "media files are missing", "hint": "check it is mounted",
+                    "gone": 11, "recorded": 100,
+                });
+                let limit = limit.as_object().unwrap().clone();
+                body.as_object_mut().unwrap().extend(limit);
+                assert_eq!(decoded(&body).refusal.cause, reads, "{body}");
+            }
         }
     }
 }

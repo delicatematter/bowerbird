@@ -8,7 +8,6 @@ use serde_json::Value;
 
 use crate::config::{ConfigKind, ValidationError, entry_field};
 use crate::id::{ConfigItemId, LibraryId, MediaPathId};
-use crate::size::Percent;
 use crate::storage::Storage;
 use crate::tag::Tag;
 use crate::title::{Kind, Title};
@@ -41,19 +40,12 @@ impl fmt::Display for LibraryPath {
 // Its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows", "ask_when_missing_more_than"]))]
+#[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows"]))]
 pub struct Library {
     /// Where the Library lives on disk, top first.
     ///
     /// A new Title goes to the first one with a placement rule it matches.
     pub media_paths: Vec<MediaPath>,
-    /// A scan asks first if more than this share of files are gone.
-    ///
-    /// Per Media path: the scan stops and asks you to confirm before removing them from the
-    /// library. This guards against a disk that is not mounted.
-    #[serde(default = "default_ask_when_missing_more_than")]
-    #[schemars(extend("maximum" = 100))]
-    pub ask_when_missing_more_than: Percent,
     /// Where a film goes when no rule takes it.
     ///
     /// Needed once there is a Media path; it may also be the default for shows. Until both
@@ -123,10 +115,6 @@ impl MediaPath {
     pub fn rule_for(&self, title: &Title) -> Option<&PlacementRule> {
         self.placement.iter().find(|rule| rule.matches(title))
     }
-}
-
-fn default_ask_when_missing_more_than() -> Percent {
-    Percent::whole(10)
 }
 
 impl Library {
@@ -199,7 +187,8 @@ impl ConfigKind for Library {
     const FOLDER: &'static str = "library";
     type Id = LibraryId;
 
-    /// What a scan did with files of no Title: each is a person's to import now.
+    /// What a scan did with files of no Title: each is a person's to import now. And the share
+    /// of files gone past which a scan asked first: it asks once none is left.
     fn rename_old_keys(item: &mut Value) {
         let Some(item) = item.as_object_mut() else {
             return;
@@ -208,6 +197,7 @@ impl ConfigKind for Library {
             "add_files_found_on_disk",
             "profile_for_files_found_on_disk",
             "get_new_episodes_of_shows_found_on_disk",
+            "ask_when_missing_more_than",
         ] {
             item.remove(gone);
         }
@@ -320,7 +310,6 @@ mod tests {
     fn library() -> Library {
         Library {
             media_paths: vec![media_path("films", "/films", Kind::Film)],
-            ask_when_missing_more_than: Percent::whole(10),
             default_for_films: None,
             default_for_shows: None,
         }

@@ -203,7 +203,7 @@ export function Warnings() {
   );
 }
 
-const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["30%", "130px", null, "130px", "260px"], narrow: ["28%", "17%", null, "19%", "20%"] };
+const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["24%", "130px", null, "130px", "360px"], narrow: ["28%", "17%", null, "19%", "20%"] };
 
 /** A Warning in one line: what it is about, what was found, and its answer at the end of the row. */
 function WarningLine({ warning, control }: { warning: WarningDetail; control: ReactNode }) {
@@ -526,7 +526,7 @@ function useAnswers(warning: WarningDetail) {
             </AnswerButton>
           );
         })}
-        {refusedPath && <ScanButton mediaPath={refusedPath} />}
+        {refusedPath && <ScanButton mediaPath={refusedPath} answers />}
         {unmatched && (
           <Link className="button" to={`/titles/${unmatched}`}>
             {MATCH_BY_HAND_LABEL}

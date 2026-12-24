@@ -13,7 +13,7 @@ use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{
     Announced, CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library,
     LibraryPath, Limit, LoggedEvent, MediaPath, Nudge, Numbering, Offset, Operation,
-    OperationError, Page, ParsedRelease, PartState, Percent, ReplacedFile, Resolution, Title, Want,
+    OperationError, Page, ParsedRelease, PartState, ReplacedFile, Resolution, Title, Want,
     WantState, WarningKind,
 };
 use bowerbird_profiles::parser::ShowParser;
@@ -41,7 +41,7 @@ use crate::media_file::{
 use crate::moved;
 use crate::re_added;
 use crate::recognize;
-use crate::scan_refusal::{self, GoneCounts, ScanRefusal, ScanRefusalCause};
+use crate::scan_refusal::{self, ScanRefusal, absent_refusal};
 use crate::unmatched;
 use crate::{episode_matcher, folder_id};
 
@@ -51,8 +51,7 @@ pub struct LibraryScanInput {
     /// Default: every Media path.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Mark files gone even past `ask_when_missing_more_than` or in an empty Media
-    /// path. Check the Media paths are mounted first.
+    /// Mark a Media path's files gone when none of them is there. Check it is mounted first.
     #[serde(default)]
     pub confirm_gone: bool,
 }
@@ -343,7 +342,6 @@ impl LibraryScan {
             let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
                 shows_only: library.takes_only(media_path, true),
-                ask_when_missing_more_than: library.ask_when_missing_more_than,
                 confirm_gone,
                 by: by.clone(),
             };
@@ -352,8 +350,7 @@ impl LibraryScan {
                 Some(why) => Err(Stopped::Refused(ScanRefusal::overlap(why.clone()))),
                 None => {
                     let awaiting = awaiting_confirm.remove(&media_path_id).unwrap_or_default();
-                    self.scan_media_path(&media_path_id, path.clone(), options, awaiting)
-                        .await
+                    self.scan_media_path(media_path, options, awaiting).await
                 }
             };
             let scanned_media_path = match stopped {
@@ -419,20 +416,6 @@ impl LibraryScan {
             tracing::error!(media_path = %media_path_id, %error, "keeping a scan's refusal");
         }
     }
-
-    async fn mark_all_not_found(&self, media_path_id: &MediaPathId) {
-        let id = media_path_id.clone();
-        let marked = self
-            .store
-            .call(move |connection| {
-                let live = media_file::live_paths(connection, &id)?;
-                media_file::set_not_found(connection, &id, &live.into_iter().collect())
-            })
-            .await;
-        if let Err(error) = marked {
-            tracing::error!(media_path = %media_path_id, %error, "marking files not found");
-        }
-    }
 }
 
 /// Why `scan_media_path` stopped short.
@@ -454,38 +437,6 @@ impl From<StoreError> for Stopped {
     fn from(error: StoreError) -> Self {
         OperationError::from(error).into()
     }
-}
-
-fn absent_refusal(absent: &Absent, ask_when_missing_more_than: Percent) -> ScanRefusal {
-    let reason = absent.to_string();
-    let hint = "check the Media path's path exists and Bowerbird may read it";
-    let cause = match absent {
-        Absent::Missing { .. } => ScanRefusalCause::Missing,
-        Absent::Unreadable { .. } => ScanRefusalCause::Unreadable,
-        &Absent::Empty { recorded, .. } => {
-            let cause = ScanRefusalCause::Empty(GoneCounts {
-                gone: count(recorded),
-                recorded: count(recorded),
-                max_gone: ask_when_missing_more_than,
-            });
-            let hint = format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true");
-            return ScanRefusal::new(cause, reason, &hint);
-        }
-    };
-    ScanRefusal::new(cause, reason, hint)
-}
-
-/// Keeps the refusal a scan makes of an absent Media path and raises its Warning, for an
-/// Import that found it absent. Run it under the store's lock.
-pub fn refuse_absent(
-    connection: &mut Connection,
-    media_path_id: &MediaPathId,
-    path: &Path,
-    absent: &Absent,
-    ask_when_missing_more_than: Percent,
-) -> Result<Vec<bowerbird_core::LoggedEvent>, StoreError> {
-    let refusal = absent_refusal(absent, ask_when_missing_more_than);
-    scan_refusal::refused(connection, media_path_id, path, &refusal)
 }
 
 /// One Media path's scan in [`Scanning`], with its `scan` Nudges. Ends even when the call is
@@ -531,7 +482,6 @@ impl Drop for InScan<'_> {
 
 #[derive(Debug, Clone, Default)]
 struct ScanOptions {
-    ask_when_missing_more_than: Percent,
     confirm_gone: bool,
     /// Every placement rule takes shows, so a video outside a show folder is unmatched, never
     /// a film.
@@ -542,11 +492,12 @@ struct ScanOptions {
 impl LibraryScan {
     async fn scan_media_path(
         &self,
-        media_path_id: &MediaPathId,
-        media_path: PathBuf,
+        media_path_config: &MediaPath,
         options: ScanOptions,
         awaiting: HashSet<LibraryPath>,
     ) -> Result<MediaPathScan, Stopped> {
+        let media_path_id = &media_path_config.id;
+        let media_path = media_path_config.path.clone();
         let started = Instant::now();
         let id = media_path_id.clone();
         let (recorded, known, recorded_bytes) = self
@@ -565,26 +516,44 @@ impl LibraryScan {
         let confirm_gone = options.confirm_gone;
         let reads = self.reads.clone();
         let walked = tokio::task::spawn_blocking(move || {
-            let top = match absent::top(&walk_media_path, recorded.len(), &reads) {
-                Ok(top) => top,
-                // Confirmed: every recorded file is marked gone.
-                Err(Absent::Empty { .. }) if confirm_gone => Vec::new(),
-                Err(absent) => return Err(absent),
-            };
-            let walked = walk(&walk_media_path, top, &reads);
-            Ok((walked, on_disk(&walk_media_path, recorded)))
+            let top = entries(&walk_media_path, &walk_media_path, &reads)
+                .map_err(|error| absent::unreadable(&walk_media_path, &error))?;
+            if top.is_empty() && !recorded.is_empty() && !confirm_gone {
+                return Err(absent::none_found(&walk_media_path, recorded.len()));
+            }
+            let recorded_count = recorded.len();
+            let mut walked = walk(&walk_media_path, top, &reads);
+            let on_disk = on_disk(&walk_media_path, recorded);
+            walked.none_found =
+                (recorded_count > 0 && on_disk.found.is_none()).then_some(recorded_count);
+            Ok((walked, on_disk))
         })
         .await
         .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
-        let (mut walked, OnDisk { missing, modified }) = match walked {
+        let (
+            mut walked,
+            OnDisk {
+                missing,
+                modified,
+                found,
+            },
+        ) = match walked {
             Ok(walked) => walked,
             Err(absent) => {
-                // Unreadable says nothing of where its files are.
-                if matches!(absent, Absent::Missing { .. } | Absent::Empty { .. }) {
-                    self.mark_all_not_found(media_path_id).await;
-                }
-                let refusal = absent_refusal(&absent, options.ask_when_missing_more_than);
-                return Err(Stopped::Refused(refusal));
+                (self.library_config.looks()).not_loaded(media_path_config, absent.clone());
+                let (id, bus) = (media_path_id.clone(), self.bus.clone());
+                let refusal = absent_refusal(&absent);
+                self.store
+                    .call(move |connection| {
+                        for event in
+                            scan_refusal::refuse_absent(connection, &id, &media_path, &absent)?
+                        {
+                            bus.publish(event);
+                        }
+                        Ok(())
+                    })
+                    .await?;
+                return Err(Stopped::Recorded(refusal));
             }
         };
         let id = media_path_id.clone();
@@ -619,9 +588,9 @@ impl LibraryScan {
             .filter(|(_, read)| matches!(read, Ok(Some(_))))
             .count();
         let walk_ms = started.elapsed().as_millis();
-        // With a file missing, the commit adopts in its one transaction: whether a new file
-        // stands in for a gone one decides a refusal, and a refused scan adopts nothing.
-        if missing.is_empty() {
+        // With a file missing, the commit adopts in its one transaction: a file moved within the
+        // Media path keeps its Part available. With none found, a refused scan adopts nothing.
+        if missing.is_empty() && walked.none_found.is_none() {
             for chunk in walked.chunks() {
                 let (id, path) = (media_path_id.clone(), media_path.clone());
                 let (adopted, left) = self
@@ -656,6 +625,9 @@ impl LibraryScan {
             })
             .await?;
         let (adoption, gone) = committed?;
+        self.library_config
+            .looks()
+            .scanned(media_path_config, found);
         tracing::info!(
             media_path = %media_path_id,
             adopted = adoption.adopted.len(),
@@ -915,6 +887,8 @@ struct OnDisk {
     missing: Vec<LibraryPath>,
     /// Each present file's modified time.
     modified: HashMap<LibraryPath, u64>,
+    /// The first of them on disk.
+    found: Option<LibraryPath>,
 }
 
 fn on_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> OnDisk {
@@ -922,6 +896,7 @@ fn on_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> OnDisk {
     for path in recorded {
         match fs::metadata(media_path.join(path.as_str())) {
             Ok(metadata) => {
+                on_disk.found.get_or_insert_with(|| path.clone());
                 if let Some(modified) = media_file::modified(&metadata) {
                     on_disk.modified.insert(path, modified);
                 }
@@ -932,40 +907,6 @@ fn on_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> OnDisk {
     }
     on_disk
 }
-
-/// An unmounted Media path looks like one whose files were all deleted, so marking files gone
-/// stops at more than `ask_when_missing_more_than` of the recorded files unless the caller confirms. An empty
-/// one is refused before the walk, as [`Absent`].
-fn check_gone(
-    gone: usize,
-    recorded: usize,
-    ask_when_missing_more_than: Percent,
-) -> Result<(), ScanRefusal> {
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "file counts stay far below 2^52"
-    )]
-    let within = (gone * 100) as f64 <= recorded as f64 * ask_when_missing_more_than.value();
-    if gone == 0 || within {
-        return Ok(());
-    }
-    let cause = ScanRefusalCause::TooManyGone(GoneCounts {
-        gone: count(gone),
-        recorded: count(recorded),
-        max_gone: ask_when_missing_more_than,
-    });
-    Err(ScanRefusal::new(
-        cause,
-        format!(
-            "{gone} of {recorded} media files are missing from disk with no new file for \
-             their Part, more than ask_when_missing_more_than ({ask_when_missing_more_than})"
-        ),
-        &format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true"),
-    ))
-}
-
-/// The start of the hint on every refusal that may be a drive not mounted.
-pub const CHECK_MOUNTED: &str = "check the Media path is mounted";
 
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
@@ -1271,7 +1212,7 @@ fn unmatched_page(
 /// The walk's `missing` paths count as gone only if, under the store's lock, a live row
 /// still holds each and it is still off disk. A placement retires the file it replaces in
 /// the commit that records the new one and deletes the old file under the same lock, so a
-/// replaced file is never gone, warned about, or counted toward refusing the Media path.
+/// replaced file is never gone or warned about.
 /// A walked file at a path `known` at the scan's start that only replaced rows hold now
 /// was replaced during the walk: it is left out, and a file the guard kept is adopted by
 /// the next scan.
@@ -1294,13 +1235,18 @@ fn commit_scan(
         .into_iter()
         .filter(|path| live.contains(path))
         .collect();
-    // An empty walk is an absent Media path the caller confirmed: re-stat'ing all of it would
+    // An empty walk is a Media path not loaded the caller confirmed: re-stat'ing all of it would
     // hold the store's lock on a possibly hung mount, for an answer already known.
+    let candidate_count = candidates.len();
     let gone = if walked.empty {
         candidates
     } else {
         missing_from_disk(media_path, candidates)
     };
+    if gone.len() < candidate_count {
+        // One is back since the walk.
+        walked.none_found = None;
+    }
     let replaced = media_file::replaced_paths(connection, media_path_id)?;
     walked.leave_out_replaced(&(&replaced & known));
     let outcome = record_scan(
@@ -1310,49 +1256,44 @@ fn commit_scan(
         media_path,
         walked,
         &gone,
-        live.len(),
         &options,
         started,
     )?;
     match outcome {
         Ok(adoption) => Ok((adoption, gone)),
-        Err(refusal) => {
-            media_file::set_not_found(connection, media_path_id, &gone.into_iter().collect())?;
-            for event in scan_refusal::refused(connection, media_path_id, media_path, &refusal)? {
+        Err(absent) => {
+            for event in
+                scan_refusal::refuse_absent(connection, media_path_id, media_path, &absent)?
+            {
                 bus.publish(event);
             }
-            Err(Stopped::Recorded(refusal))
+            Err(Stopped::Recorded(absent_refusal(&absent)))
         }
     }
 }
 
-/// How many `gone` files count toward refusing the Media path. A gone file whose every Part
-/// holds another live file in the Media path is not counted: Sonarr and Radarr upgrade under
-/// a new name, and this scan or an Import before it may have taken the new file in.
-/// A file of another Part excuses nothing, so an emptied Media path is still refused.
-fn counted_gone(
+/// Whether a new file stands in for one of `lost`, so the disk is there though no recorded file
+/// is: Sonarr and Radarr upgrade under a new name, and this scan or an Import before it may
+/// have taken the new file in. A gone file counts once its every Part holds another live file in
+/// the Media path; a file of another Part stands in for nothing.
+fn one_stood_in(
     connection: &Connection,
     media_path_id: &MediaPathId,
-    gone: &[LibraryPath],
     lost: &[(PartId, LibraryPath)],
-) -> Result<usize, StoreError> {
-    let mut excused: HashMap<&LibraryPath, bool> = HashMap::new();
+) -> Result<bool, StoreError> {
+    let mut stood_in: HashMap<&LibraryPath, bool> = HashMap::new();
     for (part_id, path) in lost {
-        let stood_in = media_file::stood_in(connection, media_path_id, part_id, path)?;
-        *excused.entry(path).or_insert(true) &= stood_in;
+        let held = media_file::stood_in(connection, media_path_id, part_id, path)?;
+        *stood_in.entry(path).or_insert(true) &= held;
     }
-    // A path with no Part in `lost` has nothing a new file could stand in for: it counts.
-    Ok(gone
-        .iter()
-        .filter(|path| !excused.get(path).copied().unwrap_or(false))
-        .count())
+    Ok(stood_in.into_values().any(|held| held))
 }
 
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
 /// the Warnings of files that are back, replaces the Media path's unmatched list and appends
-/// `library_scanned` if any of that changed something, in one transaction. Without
-/// `confirm_gone`, more [`counted_gone`] files than `ask_when_missing_more_than` of the `recorded` roll it all
-/// back: only after adopting is it known which gone files got a new file.
+/// `library_scanned` if any of that changed something, in one transaction. A Media path not
+/// loaded rolls it all back without `confirm_gone`: only after adopting is it known whether a
+/// gone file got a new file.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn record_scan(
     connection: &mut Connection,
@@ -1361,10 +1302,9 @@ fn record_scan(
     media_path: &Path,
     mut walked: Walked,
     gone: &[LibraryPath],
-    recorded: usize,
     options: &ScanOptions,
     started: Instant,
-) -> Result<Result<Adoption, ScanRefusal>, StoreError> {
+) -> Result<Result<Adoption, Absent>, StoreError> {
     let walked_files = walked.files;
     let transaction = connection.transaction()?;
     // Before `leave_out_settled`, so the pieces split off are listed as extra videos.
@@ -1421,12 +1361,12 @@ fn record_scan(
     adoption.unmatched.sort_by(|a, b| a.path.cmp(&b.path));
     // After adopting: a file moved within the Media path keeps its Part available.
     let lost = media_file::mark_gone(&transaction, media_path_id, gone)?;
-    if !options.confirm_gone {
-        let counted = counted_gone(&transaction, media_path_id, gone, &lost)?;
-        if let Err(refusal) = check_gone(counted, recorded, options.ask_when_missing_more_than) {
-            transaction.rollback()?;
-            return Ok(Err(refusal));
-        }
+    if let Some(recorded) = walked.none_found
+        && !options.confirm_gone
+        && !one_stood_in(&transaction, media_path_id, &lost)?
+    {
+        transaction.rollback()?;
+        return Ok(Err(absent::none_found(media_path, recorded)));
     }
     media_file::set_not_found(&transaction, media_path_id, &HashSet::new())?;
     let mut logged = warn_gone(&transaction, lost)?;
@@ -1861,6 +1801,8 @@ struct Walked {
     known_unplaced: Vec<LibraryPath>,
     /// The media path's top held nothing `entries` lists.
     empty: bool,
+    /// How many files are recorded there, when none of them is on disk.
+    none_found: Option<usize>,
     /// Its films' and episodes' files, taken in or not. No extra, no disc.
     files: usize,
     /// For `settle_sets`, once their lengths are read.
@@ -2829,6 +2771,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+    use crate::ScanRefusalCause;
     use bowerbird_profiles::Profiles;
     use rusqlite::OptionalExtension;
 
@@ -2884,7 +2827,6 @@ mod tests {
         store
             .call(move |connection| {
                 let recorded = media_file::live_paths(connection, &media_path_id)?;
-                let recorded_count = recorded.len();
                 let gone = missing_from_disk(&media_path, recorded);
                 let options = ScanOptions {
                     confirm_gone: true,
@@ -2897,7 +2839,6 @@ mod tests {
                     &media_path,
                     walked,
                     &gone,
-                    recorded_count,
                     &options,
                     Instant::now(),
                 )?
@@ -2972,7 +2913,6 @@ mod tests {
         let missing = missing_from_disk(&media_path, recorded);
         let mut events = bus.subscribe();
         let options = ScanOptions {
-            ask_when_missing_more_than: Percent::whole(10),
             ..ScanOptions::default()
         };
         let commit_bus = bus.clone();
@@ -4142,14 +4082,6 @@ mod tests {
         scanner_placing(store, &media_paths, reader)
     }
 
-    /// As [`scanner`], with `ask_when_missing_more_than` at `share` percent.
-    fn scanner_asking(store: &Store, media_paths: &[(&str, PathBuf)], share: u8) -> LibraryScan {
-        let scan = scanner(store, media_paths, Tagged(BTreeMap::new()));
-        let mut library = scan.library_config.library().unwrap();
-        library.ask_when_missing_more_than = bowerbird_core::Percent::whole(share);
-        scanner_of(store, library, Tagged(BTreeMap::new()))
-    }
-
     /// As [`scanner`], each Media path with its placement rules.
     fn scanner_placing(
         store: &Store,
@@ -4166,7 +4098,6 @@ mod tests {
                     placement: placement.clone(),
                 })
                 .collect(),
-            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             default_for_films: None,
             default_for_shows: None,
         };
@@ -4326,7 +4257,6 @@ mod tests {
                     tags: Vec::new(),
                 }],
             }],
-            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             default_for_films: Some(id.clone()),
             default_for_shows: Some(id.clone()),
         };
@@ -5222,10 +5152,10 @@ mod tests {
     /// Name, year, IMDb id, TMDB id.
     type Named<'a> = (&'a str, Option<u16>, Option<&'a str>, Option<u64>);
 
-    /// A Media path refused at every interval raises one Warning, replaced when the cause
-    /// changes and closed by a scan that succeeds.
+    /// Any share of the files deleted by hand is marked gone with nobody asked; with none left,
+    /// each scan refuses under one Warning, until one is told the files are gone.
     #[tokio::test]
-    async fn a_refused_media_path_raises_one_warning_until_a_scan_succeeds() {
+    async fn deleting_nine_of_ten_is_marked_gone_and_deleting_all_waits_for_a_person() {
         let dir = tempfile::tempdir().unwrap();
         let films = dir.path().join("films");
         let folders: Vec<String> = (1..=10).map(|n| format!("Film {n} (20{n:02})")).collect();
@@ -5251,30 +5181,26 @@ mod tests {
             refused
         };
 
-        for folder in &folders[..8] {
-            fs::remove_dir_all(films.join(folder)).unwrap();
+        let films_id = MediaPathId::new("films");
+        for (deleted, gone) in [(0..1, 1), (1..9, 8)] {
+            for folder in &folders[deleted] {
+                fs::remove_dir_all(films.join(folder)).unwrap();
+            }
+            let scanned = scan.scan_taking(LibraryScanInput::default()).await.unwrap();
+            assert_eq!(scanned.media_paths[&films_id].gone, gone);
+            assert!(refused().await.is_empty());
         }
+
+        fs::remove_dir_all(films.join(&folders[9])).unwrap();
+        fs::write(films.join("stray.txt"), b"").unwrap();
         for _ in 0..2 {
             let error = scan
                 .scan_taking(LibraryScanInput::default())
                 .await
                 .unwrap_err();
-            assert_eq!(error.kind, ErrorKind::Conflict, "{error}");
+            assert_eq!(error.kind, ErrorKind::Unavailable, "{error}");
         }
-        let first = refused().await;
-        assert_eq!(first.len(), 1, "once, not once a scan");
-        assert!(first[0].message.contains("8 of 10"), "{first:?}");
-
-        for folder in &folders[8..] {
-            fs::remove_dir_all(films.join(folder)).unwrap();
-        }
-        scan.scan_taking(LibraryScanInput::default())
-            .await
-            .unwrap_err();
-        let empty = refused().await;
-        assert_eq!(empty.len(), 1);
-        assert_ne!(empty[0].id, first[0].id, "another cause, another Warning");
-        assert!(empty[0].message.contains("empty"), "{empty:?}");
+        assert_eq!(refused().await.len(), 1, "once, not once a scan");
 
         let confirmed = LibraryScanInput {
             confirm_gone: true,
@@ -5282,7 +5208,7 @@ mod tests {
         };
         let scanned = scan.scan_taking(confirmed).await.unwrap();
         let media_path = &scanned.media_paths[&MediaPathId::new("films")];
-        assert_eq!((media_path.gone, media_path.gone_list.len()), (10, 10));
+        assert_eq!((media_path.gone, media_path.gone_list.len()), (1, 1));
         assert!(refused().await.is_empty());
         let gone = open_warnings(&store).await;
         assert!(
@@ -5336,7 +5262,8 @@ mod tests {
         let (held, all, refused, good) = list().await;
         assert_eq!((held, all.files, refused), ((2, 2700), 2, None));
 
-        fs::remove_dir_all(films.join("Heat (1995)")).unwrap();
+        fs::remove_dir_all(&films).unwrap();
+        fs::create_dir(&films).unwrap();
         scan.scan_taking(LibraryScanInput::default())
             .await
             .unwrap_err();
@@ -5353,23 +5280,23 @@ mod tests {
         assert!(
             refused.as_ref().is_some_and(|refusal| matches!(
                 refusal.cause,
-                ScanRefusalCause::TooManyGone(GoneCounts { gone: 1, .. })
+                ScanRefusalCause::NoneFound { recorded: 2 }
             )),
             "{refused:?}"
         );
         assert_eq!(last, good, "a refused scan is no good scan");
         let found = MediaPathHeld {
             titles: 2,
-            files: 1,
-            bytes: 2000,
+            files: 0,
+            bytes: 0,
         };
-        assert_eq!((held, all), ((1, 2000), found));
+        assert_eq!((held, all), ((0, 0), found));
     }
 
     /// A Media path with files recorded whose folder is gone, or which holds only hidden
     /// names and a symlink into what is not mounted, or which does not read, is refused with
-    /// the Guard's reason and none of its files is gone, however many may go missing. One
-    /// empty with nothing recorded is scanned.
+    /// the Guard's reason and none of its files is gone. One empty with nothing recorded is
+    /// scanned.
     #[tokio::test]
     async fn an_absent_media_path_is_refused_and_an_empty_one_with_nothing_recorded_is_not() {
         let dir = tempfile::tempdir().unwrap();
@@ -5401,46 +5328,36 @@ mod tests {
         // A file in the folder's place does not list, for root too.
         fs::remove_dir_all(&docs).unwrap();
         fs::write(&docs, b"").unwrap();
-        for share in [0, 10, 100] {
-            let scan = scanner_asking(&store, &media_paths, share);
-            let scanned = scan.scan_taking(LibraryScanInput::default()).await.unwrap();
-            let refused = |id: &str| scanned.media_paths[&MediaPathId::new(id)].refused.clone();
-            let missing = refused("films").unwrap();
-            assert_eq!(missing.cause, ScanRefusalCause::Missing);
-            assert_eq!(
-                missing.reason,
-                format!("{} does not exist", films.display())
-            );
-            let bare = refused("shows").unwrap();
-            assert!(
-                matches!(
-                    bare.cause,
-                    ScanRefusalCause::Empty(GoneCounts {
-                        gone: 1,
-                        recorded: 1,
-                        ..
-                    })
-                ),
-                "{bare:?}"
-            );
-            assert_eq!(
-                bare.reason,
-                format!(
-                    "{} is empty but 1 media file is recorded there",
-                    shows.display()
-                )
-            );
-            let unread = refused("docs").unwrap();
-            assert_eq!(unread.cause, ScanRefusalCause::Unreadable);
-            assert_eq!(refused("anime"), None, "present: nothing recorded there");
-            for id in ["films", "shows", "docs"] {
-                let id = MediaPathId::new(id);
-                let live = store
-                    .call(move |c| media_file::live_paths(c, &id))
-                    .await
-                    .unwrap();
-                assert_eq!(live.len(), 1, "{share}%: nothing marked gone");
-            }
+        let scanned = scan.scan_taking(LibraryScanInput::default()).await.unwrap();
+        let refused = |id: &str| scanned.media_paths[&MediaPathId::new(id)].refused.clone();
+        let missing = refused("films").unwrap();
+        assert_eq!(missing.cause, ScanRefusalCause::Missing);
+        assert_eq!(
+            missing.reason,
+            format!("{} does not exist", films.display())
+        );
+        let bare = refused("shows").unwrap();
+        assert!(
+            matches!(bare.cause, ScanRefusalCause::NoneFound { recorded: 1 }),
+            "{bare:?}"
+        );
+        assert_eq!(
+            bare.reason,
+            format!(
+                "{} holds none of the 1 media file recorded there",
+                shows.display()
+            )
+        );
+        let unread = refused("docs").unwrap();
+        assert_eq!(unread.cause, ScanRefusalCause::Unreadable);
+        assert_eq!(refused("anime"), None, "present: nothing recorded there");
+        for id in ["films", "shows", "docs"] {
+            let id = MediaPathId::new(id);
+            let live = store
+                .call(move |c| media_file::live_paths(c, &id))
+                .await
+                .unwrap();
+            assert_eq!(live.len(), 1, "nothing marked gone");
         }
     }
 
@@ -5931,7 +5848,6 @@ mod tests {
         let media = MediaPathId::new("media");
         let library = Library {
             media_paths,
-            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             default_for_films: Some(media.clone()),
             default_for_shows: Some(media.clone()),
         };
@@ -5980,37 +5896,6 @@ mod tests {
             (choice.media_path_id, choice.reason),
             (media, MediaPathReason::Default)
         );
-    }
-
-    #[test]
-    fn marking_gone_stops_at_too_many() {
-        assert!(
-            check_gone(0, 100, Percent::whole(10)).is_ok(),
-            "nothing gone"
-        );
-        assert!(
-            check_gone(10, 100, Percent::whole(10)).is_ok(),
-            "at the limit"
-        );
-        let too_many = check_gone(11, 100, Percent::whole(10)).unwrap_err();
-        assert_eq!(
-            too_many.cause,
-            ScanRefusalCause::TooManyGone(GoneCounts {
-                gone: 11,
-                recorded: 100,
-                max_gone: bowerbird_core::Percent::whole(10),
-            })
-        );
-        assert!(too_many.reason.contains("11 of 100"), "{too_many:?}");
-        assert!(check_gone(1, 1, Percent::whole(100)).is_ok());
-        assert!(
-            check_gone(1, 1, Percent::whole(0)).is_err(),
-            "0 asks every time"
-        );
-        // The bound is at most 100%, a fraction included.
-        let share = "12.5%".parse().unwrap();
-        assert!(check_gone(125, 1000, share).is_ok(), "at 12.5%");
-        assert!(check_gone(126, 1000, share).is_err(), "past 12.5%");
     }
 
     fn numbered(season: u32, number: u32) -> FileNumbering {
@@ -7339,10 +7224,10 @@ mod tests {
         assert_eq!(live().await.unwrap().len(), 2);
     }
 
-    /// The neighboring case: a gone piece is counted toward refusing while only the film's other
-    /// piece or a file in another Media path is left. A new file of the same piece excuses it.
+    /// The neighboring case: the film's other piece, or a file in another Media path, does not
+    /// stand in for a gone piece. A new file of the same piece does.
     #[tokio::test]
-    async fn only_the_same_piece_in_the_same_media_path_excuses_a_gone_piece() {
+    async fn only_the_same_piece_in_the_same_media_path_stands_in_for_a_gone_piece() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("films");
         touch(&media_path, "Heat (1995)/Heat (1995) cd1.avi", 700);
@@ -7351,12 +7236,12 @@ mod tests {
         let (adoption, _) = scan(&store, &EventBus::default(), &media_path).await;
         let part_id = adoption.adopted[0].part_id.clone();
 
-        let counted = store
+        let stood_in = store
             .call(move |c| {
                 let films = MediaPathId::new("films");
                 let gone = [LibraryPath::new("Heat (1995)/Heat (1995) cd2.avi")];
                 let lost = media_file::mark_gone(c, &films, &gone)?;
-                let mut counted = vec![counted_gone(c, &films, &gone, &lost)?];
+                let mut stood_in = vec![one_stood_in(c, &films, &lost)?];
                 let new = |media_path_id: &str, path: &str, piece| media_file::NewMediaFile {
                     part_id: part_id.clone(),
                     media_path_id: MediaPathId::new(media_path_id),
@@ -7371,15 +7256,15 @@ mod tests {
                     piece,
                 };
                 media_file::record(c, &new("other", "Heat (1995)/Heat (1995).avi", None))?;
-                counted.push(counted_gone(c, &films, &gone, &lost)?);
+                stood_in.push(one_stood_in(c, &films, &lost)?);
                 media_file::record(c, &new("films", "Heat (1995)/Heat.1995.CD2.avi", Some(2)))?;
-                counted.push(counted_gone(c, &films, &gone, &lost)?);
-                Ok(counted)
+                stood_in.push(one_stood_in(c, &films, &lost)?);
+                Ok(stood_in)
             })
             .await
             .unwrap();
 
-        assert_eq!(counted, [1, 1, 0]);
+        assert_eq!(stood_in, [false, false, true]);
     }
 
     /// Two films numbered `Part 1`, `Part 2` with no lengths read are not one; a

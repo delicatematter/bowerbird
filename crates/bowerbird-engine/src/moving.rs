@@ -406,11 +406,11 @@ impl Engine {
             .library_config
             .library()
             .ok_or_else(|| "no Library in config".to_owned())?;
-        let own_folders = self.inner.library_config.own_folders().clone();
+        let library_config = self.inner.library_config.clone();
         self.inner
             .store
             .call(move |c| {
-                let guard = Guard::new(c, library, &own_folders)?;
+                let guard = Guard::new(c, library, &library_config)?;
                 work(c, &guard)
             })
             .await
@@ -661,13 +661,13 @@ impl Engine {
             cause: MoveRefused::Busy,
             reason: why.into(),
         });
-        let own_folders = self.inner.library_config.own_folders().clone();
+        let library_config = self.inner.library_config.clone();
         let unplaceable_of = self.unplaceable_of();
         let id = title_id.clone();
         let read = self
             .inner
             .store
-            .call(move |c| read_for_move(c, &id, to, library, &own_folders, &unplaceable_of))
+            .call(move |c| read_for_move(c, &id, to, library, &library_config, &unplaceable_of))
             .await??;
         let read = match read {
             Reading::Files(read) => *read,
@@ -1084,7 +1084,7 @@ fn read_for_move(
     title_id: &TitleId,
     to: Option<MediaPathId>,
     library: bowerbird_core::Library,
-    own_folders: &bowerbird_library::OwnFolders,
+    library_config: &bowerbird_library::LibraryConfig,
     unplaceable_of: &want::UnplaceableOf,
 ) -> Result<Result<Reading, OperationError>, StoreError> {
     let title = want::title(connection, title_id)?;
@@ -1251,7 +1251,7 @@ fn read_for_move(
             });
         }
     }
-    let guard = Guard::new(connection, library.clone(), own_folders)?;
+    let guard = Guard::new(connection, library.clone(), library_config)?;
     for id in [&from, &to] {
         if let Some(why) = guard.absent(id) {
             refused.push(MoveRefusal {
@@ -1546,7 +1546,6 @@ pub(crate) mod testing {
                     placement: Vec::new(),
                 })
                 .collect(),
-            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             default_for_films: Some(MediaPathId::new("films")),
             default_for_shows: Some(MediaPathId::new("films")),
         };

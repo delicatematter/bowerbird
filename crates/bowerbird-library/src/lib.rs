@@ -32,7 +32,7 @@ mod scan_refusal;
 pub mod testing;
 mod unmatched;
 
-pub use absent::{Absent, absent};
+pub use absent::{Absent, LOOK_AGAIN, Looks, STANDS, STANDS_TO_START, absent};
 pub use bowerbird_wants::want::TitleSummary;
 pub use episode_matcher::file_numbers;
 pub use files_name::{FilesName, files_name};
@@ -40,10 +40,9 @@ pub use film_matcher::{Identified, Unmatchable, is_main_video, is_sample};
 pub use found::{FoundOnDisk, StoredFound};
 pub use library_config::LibraryConfig;
 pub use library_scan::{
-    CHECK_MOUNTED, FEATURE_LENGTH, Joined, LibraryScan, LibraryScanInput, LibraryScanOutput,
-    LibraryScanStarted, LibraryUnmatched, LibraryUnmatchedInput, LibraryUnmatchedOutput,
-    MediaPathScan, MediaPathUnmatched, ReadCount, Unmatched, certain, folders_in,
-    missing_from_disk, numbered_set, refuse_absent,
+    FEATURE_LENGTH, Joined, LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryScanStarted,
+    LibraryUnmatched, LibraryUnmatchedInput, LibraryUnmatchedOutput, MediaPathScan,
+    MediaPathUnmatched, ReadCount, Unmatched, certain, folders_in, missing_from_disk, numbered_set,
 };
 pub use media_file::{Adopted, MediaFile, NewMediaFile, TABLES};
 pub use media_path_choice::{
@@ -56,7 +55,9 @@ pub use own_folders::{
     Overlap, OwnFolders, save_path_in_the_way, save_path_overlaps, save_path_refusal,
     save_path_warning,
 };
-pub use scan_refusal::{GoneCounts, ScanRefusal, ScanRefusalCause, absent_by_refusal};
+pub use scan_refusal::{
+    CHECK_MOUNTED, ScanRefusal, ScanRefusalCause, absent_by_refusal, loaded_again, refuse_absent,
+};
 pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,
     warn_not_imported,

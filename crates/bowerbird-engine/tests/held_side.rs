@@ -106,6 +106,7 @@ async fn compared(
                             release.bytes.unwrap(),
                         )
                     };
+                    common::on_disk(c, "films", held.path);
                     media_file::record_placed(c, &file, &*release)?;
                 }
             }

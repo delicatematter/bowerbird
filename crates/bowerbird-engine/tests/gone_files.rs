@@ -19,19 +19,17 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{LibraryId, MediaPathId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{
-    Announced, ExternalIds, Kind, Library, Part, PartState, Percent, Scope, Want, WantState,
-    WarningKind,
+    Announced, ExternalIds, Kind, Part, PartState, Scope, Want, WantState, WarningKind,
 };
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
-use bowerbird_library::{LibraryConfig, LibraryScanInput, LibraryScanOutput};
+use bowerbird_library::{LibraryScanInput, LibraryScanOutput};
 use bowerbird_wants::want;
 use common::{DAY, Rig, World, levels, now, release_gb as release};
 use serde_json::{Value, json};
-use tokio::sync::watch;
 
 const MINUTE: i64 = 60;
 
@@ -40,7 +38,6 @@ const HIGHER: &str = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
 
 struct Harness {
     rig: Rig,
-    library: watch::Sender<Arc<BTreeMap<LibraryId, Library>>>,
     indexer: Arc<FakeFeed>,
 }
 
@@ -52,45 +49,17 @@ impl Deref for Harness {
     }
 }
 
-/// `change` to each Library `library` holds.
-fn change_library(
-    library: &watch::Sender<Arc<BTreeMap<LibraryId, Library>>>,
-    change: impl Fn(&mut Library),
-) {
-    library.send_modify(|libraries| {
-        let mut changed = (**libraries).clone();
-        changed.values_mut().for_each(&change);
-        *libraries = Arc::new(changed);
-    });
-}
-
 impl Harness {
-    /// Media path `films`, taking films and shows; a scan may find every file gone. 2160p over
+    /// Media path `films`, taking films and shows. 2160p over
     /// 1080p, no size range: [`HIGHER`] moves a 1080p file up a Level.
     fn new() -> Self {
-        let mut world = World::new();
-        let films = common::library(&[("films", world.path("films"))]);
-        let (library, receiver) = watch::channel(films);
-        world.library_config = LibraryConfig::new(receiver);
         let indexer = FakeFeed::new(true);
         let two = json!({ "two": levels(&["2160p", "1080p"]) });
-        let rig = Rig::with(world, two, |plugins| {
+        let rig = Rig::with(World::new(), two, |plugins| {
             plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
             plugins.placer = Arc::new(FilePlacer);
         });
-        let h = Self {
-            rig,
-            library,
-            indexer,
-        };
-        h.ask_when_missing_more_than(100);
-        h
-    }
-
-    fn ask_when_missing_more_than(&self, percent: u8) {
-        change_library(&self.library, |library| {
-            library.ask_when_missing_more_than = Percent::whole(percent);
-        });
+        Self { rig, indexer }
     }
 
     /// Each Title's `not_found` in `title_list`, by name.
@@ -658,6 +627,7 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
+    h.another_film_stays("films").await;
     let title_id = h.adopted_film().await;
     assert_eq!(h.state(&title_id).await, None);
     let higher = || vec![release(HIGHER, 20)];
@@ -690,6 +660,7 @@ async fn a_done_films_deleted_file_is_done_once_put_back_and_fetched_once_wanted
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
+    h.another_film_stays("films").await;
     let want = h.held_film(FILM, "1080p").await;
     let title_id = &want.title.id;
     assert_eq!(h.state(title_id).await, Some(WantState::Available), "held");
@@ -742,6 +713,7 @@ async fn a_done_films_deleted_file_is_done_once_put_back_and_fetched_once_wanted
 async fn a_gone_file_on_a_title_with_no_match_offers_no_want_it_again() {
     let h = Harness::new();
     h.engine.follow(now()).await;
+    h.another_film_stays("films").await;
     let want = h.held_film(FILM, "1080p").await;
     h.store
         .call(move |c| {
@@ -816,6 +788,7 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
 #[tokio::test(start_paused = true)]
 async fn a_dismissed_file_gone_shows_again_when_another_file_goes() {
     let h = Harness::new();
+    h.another_film_stays("films").await;
     let (_, paths) = h.held_show(&["2160p", "2160p"]).await;
     let shown = || async {
         let input = json!({ "dismissed": false, "newest_first": true });
@@ -843,7 +816,7 @@ async fn a_dismissed_file_gone_shows_again_when_another_file_goes() {
     assert!(shown.contains(&id), "the dismissed one shows again");
 }
 
-/// A scan refused `too_many_gone` marks each missing file not found, counted beside
+/// A scan refused with none of the files there marks each missing file not found, counted beside
 /// its film or show, and nothing else moves: Parts, Wants, Warnings and searches. The next
 /// scan not refused clears every mark, whether the file is back, moved or gone.
 #[tokio::test(start_paused = true)]
@@ -861,7 +834,6 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     ]);
     assert_eq!(h.not_found().await, none);
 
-    h.ask_when_missing_more_than(10);
     let outside = h.path("outside");
     std::fs::create_dir_all(&outside).unwrap();
     let films = h.path("films");
@@ -869,6 +841,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
         (film_path, "film"),
         (&episodes[0], "1"),
         (&episodes[1], "2"),
+        (&episodes[2], "3"),
     ] {
         std::fs::rename(films.join(relative), outside.join(aside)).unwrap();
     }
@@ -876,7 +849,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     assert!(refused.is_err(), "{refused:#?}");
     let counted = BTreeMap::from([
         ("Arrow Lake".to_owned(), 1),
-        ("Copper Street".to_owned(), 2),
+        ("Copper Street".to_owned(), 3),
     ]);
     assert_eq!(h.not_found().await, counted);
     assert_eq!(
@@ -885,7 +858,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     );
     assert_eq!(
         h.not_found_files(&show.title.id).await,
-        (episodes[..2].to_vec(), 2)
+        (episodes.to_vec(), 3)
     );
     assert_eq!(h.part_state(&film.title.id).await, [PartState::Available]);
     assert_eq!(
@@ -901,7 +874,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
 
     // Back at its path, moved within its season, and still away: found, paired, gone.
-    h.ask_when_missing_more_than(100);
+    std::fs::rename(outside.join("3"), films.join(&episodes[2])).unwrap();
     std::fs::rename(outside.join("1"), films.join(&episodes[0])).unwrap();
     let renamed = "Copper Street (2019)/Season 01/Copper Street 1x02.mkv";
     std::fs::rename(outside.join("2"), films.join(renamed)).unwrap();

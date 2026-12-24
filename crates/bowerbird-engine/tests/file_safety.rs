@@ -172,7 +172,7 @@ impl Lib {
         let (media_path, path, part) = (media_path.to_owned(), path.to_owned(), part.clone());
         self.store
             .call(move |c| {
-                common::hold(
+                common::recorded(
                     c,
                     &part,
                     &media_path,
@@ -578,6 +578,7 @@ macro_rules! remove {
 #[tokio::test]
 async fn nothing_outside_the_media_path_is_written_or_deleted() {
     let lib = lib(|_| Vec::new(), true);
+    lib.another_film_stays("films").await;
     let (title, part) = lib.dune_recorded_at(OLD_PATH).await;
     let outside = "elsewhere/Dune (2021) [WEBDL-720p].mkv";
     lib.write(outside, OLD);
@@ -606,8 +607,7 @@ async fn nothing_outside_the_media_path_is_written_or_deleted() {
     let climbing = "Dune (2021)/../../outside.mkv";
     let (title, part) = lib.dune_recorded_at(climbing).await;
     lib.write("outside.mkv", OLD);
-    // Not empty, so not taken for a drive not mounted.
-    lib.write("films/Arrival (2016)/Arrival (2016).mkv", NEW);
+    std::fs::create_dir(lib.path("films/Dune (2021)")).unwrap();
     let (_, steps) = lib.upgrade_dune(&title).await;
     assert!(
         guard_step(&steps).is_some_and(|r| r.contains("not a plain path")),
@@ -730,6 +730,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
 #[tokio::test]
 async fn a_folder_renamed_since_the_scan_loses_nothing() {
     let lib = films();
+    lib.another_film_stays("films").await;
     let (title, _) = lib.dune_at(OLD_PATH).await;
     std::fs::rename(
         lib.path("films/Dune (2021)"),
@@ -1092,45 +1093,44 @@ async fn nothing_changes_in_a_media_path_that_now_overlaps_an_own_folder() {
 type AbsentCase = (&'static str, fn(&Lib), &'static str);
 
 /// The ways a Media path with a file recorded may be a drive not mounted, as the scan reads
-/// them: its folder gone, empty, or a bare mount point holding only
-/// hidden names and a symlink into what is not mounted.
-fn absent_media_paths() -> [AbsentCase; 3] {
+/// them: its folder gone, empty, holding a stray entry, or a bare mount point holding only hidden
+/// names and a symlink into what is not mounted.
+fn absent_media_paths() -> [AbsentCase; 4] {
     fn missing(lib: &Lib) {
         std::fs::remove_dir_all(lib.path("films")).unwrap();
     }
     fn empty(lib: &Lib) {
+        missing(lib);
         std::fs::create_dir_all(lib.path("films")).unwrap();
     }
+    fn stray(lib: &Lib) {
+        empty(lib);
+        lib.write("films/stray.txt", b"written while the disk was away");
+    }
     fn bare(lib: &Lib) {
+        empty(lib);
         lib.write("films/.zfs", b"hidden entries do not count");
         symlink(lib.path("unmounted/Dune"), lib.path("films/Dune (2021)")).unwrap();
     }
-    let recorded = "is empty but 1 media file is recorded there";
+    let recorded = "holds none of the 1 media file recorded there";
     [
         ("missing", missing, "does not exist"),
         ("empty", empty, recorded),
+        ("a stray entry", stray, recorded),
         ("bare", bare, recorded),
     ]
 }
 
-/// Placing into an absent Media path writes nothing, and says the scan's reason. Removing
-/// with deleting is refused whole, plan too, with the same reason, and no row changes. Removing
-/// that deletes nothing goes ahead whatever the Media path looks like.
+/// Removing with deleting from an absent Media path is refused whole, plan too, with the scan's
+/// reason, and no row changes. Removing that deletes nothing goes ahead whatever the Media path
+/// looks like.
 #[tokio::test]
-async fn an_absent_media_path_takes_no_file_and_no_removal_that_deletes() {
+async fn an_absent_media_path_takes_no_removal_that_deletes() {
     for (case, make_absent, why) in absent_media_paths() {
         let mut lib = lib(|_| Vec::new(), true);
-        let (title, part) = lib.dune_recorded_at(OLD_PATH).await;
+        let (title, _) = lib.dune_recorded_at(OLD_PATH).await;
         make_absent(&lib);
         let why = format!("Media path films: {} {why}", lib.path("films").display());
-
-        let (job, steps) = lib.upgrade_dune(&title).await;
-        assert_eq!(job.state, JobState::Failed, "{case}: upgrade: {steps:#?}");
-        assert_eq!(guard_step(&steps), Some(why.as_str()), "{case}: upgrade");
-        let state = lib.state(&part).await;
-        assert_eq!(state, PartState::Available, "{case}: upgrade");
-        assert!(!lib.exists(NEW_PATH), "{case}: upgrade");
-        assert!(!lib.path("unmounted").exists(), "{case}: upgrade");
 
         for refused in [remove!(lib, title, Plan), remove!(lib, title, Apply)] {
             let Err(refused) = refused else {

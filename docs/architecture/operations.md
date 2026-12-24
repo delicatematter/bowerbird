@@ -156,7 +156,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Revisit if:** a repeat must redo something, such as retrying a match: give that its own operation.
 
 ### A search that would search nothing says why
-**Chose:** `want_search` on a Title it cannot search starts nothing and answers `not_searched`, the reason word (`no_tracker`, `read_only`, `no_place`). It does so for a plan too. Each Want as served carries the same word from the same rule (`NotSearched::of`), and the pages read it.
+**Chose:** `want_search` on a Title it cannot search starts nothing and answers `not_searched`, the reason word (`no_tracker`, `not_loaded`, `read_only`, `no_place`). It does so for a plan too. Each Want as served carries the same word from the same rule (`NotSearched::of`), and the pages read it.
 **Over:** a 409; a Job started only to fail; a page that works it out from `tracker_list` or the Media path's state.
 **Because:** an agent that asked why nothing downloads had to piece it together from four other operations. A search that cannot run is a state with a name, not a failure.
 **Revisit if:** an answer must say which Parts it would search once the reason clears.

@@ -607,7 +607,7 @@ export type Change = {
 /** A field a save changed, with its value before and after; null where it was or is unset. */
 export type ChangedValue = {
   from: unknown;
-  /** Dotted, whole: `ask_when_missing_more_than`, `engine.languages`. */
+  /** Dotted, whole: `default_for_films`, `engine.languages`. */
   key: string;
   /** A Secret field: `from` and `to` are null, and only the change is told. */
   secret?: boolean;
@@ -1398,19 +1398,6 @@ export type FoundRelease = {
 };
 
 export type Frequency = string;
-
-/** The files behind a `too_many_gone` or `empty` refusal. */
-export type GoneCounts = {
-  /**
-   * Media files missing from disk, less those whose every Part got a new file in the
-   * same scan.
-   */
-  gone: number;
-  /** The Library's `ask_when_missing_more_than` when it refused. Kept under its older name: stored refusals hold it. */
-  max_gone: Percent;
-  /** Media files recorded in the Media path. */
-  recorded: number;
-};
 
 /** What found their grabbed Release: their `releaseSource`. */
 export type GrabbedFrom = "feed" | "search" | "pick" | "push";
@@ -2943,7 +2930,7 @@ export type Namesakes = {
  * Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent
  * shows beside its state.
  */
-export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "no_place" | "canceled" | "quota_spent" | "rate_limited";
+export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "not_loaded" | "no_place" | "canceled" | "quota_spent" | "rate_limited";
 
 /** How the setup and sign-in pages draw the OIDC button. */
 export type OidcButton = "absent" | "disabled" | "enabled";
@@ -3669,10 +3656,10 @@ export type ScanRefusal = {
   /** What to do about it. */
   hint: string;
   reason: string;
-} & (GoneCounts & {
-  cause: "too_many_gone";
-} | GoneCounts & {
-  cause: "empty";
+} & ({
+  cause: "none_found";
+  /** Media files recorded there. */
+  recorded: number;
 } | {
   cause: "missing";
 } | {
@@ -4631,7 +4618,7 @@ export type TitleFile = {
 };
 
 /** What Bowerbird keeps in mind about a Title for later. */
-export type TitleFlag = "needs_upgrading";
+export type TitleFlag = "needs_upgrading" | "search_when_loaded";
 
 /** A `title_` id. */
 export type TitleId = string;
@@ -5178,7 +5165,7 @@ export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "
  * Where a Want stands: the first of these that holds, in this order; canceled is read
  * before every other.
  */
-export type WantState = "needs_pick" | "not_merged" | "not_matched" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
+export type WantState = "needs_pick" | "not_merged" | "not_matched" | "error" | "client_down" | "no_tracker" | "not_loaded" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
 
 /**
  * Why a held file wants better, in the order a Want with several reads them: Level
@@ -6389,7 +6376,8 @@ export type TitleGetOutput = {
   /**
    * `needs_upgrading`: a better Release came while a download had to finish, or its Profile
    * rules the running one out. It is searched for once that is done, by the Schedule of
-   * that name.
+   * that name. `passed_over`: something it wants was passed over while its Media path was
+   * not loaded. It is searched for once the Media path is.
    */
   flags?: TitleFlag[];
   /**
@@ -7247,10 +7235,7 @@ export type LibraryIgnoreInput = {
 };
 
 export type LibraryScanInput = {
-  /**
-   * Mark files gone even past `ask_when_missing_more_than` or in an empty Media
-   * path. Check the Media paths are mounted first.
-   */
+  /** Mark a Media path's files gone when none of them is there. Check it is mounted first. */
   confirm_gone?: boolean;
   /** Default: every Media path. */
   media_path_id?: MediaPathId | null;

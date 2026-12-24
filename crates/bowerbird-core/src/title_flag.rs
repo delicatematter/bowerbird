@@ -8,5 +8,8 @@ text_enum! {
         /// running one and nothing else fits: the `needs_upgrading` Schedule searches again once
         /// it is done.
         NeedsUpgrading = "needs_upgrading",
+        /// Something it wants was passed over while its Media path was not loaded: it is
+        /// searched for once the Media path is.
+        SearchWhenLoaded = "search_when_loaded",
     }
 }

@@ -17,36 +17,40 @@ use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{Library, LibraryPath};
 use rusqlite::{Connection, OptionalExtension};
 
+use crate::absent::{self, Looks};
+use crate::library_config::LibraryConfig;
 use crate::media_file::{self, MediaFile};
-use crate::own_folders::OwnFolders;
 
 /// The Library as the disk is now, and the Media paths nothing may be written to or deleted
 /// from: one overlapping another or one of Bowerbird's own folders (BEHAVIORS.md 8.10), and one that is
-/// [`Absent`](crate::Absent), so may not be mounted (8.4). [`Cleared`] comes only from [`clear`] and
+/// [`Absent`](crate::Absent), so not loaded (8.4). [`Cleared`] comes only from [`clear`] and
 /// [`overwrite`], which take one; placing asks [`Guard::refused`] first.
 #[derive(Debug, Clone)]
 pub struct Guard {
     library: Library,
     overlaps: BTreeMap<MediaPathId, String>,
     absent: BTreeMap<MediaPathId, String>,
+    looks: Looks,
 }
 
 impl Guard {
-    /// Blocks on file I/O.
+    /// Asks whether each Media path is loaded; an answer stands for [`absent::STANDS`]. Blocks
+    /// on file I/O.
     pub fn new(
         connection: &Connection,
         library: Library,
-        own_folders: &OwnFolders,
+        library_config: &LibraryConfig,
     ) -> Result<Self, StoreError> {
-        let overlaps = own_folders.overlaps(&library);
+        let overlaps = library_config.own_folders().overlaps(&library);
+        let looks = library_config.looks().clone();
         let mut absent = BTreeMap::new();
         for media_path in &library.media_paths {
             let id = &media_path.id;
             if overlaps.contains_key(id) {
                 continue;
             }
-            let recorded = || media_file::live_paths(connection, id).map(|paths| paths.len());
-            if let Some(why) = crate::absent(&media_path.path, recorded)? {
+            let recorded = || media_file::live_paths(connection, id);
+            if let Some(why) = looks.absent(media_path, absent::STANDS, recorded)? {
                 absent.insert(id.clone(), format!("Media path {id}: {why}"));
             }
         }
@@ -54,7 +58,15 @@ impl Guard {
             library,
             overlaps,
             absent,
+            looks,
         })
+    }
+
+    /// Whether the Media path is loaded now, whatever the last answer was: asked right before a
+    /// file takes its name there. Blocks on file I/O.
+    pub fn still_loaded(&self, media_path_id: &MediaPathId) -> bool {
+        (self.library.media_path(media_path_id))
+            .is_some_and(|media_path| self.looks.still_loaded(media_path))
     }
 
     /// Why nothing may be written to or deleted from the Media path, if so.
@@ -787,7 +799,6 @@ mod tests {
                     placement: Vec::new(),
                 })
                 .collect(),
-            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             default_for_films: None,
             default_for_shows: None,
         }

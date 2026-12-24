@@ -96,7 +96,7 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** one rule for every key is easy to guess from.
 
 ### A key's first word is a page or a group a person knows
-**Chose:** a key says what it does, under a word the pages use: `scoring.wait_for_better`, `pruning.keep_activity`, `storage.allow_unchecked_files`, `ask_when_missing_more_than`.
+**Chose:** a key says what it does, under a word the pages use: `scoring.wait_for_better`, `pruning.keep_activity`, `storage.allow_unchecked_files`.
 **Over:** a key named after the area of the code that reads it (`engine.choose_after`).
 **Because:** a person looks for a setting by where it is shown and what it does.
 
@@ -148,7 +148,7 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 **Because:** "every 15 minutes" needs no division. A Frequency is only ever a limit on calls.
 
 ### A size, a size per hour and a share name no unit in the key
-**Chose:** a `Size` or `Rate` is written in the largest unit it fills, so `1500GB` reads back `1.5TB` and `0.7GB/h` reads back `700MB/h`. A space, a lowercase or binary unit (`GiB`) and anything finer than a byte are refused. `ask_when_missing_more_than` is a whole percentage, at most `100%`.
+**Chose:** a `Size` or `Rate` is written in the largest unit it fills, so `1500GB` reads back `1.5TB` and `0.7GB/h` reads back `700MB/h`. A space, a lowercase or binary unit (`GiB`) and anything finer than a byte are refused.
 **Over:** keeping the parts as written, as a Span does; binary units; a number of bytes.
 **Because:** people and pages count in powers of 1,000. Whole bytes, not a float of GB, keep a Rate exact, and writing it in the largest unit leaves one form per value.
 
