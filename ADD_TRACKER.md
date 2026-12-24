@@ -41,7 +41,7 @@ The account belongs to a person, and a site can ban it. These rules come before 
 | Tool | What you use it for |
 |---|---|
 | `adapter_list` | The Adapters that are there, and the values each one asks for |
-| `adapter_contract` | The exact contract for writing an Adapter. With `{"adapter": "<id>"}`, also that Adapter whole, to learn from or copy |
+| `adapter_contract` | The exact contract for writing an Adapter. With `{"adapter": "<id>"}`, that Adapter whole instead, to learn from or copy |
 | `adapter_check` | Runs an Adapter on saved pages, and shows the requests it would send. Calls no site |
 | `indexer_test` | Calls the site for one page. Saves nothing. With `look`, it needs no Adapter |
 | `indexer_response` | Shows the last 4 requests to the site and the answers: all, one, or a part |

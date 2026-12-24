@@ -30,18 +30,23 @@ source: |
   }
 
   fn parse(response) {
-      if [301, 302, 303, 307, 401, 403].contains(response.status) { throw signed_out("the site refused the key"); }
+      if response.status == 401 || response.status == 403 { throw signed_out("the key was refused"); }
+      if response.status >= 300 && response.status < 400 { throw sign_in_page(); }
       if response.status != 200 { throw site_said("HTTP " + response.status); }
       let base = response.url.split("⟦")[0];
       response.body = as_html(response.body);
       let page = response.html();
       if page.first("channel") == () {
-          if page.first("input[type=password]") != () { throw signed_out("the site sent its sign-in page"); }
+          if page.first("input[type=password]") != () { throw sign_in_page(); }
           let said = page.text() ?? "";
           if said.len() <= 200 && regex_match(said, "(?i)\\b(passkey|account)\\b") { throw signed_out(said); }
           throw changed("not an RSS feed");
       }
       #{ listings: page.select("item").map(|item| listing(item, base)) }
+  }
+
+  fn sign_in_page() {
+      signed_out("the site sent its sign-in page")
   }
 
   // As HTML: CDATA escaped, and no `<link>`, which is empty there. An `<enclosure/>` stays open
