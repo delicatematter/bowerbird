@@ -12,18 +12,19 @@ use bowerbird_core::{
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
 use bowerbird_library::{LibraryConfig, media_file, media_path_storage, onboarding};
 use bowerbird_profiles::Profiles;
-use futures::{StreamExt, TryStreamExt};
+use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::import::arr::{ApiKey, Arr, ArrAccess, Listed};
 use crate::import::import_item::{
-    ImportCounts, MediaPaths, SkipReason, SkippedItem, find_files, import_item, want_scope,
+    ImportCounts, MediaPaths, SkipReason, SkippedItem, add_title, find_files, import_item,
+    want_scope,
 };
 use crate::import::import_source::ImportSource;
 use crate::import::library_compared::{BroughtIn, LibraryCompared, brought, library_compared};
-use crate::import::monitored::{SourceFile, SourceItem};
+use crate::import::monitored::SourceItem;
 use crate::import::root_folder::{self, RootFolderFound, RootFolders};
 use crate::import::source_profile::{self, Confirmed, ProfileMapped, SourceProfile};
 use crate::import::unseen::{FolderLooked, Looked, Read, Tried, UnseenFolder};
@@ -85,20 +86,7 @@ impl Importer {
         let Some(waiting) = self.0.stopped().await? else {
             return Ok(());
         };
-        {
-            let mut state = self.0.state.lock().await;
-            state.running = true;
-            state.started_at = Some(date::timestamp(date::now_seconds()));
-            for read in waiting.reads.iter() {
-                state.counts.list(read.source, read.items.len());
-            }
-        }
-        let run = Arc::clone(&self.0);
-        tokio::spawn(async move {
-            let (profile_id, by) = (waiting.kept.profile_id.clone(), waiting.kept.by.clone());
-            let incoming = run.once_seen(waiting).await;
-            run.go_on(incoming, profile_id, by).await;
-        });
+        Arc::clone(&self.0).take_up(waiting).await;
         Ok(())
     }
 
@@ -222,8 +210,17 @@ pub struct ImportInput {
     pub keep_only: bool,
 }
 
+impl ImportInput {
+    fn names_none(&self) -> bool {
+        self.radarr_url.is_none()
+            && self.radarr_api_key.is_none()
+            && self.sonarr_url.is_none()
+            && self.sonarr_api_key.is_none()
+    }
+}
+
 /// What one source holds.
-#[derive(Debug, Clone, Default, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct SourceFound {
     /// Films or shows.
     pub titles: u32,
@@ -232,20 +229,49 @@ pub struct SourceFound {
     pub wanted: u32,
     /// Holding a file and not monitored: comes in Locked.
     pub locked: u32,
-    /// Files under no Media path of the Library; zero while it has none.
-    pub outside: u32,
-    /// Files under a Media path that may not be mounted: held, so not wanted.
-    pub absent: u32,
     /// Its root folders by path.
     pub root_folders: Vec<RootFolderFound>,
     /// Its quality profiles in use, each with the Profile its items take.
     pub profiles: Vec<ProfileMapped>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+impl SourceFound {
+    /// Of `items`, each with how many files its source has of it.
+    pub(crate) fn of<'a>(
+        items: impl Iterator<Item = (&'a SourceItem, usize)>,
+        root_folders: &RootFolders,
+        profiles: BTreeMap<u64, ProfileMapped>,
+    ) -> Self {
+        let mut found = Self {
+            profiles: profiles.into_values().filter(|p| p.titles > 0).collect(),
+            ..Self::default()
+        };
+        let mut folders = Vec::new();
+        for (item, files) in items {
+            folders.extend(item.root_folder.as_deref());
+            found.titles += 1;
+            found.files += count(files);
+            found.wanted += u32::from(want_scope(item, &[], files > 0).is_some());
+            found.locked += u32::from(files > 0 && !item.monitors_any());
+        }
+        found.root_folders = root_folders.found(folders.into_iter());
+        found
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, JsonSchema)]
 pub struct ImportFound {
     pub radarr: Option<SourceFound>,
     pub sonarr: Option<SourceFound>,
+}
+
+impl ImportFound {
+    pub(crate) fn set(&mut self, source: ImportSource, found: SourceFound) {
+        match source {
+            ImportSource::Radarr => self.radarr = Some(found),
+            ImportSource::Sonarr => self.sonarr = Some(found),
+        }
+    }
 }
 
 /// The last run, or the one running.
@@ -263,6 +289,11 @@ pub struct ImportState {
     /// In setup alone: the folders none of whose files are found. The run waits, and nothing is
     /// brought in, until import_rescan has an answer for each.
     pub unseen: Vec<UnseenFolder>,
+    /// In setup alone: what a run read while the Library had no Media path. Its Titles are in;
+    /// import_run with no address brings in their files and Wants once there is one.
+    pub waits_for_path: bool,
+    /// `import_get` alone: what setup's last run read of each, with the Profiles kept since.
+    pub found: Option<ImportFound>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
     /// Why the run stopped short, its message led by the input field to fix.
@@ -278,14 +309,7 @@ impl Shared {
         let profile_id = input
             .profile_id
             .unwrap_or_else(|| self.profiles.default_profile());
-        let exists = |field: &str, id: &ProfileId| {
-            (self.profiles.get(id).map(|_| ())).map_err(|error| OperationError {
-                kind: ErrorKind::InvalidInput,
-                message: format!("{field}: {}", error.message),
-                ..error
-            })
-        };
-        exists("profile_id", &profile_id)?;
+        self.known_profile("profile_id", &profile_id)?;
         let given = [
             (
                 ImportSource::Radarr,
@@ -314,10 +338,7 @@ impl Shared {
             };
             let field = format!("{}_root_folders", source.as_str());
             let root_folders = RootFolders::of(library.as_ref(), root_folders, &field)?;
-            let field = format!("{}_profiles", source.as_str());
-            for profile_id in confirmed.values() {
-                exists(&field, profile_id)?;
-            }
+            self.known_profiles(source, &confirmed)?;
             sources.push(Source {
                 arr: Arr::new(source, access, self.http.clone())?,
                 root_folders,
@@ -331,6 +352,23 @@ impl Shared {
             ));
         }
         Ok((sources, profile_id))
+    }
+
+    fn known_profile(&self, field: &str, id: &ProfileId) -> Result<(), OperationError> {
+        (self.profiles.get(id).map(|_| ())).map_err(|error| OperationError {
+            kind: ErrorKind::InvalidInput,
+            message: format!("{field}: {}", error.message),
+            ..error
+        })
+    }
+
+    fn known_profiles(
+        &self,
+        source: ImportSource,
+        confirmed: &Confirmed,
+    ) -> Result<(), OperationError> {
+        let field = format!("{}_profiles", source.as_str());
+        (confirmed.values()).try_for_each(|id| self.known_profile(&field, id))
     }
 
     /// Each source with what an earlier run kept for the quality profiles and root folders it
@@ -352,13 +390,10 @@ impl Shared {
         Ok(sources)
     }
 
-    async fn keep_confirmed(&self, sources: &[Source]) -> Result<(), OperationError> {
-        let confirmed: Vec<_> = (sources.iter())
-            .map(|source| {
-                let folders = source.root_folders.clone();
-                (source.arr.source(), source.confirmed.clone(), folders)
-            })
-            .collect();
+    async fn keep_confirmed(
+        &self,
+        confirmed: Vec<(ImportSource, Confirmed, RootFolders)>,
+    ) -> Result<(), OperationError> {
         let keep = move |connection: &mut _| {
             for (source, confirmed, folders) in &confirmed {
                 source_profile::keep(connection, *source, confirmed)?;
@@ -375,23 +410,99 @@ impl Shared {
         input: ImportInput,
         asked: Asked,
     ) -> Result<(Vec<Source>, ProfileId, ImportState), OperationError> {
-        self.refuse_with_no_media_path()?;
+        if asked == Asked::Shadow || !self.in_setup().await? {
+            self.refuse_with_no_media_path()?;
+        }
         let (sources, profile_id) = self.sources(input)?;
         // Before a run already going refuses this one: the next still reads them.
-        self.keep_confirmed(&sources).await?;
+        self.keep_confirmed(confirmed_of(&sources)).await?;
         let started = self.start(asked).await?;
         Ok((sources, profile_id, started))
     }
 
-    /// An import makes Wants, so it is refused while the Library has no Media path.
+    /// An import makes Wants, so outside setup it is refused while the Library has no Media path.
     fn refuse_with_no_media_path(&self) -> Result<(), OperationError> {
-        if media_path_storage::no_media_path_at_all(self.library_config.library().as_ref()) {
+        if self.pathless() {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
                 bowerbird_wants::want::NO_MEDIA_PATH_AT_ALL,
             ));
         }
         Ok(())
+    }
+
+    fn pathless(&self) -> bool {
+        media_path_storage::no_media_path_at_all(self.library_config.library().as_ref())
+    }
+
+    /// The folders and Profiles `input` confirms, whether or not it names a source.
+    fn confirmed(
+        &self,
+        input: &ImportInput,
+    ) -> Result<Vec<(ImportSource, Confirmed, RootFolders)>, OperationError> {
+        let library = self.library_config.library();
+        let mut confirmed = Vec::new();
+        for (source, folders, profiles) in [
+            (
+                ImportSource::Radarr,
+                &input.radarr_root_folders,
+                &input.radarr_profiles,
+            ),
+            (
+                ImportSource::Sonarr,
+                &input.sonarr_root_folders,
+                &input.sonarr_profiles,
+            ),
+        ] {
+            let field = format!("{}_root_folders", source.as_str());
+            let folders = RootFolders::of(library.as_ref(), folders.clone(), &field)?;
+            self.known_profiles(source, profiles)?;
+            confirmed.push((source, profiles.clone(), folders));
+        }
+        Ok(confirmed)
+    }
+
+    /// Goes on with the run that waits for a Media path, if one does, at the folders and
+    /// Profiles `input` confirms.
+    async fn goes_on(
+        self: Arc<Self>,
+        input: &ImportInput,
+    ) -> Result<Option<ImportState>, OperationError> {
+        let mut held = self.waiting.lock().await;
+        if !self.state.lock().await.waits_for_path {
+            return Ok(None);
+        }
+        self.refuse_with_no_media_path()?;
+        let confirmed = self.confirmed(input)?;
+        self.keep_confirmed(confirmed).await?;
+        let Some(waiting) = self.stopped().await? else {
+            return Ok(None);
+        };
+        *held = None;
+        drop(held);
+        Ok(Some(self.take_up(waiting).await))
+    }
+
+    /// Goes on with a run whose sources are read already.
+    async fn take_up(self: Arc<Self>, waiting: Waiting) -> ImportState {
+        let started = {
+            let mut state = self.state.lock().await;
+            *state = ImportState {
+                running: true,
+                started_at: Some(date::timestamp(date::now_seconds())),
+                ..ImportState::default()
+            };
+            for read in waiting.reads.iter() {
+                state.counts.list(read.source, read.items.len());
+            }
+            state.clone()
+        };
+        tokio::spawn(async move {
+            let (profile_id, by) = (waiting.kept.profile_id.clone(), waiting.kept.by.clone());
+            let incoming = self.once_seen(waiting).await;
+            self.go_on(incoming, profile_id, by).await;
+        });
+        started
     }
 
     /// A person's run takes the place of one that waits.
@@ -484,7 +595,7 @@ impl Shared {
     }
 
     /// What was listed. In setup it is read whole first, and none of it comes in while a folder is
-    /// not seen: the run waits, and this is none.
+    /// not seen: the run waits, and this is none. With no Media path yet, its Titles alone come in.
     async fn incoming_seen(
         &self,
         listed: Vec<(Source, Listed)>,
@@ -495,10 +606,20 @@ impl Shared {
         if !self.in_setup().await? {
             return Ok(Some(incoming));
         }
+        let pathless = self.pathless();
         let (mut reads, mut sources) = (Vec::new(), Vec::new());
         for one in incoming {
             let items = match one.items {
-                Items::Listed(arr, listed) => arr.items(listed).try_collect().await?,
+                Items::Listed(arr, listed) => {
+                    let mut items = Vec::new();
+                    let mut each = pin!(arr.items(listed));
+                    while let Some(item) = each.next().await {
+                        let item = item?;
+                        self.read_one(&item, pathless).await?;
+                        items.push(item);
+                    }
+                    items
+                }
                 Items::Read(items) => items,
             };
             sources.push(KeptSource {
@@ -526,7 +647,66 @@ impl Shared {
             reads,
             looked: Arc::default(),
         };
+        let found = waiting.found();
+        let keep = move |connection: &mut _| waiting::keep_found(connection, &found);
+        self.store.call(keep).await?;
+        if !pathless {
+            // Each counts again as it comes in.
+            self.state.lock().await.counts.done = 0;
+        }
         self.once_seen(waiting).await
+    }
+
+    /// What setup last read of each source, each quality profile with the Profile it takes now.
+    async fn found(&self) -> Result<Option<ImportFound>, OperationError> {
+        let read = |connection: &mut _| {
+            let mut each = Vec::new();
+            for source in [ImportSource::Radarr, ImportSource::Sonarr] {
+                if let Some(found) = waiting::found(connection, source)? {
+                    each.push((source, found, source_profile::kept(connection, source)?));
+                }
+            }
+            Ok(each)
+        };
+        let mut all = None;
+        for (source, mut found, confirmed) in self.store.call(read).await? {
+            for one in &mut found.profiles {
+                // Its id only names it at the source.
+                let theirs = SourceProfile {
+                    id: 0,
+                    name: one.name.clone(),
+                };
+                one.profile_id = theirs.mapped(&confirmed, &one.profile_id, &self.profiles);
+            }
+            all.get_or_insert_with(ImportFound::default)
+                .set(source, found);
+        }
+        Ok(all)
+    }
+
+    /// Counts one more read, its Title added first when `titled`.
+    async fn read_one(&self, item: &SourceItem, titled: bool) -> Result<(), OperationError> {
+        let mut counts = ImportCounts::default();
+        if titled {
+            let item = item.clone();
+            let add = move |connection: &mut rusqlite::Connection| {
+                let transaction = connection.transaction()?;
+                let counts = add_title(&transaction, &item)?;
+                transaction.commit()?;
+                Ok(counts)
+            };
+            counts = self.store.call(add).await?;
+        }
+        let done = {
+            let mut state = self.state.lock().await;
+            state.counts.add(&counts);
+            state.counts.done += 1;
+            state.counts.done
+        };
+        if done % NUDGE_EVERY == 0 {
+            self.bus.nudge(Nudge::Import { running: true });
+        }
+        Ok(())
     }
 
     /// The run a restart stopped, not looked for on disk yet.
@@ -572,18 +752,23 @@ impl Shared {
         }))
     }
 
-    /// Looks for the run's files, and gives what comes in when no folder is unseen. Else it waits.
+    /// Looks for the run's files, and gives what comes in when no folder is unseen. Else it waits,
+    /// as it does with no Media path to look in.
     async fn once_seen(
         &self,
         mut waiting: Waiting,
     ) -> Result<Option<Vec<Incoming>>, OperationError> {
-        waiting.looked = Arc::new(self.look(&waiting.reads).await?);
-        if waiting.looked.groups.is_empty() {
-            return Ok(Some(incoming_of(waiting)));
+        let pathless = self.pathless();
+        if !pathless {
+            waiting.looked = Arc::new(self.look(&waiting.reads).await?);
+            if waiting.looked.groups.is_empty() {
+                return Ok(Some(incoming_of(waiting)));
+            }
         }
         let mut held = self.waiting.lock().await;
         let mut state = self.state.lock().await;
         state.unseen = waiting.shown();
+        state.waits_for_path = pathless;
         state.running = false;
         *held = Some(waiting);
         Ok(None)
@@ -1045,6 +1230,14 @@ impl Shared {
     }
 }
 
+fn confirmed_of(sources: &[Source]) -> Vec<(ImportSource, Confirmed, RootFolders)> {
+    let each = sources.iter().map(|source| {
+        let folders = source.root_folders.clone();
+        (source.arr.source(), source.confirmed.clone(), folders)
+    });
+    each.collect()
+}
+
 fn incoming_of(waiting: Waiting) -> Vec<Incoming> {
     let reads = Arc::try_unwrap(waiting.reads).unwrap_or_else(|reads| (*reads).clone());
     let each = reads.into_iter().zip(waiting.kept.sources);
@@ -1077,10 +1270,10 @@ pub struct ImportCheck(Arc<Shared>);
 
 impl Operation for ImportCheck {
     const NAME: &'static str = "import_check";
-    const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what import_run \
-        would find: films or shows, files, the monitored ones that get a Want, files under no \
-        Media path, each root folder with its Media path, and each quality profile with the \
-        Profile its items take. Changes nothing; the API key is not kept.";
+    const DESCRIPTION: &'static str = "Read the lists of a Radarr, a Sonarr or both and count what \
+        import_run would find: films or shows, files, the monitored ones that get a Want, each \
+        root folder with its Media path, and each quality profile with the Profile its items \
+        take. Reads no episode and no disk. Changes nothing; the API key is not kept.";
     const READ_ONLY: bool = true;
     type Input = ImportInput;
     type Output = ImportFound;
@@ -1092,71 +1285,14 @@ impl Operation for ImportCheck {
     ) -> Result<ImportFound, OperationError> {
         let (sources, profile_id) = self.0.sources(input)?;
         let sources = self.0.with_kept(sources).await?;
-        let media_paths = self.0.media_paths();
-        let in_paths = media_paths.clone();
-        let absent = tokio::task::spawn_blocking(move || in_paths.absent())
-            .await
-            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
-        // Setup reads them before it asks for the Media paths: nothing is outside yet.
-        let pathless =
-            media_path_storage::no_media_path_at_all(self.0.library_config.library().as_ref());
-        let mut found = ImportFound {
-            radarr: None,
-            sonarr: None,
-        };
+        let mut found = ImportFound::default();
         for source in sources {
-            let arr = &source.arr;
-            let listed = arr.list().await?;
-            let profiles = (self.0.mapped(&source, &listed, &profile_id))
-                .into_values()
-                .filter(|p| p.titles > 0);
-            let mut counts = SourceFound {
-                titles: count(listed.len()),
-                profiles: profiles.collect(),
-                ..SourceFound::default()
-            };
-            let mut folders = Vec::new();
-            let mut items = pin!(arr.items(listed));
-            while let Some(item) = items.next().await {
-                let mut item = item?;
-                folders.extend(item.root_folder.clone());
-                let root_folders = source.root_folders.clone();
-                item = tokio::task::spawn_blocking(move || {
-                    item.files = root_folders.here(&item);
-                    item
-                })
-                .await
-                .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
-                counts.locked += u32::from(!item.files.is_empty() && !item.monitors_any());
-                counts.files += count(item.files.len());
-                let (mut outside, mut held_absent) = (0, 0);
-                let left_out: Vec<SourceFile> = (item.files.iter())
-                    .filter(|f| match media_paths.locate(&f.path) {
-                        None if pathless => false,
-                        None => {
-                            outside += 1;
-                            true
-                        }
-                        Some((id, _)) if absent.contains(&id) => {
-                            held_absent += 1;
-                            true
-                        }
-                        Some(_) => false,
-                    })
-                    .cloned()
-                    .collect();
-                counts.outside += outside;
-                counts.absent += held_absent;
-                let held_inside = item.files.len() > left_out.len();
-                counts.wanted += u32::from(want_scope(&item, &left_out, held_inside).is_some());
-            }
-            counts.root_folders = source
-                .root_folders
-                .found(folders.iter().map(PathBuf::as_path));
-            match arr.source() {
-                ImportSource::Radarr => found.radarr = Some(counts),
-                ImportSource::Sonarr => found.sonarr = Some(counts),
-            }
+            let listed = source.arr.list().await?;
+            let profiles = self.0.mapped(&source, &listed, &profile_id);
+            let counted = listed.counted();
+            let items = counted.iter().map(|(item, files)| (item, *files));
+            let counts = SourceFound::of(items, &source.root_folders, profiles);
+            found.set(source.arr.source(), counts);
         }
         Ok(found)
     }
@@ -1178,7 +1314,9 @@ impl Operation for ImportRun {
         Answers at once; import_get shows its counts and each skipped item with its reason. \
         Running it again adds only what is new and finishes a run a restart stopped; refused \
         while one runs. The API key is not kept. In setup it brings nothing in while import_get \
-        lists `unseen` folders: import_rescan answers them.";
+        lists `unseen` folders: import_rescan answers them. In setup with no Media path only the \
+        Titles come in; import_get's `found` then lists the root folders and `waits_for_path` is set, and with a \
+        Media path saved, import_run with no address goes on.";
     type Input = ImportInput;
     type Output = ImportState;
 
@@ -1188,9 +1326,18 @@ impl Operation for ImportRun {
         input: ImportInput,
     ) -> Result<ImportState, OperationError> {
         if input.keep_only {
-            let (sources, _) = self.0.sources(input)?;
-            self.0.keep_confirmed(&sources).await?;
+            let confirmed = if input.names_none() {
+                self.0.confirmed(&input)?
+            } else {
+                confirmed_of(&self.0.sources(input)?.0)
+            };
+            self.0.keep_confirmed(confirmed).await?;
             return Ok(self.0.state.lock().await.clone());
+        }
+        if input.names_none()
+            && let Some(state) = Arc::clone(&self.0).goes_on(&input).await?
+        {
+            return Ok(state);
         }
         let (sources, profile_id, state) = self.0.claim(input, Asked::Person).await?;
         // Nothing is awaited between `claim` and the spawn: a dropped call would otherwise
@@ -1221,6 +1368,7 @@ impl Operation for ImportGet {
         let mut state = self.0.state.lock().await.clone();
         let kept = self.0.store.call(|connection| brought(connection)).await?;
         state.brought = state.brought.or_more(kept);
+        state.found = self.0.found().await?;
         if let Some(library) = self.0.library_config.library()
             && !state.running
         {

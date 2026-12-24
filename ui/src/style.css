@@ -5585,10 +5585,6 @@ li.skipped .setup-step-word {
   color: var(--ink);
 }
 
-.paths-step .actions {
-  align-items: center;
-}
-
 /* A folder's input with Browse beside it. */
 .folder-field {
   display: flex;
@@ -5694,6 +5690,8 @@ li.skipped .setup-step-word {
 }
 
 .import-step legend {
+  display: flex;
+  align-items: center;
   float: left;
   padding: 0;
   font-weight: 600;
@@ -8203,12 +8201,16 @@ button.bin-button:active {
 
 .spinner {
   display: inline-block;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--line);
-  border-top-color: var(--beam);
-  border-radius: var(--radius-round);
-  animation: spin 0.8s linear infinite;
+  width: 18px;
+  height: 18px;
+  animation: spin 1.6s linear infinite;
+}
+
+.spinner svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--beam);
 }
 
 /* A Test or Check running: the spinner sits over the word, which keeps the button's width. */
@@ -8302,14 +8304,18 @@ button.bin-button:active {
   position: absolute;
   inset: 0;
   margin: auto;
-  border-color: var(--line-bright);
-  border-top-color: var(--ink);
   border-radius: var(--radius-round);
 }
 
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
   }
 }
 
@@ -8518,7 +8524,7 @@ button.bin-button:active {
 }
 /* At the window's bottom, however long what stands over it. */
 .import-actions,
-.import-step .actions {
+.step-buttons {
   position: sticky;
   bottom: 0;
   z-index: var(--layer-raised);
@@ -8527,6 +8533,37 @@ button.bin-button:active {
   margin: 0 -1px;
   padding: var(--space-6) 1px;
   background: var(--page);
+}
+/* A setup step's buttons (step-buttons.tsx): the mark keeps its room, so nothing after it moves (rule 34). */
+.step-buttons {
+  margin-top: var(--space-7);
+}
+.step-mark {
+  display: inline-flex;
+  align-items: center;
+  width: 24px;
+  height: 24px;
+}
+.step-mark > .tone-success {
+  display: inline-flex;
+}
+.step-skip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-left: auto;
+}
+/* Beside an app's name while it is asked or imported. */
+.app-mark {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  margin-left: var(--space-4);
+}
+/* In the card's own first line, so the card keeps its height. */
+.app-mark .reels {
+  width: 70px;
+  height: 28px;
 }
 .import-table td .cell-note code {
   color: inherit;
@@ -8549,7 +8586,7 @@ button.bin-button:active {
 .paths-step > .import-add {
   margin: var(--space-5) 0 0;
 }
-.paths-step > :is(section, .actions, .error-box) {
+.paths-step > :is(section, .error-box) {
   margin-top: var(--space-7);
 }
 .import-band > .organizer-count {
@@ -8629,15 +8666,6 @@ button.bin-button:active {
 }
 .scan-paths > li:hover {
   background: var(--row-hover);
-}
-.scan-refused {
-  display: grid;
-  gap: var(--space-5);
-  justify-items: start;
-}
-/* As tall as the Scan button it takes the place of. */
-.scan-refused > .counted-bar {
-  min-height: var(--control);
 }
 .counted-bar {
   display: flex;

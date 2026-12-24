@@ -49,10 +49,9 @@ export async function everyListed(): Promise<{ rows: MediaPathUnmatched[]; ignor
 }
 
 /**
- * `setup`: `onSkip` goes on past matches that cannot be read, `onTaking` says while the ticked rows are brought in,
- * `beside` stands at Import's side. `also`: what waits for a match besides files, under the Needs a match tab, and how many.
+ * `setup`: `onTaking` says while the ticked rows are brought in, `skip` stands at the right end of Import's line. `also`: what waits for a match besides files, under the Needs a match tab, and how many.
  */
-export function ImportScreen({ setup, also }: { setup?: { onSkip: () => void; onTaking: (now: boolean) => void; beside: (busy: boolean) => ReactNode }; also?: { count: number; list: ReactNode } }) {
+export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolean) => void; skip: ReactNode }; also?: { count: number; list: ReactNode } }) {
   const running = useRef(false);
   const listed = useLoad("library_unmatched:every", everyListed, (change) => !running.current && importChanged(change));
   const choices = useChoices();
@@ -144,7 +143,7 @@ export function ImportScreen({ setup, also }: { setup?: { onSkip: () => void; on
       </div>
       {suggested.error && (
         <ErrorBox error={suggested.error}>
-          <ButtonSecondary onClick={suggested.again}>Try again</ButtonSecondary> {setup && <ButtonSecondary onClick={setup.onSkip}>Skip</ButtonSecondary>}
+          <ButtonSecondary onClick={suggested.again}>Try again</ButtonSecondary>
         </ErrorBox>
       )}
       {tab === "ignored" ? (
@@ -231,20 +230,20 @@ export function ImportScreen({ setup, also }: { setup?: { onSkip: () => void; on
             </>
           )}
           {tab === "match" && also?.list}
-          {rows.length > 0 && (
-            <div className="actions import-actions">
-              <ButtonPrimary disabled={busy || suggested.left > 0} onClick={() => void start()}>
-                {busy ? "Importing…" : taking.length === 0 ? "Import none" : `Import ${taking.length}`}
-              </ButtonPrimary>
-              {setup?.beside(busy)}
-              {!busy && rows.length > taking.length && (
-                <span className="tone-info">
-                  {rows.length - taking.length} to ignore <Help tip="import.ignored" about="ignored" />
-                </span>
-              )}
-            </div>
-          )}
         </>
+      )}
+      {rows.length > 0 && (setup || (tab !== "ignored" && tab !== "left")) && (
+        <div className="actions import-actions">
+          <ButtonPrimary disabled={busy || suggested.left > 0} onClick={() => void start()}>
+            {busy ? "Importing…" : taking.length === 0 ? "Import none" : `Import ${taking.length}`}
+          </ButtonPrimary>
+          {!busy && rows.length > taking.length && (
+            <span className="tone-info">
+              {rows.length - taking.length} to ignore <Help tip="import.ignored" about="ignored" />
+            </span>
+          )}
+          {setup && <span className="step-skip">{setup.skip}</span>}
+        </div>
       )}
       {changing && (
         <ImportMatchDialog

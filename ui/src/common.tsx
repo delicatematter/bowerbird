@@ -527,9 +527,38 @@ export function Loading() {
   return <p className="loading">Loading…</p>;
 }
 
-/** A turning ring. `label` names what runs, where no word beside it does. */
+/** A film reel's outline with its five windows cut out, 200 wide around 0,0. */
+const REEL = (() => {
+  const at = (r: number, angle: number) => `${(r * Math.cos(angle)).toFixed(1)} ${(r * Math.sin(angle)).toFixed(1)}`;
+  const arc = (r: number, sweep: 0 | 1, to: string) => `A${r} ${r} 0 0 ${sweep} ${to}`;
+  const round = (corner: string, to: string) => `Q${corner} ${to}`;
+  const disk = (r: number) => [`M${r} 0`, arc(r, 1, `${-r} 0`), arc(r, 1, `${r} 0`), "Z"];
+  const windows = [0, 1, 2, 3, 4].flatMap((i) => {
+    const middle = -Math.PI / 2 + ((i + 0.5) * 2 * Math.PI) / 5;
+    const [a, b] = [middle - 0.42, middle + 0.42];
+    const outer = [`M${at(84, a + 0.1)}`, arc(84, 1, at(84, b - 0.1)), round(at(84, b), at(75, b)), `L${at(46, b)}`];
+    const inner = [round(at(38, b), at(38, b - 0.2)), arc(38, 0, at(38, a + 0.2)), round(at(38, a), at(46, a)), `L${at(75, a)}`];
+    return [...outer, ...inner, round(at(84, a), at(84, a + 0.1)), "Z"];
+  });
+  return [...disk(100), ...windows, ...disk(8)].join("");
+})();
+
+/** The one spinner: a turning film reel. `label` names what runs, where no word beside it does. */
 export function Spinner({ label }: { label?: string }) {
-  return label ? <span className="spinner" role="status" aria-label={label} /> : <span className="spinner" aria-hidden="true" />;
+  const reel = (
+    <svg viewBox="-100 -100 200 200" aria-hidden="true">
+      <path d={REEL} fillRule="evenodd" />
+    </svg>
+  );
+  return label ? (
+    <span className="spinner" role="status" aria-label={label}>
+      {reel}
+    </span>
+  ) : (
+    <span className="spinner" aria-hidden="true">
+      {reel}
+    </span>
+  );
 }
 
 /** A state in its word and color (states.ts), or what `jobWord` or `titleState` says of a thing; `label` where the page has a narrower word. */

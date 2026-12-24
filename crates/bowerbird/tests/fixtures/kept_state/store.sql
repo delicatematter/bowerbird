@@ -405,6 +405,11 @@ CREATE TABLE import_unseen_folder (
     PRIMARY KEY (source, folder)
 ) STRICT;
 INSERT INTO import_unseen_folder VALUES('radarr','/data/movies','specials');
+CREATE TABLE import_found (
+    source TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO import_found VALUES('radarr','{"titles":2,"files":2,"wanted":2,"locked":0,"root_folders":[{"path":"/data/old","titles":2,"media_path_id":null}],"profiles":[{"name":"Kept As It Is","titles":2,"profile_id":"any"}]}');
 CREATE TABLE import_waiting (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     body TEXT NOT NULL CHECK (json_valid(body))

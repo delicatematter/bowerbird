@@ -23,10 +23,44 @@ export const ASKED = STEPS.map(({ step }) => step).filter((step) => step !== "co
 export type StepsDone = Partial<Record<OnboardingStep, boolean>>;
 
 /**
- * A step has its setting, or a person went on from it. Setup needs a Media path, so that step is never passed without.
- * Going on from any step passes Import too: the steps' line and an address kept from an older build open a later one first.
+ * A step has its setting, or a person went on from it. Going on from any step passes Import too: the steps' line and an
+ * address kept from an older build open a later one first.
  */
-const settled = (step: OnboardingStep, done: StepsDone, passed: ReadonlySet<Step>) => !!done[step] || (step === "import" ? passed.size > 0 : step !== "paths" && passed.has(step));
+const settled = (step: OnboardingStep, done: StepsDone, passed: ReadonlySet<Step>) => !!done[step] || (step === "import" ? passed.size > 0 : passed.has(step));
+
+/** The steps Skip passes: with no Media path there is nothing to scan, so Media paths takes Scan with it. */
+export const skipped = (step: Step, mediaPaths: number | undefined): Step[] => (step === "paths" && mediaPaths === 0 ? ["paths", "scan"] : [step]);
+
+/** What stands beside Next: the spinner while it applies the step, then the check. */
+export type NextMark = "working" | "confirmed";
+
+/**
+ * One press of Next: applies what the step holds, and goes on only once that is confirmed, after `seen`. `stands` is
+ * false once the step is left, as by Skip: then it neither marks nor goes. `failed` takes what `apply` threw.
+ */
+export async function pressNext(on: { apply: () => Promise<boolean>; mark: (now?: NextMark) => void; failed: (why?: unknown) => void; seen: () => Promise<unknown>; stands: () => boolean; go: () => void }): Promise<void> {
+  on.mark("working");
+  on.failed();
+  const confirmed = await on.apply().catch((why: unknown) => {
+    if (on.stands()) on.failed(why);
+    return false;
+  });
+  if (!on.stands()) return;
+  on.mark(confirmed ? "confirmed" : undefined);
+  if (!confirmed) return;
+  await on.seen();
+  if (on.stands()) on.go();
+}
+
+/** Reads until `ended`, a while apart; undefined once `stands` is false. */
+export async function readUntil<T>(read: () => Promise<T>, ended: (value: T) => boolean, stands: () => boolean, pause: () => Promise<unknown>): Promise<T | undefined> {
+  while (stands()) {
+    const value = await read();
+    if (ended(value)) return value;
+    await pause();
+  }
+  return undefined;
+}
 
 /** The first step still to do; the last one once none is. */
 export const nextStep = (done: StepsDone, passed: ReadonlySet<Step>): Step => ASKED.find((step) => !settled(step, done, passed)) ?? "complete";
@@ -56,26 +90,32 @@ export function stepMark(done: boolean | undefined, past: boolean): Exclude<Step
 /** A step gone on from by a save (`finished`) waits for the read that has it, so a read from before the save never marks it Skipped. */
 export const awaitSaved = (done: boolean | undefined, finished: boolean): boolean | undefined => done || (finished ? undefined : done);
 
-type Run = Pick<ImportGetOutput, "running" | "unseen" | "finished_at" | "error" | "compared">;
+type Run = Pick<ImportGetOutput, "running" | "unseen" | "finished_at" | "error" | "compared" | "waits_for_path">;
 
 /** Setup's import brings nothing in while a person has a folder to confirm. */
 export const importWaits = ({ unseen }: Pick<ImportGetOutput, "unseen">): boolean => unseen.length > 0;
 
 /** All of it is in. Runs are forgotten at a restart, what one read whole (`compared.read`) is not. */
-export const imported = (run: Run): boolean => !importWaits(run) && !run.running && run.error === null && (run.finished_at !== null || run.compared?.read === true);
+export const imported = (run: Run): boolean => !importWaits(run) && !run.waits_for_path && !run.running && run.error === null && (run.finished_at !== null || run.compared?.read === true);
 
-/** Import is done once Check read a Radarr or Sonarr, one is `kept`, or an import has their items. */
-export const importDone = (run: Run, given: boolean): boolean => given || run.running || importWaits(run) || imported(run);
+/** Import is done once a Radarr or Sonarr is connected or `kept`, or an import has their items. */
+export const importDone = (run: Run, given: boolean): boolean => given || run.running || importWaits(run) || run.waits_for_path || imported(run);
 
 /**
  * What the import makes of the Scan step's own answer. While it runs, waits, or is still to come (`given`), what is
- * left on disk is not known.
+ * left on disk is not known. One still to come leaves a step gone on from (`passed`) undone.
  */
-export const scanDone = (run: Run, given: boolean, nothingLeft: boolean | undefined): boolean | undefined =>
-  run.running || importWaits(run) || (given && !imported(run)) ? undefined : nothingLeft;
+export function scanDone(run: Run, given: boolean, nothingLeft: boolean | undefined, passed: boolean): boolean | undefined {
+  if (run.running || importWaits(run)) return undefined;
+  if ((given || run.waits_for_path) && !imported(run)) return passed ? false : undefined;
+  return nothingLeft;
+}
 
-/** Folders to confirm hold the Scan step, gone on from or not. */
-export const passedWith = (passed: ReadonlySet<Step>, waits: boolean): ReadonlySet<Step> => (waits ? new Set([...passed].filter((step) => step !== "scan")) : passed);
+/** How far a running import is with one app: Radarr's films are read first, then Sonarr's shows. None of one not in it, or not listed yet. */
+export function importShare(source: "radarr" | "sonarr", { films, shows, done }: Pick<ImportGetOutput["counts"], "films" | "shows" | "done">): { done: number; of: number } | undefined {
+  const of = source === "radarr" ? films : shows;
+  return of > 0 ? { done: source === "radarr" ? Math.min(done, films) : Math.max(0, done - films), of } : undefined;
+}
 
 /** The download client and the Trackers, each on its own: done with both. `word`: what a person past the step left out. */
 export function toolsDone(client: ClientState | undefined, trackers: number | undefined): { done?: boolean; word?: string } {
@@ -99,13 +139,13 @@ export function markOf(done: boolean | undefined, past: boolean, failed?: string
 
 /**
  * The mode Import leaves setup in; undefined to leave it as it is. Shadow is there to compare with a Radarr or Sonarr:
- * giving the first one turns it on, and going on without turns it off. A mode the environment pins stays, and so does
- * the mode of a setup that ended.
+ * giving the first one turns it on, and going on with none kept turns it off. A mode the environment pins stays, and so
+ * does the mode of a setup that ended.
  */
 export function modeAfterImport(from: { given: boolean; kept: boolean; shadow: boolean; pinned: boolean; ended: boolean }): Mode | undefined {
   if (from.pinned || from.ended) return undefined;
   if (from.given) return from.shadow || from.kept ? undefined : "shadow";
-  return from.shadow ? "active" : undefined;
+  return from.shadow && !from.kept ? "active" : undefined;
 }
 
 /** Pages stay closed to a person until setup is ended. A state that cannot be read closes none. */

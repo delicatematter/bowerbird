@@ -4,7 +4,7 @@ import { defaultKey } from "./placement-rules.ts";
 import type { BroughtIn, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, UnseenFolder } from "./types";
 import { SCANNED_LABEL, typedName, wholeCountOf, wholeNumber } from "./words.ts";
 
-/** The addresses and keys as typed, what Check found, and what a person confirmed: a source's root folder to a Media path, its quality profile to a Profile. */
+/** The addresses and keys as typed, what Connect found, and what a person confirmed: a source's root folder to a Media path, its quality profile to a Profile. */
 export type Arr = {
   given: Given;
   /** Typed over what the settings keep, and not saved yet. */
@@ -23,7 +23,7 @@ export const NO_ARR: Arr = {
 const SOURCES = ["radarr", "sonarr"] as const;
 const KIND_OF: Record<Source, Kind> = { radarr: "film", sonarr: "show" };
 
-/** Whether setup still holds values no save has: a connection typed and not checked, or what Check found before the Media paths are saved. */
+/** Whether setup still holds values no save has: a connection typed and not connected, or what Connect found before the Media paths are saved. */
 export const carriesArr = ({ given, found }: Arr, pathsSaved: boolean): boolean => (found ? !pathsSaved : SOURCES.some((source) => given[source].url !== "" || given[source].api_key !== ""));
 
 /** `import_check`'s and `import_run`'s input. Every Profile shown goes along, changed or not: Import confirms them all. */
@@ -39,6 +39,44 @@ export function arrInput({ given, found, folders, profiles }: Arr, usual: string
       : {};
   return { ...access("radarr"), ...access("sonarr"), profile_id: usual };
 }
+
+const filled = ({ url, api_key }: Given[Source]) => url.trim() !== "" && api_key !== "";
+
+/** What Connect tries: each app with both fields filled that is not connected yet, so a second press asks only the one that failed. */
+export const toConnect = ({ given, found }: Arr): Source[] => SOURCES.filter((source) => filled(given[source]) && !found?.[source]);
+
+/** One app's part alone, so one that does not answer refuses nothing of the other. */
+export const onlyOf = (arr: Arr, sources: Source[]): Arr => {
+  const given = (source: Source) => (sources.includes(source) ? arr.given[source] : NO_ARR.given[source]);
+  return { ...arr, given: { radarr: given("radarr"), sonarr: given("sonarr") } };
+};
+
+/** The apps Connect found. */
+export const connected = ({ found }: Pick<Arr, "found">): Source[] => SOURCES.filter((source) => !!found?.[source]);
+
+/** `found` with one app's answer set, or taken out. */
+export const foundWith = (found: Arr["found"], source: Source, answer: ImportCheckOutput[Source]): Arr["found"] => {
+  const next = { radarr: null, sonarr: null, ...found, [source]: answer };
+  return next.radarr || next.sonarr ? next : undefined;
+};
+
+/** Typed over what is kept, and not imported since. */
+export const isEdited = ({ edited }: Pick<Arr, "edited">, source: Source): boolean => !!(edited?.[`${source}.url`] || edited?.[`${source}.api_key`]);
+
+/**
+ * What a card shows as connected: what Connect found, else what the last import read, over a reload or a restart. None
+ * once either field is typed over.
+ */
+export const shownFound = ({ found, edited }: Pick<Arr, "found" | "edited">, read: Arr["found"] | null, source: Source): ImportCheckOutput[Source] =>
+  found?.[source] ?? (isEdited({ edited }, source) ? null : (read?.[source] ?? null));
+
+/** `import_run`'s input for the import that waits for a Media path: what a person confirmed, and no address. */
+export const goesOnInput = ({ folders, profiles }: Arr): ImportRunInput => ({
+  radarr_root_folders: folders.radarr,
+  radarr_profiles: profiles.radarr,
+  sonarr_root_folders: folders.sonarr,
+  sonarr_profiles: profiles.sonarr,
+});
 
 export type SavedPath = { id: string; path: string };
 
@@ -124,7 +162,7 @@ export function unseenDrafts(unseen: UnseenFolder[], typed: UnseenTyped): Folder
   });
 }
 
-/** What Rescan answers: each folder left out, or at the typed folder, else the suggested one. One with neither is only looked for again. */
+/** What Next answers: each folder left out, or at the typed folder, else the suggested one. One with neither is only looked for again. */
 export function unseenAnswers(unseen: UnseenFolder[], typed: UnseenTyped): FolderAnswer[] {
   return unseen.flatMap((one): FolderAnswer[] => {
     const { source, folder } = one;
@@ -133,7 +171,7 @@ export function unseenAnswers(unseen: UnseenFolder[], typed: UnseenTyped): Folde
   });
 }
 
-/** The folder a refused Rescan names, by `unseenKey`, and why. */
+/** The folder a refused answer names, by `unseenKey`, and why. */
 export function answerRefused(message: string | undefined, sent: FolderAnswer[]): { key: string; why: string } | undefined {
   const [, at, why] = /^folders\.(\d+)\.path: (.+)$/.exec(message ?? "") ?? [];
   const answer = at === undefined ? undefined : sent[Number(at)];
@@ -174,6 +212,9 @@ type Scan = Pick<MediaPathStatus, "media_path_id" | "scanning" | "last_scan" | "
 
 /** Whether a Media path's last scan succeeded. A refusal is kept beside the last good scan. */
 export const scanSucceeded = ({ scanning, last_scan, refused }: Scan) => !scanning && !!last_scan && !refused;
+
+/** The scans Scan starts by itself when it opens: never one that ended, well or refused. */
+export const scansToStart = (paths: Scan[]): string[] => paths.filter(({ scanning, last_scan, refused }) => !scanning && !last_scan && !refused).map((path) => path.media_path_id);
 
 /** Whether every Media path's scan succeeded. One of `saved` not listed yet is waited for; with none at all nothing was scanned. */
 export const allScanned = (paths: Scan[], saved: string[] = []) =>

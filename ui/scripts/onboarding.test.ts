@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKED, STEPS, awaitSaved, closedBySetup, importDone, imported, isPast, markOf, modeAfterImport, nextStep, passedWith, scanDone, stepAt, stepFailed, stepMark, toolsDone, type Step } from "../src/onboarding.ts";
+import { ASKED, STEPS, awaitSaved, closedBySetup, importDone, imported, importShare, isPast, markOf, modeAfterImport, nextStep, pressNext, readUntil, scanDone, skipped, stepAt, stepFailed, stepMark, toolsDone, type Step } from "../src/onboarding.ts";
 
 const unseen = [{ source: "radarr" as const, folder: "/data/movies", titles: 2, files: 2, suggested: null, typed: null, left_out: false }];
 
@@ -24,8 +24,7 @@ test("the last step opens once every other one is done or skipped", () => {
   assert.equal(nextStep({ ...all, import: false }, passed("import")), "complete", "one skipped");
   assert.equal(nextStep({ ...all, client_and_trackers: false }, passed()), "client_and_trackers", "one untouched");
   assert.equal(nextStep({ ...all, scan: undefined }, passed()), "scan", "one not read yet");
-  assert.equal(nextStep({ paths: true }, passed(...ASKED)), "complete", "all skipped but the Media paths");
-  assert.equal(nextStep({}, passed(...ASKED)), "paths", "no Media path, whatever was passed");
+  assert.equal(nextStep({}, passed(...ASKED)), "complete", "every one skipped, the Media paths too");
 });
 
 test("Import opened past is asked no more once a later step was gone on from", () => {
@@ -78,7 +77,7 @@ test("a Radarr or Sonarr given leaves Import done, and Scan unmarked until its i
   const at = "2026-12-23T10:00:00Z";
   const compared = (read: boolean) => ({ media_paths: [], not_matched: 0, read });
   const failed = { kind: "unavailable" as const, message: "no answer" };
-  const idle = { running: false, unseen: [], finished_at: null, error: null, compared: compared(false) };
+  const idle = { running: false, unseen: [], finished_at: null, error: null, compared: compared(false), waits_for_path: false };
   const cases: [string, Parameters<typeof importDone>[0], boolean, string, string | undefined][] = [
     ["nothing given", idle, false, "skipped", "done"],
     ["given, not run", idle, true, "done", undefined],
@@ -88,20 +87,21 @@ test("a Radarr or Sonarr given leaves Import done, and Scan unmarked until its i
     ["finished before a restart", { ...idle, compared: compared(true) }, true, "done", "done"],
     ["running, nothing kept", { ...idle, running: true, compared: null }, false, "done", undefined],
     ["read, waits for a folder", { ...idle, unseen }, false, "done", undefined],
+    ["read, waits for a Media path", { ...idle, waits_for_path: true }, false, "done", undefined],
   ];
-  for (const [name, run, given, first, scan] of cases) assert.deepEqual([stepMark(importDone(run, given), true), stepMark(scanDone(run, given, true), true)], [first, scan], name);
-  assert.equal(stepMark(scanDone(idle, false, false), true), "skipped", "gone on with files left on disk");
+  for (const [name, run, given, first, scan] of cases) assert.deepEqual([stepMark(importDone(run, given), true), stepMark(scanDone(run, given, true, false), true)], [first, scan], name);
+  assert.equal(stepMark(scanDone(idle, false, false, true), true), "skipped", "gone on with files left on disk");
+  assert.equal(stepMark(scanDone(idle, true, true, true), true), "skipped", "gone on with the import still to come");
 });
 
-test("folders to confirm hold setup at Scan, and its mark says so", () => {
+test("Scan skipped with folders to confirm stays skipped, and its mark still says so", () => {
   const all = { import: true, paths: true, scan: undefined, client_and_trackers: true };
-  assert.equal(nextStep(all, passedWith(passed(...ASKED), true)), "scan");
-  assert.equal(nextStep(all, passedWith(passed(...ASKED), false)), "complete");
+  assert.equal(nextStep(all, passed(...ASKED)), "complete");
   assert.deepEqual(markOf(undefined, true, stepFailed("scan", "ready", true)), { mark: "failed", word: "Folders to confirm" });
 });
 
 test("an import reads as in once it finished, also when a restart forgot the run", () => {
-  const run = { running: false, unseen: [], finished_at: null, error: null, compared: null };
+  const run = { running: false, unseen: [], finished_at: null, error: null, compared: null, waits_for_path: false };
   const read = { read: true, not_matched: 0, media_paths: [] };
   assert.equal(imported(run), false);
   assert.equal(imported({ ...run, compared: read }), true, "restarted");
@@ -112,6 +112,7 @@ test("an import reads as in once it finished, also when a restart forgot the run
 test("Shadow follows Import: on with a Radarr or Sonarr, off without", () => {
   const of = { given: false, kept: false, shadow: true, pinned: false, ended: false };
   assert.equal(modeAfterImport(of), "active", "skipped");
+  assert.equal(modeAfterImport({ ...of, kept: true }), undefined, "skipped with one kept");
   assert.equal(modeAfterImport({ ...of, given: true }), undefined, "a new install is in Shadow already");
   assert.equal(modeAfterImport({ ...of, given: true, shadow: false }), "shadow", "given after a Skip");
   assert.equal(modeAfterImport({ ...of, given: true, shadow: false, kept: true }), undefined, "turned off on Complete, then back");
@@ -120,4 +121,39 @@ test("Shadow follows Import: on with a Radarr or Sonarr, off without", () => {
 
 test("setup shows what is missing before a Tracker starts a search for it", () => {
   assert.deepEqual(STEPS.map(({ step }) => step), ["import", "paths", "scan", "client_and_trackers", "complete"]);
+});
+
+test("Next goes on only once the step is confirmed, and shows how far it is", async () => {
+  const press = async (apply: () => Promise<boolean>, stands = () => true) => {
+    const seen: (string | undefined)[] = [];
+    await pressNext({ apply, mark: (now) => seen.push(now), failed: (why) => why !== undefined && seen.push(String(why)), seen: async () => seen.push("seen"), stands, go: () => seen.push("go") });
+    return seen;
+  };
+  assert.deepEqual(await press(async () => true), ["working", "confirmed", "seen", "go"]);
+  assert.deepEqual(await press(async () => false), ["working", undefined], "refused: it stays");
+  assert.deepEqual(await press(() => Promise.reject(new Error("no answer"))), ["working", "Error: no answer", undefined], "failed: it stays and says why");
+  let here = true;
+  const skippedMeanwhile = await press(async () => !(here = false), () => here);
+  assert.deepEqual(skippedMeanwhile, ["working"], "Skip went on already: it opens nothing");
+});
+
+test("a wait ends with the work, or once the step is left", async () => {
+  const states = [1, 2, 3];
+  assert.equal(await readUntil(async () => states.shift(), (one) => one === 3, () => true, async () => undefined), 3);
+  let reads = 0;
+  assert.equal(await readUntil(async () => ++reads, () => false, () => reads < 2, async () => undefined), undefined);
+});
+
+test("Skip goes to the following step, and past Scan with no Media path to scan", () => {
+  for (const step of ASKED) assert.deepEqual(skipped(step, 1), [step]);
+  assert.deepEqual(skipped("paths", 0), ["paths", "scan"]);
+  assert.deepEqual(skipped("paths", undefined), ["paths"], "not read");
+  assert.deepEqual(skipped("import", 0), ["import"]);
+});
+
+test("each app shows its own share of the import, films first", () => {
+  const at = (done: number) => [importShare("radarr", { films: 10, shows: 4, done }), importShare("sonarr", { films: 10, shows: 4, done })];
+  assert.deepEqual(at(3), [{ done: 3, of: 10 }, { done: 0, of: 4 }]);
+  assert.deepEqual(at(12), [{ done: 10, of: 10 }, { done: 2, of: 4 }]);
+  assert.equal(importShare("sonarr", { films: 10, shows: 0, done: 3 }), undefined, "not in it");
 });

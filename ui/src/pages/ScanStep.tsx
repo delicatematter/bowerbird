@@ -1,17 +1,18 @@
 // Setup's Scan step: how far each Media path's scan is, then the import from Radarr and Sonarr, then what is left on disk to import.
-import { useRef, type ComponentProps } from "react";
-import type { OperationError } from "../api";
-import { ButtonPrimary, ButtonSecondary } from "../button";
-import { CountedBar, ErrorBox, Loading, PathName, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { call, type OperationError } from "../api";
+import { CountedBar, Empty, ErrorBox, Loading, announceChange, PathName, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { ImportReels } from "../film";
+import { FormHold } from "../form-hold";
 import { Help } from "../help";
 import { IMPORTABLE } from "../import-rows";
 import { ImportScreen, everyListed, importChanged } from "../import-screen";
-import { imported, importWaits } from "../onboarding";
+import { imported, importWaits, readUntil } from "../onboarding";
 import { ListHead } from "../page-head";
-import { ScanButton, refusalLabel, refusalWords, useScanProgress } from "../scan";
-import { allScanned, broughtWords, filesNotFound, scanShown, scanSucceeded, type SavedPath } from "../setup-arr";
-import type { ImportCounts, ImportGetOutput, MediaPathStatus, ScanProgress, SkipReason } from "../types";
+import { refusalLabel, refusalWords, useScanProgress } from "../scan";
+import { allScanned, broughtWords, filesNotFound, scanShown, scanSucceeded, scansToStart, type SavedPath } from "../setup-arr";
+import { StepButtons, useStepNext } from "../step-buttons";
+import type { ImportCounts, ImportGetOutput, LibraryScanOutput, LibraryUnmatchedOutput, MediaPathListOutput, MediaPathStatus, ScanProgress, SkipReason } from "../types";
 import { wholeCountOf } from "../words";
 import { Facts, importRunChanged, loadImport, type Fact } from "./ImportStep";
 import { entriesOf } from "./MediaPathsStep";
@@ -78,10 +79,9 @@ function ImportRan({ state }: { state: ImportGetOutput }) {
   );
 }
 
-/** One Media path: its name, its folder and how far its scan is. Why it could not be read stays until a scan ends, so Scan moves nothing. */
+/** One Media path: its name, its folder and how far its scan is. */
 function PathScan({ path, live }: { path: MediaPathStatus; live?: ScanProgress }) {
   const { refused } = path;
-  const bar = <CountedBar {...scanShown(path, live)} />;
   return (
     <li>
       <span>
@@ -90,23 +90,25 @@ function PathScan({ path, live }: { path: MediaPathStatus; live?: ScanProgress }
           <PathName path={path.path} />
         </span>
       </span>
-      {refused ? (
-        <span className="scan-refused">
-          <span className="tone-error">
-            {refusalLabel(refused)} · {refusalWords(refused)}
-          </span>
-          {path.scanning ? bar : <ScanButton mediaPath={path.media_path_id} />}
+      {refused && !path.scanning ? (
+        <span className="tone-error">
+          {refusalLabel(refused)} · {refusalWords(refused)}
         </span>
       ) : (
-        bar
+        <CountedBar {...scanShown(path, live)} />
       )}
     </li>
   );
 }
 
+/** How often a running scan or import is asked whether it ended. */
+const ASK_MS = 1000;
+
+const scan = (media_path_id: string) => call<LibraryScanOutput>("library_scan", { media_path_id });
+
 /**
- * `names`: the Media paths just saved, waited for until they are listed. `onImport`: imports again, while the page has
- * the addresses and keys.
+ * Scans every Media path not scanned yet as soon as it opens. `names`: the Media paths just saved, waited for until they
+ * are listed. `onImport`: imports again, while the page has the addresses and keys.
  */
 export function ScanStep(props: {
   names: string[];
@@ -114,9 +116,9 @@ export function ScanStep(props: {
   error?: OperationError;
   onImport?: () => Promise<void>;
   onNext: () => void;
-  onBack: () => void;
+  skip: ReactNode;
 }) {
-  const { names, onImport, onNext, onBack } = props;
+  const { names, onImport, skip } = props;
   const library = useLibraryConfig();
   const media = useMediaPaths();
   const live = useScanProgress();
@@ -126,35 +128,70 @@ export function ScanStep(props: {
   // A Want matched, a file found or a scan ended moves the counts. An import says so itself, every few Titles.
   const run = useLoad("import_get", loadImport, (change) => !taking.current && (importRunChanged(change) || (change.kind === "event" && !importing.current)));
   const listed = useLoad("library_unmatched:every", everyListed, (change) => !taking.current && importChanged(change));
-  const again = useAction();
+  const work = useAction();
+  const next = useStepNext(props.onNext);
+  const answer = useRef<() => Promise<boolean>>(async () => true);
+  const [checking, setChecking] = useState(false);
+  // Once for each: a scan that is refused waits for Next.
+  const started = useRef(new Set<string>());
+  const starts = media.status === "ready" ? scansToStart(media.value.media_paths) : [];
+  useEffect(() => {
+    const fresh = starts.filter((id) => !started.current.has(id));
+    fresh.forEach((id) => started.current.add(id));
+    if (fresh.length > 0) void work.run(() => Promise.all(fresh.map(scan)));
+  }, [starts.join("\n")]);
   const failed = [library, media, run, listed].find((one) => one.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (library.status !== "ready" || media.status !== "ready" || run.status !== "ready" || listed.status !== "ready") return <Loading />;
   const saved = library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item;
   const paths = media.value.media_paths;
+  if (paths.length === 0)
+    return (
+      <>
+        <Empty title="No Media paths" />
+        <StepButtons next={next} disabled onNext={() => undefined} skip={skip} />
+      </>
+    );
   const { running, counts, brought, compared, unseen } = run.value;
   importing.current = running;
   const waits = importWaits(run.value);
   const waiting = listed.value.rows.filter((row) => IMPORTABLE.includes(row.reason));
-  const busy = running || again.pending;
   const scanned = allScanned(paths, names);
   // Until the import ends, its own files are among those waiting.
-  const settled = !busy && !waits;
+  const settled = !running && !waits;
   // What is found is known once every scan and the import ended.
   const known = compared && scanned && settled ? compared : undefined;
   const notFound = known ? filesNotFound(known) : 0;
   const words = broughtWords(brought);
   const error = props.error ?? run.value.error;
-  const onDisk = scanned && settled && waiting.length > 0;
+  // An import that failed is tried again first.
+  const onDisk = scanned && settled && waiting.length > 0 && !(error && onImport);
   // Refused ones too; the import is shown only then.
   const ended = paths.every((one) => scanSucceeded(one) || (!one.scanning && one.refused));
-  const change = (taking: boolean) => (
-    <ButtonSecondary disabled={taking || busy || !ended} onClick={onBack}>
-      Change paths
-    </ButtonSecondary>
-  );
+  const pause = () => new Promise((done) => setTimeout(done, ASK_MS));
+  /** What went wrong is tried again. What that brings to this page is looked at before the next press. */
+  const apply = async (): Promise<boolean> => {
+    const refused = paths.filter((one) => one.refused);
+    if (refused.length > 0) {
+      if (!(await work.run(() => Promise.all(refused.map((one) => scan(one.media_path_id)))))) return false;
+      const done = await readUntil(
+        () => call<MediaPathListOutput>("media_path_list"),
+        ({ media_paths }) => media_paths.every((one) => !one.scanning),
+        next.stands,
+        pause,
+      );
+      if (!done || !allScanned(done.media_paths)) return false;
+    }
+    if (waits && !(await answer.current())) return false;
+    if (error && onImport) await onImport();
+    const now = await readUntil(loadImport, (state) => !state.running, next.stands, pause);
+    announceChange();
+    if (!now || now.error || importWaits(now)) return false;
+    const { total } = await call<LibraryUnmatchedOutput>("library_unmatched", { reasons: [...IMPORTABLE], limit: 1 });
+    return total === 0;
+  };
   return (
-    <>
+    <FormHold>
       <div className="paths-step">
         {words && <p>{words}</p>}
         <ul className="scan-paths">
@@ -168,20 +205,12 @@ export function ScanStep(props: {
             </li>
           )}
         </ul>
-        <UnseenFolders unseen={unseen} onPlaced={(placed) => props.onPlaced(placed, entriesOf((saved ?? {}) as Record<string, unknown>))} />
-        {error && <ErrorBox error={error}>{onImport && <ButtonSecondary onClick={() => void again.run(onImport)}>Import again</ButtonSecondary>}</ErrorBox>}
-        {again.error && <ErrorBox error={again.error} />}
+        <UnseenFolders unseen={unseen} answer={answer} onChecking={setChecking} onPlaced={(placed) => props.onPlaced(placed, entriesOf((saved ?? {}) as Record<string, unknown>))} />
+        {error && <ErrorBox error={error} />}
+        {work.error && <ErrorBox error={work.error} />}
         {notFound > 0 && <p className="trouble">Radarr and Sonarr have {wholeCountOf(notFound, "file")} not found here</p>}
         {!!known?.not_matched && <p>{wholeCountOf(known.not_matched, "Want")} not looked up yet</p>}
         {!running && (!onDisk || error) && <ImportRan state={run.value} />}
-        {!onDisk && (
-          <p className="actions">
-            <ButtonPrimary disabled={busy || waits || !scanned} onClick={onNext}>
-              Next
-            </ButtonPrimary>
-            {change(false)}
-          </p>
-        )}
       </div>
       {onDisk && (
         <section aria-label="On disk">
@@ -192,9 +221,10 @@ export function ScanStep(props: {
               </>
             }
           />
-          <ImportScreen setup={{ onSkip: onNext, onTaking: (now) => (taking.current = now), beside: change }} />
+          <ImportScreen setup={{ onTaking: (now) => (taking.current = now), skip }} />
         </section>
       )}
-    </>
+      {!onDisk && <StepButtons next={next} busy={running || !ended} disabled={checking} onNext={() => next.press(apply)} skip={skip} />}
+    </FormHold>
   );
 }

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::import::import_source::ImportSource;
 use crate::import::monitored::SourceItem;
+use crate::import::operations::{ImportFound, SourceFound};
 use crate::import::source_profile::ProfileMapped;
 use crate::import::unseen::{Looked, Read, UnseenFolder};
 
@@ -49,6 +50,17 @@ pub(crate) struct Typed {
 }
 
 impl Waiting {
+    /// What was read, as `import_check` counts it.
+    pub fn found(&self) -> ImportFound {
+        let mut found = ImportFound::default();
+        for (read, kept) in self.reads.iter().zip(&self.kept.sources) {
+            let items = read.items.iter().map(|item| (item, item.files.len()));
+            let of = SourceFound::of(items, &read.root_folders, kept.profiles.clone());
+            found.set(read.source, of);
+        }
+        found
+    }
+
     /// The folders not seen, each with what was typed for it.
     pub fn shown(&self) -> Vec<UnseenFolder> {
         let groups = self.looked.groups.iter();
@@ -93,6 +105,39 @@ pub(crate) fn keep(
         }
     }
     Ok(transaction.commit()?)
+}
+
+/// Keeps what a run read of each source it was given.
+pub(crate) fn keep_found(connection: &Connection, found: &ImportFound) -> Result<(), StoreError> {
+    let each = [
+        (ImportSource::Radarr, &found.radarr),
+        (ImportSource::Sonarr, &found.sonarr),
+    ];
+    for (source, found) in each {
+        if let Some(found) = found {
+            connection.execute(
+                "INSERT INTO import_found (source, body) VALUES (?1, ?2)
+                 ON CONFLICT (source) DO UPDATE SET body = excluded.body",
+                (source.as_str(), serde_json::to_string(found)?),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// What setup last read of `source`.
+pub(crate) fn found(
+    connection: &Connection,
+    source: ImportSource,
+) -> Result<Option<SourceFound>, StoreError> {
+    let body = connection
+        .query_row(
+            "SELECT body FROM import_found WHERE source = ?1",
+            [source.as_str()],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    Ok(body.map(|body| serde_json::from_str(&body)).transpose()?)
 }
 
 /// Keeps all of a run but its items, which never change.

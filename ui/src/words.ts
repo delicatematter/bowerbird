@@ -149,6 +149,10 @@ export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "
 /** The save button while what it would do is asked. */
 export const CHECKING_LABEL = "Checking…";
 
+/** A Radarr or Sonarr on setup's Import step: it answered, then its films and shows came in. */
+export const CONNECTED_LABEL = "Connected";
+export const IMPORTED_LABEL = "Imported";
+
 /** An onboarding step passed over with Skip. */
 export const SKIPPED_LABEL = "Skipped";
 
@@ -2512,7 +2516,7 @@ export function compareVerdictWords(verdict: CompareVerdict): { word: string; he
 /** What a line of theirs records. */
 export const RECORD_KIND_WORDS: Record<RecordKind, string> = {
   grabbed: "Grabbed",
-  imported: "Imported",
+  imported: IMPORTED_LABEL,
   failed: "Failed",
   deleted: "Deleted",
 };

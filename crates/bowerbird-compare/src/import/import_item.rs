@@ -266,6 +266,25 @@ pub fn want_scope(item: &SourceItem, left_out: &[SourceFile], held_inside: bool)
     (!scope.is_empty() && !asks_nothing).then_some(scope)
 }
 
+/// Adds the item's Title and Tags alone, for a run with no Media path yet: [`import_item`] brings
+/// in its files and Want later. One with no file that is not monitored would not come in.
+pub(crate) fn add_title(
+    connection: &Connection,
+    item: &SourceItem,
+) -> Result<ImportCounts, StoreError> {
+    let mut counts = ImportCounts::default();
+    if item.ids.is_empty() || (item.files.is_empty() && !item.monitored) {
+        return Ok(counts);
+    }
+    let picked = want::picked_title(connection, item.kind, &item.name, item.year, &item.ids)?;
+    // None: removed here.
+    if let Some((title_id, created)) = picked {
+        counts.titles_added = u32::from(created);
+        counts.tags_added = add_tags(connection, &title_id, &item.tags)?;
+    }
+    Ok(counts)
+}
+
 /// Brings one item in, in the caller's transaction; a second run changes nothing but what is
 /// new. A Title already holding the files takes the item's ids (see docs/architecture/import.md).
 /// A show's Want leaves out the episodes of `left_out` ([`Located::left_out`]).

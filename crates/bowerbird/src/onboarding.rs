@@ -156,9 +156,10 @@ pub struct OnboardingGet(Onboarding);
 impl Operation for OnboardingGet {
     const NAME: &'static str = "onboarding_get";
     const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: nobody ended it with \
-        onboarding_skip. Its steps: Import (import_check reads Radarr and Sonarr; import_run \
-        with `keep_only` keeps what is confirmed); Media paths (the library Config item's \
-        media_paths, with settings_save, which scans each, then import_run); Scan \
+        onboarding_skip. Its steps: Import (import_check counts what Radarr and Sonarr hold; \
+        import_run brings in their Titles); Media paths (the library Config item's \
+        media_paths, with settings_save, which scans each, then import_run with no address for \
+        the files and Wants); Scan \
         (import_rescan while import_get lists `unseen` folders; library_unmatched, then \
         library_adopt or library_ignore for each; import_get's `compared` for what is \
         missing); Download client and Trackers (qbittorrent.url, .username and .password, with \
@@ -198,8 +199,7 @@ pub struct OnboardingSkip(Onboarding);
 impl Operation for OnboardingSkip {
     const NAME: &'static str = "onboarding_skip";
     const DESCRIPTION: &'static str = "End Onboarding, every step done or not: \
-        onboarding_get stops calling it unfinished. Refused while the Library has no Media path. Ended already, `change` is \
-        null. With `step`, only that step is passed.";
+        onboarding_get stops calling it unfinished. Ended already, `change` is null. With `step`, only that step is passed.";
     type Input = OnboardingSkipInput;
     type Output = OnboardingSkipOutput;
 
@@ -221,13 +221,6 @@ impl Operation for OnboardingSkip {
                 state: self.0.state().await?,
                 change: (added > 0).then(|| "passed".to_owned()),
             });
-        }
-        // Onboarding never ends with nowhere to put a Title.
-        if self.0.media_paths().await?.unwrap_or(0) == 0 {
-            return Err(
-                OperationError::new(ErrorKind::Conflict, "the Library has no Media path")
-                    .with_hint("add one first"),
-            );
         }
         let by = context.caller.to_string();
         let bus = self.0.bus.clone();
