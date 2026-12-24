@@ -45,6 +45,6 @@ A lesson is one line. It guides; it does not bind. The list holds 25. When it is
 ## Size and process
 
 - **A page's queries, and every new index, go in [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs).** A loop over files reads what it needs once and holds no long transaction. A page works on its own rows only.
-- **Before you merge, rebase on main, run the full gate on that exact tree, and read the issue and the radio again.** Two green pull requests can break main together. If main is red, say on the radio that you are fixing it.
+- **Before you open a pull request, rebase on main, and read the issue and the radio again.** It merges by itself once green, and two green pull requests can break main together. If main is red, say on the radio that you are fixing it.
 - **See a new check fail on its fault before you trust it.** To check a log line, capture it through [`logs.rs`](../../crates/bowerbird/src/logs.rs).
 - **Build only what the issue or BEHAVIORS.md asks for.** Unused features took four pull requests to delete.
