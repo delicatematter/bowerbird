@@ -90,6 +90,9 @@ function SetupForm({ onDone }: { onDone: () => void }) {
   );
 }
 
+/** Where the provider sends a person back to. */
+export const SIGN_IN_PAGE = "/sign-in";
+
 export function SignIn({ state, onDone }: { state: Checked; onDone: () => void }) {
   return (
     <Card title="Sign in">

@@ -5086,6 +5086,76 @@ main .attribution-notice {
   margin-top: var(--space-2);
 }
 
+/* ---- Page not found */
+
+.not-found {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  /* The window, less the header, a banner and the room around the page. */
+  min-height: calc(100dvh - 250px);
+}
+
+/* Signed out there is no header. */
+main:only-child > .not-found {
+  min-height: calc(100dvh - 88px);
+}
+
+.not-found > .page-head {
+  min-height: 0;
+  margin: 28px 0 var(--space-8);
+}
+
+/* The same page under Settings as anywhere else. */
+.settings-layout:has(.not-found) {
+  display: block;
+}
+
+.settings-layout:has(.not-found) > .settings-side {
+  display: none;
+}
+
+.countdown {
+  display: block;
+  width: min(1040px, 100%);
+}
+
+.countdown-film {
+  fill: var(--red);
+}
+
+.countdown-hole {
+  fill: var(--page);
+}
+
+.countdown-frame {
+  fill: var(--panel);
+}
+
+.countdown-sweep {
+  fill: var(--raised);
+}
+
+.countdown-lines {
+  fill: none;
+  stroke: var(--beam);
+  stroke-width: 2.5;
+}
+
+.countdown-figures {
+  fill: var(--beam);
+}
+
+@media (max-width: 40rem) {
+  .not-found {
+    min-height: calc(100dvh - 300px);
+  }
+
+  .not-found > .page-head {
+    margin: var(--space-8) 0 var(--space-6);
+  }
+}
+
 /* ---- Sign-in, setup and the name prompt: one small card before the app. */
 
 /* Hung from a fixed top, not centered: a refusal under a field grows the card downward only. */

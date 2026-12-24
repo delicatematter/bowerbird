@@ -9,7 +9,6 @@ import {
   Empty,
   ErrorBox,
   Loading,
-  NotFound,
   announceChange,
   libraryTab,
   toOperationError,
@@ -20,6 +19,7 @@ import {
   ReleaseName,
   withCode,
 } from "../common";
+import { NotFound } from "../not-found";
 import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
 import { AskDelete } from "../delete";
 import type { LiveMessage } from "../live";
@@ -611,7 +611,7 @@ export function WarningPage({ warningId }: { warningId: string }) {
     (change, warning) => shownChanged(change, [warning]),
   );
   // warning_get cannot tell a closed Warning from one that never was.
-  if (loaded.status === "failed" && loaded.error.kind === "not_found") return <NotFound back={{ to: WARNINGS_PATH, label: "Warnings" }} />;
+  if (loaded.status === "failed" && loaded.error.kind === "not_found") return <NotFound />;
   return (
     <section>
       <p className="form-page-back">

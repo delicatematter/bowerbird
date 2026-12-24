@@ -31,6 +31,7 @@ Paths are under `ui/src/`.
 | Settings group | A group of settings: h2 above, its `add` or Save bar at the right, rows in one panel, values beside the group's own widest key, two rows to a line where they fit (rule 61) | `SettingsGroup` from `page-head.tsx` | `--key-col` `--value-col` `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
 | Settings pane | What a Settings page's groups are drawn in | `SettingsPane` from `pages/Settings.tsx` | |
 | Setup steps | Setup's steps over each of its pages, with what each came to | `SetupSteps` from `setup-steps.tsx` | `--selected` `--selected-ink` `--line-strong` `--success` `--error` `--dim` `--faint` |
+| Page not found | An address that names nothing, on every page | `NotFound` from `not-found.tsx` | `--red` `--beam` `--panel` `--raised` `--page` |
 | Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--error` |
 | Metadata credit | The last thing on every page that shows Titles; `kind` on a page of one Title | `MetadataLine` from `attribution.tsx` | `--dim` `--line-faint` |
 | Toast | The word after an action is done | `say`, `sayDone`, `sayTaken` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |

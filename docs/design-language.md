@@ -28,7 +28,7 @@ What carries them out: the shared components in [components.md](components.md) f
 
 ## How to pick a look
 
-First look for a component in [components.md](components.md). If none draws the thing, ask what the thing says, such as held, edited or wrong: that has one look already. Red and green are never decoration. A red fill deletes or is on, and a green check says that something finished well.
+First look for a component in [components.md](components.md). If none draws the thing, ask what the thing says, such as held, edited or wrong: that has one look already. Red and green are never decoration. A red fill deletes or is on (the film strip of Page not found is the one drawing in it), and a green check says that something finished well.
 
 `design-check` (`ui/scripts/design-check.test.ts`, run by `pnpm check`) fails on a break of what a rule marks as checked. What it lets through is under [Exceptions](#exceptions).
 

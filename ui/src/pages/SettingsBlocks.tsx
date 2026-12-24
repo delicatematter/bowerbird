@@ -7,7 +7,8 @@ import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { AskDelete } from "../delete";
 import { useRefusal } from "../form-hold";
-import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
+import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
+import { NotFound } from "../not-found";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { RULE_KINDS, defaultKey, kindsWord, libraryWithout, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
 import { redirect, useLocation } from "../router";
@@ -804,7 +805,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   };
   const failed = list.status === "failed" ? list.error : schema.status === "failed" ? schema.error : undefined;
   // An early return: every hook must stay above it.
-  if (back && !adding && list.status === "ready" && !file) return <NotFound back={back} />;
+  if (back && !adding && list.status === "ready" && !file) return <NotFound />;
   const body = failed ? (
     <ErrorBox error={failed} />
   ) : !fields || list.status !== "ready" ? (
