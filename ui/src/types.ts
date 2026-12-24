@@ -1735,6 +1735,11 @@ export type LastScan = {
   adopted: number;
   /** RFC 3339, UTC. */
   at: string;
+  /**
+   * The films' and episodes' files it saw, however deep they lie, taken in or not. Absent
+   * from a scan of an older version.
+   */
+  files?: number | null;
   gone: number;
   known: number;
   /** How long the scan took. */

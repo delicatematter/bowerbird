@@ -114,9 +114,9 @@ A scan walks one Media path at a time and never writes to it. It first moves rec
 **Revisit if:** a Part without a season outlives its match and confuses searches or upgrades.
 
 ### A folder of Title folders reads Titles below
-**Chose:** a folder with no video, whose own folders hold a video, a disc or a season, reads `titles_below` instead of `no_video`. It is listed, not walked.
+**Chose:** a folder with no video, whose own folders hold a video, a disc or a season, reads `titles_below` instead of `no_video`. Its videos are counted to the last folder (`last_scan.files`), so the Media path never reads empty. Nothing in it is taken in.
 **Over:** walking it as a nested Media path; refusing a Media path whose children are such folders.
-**Because:** a Media path set one level too high is a setup mistake, and walking it would adopt every Title under a path nobody meant. The extra read happens only for folders already without a video. A film folder that lost its film but kept extras in a subfolder reads Titles below too; either way nothing there is taken in.
+**Because:** a Media path set one level too high is a setup mistake, and walking it would adopt every Title under a path nobody meant. The extra read happens only for folders already without a video, and reads each folder once. A film folder that lost its film but kept extras in a subfolder reads Titles below too; either way nothing there is taken in.
 **Revisit if:** people need nested Media paths ([which overlaps are refused](file-safety.md#which-overlaps-are-refused)).
 
 ### A Media path that takes only shows holds no film

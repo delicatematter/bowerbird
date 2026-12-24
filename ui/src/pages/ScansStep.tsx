@@ -7,7 +7,7 @@ import { ErrorBox, Loading, Spinner, useAction, useLoad, useMediaPaths } from ".
 import { Help } from "../help";
 import { IMPORTABLE } from "../import-rows";
 import { Progress, everyListed, importChanged } from "../import-screen";
-import { importWaits } from "../onboarding";
+import { imported, importWaits } from "../onboarding";
 import { libraryWithout } from "../placement-rules";
 import { ScanButton, refusalWords } from "../scan";
 import { saveSettings } from "../settings-save";
@@ -38,7 +38,7 @@ export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (
   const waiting = listed.value.rows.filter((row) => IMPORTABLE.includes(row.reason));
   const busy = running || again.pending;
   // Radarr's and Sonarr's keys are gone once the page is opened again; their import is not.
-  const theirs = !!onImport || running || importWaits(run.value) || run.value.finished_at !== null;
+  const theirs = !!onImport || running || importWaits(run.value) || imported(run.value) || run.value.finished_at !== null;
   const item = (props.saved ?? {}) as Record<string, unknown>;
   const remove = async (id: string, defaults: Record<string, string>) => {
     await saveSettings({ config: [{ kind: "library", id: "library", item: libraryWithout(item, id, defaults), was: item }] });
@@ -82,7 +82,7 @@ export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (
                   </span>
                 </td>
                 <td className="num" data-label="Files">
-                  {done && count(one.held.files + found.reduce((sum, row) => sum + (row.found?.files ?? 1), 0))}
+                  {done && count(one.last_scan?.files ?? one.held.files)}
                 </td>
                 {theirs && (
                   <td className="num" data-label="In Radarr and Sonarr">

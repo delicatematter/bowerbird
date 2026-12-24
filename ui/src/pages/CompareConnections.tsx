@@ -3,7 +3,7 @@ import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { useState, type ReactNode } from "react";
 import type { OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
-import { ADDRESS_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
+import { ADDRESS_PLACEHOLDER, SOURCES, connectionSave, keptConnection, type Kept, type Source } from "../compare-connection";
 import { BinButton } from "../bin";
 import { useRefusal } from "../form-hold";
 import { FieldError, FieldKey, HelpMark, useSecretList } from "../fields";
@@ -17,22 +17,18 @@ import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { TableRow } from "../table-row";
 import { REQUIRED } from "../words";
-import { at } from "../tree";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput } from "../types";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 /** A stored connection as `settings_get` and `secret_list` give it. */
-type Stored = { source: Source; name: string; url: string; keyName: string | null; keySet: boolean; pinned: string | null };
+type Stored = Kept & { source: Source; name: string; pinned: string | null };
 
 function storedOf(settings: SettingsGetOutput, secrets: SecretListOutput): Stored[] {
   return SOURCES.flatMap(({ source, name }) => {
-    const url = at(settings.values, `compare.${source}.url`);
-    const key = at(settings.values, `compare.${source}.api_key`);
-    const keyName = typeof key === "string" && key !== "" ? key : null;
-    if ((typeof url !== "string" || url === "") && keyName === null) return [];
+    const kept = keptConnection(settings.values, secrets.secrets, source);
+    if (!kept) return [];
     const pinned = [`compare.${source}.url`, `compare.${source}.api_key`].map((k) => fieldAt(settings.fields, k)?.pinned).find(Boolean) ?? null;
-    const keySet = keyName !== null && secrets.secrets.some((secret) => secret.name === keyName && secret.set);
-    return [{ source, name, url: typeof url === "string" ? url : "", keyName, keySet, pinned }];
+    return [{ ...kept, source, name, pinned }];
   });
 }
 
@@ -149,12 +145,12 @@ function ConnectionRow(props: {
 }
 
 /** One key of a Sonarr or Radarr connection, by its raw name with its help mark. */
-export function ConnectionField(props: { fields: Field[]; setting: string; leaf: string; typed: string; /** Refused before any save. */ refusal?: string; error?: ReactNode; /** An error that is no refusal of the value: the same one may be tried again. */ aside?: boolean; children: ReactNode }) {
+export function ConnectionField(props: { fields: Field[]; setting: string; leaf: string; typed: string; /** Edited over what is kept. */ changed?: boolean; /** Refused before any save. */ refusal?: string; error?: ReactNode; /** An error that is no refusal of the value: the same one may be tried again. */ aside?: boolean; children: ReactNode }) {
   const field = fieldAt(props.fields, props.setting);
   const [shown, leave] = useRefusal(props.refusal, props.typed);
   const error = shown ?? props.error;
   return (
-    <div className={`field${error ? " invalid" : ""}`} data-key={props.setting} onBlur={leave}>
+    <div className={`field${props.changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={props.setting} onBlur={leave}>
       <FieldKey name={props.leaf}>{field && <HelpMark field={field} name={props.leaf} />}</FieldKey>
       <div className="field-value">
         {props.children}

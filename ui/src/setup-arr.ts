@@ -7,6 +7,8 @@ import { typedName } from "./words.ts";
 /** The addresses and keys as typed, what Check found, and what a person confirmed: a source's root folder to a Media path, its quality profile to a Profile. */
 export type Arr = {
   given: Given;
+  /** Typed over what the settings keep, and not saved yet. */
+  edited?: Partial<Record<`${Source}.${"url" | "api_key"}`, boolean>>;
   found?: ImportCheckOutput;
   folders: Record<Source, Record<string, string>>;
   profiles: Record<Source, Record<string, string>>;

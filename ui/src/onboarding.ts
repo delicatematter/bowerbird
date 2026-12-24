@@ -68,6 +68,12 @@ export function importDone(run: Run, kept: boolean): boolean | undefined {
   return kept ? undefined : false;
 }
 
+/** All of it is in. After a restart only `compared` still says so. */
+export const imported = (run: Run): boolean => !importWaits(run) && importDone(run, false) === true;
+
+/** Media paths shows its scans once any is `saved`. Folders that Check just `found` are confirmed first, unless an import has begun. */
+export const opensOnScans = (run: Run, saved: number, found: boolean): boolean => saved > 0 && (!found || run.running || importWaits(run) || imported(run));
+
 /** What the import makes of two steps' own answers: a folder to confirm holds the Media paths step, and what is left on disk to import is not known before the import ends. */
 export function heldByImport(run: Run, paths: boolean | undefined, nothingLeft: boolean | undefined): { paths?: boolean; import?: boolean } {
   return { paths: paths && !importWaits(run), import: run.running || importWaits(run) ? undefined : nothingLeft };

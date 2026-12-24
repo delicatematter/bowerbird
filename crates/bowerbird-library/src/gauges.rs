@@ -24,6 +24,9 @@ pub(crate) struct Scanned {
     pub known: u32,
     pub unmatched: u32,
     pub gone: u32,
+    /// Absent from a scan an older build stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<u32>,
     /// How long the scan took, up to its commit.
     pub seconds: f64,
     /// So a Media path moved elsewhere shows no scan of the old place.
