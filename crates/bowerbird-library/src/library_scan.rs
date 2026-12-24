@@ -164,7 +164,8 @@ pub struct ScanProgress {
     pub done: Option<u32>,
 }
 
-/// One scan's [`ScanProgress`], sent to open pages at most once a [`Progress::EVERY`].
+/// One scan's [`ScanProgress`], sent to open pages at most once a [`Progress::EVERY`]. The first
+/// with the total and the last are always sent: a scan of a second or less is shown by little else.
 #[derive(Debug, Clone, Default)]
 struct Progress {
     at: Arc<Mutex<(ScanProgress, Option<Instant>)>>,
@@ -173,7 +174,7 @@ struct Progress {
 }
 
 impl Progress {
-    const EVERY: Duration = Duration::from_millis(500);
+    const EVERY: Duration = Duration::from_millis(250);
 
     fn get(&self) -> ScanProgress {
         self.at.lock().unwrap_or_else(PoisonError::into_inner).0
@@ -185,11 +186,13 @@ impl Progress {
             done: done.map(count),
         };
         let mut at = self.at.lock().unwrap_or_else(PoisonError::into_inner);
+        let total_known = now.done.is_some() && at.0.done.is_none();
+        let last = now.done == Some(now.files);
         at.0 = now;
         let Some((bus, media_path_id)) = &self.shown else {
             return;
         };
-        if at.1.is_none_or(|sent| sent.elapsed() >= Self::EVERY) {
+        if total_known || last || at.1.is_none_or(|sent| sent.elapsed() >= Self::EVERY) {
             at.1 = Some(Instant::now());
             bus.nudge(Nudge::ScanProgress {
                 media_path_id: media_path_id.clone(),
@@ -7954,6 +7957,17 @@ mod tests {
             }
         }
         assert_eq!(sent.first(), Some(&(0, None)), "no total while it lists");
+        let total = sent.iter().find(|(_, done)| done.is_some());
+        assert_eq!(
+            total,
+            Some(&(3, Some(0))),
+            "the total as soon as it is known"
+        );
+        assert_eq!(
+            sent.last(),
+            Some(&(3, Some(3))),
+            "the last count, however quick"
+        );
     }
 
     /// A path a scan passed while it was ignored is listed again, with that scan's
