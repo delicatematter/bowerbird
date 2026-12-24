@@ -7,6 +7,7 @@ import { openLibraryBehind } from "../blackout";
 import { FROM_SETUP, SWITCH_PATH } from "../compare";
 import { keptConnection } from "../compare-connection";
 import { useSecretList } from "../fields";
+import { StepHold } from "../form-hold";
 import { importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { inShadow } from "../nav";
@@ -119,39 +120,41 @@ export function Onboarding({ mode }: { mode?: Mode }) {
     <section className="onboarding">
       <SetupSteps steps={steps} current={stepPath(step)} />
       {step !== "paths" && <PageHead title={title} />}
-      {step === "import" && (
-        <ImportStep mode={mode} ended={ended} follow={!passed.has("import")} arr={arr} onArr={setArr} onNext={() => saved("paths")} skip={skip} />
-      )}
-      {step === "paths" && (
-        <MediaPathsStep
-          arr={filled}
-          onSaved={async (added, folders) => {
-            setNames(added);
-            if (!folders) return;
-            const confirmed = { ...filled, folders };
-            setArr(confirmed);
-            await bringing.run(confirmed, !!read);
-          }}
-          onNext={() => saved("scan")}
-          skip={skip()}
-          onRemoved={(id) => {
-            setNames((now) => now.filter((name) => name !== id));
-            setArr((now) => ({ ...now, folders: foldersWithout(now.folders, id) }));
-          }}
-        />
-      )}
-      {step === "scan" && (
-        <ScanStep
-          names={names}
-          onPlaced={(placed, paths) => setArr((now) => ({ ...now, folders: foldersPlaced(now.folders, placed, paths) }))}
-          error={bringing.error}
-          onImport={arr.found && (() => bringing.run(arr, !!read))}
-          onNext={() => saved("client_and_trackers")}
-          skip={skip()}
-        />
-      )}
-      {step === "client_and_trackers" && <ClientAndTrackersStep shown={shown} onNext={() => saved()} skip={skip()} />}
-      {step === "complete" && <CompleteStep mode={mode} ended={ended} />}
+      <StepHold key={step}>
+        {step === "import" && (
+          <ImportStep mode={mode} ended={ended} follow={!passed.has("import")} arr={arr} onArr={setArr} onNext={() => saved("paths")} skip={skip} />
+        )}
+        {step === "paths" && (
+          <MediaPathsStep
+            arr={filled}
+            onSaved={async (added, folders) => {
+              setNames(added);
+              if (!folders) return;
+              const confirmed = { ...filled, folders };
+              setArr(confirmed);
+              await bringing.run(confirmed, !!read);
+            }}
+            onNext={() => saved("scan")}
+            skip={skip()}
+            onRemoved={(id) => {
+              setNames((now) => now.filter((name) => name !== id));
+              setArr((now) => ({ ...now, folders: foldersWithout(now.folders, id) }));
+            }}
+          />
+        )}
+        {step === "scan" && (
+          <ScanStep
+            names={names}
+            onPlaced={(placed, paths) => setArr((now) => ({ ...now, folders: foldersPlaced(now.folders, placed, paths) }))}
+            error={bringing.error}
+            onImport={arr.found && (() => bringing.run(arr, !!read))}
+            onNext={() => saved("client_and_trackers")}
+            skip={skip()}
+          />
+        )}
+        {step === "client_and_trackers" && <ClientAndTrackersStep shown={shown} onNext={() => saved()} skip={skip()} />}
+        {step === "complete" && <CompleteStep mode={mode} ended={ended} />}
+      </StepHold>
       {leaving.error && <ErrorBox error={leaving.error} />}
     </section>
   );

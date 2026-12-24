@@ -31,6 +31,37 @@ const settled = (step: OnboardingStep, done: StepsDone, passed: ReadonlySet<Step
 /** The steps Skip passes: with no Media path there is nothing to scan, so Media paths takes Scan with it. */
 export const skipped = (step: Step, mediaPaths: number | undefined): Step[] => (step === "paths" && mediaPaths === 0 ? ["paths", "scan"] : [step]);
 
+/** A step as its Next sees it. */
+export type StepNow = {
+  /** It holds something to confirm. */
+  given: boolean;
+  /** What decides is still being read or looked at. */
+  asking?: boolean;
+  /** Something in it is refused, or required and empty: what holds the Save of any form (form-hold.tsx). */
+  refused: boolean;
+};
+
+/** Whether Next can go on with a step as it stands, by one rule for all of them. Skip never asks. */
+export const canGoOn = ({ given, asking = false, refused }: StepNow): boolean => given && !asking && !refused;
+
+/** Import: an app is connected here, or one is `kept` and nothing is typed over it. */
+export const importGiven = ({ connected, kept, typed }: { connected: boolean; kept: boolean; typed: boolean }): boolean => connected || (kept && !typed);
+
+type FolderNow = { folder: boolean; overlaps?: string | null; failed?: boolean };
+
+/** Whether a folder can be a Media path. */
+export const folderTaken = ({ folder, overlaps }: FolderNow): boolean => folder && !overlaps;
+
+/** Media paths, by its folders' checks; undefined while one is out. A check that got no answer refuses nothing: Next asks again. */
+export const pathsNow = (checks: (FolderNow | undefined)[]): StepNow => ({
+  given: checks.length > 0,
+  asking: checks.some((check) => check === undefined),
+  refused: checks.some((check) => check !== undefined && !check.failed && !folderTaken(check)),
+});
+
+/** Trackers: one that is on is saved, or one is found or picked to save. */
+export const trackersGiven = ({ on, found, picked }: { on: number; found: number; picked: boolean }): boolean => on > 0 || found > 0 || picked;
+
 /** What stands beside Next: the spinner while it applies the step, then the check. */
 export type NextMark = "working" | "confirmed";
 

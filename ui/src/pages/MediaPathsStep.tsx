@@ -4,6 +4,7 @@ import { ErrorBox, KindMark, Loading, PathName, useLibraryConfig } from "../comm
 import { DraftProvider, FieldError } from "../fields";
 import { filesystemOf, withFilesystems } from "../filesystem-probe";
 import { FolderState, folderFine, folderOf, overlapOf, useFolderCheck } from "../folder-check";
+import { folderTaken, pathsNow } from "../onboarding";
 import { PageHead } from "../page-head";
 import { libraryChanges } from "../placement-rules";
 import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
@@ -78,7 +79,7 @@ function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved
   };
   const apply = async () => {
     const answers = await recheck(paths.map((one) => one.path));
-    if (Object.values(answers).some((answer) => !answer.folder || overlapOf(answer, false))) return false;
+    if (!Object.values(answers).every(folderTaken)) return false;
     const fields = held ? await saveSettings({ config: [{ kind: "library", id: "library", item: withFilesystems(item, answers), was: saved }] }).then(() => [], refusedFieldsOrThrow) : [];
     setRefused(fields);
     if (fields.length > 0) return false;
@@ -90,8 +91,7 @@ function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved
       <DraftProvider onSaved={() => undefined}>
         <MediaPaths page held={held} said={said} onRemoved={onRemoved} />
         <ItemErrors errors={refused.filter((error) => !placed.has(error))} fields={[]} />
-        {/* In the form, so a refused folder holds Next. */}
-        <StepButtons next={next} disabled={paths.length === 0} onNext={() => next.press(apply)} note={changed > 0 && <span className="changed-count">{changed} changed</span>} skip={skip} />
+        <StepButtons next={next} now={pathsNow(paths.map((one) => checks[one.path]))} onNext={() => next.press(apply)} note={changed > 0 && <span className="changed-count">{changed} changed</span>} skip={skip} />
       </DraftProvider>
     </div>
   );

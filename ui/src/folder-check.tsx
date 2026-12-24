@@ -42,6 +42,12 @@ export function useFolderCheck(folders: string[], idAt: (folder: string) => stri
     const timer = setTimeout(() => folders.forEach(check), PAUSE);
     return () => clearTimeout(timer);
   }, [folders.join("\n")]);
+  // Made on the host meanwhile, a folder that was not there is found once the person is back.
+  useEffect(() => {
+    const again = () => folders.forEach(check);
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [folders.join("\n")]);
   /** Asks about each afresh, whatever it answered before. */
   const recheck = async (all: string[]): Promise<Record<string, Check>> => {
     const answers = await Promise.all(

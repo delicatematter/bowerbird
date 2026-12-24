@@ -4,7 +4,6 @@ import { call, type OperationError } from "../api";
 import { ButtonSecondary } from "../button";
 import { Empty, ErrorBox, Loading, announceChange, PathName, remember, useAction, useLibraryConfig, useLoad } from "../common";
 import { CountedReels, ImportReels } from "../film";
-import { FormHold } from "../form-hold";
 import { Help } from "../help";
 import { isIssue } from "../import-rows";
 import { ImportScreen, LISTED, everyListed, importChanged } from "../import-screen";
@@ -13,7 +12,7 @@ import { importWaits, readUntil } from "../onboarding";
 import { ListHead } from "../page-head";
 import { platesFor } from "../plate-colors";
 import { refusalLabel, refusalWords, useScanProgress } from "../scan";
-import { allScanned, broughtIn, entriesOf, posterMix, scanShown, scanSucceeded, scansToStart, titlesNotFound, type SavedPath } from "../setup-arr";
+import { allScanned, broughtIn, entriesOf, posterMix, scanShown, scanSucceeded, scannedSince, scansToStart, titlesNotFound, type SavedPath } from "../setup-arr";
 import { cardsOnce } from "../setup-cards";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TitleCard } from "../title-card";
@@ -236,7 +235,7 @@ export function ScanStep(props: {
     return (
       <>
         <Empty title="No Media paths" />
-        <StepButtons next={next} disabled onNext={() => undefined} skip={skip} />
+        <StepButtons next={next} now={{ given: false }} onNext={() => undefined} skip={skip} />
       </>
     );
   if (!now || (done && !cards && !seen.current.scan)) return <Loading />;
@@ -249,10 +248,14 @@ export function ScanStep(props: {
     const refused = paths.filter((one) => one.refused);
     if (refused.length > 0) {
       seen.current.scan = true;
-      if (!(await work.run(() => Promise.all(refused.map((one) => scan(one.media_path_id)))))) return false;
+      let since = "";
+      const asked = await work.run(async () => {
+        since = (await Promise.all(refused.map((one) => scan(one.media_path_id)))).map((one) => one.started_at).sort()[0] ?? "";
+      });
+      if (!asked) return false;
       const done = await readUntil(
         listsPaths,
-        ({ media_paths }) => media_paths.every((one) => !one.scanning),
+        ({ media_paths }) => scannedSince(media_paths.filter((one) => refused.some((was) => was.media_path_id === one.media_path_id)), since),
         next.stands,
         pause,
       );
@@ -297,12 +300,14 @@ export function ScanStep(props: {
       </>
     );
   }
-  const moving = paths.filter((path) => !folded?.paths.some((one) => one.media_path_id === path.media_path_id));
+  // One refused since it was folded is out again.
+  const still = folded?.paths.filter((one) => !paths.some((path) => path.media_path_id === one.media_path_id && path.refused)) ?? [];
+  const moving = paths.filter((path) => !still.some((one) => one.media_path_id === path.media_path_id));
   const importing = ended && (running || (done && seen.current.import));
   return (
-    <FormHold>
+    <>
       <div className="paths-step">
-        {folded && folded.paths.length > 0 && <Ended {...folded} cards={[]} />}
+        {folded && still.length > 0 && <Ended {...folded} paths={still} cards={[]} />}
         {(moving.length > 0 || importing) && (
           <Paths paths={moving} live={live}>
             {importing && (
@@ -317,7 +322,7 @@ export function ScanStep(props: {
         {error && <ErrorBox error={error} />}
         {work.error && <ErrorBox error={work.error} />}
       </div>
-      <StepButtons next={next} busy={running || !ended || done} disabled={checking} onNext={() => next.press(apply)} skip={skip} />
-    </FormHold>
+      <StepButtons next={next} busy={running || !ended || done} now={{ given: true, asking: checking }} onNext={() => next.press(apply)} skip={skip} />
+    </>
   );
 }

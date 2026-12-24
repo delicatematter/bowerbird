@@ -61,6 +61,17 @@ export const foundWith = (found: Arr["found"], source: Source, answer: ImportChe
 /** Typed over what is kept, and not imported since. */
 export const isEdited = ({ edited }: Pick<Arr, "edited">, source: Source): boolean => !!(edited?.[`${source}.url`] || edited?.[`${source}.api_key`]);
 
+/** What an app's fields still need: one typed asks for the other, and a kept app's address is changed, never emptied. */
+export function connectionLacks({ given, edited }: Pick<Arr, "given" | "edited">, source: Source, kept: boolean): { url: boolean; api_key: boolean } {
+  const { url, api_key } = given[source];
+  const none = url.trim() === "";
+  return { url: none && isEdited({ edited }, source) && (api_key !== "" || kept), api_key: !none && api_key === "" };
+}
+
+/** Whether an app's fields hold what Connect has yet to read. Both emptied again hold nothing, unless they emptied what is kept. */
+export const typedOver = ({ given, edited }: Pick<Arr, "given" | "edited">, source: Source, kept: boolean): boolean =>
+  isEdited({ edited }, source) && (kept || given[source].url.trim() !== "" || given[source].api_key !== "");
+
 /**
  * What a card shows as connected: what Connect found, else what the last import read, over a reload or a restart. None
  * once either field is typed over.
@@ -149,6 +160,9 @@ export type UnseenTyped = Record<string, { path?: string; out?: boolean }>;
 
 export const unseenKey = ({ source, folder }: Pick<UnseenFolder, "source" | "folder">) => `${source} ${folder}`;
 
+/** Whether a folder to confirm has its answer: a folder here, typed or suggested, or that its files are left out. */
+export const unseenAnswered = (one: UnseenFolder, typed: UnseenTyped): boolean => unseenAnswers([one], typed).length > 0;
+
 /** What Bowerbird kept as typed, under what this page typed since. */
 export const unseenTyped = (unseen: UnseenFolder[], typed: UnseenTyped): UnseenTyped =>
   Object.fromEntries(unseen.map((one) => [unseenKey(one), { path: one.typed ?? undefined, out: one.left_out, ...typed[unseenKey(one)] }]));
@@ -221,6 +235,9 @@ export const scanSucceeded = ({ scanning, last_scan, refused }: Scan) => !scanni
 
 /** The scans Scan starts by itself when it opens: never one that ended, well or refused. */
 export const scansToStart = (paths: Scan[]): string[] => paths.filter(({ scanning, last_scan, refused }) => !scanning && !last_scan && !refused).map((path) => path.media_path_id);
+
+/** Whether each Media path asked to scan again at `since` has its answer. One queued is not `scanning` yet: it shows its last refusal. */
+export const scannedSince = (paths: Scan[], since: string): boolean => paths.every(({ scanning, refused }) => !scanning && (!refused || refused.at >= since));
 
 /** Whether every Media path's scan succeeded. One of `saved` not listed yet is waited for; with none at all nothing was scanned. */
 export const allScanned = (paths: Scan[], saved: string[] = []) =>

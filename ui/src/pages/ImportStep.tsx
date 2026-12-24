@@ -8,17 +8,16 @@ import { ADDRESS_PLACEHOLDER, connectionTyped, connectionsSave, keptConnection, 
 import { ConnectButton } from "../connect-button";
 import { useSecretList } from "../fields";
 import { ImportReels } from "../film";
-import { FormHold } from "../form-hold";
 import { Help } from "../help";
 import { restarted, type LiveMessage } from "../live";
 import { enterStays } from "../modal";
 import { inShadow } from "../nav";
-import { importDone, importShare, modeAfterImport, readUntil } from "../onboarding";
+import { importDone, importGiven, importShare, modeAfterImport, readUntil } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { reachedAsked } from "../reach";
 import { SecretBox } from "../secret-box";
 import { atFields, saveSettings } from "../settings-save";
-import { arrInput, connected, foundWith, goesOnInput, isEdited, isFilled, onlyOf, shownFound, type Arr } from "../setup-arr";
+import { arrInput, connected, connectionLacks, foundWith, goesOnInput, isEdited, isFilled, onlyOf, shownFound, typedOver, type Arr } from "../setup-arr";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
 import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound } from "../types";
@@ -149,7 +148,7 @@ export function ImportStep(props: {
   const pinned = fieldAt(fields, "server.mode")?.pinned != null;
   const state = run.value;
   const kept = ARR_SOURCES.some(({ source }) => keptOf(source));
-  const typed = ARR_SOURCES.some(({ source }) => isEdited(arr, source));
+  const typed = ARR_SOURCES.some(({ source }) => typedOver(arr, source, !!keptOf(source)));
   const usual = choices.value.new_want_profile_id;
   const ran = edited ? undefined : (state.error ?? undefined);
   const refusedAt = (setting: string) => refused.find((e) => e.field === setting)?.message;
@@ -229,98 +228,97 @@ export function ImportStep(props: {
   };
   return (
     <form className="import-step" onKeyDown={enterStays} onSubmit={(event: FormEvent) => event.preventDefault()}>
-      <FormHold>
-        {!ended && (
-          <p>
-            Welcome to Bowerbird. Give it Radarr, Sonarr or both, and it brings in their films and shows.
-            {shadow && " You start in Shadow Mode: Bowerbird picks Releases and downloads nothing until you turn it off in the last step."}
-          </p>
-        )}
-        <div className="import-sources">
-          {ARR_SOURCES.map(({ source, name, titles }) => {
-            const stored = keptOf(source);
-            const keyless = given[source].url.trim() !== "" && given[source].api_key === "";
-            const url = urlShown(given[source], stored, !!arr.edited?.[`${source}.url`]);
-            const held = shownFound(arr, state.found, source);
-            const why = whyNot(source, ran);
-            const imported = !!held && !!state.found?.[source] && !isEdited(arr, source) && !state.error;
-            // Until its lists are read, an import counts none; Connect counted them.
-            const listing = busy && state.counts.films + state.counts.shows === 0 && apps.includes(source) && !!held?.titles;
-            const share = listing ? { done: 0, of: held.titles } : busy ? importShare(source, state.counts) : undefined;
-            return (
-              <fieldset key={source} disabled={busy}>
-                <legend>
-                  {name}
-                  <span className="app-mark">
-                    {share ? <ImportReels {...share} /> : imported && <StatePill state={{ word: IMPORTED_LABEL }} />}
-                  </span>
-                </legend>
-                <ConnectionField fields={fields} setting={`compare.${source}.url`} leaf="url" typed={url} changed={stored && url !== stored.url} error={refusedAt(`compare.${source}.url`)}>
-                  <input
-                    type="text"
-                    className="text-long"
-                    inputMode="url"
-                    aria-label={`${name} url`}
-                    autoFocus={source === "radarr"}
-                    spellCheck={false}
-                    placeholder={ADDRESS_PLACEHOLDER[source]}
-                    value={url}
-                    onChange={(e) => edit(source, "url", e.target.value)}
-                  />
-                </ConnectionField>
-                <ConnectionField
-                  fields={fields}
-                  setting={`compare.${source}.api_key`}
-                  leaf="api_key"
-                  typed={given[source].api_key}
-                  changed={stored && arr.edited?.[`${source}.api_key`] && given[source].api_key !== ""}
-                  refusal={keyless ? REQUIRED : undefined}
-                  // A key goes only to the address it was saved for (BEHAVIORS 9.7): settings_save refuses the kept one at
-                  // another, and the import never reads it. So it is asked for before this field is left.
-                  error={(keyless && stored?.keySet && REQUIRED) || refusedAt(`compare.${source}.api_key`)}
-                >
-                  <SecretBox label={`${name} api_key`} stored={stored?.keySet ?? false} typed={given[source].api_key} onType={(text) => edit(source, "api_key", text)} />
-                </ConnectionField>
-                <ConnectButton
-                  name={name}
-                  typed={given[source]}
-                  disabled={busy || !(isFilled(given[source]) || (stored?.keySet && !isEdited(arr, source)))}
-                  known={why ? { ok: false, reason: why } : held ? { ok: true } : undefined}
-                  connect={() => connect(source)}
+      {!ended && (
+        <p>
+          Welcome to Bowerbird. Give it Radarr, Sonarr or both, and it brings in their films and shows.
+          {shadow && " You start in Shadow Mode: Bowerbird picks Releases and downloads nothing until you turn it off in the last step."}
+        </p>
+      )}
+      <div className="import-sources">
+        {ARR_SOURCES.map(({ source, name, titles }) => {
+          const stored = keptOf(source);
+          const lacks = connectionLacks(arr, source, !!stored);
+          const url = urlShown(given[source], stored, !!arr.edited?.[`${source}.url`]);
+          const held = shownFound(arr, state.found, source);
+          const why = whyNot(source, ran);
+          const imported = !!held && !!state.found?.[source] && !isEdited(arr, source) && !state.error;
+          // Until its lists are read, an import counts none; Connect counted them.
+          const listing = busy && state.counts.films + state.counts.shows === 0 && apps.includes(source) && !!held?.titles;
+          const share = listing ? { done: 0, of: held.titles } : busy ? importShare(source, state.counts) : undefined;
+          return (
+            <fieldset key={source} disabled={busy}>
+              <legend>
+                {name}
+                <span className="app-mark">
+                  {share ? <ImportReels {...share} /> : imported && <StatePill state={{ word: IMPORTED_LABEL }} />}
+                </span>
+              </legend>
+              <ConnectionField fields={fields} setting={`compare.${source}.url`} leaf="url" typed={url} changed={stored && url !== stored.url} required={!!stored || given[source].api_key !== ""} refusal={lacks.url ? REQUIRED : undefined} error={refusedAt(`compare.${source}.url`)}>
+                <input
+                  type="text"
+                  className="text-long"
+                  inputMode="url"
+                  aria-label={`${name} url`}
+                  autoFocus={source === "radarr"}
+                  spellCheck={false}
+                  placeholder={ADDRESS_PLACEHOLDER[source]}
+                  value={url}
+                  onChange={(e) => edit(source, "url", e.target.value)}
                 />
-                {held && <Facts rows={foundRows(titles, held)} />}
-                {held && held.profiles.length > 0 && (
-                  <TheirProfiles
-                    app={name}
-                    titles={titles}
-                    found={held}
-                    picked={profiles[source]}
-                    onPick={(theirs, id) => onArr({ ...arr, profiles: { ...profiles, [source]: { ...profiles[source], [theirs]: id } } })}
-                  />
-                )}
-              </fieldset>
-            );
-          })}
-        </div>
-        {loose && <ErrorBox error={loose} />}
-        {elsewhere.length > 0 && (
-          <ErrorBox>
-            {elsewhere.map((e) => (
-              <p key={e.field + e.message}>
-                <code>{e.field}</code> {withCode(e.message)}
-              </p>
-            ))}
-          </ErrorBox>
-        )}
-        {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
-        <StepButtons
-          next={next}
-          // What is typed is saved only once Connect read it.
-          disabled={asking.size > 0 || (apps.length === 0 && (typed || !(kept || importDone(state, false))))}
-          onNext={() => next.press(apply, apps.length > 0 ? ENDED_MS : undefined)}
-          skip={skip(without)}
-        />
-      </FormHold>
+              </ConnectionField>
+              <ConnectionField
+                fields={fields}
+                setting={`compare.${source}.api_key`}
+                leaf="api_key"
+                typed={given[source].api_key}
+                changed={stored && arr.edited?.[`${source}.api_key`] && given[source].api_key !== ""}
+                required={given[source].url.trim() !== ""}
+                refusal={lacks.api_key ? REQUIRED : undefined}
+                // A key goes only to the address it was saved for (BEHAVIORS 9.7): settings_save refuses the kept one at
+                // another, and the import never reads it. So it is asked for before this field is left.
+                error={(lacks.api_key && stored?.keySet && REQUIRED) || refusedAt(`compare.${source}.api_key`)}
+              >
+                <SecretBox label={`${name} api_key`} stored={stored?.keySet ?? false} typed={given[source].api_key} onType={(text) => edit(source, "api_key", text)} />
+              </ConnectionField>
+              <ConnectButton
+                name={name}
+                typed={given[source]}
+                disabled={busy || !(isFilled(given[source]) || (stored?.keySet && !isEdited(arr, source)))}
+                known={why ? { ok: false, reason: why } : held ? { ok: true } : undefined}
+                connect={() => connect(source)}
+              />
+              {held && <Facts rows={foundRows(titles, held)} />}
+              {held && held.profiles.length > 0 && (
+                <TheirProfiles
+                  app={name}
+                  titles={titles}
+                  found={held}
+                  picked={profiles[source]}
+                  onPick={(theirs, id) => onArr({ ...arr, profiles: { ...profiles, [source]: { ...profiles[source], [theirs]: id } } })}
+                />
+              )}
+            </fieldset>
+          );
+        })}
+      </div>
+      {loose && <ErrorBox error={loose} />}
+      {elsewhere.length > 0 && (
+        <ErrorBox>
+          {elsewhere.map((e) => (
+            <p key={e.field + e.message}>
+              <code>{e.field}</code> {withCode(e.message)}
+            </p>
+          ))}
+        </ErrorBox>
+      )}
+      {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
+      <StepButtons
+        next={next}
+        // What is typed is saved only once Connect read it.
+        now={{ given: importGiven({ connected: apps.length > 0, kept: kept || importDone(state, false), typed }), asking: asking.size > 0 }}
+        onNext={() => next.press(apply, apps.length > 0 ? ENDED_MS : undefined)}
+        skip={skip(without)}
+      />
     </form>
   );
 }
