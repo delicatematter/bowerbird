@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-awk -v url="${1:-https://delicatematter.github.io/bowerbird}" -v stars="${2:-0}" '
+awk -v url="${1:-https://bowerbird.sh}" -v stars="${2:-0}" '
   function span(class, text) { return "<span class=\"" class "\">" text "</span>" }
   function color(line,  start) {
     if (match(line, /^ *#/)) return substr(line, 1, RLENGTH - 1) span("comment", substr(line, RLENGTH))
