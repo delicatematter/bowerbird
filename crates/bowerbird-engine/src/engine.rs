@@ -2094,10 +2094,9 @@ impl Engine {
     }
 
     async fn match_pending(&self, now: i64) -> Result<(), StoreError> {
-        // Held, `match_named_at` is matching Wants: the next tick is soon enough, and Jobs go on.
-        let Ok(_budget) = self.inner.adopted_budget.try_lock() else {
-            return Ok(());
-        };
+        // Held, the loop beside this one is matching, and takes the Wants with an id in its next
+        // second. One known by name is only matched here: skipped, its wake would be spent.
+        let budget = self.inner.adopted_budget.try_lock().ok();
         if !self.inner.match_pacer.lock().await.ready(now) {
             return Ok(());
         }
@@ -2113,10 +2112,13 @@ impl Engine {
             .await?;
         let due = pacing::due(
             now,
-            pending.into_iter().map(|want| {
-                let at = match_attempt::due_of(&tried, &want.title.id, backoff);
-                (want, Some(at))
-            }),
+            pending
+                .into_iter()
+                .filter(|want| budget.is_some() || want.title.ids.is_empty())
+                .map(|want| {
+                    let at = match_attempt::due_of(&tried, &want.title.id, backoff);
+                    (want, Some(at))
+                }),
         );
         let taken = self.inner.match_pacer.lock().await.take(now, due.len());
         if !due.is_empty() {
