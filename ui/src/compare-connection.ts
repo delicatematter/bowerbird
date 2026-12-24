@@ -1,5 +1,6 @@
 // Kept apart from the pages so node --test can import it without JSX.
-import type { SettingsSaveInput } from "./types";
+import { at } from "./tree.ts";
+import type { SecretListOutput, SettingsSaveInput } from "./types";
 
 export type Source = "radarr" | "sonarr";
 export type Given = Record<Source, { url: string; api_key: string }>;
@@ -15,6 +16,26 @@ export const ADDRESS_PLACEHOLDER: Record<Source, string> = {
   sonarr: "http://sonarr:8989",
   radarr: "http://radarr:7878",
 };
+
+/** A connection the settings keep. `keySet`: its key has a value, which is never read. */
+export type Kept = { url: string; keyName: string | null; keySet: boolean };
+
+export function keptConnection(values: unknown, secrets: Pick<SecretListOutput["secrets"][number], "name" | "set">[], source: Source): Kept | undefined {
+  const url = at(values, `compare.${source}.url`);
+  const key = at(values, `compare.${source}.api_key`);
+  const keyName = typeof key === "string" && key !== "" ? key : null;
+  if ((typeof url !== "string" || url === "") && keyName === null) return undefined;
+  return { url: typeof url === "string" ? url : "", keyName, keySet: keyName !== null && secrets.some((secret) => secret.name === keyName && secret.set) };
+}
+
+/** The address setup shows: the kept one until a person `edited` it. */
+export const urlShown = (typed: Given[Source], kept: Kept | undefined, edited: boolean): string => (edited || typed.url ? typed.url : (kept?.url ?? ""));
+
+/** One field typed over what they show. Back at what is kept, nothing is typed. */
+export function connectionTyped(typed: Given[Source], kept: Kept | undefined, edited: boolean, key: "url" | "api_key", value: string): { typed: Given[Source]; edited: boolean } {
+  const next = { ...typed, url: urlShown(typed, kept, edited), [key]: value };
+  return next.url === kept?.url && next.api_key === "" ? { typed: { url: "", api_key: "" }, edited: false } : { typed: next, edited: true };
+}
 
 /** The Secret a new key is kept in: the field's own key. */
 export const keyName = (source: Source) => `compare.${source}.api_key`;

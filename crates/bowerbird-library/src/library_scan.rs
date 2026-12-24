@@ -1365,6 +1365,7 @@ fn record_scan(
     options: &ScanOptions,
     started: Instant,
 ) -> Result<Result<Adoption, ScanRefusal>, StoreError> {
+    let walked_files = walked.files;
     let transaction = connection.transaction()?;
     // Before `leave_out_settled`, so the pieces split off are listed as extra videos.
     for set in &walked.unjoined {
@@ -1467,6 +1468,7 @@ fn record_scan(
         known: adoption.known,
         unmatched: counted(&adoption.unmatched),
         gone: count(gone.len()),
+        files: Some(count(walked_files)),
         seconds: started.elapsed().as_secs_f64(),
         path: media_path.to_path_buf(),
     };
@@ -1859,6 +1861,8 @@ struct Walked {
     known_unplaced: Vec<LibraryPath>,
     /// The media path's top held nothing `entries` lists.
     empty: bool,
+    /// Its films' and episodes' files, taken in or not. No extra, no disc.
+    files: usize,
     /// For `settle_sets`, once their lengths are read.
     sets: Vec<NumberedSet>,
     /// Sets found not to be one film, largest first: any earlier join of them is split.
@@ -2265,6 +2269,7 @@ fn walk(media_path: &Path, top: Vec<Entry>, reads: &ReadCount) -> Walked {
                 film_folder(media_path, name, inside, &mut walked, reads);
             }
         } else if is_main_video(Path::new(name)) {
+            walked.files += 1;
             if EPISODE_MARK.is_match(name) {
                 walked.unmatched(name, Unmatchable::NoShowFolder);
                 continue;
@@ -2288,24 +2293,48 @@ fn looks_like_show(inside: &[Entry]) -> bool {
     })
 }
 
-/// Whether a folder inside holds a video, a disc or a season (`Unmatchable::TitlesBelow`).
-fn holds_title_folders(
-    media_path: &Path,
-    folder: &Path,
-    inside: &[Entry],
-    reads: &ReadCount,
-) -> bool {
-    let mut folders = (inside.iter()).filter(|entry| entry.is_dir && !entry.leads_outside);
-    folders.any(|entry| {
-        let Ok(below) = entries(media_path, &folder.join(&entry.name), reads) else {
-            return false;
+/// What lies in the folders of a folder with no video of its own.
+#[derive(Default)]
+struct Below {
+    /// A video, a disc or a season (`Unmatchable::TitlesBelow`).
+    titles: bool,
+    files: usize,
+}
+
+/// Reads `folder`'s folders to the last one, each once: a symlink may lead back up. In a folder
+/// with a video or a disc of its own only the seasons are read, as `walk` does.
+fn below(media_path: &Path, folder: &Path, inside: &[Entry], reads: &ReadCount) -> Below {
+    let folders_of = |folder: &Path, inside: &[Entry], seasons_only: bool| -> Vec<PathBuf> {
+        (inside.iter())
+            .filter(|entry| entry.is_dir && !entry.leads_outside)
+            .filter(|entry| !seasons_only || entry.name.to_str().and_then(season_folder).is_some())
+            .map(|entry| folder.join(&entry.name))
+            .collect()
+    };
+    let mut found = Below::default();
+    let mut read: HashSet<PathBuf> = fs::canonicalize(folder).into_iter().collect();
+    let mut left = folders_of(folder, inside, false);
+    while let Some(folder) = left.pop() {
+        if !fs::canonicalize(&folder).is_ok_and(|real| read.insert(real)) {
+            continue;
+        }
+        let Ok(inside) = entries(media_path, &folder, reads) else {
+            continue;
         };
-        looks_like_show(&below)
-            || holds_disc(&below)
-            || below
-                .iter()
-                .any(|file| !file.is_dir && is_main_video(Path::new(&file.name)))
-    })
+        let disc = holds_disc(&inside);
+        let videos = (inside.iter())
+            .filter(|entry| {
+                !entry.is_dir
+                    && !entry.leads_outside
+                    && is_main_video(Path::new(&entry.name))
+                    && !entry.name.to_str().is_some_and(is_disc_file)
+            })
+            .count();
+        found.titles |= disc || videos > 0 || looks_like_show(&inside);
+        found.files += videos;
+        left.extend(folders_of(&folder, &inside, disc || videos > 0));
+    }
+    found
 }
 
 fn holds_disc(entries: &[Entry]) -> bool {
@@ -2342,16 +2371,21 @@ fn film_folder(
     if videos.is_empty() && !outside.is_empty() {
         return;
     }
+    walked.files += videos.len();
     // Largest first: that one is the film, or the set it is a piece of; any other is a
     // second cut or a stray.
     videos.sort_by_key(|entry| std::cmp::Reverse(entry.bytes));
     if videos.is_empty() {
         let reason = if disc {
             Unmatchable::DiscFolder
-        } else if holds_title_folders(media_path, &media_path.join(name), &rest, reads) {
-            Unmatchable::TitlesBelow
         } else {
-            Unmatchable::NoVideo
+            let below = below(media_path, &media_path.join(name), &rest, reads);
+            walked.files += below.files;
+            if below.titles {
+                Unmatchable::TitlesBelow
+            } else {
+                Unmatchable::NoVideo
+            }
         };
         walked.unmatched(name, reason);
         return;
@@ -2618,6 +2652,7 @@ fn show_folder(
         walked.unmatched(name, Unmatchable::NoVideo);
         return;
     }
+    walked.files += files.len();
     let (named, folder_ids) = folder_id::read(name);
     let (show, year) = match named_folder(&named) {
         Some((show, year)) => (show, Some(year)),
@@ -3293,6 +3328,37 @@ mod tests {
                 ("standup", Unmatchable::TitlesBelow),
             ]
         );
+    }
+
+    #[test]
+    fn a_scan_counts_each_video_however_deep_it_lies() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("library");
+        let files = |media_path: &Path| walk_all(media_path).files;
+        fs::create_dir_all(&media_path).unwrap();
+        assert_eq!(files(&media_path), 0);
+        touch(&media_path, "Heat (1995)/Heat (1995).mkv", 900);
+        touch(&media_path, "Heat (1995)/Featurettes/Making Of.mkv", 90);
+        touch(&media_path, "Loose Film.mkv", 900);
+        assert_eq!(files(&media_path), 2, "an extra is no film");
+        touch(&media_path, "Fargo/Season 01/Fargo.S01E01.mkv", 300);
+        touch(&media_path, "Fargo/Fargo.S02E01.mkv", 300);
+        assert_eq!(files(&media_path), 4);
+        touch(&media_path, "films/Up (2009)/Up (2009).mkv", 900);
+        touch(&media_path, "films/Up (2009)/Featurettes/Making Of.mkv", 90);
+        assert_eq!(files(&media_path), 5, "one folder deeper");
+        touch(&media_path, "a/b/c/Flow (2024)/Flow (2024).mkv", 900);
+        touch(&media_path, "a/shows/Andor/Season 01/Andor.S01E01.mkv", 300);
+        touch(&media_path, "a/shows/Andor/Andor.S02E01.mkv", 300);
+        assert_eq!(files(&media_path), 8, "deeper still");
+        touch(
+            &media_path,
+            "discs/Old Reel (1950)/BDMV/STREAM/00001.m2ts",
+            9,
+        );
+        assert_eq!(files(&media_path), 8, "a disc is no file");
+        std::os::unix::fs::symlink(media_path.join("a"), media_path.join("a/b/again")).unwrap();
+        assert_eq!(files(&media_path), 8, "a folder is read once");
     }
 
     #[tokio::test]
@@ -5590,8 +5656,10 @@ mod tests {
                 known,
                 unmatched,
                 gone,
+                files,
                 ..
             } = listed.status("restarted").last_scan.clone().unwrap();
+            assert_eq!(files, Some(3), "known or not");
             (
                 date::seconds(&at).unwrap(),
                 [adopted, known, unmatched, gone],

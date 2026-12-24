@@ -5,14 +5,15 @@ import { ButtonSecondary } from "../button";
 import { Checkbox } from "../checkbox";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, ErrorWords, fieldOf, Loading, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths, withCode } from "../common";
-import { ADDRESS_PLACEHOLDER, START_IN_SHADOW, connectionsSave, type Source } from "../compare-connection";
-import { HelpMark, judged } from "../fields";
+import { ADDRESS_PLACEHOLDER, START_IN_SHADOW, connectionTyped, connectionsSave, keptConnection, urlShown, type Source } from "../compare-connection";
+import { HelpMark, judged, useSecretList } from "../fields";
 import { FormHold, SubmitButton, useHeld } from "../form-hold";
 import { GoActive } from "../go-active";
 import { Help } from "../help";
 import { restarted, type LiveMessage } from "../live";
 import { enterStays } from "../modal";
 import { inShadow } from "../nav";
+import { imported } from "../onboarding";
 import { ListHead } from "../page-head";
 import { ProfileSelect } from "../profile-select";
 import { SecretBox } from "../secret-box";
@@ -94,18 +95,21 @@ function resultRows(counts: ImportCounts): Fact[] {
   return rows.filter(([label, value]) => value > 0 || label === "Files adopted" || label === "Wants added");
 }
 
-/** How far the import is, or what the last one did; nothing before the first. */
+/** How far the import is, or what the last one did; nothing before the first. A restart forgets its counts. */
 export function ImportRan({ state }: { state: ImportGetOutput }) {
-  if (state.finished_at === null && !state.running) return null;
+  const forgotten = state.finished_at === null && !state.running;
+  if (forgotten && !imported(state)) return null;
   return (
     <section aria-label="Import">
       <h2>
         {state.running ? "Importing" : state.error ? "Stopped" : "Imported"}{" "}
-        <span className="count">
-          {state.counts.done} of {state.counts.films + state.counts.shows}
-        </span>
+        {!forgotten && (
+          <span className="count">
+            {state.counts.done} of {state.counts.films + state.counts.shows}
+          </span>
+        )}
       </h2>
-      <Facts rows={resultRows(state.counts)} />
+      {!forgotten && <Facts rows={resultRows(state.counts)} />}
       {state.outside.length > 0 && (
         <details>
           <summary>Outside every Media path</summary>
@@ -167,9 +171,11 @@ export function ArrStep({ mode, arr, onArr, onNext, skip }: { mode?: Mode; arr: 
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
   const save = useAction();
   const settings = useSettings();
+  const secrets = useSecretList();
+  const keptOf = (source: Source) => (settings.status === "ready" && secrets.status === "ready" ? keptConnection(settings.value.values, secrets.value.secrets, source) : undefined);
   const fields = settings.status === "ready" ? settings.value.fields : [];
   const modeField = fieldAt(fields, "server.mode");
-  if (choices.status === "loading" || run.status === "loading" || media_paths.status === "loading") return <Loading />;
+  if (choices.status === "loading" || run.status === "loading" || media_paths.status === "loading" || settings.status === "loading" || secrets.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
   if (media_paths.status === "failed") return <ErrorBox error={media_paths.error} />;
@@ -223,12 +229,14 @@ export function ArrStep({ mode, arr, onArr, onNext, skip }: { mode?: Mode; arr: 
       .finally(() => setBusy(undefined));
   };
   const edit = (source: Source, key: "url" | "api_key", value: string) => {
-    onArr({ ...arr, given: { ...given, [source]: { ...given[source], [key]: value } }, found: undefined });
+    const { typed, edited: changed } = connectionTyped(given[source], keptOf(source), !!arr.edited?.[`${source}.url`], key, value);
+    onArr({ ...arr, given: { ...given, [source]: typed }, edited: { ...arr.edited, ...(changed ? { [`${source}.${key}`]: true } : { [`${source}.url`]: false, [`${source}.api_key`]: false }) }, found: undefined });
     touched();
     setRefused((old) => old.filter((e) => e.field !== `compare.${source}.${key}`));
     save.clear();
   };
-  const ran = state.finished_at !== null || state.running;
+  const ran = state.finished_at !== null || state.running || state.unseen.length > 0 || imported(state);
+  const kept = !found && ARR_SOURCES.some(({ source }) => keptOf(source));
   const settle = async (saving: SettingsSaveInput) => {
     const saved = await saveSettings(saving).catch(atFields(setRefused));
     if (saved.restarting) await restarted(saved.restart_in ?? 0);
@@ -258,7 +266,9 @@ export function ArrStep({ mode, arr, onArr, onNext, skip }: { mode?: Mode; arr: 
         }
         // Before the addresses: Shadow imports by itself from its next poll on.
         await call<ImportGetOutput>("import_run", { ...input(), keep_only: true });
-        return settle(saving);
+        await settle(saving);
+        onArr((now) => ({ ...now, edited: undefined }));
+        return true;
       },
       (done) => done && onNext(),
     );
@@ -271,36 +281,44 @@ export function ArrStep({ mode, arr, onArr, onNext, skip }: { mode?: Mode; arr: 
       <form className="import-step" onKeyDown={enterStays} onSubmit={(event: FormEvent) => event.preventDefault()}>
         <FormHold>
           <div className="import-sources">
-            {ARR_SOURCES.map(({ source, name, titles }) => (
-              <fieldset key={source}>
-                <legend>{name}</legend>
-                <ConnectionField fields={fields} setting={`compare.${source}.url`} leaf="url" typed={given[source].url} error={errorAt(`${source}_url`) ?? refusedAt(`compare.${source}.url`)} aside={aside}>
-                  <input
-                    type="text"
-                    className="text-long"
-                    inputMode="url"
-                    aria-label={`${name} url`}
-                    autoFocus={source === "radarr"}
-                    spellCheck={false}
-                    placeholder={ADDRESS_PLACEHOLDER[source]}
-                    value={given[source].url}
-                    onChange={(e) => edit(source, "url", e.target.value)}
-                  />
-                </ConnectionField>
-                <ConnectionField
-                  fields={fields}
-                  setting={`compare.${source}.api_key`}
-                  leaf="api_key"
-                  typed={given[source].api_key}
-                  refusal={given[source].url.trim() !== "" && given[source].api_key === "" ? REQUIRED : undefined}
-                  error={errorAt(`${source}_api_key`) ?? refusedAt(`compare.${source}.api_key`)}
-                  aside={aside}
-                >
-                  <SecretBox label={`${name} api_key`} stored={false} typed={given[source].api_key} onType={(text) => edit(source, "api_key", text)} />
-                </ConnectionField>
-                {found?.[source] && <Facts rows={foundRows(titles, found[source])} />}
-              </fieldset>
-            ))}
+            {ARR_SOURCES.map(({ source, name, titles }) => {
+              const stored = keptOf(source);
+              const keyless = given[source].url.trim() !== "" && given[source].api_key === "";
+              const url = urlShown(given[source], stored, !!arr.edited?.[`${source}.url`]);
+              return (
+                <fieldset key={source}>
+                  <legend>{name}</legend>
+                  <ConnectionField fields={fields} setting={`compare.${source}.url`} leaf="url" typed={url} changed={stored && url !== stored.url} error={errorAt(`${source}_url`) ?? refusedAt(`compare.${source}.url`)} aside={aside}>
+                    <input
+                      type="text"
+                      className="text-long"
+                      inputMode="url"
+                      aria-label={`${name} url`}
+                      autoFocus={source === "radarr"}
+                      spellCheck={false}
+                      placeholder={ADDRESS_PLACEHOLDER[source]}
+                      value={url}
+                      onChange={(e) => edit(source, "url", e.target.value)}
+                    />
+                  </ConnectionField>
+                  <ConnectionField
+                    fields={fields}
+                    setting={`compare.${source}.api_key`}
+                    leaf="api_key"
+                    typed={given[source].api_key}
+                    changed={stored && arr.edited?.[`${source}.api_key`] && given[source].api_key !== ""}
+                    refusal={keyless ? REQUIRED : undefined}
+                    // A key goes only to the address it was saved for (BEHAVIORS 9.7): settings_save refuses the kept one at
+                    // another, and the import never reads it. So it is asked for before this field is left.
+                    error={(keyless && stored?.keySet && REQUIRED) || errorAt(`${source}_api_key`) || refusedAt(`compare.${source}.api_key`)}
+                    aside={aside}
+                  >
+                    <SecretBox label={`${name} api_key`} stored={stored?.keySet ?? false} typed={given[source].api_key} onType={(text) => edit(source, "api_key", text)} />
+                  </ConnectionField>
+                  {found?.[source] && <Facts rows={foundRows(titles, found[source])} />}
+                </fieldset>
+              );
+            })}
           </div>
           {shown && !besideAny && <ErrorBox error={shown} />}
           {theirProfiles.length > 0 && (
@@ -406,7 +424,7 @@ export function ArrStep({ mode, arr, onArr, onNext, skip }: { mode?: Mode; arr: 
             <HeldButton primary={!found} disabled={none || waits} ask={check}>
               {found ? "Check again" : "Check"}
             </HeldButton>{" "}
-            {!pathless && (ran || shadow) ? <HeldNext disabled={state.running || state.unseen.length > 0 || save.pending} held={shadow} onClick={next} /> : skip}
+            {(pathless ? kept : ran || shadow) ? <HeldNext disabled={state.running || state.unseen.length > 0 || save.pending} held={shadow} onClick={next} /> : skip}
           </p>
         </FormHold>
       </form>

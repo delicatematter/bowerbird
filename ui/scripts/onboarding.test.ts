@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKED, STEPS, awaitSaved, closedBySetup, heldByImport, importDone, nextStep, stepAt, stepMark, type Step } from "../src/onboarding.ts";
+import { ASKED, STEPS, awaitSaved, closedBySetup, heldByImport, importDone, imported, nextStep, opensOnScans, stepAt, stepMark, type Step } from "../src/onboarding.ts";
 
 const unseen = [{ source: "radarr" as const, folder: "/data/movies", titles: 2, files: 2, suggested: null, typed: null, left_out: false }];
 
@@ -73,6 +73,26 @@ test("while the import waits for a folder, setup is held at the Media paths and 
   assert.equal(next(false, false), "complete", "ended");
   assert.equal(stepMark(heldByImport(run(false, true), true, true).import, true), undefined, "neither Done nor Skipped");
   assert.equal(heldByImport(run(false, false), false, undefined).paths, false, "no Media path");
+});
+
+test("Media paths opens on its scans once there are any, unless Check just read folders to confirm", () => {
+  const run = { running: false, unseen: [], finished_at: null, error: null, compared: null };
+  const finished = { ...run, finished_at: "2026-12-24T00:00:00Z" };
+  assert.equal(opensOnScans(run, 3, false), true, "reloaded");
+  assert.equal(opensOnScans(run, 0, false), false, "none saved");
+  assert.equal(opensOnScans(run, 3, true), false, "just checked");
+  assert.equal(opensOnScans({ ...run, running: true }, 3, true), true, "runs");
+  assert.equal(opensOnScans({ ...run, unseen }, 3, true), true, "waits");
+  assert.equal(opensOnScans(finished, 3, true), true, "imported");
+});
+
+test("an import reads as in once it finished, also when a restart forgot the run", () => {
+  const run = { running: false, unseen: [], finished_at: null, error: null, compared: null };
+  const read = { read: true, not_matched: 0, media_paths: [] };
+  assert.equal(imported(run), false);
+  assert.equal(imported({ ...run, compared: read }), true, "restarted");
+  assert.equal(imported({ ...run, compared: read, running: true }), false, "runs again");
+  assert.equal(imported({ ...run, compared: read, unseen }), false, "waits");
 });
 
 test("setup shows what is missing before a Tracker starts a search for it", () => {
