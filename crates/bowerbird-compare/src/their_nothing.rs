@@ -1,12 +1,10 @@
 //! Why their side chose nothing for a film or episode: the quality cutoff of the file
 //! their Sonarr or Radarr holds, as the last whole Import read it.
 
-use std::path::PathBuf;
-
 use crate::import::{FileCutoff, ImportSource, SourceItem};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{Kind, date};
-use rusqlite::{Connection, OptionalExtension as _, Row};
+use rusqlite::{Connection, OptionalExtension as _};
 
 use crate::ComparedPart;
 
@@ -39,7 +37,7 @@ pub(crate) fn source_of(part: &ComparedPart) -> ImportSource {
 #[derive(Debug, Default)]
 pub(crate) struct TheirRead {
     cutoffs: Vec<FileCutoff>,
-    titles: Vec<(ImportSource, u64, Option<PathBuf>)>,
+    titles: Vec<(ImportSource, u64)>,
 }
 
 impl TheirRead {
@@ -50,40 +48,9 @@ impl TheirRead {
             Kind::Show => (ImportSource::Sonarr, item.ids.tvdb_id),
         };
         if let Some(id) = id {
-            self.titles.push((source, id, lies_at(item)));
+            self.titles.push((source, id));
         }
     }
-}
-
-/// The folder all of the item's files lie in, or its one file.
-fn lies_at(item: &SourceItem) -> Option<PathBuf> {
-    let mut files = item.files.iter();
-    let mut at = files.next()?.path.clone();
-    for file in files {
-        while !file.path.starts_with(&at) && at.pop() {}
-    }
-    Some(at)
-}
-
-/// A film or show a source holds, and where its files lie there.
-#[derive(Debug)]
-pub(crate) struct TheirTitle {
-    pub show: bool,
-    pub id: u64,
-    pub path: Option<String>,
-}
-
-/// Every film and show each source held at its last whole read.
-pub(crate) fn titles(connection: &Connection) -> Result<Vec<TheirTitle>, StoreError> {
-    let mut statement = connection.prepare("SELECT source, external_id, path FROM import_title")?;
-    let read = |row: &Row<'_>| {
-        Ok(TheirTitle {
-            show: row.get::<_, String>(0)? == ImportSource::Sonarr.as_str(),
-            id: row.get::<_, i64>(1)?.unsigned_abs(),
-            path: row.get(2)?,
-        })
-    };
-    Ok(statement.query_map([], read)?.collect::<Result<_, _>>()?)
 }
 
 /// Keeps what was read of `source`, read at `read_at`, in one transaction. A whole read replaces
@@ -111,15 +78,11 @@ pub(crate) fn keep(
             "DELETE FROM import_title WHERE source = ?1",
             [source.as_str()],
         )?;
-        for (_, id, path) in read.titles.iter().filter(|(of, ..)| *of == source) {
+        for (_, id) in read.titles.iter().filter(|(of, _)| *of == source) {
             let Ok(id) = i64::try_from(*id) else { continue };
             transaction.execute(
-                "INSERT OR REPLACE INTO import_title (source, external_id, path) VALUES (?1, ?2, ?3)",
-                (
-                    source.as_str(),
-                    id,
-                    path.as_ref().map(|path| path.display().to_string()),
-                ),
+                "INSERT OR REPLACE INTO import_title (source, external_id) VALUES (?1, ?2)",
+                (source.as_str(), id),
             )?;
         }
     }

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, answerRefused, arrInput, carriesArr, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, libraryWith, missingHere, muchMore, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtWords, carriesArr, filesNotFound, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, libraryWith, scanShown, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, outside: 0, absent: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -77,10 +77,44 @@ test("a folder two rows name is one Media path, and what the Library has stays",
   assert.deepEqual(foldersConfirmed(rows, names), { radarr: { "/data/docs/": "films", "/data/movies": "films" }, sonarr: { "/data/tv": "tv" } });
 });
 
-test("what is missing is summed over the Media paths, and a large difference stands out", () => {
-  const row = (theirs: number, found: number, missing: number, missing_there: number) => ({ media_path_id: null, theirs, found, missing, missing_there, only_here: [], only_here_titles: 0 });
-  assert.deepEqual(missingHere({ media_paths: [row(6, 0, 0, 0), row(5, 4, 3, 2)], not_matched: 2, read: true }), { missing: 3, there: 2, notFound: 7 });
-  assert.deepEqual([[12, 2], [13, 2], [1100, 1000], [1101, 1000]].map(([here, there]) => muchMore(here ?? 0, there ?? 0)), [false, true, false, true]);
+test("the files Radarr and Sonarr have and Bowerbird does not find are summed over the Media paths", () => {
+  const row = (theirs: number, found: number) => ({ media_path_id: null, theirs, found, missing: 0 });
+  assert.equal(filesNotFound({ media_paths: [row(6, 0), row(5, 4)], not_matched: 2, read: true }), 7);
+});
+
+test("what came from Radarr and Sonarr is said only when something did, one that brought nothing left out", () => {
+  const cases: [number | null, number | null, RegExp | undefined][] = [
+    [null, null, undefined],
+    [0, 0, undefined],
+    [1346, 44, /1,346 films from Radarr and 44 shows from Sonarr/],
+    [1, null, /1 film from Radarr\./],
+    [969, 0, /969 films from Radarr\./],
+    [0, 2, /Imported 2 shows from Sonarr\./],
+  ];
+  for (const [films, shows, words] of cases) {
+    const said = broughtWords({ films, shows });
+    if (words) assert.match(said ?? "", words);
+    else assert.equal(said, undefined);
+  }
+});
+
+test("a scan's bar fills only against a known total", () => {
+  const path = { media_path_id: "films", held: { bytes: 0, files: 3, titles: 0 }, scanning: true };
+  const last_scan = { at: "2026-12-23T10:00:00Z", adopted: 0, known: 0, unmatched: 0, gone: 0 };
+  const cases: [string, Parameters<typeof scanShown>, number, number[]][] = [
+    ["folders still listed", [{ ...path, progress: { files: 412 } }], 0, [412]],
+    ["the total known", [{ ...path, progress: { files: 1300, done: 325 } }], 0.25, [325, 1300]],
+    ["the stream is newer", [{ ...path, progress: { files: 10, done: 1 } }, { files: 10, done: 5 }], 0.5, [5, 10]],
+    ["an empty folder", [{ ...path, progress: { files: 0, done: 0 } }], 0, [0, 0]],
+    ["ended", [{ ...path, scanning: false, last_scan: { ...last_scan, files: 116 } }], 1, [116]],
+    ["ended, by an older build", [{ ...path, scanning: false, last_scan }], 1, [3]],
+    ["not started", [{ ...path, scanning: false }], 0, []],
+  ];
+  for (const [name, given, share, numbers] of cases) {
+    const shown = scanShown(...given);
+    assert.equal(shown.share, share, name);
+    assert.deepEqual((shown.words.replaceAll(",", "").match(/\d+/g) ?? []).map(Number), numbers, name);
+  }
 });
 
 test("Next on the scans waits until every Media path's scan succeeded", () => {

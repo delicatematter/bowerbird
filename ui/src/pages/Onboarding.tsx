@@ -47,7 +47,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const imported = useLoad("import_get", loadImport, importRunChanged);
   const waits = imported.status === "ready" && importWaits(imported.value);
   const passed = passedWith(new Set([...left, ...(state.status === "ready" ? state.value.passed : [])]), waits);
-  const { done, half, given, read: known } = useStepsDone(state, imported, client, arr);
+  const { done, half, read: known } = useStepsDone(state, imported, client, arr);
   useCarried(carriesArr(arr, !!done.paths));
   const step = stepAt(query, done, passed, ended);
   const title = STEPS.find((one) => one.step === step)?.title ?? "";
@@ -116,16 +116,15 @@ export function Onboarding({ mode }: { mode?: Mode }) {
             }
             saved("scan");
           }}
+          onRemoved={(id) => {
+            setNames((now) => now.filter((name) => name !== id));
+            setArr((now) => ({ ...now, folders: foldersWithout(now.folders, id) }));
+          }}
         />
       )}
       {step === "scan" && (
         <ScanStep
           names={names}
-          given={given}
-          onRemoved={(id) => {
-            setNames((now) => now.filter((name) => name !== id));
-            setArr((now) => ({ ...now, folders: foldersWithout(now.folders, id) }));
-          }}
           onPlaced={(placed, paths) => setArr((now) => ({ ...now, folders: foldersPlaced(now.folders, placed, paths) }))}
           error={bringing.error}
           onImport={arr.found && (() => bringing.run(arr))}
@@ -197,14 +196,14 @@ function ShadowOn() {
 
 /**
  * Each step's setting, read from the operation that serves it; undefined until it is read. `half` is what the last asked
- * step lacks, `given` that a Radarr or Sonarr is set. `read` once all are, the client aside, which may be slow to answer.
+ * step lacks. `read` once all are, the client aside, which may be slow to answer.
  */
 function useStepsDone(
   state: Loaded<OnboardingGetOutput>,
   imported: Loaded<ImportGetOutput>,
   client: ClientState | undefined,
   arr: Arr,
-): { done: Record<OnboardingStep, boolean | undefined>; half?: string; given: boolean; read: boolean } {
+): { done: Record<OnboardingStep, boolean | undefined>; half?: string; read: boolean } {
   const settings = useSettings();
   const secrets = useSecretList();
   const media = useMediaPaths();
@@ -221,5 +220,5 @@ function useStepsDone(
     scan: from(imported, (run) => scanDone(run, given, nothingLeft)),
     client_and_trackers: tools.done,
   };
-  return { done, half: tools.word, given, read: [state, imported, settings, secrets, media, waiting].every(({ status }) => status !== "loading") };
+  return { done, half: tools.word, read: [state, imported, settings, secrets, media, waiting].every(({ status }) => status !== "loading") };
 }

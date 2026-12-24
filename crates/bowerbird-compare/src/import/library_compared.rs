@@ -1,12 +1,12 @@
-//! What setup shows before a Tracker is added, which starts a search for everything missing:
-//! how much Bowerbird counts as missing, and which of it Radarr or Sonarr does not. They hold
-//! each file whose cutoff they state ([`FileCutoff`](crate::import::FileCutoff)), which both do for every file.
+//! What is missing here, before a Tracker is added, which starts a search for all of it, and how
+//! much of what Radarr and Sonarr brought in is found. They hold each file whose cutoff they state
+//! ([`FileCutoff`](crate::import::FileCutoff)), which both do for every file.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{Kind, Library, Part, PartNumber, Title};
+use bowerbird_core::{Kind, Library, PartNumber, Title};
 use bowerbird_library::media_path_choice;
 use bowerbird_wants::want;
 use rusqlite::Connection;
@@ -14,10 +14,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::ComparedPart;
+use crate::import::ImportSource;
 use crate::their_nothing;
-
-/// Titles a Media path lists in `only_here`; `only_here_titles` counts them all.
-const LISTED: usize = 20;
 
 /// What is missing here, beside what Radarr and Sonarr hold.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
@@ -31,30 +29,6 @@ pub struct LibraryCompared {
     pub read: bool,
 }
 
-bowerbird_core::text_enum! {
-    /// Why a film or an episode is missing here and not in Radarr or Sonarr.
-    pub enum OnlyHere ("only here") {
-        /// They have a file for it, and none is known here.
-        NotFound = "not_found",
-        /// They do not hold the film or show at all.
-        NotTheirs = "not_theirs",
-    }
-}
-
-/// A Title with something missing here that is not missing in Radarr or Sonarr.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct TitleOnlyHere {
-    pub title_id: TitleId,
-    pub kind: Kind,
-    pub name: String,
-    pub year: Option<u16>,
-    /// One for a film, else its episodes.
-    pub parts: u32,
-    pub cause: OnlyHere,
-    /// The folder or file its files lie at, as Radarr or Sonarr sees it.
-    pub path: Option<String>,
-}
-
 /// One Media path's films and episodes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct MediaPathCompared {
@@ -66,12 +40,51 @@ pub struct MediaPathCompared {
     pub found: u32,
     /// Wanted with no file here: what a search for the missing takes.
     pub missing: u32,
-    /// Of `missing`, those missing in Radarr or Sonarr too.
-    pub missing_there: u32,
-    /// How many Titles the rest of `missing` is of.
-    pub only_here_titles: u32,
-    /// The first of them, most missing first.
-    pub only_here: Vec<TitleOnlyHere>,
+}
+
+/// How many of the films Radarr holds, and of the shows Sonarr holds, are in the Library; null for
+/// one no import read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct BroughtIn {
+    pub films: Option<u32>,
+    pub shows: Option<u32>,
+}
+
+impl BroughtIn {
+    pub(crate) fn of(&mut self, source: ImportSource) -> &mut Option<u32> {
+        match source {
+            ImportSource::Radarr => &mut self.films,
+            ImportSource::Sonarr => &mut self.shows,
+        }
+    }
+
+    /// The larger of each: a run under way has not kept what it brings in yet.
+    pub(crate) fn or_more(self, other: Self) -> Self {
+        Self {
+            films: self.films.max(other.films),
+            shows: self.shows.max(other.shows),
+        }
+    }
+}
+
+/// [`BroughtIn`] by each source's last whole read. A Title removed here is not counted. CROSS JOIN
+/// keeps SQLite to one lookup per Title.
+pub(crate) fn brought(connection: &Connection) -> Result<BroughtIn, StoreError> {
+    let mut brought = BroughtIn::default();
+    for (kind, id) in [(Kind::Film, "$.ids.tmdb_id"), (Kind::Show, "$.ids.tvdb_id")] {
+        let source = ImportSource::for_kind(kind);
+        *brought.of(source) = connection.query_row(
+            "SELECT CASE WHEN EXISTS (SELECT 1 FROM compare_cutoff_read WHERE source = ?1) THEN
+                 (SELECT count(DISTINCT theirs.external_id) FROM title
+                  CROSS JOIN import_title AS theirs ON theirs.source = ?1
+                      AND theirs.external_id = json_extract(title.body, ?2)
+                  WHERE json_extract(title.body, '$.kind') = ?3
+                      AND json_extract(title.body, '$.removed_at') IS NULL) END",
+            (source.as_str(), id, kind.as_str()),
+            |row| row.get(0),
+        )?;
+    }
+    Ok(brought)
 }
 
 /// A Title removed here is not counted.
@@ -82,12 +95,6 @@ pub(crate) fn library_compared(
     let held = their_nothing::held(connection)?;
     let read = held.is_some();
     let theirs: HashSet<ComparedPart> = held.unwrap_or_default().into_iter().collect();
-    let their_titles: HashMap<(bool, u64), Option<String>> = their_nothing::titles(connection)?
-        .into_iter()
-        .map(|title| ((title.show, title.id), title.path))
-        .collect();
-    // A source not read says nothing of its Kind.
-    let their_kinds: HashSet<bool> = their_titles.keys().map(|(show, _)| *show).collect();
     let known = want::known_titles(connection)?;
     let titles: Vec<Title> = known.into_iter().map(|known| known.title).collect();
     let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
@@ -130,48 +137,9 @@ pub(crate) fn library_compared(
         let found = title.is_some_and(|title| here.contains(&(title.id.clone(), number)));
         row.found += u32::from(found);
     }
-    let titles_by_id: HashMap<&TitleId, &Title> = titles.iter().map(|t| (&t.id, t)).collect();
-    let mut only_here: HashMap<(&TitleId, OnlyHere), u32> = HashMap::new();
     for wanted in want::missing(connection)? {
-        let title_id = &wanted.part.title_id;
-        let media_path_id = media_path_of.get(title_id).cloned().flatten();
-        let row = compared.entry(media_path_id).or_default();
-        row.missing += 1;
-        let title = titles_by_id.get(title_id).copied();
-        let cause = title.and_then(|title| {
-            let key = key_of(title).filter(|(show, _)| their_kinds.contains(show))?;
-            if !their_titles.contains_key(&key) {
-                return Some(OnlyHere::NotTheirs);
-            }
-            let part = part_of(key, &wanted.part)?;
-            theirs.contains(&part).then_some(OnlyHere::NotFound)
-        });
-        match (title, cause) {
-            (Some(title), Some(cause)) => *only_here.entry((&title.id, cause)).or_default() += 1,
-            _ => row.missing_there += 1,
-        }
-    }
-    for ((title_id, cause), parts) in only_here {
-        let Some(title) = titles_by_id.get(title_id) else {
-            continue;
-        };
-        let media_path_id = media_path_of.get(title_id).cloned().flatten();
-        let row = compared.entry(media_path_id).or_default();
-        row.only_here_titles += 1;
-        row.only_here.push(TitleOnlyHere {
-            title_id: title.id.clone(),
-            kind: title.kind,
-            name: title.name.clone(),
-            year: title.year,
-            parts,
-            cause,
-            path: key_of(title).and_then(|key| their_titles.get(&key).cloned().flatten()),
-        });
-    }
-    for row in compared.values_mut() {
-        row.only_here
-            .sort_by(|a, b| (b.parts, &a.name, &a.title_id).cmp(&(a.parts, &b.name, &b.title_id)));
-        row.only_here.truncate(LISTED);
+        let media_path_id = media_path_of.get(&wanted.part.title_id).cloned().flatten();
+        compared.entry(media_path_id).or_default().missing += 1;
     }
     let rows = compared
         .into_iter()
@@ -195,17 +163,6 @@ fn key_of(title: &Title) -> Option<(bool, u64)> {
         title.ids.tmdb_id
     };
     Some((show, id?))
-}
-
-fn part_of((show, id): (bool, u64), part: &Part) -> Option<ComparedPart> {
-    if !show {
-        return Some(ComparedPart::Film { tmdb_id: id });
-    }
-    Some(ComparedPart::Episode {
-        tvdb_id: id,
-        season: part.season?,
-        number: part.number?,
-    })
 }
 
 /// Every film and episode with a file on disk: its Title, and an episode's season and number.

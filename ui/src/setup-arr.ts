@@ -1,8 +1,8 @@
 // What setup read from Radarr and Sonarr, kept while the page is open, and the Media paths it fills in.
 import type { Given, Source } from "./compare-connection";
 import { defaultKey } from "./placement-rules.ts";
-import type { FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, UnseenFolder } from "./types";
-import { typedName } from "./words.ts";
+import type { BroughtIn, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, UnseenFolder } from "./types";
+import { SCANNED_LABEL, typedName, wholeCountOf, wholeNumber } from "./words.ts";
 
 /** The addresses and keys as typed, what Check found, and what a person confirmed: a source's root folder to a Media path, its quality profile to a Profile. */
 export type Arr = {
@@ -150,14 +150,25 @@ export function foldersPlaced(folders: Arr["folders"], placed: { source: Source;
   return next;
 }
 
-/** What is missing in all, how much of it Radarr and Sonarr miss too, and how many of their files are not found here. */
-export function missingHere({ media_paths }: LibraryCompared): { missing: number; there: number; notFound: number } {
-  const sum = (of: (row: LibraryCompared["media_paths"][number]) => number) => media_paths.reduce((total, row) => total + of(row), 0);
-  return { missing: sum((row) => row.missing), there: sum((row) => row.missing_there), notFound: sum((row) => row.theirs - row.found) };
+/** How many files Radarr and Sonarr have that are not found here. */
+export const filesNotFound = ({ media_paths }: LibraryCompared): number => media_paths.reduce((total, row) => total + row.theirs - row.found, 0);
+
+/** What came from Radarr and Sonarr, and why the disk is scanned as well; nothing when nothing did. One that brought nothing in is left out: it may still be coming. */
+export function broughtWords({ films, shows }: BroughtIn): string | undefined {
+  const from = [films && `${wholeCountOf(films, "film")} from Radarr`, shows && `${wholeCountOf(shows, "show")} from Sonarr`].filter(Boolean);
+  if (from.length === 0) return undefined;
+  const [unknown, known] = from.length > 1 ? ["they do not know", "they know"] : ["it does not know", "it knows"];
+  return `Imported ${from.join(" and ")}. The disk is scanned too, to find files ${unknown} and check that the ones ${known} are there.`;
 }
 
-/** A tenth more than is missing there, and more than ten, reads as a problem. */
-export const muchMore = (missing: number, there: number) => missing - there > Math.max(10, there / 10);
+/** How far a Media path's scan is, for its bar; `live` is newer than its own numbers. A bar with no total stays empty. */
+export function scanShown(path: Scan & Pick<MediaPathStatus, "progress" | "held">, live?: ScanProgress): { share: number; running?: boolean; words: string } {
+  if (scanSucceeded(path)) return { share: 1, words: `${SCANNED_LABEL} · ${wholeCountOf(path.last_scan?.files ?? path.held.files, "file")}` };
+  if (!path.scanning) return { share: 0, words: "Queued" };
+  const { files, done } = live ?? path.progress ?? { files: 0 };
+  if (done === undefined || done === null) return { share: 0, running: true, words: files > 0 ? `${wholeCountOf(files, "file")} so far` : "Scanning" };
+  return { share: files > 0 ? done / files : 0, running: true, words: `${wholeNumber(done)} of ${wholeCountOf(files, "file")}` };
+}
 
 type Scan = Pick<MediaPathStatus, "media_path_id" | "scanning" | "last_scan" | "refused">;
 

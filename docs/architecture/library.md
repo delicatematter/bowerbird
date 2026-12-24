@@ -24,9 +24,10 @@ A scan walks one Media path at a time and never writes to it. It first moves rec
 **Revisit if:** a caller needs one scan's adopted paths rather than the Titles.
 
 ### The scan for moved files does not wait for a scan Task
-**Chose:** scan Tasks run one at a time. The scan a Job or a removal starts to find a moved file runs at once, beside a scan Task.
+**Chose:** scan Tasks run together, each on its own Media path ([tasks.md](tasks.md#up-to-four-tasks-at-once-one-on-files-and-three-searching-with-scans-beside-them)). The scan a Job or a removal starts to find a moved file runs at once, also beside a scan Task of the same Media path.
 **Over:** one lock over every scan.
 **Because:** that scan runs inside a Job's work, which would then wait minutes behind a full scan.
+Every scan checks what is known again under the store's lock before it adopts, so a file that moves between two Media paths while both are scanned is recorded once.
 **Revisit if:** two scans at once are seen to adopt or mark gone the same file twice.
 
 ### The worker scans a Media path as soon as Config adds it
@@ -36,8 +37,9 @@ A scan walks one Media path at a time and never writes to it. It first moves rec
 
 ### A running scan is a Nudge and a flag in memory
 **Chose:** a scan nudges `scan {media_path_id, running}` at the start and end of each Media path. `media_path_list` also gives `scanning` for each one, from a count every scan of the process shares (`Scanning`).
-**Over:** the Nudge alone; a stored flag.
-**Because:** a page opened mid-scan missed the start Nudge. The count is a count, not a yes or no, because a scan for moved files may overlap a scan Task. Stored, it would be wrong after a crash.
+While one runs, `media_path_list` also gives `progress`: the files found so far, and, once every folder is listed, how many of them the scan is done with. `scan_progress` carries the same numbers to open pages, at most twice a second. Of two scans of one Media path, the first one's numbers are shown.
+**Over:** the Nudge alone; a stored flag; a total guessed from the last scan.
+**Because:** a page opened mid-scan missed the start Nudge. The count is a count, not a yes or no, because a scan for moved files may overlap a scan Task. Stored, it would be wrong after a crash. The total is not known before the walk ends, so none is given.
 
 ### A scan with no file missing adopts in chunks
 **Chose:** a scan that found no file missing adopts 250 files to a store call, each chunk its own transaction. One more transaction then writes the rest: Warnings, the unmatched list and `library_scanned`. A scan with a file missing adopts everything in that last transaction.

@@ -17,7 +17,7 @@ pub use import_item::{
     Brought, FoundFile, ImportCounts, MediaPaths, SkipReason, SkippedItem, import_item,
 };
 pub use import_source::ImportSource;
-pub use library_compared::{LibraryCompared, MediaPathCompared, OnlyHere, TitleOnlyHere};
+pub use library_compared::{BroughtIn, LibraryCompared, MediaPathCompared};
 pub use monitored::{
     EpisodeMonitoring, FileCutoff, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
 };

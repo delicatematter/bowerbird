@@ -82,8 +82,8 @@ CREATE TABLE IF NOT EXISTS import_unseen_folder (
     PRIMARY KEY (source, folder)
 ) STRICT;
 
--- Every film or show a source held at its last whole read, by its TMDB or TVDB id, and the
--- folder or file its files lie at there, if it has any.
+-- Every film or show a source held at its last whole read, by its TMDB or TVDB id. Only older
+-- builds filled `path`.
 CREATE TABLE IF NOT EXISTS import_title (
     source TEXT NOT NULL,
     external_id INTEGER NOT NULL,

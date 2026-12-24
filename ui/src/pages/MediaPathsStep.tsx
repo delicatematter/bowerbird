@@ -1,18 +1,22 @@
 import { FormHold, SubmitButton } from "../form-hold";
 import { useState, type CSSProperties } from "react";
-import { ErrorBox, Loading, useAction, useLibraryConfig } from "../common";
+import { ColumnTable, type Columns } from "../columns";
+import { ErrorBox, Loading, PathName, useAction, useLibraryConfig, useMediaPaths } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { BrowseFolder } from "../folder-pick";
 import { FieldError, RequiredMark } from "../fields";
 import { Help } from "../help";
-import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
+import { RULE_KINDS, defaultKey, kindsWord, libraryWithout } from "../placement-rules";
 import { atFields, saveSettings } from "../settings-save";
 import { Checkbox } from "../checkbox";
 import type { Arr, SavedPath } from "../setup-arr";
 import { FilledPaths } from "./FilledPaths";
-import { ItemErrors } from "./SettingsBlocks";
+import { ItemErrors, RemovePath } from "./SettingsBlocks";
+import { TableRow } from "../table-row";
 import type { SaveFieldError } from "../types";
 import { capitalized, listWords, typedName } from "../words";
+
+const SAVED: Columns = { name: "setup-saved-paths", widths: ["28%", null, "72px"], narrow: ["40%", null, "56px"] };
 
 export const entriesOf = (item: Record<string, unknown>): SavedPath[] =>
   (Array.isArray(item.media_paths) ? item.media_paths : []).flatMap((entry: unknown) => {
@@ -23,17 +27,44 @@ export const entriesOf = (item: Record<string, unknown>): SavedPath[] =>
 /**
  * Onboarding's Media paths step: the root folders Radarr and Sonarr have, or one folder for each kind's default, later
  * ones able to share the first's. `kinds` is the list of kinds, so a third adds a slot and nothing else. `onSaved` is
- * given the names saved, and what a person confirmed for each root folder.
+ * given the names saved, and what a person confirmed for each root folder; `onRemoved` a Media path taken out of the Library.
  */
-export function MediaPathsStep({ arr, onSaved, kinds = RULE_KINDS }: { arr: Arr; onSaved: (names: string[], folders?: Arr["folders"]) => Promise<void>; kinds?: readonly string[] }) {
+export function MediaPathsStep(props: {
+  arr: Arr;
+  onSaved: (names: string[], folders?: Arr["folders"]) => Promise<void>;
+  onRemoved: (id: string) => void;
+  kinds?: readonly string[];
+}) {
+  const { arr, onSaved, onRemoved, kinds = RULE_KINDS } = props;
   const library = useLibraryConfig();
   if (library.status === "failed") return <ErrorBox error={library.error} />;
   if (library.status !== "ready") return <Loading />;
   const saved = library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item;
-  return arr.found ? <FilledPaths arr={arr} saved={saved} onSaved={onSaved} /> : <Slots saved={saved} kinds={kinds} onSaved={(names) => void onSaved(names)} />;
+  return arr.found ? <FilledPaths arr={arr} saved={saved} onSaved={onSaved} onRemoved={onRemoved} /> : <Slots saved={saved} kinds={kinds} onSaved={(names) => void onSaved(names)} onRemoved={onRemoved} />;
 }
 
-function Slots({ saved, kinds, onSaved }: { saved: unknown; kinds: readonly string[]; onSaved: (names: string[]) => void }) {
+/** Remove for a Media path the Library has, saved at once. `onRemoved` is given the Library without it. */
+export function RemoveSaved({ id, saved, onRemoved }: { id: string; saved: unknown; onRemoved: (library: Record<string, unknown>) => void }) {
+  const media = useMediaPaths();
+  const item = (saved ?? {}) as Record<string, unknown>;
+  const status = media.status === "ready" ? media.value.media_paths.find((path) => path.media_path_id === id) : undefined;
+  return (
+    <RemovePath
+      id={id}
+      named=""
+      others={entriesOf(item).filter((other) => other.id !== id)}
+      defaultOf={RULE_KINDS.filter((kind) => item[defaultKey(kind)] === id)}
+      status={status}
+      onRemove={async (defaults) => {
+        const library = libraryWithout(item, id, defaults);
+        await saveSettings({ config: [{ kind: "library", id: "library", item: library, was: saved }] });
+        onRemoved(library);
+      }}
+    />
+  );
+}
+
+function Slots({ saved, kinds, onSaved, onRemoved }: { saved: unknown; kinds: readonly string[]; onSaved: (names: string[]) => void; onRemoved: (id: string) => void }) {
   const item = (saved ?? {}) as Record<string, unknown>;
   const entries = entriesOf(item);
   const savedPath = (kind: string) => entries.find((entry) => entry.id === item[defaultKey(kind)])?.path ?? "";
@@ -52,6 +83,14 @@ function Slots({ saved, kinds, onSaved }: { saved: unknown; kinds: readonly stri
   const allReady = kinds.every((kind, at) => ready(kind, folders[at] ?? ""));
   const unchanged = kinds.every((kind, at) => folders[at] === savedPath(kind));
   const type = (at: number, folder: string) => setTyped(typed.map((was, i) => (i === at ? folder : was)));
+  /** A slot that had the removed folder shows the Default picked in its place. */
+  const removed = ({ id, path }: SavedPath, library: Record<string, unknown>) => {
+    const now = kinds.map((kind) => library[defaultKey(kind)]);
+    const had = kinds.map((_, at) => folders[at] === path);
+    setTyped((all) => all.map((was, at) => (had[at] ? (entriesOf(library).find((entry) => entry.id === now[at])?.path ?? "") : was)));
+    setSame((all) => all.map((was, at) => (had[at] ? at > 0 && now[at] === now[0] : was)));
+    onRemoved(id);
+  };
   const next = () => {
     const all = [...new Set([...entries.map((entry) => entry.id), ...folders.map(nameOf)])];
     if (unchanged) return onSaved(all);
@@ -134,6 +173,30 @@ function Slots({ saved, kinds, onSaved }: { saved: unknown; kinds: readonly stri
             );
           })}
         </div>
+        {entries.length > 0 && (
+          <ColumnTable columns={SAVED} className="saved-paths">
+            <thead>
+              <TableRow rowStyle="head">
+                <th>Media path</th>
+                <th>Folder</th>
+                <th />
+              </TableRow>
+            </thead>
+            <tbody>
+              {entries.map((entry) => (
+                <TableRow key={entry.id} rowStyle="plain">
+                  <td>{entry.id}</td>
+                  <td>
+                    <PathName path={entry.path} />
+                  </td>
+                  <td className="row-actions">
+                    <RemoveSaved id={entry.id} saved={saved} onRemoved={(library) => removed(entry, library)} />
+                  </td>
+                </TableRow>
+              ))}
+            </tbody>
+          </ColumnTable>
+        )}
         <ItemErrors errors={elsewhere} fields={[]} />
         {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
         <p className="actions">

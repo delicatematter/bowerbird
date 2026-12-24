@@ -327,8 +327,8 @@ fn miss(
     Ok(())
 }
 
-/// Setup's Scan step shows what is missing here and which of it Radarr and Sonarr do not miss
-/// (8.12): a file gone from its Media path, and a film they do not hold.
+/// Setup's Scan step says what came from Radarr and Sonarr (8.12); `compared` counts what is found
+/// and missing by Media path: a file gone from its Media path, and a film they do not hold.
 #[tokio::test]
 async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing() {
     let dir = tempfile::tempdir().unwrap();
@@ -353,6 +353,7 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     let before = call(registry, "import_get", json!({})).await;
     let nothing = json!({"media_paths": [], "not_matched": 0, "read": false});
     assert_eq!(before["compared"], nothing, "nothing imported yet");
+    assert_eq!(before["brought"], json!({"films": null, "shows": null}));
 
     let input = json!({
         "radarr_url": format!("{url}/radarr"), "radarr_api_key": KEY,
@@ -368,13 +369,7 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     let counts = |compared: &Value| {
         let rows = compared["media_paths"].as_array().unwrap().iter();
         rows.map(|row| {
-            let keys = [
-                "media_path_id",
-                "theirs",
-                "found",
-                "missing",
-                "missing_there",
-            ];
+            let keys = ["media_path_id", "theirs", "found", "missing"];
             Value::Array(keys.map(|key| row[key].clone()).to_vec())
         })
         .collect::<Vec<_>>()
@@ -382,12 +377,23 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     assert_eq!(
         counts(compared),
         [
-            json!([null, 6, 0, 0, 0]),
-            json!(["movies", 5, 4, 0, 0]),
-            json!(["tv", 3, 3, 0, 0]),
+            json!([null, 6, 0, 0]),
+            json!(["movies", 5, 4, 0]),
+            json!(["tv", 3, 3, 0]),
         ],
         "the null row holds what lies under no Media path"
     );
+    let brought = &state["brought"];
+    assert_eq!(
+        brought,
+        &json!({"films": 8, "shows": 6}),
+        "a skipped one is left out"
+    );
+    // What a restart forgets is counted from the store.
+    let again: App = crate::app_in(dir.path());
+    let after = call(&again.registry, "import_get", json!({})).await;
+    assert_eq!(after["finished_at"], Value::Null);
+    assert_eq!(&after["brought"], brought);
 
     // As their match leaves them: Metropolis (1927), whose file is gone, Charade (1963), which
     // Radarr misses too, and one Radarr does not hold.
@@ -410,20 +416,7 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     let state = call(registry, "import_get", json!({})).await;
     let compared = &state["compared"];
     assert_eq!(compared["not_matched"], 9);
-    assert_eq!(counts(compared)[1], json!(["movies", 5, 4, 3, 1]));
-    let movies = &compared["media_paths"][1];
-    assert_eq!(movies["only_here_titles"], 2);
-    let only_here: Vec<_> = (movies["only_here"].as_array().unwrap().iter())
-        .map(|one| (&one["name"], &one["parts"], &one["cause"], &one["path"]))
-        .collect();
-    let (one, gone) = (json!(1), json!(gone));
-    assert_eq!(
-        only_here,
-        [
-            (&json!("Metropolis"), &one, &json!("not_found"), &gone),
-            (&json!("Own Film"), &one, &json!("not_theirs"), &Value::Null),
-        ]
-    );
+    assert_eq!(counts(compared)[1], json!(["movies", 5, 4, 3]));
     let listed = call(registry, "want_list", json!({"missing": true})).await;
     let wants: Vec<_> = (listed["items"].as_array().unwrap().iter())
         .map(|want| (&want["title"]["name"], &want["state"]))

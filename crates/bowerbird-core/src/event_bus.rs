@@ -42,6 +42,13 @@ pub enum Nudge {
         media_path_id: MediaPathId,
         running: bool,
     },
+    /// How far a running scan is, about twice a second: `files` found so far, and how many of them
+    /// it is `done` with once every folder is listed. Not stored: pages only show it.
+    ScanProgress {
+        media_path_id: MediaPathId,
+        files: u32,
+        done: Option<u32>,
+    },
     /// An import from Radarr or Sonarr started, moved on, or ended (`import_finished`
     /// follows when it changed something).
     Import { running: bool },

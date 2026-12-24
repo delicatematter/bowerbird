@@ -16,13 +16,14 @@ import { TableRow } from "../table-row";
 import type { Kind, SaveFieldError } from "../types";
 import { countOf } from "../words";
 import { ARR_SOURCES } from "./ImportStep";
-import { entriesOf } from "./MediaPathsStep";
+import { RemoveSaved, entriesOf } from "./MediaPathsStep";
 import { ItemErrors } from "./SettingsBlocks";
 
 const COLUMNS: Columns = { name: "setup-paths", widths: ["28%", null, "150px", "200px", "72px"], narrow: ["22%", null, "110px", "120px", "56px"] };
 const KINDS: Kind[] = ["film", "show"];
 
-export function FilledPaths({ arr, saved, onSaved }: { arr: Arr; saved: unknown; onSaved: (names: string[], folders: Arr["folders"]) => Promise<void> }) {
+export function FilledPaths(props: { arr: Arr; saved: unknown; onSaved: (names: string[], folders: Arr["folders"]) => Promise<void>; onRemoved: (id: string) => void }) {
+  const { arr, saved, onSaved, onRemoved } = props;
   const item = (saved ?? {}) as Record<string, unknown>;
   const entries = entriesOf(item);
   const [rows, setRows] = useState(() => folderRows(arr, entries));
@@ -58,8 +59,8 @@ export function FilledPaths({ arr, saved, onSaved }: { arr: Arr; saved: unknown;
     });
   };
   const type = (at: number, folder: string) => setRows(rows.map((row, each) => (each === at ? { ...row, folder } : row)));
-  const remove = (at: number) => {
-    setRows(rows.filter((_, each) => each !== at));
+  const remove = (gone: (at: number) => boolean) => {
+    setRows(rows.filter((_, at) => !gone(at)));
     setPicked({});
   };
   return (
@@ -110,7 +111,20 @@ export function FilledPaths({ arr, saved, onSaved }: { arr: Arr; saved: unknown;
                   <td data-label="Name">
                     <code>{names.get(folder)}</code>
                   </td>
-                  <td className="row-actions">{!held(folder) && <BinButton what={`folder ${folder}`} word="Remove" remove onDelete={() => remove(at)} />}</td>
+                  <td className="row-actions">
+                    {held(folder) ? (
+                      <RemoveSaved
+                        id={names.get(folder) ?? ""}
+                        saved={saved}
+                        onRemoved={() => {
+                          remove((each) => folders[each] === folder);
+                          onRemoved(names.get(folder) ?? "");
+                        }}
+                      />
+                    ) : (
+                      <BinButton what={`folder ${folder}`} word="Remove" remove onDelete={() => remove((each) => each === at)} />
+                    )}
+                  </td>
                 </TableRow>
               );
             })}
