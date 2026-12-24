@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\"><channel><title>Example Tracker</title><link>https://tracker.example</link><description>Latest torrents</description><pubDate>Mon, 21 Dec 2026 19:00:00 +0000</pubDate><item><title>The Paper Lantern 2026 2160p WEB-DL H.265-NOONE</title><guid>https://tracker.example/download.php?id=901</guid><link>https://tracker.example/download.php?id=901</link><pubDate>Mon, 21 Dec 2026 17:00:00 +0000</pubDate><description>Category: Films  Size: 17.00 GB Added: 2026-12-21 17:00:00 Seeders: 41 Leechers: 3</description></item></channel></rss>",
+    "headers": {
+      "content-type": "application/xml; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://tracker.example/⟦access:feed⟧"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\"><channel><title>Example Tracker</title><link>https://tracker.example</link><description>Latest torrents</description><pubDate>Mon, 21 Dec 2026 19:00:00 +0000</pubDate><image><url><![CDATA[https://tracker.example/logo.png]]></url><title>Example Tracker</title><link><![CDATA[https://tracker.example]]></link></image><item>\n\t<title><![CDATA[The Old Pinned Film 2019 1080p BluRay x264-NOONE]]></title>\n\t<link>https://tracker.example/details.php?id=700</link>\n<author>someone@tracker.example (someone)</author><category domain=\"https://tracker.example/torrents.php?cat=401\">Films</category>\n\t<comments><![CDATA[https://tracker.example/details.php?id=700&cmtpage=0#startcomments]]></comments>\n\t<enclosure url=\"https://tracker.example/download.php?id=700&passkey=⟦access:key⟧\" length=\"9663676416\" type=\"application/x-bittorrent\" />\n\t<guid isPermaLink=\"false\">made-up-700</guid>\n\t<pubDate>Tue, 01 Dec 2026 08:00:00 +0800</pubDate>\n</item>\n<item>\n\t<title><![CDATA[Salt & Harbor S02E05 1080p WEB H264-NOONE]]></title>\n\t<link>https://tracker.example/details.php?id=902</link>\n<description><![CDATA[From the uploader. Size: 9 GB, Seeders: 999]]></description><author>someone@tracker.example (someone)</author><category domain=\"https://tracker.example/torrents.php?cat=401\">Shows</category>\n\t<comments><![CDATA[https://tracker.example/details.php?id=902&cmtpage=0#startcomments]]></comments>\n\t<enclosure url=\"https://tracker.example/download.php?id=902&passkey=⟦access:key⟧\" length=\"2147483648\" type=\"application/x-bittorrent\" />\n\t<guid isPermaLink=\"false\">made-up-902</guid>\n\t<pubDate>Tue, 22 Dec 2026 02:04:05 +0800</pubDate>\n</item>\n<item>\n\t<title><![CDATA[The.Paper.Lantern.2026.2160p.WEB-DL.DDP5.1.H.265-NOONE]]></title>\n\t<link>https://tracker.example/details.php?id=901</link>\n<author>someone@tracker.example (someone)</author><category domain=\"https://tracker.example/torrents.php?cat=401\">Films</category>\n\t<comments><![CDATA[https://tracker.example/details.php?id=901&cmtpage=0#startcomments]]></comments>\n\t<enclosure url=\"https://tracker.example/download.php?id=901&passkey=⟦access:key⟧\" length=\"18253611008\" type=\"application/x-bittorrent\" />\n\t<guid isPermaLink=\"false\">made-up-901</guid>\n\t<pubDate>Tue, 22 Dec 2026 01:00:00 +0800</pubDate>\n</item>\n</channel></rss>",
+    "headers": {
+      "content-type": "application/xml; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://tracker.example/⟦access:feed⟧"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 2147483648,
+        "category": "Shows",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://tracker.example/details.php?id=902",
+        "language": null,
+        "leechers": null,
+        "link": "https://tracker.example/download.php?id=902&passkey=⟦access:key⟧",
+        "name": "Salt & Harbor S02E05 1080p WEB H264-NOONE",
+        "published_at": "2026-12-21T18:04:05Z",
+        "seeders": null,
+        "site_id": "902"
+      },
+      {
+        "bytes": 18253611008,
+        "category": "Films",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://tracker.example/details.php?id=901",
+        "language": null,
+        "leechers": null,
+        "link": "https://tracker.example/download.php?id=901&passkey=⟦access:key⟧",
+        "name": "The.Paper.Lantern.2026.2160p.WEB-DL.DDP5.1.H.265-NOONE",
+        "published_at": "2026-12-21T17:00:00Z",
+        "seeders": null,
+        "site_id": "901"
+      },
+      {
+        "bytes": 9663676416,
+        "category": "Films",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://tracker.example/details.php?id=700",
+        "language": null,
+        "leechers": null,
+        "link": "https://tracker.example/download.php?id=700&passkey=⟦access:key⟧",
+        "name": "The Old Pinned Film 2019 1080p BluRay x264-NOONE",
+        "published_at": "2026-12-01T00:00:00Z",
+        "seeders": null,
+        "site_id": "700"
+      }
+    ],
+    "next": null
+  }
+}

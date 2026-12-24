@@ -59,7 +59,7 @@ A tool that fails answers `kind`, `message` and often `hint`. Read the hint firs
 
 ## Step 1. Does an Adapter already fit?
 
-Call `adapter_list`. Look at each Adapter's `name`, `url` and `variables`. A fresh Bowerbird has three general ones, Torznab, UNIT3D and NexusPHP, and each serves every site of its kind. If one for this very site is there, use it and go to [step 4](#step-4-save-it).
+Call `adapter_list`. Look at each Adapter's `name`, `url` and `variables`. A fresh Bowerbird has four general ones, Torznab, UNIT3D, NexusPHP and RSS Feed, and each serves every site of its kind. If one for this very site is there, use it and go to [step 4](#step-4-save-it).
 
 ### Recognize the kind
 
@@ -70,8 +70,9 @@ Look at the site from the outside. The person can also tell you what they see.
 | Torznab | The site's help or profile page says "Torznab", "Newznab" or "Prowlarr / Sonarr / Radarr". It gives an address that ends in `/api` or `/torznab`, and an API key. `<address>?t=caps` answers XML with `<caps>` |
 | UNIT3D | The page footer names UNIT3D. A torrent's page is `/torrents/<number>`. The profile's settings have an "API key" and an "RSS key". `/api/torrents` exists |
 | NexusPHP | The footer says "Powered by NexusPHP". Pages are named `torrents.php`, `details.php?id=<number>`, `usercp.php`, `mybonus.php`. The control panel shows a passkey |
+| RSS Feed | None of the above fits, or its API is closed, and the site has an RSS page or icon that makes an address with a key in it |
 
-A site with none of these signs most likely runs its own software. You can go to step 2 without trying the three. If you are not sure, trying one costs one call.
+A site with none of these signs most likely runs its own software. If it has an RSS feed, try [RSS Feed](#rss-feed). If not, you can go to step 2 without trying the others. If you are not sure, trying one costs one call.
 
 ### Try it
 
@@ -101,19 +102,45 @@ A site with none of these signs most likely runs its own software. You can go to
 
 #### NexusPHP
 
-`"adapter": "nexusphp"`, with `api_key` and `passkey` in the same way. The API key is a token from the control panel that has the `torrent:list` ability. It needs NexusPHP 1.9 or later with its API open. Many sites run an older one, and those need an Adapter of their own.
+`"adapter": "nexusphp"`, with `api_key` and `passkey` in the same way. The API key is a token from the control panel that has the `torrent:list` ability. It needs NexusPHP 1.9 or later with its API open. Many sites run an older one. For those, use the site's [RSS feed](#rss-feed).
 
 UNIT3D and NexusPHP number their categories per site. If a test finds films but no shows, or the wrong things, look at the numbers in the site's own category links and set `film_categories` and `show_categories` under `variables`.
+
+#### RSS Feed
+
+```json
+{
+  "indexer_id": "harbor",
+  "feed": true,
+  "tracker": {
+    "adapter": "rss",
+    "url": "https://harbor.example/",
+    "feed": "tracker.harbor.feed",
+    "key": "tracker.harbor.key"
+  },
+  "secrets": {
+    "tracker.harbor.feed": "rss.php?cat=1,2&dl=1&passkey=<the key>",
+    "tracker.harbor.key": "<the key>"
+  }
+}
+```
+
+The person makes the feed's address on the site. Ask them to pick films and shows, and download links in place of links to pages. The title must be the Release name alone, so leave out options that add the category, size or uploader to it.
+
+`url` is the site's address, and `feed` is what follows it in the feed's address. `key` is the key in that address, by itself, so Bowerbird can hide it in every link. If the address holds more than one, give the passkey. The links must go to the host of `url`.
+
+A feed brings only the newest Releases. The site is never searched, so something older never comes from it, and `indexer_test` refuses a `query`. If the site can be searched another way, write an Adapter for it.
 
 ### Read the answer
 
 | Answer | Meaning |
 |---|---|
-| `releases` has entries | It fits. Try one `query` too, then go to [step 4](#step-4-save-it) |
+| `releases` has entries | It fits. Try one `query` too, unless it is an RSS feed. Then go to [step 4](#step-4-save-it) |
 | `signed out: ...` with the site's own words about the key | The kind is right and the key is wrong. Check the key with the person |
 | `signed out: the site sent its sign-in page: ...` | The site refused the key, or has no such API and sends every stranger to its sign-in page. Without the signs above, it is the second |
 | `the site said: HTTP 404` | Not this kind, or the wrong `path` |
-| `the site changed: not a Torznab feed`, `no data list`, `no data.data list`, or `not JSON` | Not this kind |
+| `the site changed: the feed links to pages, not downloads` | The address must be made again, with download links |
+| `the site changed: not a Torznab feed`, `not an RSS feed`, `no data list`, `no data.data list`, or `not JSON` | Not this kind |
 | `errors` | Nothing was sent. Each entry names the field to fix |
 
 If none fits, go on.

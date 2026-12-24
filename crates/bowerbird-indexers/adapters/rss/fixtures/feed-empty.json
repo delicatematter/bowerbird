@@ -1,0 +1,17 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\"><channel><title>Example Tracker</title><link>https://tracker.example</link><description>Latest torrents</description><pubDate>Mon, 21 Dec 2026 19:00:00 +0000</pubDate><item><title>Empty Results</title><link>https://tracker.example/getrss.php</link><description>No results in your request</description><guid>https://tracker.example/getrss.php</guid><pubDate>Mon, 21 Dec 2026 19:00:00 +0000</pubDate></item></channel></rss>",
+    "headers": {
+      "content-type": "application/xml; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://tracker.example/⟦access:feed⟧"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [],
+    "next": null
+  }
+}

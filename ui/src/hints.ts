@@ -87,6 +87,7 @@ export const HINTS: Record<string, string> = {
   "tracker.today": "Calls since midnight UTC. Searches don't use the Feed's.",
   "tracker.check_new_releases": "Every few minutes. Off: only you and new Wants search it.",
   "tracker.film_points": "Extra points for this site's film Releases.",
+  "tracker.not_searched": "Its Adapter reads only the site's newest Releases.",
   "tracker.pages_per_search": "At most. A search stops sooner when the site has no more.",
   "tracker.show_points": "Extra points for this site's show Releases.",
   "tracker.search_for": "Its Feed counts only for these too.",

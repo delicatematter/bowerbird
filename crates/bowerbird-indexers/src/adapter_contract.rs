@@ -473,6 +473,7 @@ mod tests {
                 "example-key",
                 "example-token",
                 "nexusphp",
+                "rss",
                 "torznab",
                 "unit3d"
             ]

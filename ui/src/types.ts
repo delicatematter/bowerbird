@@ -1914,6 +1914,11 @@ export type ListedAdapter = {
   rate_limit: RateLimit;
   /** RFC 3339, UTC: when `by` saved it. */
   saved_at?: string | null;
+  /**
+   * What its sites can be searched for. Empty: they have no search, and only their newest
+   * Releases are read.
+   */
+  search: Kind[];
   sign_in: SignIn[];
   url: string | null;
   /** The Trackers naming it, on or off. */

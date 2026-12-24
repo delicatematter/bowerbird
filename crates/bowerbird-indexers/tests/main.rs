@@ -7,6 +7,7 @@ mod example_form;
 mod fixtures;
 mod proxy;
 mod qbittorrent_flow;
+mod rss;
 mod script_limits;
 mod script_protocol;
 mod site_session;
