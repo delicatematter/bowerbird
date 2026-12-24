@@ -14,6 +14,7 @@ import {
   FILE_FACTS,
   factCell,
   fileFactLines,
+  litFact,
   reasonWords,
   targetLabel,
 } from "./words";
@@ -45,7 +46,7 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
                         <td key="difference">{differences[at]}</td>,
                       ]
                     : cells,
-                  decided: comparison.decided === fact,
+                  decided: litFact(comparison) === fact,
                 };
               })}
             />

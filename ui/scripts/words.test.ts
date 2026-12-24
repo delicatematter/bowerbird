@@ -84,6 +84,7 @@ import {
   WARNING_KIND_LABEL,
   warningWord,
   withoutYear,
+  litFact,
 } from "../src/words.ts";
 import { STATES } from "../src/states.ts";
 import { numbersIn } from "./numbers-in.ts";
@@ -672,6 +673,32 @@ test("a comparison's Difference is Release minus held, the score with the minimu
   assert.notEqual(differenceCell("level", comparison), differenceCell("level", swapped), "Level 1 is higher than Level 2");
   assert.equal(differenceCell("source", comparison), undefined);
   assert.deepEqual(numbersIn(comparisonWords(comparison)), ["541", "712"]);
+});
+
+test("a Difference and a lit row show only where the engine says the Release would replace the file", () => {
+  const side = { beside_another: false, hdr: "sdr", language: "original", resolution: "1080p", source: "web_dl", target: null, tracker: null } as const;
+  const against = (over: Partial<Comparison>): Comparison => ({
+    better: false,
+    decided: "score",
+    parts: null,
+    reason: "score_short",
+    min_increase: 500,
+    held: { ...side, level: 2, bytes_per_hour: 2_000_000_000, score: { total: 540, parts: [] } },
+    release: { ...side, level: 1, bytes_per_hour: 3_200_000_000, score: { total: 1040, parts: [] } },
+    ...over,
+  });
+  // The numbers are the same in every row: only the engine's answer differs.
+  const rows: [string, Comparison, Fact | null][] = [
+    ["below the threshold", against({}), null],
+    ["a lower Level", against({ reason: "level_down", decided: "level" }), null],
+    ["a Locked Title", against({ reason: "locked", decided: null }), null],
+    ["past the threshold", against({ better: true, reason: "score_up" }), "score"],
+    ["a higher Level", against({ better: true, reason: "level_up", decided: "level", min_increase: null }), "level"],
+  ];
+  for (const [name, comparison, lit] of rows) {
+    assert.equal(litFact(comparison), lit, name);
+    for (const fact of ["score", "size", "level"] as const) assert.equal(differenceCell(fact, comparison) != null, comparison.better, `${name}: ${fact}`);
+  }
 });
 
 test("a reason's constant is put in words where it opens a line or follows other text, and nothing else is", () => {
