@@ -55,6 +55,9 @@ async fn library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_ru
         .try_call("library_scan", json!({"media_path_id": "films"}))
         .await;
     assert_eq!(one.unwrap_err().kind, ErrorKind::Conflict);
+    let first = json!({"media_path_id": "films", "unscanned": true});
+    let waiting = rig.call("library_scan", first.clone()).await;
+    assert_eq!(waiting["media_paths"], json!([]), "a first scan waits");
     let scan = "media_path.scan";
     assert_eq!(
         tasks(&rig).await,
@@ -74,6 +77,10 @@ async fn library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_ru
         [row(scan, "films", "done"), row(scan, "archive", "done")]
     );
     assert_eq!(listed().await, 1, "the films scan listed the film");
+    let ended = rig.call("library_scan", first).await;
+    assert_eq!(ended["media_paths"], json!([]), "its first scan ended");
+    let every = rig.call("library_scan", json!({"unscanned": true})).await;
+    assert_eq!(every["media_paths"], json!([]), "every first scan ended");
     let again = rig
         .call("library_scan", json!({"media_path_id": "films"}))
         .await;

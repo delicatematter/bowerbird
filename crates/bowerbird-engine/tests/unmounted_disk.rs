@@ -374,6 +374,7 @@ async fn a_library_really_deleted_waits_for_a_person_to_say_so() {
         let input = LibraryScanInput {
             media_path_id: Some(films.clone()),
             confirm_gone,
+            ..Default::default()
         };
         let scan = disk.engine.library_scan();
         async move { scan.scan(input).await }
