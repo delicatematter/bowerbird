@@ -33,7 +33,9 @@ const REASONS = Object.keys(UNMATCHABLE_SHORT) as Unmatchable[];
 type Run = { done: number; total: number; path: string };
 
 export const importChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored", "library_unignored", "file_kept", "import_finished"].includes(change.event.name);
+  // A scan's end, or a Media path removed.
+  (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running) ||
+  (change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored", "library_unignored", "file_kept", "import_finished"].includes(change.event.name));
 
 /** What its list is remembered under. */
 export const LISTED = "library_unmatched:every";

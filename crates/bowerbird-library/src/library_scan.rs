@@ -41,6 +41,7 @@ use crate::media_file::{
 use crate::moved;
 use crate::re_added;
 use crate::recognize;
+use crate::same_file;
 use crate::scan_refusal::{self, ScanRefusal, absent_refusal};
 use crate::unmatched;
 use crate::{episode_matcher, folder_id};
@@ -292,8 +293,9 @@ impl LibraryScan {
             .collect())
     }
 
-    /// Closes the Warnings of Media paths no longer in the Library: a scan of every Media
-    /// path does it first.
+    /// Closes the Warnings of Media paths no longer in the Library, and takes what their scans
+    /// listed off the Import tab: at a change of the Library, and before a scan of every Media
+    /// path.
     pub async fn close_gone_media_paths(&self) {
         let Some(library) = self.library_config.library() else {
             return;
@@ -303,8 +305,21 @@ impl LibraryScan {
         let closed = self
             .store
             .call(move |connection| {
-                for event in scan_refusal::close_gone_media_paths(connection, &configured)? {
+                let transaction = connection.transaction()?;
+                let mut logged = scan_refusal::close_gone_media_paths(&transaction, &configured)?;
+                let unlisted = unmatched::unlist_all_but(&transaction, &configured)?;
+                if !unlisted.is_empty() {
+                    logged.extend(unmatched::warn_not_imported(&transaction)?);
+                }
+                transaction.commit()?;
+                for event in logged {
                     bus.publish(event);
+                }
+                for media_path_id in unlisted {
+                    bus.nudge(Nudge::Scan {
+                        media_path_id,
+                        running: false,
+                    });
                 }
                 Ok(())
             })
@@ -418,6 +433,15 @@ impl LibraryScan {
                     Err(refusal)
                 }
             };
+            // Listed by another Media path's scan before this one took the same file in.
+            if scanned_media_path
+                .as_ref()
+                .is_ok_and(|scan| scan.adopted > 0)
+                && let Err(error) =
+                    unmatched::settle_same_files(&self.store, &self.bus, &library).await
+            {
+                tracing::error!(%error, "taking files a Title holds off the Import tab");
+            }
             // Only now: its Nudge has the Library page read media_path_list again.
             drop(in_scan);
             let moved = moved.remove(&media_path_id).unwrap_or(0);
@@ -473,6 +497,11 @@ impl LibraryScan {
             tracing::error!(media_path = %media_path_id, %error, "keeping a scan's refusal");
         }
     }
+}
+
+/// Whether the Library lost the Media path since.
+fn removed(library_config: &LibraryConfig, media_path_id: &MediaPathId) -> bool {
+    (library_config.library()).is_some_and(|library| library.media_path(media_path_id).is_none())
 }
 
 /// Why `scan_media_path` stopped short.
@@ -568,9 +597,10 @@ impl LibraryScan {
     ) -> Result<MediaPathScan, Stopped> {
         let media_path_id = &media_path_config.id;
         let media_path = media_path_config.path.clone();
+        let mut awaiting = awaiting;
         let started = Instant::now();
         let id = media_path_id.clone();
-        let (recorded, known, recorded_bytes) = self
+        let (recorded, mut known, recorded_bytes) = self
             .store
             .call(move |connection| {
                 Ok((
@@ -580,6 +610,7 @@ impl LibraryScan {
                 ))
             })
             .await?;
+        let live: HashSet<LibraryPath> = recorded.iter().cloned().collect();
         // Off the store's lock: only the adoption below holds it. A Media path holds anything,
         // so the walk tells film folders from show folders itself.
         let walk_media_path = media_path.clone();
@@ -626,6 +657,8 @@ impl LibraryScan {
                 return Err(Stopped::Recorded(refusal));
             }
         };
+        self.leave_out_same_files(media_path_id, &walked, &live, &mut known, &mut awaiting)
+            .await?;
         let id = media_path_id.clone();
         let read_modified = modified.clone();
         let mut to_read = self
@@ -663,6 +696,9 @@ impl LibraryScan {
         walked.titles = self.store.call(|connection| titles(connection)).await?;
         if missing.is_empty() && walked.none_found.is_none() {
             for chunk in walked.chunks() {
+                if removed(&self.library_config, media_path_id) {
+                    break;
+                }
                 let (id, path) = (media_path_id.clone(), media_path.clone());
                 let (adopted, left) = self
                     .store
@@ -678,9 +714,17 @@ impl LibraryScan {
         }
         let id = media_path_id.clone();
         let bus = self.bus.clone();
+        let library_config = self.library_config.clone();
         let committed = self
             .store
             .call(move |connection| {
+                // Under the store's lock, so what `close_gone_media_paths` took off its list stays
+                // off.
+                if removed(&library_config, &id) {
+                    let gone =
+                        OperationError::new(ErrorKind::NotFound, format!("no Media path {id}"));
+                    return Ok(Err(Stopped::Recorded(ScanRefusal::failed(&gone))));
+                }
                 walked.leave_out_in_flight(&in_flight::paths(connection, &id)?, &id);
                 Ok(commit_scan(
                     connection,
@@ -713,6 +757,47 @@ impl LibraryScan {
             "library scan finished"
         );
         Ok(MediaPathScan::new(adoption, gone))
+    }
+
+    /// Adds to `left_out` each new file that is one a Title holds elsewhere. Held in a Media path
+    /// since removed, its record moves here instead, and the file is `known`.
+    async fn leave_out_same_files(
+        &self,
+        media_path_id: &MediaPathId,
+        walked: &Walked,
+        live: &HashSet<LibraryPath>,
+        known: &mut HashSet<LibraryPath>,
+        left_out: &mut HashSet<LibraryPath>,
+    ) -> Result<(), OperationError> {
+        let Some(library) = self.library_config.library() else {
+            return Ok(());
+        };
+        let new = (walked.sizes().map(|(path, _)| path))
+            .chain(walked.unmatched.iter().map(|u| u.path.clone()))
+            .filter(|path| !live.contains(path) && !left_out.contains(path))
+            .map(|path| (media_path_id.clone(), path))
+            .collect();
+        for (to, from) in same_file::held_elsewhere(&self.store, &library, new).await? {
+            let path = to.1.clone();
+            let moved = library.media_path(&from.0).is_none()
+                && (self.store)
+                    .call(move |connection| {
+                        let transaction = connection.transaction()?;
+                        let rows = media_file::live_rows_at(&transaction, &from.0, &from.1)?;
+                        let ids: Vec<_> = rows.into_iter().map(|row| row.id).collect();
+                        let from = (&from.0, &from.1);
+                        let moved = media_file::follow(&transaction, &ids, from, (&to.0, &to.1))?;
+                        transaction.commit()?;
+                        Ok(moved)
+                    })
+                    .await?;
+            if moved {
+                known.insert(path);
+            } else {
+                left_out.insert(path);
+            }
+        }
+        Ok(())
     }
 
     /// Looks inside each new film: its ids join it to a Title the name alone would not,
@@ -1092,7 +1177,7 @@ pub struct LibraryUnmatchedOutput {
     pub reasons: BTreeMap<Unmatchable, u32>,
     /// Within `media_path_id`, those that wait on a person: what the default `reasons` lists.
     pub waiting: u32,
-    /// What library_ignore set aside, by Media path, whatever the filters.
+    /// What library_ignore set aside, by Media path of the Library, whatever the filters.
     pub ignored: BTreeMap<MediaPathId, Vec<LibraryPath>>,
 }
 
@@ -1121,6 +1206,10 @@ impl Operation for LibraryUnmatched {
         let mut output = (self.store)
             .call(move |connection| unmatched_page(connection, &input))
             .await?;
+        // A removed Media path's stay stored, for its folder added again (`re_added`).
+        if let Some(library) = self.library_config.library() {
+            (output.ignored).retain(|id, _| library.media_path(id).is_some());
+        }
         if running {
             self.read_running(&mut output.page.items).await;
         }
@@ -8361,5 +8450,245 @@ mod tests {
             );
         }
         assert_eq!(counts[0], counts[1], "{counts:?}");
+    }
+
+    async fn unmatched_now(scanner: &LibraryScan) -> LibraryUnmatchedOutput {
+        let facts_of: FactsOf = Arc::new(|_, _, _| Ok(None));
+        let caller = bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate());
+        (scanner.unmatched(&facts_of))
+            .call(CallContext { caller }, LibraryUnmatchedInput::default())
+            .await
+            .unwrap()
+    }
+
+    /// What the Import tab lists: Media path, path and reason.
+    async fn import_tab(scanner: &LibraryScan) -> Vec<(String, String, &'static str)> {
+        (unmatched_now(scanner).await.page.items.into_iter())
+            .map(|row| {
+                let id = row.media_path_id.to_string();
+                (id, row.path.to_string(), row.reason.as_str())
+            })
+            .collect()
+    }
+
+    fn link(from: &Path, to: &Path) {
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::hard_link(from, to).unwrap();
+    }
+
+    const SEVERANCE: &str = "Severance (2022)/Season 01/Severance S01E01.mkv";
+    const RELEASE: &str = "Severance S01 2160p WEB-DL x265-GRP";
+
+    /// A download folder added as a Media path beside the shows: a hard link of a held file is on no
+    /// list, whatever its folder or name says, a copy of its own is a second copy, and an episode
+    /// nobody holds still waits under its folder.
+    #[tokio::test]
+    async fn a_hard_link_of_a_held_file_is_not_listed_and_a_copy_is_a_second_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let [shows, downloads] = ["shows", "downloads"].map(|name| dir.path().join(name));
+        touch(&shows, SEVERANCE, 2000);
+        let store = store_in(dir.path());
+        let nothing = || Tagged(BTreeMap::new());
+        let alone = scanner(&store, &[("shows", shows.clone())], nothing());
+        (alone.scan_taking(LibraryScanInput::default()).await).unwrap();
+
+        let held = shows.join(SEVERANCE);
+        for path in [
+            &format!("{RELEASE}/Severance.S01E01.2160p.WEB-DL.x265-GRP.mkv"),
+            "Severance.S01E01.2160p.WEB-DL.x265-GRP.mkv",
+            "clips/one.mkv",
+        ] {
+            link(&held, &downloads.join(path));
+        }
+        let copy = "Severance S01 1080p WEB-DL x264-TWO/Severance.S01E01.1080p.mkv";
+        touch(&downloads, copy, 2000);
+        let two = [
+            "Severance S02 1080p WEB-DL x264-TWO/Severance.S02E01.1080p.mkv",
+            // Another show's file in a folder that names this one.
+            "Severance S01 720p WEB-DL x264-TWO/Fargo.S01E01.720p.mkv",
+        ];
+        for path in two {
+            touch(&downloads, path, 2000);
+        }
+        let both = [("shows", shows), ("downloads", downloads)];
+        let both = scanner(&store, &both, nothing());
+        both.scan(LibraryScanInput::default()).await.unwrap();
+        let row = |path: &str, reason| ("downloads".to_owned(), path.to_owned(), reason);
+        let folder = |path: &str| path.split('/').next().unwrap_or_default().to_owned();
+        assert_eq!(
+            import_tab(&both).await,
+            [
+                row(copy, "extra_video"),
+                row(&folder(two[1]), "not_imported"),
+                row(&folder(two[0]), "not_imported"),
+            ]
+        );
+    }
+
+    /// The download folder is scanned before the show's own file is taken in, by a scan or by a
+    /// person: its hard link leaves the list then.
+    #[tokio::test]
+    async fn a_listed_hard_link_leaves_the_list_once_its_file_is_held() {
+        use crate::unmatched::{LibraryAdopt, LibraryAdoptInput};
+        let dir = tempfile::tempdir().unwrap();
+        let [shows, downloads] = ["shows", "downloads"].map(|name| dir.path().join(name));
+        touch(&shows, SEVERANCE, 2000);
+        let film = "Heat (1995)/Heat (1995).mkv";
+        touch(&shows, film, 3000);
+        let release = downloads.join(RELEASE).join("Severance.S01E01.2160p.mkv");
+        link(&shows.join(SEVERANCE), &release);
+        link(
+            &shows.join(film),
+            &downloads.join("Heat 1995 1080p-GRP/Heat.1995.mkv"),
+        );
+        let store = store_in(dir.path());
+        let paths = [("downloads", downloads), ("shows", shows)];
+        let scanner = scanner(&store, &paths, Tagged(BTreeMap::new()));
+        scanner.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(import_tab(&scanner).await.len(), 4, "nothing is held");
+
+        let make = |c: &mut Connection| {
+            want::title_for(
+                c,
+                Kind::Show,
+                "Severance",
+                Some(2022),
+                &ExternalIds::default(),
+            )?;
+            Ok(())
+        };
+        store.call(make).await.unwrap();
+        let of_shows = LibraryScanInput {
+            media_path_id: Some(MediaPathId::new("shows")),
+            ..LibraryScanInput::default()
+        };
+        scanner.scan(of_shows).await.unwrap();
+        let left = |rows: Vec<(String, String, &'static str)>| -> Vec<String> {
+            rows.into_iter().map(|(_, path, _)| path).collect()
+        };
+        let linked = "Heat 1995 1080p-GRP/Heat.1995.mkv";
+        assert_eq!(left(import_tab(&scanner).await), [linked, film], "a scan");
+
+        for (id, path) in [("shows", film), ("downloads", linked)] {
+            let adopt = LibraryAdopt {
+                store: store.clone(),
+                bus: EventBus::default(),
+                library_config: scanner.library_config.clone(),
+                profiles: shipped(),
+            };
+            let input = LibraryAdoptInput {
+                media_path_id: MediaPathId::new(id),
+                path: LibraryPath::new(path),
+                profile_id: ProfileId::new("any"),
+                kind: Kind::Film,
+                name: "Heat".into(),
+                year: Some(1995),
+                ids: ExternalIds::default(),
+                episode: None,
+                seasons: None,
+                new_episodes: None,
+            };
+            let context = CallContext {
+                caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+            };
+            adopt.call(context, input).await.unwrap();
+        }
+        assert_eq!(
+            left(import_tab(&scanner).await),
+            Vec::<String>::new(),
+            "a person"
+        );
+    }
+
+    /// The download folder's file was taken in first and that Media path removed: the next scan
+    /// of the shows holds the same file where it lies there.
+    #[tokio::test]
+    async fn a_file_held_in_a_removed_media_path_is_held_at_its_hard_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let [shows, downloads] = ["shows", "downloads"].map(|name| dir.path().join(name));
+        touch(&downloads, SEVERANCE, 2000);
+        link(&downloads.join(SEVERANCE), &shows.join(SEVERANCE));
+        let store = store_in(dir.path());
+        let first = scanner(&store, &[("downloads", downloads)], Tagged(BTreeMap::new()));
+        (first.scan_taking(LibraryScanInput::default()).await).unwrap();
+        let after = scanner(&store, &[("shows", shows)], Tagged(BTreeMap::new()));
+        after.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(import_tab(&after).await, []);
+        let held = (store
+            .call(|c| media_file::live_files_by_media_path(c))
+            .await)
+            .unwrap();
+        let held: Vec<_> = held.keys().map(MediaPathId::as_str).collect();
+        assert_eq!(held, ["shows"]);
+    }
+
+    /// Takes a Media path out of the Library while the scan reads its first file.
+    struct RemoveOnRead(tokio::sync::watch::Sender<Libraries>, Libraries);
+
+    type Libraries = Arc<BTreeMap<bowerbird_core::id::LibraryId, Library>>;
+
+    impl ContainerReader for RemoveOnRead {
+        fn read<'a>(
+            &'a self,
+            _: &'a Path,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
+        > {
+            self.0.send_replace(self.1.clone());
+            Box::pin(async { Ok(None) })
+        }
+    }
+
+    /// Nothing of a removed Media path waits on anyone: not what its scan listed, not what a person
+    /// ignored there, no Warning, and not what a scan still running then would list.
+    #[tokio::test]
+    async fn a_removed_media_path_leaves_nothing_on_the_import_tab() {
+        let dir = tempfile::tempdir().unwrap();
+        let [films, more] = ["films", "more"].map(|name| dir.path().join(name));
+        touch(&films, "Dune (2021)/Dune (2021).mkv", 2000);
+        touch(&more, "Heat (1995)/Heat (1995).mkv", 3000);
+        let store = store_in(dir.path());
+        let both = [("films", films.clone()), ("more", more)];
+        let nothing = || Tagged(BTreeMap::new());
+        let before = scanner(&store, &both, nothing());
+        before.scan(LibraryScanInput::default()).await.unwrap();
+        let ignore = "INSERT INTO library_ignored (media_path_id, path) VALUES ('more', 'x')";
+        store.call(|c| Ok(c.execute(ignore, [])?)).await.unwrap();
+        assert_eq!(import_tab(&before).await.len(), 2);
+
+        let after = scanner(&store, &[("films", films)], nothing());
+        after.close_gone_media_paths().await;
+        let dune = "Dune (2021)/Dune (2021).mkv".to_owned();
+        let left = [("films".to_owned(), dune, "not_imported")];
+        assert_eq!(import_tab(&after).await, left);
+        let named = "SELECT group_concat(body) FROM warning WHERE json_extract(body, '$.kind')
+             = 'not_imported' AND json_extract(body, '$.closed_at') IS NULL";
+        let named: String = (store
+            .call(|c| Ok(c.query_row(named, [], |row| row.get(0))?))
+            .await)
+            .unwrap();
+        assert!(named.contains("Dune") && !named.contains("Heat"), "{named}");
+        assert_eq!(unmatched_now(&after).await.ignored, BTreeMap::new());
+
+        let (config, receiver) = tokio::sync::watch::channel(Arc::default());
+        config.send_replace(before.library_config.config().borrow().clone());
+        let without = after.library_config.config().borrow().clone();
+        let running = LibraryScan::new(
+            store.clone(),
+            EventBus::default(),
+            LibraryConfig::new(receiver),
+            Arc::new(RemoveOnRead(config, without)),
+        );
+        let of_more = LibraryScanInput {
+            media_path_id: Some(MediaPathId::new("more")),
+            ..LibraryScanInput::default()
+        };
+        running.scan(of_more).await.unwrap_err();
+        assert_eq!(
+            import_tab(&running).await,
+            left,
+            "removed while it is scanned"
+        );
+        assert_eq!(open_warnings(&store).await.len(), 1, "no refusal is raised");
     }
 }

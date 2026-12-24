@@ -1072,6 +1072,7 @@ impl TaskHandler for MediaPathScanTask {
     ) -> BoxFuture<'a, Result<Option<String>, String>> {
         Box::pin(async move {
             let scanning: MediaPathScanChange = read(&task.change)?;
+            let media_path_id = scanning.media_path_id.clone();
             let input = LibraryScanInput {
                 media_path_id: Some(scanning.media_path_id),
                 confirm_gone: scanning.confirm_gone,
@@ -1088,6 +1089,8 @@ impl TaskHandler for MediaPathScanTask {
                     engine.inner.wake.notify_one();
                     Ok(None)
                 }
+                // Removed while it waited or ran: nothing is left to scan.
+                Some(Err(_)) if engine.media_path_removed(&media_path_id) => Ok(None),
                 Some(Err(error)) => Err(error.message),
                 None => Err(SCAN_QUIET.to_owned()),
             }
@@ -1175,6 +1178,29 @@ impl Engine {
             .filter(|(_, task)| queued.contains(&task.id))
             .map(|(media_path_id, _)| media_path_id)
             .collect())
+    }
+
+    pub(crate) fn media_path_removed(&self, media_path_id: &MediaPathId) -> bool {
+        (self.inner.library_config.library())
+            .is_some_and(|library| library.media_path(media_path_id).is_none())
+    }
+
+    /// Takes what the scans of Media paths since removed listed off the Import tab, closes their
+    /// Warnings and cancels their waiting scans.
+    pub(crate) async fn forget_removed_media_paths(&self) {
+        self.library_scan().close_gone_media_paths().await;
+        let kinds = self.kinds();
+        let waiting = (self.inner.store)
+            .call(move |c| task::waiting_tasks(c, &kinds, MEDIA_PATH_SCAN))
+            .await;
+        for scan in waiting.unwrap_or_default() {
+            let gone = (scan.change.media_path_id())
+                .is_some_and(|id| self.media_path_removed(&MediaPathId::new(id)));
+            // One that started meanwhile ends by itself.
+            if gone && let Err(error) = self.cancel_task(scan.id).await {
+                tracing::debug!(%error, "a removed Media path's scan was not canceled");
+            }
+        }
     }
 
     /// [`Engine::queue_scans`] for a Media path added or moved at `noticed`, unless setup's Scan

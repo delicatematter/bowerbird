@@ -27,6 +27,7 @@ mod operations;
 mod own_folders;
 mod re_added;
 mod recognize;
+mod same_file;
 mod scan_refusal;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
