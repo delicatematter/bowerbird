@@ -59,12 +59,17 @@ pub trait DownloadClient: Send + Sync {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<Option<String>, OperationError>>;
 
-    /// The folder a Download added with `folder` is saved in, as Bowerbird sees it: `folder`,
-    /// else the settings' own, else what the client answers. `None` when it cannot be compared,
-    /// as a relative one.
-    fn save_path<'a>(
+    /// Where a Download added with no folder is saved, as Bowerbird sees it. `None` when the
+    /// client has none to tell.
+    fn default_folder(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
+    /// The folder another program's downloads go to under its category `name`, as Bowerbird
+    /// sees it; `None` when the client has no such category.
+    fn category_folder<'a>(
         &'a self,
-        _folder: Option<&'a Path>,
+        _name: &'a str,
     ) -> BoxFuture<'a, Result<Option<PathBuf>, OperationError>> {
         Box::pin(std::future::ready(Ok(None)))
     }

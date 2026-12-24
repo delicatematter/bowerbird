@@ -11,6 +11,7 @@ mod caller_events;
 mod debug_budget;
 #[cfg(test)]
 mod described;
+mod download_folders;
 mod folders;
 #[cfg(test)]
 mod form_order;
@@ -289,6 +290,10 @@ fn app(
     let importer =
         bowerbird_compare::import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_compare::import::register(&mut registry, &importer)?;
+    registry.register(download_folders::DownloadFolderList {
+        client: Arc::clone(&asked_client),
+        store: store.clone(),
+    })?;
     let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
     let adapters = bowerbird_indexers::Adapters::new(
         config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
@@ -584,7 +589,6 @@ fn app(
     let config_pointers = config.config_schema_pointers();
     let save_path_overlap = save_path_overlap::SavePathOverlap {
         client: asked_client,
-        qbittorrent,
         library: library_config,
         store: store.clone(),
         bus: bus.clone(),
@@ -917,7 +921,7 @@ async fn run() -> anyhow::Result<Exit> {
     .await??;
     warn_left_out(saved.running());
     secrets_left_out.start().await;
-    save_path_overlap.start().await;
+    save_path_overlap.start();
     password_sign_in.start().await;
     // Before Shadow's poller, which leaves it alone.
     if let Err(error) = importer.resume().await {

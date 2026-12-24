@@ -1,4 +1,4 @@
-//! Onboarding, after the first person: Import, Media paths, Scan, Download client and Trackers,
+//! Onboarding, after the first person: Import, Download client, Media paths, Scan, Trackers,
 //! Complete. The person is made by `bowerbird-auth`'s anonymous setup route; everything here
 //! needs sign-in.
 
@@ -55,9 +55,10 @@ struct Onboarding {
 #[serde(rename_all = "snake_case")]
 pub enum OnboardingStep {
     Import,
+    Client,
     Paths,
     Scan,
-    ClientAndTrackers,
+    Trackers,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -157,15 +158,16 @@ impl Operation for OnboardingGet {
     const NAME: &'static str = "onboarding_get";
     const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: nobody ended it with \
         onboarding_skip. Its steps: Import (import_check counts what Radarr and Sonarr hold; \
-        import_run brings in their Titles); Media paths (the library Config item's \
-        media_paths, with settings_save, which scans each, then import_run with no address for \
+        import_run brings in their Titles; its `offers` say what download client and Trackers \
+        they use); Download client (qbittorrent.url, with .api_key, or .username and .password, \
+        or none of them, with settings_save, which download_list's `client` tests; \
+        download_folder_list says where Radarr's films, Sonarr's shows and its other downloads \
+        go); Media paths (the library Config item's \
+        media_paths, each with its download_folder, with settings_save, which scans each, then import_run with no address for \
         the files and Wants); Scan \
         (import_rescan while import_get lists `unseen` folders; library_unmatched, then \
         library_adopt or library_ignore for each; import_get's `compared` for what is \
-        missing); Download client and Trackers (import_get's `offers` say what Radarr and \
-        Sonarr use; qbittorrent.url, with .api_key, or .username and .password, or none of \
-        them, with settings_save, which download_list's `client` tests; a tracker Config item and its \
-        access Secrets, with settings_save, which starts a search for everything missing); \
+        missing); Trackers (a tracker Config item and its access Secrets, with settings_save, which starts a search for everything missing); \
         Complete (onboarding_skip). A new install runs in Shadow and downloads nothing until \
         server.mode is active: without Radarr and Sonarr, save that first. `metadata` says why \
         no Title can be looked up yet, such as an empty metadata.relay_url or no tmdb.api_key: \

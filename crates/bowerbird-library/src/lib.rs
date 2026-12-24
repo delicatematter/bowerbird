@@ -49,14 +49,15 @@ pub use library_scan::{
 };
 pub use media_file::{Adopted, MediaFile, NewMediaFile, TABLES};
 pub use media_path_choice::{
-    MediaPathChoice, MediaPathReason, TitleMediaPaths, library_on_save, validate_library,
+    MediaPathChoice, MediaPathReason, TitleMediaPaths, library_on_save, unreadable,
+    validate_library,
 };
 pub use operations::{
     TitleExplainPlacementInput, TitleExplainPlacementOutput, TitleListTagsInput,
     TitleListTagsOutput, register,
 };
 pub use own_folders::{
-    CLIENT_SAVE_PATH, Overlap, OwnFolders, download_folder_of, media_path_in_the_way,
+    DEFAULT_FOLDER, Overlap, OwnFolders, download_folder_of, media_path_in_the_way,
     save_path_in_the_way, save_path_overlaps, save_path_refusal, save_path_warning,
 };
 pub use scan_refusal::{

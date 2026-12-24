@@ -19,7 +19,7 @@ docker compose -f local/compose.yaml down   # stop
 docker compose -f local/compose.yaml down && rm -rf ~/.config/bowerbird-local/{state,secrets,cache,key,qbittorrent}   # wipe
 ```
 
-On the first visit, create the account. Then add the Media paths: `/library/movies` for films and `/library/series` for shows.
+On the first visit, create the account. Then add the Media paths: `/library/movies` for films and `/library/series` for shows, each with `/library/downloads` as its download folder.
 
 The first start writes the key to `key/key`. Without it the Secrets cannot be opened, and Bowerbird refuses to start. Back it up apart from `secrets/`.
 

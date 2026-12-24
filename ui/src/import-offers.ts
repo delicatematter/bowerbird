@@ -1,4 +1,4 @@
-// What setup's last step but one offers from Radarr and Sonarr. Kept apart from the page so node --test can import it.
+// What setup's Download client and Trackers steps offer from Radarr and Sonarr. Kept apart from the page so node --test can import it.
 import { SOURCES } from "./compare-connection.ts";
 import { PROWLARR, PROWLARR_KEYS, prowlarrUrl } from "./prowlarr.ts";
 import { newTracker } from "./tracker-add.ts";

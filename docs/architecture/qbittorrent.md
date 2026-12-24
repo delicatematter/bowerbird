@@ -136,7 +136,7 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 **Revisit if:** a second Download client, or a second qBittorrent, is wanted.
 
 ### A Media path names its own download folder
-**Chose:** an optional `download_folder` on the Media path, sent as the torrent's save path when it is added. The Media path is chosen before the add as it is at placement, by [`media_path_choice::choose`](../../crates/bowerbird-library/src/media_path_choice.rs). Empty means `qbittorrent.save_path`.
+**Chose:** a `download_folder` on the Media path, as Bowerbird sees it. The path mappings turn it into the torrent's save path when it is added. A folder none gives qBittorrent holds the Download back, and refuses no Release. The Media path is chosen before the add as it is at placement, by [`media_path_choice::choose`](../../crates/bowerbird-library/src/media_path_choice.rs). Empty means qBittorrent's default folder. Setup fills it in from the folder of Radarr's or Sonarr's category, read once over the connection.
 **Over:** a category or a save path per Kind.
 **Because:** files share space only within one filesystem, and each Media path can be on its own. Two Media paths for films can be on two disks. One category stays the one mark of what is Bowerbird's.
 **Revisit if:** Titles often change Media path between the add and the placement: the file is then a full copy again.

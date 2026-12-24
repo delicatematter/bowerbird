@@ -809,12 +809,13 @@ impl Engine {
         }
     }
 
-    /// The local folder downloads with this `download_folder` are saved in, the client's own
-    /// without one; `None` with no client.
+    /// Where downloads with this `download_folder` are saved, as Bowerbird sees it: that folder,
+    /// else the client's default. `None` with no client. Fails when the client does not answer.
     async fn saved_in(&self, own: Option<&Path>) -> Result<Option<PathBuf>, OperationError> {
-        match (self.inner.plugins.download_client)() {
-            Some(client) => client.save_path(own).await,
-            None => Ok(None),
+        match ((self.inner.plugins.download_client)(), own) {
+            (None, _) => Ok(None),
+            (Some(_), Some(own)) => Ok(Some(own.to_owned())),
+            (Some(client), None) => client.default_folder().await,
         }
     }
 
@@ -843,7 +844,7 @@ impl Engine {
         let mut changed = checks.retain(&library);
         for media_path in &library.media_paths {
             let (id, path) = (&media_path.id, &media_path.path);
-            let folder = match self.saved_in(media_path.own_download_folder()).await {
+            let folder = match self.download_folder_of(media_path).await {
                 Ok(Some(folder)) => folder,
                 Ok(None) => {
                     changed |= checks.remove(id);
@@ -891,28 +892,24 @@ impl Engine {
         Ok(answered)
     }
 
-    /// Whether `folder`, a Media path's `download_folder` as the client sees it, is a folder here
-    /// and apart from every Media path. Writes nothing.
+    /// Whether `folder`, a Media path's `download_folder`, is a folder here and apart from every
+    /// Media path. Writes nothing.
     pub async fn check_download_folder(&self, folder: PathBuf) -> FolderCheck {
-        let local = match (self.inner.plugins.download_client)() {
-            Some(client) => client.save_path(Some(&folder)).await.ok().flatten(),
-            None => Some(folder).filter(|folder| folder.is_absolute()),
-        };
-        let Some(local) = local else {
+        if !folder.is_absolute() {
             return FolderCheck {
                 error: Some("an absolute path, like /downloads/films".to_owned()),
                 ..FolderCheck::default()
             };
-        };
+        }
         let library = self.inner.library_config.library();
-        let looked = local.clone();
+        let looked = folder.clone();
         let overlaps = tokio::task::spawn_blocking(move || {
             bowerbird_library::media_path_in_the_way(&library?, &looked)
         })
         .await
         .ok()
         .flatten();
-        let folder = folder_exists(&local).await;
+        let folder = folder_exists(&folder).await;
         FolderCheck {
             folder,
             error: (!folder).then(|| NO_FOLDER.to_owned()),
@@ -943,24 +940,27 @@ impl Engine {
         .await
         .ok()
         .flatten();
-        // Asked without a Library too: onboarding's first Media path has none.
         let Some(client) = (self.inner.plugins.download_client)().filter(|_| clash.is_none())
         else {
             return Ok(clash);
         };
         let library = self.inner.library_config.library();
         let mut folders = Vec::new();
+        let mut unnamed = false;
         for media_path in library.iter().flat_map(|library| &library.media_paths) {
-            if moving.as_ref() != Some(&media_path.id)
-                && let Some(own) = media_path.own_download_folder()
-                && let Some(folder) = client.save_path(Some(own)).await?
-            {
-                let name = bowerbird_library::download_folder_of(&media_path.id);
-                folders.push((name, folder));
+            if moving.as_ref() == Some(&media_path.id) {
+                continue;
+            }
+            match media_path.own_download_folder() {
+                Some(own) => {
+                    let name = bowerbird_library::download_folder_of(&media_path.id);
+                    folders.push((name, own.to_owned()));
+                }
+                None => unnamed = true,
             }
         }
-        if let Some(folder) = client.save_path(None).await? {
-            folders.push((bowerbird_library::CLIENT_SAVE_PATH.to_owned(), folder));
+        if unnamed && let Some(folder) = client.default_folder().await? {
+            folders.push((bowerbird_library::DEFAULT_FOLDER.to_owned(), folder));
         }
         let path = path.to_owned();
         Ok(tokio::task::spawn_blocking(move || {
@@ -8543,8 +8543,16 @@ impl Engine {
         Placing::NotLoaded
     }
 
+    /// Where the downloads of `media_path` are saved, as `saved_in` says.
+    pub async fn download_folder_of(
+        &self,
+        media_path: &MediaPath,
+    ) -> Result<Option<PathBuf>, OperationError> {
+        self.saved_in(media_path.own_download_folder()).await
+    }
+
     /// The `download_folder` of the Media path the Title's files go to; `None` when it names none,
-    /// or no Media path takes the Title: the client's settings then say. The Title is read again:
+    /// or no Media path takes the Title: the client then picks its default. The Title is read again:
     /// a Tag saved while the torrent file was fetched counts.
     async fn download_folder(&self, title: &Title) -> Option<PathBuf> {
         let id = title.id.clone();

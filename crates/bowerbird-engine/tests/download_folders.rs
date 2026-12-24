@@ -189,6 +189,19 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
     }
 }
 
+/// Where a Media path's downloads are, the client's default included.
+#[tokio::test]
+async fn a_media_path_with_no_folder_of_its_own_has_the_clients_default() {
+    let rig = rig();
+    rig.client.set_save_path(rig.path("default"));
+    let library = rig.library_config.library().unwrap();
+    for (id, folder) in [("kids", "on-kids"), ("films", "default")] {
+        let media_path = library.media_paths.iter().find(|one| one.id.as_str() == id);
+        let found = rig.engine.download_folder_of(media_path.unwrap()).await;
+        assert_eq!(found.unwrap(), Some(rig.path(folder)), "{id}");
+    }
+}
+
 /// The folder check of one says whether it is seen here and what it overlaps.
 #[tokio::test]
 async fn a_download_folder_says_whether_it_is_there_and_what_it_overlaps() {

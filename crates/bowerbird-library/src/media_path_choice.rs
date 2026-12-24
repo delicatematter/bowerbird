@@ -61,6 +61,9 @@ pub fn validate_library(
 /// Library from loading nor blocks an edit to the rest. A read-only folder saves: that is a
 /// Warning. Blocks on file I/O.
 ///
+/// It refuses one new or changed that takes neither films nor shows, by a rule or as a default. One
+/// that only lost a default to another is left be.
+///
 /// It also refuses Media paths without both defaults. Only a save checks that, so a
 /// `library.yaml` written before them still loads.
 pub fn library_on_save(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
@@ -68,7 +71,25 @@ pub fn library_on_save(library: &Library, before: Option<&Library>) -> Vec<Valid
     if !library.media_paths.is_empty() {
         errors.extend(missing_defaults(library, before));
     }
+    // Until both defaults are set, which one takes a kind is not known.
+    if library.missing_defaults().is_empty() {
+        errors.extend(takes_nothing(library, before));
+    }
     errors
+}
+
+fn takes_nothing(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
+    (library.media_paths.iter())
+        .filter(|media_path| {
+            before.and_then(|before| before.media_path(&media_path.id)) != Some(media_path)
+                && media_path.placement.is_empty()
+                && library.defaults_of(&media_path.id).is_empty()
+        })
+        .map(|media_path| {
+            let field = format!("media_paths.{}.placement", media_path.id);
+            ValidationError::new(field, "at least one Tag for films or shows")
+        })
+        .collect()
 }
 
 fn unreadable_folders(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
@@ -112,7 +133,8 @@ fn missing_defaults(library: &Library, before: Option<&Library>) -> Vec<Validati
         .collect()
 }
 
-fn unreadable(path: &Path) -> Option<&'static str> {
+/// Why the folder `path` cannot be used, in a refusal's words. Blocks on file I/O.
+pub fn unreadable(path: &Path) -> Option<&'static str> {
     match std::fs::metadata(path) {
         Ok(found) if !found.is_dir() => return Some("not a folder"),
         Ok(_) => {}

@@ -4268,20 +4268,14 @@ td .download {
   gap: var(--space-3);
 }
 
-.rules-of {
-  display: grid;
-  gap: var(--space-3);
-  justify-items: start;
-  width: 100%;
+.field[data-key^="placement."] .tag {
+  min-height: var(--control-s);
 }
 
-.rules-of + .rules-of {
-  margin-top: var(--space-5);
-}
-
-.rules-of .rule-row {
-  grid-template-columns: minmax(0, max-content) auto;
-  justify-content: start;
+.field[data-key^="placement."] .tag-add input {
+  width: var(--text-box);
+  max-width: 100%;
+  min-height: var(--control-s);
 }
 
 .use-for {
@@ -4290,12 +4284,18 @@ td .download {
   gap: var(--space-3) var(--space-9);
 }
 
-/* Room for the `default_for_` key a switch may open, so no value moves (rule 34). */
+/* Room for the widest key a switch may open, Shows placement, so no value moves (rule 34). */
 .dialog .field[data-key="use_for"] .field-key {
-  min-width: 155px;
+  min-width: 174px;
 }
 
-.use-for .kind {
+/* Switches are lower than a box, so a refusal under them leaves the key level with them. */
+.field[data-key="use_for"]:has(> .field-value > .field-error) .field-key {
+  padding-top: 3px;
+}
+
+.use-for .kind,
+.field[data-key^="placement."] .field-key .kind {
   color: var(--ink);
 }
 
@@ -4732,7 +4732,7 @@ button.fold:hover {
 /* The mark sits in the gutter, so marking a row never moves its inputs. */
 .field.changed::before,
 .field.invalid::before,
-.field:has(> .field-value > .field-error)::before {
+.field:has(> .field-value > .field-error:not(.held-room))::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 -10px;
@@ -4741,7 +4741,7 @@ button.fold:hover {
 }
 
 .field.invalid::before,
-.field:has(> .field-value > .field-error)::before {
+.field:has(> .field-value > .field-error:not(.held-room))::before {
   background: var(--red);
 }
 
@@ -4876,6 +4876,11 @@ button.tip-value:active {
 .field-value > input.text-long {
   flex: 1 1 var(--text-box);
   max-width: var(--long-box);
+}
+
+/* The mark stays on its folder's line on a phone. */
+.field-value:has(> .checked-mark) > input.text-long {
+  flex: 1 1 0;
 }
 
 .field-value > .secret {
@@ -8451,11 +8456,6 @@ button.bin-button:active {
 :is(.field-value, .folder-field) > .checked-mark {
   min-width: 44px;
   min-height: var(--control);
-}
-
-/* On a phone the input gives way before the mark wraps under it. */
-.field-value:has(> .checked-mark) > input.text-long {
-  flex-basis: var(--number-box);
 }
 
 /* Connect, the rest of its row's buttons, its mark, then why not. */

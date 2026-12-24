@@ -22,7 +22,7 @@ pub use library_compared::{LibraryCompared, MediaPathCompared};
 pub use monitored::{
     EpisodeMonitoring, FileCutoff, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
 };
-pub use offered::{ClientOffer, ImportOffers, ProwlarrOffer, TrackerOffer};
+pub use offered::{ClientOffer, ImportOffers, ProwlarrOffer, TrackerOffer, category};
 pub use operations::{ImportFound, ImportInput, ImportState, Importer, SourceFound, register};
 pub use source_profile::{ProfileMapped, rename_profile};
 pub use unseen::{FolderLooked, UnseenFolder};

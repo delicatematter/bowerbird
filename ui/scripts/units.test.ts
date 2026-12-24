@@ -48,7 +48,7 @@ test("text that is not a number stays as typed, so the field refuses it; empty s
 test("an address or a path is long by its key, example or default, never by the text typed", () => {
   assert.equal(isLong(field("qbittorrent.username", "text", { example: "admin" })), false);
   assert.equal(isLong(field("qbittorrent.url", "text", { example: "http://qb:80" })), true);
-  assert.equal(isLong(field("qbittorrent.save_path", "text", { default: "/downloads" })), true);
+  assert.equal(isLong(field("backup.folder", "text", { default: "/downloads" })), true);
   assert.equal(isLong(field("url", "text")), true);
   assert.equal(isLong(field("auth.oidc.client_id", "text")), false);
 });

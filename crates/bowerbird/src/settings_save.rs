@@ -158,21 +158,21 @@ async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
     std::fs::create_dir_all(dir.path().join("state")).expect("state folder");
     std::fs::write(
         &file,
-        "qbittorrent:\n  url: http://127.0.0.1:1\n  save_path: /downloads\n",
+        "qbittorrent:\n  url: http://127.0.0.1:1\n  username: admin\n",
     )
     .expect("settings.yaml written");
     let app = start(dir.path());
     let answer = call(
         &app,
         "settings_save",
-        json!({"reset": ["qbittorrent.save_path"]}),
+        json!({"reset": ["qbittorrent.username"]}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let text = std::fs::read_to_string(&file).expect("settings.yaml");
     assert!(text.contains("url: http://127.0.0.1:1"), "{text}");
     assert!(
-        !text.contains("save_path") && !text.contains("null"),
+        !text.contains("username") && !text.contains("null"),
         "{text}"
     );
     let names: Vec<_> = std::fs::read_dir(dir.path().join("state"))
@@ -190,7 +190,7 @@ async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
     let restarted = start(dir.path());
     let view = call(&restarted, "settings_get", json!({})).await;
     assert_eq!(view["values"]["qbittorrent"]["url"], "http://127.0.0.1:1");
-    assert_eq!(view["values"]["qbittorrent"]["save_path"], Value::Null);
+    assert_eq!(view["values"]["qbittorrent"]["username"], Value::Null);
     assert!(
         view["origins"]["qbittorrent.url"]
             .as_str()
@@ -434,7 +434,7 @@ async fn media_paths_save_only_with_both_defaults() {
     let answer = call(
         &app,
         "settings_save",
-        save(json!({"media_paths": [films, shows], "default_for_films": "films"})),
+        save(json!({"media_paths": [films, {"id": "shows", "path": folder("shows")}], "default_for_films": "films"})),
     )
     .await;
     assert_eq!(
@@ -507,7 +507,7 @@ async fn a_media_path_says_what_a_save_removing_it_refuses() {
         std::fs::create_dir_all(&path).expect("folder");
         path
     };
-    let entry = |id: &str| json!({"id": id, "path": folder(id), "placement": [{"kind": "film"}]});
+    let entry = |id: &str| json!({"id": id, "path": folder(id), "placement": [{"kind": "film", "tags": [id]}]});
     let library = |ids: &[&str], films: &str, shows: &str| {
         let media_paths: Vec<Value> = ids.iter().map(|id| entry(id)).collect();
         json!({"config": [{"kind": "library", "id": "library", "item": {
@@ -575,7 +575,7 @@ async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
         std::fs::create_dir_all(&path).expect("folder");
         path
     };
-    let entry = |id: &str| json!({"id": id, "path": folder(id), "placement": [{"kind": "film"}]});
+    let entry = |id: &str| json!({"id": id, "path": folder(id), "placement": [{"kind": "film", "tags": [id]}]});
     let library = |ids: &[&str]| {
         let media_paths: Vec<Value> = ids.iter().map(|id| entry(id)).collect();
         json!({"config": [{"kind": "library", "id": "library", "item": {
@@ -618,9 +618,16 @@ async fn a_library_without_defaults_loads_with_a_hard_error_naming_them() {
     std::fs::create_dir_all(&films).expect("folder");
     let config = dir.path().join("state/config/library");
     std::fs::create_dir_all(&config).expect("config folder");
+    let more = dir.path().join("more");
+    std::fs::create_dir_all(&more).expect("folder");
+    let entry = |id: &str, path: &Path| {
+        let path = path.display();
+        format!("  - id: {id}\n    path: {path}\n    placement: [{{kind: film}}]\n")
+    };
     let yaml = format!(
-        "media_paths:\n  - id: films\n    path: {}\n    placement: [{{kind: film}}]\n",
-        films.display()
+        "media_paths:\n{}{}",
+        entry("films", &films),
+        entry("more", &more)
     );
     std::fs::write(config.join("library.yaml"), yaml).expect("library.yaml");
     let app = start(dir.path());
@@ -1229,13 +1236,15 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
             .collect()
     };
     let pair = |field: &str, message: &str| (field.to_owned(), message.to_owned());
+    let anime = json!([{"kind": "film", "tags": ["anime"]}]);
 
     let answer = call(
         &app,
         "settings_save",
         library(json!([
-            {"id": "films", "path": films}, {"id": "gone", "path": gone},
-            {"id": "locked", "path": locked}, {"id": "file", "path": file},
+            {"id": "films", "path": films}, {"id": "gone", "path": gone, "placement": anime},
+            {"id": "locked", "path": locked, "placement": anime},
+            {"id": "file", "path": file, "placement": anime},
         ])),
     )
     .await;
@@ -1252,7 +1261,7 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
     let answer = call(
         &app,
         "settings_save",
-        library(json!([{"id": "films", "path": films}, {"id": "kept", "path": read_only}])),
+        library(json!([{"id": "films", "path": films}, {"id": "kept", "path": read_only, "placement": anime}])),
     )
     .await;
     assert_eq!(refused(&answer), [], "{answer}");
@@ -1263,7 +1272,7 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
         "settings_save",
         library(json!([
             {"id": "films", "path": films, "placement": [{"kind": "film"}]},
-            {"id": "kept", "path": read_only},
+            {"id": "kept", "path": read_only, "placement": anime},
         ])),
     )
     .await;
@@ -1310,7 +1319,8 @@ async fn the_only_media_path_is_replaced_by_two_inside_it_in_one_save() {
     let (answer, fields) = save(json!([{"id": "library", "path": media.path()}])).await;
     assert_eq!(fields, Vec::<String>::new(), "{answer}");
     let (answer, fields) = save(json!([
-        {"id": "films", "path": films}, {"id": "shows", "path": shows},
+        {"id": "films", "path": films},
+        {"id": "shows", "path": shows, "placement": [{"kind": "show", "tags": ["anime"]}]},
     ]))
     .await;
     assert_eq!(fields, Vec::<String>::new(), "{answer}");
@@ -2707,7 +2717,6 @@ async fn a_live_key_saved_restarts_nothing() {
         ("qbittorrent.url", json!("http://127.0.0.1:1/")),
         ("qbittorrent.password", json!("qbittorrent.password")),
         ("qbittorrent.category", json!("films")),
-        ("qbittorrent.save_path", json!("/downloads")),
         (
             "qbittorrent.path_mappings",
             json!([{"client": "/downloads", "local": "/data"}]),
@@ -2991,8 +3000,8 @@ async fn the_download_client_follows_its_saved_settings() {
     // has ended (BEHAVIORS.md 8.12).
     let media = dir.path().join("media");
     std::fs::create_dir_all(&media).expect("media");
-    crate::onboarding_steps::save_media_paths(&app.registry, &[("media", &media)]).await;
     save(json!({"reset": ["qbittorrent.url"]})).await;
+    crate::onboarding_steps::save_media_paths(&app.registry, &[("media", &media)]).await;
     assert_eq!(list().await["client"], "off");
     app.engine.tick().await.expect("round");
     let warnings = call(&app, "warning_list", json!({})).await;

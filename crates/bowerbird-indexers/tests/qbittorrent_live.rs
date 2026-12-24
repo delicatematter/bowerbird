@@ -59,7 +59,6 @@ impl Live {
         let (dir, secrets) = bowerbird_secrets::testing::secrets_with(&[secret]);
         settings["url"] = json!(self.url);
         settings["category"] = json!(category);
-        settings["save_path"] = json!(self.save_path);
         settings["path_mappings"] = json!([{"client": self.save_path, "local": self.here}]);
         let settings: QbittorrentSettings = serde_json::from_value(settings).unwrap();
         let http = HttpClient::new().unwrap();
@@ -310,8 +309,7 @@ async fn a_download_goes_to_the_folder_it_names_at_a_real_qbittorrent() {
     let here = live.here.join("own");
     std::fs::create_dir_all(&here).unwrap();
     std::fs::write(here.join(&name), &data).unwrap();
-    let own = live.save_path.join("own");
-    let id = add_to(&client, &torrent(&name, &data, false), Some(&own))
+    let id = add_to(&client, &torrent(&name, &data, false), Some(&here))
         .await
         .unwrap();
     // Complete only where its data is.
@@ -348,7 +346,7 @@ async fn an_api_key_does_for_every_call_at_a_real_qbittorrent() {
     );
     assert_eq!(client.files(&id).await.unwrap().files.len(), 1);
     client.why_stuck(&id).await.unwrap();
-    client.save_path(None).await.unwrap();
+    client.default_folder().await.unwrap();
     client.remove(&id, RemoveFiles::Delete).await.unwrap();
     assert!(removed(&client, &id, &live.here.join(&name)).await);
 

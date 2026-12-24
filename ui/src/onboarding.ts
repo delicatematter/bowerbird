@@ -7,10 +7,11 @@ export const ONBOARDING_PATH = "/start";
 
 export const STEPS = [
   { step: "import", title: "Import" },
+  { step: "client", title: "Download client" },
   { step: "paths", title: "Media paths" },
   // Before a Tracker: one added starts a search for everything missing.
   { step: "scan", title: "Scan" },
-  { step: "client_and_trackers", title: "Download client and Trackers" },
+  { step: "trackers", title: "Trackers" },
   { step: "complete", title: "Complete" },
 ] as const;
 export type Step = (typeof STEPS)[number]["step"];
@@ -159,24 +160,17 @@ export function importShare(source: "radarr" | "sonarr", { films, shows, done }:
   return of > 0 ? { done: source === "radarr" ? Math.min(done, films) : Math.max(0, done - films), of } : undefined;
 }
 
-/** The download client and the Trackers, each on its own: done with both. `word`: what a person past the step left out. */
-export function toolsDone(client: ClientState | undefined, trackers: number | undefined): { done?: boolean; word?: string } {
-  if (client === undefined || trackers === undefined) return {};
-  if (client === "off") return { done: false, word: trackers > 0 ? "No download client" : undefined };
-  return trackers > 0 ? { done: client === "ready" } : { done: false, word: "No Trackers" };
-}
-
 /** What a step's check found wrong, which its mark says at once. */
 export function stepFailed(step: Step, client: ClientState | undefined, waits: boolean): string | undefined {
   if (step === "scan") return waits ? FOLDERS_TO_CONFIRM : undefined;
-  return step === "client_and_trackers" && client && client !== "ready" && client !== "off" ? CLIENT_STATE_WORDS[client] : undefined;
+  return step === "client" && client && client !== "ready" && client !== "off" ? CLIENT_STATE_WORDS[client] : undefined;
 }
 
 /** One step's mark, and its word under the title. */
-export function markOf(done: boolean | undefined, past: boolean, failed?: string, half?: string): { mark?: StepMark; word?: string } {
+export function markOf(done: boolean | undefined, past: boolean, failed?: string): { mark?: StepMark; word?: string } {
   if (failed) return { mark: "failed", word: failed };
   const mark = stepMark(done, past);
-  return { mark, word: mark === "skipped" ? (half ?? STEP_MARK_WORDS.skipped) : undefined };
+  return { mark, word: mark === "skipped" ? STEP_MARK_WORDS.skipped : undefined };
 }
 
 /**

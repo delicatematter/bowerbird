@@ -1531,6 +1531,9 @@ export const passwordMismatch = (password: string, again: string) => (again !== 
 /** What an empty field that must be filled says, on every form. */
 export const REQUIRED = "Required";
 
+/** Why setup's Next waits for a Media path, by the key it lacks. */
+export const LACKS = { download_folder: "Needs a download folder", placement: "Needs a Tag" };
+
 /** The one mark beside a Field's key. An environment or flag Origin pins its key, so it reads Pinned. */
 export type FieldMark = "File" | "Pinned";
 
