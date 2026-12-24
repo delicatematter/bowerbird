@@ -20,6 +20,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, ClientState, DownloadClient, DownloadState, FetchedLink, RemoveFiles,
     TorrentFile,
 };
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{DownloadLink, ErrorKind, ExternalIds, FilledLink, Release};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings};
@@ -570,10 +571,7 @@ async fn a_refused_password_is_tried_once() {
                 .unwrap_err();
             assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
             assert_eq!(ClientState::of(&error), ClientState::Refused, "{answers:?}");
-            assert_eq!(
-                error.message, "qBittorrent refused the username or password",
-                "{answers:?}"
-            );
+            assert_eq!(error.message, UNAUTHORIZED, "{answers:?}");
         }
         assert_eq!(fake.lock().unwrap().logins, 1, "{answers:?}");
     }
@@ -612,8 +610,8 @@ async fn an_api_key_goes_with_every_call_and_nothing_signs_in() {
 #[tokio::test]
 async fn a_refused_api_key_is_told_apart_from_a_qbittorrent_too_old_for_one() {
     for (answers, key, says) in [
-        (Answers::Json, "qbt_wrong", "refused the API key"),
-        (Answers::Json217, "qbt_wrong", "refused the API key"),
+        (Answers::Json, "qbt_wrong", UNAUTHORIZED),
+        (Answers::Json217, "qbt_wrong", UNAUTHORIZED),
         (Answers::Text, API_KEY, "5.2 or later"),
     ] {
         let (fake, client, _secrets) = start_with_key(answers, key).await;

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{CallContext, Caller, id::UserId};
 use bowerbird_http::testing::{Answer, Call, replay};
 use serde_json::{Value, json};
@@ -119,6 +120,67 @@ async fn trackers(app: &App) -> Vec<String> {
         .collect()
 }
 
+/// A Test of the saved Tracker that passes clears what its poll recorded, and closes the Warning,
+/// before the next poll. One that fails records nothing, and one of an unsaved Tracker or a look
+/// proves nothing.
+#[tokio::test]
+async fn a_passed_test_of_a_saved_tracker_clears_its_polls_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, prowlarr) = stand_in(dir.path()).await;
+    let app = crate::app_offline(dir.path());
+    save(&app, connection(&url, KEY)).await;
+    synced(&app).await;
+    let held = async || {
+        let feeds = call(&app, "feed_list", json!({})).await;
+        let feeds = feeds["feeds"].as_array().unwrap().clone();
+        let ours = feeds.into_iter().find(|f| f["indexer_id"] == "lantern");
+        let warnings = call(&app, "warning_list", json!({})).await;
+        let about = |w: &&Value| w["indexer_id"] == "lantern";
+        let open = warnings["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(about)
+            .count();
+        (ours.map_or(Value::Null, |f| f["failing"].clone()), open)
+    };
+    let test = async |input: Value| {
+        let mut input = input;
+        input["indexer_id"] = json!("lantern");
+        let caller = Caller::User(UserId::generate());
+        (app.registry
+            .call(CallContext { caller }, "indexer_test", input)
+            .await)
+            .map_err(|e| e.message)
+    };
+
+    prowlarr.lock().unwrap().key = "made-up-second-key".to_owned();
+    let refused = test(json!({"feed": true})).await;
+    assert_eq!(refused.unwrap_err(), UNAUTHORIZED);
+    assert_eq!(
+        held().await,
+        (Value::Null, 0),
+        "a failed test is no failed poll"
+    );
+
+    let polled = call(&app, "schedule_run", json!({"schedule_id": "new_releases"})).await;
+    crate::ended(&app, &polled).await;
+    let failing = (json!(UNAUTHORIZED), 1);
+    assert_eq!(held().await, failing);
+    test(json!({"feed": true})).await.unwrap_err();
+    assert_eq!(held().await, failing);
+
+    prowlarr.lock().unwrap().key = KEY.to_owned();
+    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
+    let items = listed["kinds"][0]["items"].as_array().unwrap();
+    let saved = &items.iter().find(|i| i["id"] == "lantern").unwrap()["item"];
+    test(json!({"feed": true, "tracker": saved})).await.unwrap();
+    test(json!({"look": ""})).await.unwrap();
+    assert_eq!(held().await, failing);
+    test(json!({"feed": true})).await.unwrap();
+    assert_eq!(held().await, (Value::Null, 0));
+}
+
 /// From the connection to its removal; each step reads the state the last one left.
 #[tokio::test]
 async fn trackers_follow_the_prowlarr_connected() {
@@ -176,7 +238,7 @@ async fn trackers_follow_the_prowlarr_connected() {
     call(&app, "indexer_test", input).await;
 
     // A site that goes and comes back is no added Tracker (BEHAVIORS.md 3.2): its feed stays read.
-    let read = "INSERT INTO feed (indexer_id, body) VALUES ('harbor', '{}')";
+    let read = "INSERT OR REPLACE INTO feed (indexer_id, body) VALUES ('harbor', '{}')";
     let stored = app.store.call(move |c| Ok(c.execute(read, [])?));
     assert_eq!(stored.await.unwrap(), 1);
     prowlarr.lock().unwrap().indexers = json!([indexer(2, "Lantern"), indexer(3, "Quay")]);

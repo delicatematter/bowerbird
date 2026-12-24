@@ -1798,6 +1798,9 @@ export const NOT_READ_LABEL = "Not checked";
 /** What a site without a key is marked with, in place of its key. */
 export const NO_API_KEY = "No API key";
 
+/** The one reason for a refused key, token, or user name and password: `words::UNAUTHORIZED` in bowerbird-core. */
+export const UNAUTHORIZED = "Unauthorized";
+
 /** A value nobody gave. */
 export const NOT_SET = "Not set";
 
@@ -1942,8 +1945,8 @@ export function shownError(text: string | null | undefined): string | undefined;
 export function shownError(text: string | null | undefined): string | undefined {
   if (text == null) return undefined;
   if (text === "no download client configured") return NO_CLIENT;
-  // What the site did says it whole, without the state before it.
-  text = text.replace(/^signed out: (sign-in refused: )?/, "");
+  // As older builds stored a refused key or password. What is not one says it whole, without the state before it.
+  text = text.replace(/^signed out: (?=the site (asks for|set no) |today's )/, "").replace(/^signed out(: .*)?$/s, UNAUTHORIZED);
   const chain = STORED_CHAIN.exec(text);
   const coded = chain ? `${CHAIN_WORDS.find(([pattern]) => pattern.test(chain[2]))?.[1] ?? "failed"} · ${chain[1]}` : text;
   const said = coded.replace(CODED, (whole, before: string, code: string, rest: string) => {
@@ -1959,9 +1962,10 @@ export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
   unanswered: "No answer",
 };
 
-/** A Sign-in hold's why, then what the site did: the message's last part, past its kind prefixes ("signed out: sign-in refused: …"). */
+/** A Sign-in hold's why, then what the site did: the message's last part. A refused password says it whole. */
 export function holdWords(hold: Pick<SignInHold, "why" | "message">): string {
   const said = shownError(hold.message).split(": ").at(-1)?.trim();
+  if (said === UNAUTHORIZED) return said;
   return said ? `${HOLD_WHY_WORDS[hold.why]}: ${said}` : HOLD_WHY_WORDS[hold.why];
 }
 

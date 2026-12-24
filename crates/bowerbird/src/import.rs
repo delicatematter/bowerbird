@@ -457,5 +457,8 @@ async fn a_check_refused_says_why_in_words() {
         words("radarr_api_key: required")
     );
     let wrong_key = json!({"sonarr_url": format!("{url}/sonarr"), "sonarr_api_key": "wrong"});
-    assert_eq!(refused(wrong_key).await, words("sonarr_api_key: refused"));
+    assert_eq!(
+        refused(wrong_key).await,
+        words("sonarr_api_key: Unauthorized")
+    );
 }

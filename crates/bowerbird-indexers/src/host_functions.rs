@@ -160,7 +160,7 @@ pub(crate) const FAILURES: &[Failure] = &[
     Failure {
         name: "signed_out",
         when: "The site does not know who is asking: a key it refuses, a sign-in page, or from `login` a wrong user name or password.",
-        reads: "From `parse` with a form Sign-in, Bowerbird signs in again once and asks again; otherwise the call fails `forbidden` and the Tracker is failing (`refused`). From `login`, the form sign-in is held (a Sign-in hold) until `sign_in_hold_clear` or the Tracker's Access changes.",
+        reads: "From `parse` with a form Sign-in, Bowerbird signs in again once and asks again; otherwise the call fails `forbidden` with `Unauthorized`, and the Tracker is failing (`refused`). The message goes to the log and to adapter_check. From `login`, the form sign-in is held (a Sign-in hold) until `sign_in_hold_clear` or the Tracker's Access changes.",
     },
     Failure {
         name: "site_said",

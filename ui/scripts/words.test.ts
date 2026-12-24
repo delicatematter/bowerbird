@@ -25,6 +25,7 @@ import {
   headerLabels,
   heldHdrLabel,
   HOLD_WHY_WORDS,
+  UNAUTHORIZED,
   holdWords,
   inClientWords,
   isFrequency,
@@ -845,25 +846,23 @@ test("a stored failure reads in plain words with its host or free room, never it
     return said;
   });
   assert.equal(new Set(plain).size, 4, "each failure has its own words");
-  assert.match(shownError("signed out: dns_failed · tracker.example"), /^[^·_:]+ tracker\.example$/);
   assert.equal(shownError("disk_full · no room for 3 GB"), "no room for 3 GB");
-  for (const text of ["Ruled out · Level", "signed out"]) assert.equal(shownError(text), text);
-  for (const text of ["signed out: banned", "signed out: sign-in refused: banned"]) assert.equal(shownError(text), "banned");
+  assert.equal(shownError("Ruled out · Level"), "Ruled out · Level");
+  for (const text of ["signed out", "signed out: banned", "signed out: sign-in refused: banned"]) assert.equal(shownError(text), UNAUTHORIZED, "as older builds stored it");
+  assert.equal(shownError("signed out: the site asks for a CAPTCHA"), "the site asks for a CAPTCHA");
   assert.equal(shownError(null), undefined);
 });
 
 test("a failing Tracker's Warning says all its message holds past the Tracker's id; another's says its reason", () => {
   const warning = { kind: "indexer_failing", indexer_id: "north", reason: "signed out" } as const;
-  assert.equal(warningReason({ ...warning, message: "north: signed out: paste a new cookie" }), "paste a new cookie");
-  assert.equal(warningReason({ ...warning, message: "north: signed out" }), "signed out");
-  assert.equal(warningReason({ ...warning, kind: "tracker_unavailable", message: "north: signed out: more" }), "signed out");
+  assert.equal(warningReason({ ...warning, message: "north: signed out: the site asks for a CAPTCHA" }), "the site asks for a CAPTCHA");
+  assert.equal(warningReason({ ...warning, reason: UNAUTHORIZED, message: `north: ${UNAUTHORIZED}` }), UNAUTHORIZED);
+  assert.equal(warningReason({ ...warning, kind: "tracker_unavailable", reason: "links refused", message: "north: links refused: more" }), "links refused");
 });
 
 test("a Sign-in hold reads as its why and what the site did, past the message's kind prefixes", () => {
-  assert.equal(
-    holdWords({ why: "refused", message: "signed out: sign-in refused: the site sent the sign-in back to its form" }),
-    `${HOLD_WHY_WORDS.refused}: the site sent the sign-in back to its form`,
-  );
+  assert.equal(holdWords({ why: "refused", message: "signed out: the site asks for a CAPTCHA" }), `${HOLD_WHY_WORDS.refused}: the site asks for a CAPTCHA`);
+  for (const message of [UNAUTHORIZED, "signed out: sign-in refused: the form came back"]) assert.equal(holdWords({ why: "refused", message }), UNAUTHORIZED);
   assert.equal(holdWords({ why: "unanswered", message: "" }), HOLD_WHY_WORDS.unanswered);
 });
 

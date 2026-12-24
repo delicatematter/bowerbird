@@ -17,6 +17,7 @@ use base64::Engine as _;
 use bowerbird_core::id::{AdapterId, IndexerId, UserId};
 use bowerbird_core::plugin::FeedPage;
 use bowerbird_core::store::Store;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{Access, CallContext, Caller, EventBus, OperationError, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
@@ -289,8 +290,14 @@ impl Instance {
 
     async fn standing(&self) -> String {
         let mut registry = Registry::default();
-        bowerbird_indexers::register(&mut registry, &self.indexers, &EventBus::default(), 10)
-            .unwrap();
+        bowerbird_indexers::register(
+            &mut registry,
+            &self.indexers,
+            &EventBus::default(),
+            10,
+            Arc::new(|_| Box::pin(async {})),
+        )
+        .unwrap();
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };
@@ -445,7 +452,10 @@ async fn a_restart_keeps_the_days_sign_ins() {
         let instance = Instance::start(&folders, &url, true);
         for _ in 0..3 {
             let refused = instance.feed().await.unwrap_err();
-            assert!(refused.message.starts_with("signed out"), "{refused}");
+            assert!(
+                [UNAUTHORIZED, SPENT].contains(&refused.message.as_str()),
+                "{refused}"
+            );
         }
     }
     assert_eq!(

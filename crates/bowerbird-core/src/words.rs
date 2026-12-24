@@ -5,6 +5,9 @@ use crate::comparison::{Comparison, Fact, Facts, HdrSeen};
 use crate::parsed_release::{Audio, Codec, Hdr, Modifier, Quality, Source};
 use crate::size::{Rate, Size, third_digit};
 
+/// The one reason for a refused key, token, or user name and password, whoever refused it.
+pub const UNAUTHORIZED: &str = "Unauthorized";
+
 /// `word` with its first letter in capitals: `Cam`.
 pub fn capitalized(word: &str) -> String {
     let mut chars = word.chars();

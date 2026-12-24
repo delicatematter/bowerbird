@@ -3,6 +3,7 @@ use std::fmt;
 
 use bowerbird_core::ConfigKind;
 use bowerbird_core::id::ConfigItemId;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_http::HttpError;
 use reqwest::StatusCode;
 
@@ -35,6 +36,8 @@ impl fmt::Display for SinkName {
 pub enum SinkError {
     #[error(transparent)]
     Http(#[from] HttpError),
+    #[error("{UNAUTHORIZED}")]
+    Unauthorized,
     #[error("receiver answered {0}")]
     Status(StatusCode),
     #[error("encoding the request: {0}")]

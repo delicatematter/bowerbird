@@ -837,9 +837,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `IndexerProtocol::search_terms`, `SiteRequest::terms`, `Missed::write_words`, `engine::asked_terms`; `queries_after`, `Engine::gather` (`bowerbird-engine/src/engine.rs`); `release_spelling` (`bowerbird-upstream/src/metadata_types/title.rs`), `search_query` (`bowerbird-engine/src/engine.rs`)
 - **3.25** A tracker's page has a Connect button. Connect saves the page's changes, then reads the first page of the tracker's feed once, under its rate limit and daily quota. It runs only when you click it, and opening the page calls no tracker. A check then stands beside it, or a cross with the reason.
 
+  When it works, it counts as a feed check that worked. The tracker stops reading Failing at once, and its Warning closes. When it fails, it records no failure.
+
   Connect is off for a tracker that is switched off, and for one with no changes that Bowerbird does not call: Invalid, Paused, Sign-in stopped, or missing its key (3.26).
   - Waits on #14: a local run, by hand
-  - Code: `ConnectButton` (`ui/src/connect-button.tsx`), `trackerAsked` (`ui/src/pages/TrackerPage.tsx`), `indexer_test`
+  - Code: `ConnectButton` (`ui/src/connect-button.tsx`), `trackerAsked` (`ui/src/pages/TrackerPage.tsx`), `indexer_test`, `Engine::tracker_worked_of`
+  - Tests: `a_passed_test_of_a_saved_tracker_clears_its_polls_failure` (`crates/bowerbird/src/prowlarr.rs`)
 - **3.26** A tracker shows one word for its state, the same on Settings > Trackers and on its own page. Where it has a Connect, on its own page and in setup, a check beside that stands for Working, and a cross with the reason for Refused, Failing, Not answering and a missing key. Nothing stands there for Not checked. The word is the first of these that is true:
   - Invalid: its settings file has an error.
   - Not checked, with the reason behind a question mark: a key it needs is missing. Bowerbird starts without the tracker.
@@ -1729,6 +1732,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A feed check that meets such a pause has not failed. It reads Waiting, with the time the pause ends.
   - A 4xx error page is an answer, except 408 and 429. A 401 or 403 means a refused key. Any other one means the Adapter no longer understands the site. A 408 or a 5xx page counts as no answer, unless it asks Bowerbird to wait.
   - During a sign-in, a 401 or 403 means a refused password, which Bowerbird holds (3.22).
+  - A refused key, token, or user name and password reads Unauthorized everywhere: from a tracker, the download client, Prowlarr, Radarr, Sonarr, Jellyfin or Plex. What the site itself said goes to the log.
   - A browser check in front of a site is not a refused key. It shows as the check it is.
   - A call with no answer reads as one word and the host, such as `connection_closed · tracker.example`. A page shows plain words and the host instead, such as "connection dropped by tracker.example". The other words are `timed_out`, `refused`, `tls_failed` and `dns_failed`. A cause with no word of its own keeps its own text. An answer that cannot be decoded reads `unreadable_body`. The full cause goes to the log. A message an older build stored reads the same way.
   - qBittorrent raises a Warning when it has no address, stops answering, refuses its login, or fails at its own work, like a full disk.

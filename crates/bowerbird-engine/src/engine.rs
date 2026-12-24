@@ -5013,6 +5013,20 @@ impl Engine {
         }
     }
 
+    /// [`Engine::indexer_worked`] for an `indexer_test` of the saved Tracker, which the
+    /// indexers area registers.
+    pub fn tracker_worked_of(
+        &self,
+    ) -> Arc<dyn Fn(IndexerId) -> futures::future::BoxFuture<'static, ()> + Send + Sync> {
+        let engine = self.clone();
+        Arc::new(move |id| {
+            let engine = engine.clone();
+            Box::pin(async move {
+                (engine.indexer_worked(&id, Worked::Read, date::now_seconds())).await;
+            })
+        })
+    }
+
     /// A Feed poll or search at `now` went unanswered with `error`: raises the Tracker's
     /// `tracker_unavailable` once none has answered for [`UNANSWERED_FOR`].
     pub(crate) async fn tracker_unanswered(&self, indexer_id: &IndexerId, error: &str, now: i64) {

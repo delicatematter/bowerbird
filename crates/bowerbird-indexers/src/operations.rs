@@ -12,6 +12,7 @@ use bowerbird_core::{
 use bowerbird_core::{ConfigKind, SeedingRule};
 use bowerbird_http::{RateLimit, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName};
+use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -27,12 +28,17 @@ use crate::sign_in_hold::SignInHold;
 use crate::tracker::{Tracker, kinds_used_for};
 use crate::variable::Variable;
 
+/// Records that the saved Tracker's site answered a feed read or search, as the engine does for
+/// its own.
+pub type TrackerWorkedOf = Arc<dyn Fn(IndexerId) -> BoxFuture<'static, ()> + Send + Sync>;
+
 /// `feed_pages`: the most Feed pages one poll reads, which the engine holds.
 pub fn register(
     registry: &mut Registry,
     indexers: &Arc<Indexers>,
     bus: &EventBus,
     feed_pages: u32,
+    worked: TrackerWorkedOf,
 ) -> Result<(), RegistryError> {
     registry.register(AdapterContract {
         indexers: Arc::clone(indexers),
@@ -44,6 +50,7 @@ pub fn register(
     registry.register(IndexerTest {
         indexers: Arc::clone(indexers),
         bus: bus.clone(),
+        worked,
     })?;
     registry.register(IndexerResponse {
         indexers: Arc::clone(indexers),
@@ -314,6 +321,7 @@ pub struct IndexerTestOutput {
 pub struct IndexerTest {
     indexers: Arc<Indexers>,
     bus: EventBus,
+    worked: TrackerWorkedOf,
 }
 
 impl Operation for IndexerTest {
@@ -365,6 +373,9 @@ impl Operation for IndexerTest {
             adapter = Some(Adapter::for_a_look());
         }
         let is_unsaved = unsaved.is_some() || adapter.is_some();
+        // A look is parsed by nothing, so it proves nothing of the Tracker.
+        let proves =
+            (!is_unsaved && secrets.is_empty() && look.is_none()).then(|| indexer_id.clone());
         let built = if is_unsaved || !secrets.is_empty() {
             match (self.indexers).unsaved(&indexer_id, unsaved, adapter, secrets)? {
                 Ok(built) => built,
@@ -408,6 +419,9 @@ impl Operation for IndexerTest {
         // An unsaved Tracker's values are known only here.
         built.mark_recent();
         let checked = checked?;
+        if let Some(id) = proves {
+            (self.worked)(id).await;
+        }
         Ok(IndexerTestOutput {
             releases: checked.releases,
             dropped: checked.dropped,

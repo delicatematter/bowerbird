@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::ConfigItemId;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Kind, NoInput, Operation, OperationError, Reached,
     Registry, RegistryError, ValidationError, url_field,
@@ -218,9 +219,7 @@ impl From<HttpError> for Failed {
 impl Failed {
     fn told(self) -> OperationError {
         match self {
-            Self::Refused => {
-                OperationError::new(ErrorKind::InvalidInput, "Prowlarr refused the API key")
-            }
+            Self::Refused => OperationError::new(ErrorKind::InvalidInput, UNAUTHORIZED),
             Self::Unreadable => OperationError::new(
                 ErrorKind::Unavailable,
                 "Prowlarr sent an answer we cannot read",
