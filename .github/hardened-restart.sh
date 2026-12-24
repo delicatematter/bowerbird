@@ -90,9 +90,9 @@ post() {
 }
 mode() { post /api/v1/operations/system_info "$1" '{}' | jq -er .mode; }
 setup() { post /auth/setup "" '{"email":"test@example.com","password":"first horse"}' | jq -er .session; }
-shadow() {
+go_active() {
   local saved
-  saved=$(post /api/v1/operations/settings_save "$1" '{"values":{"server.mode":"shadow"}}')
+  saved=$(post /api/v1/operations/settings_save "$1" '{"values":{"server.mode":"active"}}')
   jq -e '.errors == [] and .restarting == true' <<<"$saved" >/dev/null || { echo "save: $saved"; exit 1; }
 }
 
@@ -105,18 +105,18 @@ held+="root: $(awk '$5 == "/" {r = $6} END {sub(/,.*/, "", r); print r}' "/proc/
   || { echo "PID $pid runs with $held"; exit 1; }
 session=$(setup)
 now=$(mode "$session")
-[ "$now" = active ] || { echo "$now at the first start"; exit 1; }
-shadow "$session"
+[ "$now" = shadow ] || { echo "$now at the first start, not shadow"; exit 1; }
+go_active "$session"
 
 # Fails while it runs itself again; the old process may answer once more first.
 for _ in $(seq 40); do
   running || { echo "the process exited"; exit 1; }
-  now=$(mode "$session" 2>/dev/null) && [ "$now" = shadow ] && break
+  now=$(mode "$session" 2>/dev/null) && [ "$now" = active ] && break
   sleep 0.5
 done
-[ "$now" = shadow ] || { echo "not shadow 20 s after the save: $(mode "$session" 2>&1)"; exit 1; }
+[ "$now" = active ] || { echo "not active 20 s after the save: $(mode "$session" 2>&1)"; exit 1; }
 
-# The mode is read only at start, so shadow means a new start. With the container's first
+# The mode is read only at start, so active means a new start. With the container's first
 # process still running and no child of it, that start was in place.
 running || { echo "the process exited"; exit 1; }
 if children=$(ps --ppid "$pid" -o pid=,args=); then
@@ -126,11 +126,11 @@ elif [ $? -ne 1 ]; then
 fi
 runc delete --force served
 wait "$runner" || true
-echo "PID $pid ran itself again in place and serves shadow to the Session from before"
+echo "PID $pid ran itself again in place and serves active to the Session from before"
 
 # With /proc hidden it cannot run itself again: the save stands and the process exits non-zero.
 start hidden
-shadow "$(setup)"
+go_active "$(setup)"
 for _ in $(seq 40); do kill -0 "$runner" 2>/dev/null || break; sleep 0.5; done
 running && { echo "with /proc hidden, it still runs 20 s after the save"; exit 1; }
 if wait "$runner"; then echo "with /proc hidden, the restart exited 0"; exit 1; fi
