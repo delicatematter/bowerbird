@@ -2,7 +2,9 @@ use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
@@ -47,11 +49,11 @@ impl Placer for FilePlacer {
 
     fn try_hardlink(
         &self,
-        file: &Path,
+        from: &Path,
         dir: &Path,
         methods: &[PlacementMethod],
     ) -> io::Result<LinkTried> {
-        try_hardlink(file, dir, methods, write_temp)
+        try_hardlink(from, dir, methods, trial_file, write_temp)
     }
 
     fn free_bytes(&self, dir: &Path) -> Option<u64> {
@@ -94,21 +96,9 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
     if flags.contains(rustix::fs::StatVfsMountFlags::RDONLY) {
         return Ok(read_only());
     }
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        if entry.file_type()?.is_file() && is_probe_file(&entry.file_name()) {
-            let _ = confined::remove_file(dir, &entry.path());
-        }
-    }
-    let source = probe_path(dir);
-    // A few blocks, so a filesystem that clones only whole blocks has some.
-    let written = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&source)
-        .and_then(|mut file| file.write_all(&[0x42; 64 * 1024]));
-    match written {
-        Ok(()) => {}
+    remove_leftovers(dir)?;
+    let source = match trial_file(dir) {
+        Ok(source) => source,
         // Not writable by this process is read-only to Bowerbird, mounted so or not.
         Err(error) if error.kind() == io::ErrorKind::ReadOnlyFilesystem => {
             return Ok(read_only());
@@ -119,11 +109,8 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
                 ..read_only()
             });
         }
-        Err(error) => {
-            let _ = confined::remove_file(dir, &source);
-            return Err(error);
-        }
-    }
+        Err(error) => return Err(error),
+    };
     let mut worked = Vec::new();
     let mut fell_back = Vec::new();
     for method in [
@@ -165,18 +152,50 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
     })
 }
 
-/// Puts `file` into `dir` under a probe's name, so the next probe removes one a crash left, by
-/// the first of `methods` that takes no second copy. Removing a link leaves the file and its
-/// other names.
+/// Writes a trial file in `dir`, then puts `from` there: a file, or for a folder a trial file
+/// written in it. Every name is a probe's, so the next check removes one a crash left.
 fn try_hardlink(
+    from: &Path,
+    dir: &Path,
+    methods: &[PlacementMethod],
+    trial: impl Fn(&Path) -> io::Result<PathBuf>,
+    attempt: impl Fn(PlacementMethod, &Path, &Path) -> io::Result<()>,
+) -> io::Result<LinkTried> {
+    // A folder that cannot be listed may still take a file: the trial says.
+    let _ = remove_leftovers(dir);
+    match trial(dir) {
+        Ok(own) => confined::remove_file(dir, &own)?,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+            ) =>
+        {
+            return Ok(LinkTried::Refused(LinkRefusal::Write));
+        }
+        Err(error) => return Err(error),
+    }
+    // The file, not a symlink to it, as a placement resolves it.
+    let from = fs::canonicalize(from)?;
+    if !from.is_dir() {
+        return link_file(&from, dir, methods, attempt);
+    }
+    let _ = remove_leftovers(&from);
+    let own = trial(&from)?;
+    let tried = link_file(&own, dir, methods, attempt);
+    confined::remove_file(&from, &own)?;
+    tried
+}
+
+/// Puts `file` into `dir` by the first of `methods` that takes no second copy, and removes it
+/// there. Removing a link leaves the file and its other names.
+fn link_file(
     file: &Path,
     dir: &Path,
     methods: &[PlacementMethod],
     attempt: impl Fn(PlacementMethod, &Path, &Path) -> io::Result<()>,
 ) -> io::Result<LinkTried> {
     use crate::placer::filesystem::zfs_pool_of;
-    // The file, not a symlink to it, as a placement resolves it.
-    let file = fs::canonicalize(file)?;
     if !file.is_file() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "not a file"));
     }
@@ -185,7 +204,7 @@ fn try_hardlink(
         let works = match method {
             // Never tried: where it does not share it copies the whole file, and says nothing.
             PlacementMethod::BlockShare => {
-                if zfs_pool_of(&file).is_some_and(|pool| zfs_pool_of(dir) == Some(pool)) {
+                if zfs_pool_of(file).is_some_and(|pool| zfs_pool_of(dir) == Some(pool)) {
                     return Ok(LinkTried::Shares);
                 }
                 continue;
@@ -194,7 +213,7 @@ fn try_hardlink(
             PlacementMethod::Hardlink => LinkTried::Works,
             PlacementMethod::Copy | PlacementMethod::Move => continue,
         };
-        let tried = attempt(method, &file, &name);
+        let tried = attempt(method, file, &name);
         if tried.is_ok() || method == PlacementMethod::Reflink {
             confined::remove_file(dir, &name)?;
         }
@@ -241,15 +260,52 @@ fn link_refusal(
 
 const PROBE_PREFIX: &str = ".bowerbird-probe-";
 
+/// When this process first asked, in nanoseconds: a container's process id is the same after
+/// each restart, so it would not tell a crash's file from one in use.
+static STARTED: LazyLock<u128> = LazyLock::new(|| {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |since| since.as_nanos())
+});
+
 /// Hidden, unique per process and call, and shaped so the next probe knows its own
-/// leftovers from anything a person keeps in the Media path.
+/// leftovers from anything a person keeps there.
 fn probe_path(dir: &Path) -> PathBuf {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     dir.join(format!(
         "{PROBE_PREFIX}{}-{}",
-        std::process::id(),
+        *STARTED,
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ))
+}
+
+/// Writes a small file of Bowerbird's own in `dir`; one it cannot fill is removed.
+fn trial_file(dir: &Path) -> io::Result<PathBuf> {
+    let path = probe_path(dir);
+    // A few blocks, so a filesystem that clones only whole blocks has some.
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(&[0x42; 64 * 1024]));
+    if let Err(error) = written {
+        let _ = confined::remove_file(dir, &path);
+        return Err(error);
+    }
+    Ok(path)
+}
+
+/// Removes what a crashed probe or check left in `dir`, never one this process has in use.
+fn remove_leftovers(dir: &Path) -> io::Result<()> {
+    let ours = format!("{PROBE_PREFIX}{}-", *STARTED);
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let left = is_probe_file(&name) && !name.to_string_lossy().starts_with(&ours);
+        if left && entry.file_type()?.is_file() {
+            let _ = confined::remove_file(dir, &entry.path());
+        }
+    }
+    Ok(())
 }
 
 fn is_probe_file(name: &OsStr) -> bool {
@@ -1332,12 +1388,17 @@ mod tests {
 
     /// The refusal is given: only a second user's file is really refused.
     #[test]
-    fn a_tried_hardlink_leaves_nothing_and_tells_a_refused_file_from_no_links() {
+    fn a_tried_hardlink_leaves_nothing_and_tells_each_cause_apart() {
         use std::os::unix::fs::MetadataExt as _;
         let dir = Dir::new();
         let (file, library) = (dir.path("film.mkv"), dir.path("library"));
         fs::write(&file, b"film").unwrap();
         fs::create_dir(&library).unwrap();
+        let downloads = dir.path("downloads");
+        fs::create_dir(&downloads).unwrap();
+        for folder in [&library, &downloads] {
+            fs::write(folder.join(".bowerbird-probe-41-0"), b"a crash").unwrap();
+        }
         let denied = || os_error(io::ErrorKind::PermissionDenied);
         let resolved = fs::canonicalize(&file).unwrap();
         let theirs = |from: &Path, to: &Path| {
@@ -1348,7 +1409,15 @@ mod tests {
         };
         let hardlink = [PlacementMethod::Hardlink, PlacementMethod::Copy];
         let by_link = |link: &dyn Fn(&Path, &Path) -> io::Result<()>| {
-            try_hardlink(&file, &library, &hardlink, |_, from, to| link(from, to))
+            let link = |_, from: &Path, to: &Path| link(from, to);
+            try_hardlink(&file, &library, &hardlink, trial_file, link)
+        };
+        let from_folder = |refused: &Path| {
+            let trial = |at: &Path| match at == refused {
+                true => Err(denied()),
+                false => trial_file(at),
+            };
+            try_hardlink(&downloads, &library, &hardlink, trial, write_temp)
         };
         let apart = |_: &Path, _: &Path| Err(os_error(io::ErrorKind::CrossesDevices));
         let reflink = [PlacementMethod::Reflink, PlacementMethod::Hardlink];
@@ -1371,22 +1440,37 @@ mod tests {
             ),
             (
                 "shared blocks",
-                try_hardlink(&file, &library, &reflink, |_, from, to| {
+                try_hardlink(&file, &library, &reflink, trial_file, |_, from, to| {
                     fs::copy(from, to).map(|_| ())
                 }),
                 LinkTried::Shares,
             ),
             (
                 "blocks not shared across filesystems",
-                try_hardlink(&file, &library, &reflink, |_, from, to| apart(from, to)),
+                try_hardlink(&file, &library, &reflink, trial_file, |_, from, to| {
+                    apart(from, to)
+                }),
                 LinkTried::Refused(LinkRefusal::Mount),
+            ),
+            (
+                "a trial file of our own",
+                from_folder(Path::new("")),
+                LinkTried::Works,
+            ),
+            (
+                "a Media path that takes no file",
+                from_folder(&library),
+                LinkTried::Refused(LinkRefusal::Write),
             ),
         ];
         for (case, tried, expected) in tried {
             assert_eq!(tried.unwrap(), expected, "{case}");
         }
-        assert!(try_hardlink(&dir.path("gone.mkv"), &library, &hardlink, write_temp).is_err());
+        let gone = dir.path("gone.mkv");
+        assert!(try_hardlink(&gone, &library, &hardlink, trial_file, write_temp).is_err());
+        assert!(from_folder(&fs::canonicalize(&downloads).unwrap()).is_err());
         assert_eq!(dir.library(), Vec::<String>::new());
+        assert_eq!(fs::read_dir(&downloads).unwrap().count(), 0);
         assert_eq!(fs::read(&file).unwrap(), b"film");
         assert_eq!(fs::metadata(&file).unwrap().nlink(), 1);
     }
@@ -1440,6 +1524,7 @@ mod tests {
             fs::write(dir.path().join(name), name).unwrap();
         }
         fs::create_dir(dir.path().join(".bowerbird-probe-7-7")).unwrap();
+        let in_use = trial_file(dir.path()).unwrap();
         probe(dir.path()).unwrap();
         let mut left: Vec<String> = fs::read_dir(dir.path())
             .unwrap()
@@ -1448,6 +1533,7 @@ mod tests {
         left.sort();
         let mut kept: Vec<&str> = theirs.to_vec();
         kept.push(".bowerbird-probe-7-7");
+        kept.push(in_use.file_name().unwrap().to_str().unwrap());
         kept.sort();
         assert_eq!(left, kept);
     }

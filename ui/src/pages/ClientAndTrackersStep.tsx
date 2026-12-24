@@ -37,7 +37,7 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
   useEffect(() => {
     if (asks) void hardlinks.run().catch(() => undefined);
   }, [asks]);
-  /** A client that does not answer holds up nothing; one that does is asked for a file to hard link. */
+  /** A client that does not answer holds up nothing; one that does has its hardlinks checked. */
   const saved = async () => {
     setChecking(true);
     const { client: now } = await call<DownloadListOutput>("download_list", { limit: 1 }).catch(() => ({ client: undefined }));

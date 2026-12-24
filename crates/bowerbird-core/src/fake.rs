@@ -376,6 +376,7 @@ struct FakeDownloads {
     why_stuck_asked: Vec<ClientDownloadId>,
     /// The client's own names, where they are not the Release's.
     names: HashMap<ClientDownloadId, String>,
+    save_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -387,6 +388,11 @@ struct FakeDownload {
 }
 
 impl FakeDownloadClient {
+    /// The folder it saves new Downloads in; unknown until set.
+    pub fn set_save_path(&self, folder: PathBuf) {
+        lock(&self.downloads).save_path = Some(folder);
+    }
+
     /// Every `add` from now on fails with `error`, or works again with `None`.
     pub fn fail_adds(&self, error: Option<OperationError>) {
         lock(&self.downloads).add_error = error;
@@ -676,6 +682,10 @@ impl DownloadClient for FakeDownloadClient {
             .filter_map(|index| downloads.listed(&ClientDownloadId::new(format!("fake-{index}"))))
             .collect();
         future::ready(Ok(listed)).boxed()
+    }
+
+    fn save_path(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
+        future::ready(Ok(lock(&self.downloads).save_path.clone())).boxed()
     }
 
     fn finished_files(&self) -> BoxFuture<'_, Result<Vec<PathBuf>, OperationError>> {

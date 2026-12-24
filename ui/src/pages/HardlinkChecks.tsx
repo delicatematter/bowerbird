@@ -1,4 +1,4 @@
-// The Download client's check in setup: whether a file the client finished can be hard linked into each Media path.
+// The Download client's check in setup: whether each Media path takes files, and the client's can be hard linked into it.
 import { useRef, useState } from "react";
 import { call } from "../api";
 import { ButtonSecondary, type Asked } from "../button";
@@ -37,7 +37,7 @@ export function useHardlinks() {
   return { refusals, asked, running, run };
 }
 
-/** Drawn only for a Media path whose files would be copied: which, why, and how to fix it, in the Warning's words. */
+/** Drawn only for a Media path that takes no file, or whose files would be copied: which, why, and how to fix it, in the Warning's words. */
 export function HardlinkChecks({ hardlinks, edited }: { hardlinks: ReturnType<typeof useHardlinks>; edited: boolean }) {
   const { refusals, running, run } = hardlinks;
   if (refusals.length === 0) return running ? <Loading /> : null;

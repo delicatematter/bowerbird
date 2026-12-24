@@ -142,6 +142,11 @@ impl LinkRefusal {
                  client's files and they take their space twice. Keep downloads and media on a \
                  filesystem with hardlinks, such as ext4, XFS, Btrfs or ZFS."
             }
+            Self::Write => {
+                "Bowerbird cannot write to the media path, so it can put no files there. Give the \
+                 user that runs Bowerbird write access to that folder. If the folder is mounted \
+                 read-only, such as with :ro in Docker, remove that and restart Bowerbird."
+            }
         }
     }
 }
