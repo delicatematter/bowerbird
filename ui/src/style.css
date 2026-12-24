@@ -8658,7 +8658,8 @@ button.bin-button:active {
   grid-template-columns: minmax(0, 1fr) 22rem;
   gap: var(--space-3) var(--space-6);
   align-items: center;
-  min-height: 58px;
+  /* As tall with its reels as before its scan starts. */
+  min-height: calc(56px + 2 * var(--space-4) + 1px);
   /* The panel cuts the line over its first row. */
   margin-top: -1px;
   padding: var(--space-4) var(--space-6);
@@ -8667,15 +8668,24 @@ button.bin-button:active {
 .scan-paths > li:hover {
   background: var(--row-hover);
 }
-.counted-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
+/* One line, however wide: the cards that would wrap are not drawn. */
+.grid.one-line {
+  grid-template-columns: repeat(auto-fill, minmax(max(8.4rem, (100% - 7 * var(--space-7)) / 8), 1fr));
+  grid-template-rows: auto;
+  grid-auto-rows: 0;
+  row-gap: 0;
+  overflow: hidden;
 }
-.counted-bar > .bar {
-  flex: 0 0 140px;
-  height: 8px;
-  padding: 0;
+.scan-ended {
+  min-height: var(--control);
+}
+/* A show's plates stand above its card. */
+.scan-paths + .grid.one-line {
+  margin-top: var(--space-6);
+}
+.import-held {
+  display: block;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 45rem) {
   .scan-paths > li {
@@ -8686,14 +8696,13 @@ button.bin-button:active {
   margin-top: var(--space-7);
 }
 
-/* The film drawings (film.tsx): an import's reels and a Preview's strip. */
+/* The film drawings (film.tsx): the reels of a scan and an import, and a Preview's strip. */
 .reels,
 .film-strip {
   flex: none;
   display: block;
   height: 56px;
 }
-/* As wide as a scan's bar, so the counts beside both line up. */
 .reels {
   width: 140px;
 }

@@ -19,7 +19,7 @@ import { ResetIconButton } from "../icons";
 import { NotFound } from "../not-found";
 import { PageHead } from "../page-head";
 import type { Plan } from "../preview";
-import { Calculating, ImportReels } from "../film";
+import { Calculating, CountedReels, ImportReels } from "../film";
 import { PreviewDialog } from "../preview-dialog";
 import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
@@ -555,8 +555,9 @@ export function Components() {
             ))}
           </ul>
         </Part>
-        <Part name="ImportReels" from="film.tsx">
-          {[0, 1655, 3310].map((done) => (
+        <Part name="CountedReels, ImportReels" from="film.tsx">
+          <CountedReels share={0} words="412 files so far" />
+          {[1655, 3310].map((done) => (
             <ImportReels key={done} done={done} of={3310} unit="Title" />
           ))}
         </Part>

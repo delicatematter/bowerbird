@@ -10,7 +10,7 @@ use bowerbird_core::{
     RegistryError, date,
 };
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_library::{LibraryConfig, media_file, media_path_storage, onboarding};
+use bowerbird_library::{LibraryConfig, judge_again, media_file, media_path_storage, onboarding};
 use bowerbird_profiles::Profiles;
 use futures::StreamExt;
 use schemars::JsonSchema;
@@ -967,6 +967,10 @@ impl Shared {
             Err(failed) => Some(failed),
         };
         self.refuse_absent_paths(held_absent).await;
+        // Before the run ends: what a scan listed before its Title was made is that Title's now.
+        if let Err(error) = judge_again(&self.store, &self.bus, &self.library_config).await {
+            tracing::error!(%error, "judging the listed files again after an import failed");
+        }
         let counts = {
             let mut state = self.state.lock().await;
             state.running = false;

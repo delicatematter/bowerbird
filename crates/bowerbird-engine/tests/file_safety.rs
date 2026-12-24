@@ -2040,3 +2040,119 @@ async fn a_download_holding_only_a_program_keeps_the_held_film() {
         [(format!("films/{held}"), OLD.to_vec())]
     );
 }
+
+/// `library_adopt` at `path`, as the film, or as episode `at` of the show.
+async fn say_which(lib: &Lib, title_id: &TitleId, path: &str, at: Option<(u32, u32)>) {
+    let mut registry = lib.registry();
+    bowerbird_library::register(
+        &mut registry,
+        &lib.store,
+        &lib.bus,
+        &lib.library_config,
+        &lib.profiles,
+        lib.engine.library_scan(),
+        &Default::default(),
+        &bowerbird_wants::testing::no_remove_refused(),
+        &lib.engine.facts_of(),
+    )
+    .unwrap();
+    let title = title_id.clone();
+    let title = (lib.store.call(move |c| want::title(c, &title)).await).unwrap();
+    let input = json!({
+        "media_path_id": "films", "path": path, "profile_id": "up",
+        "kind": title.kind, "name": title.name, "year": title.year, "ids": title.ids,
+        "episode": at.map(|(season, number)| json!({ "season": season, "number": number })),
+    });
+    let adopted = common::call(&registry, "library_adopt", input).await;
+    assert_eq!(adopted["adopted"], json!([]), "{path}");
+}
+
+/// A video whose name does not say what it is, which a person says is a film or episode that
+/// holds a file: listed as its second copy, again at the next scan, and an upgrade of the held
+/// file leaves it (8.5).
+#[tokio::test]
+async fn a_second_copy_a_person_names_is_listed_and_survives_the_upgrade() {
+    let film = "Harbor Lights (2019)/Harbor Lights (2019) [WEBDL-720p].mkv";
+    let season = "Quiet Harbor (2019)/Season 01";
+    for (reason, copy, at) in [
+        (Unmatchable::NoYear, "Harbor Lights.mkv".to_owned(), None),
+        (Unmatchable::NoTitle, "_.mkv".to_owned(), None),
+        (
+            Unmatchable::NoEpisode,
+            format!("{season}/The Pilot.mkv"),
+            Some((1, 1)),
+        ),
+        (
+            Unmatchable::NoShowFolder,
+            "Quiet.Harbor.S01E01.720p.mkv".to_owned(),
+            Some((1, 1)),
+        ),
+    ] {
+        let lib = films();
+        let (title, own, release) = if at.is_some() {
+            let episodes = [(1, 1)];
+            let want = lib.matched_show("Quiet Harbor", 2019, "up", &episodes, None);
+            (want.await.title.id, OWN_E01, "Quiet.Harbor.S01E01")
+        } else {
+            let (title, _) = lib.film("Harbor Lights", 2019).await;
+            (title, film, "Harbor.Lights.2019")
+        };
+        lib.write(&format!("films/{own}"), OLD);
+        lib.scan().await;
+        let theirs = b"a second copy a person put here";
+        lib.write(&format!("films/{copy}"), theirs);
+        let scanned = lib.scan().await.unmatched_list;
+        let listed: Vec<_> = scanned
+            .iter()
+            .map(|u| (u.path.as_str(), u.reason))
+            .collect();
+        assert_eq!(listed, [(copy.as_str(), reason)]);
+
+        say_which(&lib, &title, &copy, at).await;
+        assert_eq!(lib.live().await, [format!("films:{own}")], "{reason:?}");
+        assert_eq!(extras(&lib.scan().await), [copy.as_str()], "{reason:?}");
+
+        lib.write("downloads/new.mkv", NEW);
+        let (job, steps) = lib.upgrade(&title, release, &["downloads/new.mkv"]).await;
+        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+        assert!(!lib.exists(own), "{own} stayed");
+        assert_eq!(lib.film_bytes(&copy), theirs, "{reason:?}");
+        assert_eq!(extras(&lib.scan().await), [copy.as_str()], "upgraded");
+    }
+}
+
+/// A second copy an older build recorded beside the held file: a scan takes it off the film and
+/// lists it, and an upgrade before any scan deletes only the film's first file.
+#[tokio::test]
+async fn a_second_copy_recorded_by_an_older_build_is_never_deleted_by_an_upgrade() {
+    for (scan_first, by_hand) in [(true, true), (false, true), (false, false)] {
+        let case = format!("scan_first {scan_first}, by_hand {by_hand}");
+        let lib = films();
+        let (title, part) = lib.dune_at(OLD_PATH).await;
+        let copy = "Dune.mkv";
+        let theirs = b"a second copy a person put here";
+        lib.write(&format!("films/{copy}"), theirs);
+        let second = lib.row("films", copy, &part).await;
+        lib.store
+            .call(move |c| {
+                Ok(c.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.by_hand', json(?2))
+                     WHERE id = ?1",
+                    (&second, by_hand.to_string()),
+                )?)
+            })
+            .await
+            .unwrap();
+        if scan_first {
+            assert_eq!(extras(&lib.scan().await), [copy], "{case}");
+            assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")], "{case}");
+        }
+
+        let (job, steps) = lib.upgrade_dune(&title).await;
+        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+        assert!(!lib.exists(OLD_PATH), "{case}: the first file stayed");
+        assert_eq!(lib.film_bytes(copy), theirs, "{case}");
+        assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{case}");
+        assert_eq!(extras(&lib.scan().await), [copy], "{case}");
+    }
+}

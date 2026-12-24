@@ -3866,6 +3866,8 @@ export type SeasonDeletion = {
 export type SeasonOnDisk = {
   bytes: number;
   episodes: number;
+  /** Their numbers. */
+  numbers: number[];
   /** Those of its files, highest first. */
   resolutions: Resolution[];
 };

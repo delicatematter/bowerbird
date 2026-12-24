@@ -20,11 +20,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::episode_matcher;
-use crate::film_matcher::is_main_video;
+use crate::film_matcher::{Unmatchable, is_main_video};
 use crate::found::StoredFound;
 use crate::library_config::LibraryConfig;
 use crate::library_scan::{
-    MediaPathUnmatched, no_library, no_media_path, read_unmatched, write_unmatched,
+    MediaPathUnmatched, Unmatched, no_library, no_media_path, read_unmatched, write_unmatched,
 };
 use crate::media_file::{self, Adopted, Joins, NewMediaFile};
 
@@ -261,7 +261,13 @@ impl Operation for LibraryAdopt {
                     media_file::record
                 };
                 let mut adopted = Vec::new();
+                let mut held = Vec::new();
                 for part_id in part_ids {
+                    // A second copy is listed beside the held file, as a scan lists it (8.5).
+                    if media_file::holds(&transaction, media_path_id, &part_id, &input.path, &[])? {
+                        held.push(part_id);
+                        continue;
+                    }
                     want::hold_part(&transaction, &part_id, Announced::Before)?;
                     let media_file_id = record(
                         &transaction,
@@ -289,6 +295,9 @@ impl Operation for LibraryAdopt {
                     });
                 }
                 settle(&transaction, media_path_id, &input.path)?;
+                if adopted.is_empty() {
+                    list_beside(&transaction, media_path_id, &input.path, held)?;
+                }
                 let (title, mut logged) = ask_for(&transaction, &input, &title_id, &adopted, by)?;
                 logged.extend(warn_not_imported(&transaction)?);
                 transaction.commit()?;
@@ -554,6 +563,157 @@ pub(crate) fn settle_held(
         if folders.into_iter().any(|at| listed.contains(at)) {
             settle(connection, media_path_id, &path)?;
         }
+    }
+    Ok(())
+}
+
+/// Lists the video at `path` as `extra_video` beside the files of `held_parts`, and of the Parts
+/// it was listed beside already.
+pub(crate) fn list_beside(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    mut held_parts: Vec<PartId>,
+) -> Result<(), StoreError> {
+    let at = (media_path_id.as_str(), path.as_str());
+    let listed = read_unmatched(
+        connection,
+        "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
+        at,
+    )?;
+    for part_id in listed.into_iter().flat_map(|row| row.held_parts) {
+        if !held_parts.contains(&part_id) {
+            held_parts.push(part_id);
+        }
+    }
+    connection.execute(
+        "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
+        at,
+    )?;
+    let extra = Unmatched {
+        path: path.clone(),
+        reason: Unmatchable::ExtraVideo,
+    };
+    let mut row = MediaPathUnmatched::new(media_path_id, &extra);
+    row.held_parts = held_parts;
+    write_unmatched(connection, &row)
+}
+
+/// Each listed `extra_video` with those of its Parts that still hold a file. A scan leaves it
+/// one, though its name alone may say less than the person who picked its film did.
+pub(crate) fn still_beside(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<Vec<(LibraryPath, Vec<PartId>)>, StoreError> {
+    let listed = read_unmatched(
+        connection,
+        "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1
+         AND json_extract(body, '$.reason') = 'extra_video'",
+        [media_path_id.as_str()],
+    )?;
+    let mut still = Vec::new();
+    for row in listed {
+        let mut held = Vec::new();
+        for part_id in row.held_parts {
+            if !media_file::live(connection, &part_id)?.is_empty() {
+                held.push(part_id);
+            }
+        }
+        if !held.is_empty() {
+            still.push((row.path, held));
+        }
+    }
+    Ok(still)
+}
+
+/// How many listed films and shows [`judge_again`] takes in one transaction.
+const JUDGED_AT_ONCE: usize = 300;
+
+/// Looks once more for the Title of each film and show the last scans listed as in none: an
+/// import may have made it since. Each file then joins it or is listed as a second copy, as at a
+/// scan.
+pub async fn judge_again(
+    store: &Store,
+    bus: &EventBus,
+    library_config: &LibraryConfig,
+) -> Result<(), OperationError> {
+    let Some(library) = library_config.library() else {
+        return Ok(());
+    };
+    let rows = store
+        .call(|connection| {
+            read_unmatched(
+                connection,
+                &format!(
+                    "SELECT path, body FROM library_unmatched
+                     WHERE json_extract(body, '$.reason') = 'not_imported' AND {NOT_IGNORED}
+                     ORDER BY media_path_id, path"
+                ),
+                [],
+            )
+        })
+        .await?;
+    let rows = tokio::task::spawn_blocking(move || {
+        (rows.into_iter())
+            .filter_map(|row| {
+                let folder = &library.media_path(&row.media_path_id)?.path;
+                // A scan takes out what is gone; until then the row stands.
+                let there = |path: &LibraryPath| folder.join(path.as_str()).is_file();
+                row.stored?
+                    .paths()
+                    .all(there)
+                    .then_some((row.media_path_id, row.path))
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+    for some in rows.chunks(JUDGED_AT_ONCE) {
+        let some = some.to_vec();
+        store
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                for (media_path_id, path) in &some {
+                    judge(&transaction, media_path_id, path)?;
+                }
+                Ok(transaction.commit()?)
+            })
+            .await?;
+    }
+    let logged = store
+        .call(|connection| {
+            let transaction = connection.transaction()?;
+            let logged = warn_not_imported(&transaction)?;
+            transaction.commit()?;
+            Ok(logged)
+        })
+        .await?;
+    for event in logged {
+        bus.publish(event);
+    }
+    Ok(())
+}
+
+fn judge(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<(), StoreError> {
+    // Read again: a scan or a person may have settled it since.
+    let Some(stored) = stored_at(connection, media_path_id, path)? else {
+        return Ok(());
+    };
+    let (films, shows) = stored.into_found(path);
+    let mut adoption =
+        media_file::adopt(connection, media_path_id, films, shows, Joins::Named, &[])?;
+    if !adoption.found.is_empty() {
+        return Ok(());
+    }
+    settle(connection, media_path_id, path)?;
+    for left in adoption.unmatched {
+        let mut row = MediaPathUnmatched::new(media_path_id, &left);
+        row.held_parts = adoption.held_parts.remove(&left.path).unwrap_or_default();
+        write_unmatched(connection, &row)?;
     }
     Ok(())
 }

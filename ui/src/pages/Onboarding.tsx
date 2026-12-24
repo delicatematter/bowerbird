@@ -7,7 +7,6 @@ import { ErrorBox, Loading, Spinner, toOperationError, type Loaded, useAction, u
 import { keptConnection } from "../compare-connection";
 import { useSecretList } from "../fields";
 import { GoActive } from "../go-active";
-import { IMPORTABLE } from "../import-rows";
 import { importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { inShadow } from "../nav";
@@ -228,17 +227,18 @@ function useStepsDone(
   const settings = useSettings();
   const secrets = useSecretList();
   const media = useMediaPaths();
-  const waiting = useLoad("library_unmatched:waiting", () => call<LibraryUnmatchedOutput>("library_unmatched", { reasons: [...IMPORTABLE], limit: 1 }), importChanged);
+  const waiting = useLoad("library_unmatched:waiting", () => call<LibraryUnmatchedOutput>("library_unmatched", { limit: 1 }), importChanged);
   const from = <T, U>(loaded: Loaded<T>, holds: (value: T) => U) => (loaded.status === "ready" ? holds(loaded.value) : undefined);
   const kept = from(settings, ({ values }) => from(secrets, (list) => ARR_SOURCES.some(({ source }) => !!keptConnection(values, list.secrets, source))));
   const given = !!arr.found || !!kept;
   const tools = toolsDone(client, from(state, ({ trackers }) => trackers));
-  // Nothing waits once every scan succeeded: Done without a visit.
-  const nothingLeft = from(media, ({ media_paths }) => (allScanned(media_paths) ? from(waiting, ({ total }) => total === 0) : false));
+  const scanned = from(media, ({ media_paths }) => allScanned(media_paths));
+  // Done without a visit.
+  const nothingLeft = from(waiting, ({ total }) => total === 0);
   const done = {
     import: arr.found ? true : kept === undefined ? undefined : from(imported, (run) => importDone(run, kept)),
     paths: from(state, (onboarding) => onboarding.media_paths > 0),
-    scan: from(imported, (run) => scanDone(run, given, nothingLeft, scanPassed)),
+    scan: from(imported, (run) => scanDone(run, given, scanned, nothingLeft, scanPassed)),
     client_and_trackers: tools.done,
   };
   return { done, half: tools.word, read: [state, imported, settings, secrets, media, waiting].every(({ status }) => status !== "loading") };

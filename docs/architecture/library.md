@@ -199,10 +199,12 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 
 ## Second copies, moved and replaced files
 
-### A Part that holds a file takes no second one from a scan
+### A Part that holds a file takes no second one from a scan or an import
 **Chose:** a new video for a film or episode that still holds a file is listed `extra_video`, not recorded. Its row stores the Parts that hold it, and `library_unmatched` reads both files' headers when listed, so a person can keep one (`file.keep`).
 - Held means a live row, in any Media path, that this scan did not find missing. So a copy kept in another root, like a 4K library beside an HD one, is listed too.
 - A multi-episode file is recorded only for its episodes that hold nothing. An episode whose own file went takes its multi-episode file, unless Radarr or Sonarr said the file is not that episode's.
+- `library_adopt` judges a file a person names by hand the same way, so a name that gives no year or episode is no way around it.
+- A by-hand second row an older build recorded goes back on the list at the next scan. An upgrade before that takes it off the Part and leaves the file.
 - A gone file that comes back stays gone for a Part that took another file, and is listed.
 - A file at a path where an upgrade retired the Part's file is still recorded: it is the old file put back.
 

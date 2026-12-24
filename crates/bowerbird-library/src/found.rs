@@ -37,6 +37,8 @@ pub struct FoundOnDisk {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SeasonOnDisk {
     pub episodes: u32,
+    /// Their numbers.
+    pub numbers: BTreeSet<u32>,
     pub bytes: u64,
     /// Those of its files, highest first.
     pub resolutions: Vec<Resolution>,
@@ -156,7 +158,10 @@ impl StoredFound {
     }
 
     /// As the scan found it, for `media_file::adopt`; a show's `folder` is its listed path.
+    /// Any ids found count as the folder's: looked for by name again, it joins only a Title
+    /// carrying them.
     pub(crate) fn into_found(self, folder: &LibraryPath) -> (Vec<FoundFilm>, Vec<FoundShow>) {
+        let folder_ids = (self.ids != ExternalIds::default()).then(|| self.ids.clone());
         if self.kind == Kind::Show {
             let episodes = (self.files.into_iter())
                 .map(|file| FoundEpisode {
@@ -172,7 +177,7 @@ impl StoredFound {
                 numbering: self.numbering,
                 name: self.name,
                 year: self.year,
-                folder_ids: None,
+                folder_ids,
                 episodes,
             };
             return (Vec::new(), vec![show]);
@@ -201,7 +206,7 @@ impl StoredFound {
                 },
             },
             ids: self.ids,
-            folder_ids: None,
+            folder_ids,
         };
         (vec![film], Vec::new())
     }
@@ -235,6 +240,7 @@ impl StoredFound {
             .map(|(season, (episodes, files))| {
                 let on_disk = SeasonOnDisk {
                     episodes: u32::try_from(episodes.len()).unwrap_or(u32::MAX),
+                    numbers: episodes.iter().map(|at| at.number).collect(),
                     bytes: files.iter().map(|file| file.bytes).sum(),
                     resolutions: resolutions(files.into_iter()),
                 };

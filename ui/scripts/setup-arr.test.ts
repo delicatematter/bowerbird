@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, answerRefused, arrInput, broughtWords, connected, carriesArr, filesNotFound, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, libraryWith, onlyOf, scanShown, scansToStart, shownFound, toConnect, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, broughtWords, connected, carriesArr, filesNotFound, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, libraryWith, onlyOf, posterMix, scanShown, scansToStart, shownFound, toConnect, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -94,17 +94,34 @@ test("what came from Radarr and Sonarr is said only when something did, one that
   for (const [name, films, shows, numbers] of cases) assert.deepEqual(broughtWords({ films, shows })?.match(/[\d,]*\d/g)?.map(String), numbers, name);
 });
 
-test("a scan's bar fills only against a known total", () => {
+test("the row of posters takes films and shows in turn, and one kind makes up for the other", () => {
+  const few = (letter: string, count: number) => Array.from({ length: count }, (_, at) => `${letter}${at}`);
+  const mix = (films: number, shows: number) => posterMix(few("f", films), few("s", shows), 8).join(" ");
+  assert.equal(mix(20, 20), "f0 s0 f1 s1 f2 s2 f3 s3");
+  assert.equal(mix(20, 1), "f0 s0 f1 f2 f3 f4 f5 f6");
+  assert.equal(mix(2, 20), "f0 s0 f1 s1 s2 s3 s4 s5");
+  assert.equal(mix(3, 2), "f0 s0 f1 s1 f2");
+  assert.equal(mix(0, 0), "");
+});
+
+test("the ended scans say what the Library holds, or what they found while it holds nothing", () => {
+  const numbers = (of: Parameters<typeof broughtIn>[0]) => broughtIn(of).match(/\d[\d,]*/g);
+  assert.deepEqual(numbers({ held: 6123, found: 6200, films: 1346, shows: 44 }), ["6,123", "1,346", "44"]);
+  assert.deepEqual(numbers({ held: 5, found: 5, films: 5, shows: 0 }), ["5", "5"], "no show");
+  assert.deepEqual(numbers({ held: 0, found: 12, films: 0, shows: 0 }), ["12"]);
+});
+
+test("a scan's reels wind only against a known total, and stand once it starts", () => {
   const path = { media_path_id: "films", held: { bytes: 0, files: 3, titles: 0 }, scanning: true };
   const last_scan = { at: "2026-12-23T10:00:00Z", adopted: 0, known: 0, unmatched: 0, gone: 0 };
-  const cases: [string, Parameters<typeof scanShown>, number, number[]][] = [
+  const cases: [string, Parameters<typeof scanShown>, number | undefined, number[]][] = [
     ["folders still listed", [{ ...path, progress: { files: 412 } }], 0, [412]],
     ["the total known", [{ ...path, progress: { files: 1300, done: 325 } }], 0.25, [325, 1300]],
     ["the stream is newer", [{ ...path, progress: { files: 10, done: 1 } }, { files: 10, done: 5 }], 0.5, [5, 10]],
     ["an empty folder", [{ ...path, progress: { files: 0, done: 0 } }], 0, [0, 0]],
     ["ended", [{ ...path, scanning: false, last_scan: { ...last_scan, files: 116 } }], 1, [116]],
     ["ended, by an older build", [{ ...path, scanning: false, last_scan }], 1, [3]],
-    ["not started", [{ ...path, scanning: false }], 0, []],
+    ["not started", [{ ...path, scanning: false }], undefined, []],
   ];
   for (const [name, given, share, numbers] of cases) {
     const shown = scanShown(...given);

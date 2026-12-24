@@ -199,13 +199,26 @@ export function broughtWords({ films, shows }: BroughtIn): string | undefined {
   return `Imported ${from.join(" and ")}. The disk is scanned too, to find files ${unknown} and check that the ones ${known} are there.`;
 }
 
-/** How far a Media path's scan is, for its bar; `live` is newer than its own numbers. A bar with no total stays empty. */
-export function scanShown(path: Scan & Pick<MediaPathStatus, "progress" | "held">, live?: ScanProgress): { share: number; running?: boolean; words: string } {
+/** Up to `most` posters, films and shows in turn as each list has them. One kind makes up what the other lacks. */
+export function posterMix<T>(films: T[], shows: T[], most: number): T[] {
+  const ofFilms = Math.min(films.length, Math.max(Math.ceil(most / 2), most - shows.length));
+  const [some, others] = [films.slice(0, ofFilms), shows.slice(0, most - ofFilms)];
+  return Array.from({ length: Math.max(some.length, others.length) }, (_, at) => [some[at], others[at]]).flat().filter((one) => one !== undefined);
+}
+
+/** What the Library holds once the scans and the import ended, a kind it has none of left out; what the scans found while it holds nothing. */
+export function broughtIn({ held, found, films, shows }: { held: number; found: number; films: number; shows: number }): string {
+  if (held === 0) return `Found ${wholeCountOf(found, "file")}`;
+  return [`Imported ${wholeCountOf(held, "file")}`, films > 0 && wholeCountOf(films, "film"), shows > 0 && wholeCountOf(shows, "show")].filter(Boolean).join(" · ");
+}
+
+/** How far a Media path's scan is; `live` is newer than its own numbers. `share` is absent until it starts, and 0 with no total known. */
+export function scanShown(path: Scan & Pick<MediaPathStatus, "progress" | "held">, live?: ScanProgress): { share?: number; words: string } {
   if (scanSucceeded(path)) return { share: 1, words: `${SCANNED_LABEL} · ${wholeCountOf(path.last_scan?.files ?? path.held.files, "file")}` };
-  if (!path.scanning) return { share: 0, words: "Queued" };
+  if (!path.scanning) return { words: "Queued" };
   const { files, done } = live ?? path.progress ?? { files: 0 };
-  if (done === undefined || done === null) return { share: 0, running: true, words: files > 0 ? `${wholeCountOf(files, "file")} so far` : "Scanning" };
-  return { share: files > 0 ? done / files : 0, running: true, words: `${wholeNumber(done)} of ${wholeCountOf(files, "file")}` };
+  if (done === undefined || done === null) return { share: 0, words: files > 0 ? `${wholeCountOf(files, "file")} so far` : "Scanning" };
+  return { share: files > 0 ? done / files : 0, words: `${wholeNumber(done)} of ${wholeCountOf(files, "file")}` };
 }
 
 type Scan = Pick<MediaPathStatus, "media_path_id" | "scanning" | "last_scan" | "refused">;

@@ -4,11 +4,11 @@ import { ButtonPrimary, ButtonSecondary } from "./button";
 import { ErrorBox, Loading, Poster, useLoad } from "./common";
 import { FieldError } from "./fields";
 import { useRefusal } from "./form-hold";
-import { guess, type Match } from "./import-rows";
+import { guess, inLibrary, type Match } from "./import-rows";
 import { Modal } from "./modal";
 import { Lengths } from "./pick";
 import { Segment, Segmented } from "./segmented";
-import type { Kind, LibraryUnmatchedOutput, MediaPathUnmatched, PartNumber, TitleMetadata, TitleSearchOutput } from "./types";
+import type { Found, Kind, LibraryUnmatchedOutput, MediaPathUnmatched, TitleSearchOutput } from "./types";
 import { isShow, kindWord, MATCHED_NOW, withoutYear } from "./words";
 
 const KINDS: Kind[] = ["film", "show"];
@@ -17,7 +17,7 @@ const KINDS: Kind[] = ["film", "show"];
 export function ImportMatchDialog(props: {
   row: MediaPathUnmatched;
   now: Match;
-  onChoose: (title: TitleMetadata, episode?: PartNumber) => void;
+  onChoose: (match: Match) => void;
   onClose: () => void;
 }) {
   const { row, now, onChoose, onClose } = props;
@@ -25,7 +25,7 @@ export function ImportMatchDialog(props: {
   const [kind, setKind] = useState<Kind>(isShow(read.kind) ? "show" : "film");
   const [typed, setTyped] = useState(read.name);
   const [name, setName] = useState(read.name);
-  const [picked, setPicked] = useState<TitleMetadata>();
+  const [picked, setPicked] = useState<Found>();
   const [season, setSeason] = useState(now.episode?.season.toString() ?? "");
   const [number, setNumber] = useState(now.episode?.number.toString() ?? "");
   useEffect(() => {
@@ -54,7 +54,7 @@ export function ImportMatchDialog(props: {
   const whole = /^\d+$/.test(season.trim()) && /^\d+$/.test(number.trim());
   const [refused, leave] = useRefusal(lone && !blank && !whole ? "Season and episode, each a whole number" : undefined, [season, number]);
   const heading = now.title ? "Change the match" : "Choose the match";
-  const choose = picked ?? (now.title && kind === now.title.kind ? now.title : undefined);
+  const choose: Match | undefined = picked ? { title: picked.title, ...inLibrary(picked.known) } : now.title && kind === now.title.kind ? { title: now.title, titleId: now.titleId } : undefined;
   return (
     <Modal label={heading} className="match-dialog" busy={found.status === "loading"} onClose={onClose}>
       <div className="dialog-head">
@@ -95,11 +95,12 @@ export function ImportMatchDialog(props: {
         {found.status === "ready" && found.value.length === 0 && name && <p className="tone-info">Nothing found</p>}
         {found.status === "ready" && (
           <div className="match-list">
-            {found.value.map(({ title: one, known }) => {
+            {found.value.map((result) => {
+              const { title: one, known } = result;
               const listed = held ? one.parts[0]?.running_minutes : undefined;
               const current = JSON.stringify(now.title?.ids) === JSON.stringify(one.ids);
               return (
-                <button key={JSON.stringify(one.ids)} type="button" className="match-row" aria-pressed={picked ? picked === one : current} onClick={() => setPicked(one)}>
+                <button key={JSON.stringify(one.ids)} type="button" className="match-row" aria-pressed={picked ? picked === result : current} onClick={() => setPicked(result)}>
                   <Poster url={one.poster} small />
                   <span>
                     <span className="type-control">{withoutYear(one.name, one.year)}</span>
@@ -121,7 +122,7 @@ export function ImportMatchDialog(props: {
       <div className="actions">
         <ButtonPrimary
           disabled={!choose || (lone && !blank && !whole)}
-          onClick={() => choose && onChoose(choose, lone && whole ? { season: Number(season), number: Number(number) } : undefined)}
+          onClick={() => choose && onChoose({ ...choose, sure: "picked", episode: lone && whole ? { season: Number(season), number: Number(number) } : undefined })}
         >
           Choose
         </ButtonPrimary>

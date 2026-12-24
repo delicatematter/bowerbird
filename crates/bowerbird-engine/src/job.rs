@@ -1475,6 +1475,18 @@ pub(crate) fn apply(
                     .any(|new| new.media_path_id == old.media_path_id && new.path == old.path)
         });
         placed.push(id.clone());
+        // A second copy stays on disk, listed beside the new file for a person to choose.
+        if let Some(guard) = &guard {
+            for copy in media_file::second_copies(transaction, &file.part_id, |old| {
+                old.id != id && guard.there(old)
+            })? {
+                let had = going.len();
+                going.retain(|old| old.id != copy.id);
+                if going.len() < had {
+                    media_file::let_go(transaction, &copy)?;
+                }
+            }
+        }
         let ids: Vec<MediaFileId> = going.iter().map(|old| old.id.clone()).collect();
         let mut gone = vec![id.clone()];
         // Taken over: `record` rewrote the live row at the same path.

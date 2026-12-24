@@ -89,9 +89,17 @@ test("a Radarr or Sonarr given leaves Import done, and Scan unmarked until its i
     ["read, waits for a folder", { ...idle, unseen }, false, "done", undefined],
     ["read, waits for a Media path", { ...idle, waits_for_path: true }, false, "done", undefined],
   ];
-  for (const [name, run, given, first, scan] of cases) assert.deepEqual([stepMark(importDone(run, given), true), stepMark(scanDone(run, given, true, false), true)], [first, scan], name);
-  assert.equal(stepMark(scanDone(idle, false, false, true), true), "skipped", "gone on with files left on disk");
-  assert.equal(stepMark(scanDone(idle, true, true, true), true), "skipped", "gone on with the import still to come");
+  for (const [name, run, given, first, scan] of cases) assert.deepEqual([stepMark(importDone(run, given), true), stepMark(scanDone(run, given, true, true, false), true)], [first, scan], name);
+  assert.equal(stepMark(scanDone(idle, true, true, true, true), true), "skipped", "gone on with the import still to come");
+});
+
+test("Scan is done once gone on from with issues left, and skipped while a scan has not succeeded", () => {
+  const idle = { running: false, unseen: [], finished_at: null, error: null, compared: null, waits_for_path: false };
+  const mark = (scanned: boolean, nothingLeft: boolean, passed: boolean) => stepMark(scanDone(idle, false, scanned, nothingLeft, passed), passed);
+  assert.equal(mark(true, false, true), "done");
+  assert.notEqual(mark(true, false, false), "done", "issues still to look at");
+  assert.equal(mark(true, true, false), "done", "nothing to look at");
+  assert.equal(mark(false, true, true), "skipped");
 });
 
 test("Scan skipped with folders to confirm stays skipped, and its mark still says so", () => {

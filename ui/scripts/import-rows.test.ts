@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adoptInput, asked, importFilterOf, isTicked, matchOf, needsMatch, noneUnticks, openTab, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type Listed, type Match, type SeasonAsk } from "../src/import-rows.ts";
+import { adoptInput, asked, heldAt, heldFiles, importFilterOf, isTicked, matchOf, needsMatch, noneUnticks, openTab, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type Listed, type Match, type SeasonAsk } from "../src/import-rows.ts";
 import type { TitleMetadata, TitleSearchOutput } from "../src/types.ts";
 
 const title = (kind: TitleMetadata["kind"], name: string, year: number, tmdb_id: number) => ({ kind, name, year, ids: { tmdb_id }, parts: [] }) as unknown as TitleMetadata;
@@ -116,13 +116,56 @@ test("a person's seasons and New episodes are what the import asks for", () => {
   assert.deepEqual([film?.seasons, film?.new_episodes], [undefined, undefined]);
 });
 
+const inLibrary = (episodes: [number | null, number | null][], files: [at: number, path: string][]) =>
+  ({
+    seasons: [{ parts: episodes.map(([season, number], at) => ({ id: `part_${at}`, season, number })) }],
+    media_files: files.map(([at, path]) => ({ part_id: `part_${at}`, media_path_id: "films", path })),
+  }) as unknown as Parameters<typeof heldFiles>[2];
+
+test("a film the Library holds names its file; one it only wants does not", () => {
+  assert.deepEqual(heldFiles(row("Heat", 1995), undefined, inLibrary([[null, null]], [[0, "Heat/a.mkv"]])), ["films/Heat/a.mkv"]);
+  assert.equal(heldFiles(row("Heat", 1995), undefined, inLibrary([[null, null]], [])), undefined);
+});
+
+test("a show's folder is held only when each episode in it is", () => {
+  const folder = (...numbers: number[]) => show({ aired: [], absolute: [], seasons: { 1: { numbers } } });
+  const held = inLibrary([[1, 1], [1, 2], [1, 3]], [[0, "Dark/1.mkv"], [1, "Dark/2.mkv"]]);
+  assert.deepEqual(heldFiles(folder(1, 2), undefined, held), ["films/Dark/1.mkv", "films/Dark/2.mkv"]);
+  assert.equal(heldFiles(folder(2, 3), undefined, held), undefined, "one of them is new");
+  assert.equal(heldFiles(folder(1, 9), undefined, held), undefined, "one the show does not have");
+  assert.equal(heldFiles(show({ aired: ["2017-12-01"], absolute: [], seasons: { 1: { numbers: [1] } } }), undefined, held), undefined, "one only an air date names");
+});
+
+test("a lone episode is the one a person gave, else the one its name gives", () => {
+  const lone = (path: string): Listed => ({ media_path_id: "films", path, reason: "no_show_folder" });
+  const held = inLibrary([[1, 1], [1, 2]], [[1, "Dark/2.mkv"]]);
+  assert.deepEqual(heldFiles(lone("Dark.S01E02.mkv"), undefined, held), ["films/Dark/2.mkv"]);
+  assert.equal(heldFiles(lone("Dark.S01E02.mkv"), { season: 1, number: 1 }, held), undefined);
+  assert.equal(heldFiles(lone("Dark.mkv"), undefined, held), undefined);
+});
+
+test("a row the Library holds already starts unticked, and a person's tick stands", () => {
+  const held: Match = { sure: "yes", title: heat, held: ["films/Heat/a.mkv"] };
+  assert.deepEqual([isTicked(held), isTicked(held, true)], [false, true]);
+  const known = (files: boolean) => matchOf({ titles: [{ title: heat, known: { held: files, title_id: "title_1" } }] as unknown as TitleSearchOutput["titles"], fit: { sure: "yes", ids: [{ tmdb_id: 949 }] } }).titleId;
+  assert.deepEqual([known(true), known(false)], ["title_1", undefined], "only one that holds a file is asked for its files");
+});
+
+test("several held files read as the folder they share", () => {
+  assert.equal(heldAt(["tv/Dark/1.mkv"]), "tv/Dark/1.mkv");
+  assert.equal(heldAt(["tv/Dark/S1/1.mkv", "tv/Dark/S2/1.mkv"]), "tv/Dark");
+  assert.equal(heldAt(["tv/Dark/S1/1.mkv", "tv/Dark/S1/2.mkv"]), "tv/Dark/S1");
+  assert.equal(heldAt(["tv/Dark/1.mkv", "tv/Dark 2/1.mkv"]), "tv");
+});
+
 test("with nothing to import the first tab with files opens, until a tab is asked for", () => {
   const opens = (address: string, all: number, match: number, left: number) => openTab(new URLSearchParams(address), { all, match, left });
   assert.equal(opens("unmatched", 0, 0, 2), "left");
   assert.equal(opens("unmatched", 0, 1, 2), "match");
   assert.equal(opens("unmatched", 3, 1, 2), "all");
   assert.equal(opens("unmatched=all", 0, 1, 2), "all");
-  assert.equal(opens("step=import", 0, 1, 2), "all", "setup opens on what it asks about");
+  assert.equal(opens("step=scan", 0, 0, 2), "left", "setup opens on what waits too");
+  assert.equal(opens("step=scan", 3, 0, 2), "all");
 });
 
 test("a reload keeps Import's tab and name filter, and the rest of the address", () => {
