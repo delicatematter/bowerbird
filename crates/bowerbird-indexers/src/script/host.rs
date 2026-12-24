@@ -2,7 +2,10 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use rhai::module_resolvers::DummyModuleResolver;
-use rhai::{AST, Array, CallFnOptions, Dynamic, Engine, EvalAltResult, Map, Position, Scope};
+use rhai::{
+    AST, Array, CallFnOptions, Dynamic, Engine, EvalAltResult, ImmutableString, Map,
+    NativeCallContext, Position, Scope,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -40,6 +43,37 @@ pub(crate) fn check_deadline() -> Result<(), Box<EvalAltResult>> {
         }
         _ => Ok(()),
     }
+}
+
+/// A host function's text would pass the string limit. Rhai measures a value only once it is made.
+pub(crate) fn too_long() -> Box<EvalAltResult> {
+    EvalAltResult::ErrorDataTooLarge("Length of string".to_owned(), Position::NONE).into()
+}
+
+/// Rhai's `replace`, measured before the text is made.
+fn replace(
+    engine: &Engine,
+    text: &mut ImmutableString,
+    find: &str,
+    with: &str,
+) -> Result<(), Box<EvalAltResult>> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    let found = text.matches(find).count();
+    let size = (text.len() - found * find.len()).saturating_add(found.saturating_mul(with.len()));
+    if size > engine.max_string_size() {
+        return Err(too_long());
+    }
+    *text = text.replace(find, with).into();
+    Ok(())
+}
+
+/// Rhai's `to_json`, its map measured before the text is made.
+fn to_json(engine: &Engine, map: Map) -> Result<String, Box<EvalAltResult>> {
+    let map = Dynamic::from_map(map);
+    engine.ensure_data_size_within_limits(&map)?;
+    Ok(rhai::format_map_as_json(&map.cast::<Map>()))
 }
 
 /// Rhai walks and drops a value by recursion, and none of its limits bounds how deep a Script
@@ -123,6 +157,29 @@ impl ScriptHost {
             .register_fn("sleep", |_: rhai::INT| unavailable("sleep"))
             .register_fn("sleep", |_: rhai::FLOAT| unavailable("sleep"))
             .register_fn("timestamp", || unavailable("timestamp"));
+        // Rhai's own again, which make their text before it is measured.
+        engine
+            .register_fn(
+                "replace",
+                |context: NativeCallContext, text: &mut ImmutableString, find: &str, with: &str| {
+                    replace(context.engine(), text, find, with)
+                },
+            )
+            .register_fn(
+                "replace",
+                |context: NativeCallContext, text: &mut ImmutableString, find: &str, with: char| {
+                    replace(context.engine(), text, find, &with.to_string())
+                },
+            )
+            .register_fn(
+                "replace",
+                |context: NativeCallContext, text: &mut ImmutableString, find: char, with: &str| {
+                    replace(context.engine(), text, &find.to_string(), with)
+                },
+            )
+            .register_fn("to_json", |context: NativeCallContext, map: Map| {
+                to_json(context.engine(), map)
+            });
         Self { engine, limits }
     }
 
@@ -228,5 +285,36 @@ pub(super) fn nests_deeper(value: &Dynamic, levels: usize) -> bool {
         map.values().any(deeper)
     } else {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Called apart from Rhai, which refuses the same texts, but only once they are made.
+    #[test]
+    fn a_text_past_the_size_limit_is_refused_before_it_is_made() {
+        let mut engine = Engine::new();
+        engine.set_max_string_size(100);
+        let sixty = || ImmutableString::from("a".repeat(60));
+        for (find, with, fits) in [
+            ("", "b", false),
+            ("a", "bb", false),
+            ("a", "b", true),
+            ("aa", "bbb", true),
+            ("x", "bbb", true),
+        ] {
+            let mut text = sixty();
+            let done = replace(&engine, &mut text, find, with).is_ok();
+            assert_eq!(done, fits, "{find:?} with {with:?}");
+        }
+        let map = |names: &[&str]| -> Map {
+            (names.iter())
+                .map(|name| ((*name).into(), sixty().into()))
+                .collect()
+        };
+        assert!(to_json(&engine, map(&["a"])).is_ok());
+        assert!(to_json(&engine, map(&["a", "b"])).is_err());
     }
 }

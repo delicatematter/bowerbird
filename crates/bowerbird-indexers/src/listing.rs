@@ -134,10 +134,19 @@ impl Hosts {
                     && (url.scheme() == "https" || own.is_some_and(|own| own.scheme() == "http")))
     }
 
-    /// The addresses these reach and `other` does not.
+    /// On the Tracker's own host, at another scheme or port than its `url` has. A Secret was
+    /// saved for that `url`, so a request here carries none.
+    pub fn off_own_address(&self, url: &Url) -> bool {
+        (self.own.as_ref())
+            .is_some_and(|own| own.host_str() == url.host_str() && own.origin() != url.origin())
+    }
+
+    /// The addresses these reach and `other` does not. Another own address counts, also where
+    /// `other` may ask it without a Secret.
     pub fn beyond(&self, other: &Self) -> Vec<String> {
+        let same = |own: &Url| (other.own.as_ref()).is_some_and(|o| o.origin() == own.origin());
         let own = (self.own.iter())
-            .filter(|own| !other.allow(own))
+            .filter(|own| !same(own))
             .map(|own| own.origin().ascii_serialization());
         let own_host = self.own.as_ref().and_then(Url::host_str);
         (self.hosts.iter())
@@ -165,6 +174,9 @@ impl Hosts {
 const MAX_NAME_CHARS: usize = 1_000;
 /// Room for a magnet with dozens of trackers.
 const MAX_LINK_BYTES: usize = 8_192;
+
+/// Far past any real category's name.
+const MAX_CATEGORY_CHARS: usize = 200;
 
 /// What a page's Listings are checked against.
 pub struct Contract<'a> {
@@ -388,9 +400,12 @@ impl Contract<'_> {
         let allowed = if magnet {
             self.magnet_keeps_markers_home(&link)
         } else {
+            let keyed = SecretMarker::names_in(&link).next().is_some();
             (self.access.fill_text(&link).ok())
                 .and_then(|filled| Url::parse(&filled).ok())
-                .is_some_and(|url| self.hosts.allow(&url))
+                .is_some_and(|url| {
+                    self.hosts.allow(&url) && !(keyed && self.hosts.off_own_address(&url))
+                })
         };
         // qBittorrent takes one link per line.
         if !allowed || link.contains(char::is_control) {
@@ -473,7 +488,14 @@ impl Contract<'_> {
             id.and_then(|id| u64::try_from(id).ok())
                 .filter(|&id| id > 0)
         };
-        let site_id = listing.site_id.map(SiteText::into_text);
+        // Left out whole: cut, two torrents could share one.
+        let site_id = (listing.site_id.map(SiteText::into_text))
+            .filter(|site_id| site_id.len() <= MAX_LINK_BYTES);
+        let category = (listing.category).map(|category| {
+            (category.chars().filter(|c| !c.is_control()))
+                .take(MAX_CATEGORY_CHARS)
+                .collect()
+        });
         Ok(Release {
             id: ReleaseId::with_site_id(self.indexer_id, &name, site_id.as_deref()),
             indexer_id: self.indexer_id.clone(),
@@ -496,7 +518,7 @@ impl Contract<'_> {
             info_hash,
             category_language: listing.language,
             added_dub: self.added_dub,
-            category: listing.category,
+            category,
             site_id,
         })
     }

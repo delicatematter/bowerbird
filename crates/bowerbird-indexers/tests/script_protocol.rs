@@ -19,8 +19,8 @@ use bowerbird_core::prometheus::PrometheusRecorder;
 use bowerbird_core::store::Store;
 use bowerbird_core::want::NotSearched;
 use bowerbird_core::{
-    Access, CallContext, Caller, ErrorKind, Event, EventBus, ExternalIds, Kind, OperationError,
-    Registry, SecretMarker,
+    Access, CallContext, Caller, DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind,
+    OperationError, Registry, SecretMarker,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
@@ -223,6 +223,8 @@ async fn keyed(
         .get("x-api-key")
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
+    let (_, port) = headers["host"].to_str().unwrap().rsplit_once(':').unwrap();
+    let link = format!("http://HOST:{port}/dl/1?passkey={}", urlencode(KEY));
     let query = record("keyed", (state, headers, query));
     if key.as_deref() != Some(KEY) || query.get("apikey").map(String::as_str) != Some(KEY) {
         return (
@@ -233,10 +235,7 @@ async fn keyed(
     }
     let mut echo = HeaderMap::new();
     echo.insert("x-echo", KEY.parse().unwrap());
-    let body = json!({
-        "you": KEY,
-        "link": format!("http://HOST/dl/1?passkey={}", urlencode(KEY)),
-    });
+    let body = json!({ "you": KEY, "link": link });
     (StatusCode::OK, echo, body.to_string())
 }
 
@@ -1613,12 +1612,13 @@ async fn indexer_test_answers_each_listing_with_secrets_as_markers() {
     );
     assert_eq!(listings[0]["read"], json!(["name", "link", "seeders"]));
     assert!(listings[0].get("dropped").is_none(), "{answer}");
+    let port = Url::parse(&run.url).unwrap().port().unwrap();
     let dropped = &listings[2]["dropped"];
     assert_eq!(dropped["reason"], "bad_link", "{answer}");
     assert_eq!(dropped["field"], "link", "{answer}");
     assert_eq!(
         dropped["value"],
-        "http://elsewhere.example/dl/1?passkey=⟦access:api_key:pct⟧"
+        format!("http://elsewhere.example:{port}/dl/1?passkey=⟦access:api_key:pct⟧")
     );
     let text = answer.to_string();
     assert!(!text.contains(KEY), "{text}");
@@ -1695,11 +1695,20 @@ fn a_link_off_the_hosts_is_dropped() {
 }
 
 /// https on its usual port on any host; plain http or another port only as the Tracker's
-/// own `url` has it.
+/// own `url` has it. On the Tracker's own host, a link that holds a Secret keeps to that `url`'s
+/// scheme and port.
 #[test]
 fn hosts_hold_the_scheme_and_port() {
     let hosts =
         |own: &str| Hosts::new(["cdn.example".to_owned()]).with_own(Url::parse(own).unwrap());
+    let indexer = IndexerId::new("x");
+    let access = Access::default().with("key", KEY);
+    let own_only = [
+        ("https://site.example:8443/", "https://site.example/dl"),
+        ("http://site.example/", "https://site.example/dl"),
+        ("http://site.example:81/", "http://site.example/dl"),
+        ("http://site.example:81/", "https://site.example/dl"),
+    ];
     for (own, url, allowed) in [
         ("https://site.example/", "https://site.example/dl", true),
         ("https://site.example/", "https://cdn.example/dl", true),
@@ -1733,10 +1742,33 @@ fn hosts_hold_the_scheme_and_port() {
             "http://site.example:82/dl",
             false,
         ),
+        ("http://site.example:81/", "http://site.example/dl", true),
+        ("http://site.example:81/", "https://site.example/dl", true),
         ("http://site.example/", "ftp://site.example/dl", false),
     ] {
-        let url = Url::parse(url).unwrap();
-        assert_eq!(hosts(own).allow(&url), allowed, "{url} for {own}");
+        let hosts = hosts(own);
+        let parsed = Url::parse(url).unwrap();
+        assert_eq!(hosts.allow(&parsed), allowed, "{url} for {own}");
+        let contract = Contract {
+            indexer_id: &indexer,
+            access: &access,
+            hosts: &hosts,
+            plain_params: &[],
+            added_dub: None,
+            feed: false,
+            counted: false,
+        };
+        let taken = |link: String| {
+            let listing = Listing {
+                name: Some("A".to_owned()),
+                link: Some(link),
+                ..Listing::default()
+            };
+            contract.check(vec![listing]).releases.len() == 1
+        };
+        assert_eq!(taken(url.to_owned()), allowed, "no key: {url} for {own}");
+        let keyed = allowed && !own_only.contains(&(own, url));
+        assert_eq!(taken(format!("{url}/{KEY}")), keyed, "{url} for {own}");
     }
 }
 
@@ -1931,6 +1963,40 @@ fn a_date_ahead_of_now_is_now_and_an_info_url_off_the_hosts_is_left_out() {
     );
     assert_eq!(releases[0].info_url.as_deref(), Some(own));
     assert_eq!(releases[1].info_url, None);
+}
+
+#[test]
+fn a_category_is_cut_and_a_site_id_past_its_limit_left_out() {
+    let indexer = IndexerId::new("x");
+    let hosts = Hosts::new(["tracker.example".to_owned()]);
+    let contract = Contract {
+        indexer_id: &indexer,
+        access: &Access::default(),
+        hosts: &hosts,
+        plain_params: &[],
+        added_dub: None,
+        feed: false,
+        counted: false,
+    };
+    let listing = |category: String, site_id: String| Listing {
+        name: Some("A".to_owned()),
+        link: Some("https://tracker.example/1".to_owned()),
+        category: Some(category),
+        site_id: Some(SiteText::Text(site_id)),
+        ..Listing::default()
+    };
+    let checked = contract.check(vec![
+        listing("é".repeat(200), "a".repeat(8_192)),
+        listing(format!("Films\n{}", "é".repeat(200)), "a".repeat(8_193)),
+    ]);
+    let [whole, cut] = &checked.releases[..] else {
+        panic!("{checked:?}");
+    };
+    assert_eq!(whole.category, Some("é".repeat(200)));
+    assert_eq!(cut.category, Some(format!("Films{}", "é".repeat(195))));
+    assert_eq!(whole.site_id, Some("a".repeat(8_192)));
+    assert_eq!(cut.site_id, None);
+    assert_eq!(cut.id, ReleaseId::of(&indexer, "A"));
 }
 
 /// An unsaved Indexer on the site, with `public-json`; each section of `more` over its own.
@@ -2164,11 +2230,16 @@ async fn a_saved_secret_goes_only_where_its_saved_tracker_does() {
     };
     let elsewhere = run.url.replace("127.0.0.1", "localhost");
     let proxied = moved(&run.url, json!({ "proxy": "http://127.0.0.1:1" }));
+    let usual_port = moved("http://127.0.0.1/", json!({}));
     for (part, why) in [
         (json!({ "adapter": wider }), "does not reach localhost"),
         (
             json!({ "tracker": moved(&elsewhere, json!({})) }),
             "does not reach http://localhost:",
+        ),
+        (
+            json!({ "tracker": usual_port }),
+            "does not reach http://127.0.0.1",
         ),
         (json!({ "tracker": proxied }), "uses another proxy"),
     ] {
@@ -2194,6 +2265,38 @@ async fn a_saved_secret_goes_only_where_its_saved_tracker_does() {
     let error = run.call("indexer_test", given).await.unwrap_err();
     assert!(error.message.contains("bad_link"), "{error:?}");
     assert_eq!(run.arrived.load(Ordering::SeqCst), 3, "sent as given");
+}
+
+/// The Tracker's own host at another port: no request, session or link takes a Secret there.
+#[tokio::test]
+async fn a_secret_goes_to_its_trackers_own_port_only() {
+    let ported = |yaml: &str| yaml.replace("url(feed.url, ", "url(\"http://127.0.0.1/\", ");
+    let run = Run::new(&[
+        ("keyed", &ported(KEYED)),
+        ("token", &ported(TOKENED)),
+        ("other", KEYED),
+    ])
+    .await;
+    let not_the_address = "http://127.0.0.1, which is not the Tracker's address";
+    for id in ["keyed", "tokened"] {
+        let error = run.indexer(id).feed_page(None).await.unwrap_err();
+        assert!(error.message.contains(not_the_address), "{id}: {error:?}");
+    }
+
+    let indexer = run.indexer("other");
+    let mut release = indexer.feed_page(None).await.unwrap().releases.remove(0);
+    let arrived = run.arrived.load(Ordering::SeqCst);
+    let access = Access::default().with("api_key", KEY);
+    for link in [
+        format!("http://127.0.0.1/file?k={KEY}"),
+        // Its key would go in a header.
+        "http://127.0.0.1/file".to_owned(),
+    ] {
+        release.link = DownloadLink::marked(&link, &access);
+        let error = indexer.fetch_link(&release).await.unwrap_err();
+        assert!(error.message.contains(not_the_address), "{error:?}");
+    }
+    assert_eq!(run.arrived.load(Ordering::SeqCst), arrived);
 }
 
 #[tokio::test]

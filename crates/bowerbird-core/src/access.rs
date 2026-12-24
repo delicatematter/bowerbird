@@ -67,9 +67,6 @@ impl Access {
             for encoding in Encoding::PERCENT {
                 spellings.push((encoding.spell(value), encoding));
             }
-            for escaped in escaped(value) {
-                spellings.push((escaped, Encoding::Plain));
-            }
             for (spelled, encoding) in spellings {
                 if !forms.iter().any(|(known, _)| *known == spelled) {
                     let marker = SecretMarker {
@@ -90,18 +87,36 @@ impl Access {
             if let Some(marker) = own {
                 out.push_str(marker);
                 rest = &rest[marker.len()..];
-            } else if let Some((spelled, marker)) = forms
-                .iter()
-                .find(|(spelled, _)| rest.starts_with(spelled.as_str()))
-            {
+            } else if let Some((spelled, marker)) = self.spelled_at(rest, &forms) {
                 out.push_str(&marker.to_string());
-                rest = &rest[spelled.len()..];
+                rest = &rest[spelled..];
             } else {
                 out.push(c);
                 rest = &rest[c.len_utf8()..];
             }
         }
         out
+    }
+
+    /// The longest value `text` starts with, in one of `forms` (the longest first) or escaped as
+    /// JSON or HTML does: how long it stands there, and its marker.
+    fn spelled_at(
+        &self,
+        text: &str,
+        forms: &[(String, SecretMarker)],
+    ) -> Option<(usize, SecretMarker)> {
+        let plain = (forms.iter())
+            .find(|(spelled, _)| text.starts_with(spelled.as_str()))
+            .map(|(spelled, marker)| (spelled.len(), marker.clone()));
+        let escaped = (self.values.iter())
+            .filter_map(|(name, value)| Some((escaped_len(text, value)?, name)))
+            .rev()
+            .max_by_key(|(length, _)| *length)
+            .map(|(length, name)| (length, SecretMarker::new(name)));
+        match (plain, escaped) {
+            (Some(plain), Some(escaped)) if escaped.0 > plain.0 => Some(escaped),
+            (plain, escaped) => plain.or(escaped),
+        }
     }
 
     /// The link with each marker replaced by its value, spelled as it was found. A marker
@@ -419,21 +434,63 @@ fn percent_encode_lower(text: &str) -> String {
         .collect()
 }
 
-/// `value` as a JSON string and as HTML text spell it, with and without the optional `\/`
-/// and in both ways the apostrophe is written.
-fn escaped(value: &str) -> [String; 5] {
-    let json = value.replace('\\', "\\\\").replace('"', "\\\"");
-    let html = (value.replace('&', "&amp;"))
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-    let quoted = html.replace('"', "&quot;");
-    [
-        json.replace('/', "\\/"),
-        json,
-        quoted.replace('\'', "&#39;"),
-        quoted.replace('\'', "&#x27;"),
-        html,
-    ]
+/// How much of the start of `text` is `value`, each character as it is or escaped as JSON or
+/// HTML may write it.
+fn escaped_len(text: &str, value: &str) -> Option<usize> {
+    let mut rest = text;
+    for wanted in value.chars() {
+        rest = match rest.strip_prefix(wanted) {
+            // A `\` or `&` in the value may also start its own escape: `\\`, `&amp;`.
+            Some(after) if !matches!(wanted, '\\' | '&') => after,
+            plain => match unescaped(rest) {
+                Some((c, after)) if c == wanted => after,
+                _ => plain?,
+            },
+        };
+    }
+    Some(text.len() - rest.len())
+}
+
+/// The character the JSON or HTML escape at the start of `text` stands for, and what follows.
+fn unescaped(text: &str) -> Option<(char, &str)> {
+    if let Some(escape) = text.strip_prefix('\\') {
+        if let Some((unit, rest)) = json_unit(text) {
+            // Past the first 65,536 characters JSON writes two halves.
+            let low = json_unit(rest);
+            let units = [Some(unit), low.map(|(low, _)| low)].into_iter().flatten();
+            let c = char::decode_utf16(units).next()?.ok()?;
+            let rest = if c.len_utf16() == 2 { low?.1 } else { rest };
+            return Some((c, rest));
+        }
+        let c = escape.chars().next()?;
+        return matches!(c, '"' | '\\' | '/').then(|| (c, &escape[1..]));
+    }
+    const NAMED: [(&str, char); 5] = [
+        ("&amp;", '&'),
+        ("&lt;", '<'),
+        ("&gt;", '>'),
+        ("&quot;", '"'),
+        ("&apos;", '\''),
+    ];
+    if let Some((name, c)) = NAMED.iter().find(|(name, _)| text.starts_with(name)) {
+        return Some((*c, &text[name.len()..]));
+    }
+    let number = text.strip_prefix("&#")?;
+    let (number, radix) = match number.strip_prefix(['x', 'X']) {
+        Some(hex) => (hex, 16),
+        None => (number, 10),
+    };
+    let end = number.find(|c: char| !c.is_digit(radix))?;
+    let rest = number[end..].strip_prefix(';')?;
+    let c = u32::from_str_radix(&number[..end], radix).ok()?;
+    Some((char::from_u32(c)?, rest))
+}
+
+/// The `\u002f` at the start of `text`, and what follows.
+fn json_unit(text: &str) -> Option<(u16, &str)> {
+    let hex = text.strip_prefix("\\u")?;
+    let digits = (hex.get(..4)).filter(|digits| digits.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    Some((u16::from_str_radix(digits, 16).ok()?, &hex[4..]))
 }
 
 /// A Download link with its markers filled: what goes on the wire, and nowhere else. No
@@ -549,6 +606,15 @@ mod tests {
             (r#"<b>a/b&amp;"c'+\d</b>"#, "<b>⟦access:key⟧</b>"),
             (r"<b>a/b&amp;&quot;c&#39;+\d</b>", "<b>⟦access:key⟧</b>"),
             (r"<b>a/b&amp;&quot;c&#x27;+\d</b>", "<b>⟦access:key⟧</b>"),
+            (
+                r#"{"k":"a\u002Fb\u0026\u0022c\u0027\u002b\\d"}"#,
+                r#"{"k":"⟦access:key⟧"}"#,
+            ),
+            (
+                "<b>a&#x2F;b&#38;&#034;c&apos;&#43;&#x5c;d</b>",
+                "<b>⟦access:key⟧</b>",
+            ),
+            (r"a/b&#38;", r"a/b&#38;"),
             ("k=a%2fb%26%22c%27%2b%5cd", "k=⟦access:key:pctl⟧"),
             (
                 "k=a%252fb%2526%2522c%2527%252b%255cd",
@@ -558,6 +624,12 @@ mod tests {
         for (raw, marked) in cases {
             assert_eq!(access.mark(raw), marked, "{raw}");
         }
+        let access_of = |value: &str| Access::default().with("key", value);
+        let astral = r#"["p\u00e9\ud83d\ude00!", "p\u00e9\ud83d!"]"#;
+        assert_eq!(
+            access_of("pé😀!").mark(astral),
+            r#"["⟦access:key⟧", "p\u00e9\ud83d!"]"#
+        );
         let lower = "k=a%2fb%26%22c%27%2b%5cd";
         assert_eq!(access.fill_text(&access.mark(lower)).unwrap(), lower);
     }

@@ -341,16 +341,16 @@ These hold for every Adapter. The numbers are in the contract's `limits`.
 
 | Limit | What happens |
 |---|---|
-| Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`, over https on its usual port. Plain http or another port works only as that `url` has it. A Secret is never part of the host. A request follows no redirect: the 3xx reaches `parse`. |
+| Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`, over https on its usual port. Plain http or another port works only as that `url` has it. On the host of the `url`, a Secret goes only to the scheme and port of the `url`. It is never part of the host. A request follows no redirect: the 3xx reaches `parse`. |
 | Secrets | The Adapter sees markers only, but for a user name the site's answer holds. `response.url` is the address as the Script wrote it. A Tracker names only Secrets under `tracker.<its id>.`. |
 | Headers | A request sets no `host`, `content-length`, `transfer-encoding` or `connection`: Bowerbird does. A link fetch carries the sign-in's cookie, or else the `Cookie` header of `feed_request`. If the link has no marker, it also carries the headers of `feed_request` that have one. A redirect to another host gets none of them. |
 | Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the Adapter's, else `limits.rate_limit`. It is written `{calls: 10/m, at_once: 5, daily: 1000/d}`; the `daily` count resets at 00:00 UTC. |
 | Proxy | A Tracker's `proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The Adapter never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |
 | Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Tracker's `pages_per_search`. A live `indexer_test` of an unsaved Tracker reads one. |
 | Sign-ins | At most `limits.sign_ins`, like `3/d`, counted by UTC day, besides the first after each start. A refused one is not tried again until a person acts (below). |
-| Each call | Operations, time, string and response sizes are capped, and a returned value nests at most 128 levels. Past one, the call fails. `html` refuses a page of more than `limits.html_elements` elements. There is no `sleep` and no clock. |
+| Each call | Operations, time, string and response sizes are capped, and a returned value nests at most 128 levels. Past one, the call fails. `html` refuses a page of more than `limits.html_elements` elements, and a regex is at most `limits.regex_text` long. There is no `sleep` and no clock. |
 | Cookies | A sign-in keeps at most 50, 8,000 bytes together. The `session_cookie` always has room. |
-| Listings | A Listing that breaks the contract is dropped and counted. A page with more than half dropped fails. A `published_at` in the future becomes now, and an `info_url` off the hosts is left out. |
+| Listings | A Listing that breaks the contract is dropped and counted. A page with more than half dropped fails. A `published_at` in the future becomes now, an `info_url` off the hosts is left out, and a `category` is cut to 200 characters. |
 | Errors | The Script's own error, or a limit hit, makes the Tracker failing (`changed`), with a Warning. A message is cut to 300 characters. |
 
 ## A site with a sign-in form

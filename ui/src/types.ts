@@ -147,6 +147,8 @@ export type AdapterContractLimits = {
   rate_limit: RateLimit;
   /** The most a regex may take compiled. */
   regex: Size;
+  /** The longest regex. */
+  regex_text: Size;
   /** The largest Site response body; a larger one fails the request. */
   response_body: Size;
   /** The most pages one search reads, unless the Tracker's `pages_per_search` says otherwise. */
