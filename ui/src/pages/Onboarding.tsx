@@ -183,7 +183,7 @@ function ShadowOn() {
     <>
       <ListHead title="Shadow Mode" />
       <p>
-        Shadow Mode is on: Bowerbird picks Releases and downloads nothing. Keep it on for a day, and see on the Compare page where its picks differ from those of Radarr and Sonarr. Then turn it off on that page.
+        Shadow Mode is on: Bowerbird picks Releases and downloads nothing. Keep it on for a day, and see on the Compare page where its picks differ from those of Radarr and Sonarr. Turn it off here, or later on the Compare page.
       </p>
       <p>
         <label className="check">

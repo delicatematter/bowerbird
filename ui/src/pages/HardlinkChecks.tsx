@@ -1,121 +1,82 @@
-// The Download client step's check: whether a file the client finished can be hard linked into each Media path.
+// The Download client's check in setup: whether a file the client finished can be hard linked into each Media path.
 import { useRef, useState } from "react";
 import { call } from "../api";
 import { ButtonSecondary, type Asked } from "../button";
-import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, Loading, toOperationError } from "../common";
-import { type Check, HardlinkWord } from "../folder-check";
-import { hardlinkReason, hardlinkRefusals, hardlinksSettled } from "../hardlink-check";
+import { hardlinkRefusals, type HardlinkFound } from "../hardlink-check";
 import { Help } from "../help";
+import { say } from "../notice";
 import { ListHead } from "../page-head";
-import { TableRow } from "../table-row";
-import { shownError } from "../words";
-import type { MediaPathCheckOutput, MediaPathListOutput, OperationError } from "../types";
+import { WARNING_CLOSED_LABEL, WARNING_KIND_LABEL, capitalized, shownError } from "../words";
+import type { MediaPathCheckOutput, MediaPathListOutput } from "../types";
 
-const COLUMNS: Columns = { name: "setup-hardlinks", widths: ["28%", null, "200px"] };
-
-type Listed = { id: string; path: string };
-export type Hardlinks = { listed: Listed[]; checks: Record<string, Check> };
-
-/**
- * `run` asks for every Media path and answers what it found; only the newest run shows, and the last answers stay drawn
- * meanwhile. `running` leaves out Check again, whose button shows its own.
- */
+/** `run` asks for every Media path; only the newest run counts, and the last refusals stay meanwhile. `running` leaves out Check again, whose button shows its own. */
 export function useHardlinks() {
-  const [found, setFound] = useState<Hardlinks>();
+  const [refusals, setRefusals] = useState<ReturnType<typeof hardlinkRefusals>>([]);
   const [running, setRunning] = useState(false);
-  const [error, setError] = useState<OperationError>();
   const [asked, setAsked] = useState(false);
   const latest = useRef(0);
-  const run = async (again = false): Promise<Hardlinks> => {
+  const run = async (again = false) => {
     const mine = ++latest.current;
     setAsked(true);
     setRunning(!again);
     try {
       const { media_paths } = await call<MediaPathListOutput>("media_path_list");
-      const listed = media_paths.map(({ media_path_id, path }) => ({ id: media_path_id, path }));
-      const checks = await Promise.all(
-        listed.map(({ id, path }) =>
-          call<MediaPathCheckOutput>("media_path_check", { path, media_path_id: id, hardlink: true }).catch(
-            (error: unknown): Check => ({ folder: false, failed: true, error: shownError(toOperationError(error).message) }),
-          ),
-        ),
+      const found = await Promise.all(
+        media_paths.map(async ({ media_path_id, path }): Promise<HardlinkFound> => {
+          const check = await call<MediaPathCheckOutput>("media_path_check", { path, media_path_id, hardlink: true }).catch((error: unknown) => ({ hardlink: undefined, error: shownError(toOperationError(error).message) }));
+          return { id: media_path_id, path, hardlink: check.hardlink, error: check.error };
+        }),
       );
-      const answer = { listed, checks: Object.fromEntries(listed.map(({ id }, at) => [id, checks[at] as Check])) };
-      if (mine === latest.current) {
-        setFound(answer);
-        setError(undefined);
-      }
-      return answer;
-    } catch (failed) {
-      if (mine === latest.current) setError(toOperationError(failed));
-      throw failed;
+      if (mine === latest.current) setRefusals(hardlinkRefusals(found));
+      return found;
     } finally {
       if (mine === latest.current) setRunning(false);
     }
   };
-  return { found, error, asked, running, run };
+  return { refusals, asked, running, run };
 }
 
+/** Drawn only for a Media path whose files would be copied: which, why, and how to fix it, in the Warning's words. */
 export function HardlinkChecks({ hardlinks, edited }: { hardlinks: ReturnType<typeof useHardlinks>; edited: boolean }) {
-  const { found, error, running, run } = hardlinks;
-  const settled = !error && (!found || hardlinksSettled(found.checks));
+  const { refusals, running, run } = hardlinks;
+  if (refusals.length === 0) return running ? <Loading /> : null;
   const again = (): Promise<Asked> =>
     run(true).then(
-      ({ checks }) => (hardlinksSettled(checks) ? { ok: true } : { ok: false, reason: hardlinkReason(checks) }),
+      (found) => {
+        if (hardlinkRefusals(found).length > 0) return { ok: false, reason: WARNING_KIND_LABEL.hardlink_refused };
+        // The block goes with its button and mark, so a Notice says it.
+        const unknown = found.find(({ hardlink }) => !hardlink || hardlink.state === "not_checked");
+        say(unknown ? { word: "Unchecked", name: "Hardlinks", answer: unknown.hardlink?.reason ?? unknown.error ?? undefined } : { word: capitalized(WARNING_CLOSED_LABEL.hardlink_refused) });
+        return { ok: true };
+      },
       (error: unknown) => ({ ok: false, reason: shownError(toOperationError(error).message) }),
     );
-  const refusals = found ? hardlinkRefusals(found.checks) : [];
-  const head = (
-    <>
-      Hardlinks <Help tip="storage.hardlinks" about="Hardlinks" />
-    </>
-  );
   return (
     <>
       <ListHead
-        title={head}
+        title={
+          <>
+            Hardlinks <Help tip="storage.hardlinks" about="Hardlinks" />
+          </>
+        }
         add={
-          <ButtonSecondary disabled={running || edited || settled} ask={again}>
+          <ButtonSecondary disabled={running || edited} ask={again}>
             Check again
           </ButtonSecondary>
         }
       />
-      {found && (
-        <ColumnTable columns={COLUMNS} className="stack import-table">
-          <thead>
-            <TableRow rowStyle="head">
-              <th>Media path</th>
-              <th>Folder</th>
-              <th>State</th>
-            </TableRow>
-          </thead>
-          <tbody>
-            {found.listed.map(({ id, path }) => (
-              <TableRow rowStyle="plain" key={id}>
-                <td className="row-name">{id}</td>
-                <td data-label="Folder">
-                  <code>{path}</code>
-                </td>
-                <td data-label="State">
-                  <span>
-                    <HardlinkWord folder={path} check={found.checks[id]} />
-                  </span>
-                </td>
-              </TableRow>
-            ))}
-          </tbody>
-        </ColumnTable>
-      )}
-      {running && <Loading />}
-      {error && !running && <ErrorBox error={error} />}
-      {refusals.length > 0 && !running && (
-        <ErrorBox>
-          {refusals.map((fix) => (
-            <p key={fix}>{fix}</p>
+      {refusals.map(({ fix, mediaPaths }) => (
+        <ErrorBox key={fix}>
+          {mediaPaths.map(({ id, path }) => (
+            <p key={id}>
+              <strong>{id}</strong> <code>{path}</code>
+            </p>
           ))}
+          <p>{fix}</p>
         </ErrorBox>
-      )}
+      ))}
+      {running && <Loading />}
     </>
   );
 }

@@ -5,7 +5,6 @@ import { BinButton } from "../bin";
 import { ButtonPrimary } from "../button";
 import { DraftProvider, SaveBar, SecretNamesUnder, useDraft } from "../fields";
 import { Refusals } from "../form";
-import { hardlinkRefusals } from "../hardlink-check";
 import { Help, HintScope } from "../help";
 import { useKeyColumn } from "../key-column";
 import { enterStays } from "../modal";
@@ -45,7 +44,7 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
     if (now === "ready") await hardlinks.run().catch(() => undefined);
     setChecking(false);
   };
-  const refused = ready && hardlinks.found !== undefined && hardlinkRefusals(hardlinks.found.checks).length > 0;
+  const refused = ready && hardlinks.refusals.length > 0;
   const set = (shown !== undefined && shown.client !== "off") || trackers > 0;
   return (
     <>
