@@ -5,6 +5,7 @@ import { agent, consent, setup, signIn, startOidc, type Checked } from "../auth"
 import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
 import type { SessionState, User } from "../types";
 import { FieldError } from "../fields";
+import { Help } from "../help";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
 import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 
@@ -60,7 +61,7 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
     <Card title="Set up Bowerbird">
       {state.password_sign_in && <SetupForm onDone={onDone} />}
       {state.oidc && state.password_sign_in && <p className="or muted">or</p>}
-      {state.oidc && <OidcButton provider={state.oidc} />}
+      {state.oidc && <OidcButton provider={state.oidc} offered={state.offers_oidc} />}
     </Card>
   );
 }
@@ -94,7 +95,7 @@ export function SignIn({ state, onDone }: { state: Checked; onDone: () => void }
     <Card title="Sign in">
       {state.oidcFailed && <ErrorBox error={{ kind: "unauthenticated", message: state.oidcFailed }} />}
       {state.password_sign_in && <SignInForm onDone={onDone} />}
-      {state.oidc && <OidcButton provider={state.oidc} />}
+      {state.oidc && <OidcButton provider={state.oidc} offered={state.offers_oidc} />}
     </Card>
   );
 }
@@ -122,15 +123,18 @@ function SignInForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-function OidcButton({ provider }: { provider: string }) {
+function OidcButton({ provider, offered }: { provider: string; offered: boolean }) {
   const [error, setError] = useState<OperationError>();
   const start = () => startOidc().catch((e: unknown) => setError(toOperationError(e)));
   return (
     <>
       {error && <ErrorBox error={error} />}
-      <button type="button" onClick={start}>
-        Sign in with {provider}
-      </button>
+      <div>
+        <button type="button" disabled={!offered} onClick={start}>
+          Sign in with {provider}
+        </button>{" "}
+        {!offered && <Help tip="auth.oidc_lets_nobody_in" about={`Sign in with ${provider}`} />}
+      </div>
     </>
   );
 }

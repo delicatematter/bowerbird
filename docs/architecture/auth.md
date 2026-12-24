@@ -58,7 +58,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Because:** a JSON body forces a CORS preflight, so a web page that someone on the network visits cannot claim a fresh install.
 
 ### Setup sets up no sign-in method
-**Chose:** the setup page offers an email and password, plus the OIDC button while OIDC is on. While `auth.password.enabled` is off it offers only the button. OIDC itself is set later, on Settings > Sign-in and Tokens.
+**Chose:** the setup page offers an email and password, plus the OIDC button while OIDC is on. The button is disabled while both lists are empty. While `auth.password.enabled` is off the page offers only the button, and it stays enabled: the refusal then says what to fill in. OIDC itself is set later, on Settings > Sign-in and Tokens.
 **Over:** a provider's settings on the setup page.
 **Because:** setup asks for as little as it can.
 

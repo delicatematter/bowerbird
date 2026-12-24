@@ -7882,6 +7882,8 @@ export type WarningListInput = {
 export type SessionState = {
   /** The bearer Session was made by OIDC: only such a one turns password sign-in off. */
   by_oidc: boolean;
+  /** The OIDC button on the setup and sign-in pages can be pressed. */
+  offers_oidc: boolean;
   /** The OIDC provider's name, when OIDC sign-in is on. */
   oidc: string | null;
   /** A password signs in, and may be set (`auth.password.enabled`). */

@@ -157,6 +157,7 @@ export const HINTS: Record<string, string> = {
   "auth.password_off": "Sign in with {provider} to turn it off.",
   "auth.password_needs_oidc": "Turn OIDC on first.",
   "auth.oidc_off": "Sign in with a password to turn it off.",
+  "auth.oidc_lets_nobody_in": "Lets nobody in until settings allow an email or domain.",
   "auth.oidc_needs_name": "Set server.public_url in Advanced first.",
   "server.lets_encrypt_needs_name": "Set server.public_url first.",
   "users": "The people who may sign in.",
