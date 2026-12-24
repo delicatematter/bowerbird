@@ -4,17 +4,21 @@
 use crate::common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadState, MetadataSource, PartMetadata, ReleaseDates,
-    TitleMetadata,
+    TitleMetadata, TitleQuery,
 };
-use bowerbird_core::{ErrorKind, Event, ExternalIds, Kind, PartState};
+use bowerbird_core::{ErrorKind, Event, ExternalIds, Kind, OperationError, PartState};
 use bowerbird_engine::EngineSettings;
 use common::{Rig, World, hd};
+use futures::FutureExt;
+use futures::future::BoxFuture;
 use serde_json::json;
+use tokio::sync::Notify;
 
 /// A source that knows only Dune.
 fn dune() -> Arc<dyn MetadataSource> {
@@ -76,6 +80,91 @@ async fn a_want_added_between_rounds_is_matched_at_once() {
     .await
     .expect("matched before the next poll");
     assert_eq!(json!(matched.id), added["id"]);
+}
+
+/// Knows Dune by name and by id. The first lookup by id waits for the test.
+struct Held {
+    source: FakeMetadataSource,
+    lookups: AtomicU32,
+    looking: Notify,
+    open: Notify,
+}
+
+impl MetadataSource for Held {
+    fn search<'a>(
+        &'a self,
+        query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        self.source.search(query)
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        kind: Kind,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        async move {
+            if ids.tmdb_id == Some(HERON) && self.lookups.fetch_add(1, Ordering::Relaxed) == 0 {
+                self.looking.notify_one();
+                self.open.notified().await;
+            }
+            self.source.lookup(kind, ids).await
+        }
+        .boxed()
+    }
+
+    fn requests_sent(&self) -> u64 {
+        0
+    }
+}
+
+const HERON: u64 = 7;
+
+/// The loop that matches Wants by their ids holds up none known by name, whose wake the round
+/// would spend for nothing; the round leaves the Wants with an id to it.
+#[tokio::test]
+async fn a_want_by_name_is_matched_while_another_is_looked_up_by_its_id() {
+    let heron = TitleMetadata {
+        ids: ExternalIds {
+            tmdb_id: Some(HERON),
+            ..ExternalIds::default()
+        },
+        ..TitleMetadata::new(Kind::Film, "Heron", Some(2020))
+    };
+    let source = Arc::new(Held {
+        source: FakeMetadataSource {
+            titles: vec![metadata(), heron],
+        },
+        lookups: AtomicU32::new(0),
+        looking: Notify::new(),
+        open: Notify::new(),
+    });
+    let rig = Rig::with(World::new(), hd(), |plugins| {
+        plugins.metadata_source = source.clone();
+    });
+    let add = json!({"kind": "film", "name": "Heron", "year": 2020,
+        "ids": {"tmdb_id": HERON}, "profile_id": "hd"});
+    let by_id = rig.call("want_add", add).await;
+    let mut matching = Box::pin(rig.engine.match_named_at(common::now()));
+    tokio::select! {
+        ended = &mut matching => panic!("ended before the lookup: {ended:?}"),
+        () = source.looking.notified() => {}
+    }
+
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "hd"});
+    let by_name = rig.call("want_add", add).await;
+    rig.engine.pace().await;
+    let matched = async |want: &serde_json::Value| {
+        let got = rig.call("want_get", json!({"want_id": want["id"]})).await;
+        got["want"]["matched"] == true
+    };
+    assert!(matched(&by_name).await, "by name, in this round");
+    assert!(!matched(&by_id).await, "by id, still looked up");
+
+    source.open.notify_one();
+    matching.await.unwrap();
+    assert!(matched(&by_id).await, "by id, once looked up");
+    assert_eq!(source.lookups.load(Ordering::Relaxed), 1, "asked once");
 }
 
 /// The add from search wakes the worker, which matches first; the page's `want_match`
