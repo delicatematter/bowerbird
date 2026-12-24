@@ -99,7 +99,7 @@ impl Operation for ScheduleRunNow {
     const NAME: &'static str = "schedule_run";
     const DESCRIPTION: &'static str = "Start a run of a Schedule now, on or off. Answers at \
         once; schedule_list shows its outcome when it ends, and a run that did something logs a \
-        schedule_ran Event. Its next run stays as it was. Refused while the Schedule runs.";
+        schedule_ran Event. Its next run is one full `when` later. Refused while the Schedule runs.";
     type Input = ScheduleIdInput;
     type Output = ScheduleRun;
 

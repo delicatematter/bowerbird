@@ -30,9 +30,10 @@ test("turning a season on or off in the picker keeps the seasonless Parts", () =
   assert.deepEqual(seasonToggled(on, 2, false).selection, { seasons: [1], seasonless: true });
 });
 
-test("Choose seasons starts from the seasons not held whole, without the specials", () => {
-  const at = (season: number, held = false) => ({ season, number: 1, held });
+test("Choose seasons starts from every season, without the specials", () => {
+  const at = (season: number, number = 1) => ({ season, number });
   const all: Scope = { selection: "all", future: true };
-  const chosen = chosenStart(all, [at(3), at(0), at(1, true), at(2, true), { season: 2, number: 2 }]);
-  assert.deepEqual(chosen, { selection: { seasons: [2, 3] }, future: true });
+  const episodes = [at(3), at(0), at(1), at(2), at(2, 2)];
+  assert.deepEqual(chosenStart(all, episodes), { selection: { seasons: [1, 2, 3] }, future: true });
+  assert.deepEqual(chosenStart({ ...all, specials: true }, episodes).selection, { seasons: [0, 1, 2, 3] });
 });

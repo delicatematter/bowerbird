@@ -44,8 +44,6 @@ import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, stateAsked, switchedOn, tr
 
 const BASE = "tracker";
 
-/** An added Tracker is searched for what is missing alone; Organize searches what is held (BEHAVIORS.md 3.2). */
-
 type Section = keyof typeof SECTIONS;
 
 const TITLES: Record<Section, string> = {

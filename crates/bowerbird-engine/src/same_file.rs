@@ -39,14 +39,18 @@ impl PlacedFrom {
         })
     }
 
-    /// The very torrent: by hash, or by its Tracker's id or name for it.
+    /// The very torrent: by hash, or by its Tracker's id for it. By its Tracker's name for it only
+    /// while a listed size is not known: the same name at another size is a new encode.
     fn is(&self, release: &Release) -> bool {
         let hashed = self.info_hash.is_some() && self.info_hash == release.info_hash;
         hashed
             || (self.indexer_id.as_ref() == Some(&release.indexer_id)
                 && match (&self.site_id, &release.site_id) {
                     (Some(kept), Some(listed)) => kept == listed,
-                    _ => self.name.eq_ignore_ascii_case(&release.name),
+                    _ => {
+                        self.bytes.zip(release.bytes).is_none()
+                            && self.name.eq_ignore_ascii_case(&release.name)
+                    }
                 })
     }
 }

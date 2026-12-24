@@ -3031,11 +3031,19 @@ pub(crate) fn ask_every(connection: &Connection, title_id: &TitleId) -> Result<(
 }
 
 /// Forgets the Title's picks for an ask for the best again, but a running pick's: its Job
-/// marks its Parts picked again when it places, so the mark stays while it runs.
+/// marks its Parts picked again when it places, so the mark stays while it runs. A recorded
+/// Shadow choice places nothing: it stands for the file, and is forgotten like one.
 pub(crate) fn forget_picks(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
     let mut kept = HashSet::new();
     for row in running(connection)? {
-        if row.job.title_id == *title_id && row.job.picked {
+        if row.job.title_id != *title_id || !row.job.picked {
+            continue;
+        }
+        if row.job.stage == Stage::Fetch && row.job.shadowed_at.is_some() {
+            let mut record = read(connection, &row.job.id)?;
+            record.picked = false;
+            write(connection, &record)?;
+        } else {
             kept.extend(row.job.part_ids);
         }
     }

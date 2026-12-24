@@ -3522,15 +3522,18 @@ fn set_scope(
     (moves, except): (Moves, &[PartId]),
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
     let mut want = read_want(connection, id)?;
+    let before = want.scope();
     // A canceled Want holds no Part, though its cancel left the held ones `available`: they
     // join only when this Scope names them.
-    let moves = if want.scope().is_empty() {
+    let moves = if before.is_empty() {
         Moves::Both
     } else {
         moves
     };
-    // Set whole, it is a person's Scope: what it leaves out, they left out.
-    if moves == Moves::Both {
+    // Set whole, it is a person's Scope: what it leaves out, they left out. One that only adds
+    // leaves out nothing that was in it.
+    let only_adds = !before.is_empty() && *scope == before.widened(scope);
+    if moves == Moves::Both && !only_adds {
         want.held_scope = false;
     }
     want.keep_canceled(scope);
@@ -7760,8 +7763,8 @@ pub(crate) struct WantRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canceled_scope: Option<Scope>,
     /// Its Scope was made from the seasons its Title held ([`held_scope`]) and no person has set
-    /// it whole since, so nobody left out the Parts outside it (4.4). A widen keeps it, as it
-    /// only adds. A record from an older build reads false: a person's Scope.
+    /// anything out of it since, so nobody left out the Parts outside it (4.4). A change that only
+    /// adds keeps it. A record from an older build reads false: a person's Scope.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held_scope: bool,
     /// An import made it and its Title is not matched yet: what the match finds missing is

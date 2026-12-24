@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::config::merge::{CHANGED_SINCE, merge};
 use crate::field::{Field, Shape, fields_of};
 use crate::settings::{Effective, Origin, SETTINGS_FILE, SettingsError};
 
@@ -174,6 +175,17 @@ impl SavedSettings {
     /// nothing. The file itself is read at a start only. Blocks on file I/O.
     pub fn prepare(
         &self,
+        set: BTreeMap<String, Value>,
+        reset: Vec<String>,
+    ) -> Result<Prepared, Vec<ValidationError>> {
+        self.prepare_onto(&BTreeMap::new(), set, reset)
+    }
+
+    /// [`Self::prepare`], with each key in `was` read as given there: only what the save changes
+    /// of it is set, and one changed since is refused at that key.
+    pub fn prepare_onto(
+        &self,
+        was: &BTreeMap<String, Value>,
         mut set: BTreeMap<String, Value>,
         reset: Vec<String>,
     ) -> Result<Prepared, Vec<ValidationError>> {
@@ -186,6 +198,20 @@ impl SavedSettings {
         let all = fields(&next);
         let keys: Vec<String> = set.keys().chain(&reset).cloned().collect();
         let mut errors = Vec::new();
+        for (key, was) in was {
+            let now = path_of(&next.configured, key).unwrap_or(&Value::Null);
+            if let Some(value) = set.get_mut(key) {
+                match merge(was, value, now) {
+                    Ok(merged) => *value = merged,
+                    Err(clashes) => errors.extend((clashes.iter()).map(|clash| {
+                        let dot = if clash.is_empty() { "" } else { "." };
+                        ValidationError::new(format!("{key}{dot}{clash}"), CHANGED_SINCE)
+                    })),
+                }
+            } else if now != was && reset.contains(key) {
+                errors.push(ValidationError::new(key, CHANGED_SINCE));
+            }
+        }
         for (key, value) in &mut set {
             if let Some(field) = find(&all, key) {
                 next.take_own_secrets(field, key, value);

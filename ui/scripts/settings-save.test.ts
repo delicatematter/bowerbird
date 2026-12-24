@@ -3,7 +3,7 @@
 // settings_save. Keys are real ones; the server side is `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chosen, draftItem, itemChanges, itemsLeft, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
+import { chosen, draftItem, itemChanges, itemsLeft, draftRead, readLeft, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
 import { withAt } from "../src/tree.ts";
 import type { Field } from "../src/types.ts";
 
@@ -54,7 +54,7 @@ test("the count is of rows: the Relay switch's two keys are one, and so is a Sec
 test("a choice drafts the option picked, and the empty option unsets it", () => {
   const level = field("server.log_level", "choice", { choices: ["debug", "info", "warn", "error", "fatal"], default: "info" });
   const picked = draftSetting({}, level.key, chosen("debug"), "info");
-  assert.deepEqual(settings(picked), { values: { "server.log_level": "debug" }, reset: [], config: [], secrets: {} });
+  assert.deepEqual(settings(picked), { values: { "server.log_level": "debug" }, reset: [], was: {}, config: [], secrets: {} });
 });
 
 test("a Span is sent as typed, trimmed; typed back to the saved value it is no change, and a reset resets", () => {
@@ -63,7 +63,7 @@ test("a Span is sent as typed, trimmed; typed back to the saved value it is no c
   assert.deepEqual(settings(typed).values, { "pruning.keep_jobs": "30d" });
   assert.deepEqual(settings(draftSetting(typed, jobs.key, fromText(jobs, "90d"), "90d")).values, {});
   const reset = draftSetting({}, jobs.key, undefined, "30d");
-  assert.deepEqual(settings(reset), { values: {}, reset: ["pruning.keep_jobs"], config: [], secrets: {} });
+  assert.deepEqual(settings(reset), { values: {}, reset: ["pruning.keep_jobs"], was: {}, config: [], secrets: {} });
 });
 
 test("a Frequency is sent as typed; emptied, a nullable one is unset", () => {
@@ -112,4 +112,19 @@ test("a number typed as words stays words", () => {
   assert.equal(fromText(pages, " 5 "), 5);
   assert.equal(fromText(pages, "five"), "five");
   assert.equal(fromText(pages, ""), null);
+});
+
+test("a save names what each setting read when its edits began, whatever was saved since", () => {
+  const key = "engine.min_seeders";
+  const began = draftRead({}, key, 2, 1);
+  const more = draftRead(began, key, 3, 5);
+  assert.deepEqual(saveInput({ [key]: 3 }, {}, {}, more).was, { [key]: 1 });
+  assert.deepEqual(draftRead(more, key, 5, 5), {}, "back at what is saved, nothing is drafted");
+  assert.deepEqual(draftRead({}, key, undefined, 5), { [key]: 5 }, "a reset");
+  assert.deepEqual(draftRead({}, key, 2, undefined), { [key]: null }, "a key that was unset");
+  assert.deepEqual(draftRead({ [key]: null }, key, 3, 5), { [key]: null }, "unset when its edits began");
+  assert.deepEqual(readLeft({ [key]: 1, "pruning.keep_jobs": 7 }, { [key]: 2 }), { "pruning.keep_jobs": 7 }, "edited while a save of another was out");
+  const group = draftRead(draftRead({}, "tmdb.rate_limit.at_once", 5, 20), "tmdb.rate_limit", null, { at_once: 20 });
+  assert.deepEqual(group, { "tmdb.rate_limit": { at_once: 20 } }, "the group stands for its keys");
+  assert.equal(draftRead(group, "tmdb.rate_limit.at_once", 5, 20), group);
 });

@@ -42,7 +42,7 @@ impl Parser for FilmParser {
             several_tracks: stated.several_tracks,
             quality,
             revision: quality::revision(&full),
-            hardcoded_subs: hardcoded_subs(&group.blanked(&cleaned)),
+            hardcoded_subs: hardcoded_subs(&tags),
             group: group.name,
             extras,
             ..ParsedRelease::default()
@@ -390,9 +390,10 @@ fn honorific(before: &str) -> bool {
 }
 
 /// Only the words that mean burned in: a language followed by `SUB` or `SUBS` (`HUNSUB`,
-/// `ENGSUBS`) names a subtitle track that can be turned off.
-pub(crate) fn hardcoded_subs(name: &Blanked) -> Option<HardcodedSubs> {
-    name::tokens(name.as_str()).fold(None, |found, token| match token.to_lowercase().as_str() {
+/// `ENGSUBS`) names a subtitle track that can be turned off. `tags` is what follows the title,
+/// which may hold such a word itself.
+pub(crate) fn hardcoded_subs(tags: &Blanked) -> Option<HardcodedSubs> {
+    name::tokens(tags.as_str()).fold(None, |found, token| match token.to_lowercase().as_str() {
         "hc" | "subbed" | "hardsub" | "hardsubs" => Some(HardcodedSubs::Generic),
         "korsub" | "korsubs" => Some(HardcodedSubs::Tagged(token.to_owned())),
         _ => found,

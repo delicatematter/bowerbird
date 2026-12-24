@@ -40,7 +40,6 @@ import { offers } from "./want-actions";
 import { STATES } from "./states";
 import type {
   ExternalIds,
-  PartNumber,
   Found,
   Kind,
   Scope,
@@ -63,6 +62,7 @@ import {
   kindWord,
   errorWords,
   isShow,
+  titleWantState,
   withoutYear,
 } from "./words";
 
@@ -410,7 +410,7 @@ function ResultRow(props: {
     ) : (
       <StatePill state="searching" label={WANTED_LABEL} />
     );
-  else if (wanted) state = <StatePill state={wanted} />;
+  else if (wanted) state = <StatePill state={titleWantState(wanted, !!known?.held)} />;
   else if (known?.held) state = <StatePill state="available" />;
   else {
     addable = true;
@@ -486,8 +486,6 @@ export function AddDialog(props: {
   profileId?: string;
   /** The Title holds files, so a pick of another Profile replaces `profileId` (BEHAVIORS 1.4). */
   holdsFiles?: boolean;
-  /** Episodes in the Library, from the Title page. */
-  held?: PartNumber[];
   onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string) => Promise<Saved>;
   onClose: () => void;
   adding: boolean;
@@ -518,8 +516,7 @@ export function AddDialog(props: {
   // Kept with what it was listed for: another season or Profile lists other Releases.
   const [taken, setTaken] = useState<{ listed: string; name: string }>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
-  const held = props.held ?? [];
-  const episodes = episodesOf(looked?.title.parts ?? [], held);
+  const episodes = episodesOf(looked?.title.parts ?? []);
   const { wanted, skipped } = scopeSplit(scope, episodes);
   const boxes = Object.entries(NUMBERING_TAGS).map(([tag, words]) => ({
     tag,

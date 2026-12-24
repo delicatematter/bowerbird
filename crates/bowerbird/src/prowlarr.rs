@@ -175,10 +175,17 @@ async fn trackers_follow_the_prowlarr_connected() {
     let input = json!({"indexer_id": "harbor", "feed": true});
     call(&app, "indexer_test", input).await;
 
+    // A site that goes and comes back is no added Tracker (BEHAVIORS.md 3.2): its feed stays read.
+    let read = "INSERT INTO feed (indexer_id, body) VALUES ('harbor', '{}')";
+    let stored = app.store.call(move |c| Ok(c.execute(read, [])?));
+    assert_eq!(stored.await.unwrap(), 1);
     prowlarr.lock().unwrap().indexers = json!([indexer(2, "Lantern"), indexer(3, "Quay")]);
     let run = sync(&app).await;
     assert_eq!(run["outcome"], "2 Trackers, 1 added, 1 removed", "{run}");
     assert_eq!(trackers(&app).await, ["Lantern", "Quay"]);
+    let kept = "SELECT count(*) FROM feed WHERE indexer_id = 'harbor'";
+    let kept = (app.store).call(move |c| Ok(c.query_row(kept, [], |r| r.get::<_, u32>(0))?));
+    assert_eq!(kept.await.unwrap(), 1);
     let secrets = || async {
         let listed = call(&app, "secret_list", json!({})).await;
         let listed = listed["secrets"].as_array().cloned().unwrap();

@@ -5160,7 +5160,8 @@ impl Engine {
     /// than it. Judged again when what it was judged from changed ([`JudgedFrom`]): no longer
     /// taken, it ends `canceled`; still taken, its step is written again when it reads
     /// otherwise, and it lets go of the Parts it no longer takes. New alternatives judge it
-    /// too, so they can also end it. `None` while nothing holds.
+    /// too, so they can also end it. A picked one only ever ends on such a file. `None` while
+    /// nothing holds.
     async fn shadow_waits(
         &self,
         running: &JobRow,
@@ -5198,13 +5199,17 @@ impl Engine {
                 vec![step],
             )));
         }
+        // A pick is the person's (BEHAVIORS.md 4.9): what a feed brought stays an alternative, for
+        // when they ask for the best again (`job::forget_picks`).
+        if job.picked {
+            return Ok(None);
+        }
         let from = JudgedFrom {
             profile: (title.profile_id.clone())
                 .and_then(|id| Some((id.clone(), self.inner.plugins.profiles.get(&id).ok()?))),
             files: files.into_iter().flatten().collect(),
         };
-        let stale =
-            !job.picked && (self.inner.judged_from.lock().await.get(&job.id)) != Some(&from);
+        let stale = (self.inner.judged_from.lock().await.get(&job.id)) != Some(&from);
         if !stale && running.alternatives.is_empty() {
             return Ok(None);
         }
@@ -5216,9 +5221,7 @@ impl Engine {
             .await;
         // Kept on an error too, so the same warning does not repeat every round. Kept before
         // the transition is stored: a failed write waits for a change or the next start.
-        if !job.picked {
-            (self.inner.judged_from.lock().await).insert(job.id.clone(), from);
-        }
+        (self.inner.judged_from.lock().await).insert(job.id.clone(), from);
         let unchanged = || Transition {
             alternatives: Alternatives::Drop(seen.clone()),
             ..ended(
@@ -5257,10 +5260,6 @@ impl Engine {
                     vec![judged_step, step],
                 )
             }));
-        }
-        // A pick is the person's, not the rules': only a better alternative moves it.
-        if job.picked {
-            return Ok((!seen.is_empty()).then(unchanged));
         }
         if chosen.outcome != StepOutcome::Accepted {
             let mut step = NewStepResult::new(

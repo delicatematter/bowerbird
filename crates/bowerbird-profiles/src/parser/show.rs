@@ -68,7 +68,7 @@ impl Parser for ShowParser {
             several_tracks: stated.several_tracks,
             quality,
             revision: quality::revision(&full),
-            hardcoded_subs: film::hardcoded_subs(&group.blanked(&cleaned)),
+            hardcoded_subs: film::hardcoded_subs(&tail),
             group: group.name,
             seasons: found.seasons,
             numbers: found.numbers,

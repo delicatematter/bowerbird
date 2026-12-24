@@ -293,7 +293,7 @@ fn app(
     let adapters = bowerbird_indexers::Adapters::new(
         config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
     );
-    config.delete_with::<bowerbird_indexers::Adapter>(|connection, id| {
+    config.delete_with::<bowerbird_indexers::Adapter>(|connection, id, _| {
         bowerbird_indexers::delete_fixtures(
             connection,
             &bowerbird_core::id::AdapterId::new(id.as_str()),
@@ -310,6 +310,13 @@ fn app(
         bowerbird_indexers::validate_indexer(adapters.clone()),
         bowerbird_indexers::needs_name,
     )?;
+    // A site Prowlarr drops and lists again is not one a person added again (BEHAVIORS.md 3.2).
+    config.delete_with::<bowerbird_indexers::Tracker>(|connection, id, by| {
+        if by == bowerbird_engine::OWN {
+            return Ok(());
+        }
+        bowerbird_engine::forget_feed(connection, &bowerbird_core::id::IndexerId::new(id.as_str()))
+    });
     let trackers_on_disk = config.clone();
     let trackers_saved = indexers.clone();
     let built = Arc::new(bowerbird_indexers::Indexers::new(

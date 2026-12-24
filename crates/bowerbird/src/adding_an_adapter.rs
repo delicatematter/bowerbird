@@ -418,6 +418,71 @@ async fn a_new_trackers_feed_is_read_at_once() {
     assert_eq!(reads(), 2, "a start reads it");
 }
 
+/// BEHAVIORS.md 3.2: a Tracker removed and added again is an added one, so everything missing is
+/// searched for again. One switched off and on is not.
+#[tokio::test]
+async fn a_tracker_removed_and_added_again_starts_the_search_of_what_is_missing() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (_relay, sources) = crate::relay_source::project_relay().await;
+    let app = crate::app_with_sources(dir.path(), sources);
+    let films = dir.path().join("films");
+    std::fs::create_dir_all(&films).expect("films folder");
+    crate::onboarding_steps::save_media_paths(&app.registry, &[("films", &films)]).await;
+    let film = json!({"kind": "film", "name": "Made Up Film", "ids": {"tmdb_id": 9300001}});
+    let want = call(&app, "want_add", film).await;
+    let matching = json!({"want_id": want["id"], "tmdb_id": 9300001});
+    call(&app, "want_match", matching).await;
+    // Missing as an import leaves it, so no first search of its own is due.
+    let found_missing = app.store.call(|c| {
+        let ids: Vec<bowerbird_core::id::PartId> = c
+            .prepare("SELECT id FROM part")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        bowerbird_wants::want::found_missing(c, &ids)
+    });
+    found_missing.await.expect("stored");
+
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let recorded = input("adapter_check", &adapter, SITE);
+    let secrets = input("settings_save secrets", &adapter, SITE);
+    let body = recorded["responses"][0]["response"]["body"].as_str();
+    let key = secrets["secrets"]["tracker.example.api_key"].as_str();
+    let (url, _) = stand_in(
+        body.expect("a body").to_owned(),
+        key.expect("the key").to_owned(),
+    )
+    .await;
+    let mut added = input("settings_save", &adapter, &url);
+    added["secrets"] = secrets["secrets"].clone();
+    added["config"][1]["item"]["rate_limit"] = json!({"calls": "6000/m", "at_once": 100});
+    let mut off = added.clone();
+    off["config"][1]["item"]["enabled"] = json!(false);
+    let removed = json!({"config": [{"kind": "tracker", "id": "example", "item": null}]});
+    let mut now = bowerbird_core::date::now_seconds();
+    for (step, save, searches) in [
+        ("added", &added, 1),
+        ("switched off", &off, 0),
+        ("switched on", &added, 0),
+        ("removed", &removed, 0),
+        ("added again", &added, 1),
+    ] {
+        let saved = call(&app, "settings_save", save.clone()).await;
+        assert_eq!(saved["errors"], json!([]), "{step}: {saved}");
+        now += 60;
+        app.schedules.run_due_at(now).await.expect("runs");
+        let listed = call(&app, "task_list", json!({})).await;
+        let queued: Vec<&Value> = (listed["items"].as_array().expect("tasks").iter())
+            .filter(|task| {
+                task["change"]["kind"] == "title.search_missing" && task["state"] == "queued"
+            })
+            .collect();
+        assert_eq!(queued.len(), searches, "{step}: {listed:#}");
+        for task in queued {
+            call(&app, "task_cancel", json!({"task_id": task["id"]})).await;
+        }
+    }
+}
+
 /// The sign-in section: its `login` on a page with a CAPTCHA, and on the redirect a good
 /// sign-in answers.
 #[tokio::test]
