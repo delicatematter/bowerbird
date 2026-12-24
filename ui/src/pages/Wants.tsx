@@ -154,7 +154,7 @@ function StateCounts({ counts, shown, onShow }: { counts: Counts; shown: Shown; 
   );
 }
 
-const WANT_COLUMNS: Columns = { name: "wants", widths: [null, "130px", "120px", "150px", "290px", "130px"] };
+const WANT_COLUMNS: Columns = { name: "wants", widths: [null, "130px", "120px", "150px", "290px", "130px"], narrow: [null, "19%", "12%", "13%", "18%", "17.5%"] };
 
 /** A row per Want, the columns a person sorts and scans by; a running Download on a line of its own under it. */
 function WantTable({ wants }: { wants: ListedWant[] }) {

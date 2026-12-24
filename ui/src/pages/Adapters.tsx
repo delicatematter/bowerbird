@@ -152,7 +152,7 @@ function AddAdapter({ choices, onClose }: { choices: ShippedAdapter[]; onClose: 
   );
 }
 
-const ADAPTER_COLUMNS = { name: "adapters", widths: ["200px"] };
+const ADAPTER_COLUMNS = { name: "adapters", widths: ["200px", null, null], narrow: ["24%", "24%", "15%"] };
 
 type Columns = { usedBy: boolean; saved: boolean };
 

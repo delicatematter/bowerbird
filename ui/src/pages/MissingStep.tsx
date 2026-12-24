@@ -11,7 +11,7 @@ import { addressOf } from "../wants-filter";
 import { countOf, nameAndYear } from "../words";
 import { importRunChanged, loadImport } from "./ArrStep";
 
-const COLUMNS: Columns = { name: "setup-missing", widths: [null, "170px", "230px", "170px"] };
+const COLUMNS: Columns = { name: "setup-missing", widths: [null, "170px", "230px", "170px"], narrow: [null, "120px", "215px", "140px"] };
 const ALONE: Columns = { name: "setup-missing-alone", widths: [null, "170px"] };
 const NOT_MATCHED_WANTS = addressOf({ name: "", shown: "not_matched", sort: "state" });
 const CAUSE: Record<OnlyHere, string> = { not_found: "Not on disk", not_theirs: "Imported from disk" };

@@ -15,7 +15,7 @@ import type { FolderLooked, ImportFolderCheckOutput, ImportRescanOutput, UnseenF
 import { FOLDERS_TO_CONFIRM, countOf, shownError } from "../words";
 import { ARR_SOURCES } from "./ArrStep";
 
-const COLUMNS: Columns = { name: "setup-unseen", widths: ["32%", null, "200px", "170px"] };
+const COLUMNS: Columns = { name: "setup-unseen", widths: ["32%", null, "200px", "170px"], narrow: ["24%", null, "130px", "130px"] };
 
 /** How long typing rests before a folder is checked and kept. */
 const PAUSE = 400;

@@ -236,7 +236,7 @@ The search is never narrower than its placeholder. A long account name gives way
 **Because:** tabs and Add sat in a different place on each page.
 
 ### A list keeps fixed columns
-**Chose:** `ColumnTable` (`ui/src/columns.tsx`) sets every column's width but one, which takes the rest. Use it for a list drawn as several tables, such as a show's seasons, and for one whose cells change width from row to row, such as Activity's Feeds. Below 900 px a show's episodes stack.
+**Chose:** `ColumnTable` (`ui/src/columns.tsx`) sets every column's width but one, which takes the rest. Use it for a list drawn as several tables, such as a show's seasons, and for one whose cells change width from row to row, such as Activity's Feeds. Below 900 px a show's episodes stack. From 45rem to 75rem, a list whose set widths leave the last one too little takes its `narrow` widths. At 45rem and below, every `.stack` table shows a row as labeled lines.
 **Over:** columns sized to their content; set widths on every list.
 **Because:** the same button sat at a different place in each season. One table already lines up its own rows, and a set width can cut a value, so other lists do without.
 **Revisit if:** a set width cuts a value people need; then widen that column.
