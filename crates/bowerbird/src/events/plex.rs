@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use bowerbird_core::id::PlexServerId;
 use bowerbird_core::title::imdb_id;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     ConfigKind, ExternalIds, Reached, ValidationError, WatchHistory, WatchedEpisode, WatchedFilm,
     WatchedShow, url_field,
@@ -280,6 +281,9 @@ impl Plex {
         let request = self.request(&address)?;
         let response = (self.http.send(request).await).map_err(|error| error.to_string())?;
         let status = response.status();
+        if refuses_the_key(status) {
+            return Err(UNAUTHORIZED.to_owned());
+        }
         if !status.is_success() {
             return Err(format!("{path} answered {status}"));
         }

@@ -171,7 +171,7 @@ export const HINTS: Record<string, string> = {
   "jellyfin_sink.api_key": "In Jellyfin: Dashboard → API Keys.",
   "connections.plex_server": "With Sync watch data on, reads when each film and show was last played.",
   "reached.down": "It gave no answer, or an error, at this address.",
-  "reached.refused": "It refused the key.",
+  "reached.refused": "Unauthorized",
   "reached.wrong_app": "Another app answered at this address.",
   "reached.off": "No `api_key` is set.",
 

@@ -141,7 +141,14 @@ async fn the_api_key_reaches_the_site_and_nothing_else() {
     };
     let indexers = new_indexers();
     let mut registry = Registry::default();
-    bowerbird_indexers::register(&mut registry, &indexers, &EventBus::default(), 10).unwrap();
+    bowerbird_indexers::register(
+        &mut registry,
+        &indexers,
+        &EventBus::default(),
+        10,
+        Arc::new(|_| Box::pin(async {})),
+    )
+    .unwrap();
     let call = |name: &'static str, input: Value| {
         let registry = &registry;
         async move {

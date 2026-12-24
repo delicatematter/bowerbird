@@ -145,8 +145,7 @@ A feed brings only the newest Releases. The site is never searched, so something
 | Answer | Meaning |
 |---|---|
 | `releases` has entries | It fits. Try one `query` too, unless the Adapter is RSS Feed. Then go to [step 4](#step-4-save-it) |
-| `signed out: ...` with the site's own words about the key | The kind is right and the key is wrong. Check the key with the person |
-| `signed out: the site sent its sign-in page: ...` | The site refused the key, or has no such API and sends every stranger to its sign-in page. Without the signs above, it is the second |
+| `Unauthorized` | The kind is right and the key is wrong, or the site has no such API and sends every stranger to its sign-in page. `indexer_response` shows which. For a wrong key, check it with the person |
 | `the site said: HTTP 404` | Not this kind, or the wrong `path` |
 | `the site changed: the feed links to pages, not downloads` | The address must be made again, with download links |
 | `the site changed: not a Torznab feed`, `not an RSS feed`, `no data list`, `no data.data list`, `no results list`, or `not JSON` | Not this kind |
@@ -363,14 +362,14 @@ headers: #{ Cookie: "harbor=" + access("cookie") },
 - The same Cookie header goes with the torrent file's link.
 - Bowerbird does not keep a new cookie the site sends. If the site changes it at every page, this way does not work.
 
-A cookie expires. In `parse`, the page for strangers must throw `signed_out`, with words that tell the person what to do:
+A cookie expires. In `parse`, the page for strangers must throw `signed_out`:
 
 <!-- example: cookie expired -->
 ```rhai
-throw signed_out("the cookie has expired. Sign in to the site in your browser, and copy it again");
+throw signed_out("the cookie has expired");
 ```
 
-They then see a Warning with the Tracker's name and `signed out`. The name opens the Tracker's page in Settings > Trackers. It says Refused there, with your words behind the question mark. They paste the new value into Cookie and save. Test on that page tries it at once. The Warning closes at the next check of the newest list that works.
+They then see a Warning with the Tracker's name and `Unauthorized`. The name opens the Tracker's page in Settings > Trackers. They paste the new value into Cookie and press Connect, which saves and tries it at once. If it works, the Warning closes.
 
 Tell the person this when you add the Tracker, and that signing out in the browser often ends the cookie too.
 
@@ -840,9 +839,9 @@ If the person would rather not give you the keys, save the Adapter alone ([step 
 | `the Adapter asked for https://..., which is not one of its hosts` | Add the host to `hosts`, or build the address from `feed.url` |
 | `the Adapter's request takes a Secret to https://..., which is not the Tracker's address` | Build the address from `feed.url`. If the site moved, change the Tracker's `url` and give its keys again |
 | `the site set no harbor cookie` | The sign-in did not work, or `session_cookie` has the wrong name. `indexer_response` shows that a cookie was set, not its name. If you are not sure of the name, leave `session_cookie` out |
-| `signed out: sign-in refused: ...`, twice the same | The sign-in is [held](#a-site-with-a-sign-in-form). The second call sent nothing |
-| `signed out`, on a Tracker with a pasted cookie that worked before | The cookie has expired. The person [copies a new one](#a-site-where-only-a-person-can-sign-in). Do not change the script |
-| `signed out: the site ended a fresh session` | The sign-in worked but `parse` still thinks you are a stranger. Check what it looks for |
+| `Unauthorized`, twice the same, on a Tracker with a sign-in form | The sign-in is [held](#a-site-with-a-sign-in-form). The second call sent nothing |
+| `Unauthorized`, on a Tracker with a pasted cookie that worked before | The cookie has expired. The person [copies a new one](#a-site-where-only-a-person-can-sign-in). Do not change the script |
+| `Unauthorized`, and `indexer_response` shows a sign-in that worked | The sign-in worked but `parse` still thinks you are a stranger. Check what it looks for |
 | ``the Adapter's `search` does not list show`` | Nothing was sent. Add the kind to `search` if the site has it |
 | `its Adapter reaches a new host: give this Tracker's Secrets again` | The save adds a host for a Tracker that has its keys. Ask the person for the keys and give them in `secrets`, or ask them to save the Adapter on its page |
 | `not HTML an Adapter can read: more than ... elements` | Ask the site for fewer rows on a page |

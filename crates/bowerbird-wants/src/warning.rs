@@ -19,6 +19,7 @@ use bowerbird_core::id::{
 use bowerbird_core::part;
 use bowerbird_core::plugin::{ClientState, LinkRefusal, MetadataSourceName, ReleaseDates};
 use bowerbird_core::words;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     DiskFault, Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
     WarningAnswer, WarningKind, Word, date,
@@ -767,7 +768,8 @@ fn close_about_source(
 /// Raises the Indexer's `indexer_failing`, or rewords the open one to `error`, its
 /// latest failure: one per Indexer, raised when it started failing. Logs
 /// `warning_raised` in the caller's transaction; `None` when the open one already says
-/// so. A refusal's `error` already leads with `reason`, so it is not said twice.
+/// so. A refusal's `error` already leads with `reason`, so it is not said twice, and
+/// [`UNAUTHORIZED`] is the whole reason.
 pub fn indexer_failing(
     connection: &Connection,
     indexer_id: &IndexerId,
@@ -775,7 +777,8 @@ pub fn indexer_failing(
     error: &str,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let subject = Subject::Indexer(indexer_id.clone());
-    let message = if error.starts_with(&format!("{reason}: ")) {
+    let reason = if error == UNAUTHORIZED { error } else { reason };
+    let message = if error == reason || error.starts_with(&format!("{reason}: ")) {
         format!("{indexer_id}: {error}")
     } else {
         format!("{indexer_id}: {reason}: {error}")

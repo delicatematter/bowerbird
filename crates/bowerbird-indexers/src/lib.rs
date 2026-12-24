@@ -56,7 +56,8 @@ pub use listing::{
 pub use operations::{
     AdapterList, AdapterListOutput, IndexerResponse, IndexerResponseInput, IndexerResponseOutput,
     IndexerTest, IndexerTestInput, IndexerTestOutput, ListedAdapter, ListedTracker, QuotaToday,
-    SignInHoldClear, SignInHoldClearInput, TrackerList, TrackerListOutput, register,
+    SignInHoldClear, SignInHoldClearInput, TrackerList, TrackerListOutput, TrackerWorkedOf,
+    register,
 };
 pub use recent_responses::{RecentResponse, RecentResponses};
 pub use recorded::{

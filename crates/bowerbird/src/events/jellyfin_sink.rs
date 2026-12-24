@@ -360,6 +360,9 @@ impl Jellyfin {
         }
         let response = self.http.send(request).await?;
         let status = response.status();
+        if refuses_the_key(status) {
+            return Err(SinkError::Unauthorized);
+        }
         if !status.is_success() {
             return Err(SinkError::Status(status));
         }

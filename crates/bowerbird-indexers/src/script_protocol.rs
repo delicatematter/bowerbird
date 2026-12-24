@@ -10,6 +10,7 @@ use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
 };
 use bowerbird_core::want::SearchWait;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     Access, ErrorKind, Kind, OperationError, Release, SecretMarker, Title, percent_encode_marked,
 };
@@ -377,7 +378,7 @@ impl AdapterIndexer {
         let page = match parsed {
             _ if refused => {
                 let message = parsed.as_ref().err().and_then(thrown_message);
-                return Err(signed_out_error(&said(status, message), signed_in));
+                return Err(self.unauthorized(&said(status, message), signed_in));
             }
             Ok(page) if ok => self.listing_page(page)?,
             Err(error) if ok || !matches!(thrown(&error), None | Some("site_said")) => {
@@ -469,7 +470,7 @@ impl AdapterIndexer {
             Some((failure, message))
         });
         match typed {
-            Some(("signed_out", message)) => signed_out_error(message, signed_in),
+            Some(("signed_out", message)) => self.unauthorized(message, signed_in),
             Some(("challenge", message)) => challenged(message),
             Some(("site_said", message)) => {
                 OperationError::new(ErrorKind::Unavailable, format!("the site said: {message}"))
@@ -911,11 +912,9 @@ impl AdapterIndexer {
         status: Option<u16>,
     ) -> SignInFailed {
         let refused = |message: &str| SignInFailed {
-            error: OperationError::new(
-                ErrorKind::Forbidden,
-                format!("signed out: sign-in refused: {message}"),
-            )
-            .with_hint("check the user name and password in the Tracker's access"),
+            error: self
+                .unauthorized(message, false)
+                .with_hint("check the user name and password in the Tracker's access"),
             access_sent,
             refused: true,
             unanswered: false,
@@ -969,6 +968,19 @@ impl AdapterIndexer {
         if session.cookies == *used {
             session.cookies = Jar::default();
         }
+    }
+
+    /// The site refused who is asking; what it `said` goes to the log alone. `signed_in` when the
+    /// refused request went with a Site session.
+    fn unauthorized(&self, said: &str, signed_in: bool) -> OperationError {
+        let logged = self.redacted(OperationError::new(ErrorKind::Forbidden, said));
+        tracing::info!(indexer_id = %self.indexer_id, signed_in, said = logged.message,
+            "a Tracker refused who is asking");
+        OperationError::new(ErrorKind::Forbidden, UNAUTHORIZED).with_hint(if signed_in {
+            "sign in to the site in a browser to see why"
+        } else {
+            "check the Tracker's access"
+        })
     }
 
     /// `error` with no value in it, cut to [`MAX_ERROR_CHARS`].
@@ -1256,19 +1268,6 @@ fn challenged(message: &str) -> OperationError {
         format!("signed out: the site asks for {message}"),
     )
     .with_hint("turn off the second factor or CAPTCHA for this account, then clear the hold")
-}
-
-/// `signed_in` when the refused request went with a Site session.
-fn signed_out_error(message: &str, signed_in: bool) -> OperationError {
-    if signed_in {
-        return OperationError::new(
-            ErrorKind::Forbidden,
-            format!("signed out: the site ended a fresh session: {message}"),
-        )
-        .with_hint("sign in to the site in a browser to see why");
-    }
-    OperationError::new(ErrorKind::Forbidden, format!("signed out: {message}"))
-        .with_hint("check the Tracker's access")
 }
 
 /// A challenge page: no second factor or CAPTCHA to turn off, so its own hint. A held

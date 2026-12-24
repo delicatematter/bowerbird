@@ -210,8 +210,8 @@ async fn a_cookie_a_person_pastes_reads_a_site_until_it_expires() {
     let (standing, warning) = shown().await;
     assert_eq!(standing, "refused");
     let warning = warning.expect("a Warning");
-    let words = "signed out: the cookie has expired. Sign in to the site in your browser, and copy it again";
-    assert_eq!(warning["reason"], "signed out");
+    let words = bowerbird_core::words::UNAUTHORIZED;
+    assert_eq!(warning["reason"], words);
     assert_eq!(warning["message"], format!("harbor: {words}"));
     let feeds = call(&app, "feed_list", json!({})).await;
     assert_eq!(feeds["feeds"][0]["error"], words, "{feeds}");

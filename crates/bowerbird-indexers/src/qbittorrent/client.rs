@@ -7,6 +7,7 @@ use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFile, DownloadFiles,
     FetchedLink, RemoveFiles, SourcePath,
 };
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, read_body};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
@@ -371,10 +372,9 @@ impl Qbittorrent {
             )
             .with_hint("update qBittorrent, or give qbittorrent.username and qbittorrent.password")
         } else {
-            OperationError::new(ErrorKind::Unavailable, "qBittorrent refused the API key")
-                .with_hint(
-                    "check qbittorrent.api_key, and that qbittorrent.url has the Web UI's own port",
-                )
+            OperationError::new(ErrorKind::Unavailable, UNAUTHORIZED).with_hint(
+                "check qbittorrent.api_key, and that qbittorrent.url has the Web UI's own port",
+            )
         };
         Err(error.client_state(ClientState::Refused))
     }
@@ -684,10 +684,7 @@ enum LoginRefusal {
 impl LoginRefusal {
     fn into_error(self) -> OperationError {
         match self {
-            Self::Credentials => OperationError::new(
-                ErrorKind::Unavailable,
-                "qBittorrent refused the username or password",
-            )
+            Self::Credentials => OperationError::new(ErrorKind::Unavailable, UNAUTHORIZED)
             // qBittorrent answers a Host header naming another port with the same 401.
             .with_hint(
                 "check qbittorrent.username and qbittorrent.password, and that qbittorrent.url has the Web UI's own port",

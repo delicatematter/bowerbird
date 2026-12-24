@@ -146,7 +146,14 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
     );
 
     let mut registry = Registry::default();
-    bowerbird_indexers::register(&mut registry, &indexers, &EventBus::default(), 10).unwrap();
+    bowerbird_indexers::register(
+        &mut registry,
+        &indexers,
+        &EventBus::default(),
+        10,
+        Arc::new(|_| Box::pin(async {})),
+    )
+    .unwrap();
     let call = async |name: &str, input: Value| {
         let context = CallContext {
             caller: Caller::User(UserId::generate()),

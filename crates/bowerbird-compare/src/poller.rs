@@ -4,6 +4,7 @@ use std::time::Duration;
 use crate::import::{ApiKey, Arr, ArrAccess, ImportInput, ImportSource, Importer};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::Store;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{ErrorKind, EventBus, Nudge, Reached, date};
 use bowerbird_engine::Engine;
 use bowerbird_http::HttpClient;
@@ -188,7 +189,7 @@ impl Poller {
     async fn warning(&self, source: ImportSource, cause: Option<Reached>) {
         let message = cause.map(|cause| {
             let why = match cause {
-                Reached::Refused => "refused the key",
+                Reached::Refused => UNAUTHORIZED,
                 Reached::WrongApp => "answered in a shape Bowerbird cannot read",
                 Reached::Down | Reached::Ready => "did not answer, or answered an error",
             };

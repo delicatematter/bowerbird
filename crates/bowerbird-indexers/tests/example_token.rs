@@ -17,6 +17,7 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{AppendHeaders, IntoResponse, Response};
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{IndexerProtocol, SearchQuery};
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
 use bowerbird_http::testing::StandInProxy;
 use bowerbird_indexers::Indexers;
@@ -318,8 +319,14 @@ impl Run {
         input: Value,
     ) -> Result<Value, bowerbird_core::OperationError> {
         let mut registry = Registry::default();
-        bowerbird_indexers::register(&mut registry, &self.indexers, &EventBus::default(), 10)
-            .unwrap();
+        bowerbird_indexers::register(
+            &mut registry,
+            &self.indexers,
+            &EventBus::default(),
+            10,
+            Arc::new(|_| Box::pin(async {})),
+        )
+        .unwrap();
         let context = CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
@@ -415,10 +422,7 @@ async fn a_post_sent_back_to_the_form_is_held_and_never_posted_again() {
     for _ in 0..2 {
         let refused = run.indexer().feed_page(None).await.unwrap_err();
         assert_eq!(refused.kind, ErrorKind::Forbidden, "{refused:?}");
-        assert!(
-            refused.message.contains("signed out: sign-in refused"),
-            "{refused:?}"
-        );
+        assert_eq!(refused.message, UNAUTHORIZED, "{refused:?}");
     }
     let asked = run.asked();
     assert_eq!(asked.len(), 2, "one GET and one POST: {asked:?}");

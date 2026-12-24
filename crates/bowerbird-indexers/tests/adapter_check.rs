@@ -61,8 +61,14 @@ fn registry() -> (Registry, TempDir) {
         Arc::new(|| None),
     );
     let mut registry = Registry::default();
-    bowerbird_indexers::register(&mut registry, &Arc::new(indexers), &EventBus::default(), 10)
-        .unwrap();
+    bowerbird_indexers::register(
+        &mut registry,
+        &Arc::new(indexers),
+        &EventBus::default(),
+        10,
+        Arc::new(|_| Box::pin(async {})),
+    )
+    .unwrap();
     (registry, dir)
 }
 

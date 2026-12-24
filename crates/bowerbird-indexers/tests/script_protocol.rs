@@ -18,6 +18,7 @@ use bowerbird_core::plugin::{DropReason, FailingCause, FetchedLink, IndexerProto
 use bowerbird_core::prometheus::PrometheusRecorder;
 use bowerbird_core::store::Store;
 use bowerbird_core::want::NotSearched;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     Access, CallContext, Caller, DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind,
     OperationError, Registry, SecretMarker,
@@ -349,7 +350,14 @@ impl Run {
     /// Calls operation `name` as a signed-in person.
     async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
         let mut registry = Registry::default();
-        bowerbird_indexers::register(&mut registry, &self.indexers, &self.bus, 10).unwrap();
+        bowerbird_indexers::register(
+            &mut registry,
+            &self.indexers,
+            &self.bus,
+            10,
+            Arc::new(|_| Box::pin(async {})),
+        )
+        .unwrap();
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };
@@ -726,7 +734,7 @@ sign_in: [form]
 source: |
   fn login(sign_in) {
       if sign_in.response == () { return #{ url: url(sign_in.url, "echo") }; }
-      throw signed_out(sign_in.response.body);
+      throw challenge(sign_in.response.body);
   }
   fn feed_request(feed) { #{ url: url(feed.url, "echo") } }
   fn parse(response) { #{ listings: [] } }
@@ -829,6 +837,7 @@ async fn tracker_list_says_signed_in_refused_and_paused() {
         &run.indexers,
         &bowerbird_core::EventBus::default(),
         10,
+        Arc::new(|_| Box::pin(async {})),
     )
     .unwrap();
     let list = async || {
@@ -942,7 +951,11 @@ async fn a_4xx_page_is_an_answer() {
             let case = format!("{code}, site_said {site_said}: {error:?}");
             assert_eq!((error.kind, error.indexer_failing), (kind, cause), "{case}");
             assert!(error.retry_after.is_none(), "{case}");
-            assert!(error.message.contains(&format!("HTTP {code}")), "{case}");
+            let said = match kind {
+                Forbidden => UNAUTHORIZED.to_owned(),
+                _ => format!("HTTP {code}"),
+            };
+            assert!(error.message.contains(&said), "{case}");
             let answer = run.call("tracker_list", json!({})).await.unwrap();
             let other = (answer["trackers"].as_array().unwrap().iter())
                 .find(|listed| listed["id"] == "other")
@@ -1011,7 +1024,11 @@ source: |
             let error = run.indexer("challenged").feed_page(None).await.unwrap_err();
             let case = format!("{code}, {form}, {check}: {error:?}");
             assert_eq!((error.kind, error.indexer_failing), (kind, cause), "{case}");
-            assert!(error.message.contains(&format!("HTTP {code}")), "{case}");
+            let said = match kind {
+                Forbidden => UNAUTHORIZED.to_owned(),
+                _ => format!("HTTP {code}"),
+            };
+            assert!(error.message.contains(&said), "{case}");
             let _ = run.indexer("challenged").feed_page(None).await;
             let tries = run.arrived.load(Ordering::SeqCst);
             // A 503 pauses the Tracker, so its next call does not reach the site.
@@ -1080,7 +1097,7 @@ async fn a_challenge_page_reads_as_challenge_not_a_refused_key() {
         .replace("#{ listings: [] }", r#"throw signed_out("banned");"#);
     let run = Run::new(&[("other", &typed)]).await;
     let error = run.indexer("other").feed_page(None).await.unwrap_err();
-    assert_eq!(error.message, "signed out: banned", "{error:?}");
+    assert_eq!(error.message, UNAUTHORIZED, "{error:?}");
 }
 
 /// A sign-in answered with a challenge stops there, as a challenge. Held only once
@@ -1282,12 +1299,7 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
             changed,
             "download_factor: 0.0: unknown field `download_factor`",
         ),
-        (
-            SIGNED_OUT,
-            ErrorKind::Forbidden,
-            None,
-            "signed out: the cookie expired",
-        ),
+        (SIGNED_OUT, ErrorKind::Forbidden, None, UNAUTHORIZED),
         (
             GARBAGE,
             ErrorKind::Unavailable,
@@ -1684,6 +1696,7 @@ async fn indexer_test_answers_each_listing_with_secrets_as_markers() {
         &run.indexers,
         &bowerbird_core::EventBus::default(),
         10,
+        Arc::new(|_| Box::pin(async {})),
     )
     .unwrap();
     let context = bowerbird_core::CallContext {

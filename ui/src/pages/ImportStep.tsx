@@ -10,7 +10,6 @@ import { useSecretList } from "../fields";
 import { ImportReels } from "../film";
 import { FormHold } from "../form-hold";
 import { Help } from "../help";
-import { HINTS } from "../hints";
 import { restarted, type LiveMessage } from "../live";
 import { enterStays } from "../modal";
 import { inShadow } from "../nav";
@@ -94,7 +93,7 @@ function TheirProfiles(props: { app: string; titles: string; found: SourceFound;
 function whyNot(source: Source, error: OperationError | undefined): string | undefined {
   const [field, words] = fieldOf(error) ?? [];
   if (!field?.startsWith(`${source}_`)) return undefined;
-  return field.endsWith("api_key") && words === "refused" ? HINTS["reached.refused"] : words;
+  return words;
 }
 
 /** How long the import's end is seen before Media paths opens. */

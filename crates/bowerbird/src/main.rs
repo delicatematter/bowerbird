@@ -334,12 +334,8 @@ fn app(
             .ok()
         }),
     ));
-    bowerbird_indexers::register(
-        &mut registry,
-        &built,
-        &bus,
-        schedule_settings.get().feed_max_pages,
-    )?;
+    let tested = Arc::clone(&built);
+    let feed_pages = schedule_settings.get().feed_max_pages;
     let saving = Arc::clone(&built);
     let gauged = Arc::clone(&built);
     let rules_of = Arc::clone(&built);
@@ -426,6 +422,13 @@ fn app(
             &profiles,
         )
     });
+    bowerbird_indexers::register(
+        &mut registry,
+        &tested,
+        &bus,
+        feed_pages,
+        engine.tracker_worked_of(),
+    )?;
     let served = engine.served();
     bowerbird_metadata::register(
         &mut registry,

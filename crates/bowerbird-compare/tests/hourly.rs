@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use bowerbird_compare::POLL_EVERY;
 use bowerbird_core::start::START_WAITS;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{Nudge, date};
 use bowerbird_secrets::{Plaintext, SecretName};
 use common::{KEY, StandIn, World, at};
@@ -35,7 +36,7 @@ async fn a_failed_read_at_start_is_a_warning_and_the_poller_reads_every_poll_aft
     assert_eq!(warnings[0]["kind"], "history_unreadable");
     let message = warnings[0]["message"].as_str().unwrap();
     assert!(
-        message.contains("Sonarr") && message.contains("refused"),
+        message.contains("Sonarr") && message.contains(UNAUTHORIZED),
         "{message}"
     );
     assert!(!message.contains(&url[7..]), "no address: {message}");

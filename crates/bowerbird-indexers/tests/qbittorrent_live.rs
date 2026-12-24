@@ -11,6 +11,7 @@ use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, DownloadClient, DownloadState, FetchedLink, RemoveFiles,
     TorrentFile,
 };
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{Access, DownloadLink, ErrorKind, ExternalIds, Release};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings};
@@ -285,10 +286,7 @@ async fn the_client_reads_a_real_qbittorrent() {
             .downloads(std::slice::from_ref(&id))
             .await
             .unwrap_err();
-        assert_eq!(
-            error.message, "qBittorrent refused the username or password",
-            "{error:?}"
-        );
+        assert_eq!(error.message, UNAUTHORIZED, "{error:?}");
     }
 }
 
@@ -326,10 +324,7 @@ async fn an_api_key_does_for_every_call_at_a_real_qbittorrent() {
     // Past the five failures that ban a password.
     for _ in 0..7 {
         let error = refused.list().await.unwrap_err();
-        assert_eq!(
-            error.message, "qBittorrent refused the API key",
-            "{error:?}"
-        );
+        assert_eq!(error.message, UNAUTHORIZED, "{error:?}");
     }
     client.list().await.unwrap();
 }

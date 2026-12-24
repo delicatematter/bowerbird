@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::plugin::{FeedPaces, FetchedLink, TorrentFile};
 use bowerbird_core::want::NotSearched;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError, Size};
 use reqwest::header::{HeaderMap, LOCATION, RETRY_AFTER};
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
@@ -873,10 +874,8 @@ fn link_refused(response: &Response) -> OperationError {
         return error.into();
     };
     if refuses_the_key(status) {
-        return OperationError::new(
-            ErrorKind::Forbidden,
-            format!("{error} for a Release link: check its key"),
-        );
+        return OperationError::new(ErrorKind::Forbidden, UNAUTHORIZED)
+            .with_hint("check the Tracker's key");
     }
     if refused_for_good(status) {
         return OperationError::new(

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::id::ProfileId;
+use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     ErrorKind, ExternalIds, Kind, Numbering, OperationError, PartNumber, Reached, url_field,
 };
@@ -316,7 +317,7 @@ impl Arr {
         if refused {
             return OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("{source}_api_key: refused"),
+                format!("{source}_api_key: {UNAUTHORIZED}"),
             );
         }
         let error = OperationError::from(error);

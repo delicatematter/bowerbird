@@ -23,6 +23,7 @@ import {
   pillClass,
   trackerState,
   trackerTroubleWord,
+  UNAUTHORIZED,
   type TrackerState,
   shownError,
 } from "../words";
@@ -167,7 +168,8 @@ const TONE: Partial<Record<TrackerState, Tone>> = { unset: "off", ignored: "trou
 export function stateAsked(state: TrackerState, feed: Feed | undefined): Asked | undefined {
   if (state === "working") return { ok: true };
   if (state === "unset") return { ok: false, reason: HINTS["tracker.unset"] };
-  if (state !== "refused" && state !== "failing" && state !== "down") return undefined;
+  if (state === "refused") return { ok: false, reason: UNAUTHORIZED };
+  if (state !== "failing" && state !== "down") return undefined;
   return { ok: false, reason: (state === "failing" ? feed?.failing : feed?.error) ?? TRACKER_STATE_WORDS[state] };
 }
 
@@ -177,7 +179,7 @@ export function StateWord({ file, listed, feed, held }: { file: Pick<Item, "item
   if (trackerTroubleWord(file)) return <ItemTrouble file={file} />;
   const state = trackerState(listed, feed, switchedOn(file.item));
   const hold = state === "sign_in_held" ? listed?.sign_in_hold : null;
-  const why = hold ? hold.message : state === "failing" ? feed?.failing : state === "down" || state === "refused" ? feed?.error : null;
+  const why = hold ? hold.message : state === "failing" ? feed?.failing : state === "refused" ? UNAUTHORIZED : state === "down" ? feed?.error : null;
   return (
     <>
       <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>
