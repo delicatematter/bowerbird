@@ -17,14 +17,15 @@ Call `adapter_contract`. It gives the functions an Adapter defines, what each ge
 
 First look in `adapter_list` for one that fits the site: an Adapter serves any number of Trackers. `adapter_contract` with `{"adapter": "<id>"}` also gives that Adapter as a Config item (`item`), with its fixtures, its check and the Trackers that use it. Add `"text": true` to get all of it, this page included, as one Markdown document.
 
-Setup adds the four below.
+Setup adds the five below.
 
 | Adapter | For | What to know |
 |---|---|---|
 | Torznab | A site or indexer manager with a Torznab address | The URL is the address up to its last part, and `path` that last part, most often `api`. Prowlarr: `<address>/<indexer number>/`, with its redirect option off. Jackett: `<address>/api/v2.0/indexers/<name>/results/torznab/`. |
-| UNIT3D | A site that runs UNIT3D | Needs the API key and the RSS key, which the site puts in its links. |
-| NexusPHP | A site that runs NexusPHP 1.9 or later | Needs an API token with the `torrent:list` ability, and the passkey, which the site must take in its links. A site that hides its API does not work. |
-| RSS Feed | A site that gives each member an RSS feed with a key in its address | Brings the newest Releases only: it has no search. Needs the feed's address, with download links, and the key in it by itself. |
+| UNIT3D | UNIT3D | Needs the API key and the RSS key, which the site puts in its links. |
+| NexusPHP | NexusPHP 1.9 or later | Needs an API token with the `torrent:list` ability, and the passkey, which the site must take in its links. A site that hides its API does not work. |
+| RSS Feed | A site with a personal RSS feed | Newest Releases only: no search. Needs the feed's address, with download links, and the key in it. |
+| RSS Feed with Search | NexusPHP up to 1.9.6 | As RSS Feed, with search. Later versions ignore it. |
 
 Each site numbers its own categories. UNIT3D and NexusPHP ask for them, with the software's own numbers as the default.
 

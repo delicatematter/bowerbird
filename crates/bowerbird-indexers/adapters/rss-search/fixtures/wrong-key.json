@@ -1,0 +1,15 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "invalid passkey",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://tracker.example/⟦access:feed⟧&rows=200&search=The%20Paper%20Lantern%202026"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

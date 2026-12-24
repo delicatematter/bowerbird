@@ -59,7 +59,7 @@ A tool that fails answers `kind`, `message` and often `hint`. Read the hint firs
 
 ## Step 1. Does an Adapter already fit?
 
-Call `adapter_list`. Look at each Adapter's `name`, `url` and `variables`. A fresh Bowerbird has four general ones, Torznab, UNIT3D, NexusPHP and RSS Feed, and each serves every site of its kind. If one for this very site is there, use it and go to [step 4](#step-4-save-it).
+Call `adapter_list`. Look at each Adapter's `name`, `url` and `variables`. A fresh Bowerbird has five general ones, Torznab, UNIT3D, NexusPHP, RSS Feed and RSS Feed with Search, and each serves every site of its kind. If one for this very site is there, use it and go to [step 4](#step-4-save-it).
 
 ### Recognize the kind
 
@@ -102,7 +102,7 @@ A site with none of these signs most likely runs its own software. If it has an 
 
 #### NexusPHP
 
-`"adapter": "nexusphp"`, with `api_key` and `passkey` in the same way. The API key is a token from the control panel that has the `torrent:list` ability. It needs NexusPHP 1.9 or later with its API open. Many sites run an older one. For those, use the site's [RSS feed](#rss-feed).
+`"adapter": "nexusphp"`, with `api_key` and `passkey` in the same way. The API key is a token from the control panel that has the `torrent:list` ability. It needs NexusPHP 1.9 or later with its API open. Many sites run an older one. For those, use [RSS Feed with Search](#rss-feed-with-search).
 
 UNIT3D and NexusPHP number their categories per site. If a test finds films but no shows, or the wrong things, look at the numbers in the site's own category links and set `film_categories` and `show_categories` under `variables`.
 
@@ -131,11 +131,15 @@ The person makes the feed's address on the site. Ask them to pick films and show
 
 A feed brings only the newest Releases. The site is never searched, so something older never comes from it, and `indexer_test` refuses a `query`. If the site can be searched another way, write an Adapter for it.
 
+#### RSS Feed with Search
+
+`"adapter": "rss-search"`, with the rest as for [RSS Feed](#rss-feed). It is for NexusPHP up to 1.9.6, whose feed also searches. Later versions ignore the search and send their newest Releases. To tell, run `indexer_test` with a `query` for a name that does not exist. If it finds Releases, use RSS Feed.
+
 ### Read the answer
 
 | Answer | Meaning |
 |---|---|
-| `releases` has entries | It fits. Try one `query` too, unless it is an RSS feed. Then go to [step 4](#step-4-save-it) |
+| `releases` has entries | It fits. Try one `query` too, unless the Adapter is RSS Feed. Then go to [step 4](#step-4-save-it) |
 | `signed out: ...` with the site's own words about the key | The kind is right and the key is wrong. Check the key with the person |
 | `signed out: the site sent its sign-in page: ...` | The site refused the key, or has no such API and sends every stranger to its sign-in page. Without the signs above, it is the second |
 | `the site said: HTTP 404` | Not this kind, or the wrong `path` |
