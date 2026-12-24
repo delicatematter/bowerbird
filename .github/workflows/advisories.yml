@@ -30,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Both run whatever the other says; the token stays out of this step.
+      # Each runs whatever the others say; the token stays out of this step.
       - name: check
         id: check
         run: |
@@ -38,8 +38,12 @@ jobs:
           mkdir -p "$out"
           failed=()
           cargo deny --color never --locked check advisories >"$out/cargo-deny.txt" 2>&1 || failed+=("$out/cargo-deny.txt")
-          (cd ui && pnpm audit --prod) >"$out/pnpm-audit.txt" 2>&1 || failed+=("$out/pnpm-audit.txt")
-          cat "$out"/*.txt
+          # Dev dependencies too: ci.yml checks only what ships.
+          for folder in ui deploy/relay; do
+            file=$out/pnpm-audit-${folder//\//-}.txt
+            (cd "$folder" && pnpm audit) >"$file" 2>&1 || failed+=("$file")
+          done
+          tail -n +1 "$out"/*.txt # each under its name
           echo "failed=${failed[*]}" >>"$GITHUB_OUTPUT"
           [ ${#failed[@]} -eq 0 ]
 

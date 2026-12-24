@@ -468,7 +468,7 @@ fn regex_captures(text: &str, regex: &str) -> Answer {
 /// `base` and `path` joined by one `/`, then `query` percent-encoded. Built by hand, not by
 /// `url::Url`, which would encode a Secret marker past recognition; markers are kept and
 /// filled encoded.
-fn url(base: &str, path: &str, query: &Map) -> String {
+pub(crate) fn url(base: &str, path: &str, query: &Map) -> String {
     let mut out = match (base.ends_with('/'), path.starts_with('/')) {
         (true, true) => format!("{base}{}", &path[1..]),
         (false, false) if !path.is_empty() => format!("{base}/{path}"),

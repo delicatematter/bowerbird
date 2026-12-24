@@ -14,7 +14,7 @@ bowerbird_core::text_enum! {
 
 /// What an Adapter asks Bowerbird to send. Secret markers stand wherever a value goes;
 /// Bowerbird fills them as the request leaves.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SiteRequest {
     #[serde(default)]

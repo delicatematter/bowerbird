@@ -24,7 +24,7 @@ pub(crate) const BLANKED_COOKIE: &str = "<set-cookie>";
 /// values.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct RecentResponse {
-    /// `feed_request`, `search_request` or `login`.
+    /// `feed_request`, `search_request` or `login`; a look's is `feed_request`.
     pub function: String,
     /// RFC 3339, UTC.
     pub at: String,

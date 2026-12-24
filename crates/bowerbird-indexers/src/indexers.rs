@@ -184,6 +184,21 @@ impl Indexers {
         self.responses.of(id)
     }
 
+    /// One of its [`Self::recent`] answers, 0 the newest.
+    pub(crate) fn recent_at(
+        &self,
+        id: &IndexerId,
+        index: usize,
+    ) -> Result<RecentResponse, OperationError> {
+        (self.recent(id).into_iter().nth(index)).ok_or_else(|| {
+            OperationError::new(
+                ErrorKind::NotFound,
+                format!("no recent answer {index} of Tracker {id}"),
+            )
+            .with_hint("indexer_response lists them, 0 the newest")
+        })
+    }
+
     pub fn adapters(&self) -> &Adapters {
         &self.adapters
     }

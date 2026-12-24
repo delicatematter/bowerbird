@@ -42,8 +42,8 @@ The account belongs to a person, and a site can ban it. These rules come before 
 | `adapter_list` | The Adapters that are there, and the values each one asks for |
 | `adapter_contract` | The exact contract for writing an Adapter. With `{"adapter": "<id>"}`, also that Adapter whole, to learn from or copy |
 | `adapter_check` | Runs an Adapter on saved pages, and shows the requests it would send. Calls no site |
-| `indexer_test` | Calls the site for one page. Saves nothing |
-| `indexer_response` | Shows the last 4 requests to the site and the full answers |
+| `indexer_test` | Calls the site for one page. Saves nothing. With `look`, it needs no Adapter |
+| `indexer_response` | Shows the last 4 requests to the site and the answers: all, one, or a part |
 | `adapter_fixture_keep`, `_list`, `_remove` | Saved pages that belong to an Adapter |
 | `settings_save` | Saves Adapters, Trackers and Secrets. With `"plan": true` it only says what it would do |
 | `config_schema`, `config_list` | The fields of a Tracker or Adapter (`{"kind": "tracker"}`), and the saved ones |
@@ -136,21 +136,27 @@ A shipped Adapter is a good example to read: `adapter_contract` with `{"adapter"
 
 ### Look at the site's pages
 
-You need to see the real HTML or JSON before you write `parse`. If you cannot open the site yourself, let Bowerbird fetch it. This small Adapter asks for one page and reads nothing. Start with the front page, `""`, and follow its links and redirects from there:
+You need to see the real HTML or JSON before you write `parse`. If you cannot open the site yourself, let Bowerbird fetch it with `indexer_test`. Start with the front page, and follow its links and redirects from there:
 
+<!-- example: look -->
 ```json
 {
   "indexer_id": "harbor",
-  "feed": true,
-  "adapter": {
-    "name": "A look",
-    "source": "fn feed_request(feed) { #{ url: url(feed.url, \"\") } }\nfn parse(response) { throw changed(\"only a look\"); }"
-  },
-  "tracker": {"adapter": "look", "url": "https://harbor.example/"}
+  "look": "",
+  "tracker": {"adapter": "harbor", "url": "https://harbor.example/"}
 }
 ```
 
-`indexer_test` answers `the site changed: only a look`. That is what you want. Now `indexer_response` with `{"indexer_id": "harbor"}` shows the page: status, headers and body. `responses[0]` is the newest. A redirect has an empty body, and its `location` header says where it goes.
+`look` gets one page of the site: its path after the Tracker's `url`, or `""` for the front page. The Tracker needs no Adapter yet. When its `adapter` names one that does not exist, the site answers as it does to a stranger. With an Adapter that signs in, the look is signed in too. A look reads nothing from the page, so `indexer_test` answers no Releases. It waits for the Rate limit and counts against the daily quota, reaches only the site itself, and follows no redirect.
+
+`indexer_response` shows the page: status, headers and body. It holds the last 4 answers, `responses[0]` the newest, and all of them together can be very long. `index` gives one alone, 0 the newest. `offset` and `length` give a part of each body, counted in characters. `"length": 0` gives the status and headers without a body.
+
+<!-- example: look part -->
+```json
+{"indexer_id": "harbor", "index": 0, "length": 20000}
+```
+
+A redirect has an empty body, and its `location` header says where it goes.
 
 What to look at, in this order, one call each:
 
@@ -160,9 +166,7 @@ What to look at, in this order, one call each:
 4. The profile page, if a link to a torrent file holds a key: is the same key shown there?
 5. A search with no result. `parse` must know this page from a broken one.
 
-The small Adapter without a sign-in always shows what a stranger gets, even after you signed in with the real one.
-
-**Behind the sign-in**, first write `login` ([below](#a-site-with-a-sign-in-form)) and check it on the saved form. Then use it in the look: put `sign_in`, the two variables and `login` into the small Adapter, and the user name, password and `secrets` into the call, as in [the live test](#then-live). Keep the same `indexer_id`, so that one sign-in serves every look. Let `parse` throw only `changed`: `signed_out` makes Bowerbird sign in again.
+**Behind the sign-in**, first write `login` ([below](#a-site-with-a-sign-in-form)) and check it on the saved form. Then give the look your Adapter in `adapter`, and the user name, password and `secrets`, as in [the live test](#then-live). It must define `feed_request` and `parse` too, but a look calls neither, so they can be unfinished. Keep the same `indexer_id`, so that one sign-in serves every look.
 
 Save the body of each page in your notes. You will test on it many times. **A key you have not declared yet is there in clear**, such as a passkey in the links. Replace it in your notes with `SCRUBBED`, and declare it in the next call ([Keys and Secrets](#keys-and-secrets)). After that call `indexer_response` shows only its marker, in the older answers too.
 
@@ -630,7 +634,7 @@ source: |
 
 ### Check on saved pages first
 
-`adapter_check` runs the script on answers you give it. It calls no site, so use it as often as you like. `ADAPTER` below stands for the whole Adapter as JSON. An entry of `indexer_response` can go into `responses` as it is, or write one by hand. `function` says which request it answers: `feed_request` or `search_request` for a list, `login` for a sign-in step. Each entry of `requests` asks for one request, which is built and checked but not sent: `{}` for the newest list, `{"next": 2}` for a later page of it, or a `query` as in [the live test](#then-live).
+`adapter_check` runs the script on answers you give it. It calls no site, so use it as often as you like. `ADAPTER` below stands for the whole Adapter as JSON. An entry of `indexer_response` can go into `responses` as it is, or write one by hand. The page of a look comes as an answer to `feed_request` with no `state`: change both to what your own request has. `function` says which request it answers: `feed_request` or `search_request` for a list, `login` for a sign-in step. Each entry of `requests` asks for one request, which is built and checked but not sent: `{}` for the newest list, `{"next": 2}` for a later page of it, or a `query` as in [the live test](#then-live).
 
 <!-- example: adapter_check -->
 ```json
@@ -762,7 +766,7 @@ Then, in place of `"feed": true`, one search for a film and one for an episode t
 
 `kind`, `name` and `ids` are needed. If you have not seen the site's empty page yet, search for a name that does not exist. If a search finds nothing the site should have, send it again with `"every_category": true` beside `query`. If that finds it, `categories` in the header is wrong.
 
-After each call, `indexer_response` shows what was sent and what came back. If something is wrong, take that answer into `adapter_check`, fix the script there, and only then call the site again. A call that waits its turn under the rate limit may take a minute. Let it.
+After each call, `indexer_response` with `"index": 0` shows what was sent last and what came back. If something is wrong, take that answer into `adapter_check`, fix the script there, and only then call the site again. A call that waits its turn under the rate limit may take a minute. Let it.
 
 If the person would rather not give you the keys, save the Adapter alone ([step 4](#step-4-save-it)). They then open Settings > Trackers, press Add, pick it and type the keys themselves. Now `indexer_test` works with `indexer_id` alone, and you never see a key. Add `adapter` to try a changed script on the saved keys.
 

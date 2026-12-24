@@ -487,14 +487,7 @@ impl Operation for AdapterFixtureKeep {
             (self.indexers.adapters().get(&adapter_id)).ok_or_else(|| no_adapter(&adapter_id))?;
         let (function, mut response, expect) = match from {
             FixtureSource::Recent { indexer_id, index } => {
-                let recent = self.indexers.recent(&indexer_id);
-                let Some(recent) = recent.into_iter().nth(index) else {
-                    return Err(OperationError::new(
-                        ErrorKind::NotFound,
-                        format!("no recent answer {index} of Tracker {indexer_id}"),
-                    )
-                    .with_hint("indexer_response lists them, 0 the newest"));
-                };
+                let recent = self.indexers.recent_at(&indexer_id, index)?;
                 let function = RequestFunction::from_str(&recent.function).map_err(|_| {
                     OperationError::new(
                         ErrorKind::Internal,

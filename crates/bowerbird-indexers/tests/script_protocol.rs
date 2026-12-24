@@ -2238,3 +2238,128 @@ async fn a_saved_indexers_feed_page_not_newest_first_fails_as_the_poll_does() {
         "{error:?}"
     );
 }
+
+/// A look at a site no Adapter reads yet: one GET, no redirect followed, on the site's own
+/// host whatever the path says.
+#[tokio::test]
+async fn a_look_needs_no_adapter_and_never_leaves_the_site() {
+    let run = Run::new(&[]).await;
+    let look = |path: &str| {
+        json!({
+            "indexer_id": "draft",
+            "tracker": { "adapter": "not-written-yet", "url": run.url },
+            "look": path,
+        })
+    };
+    let newest = async || {
+        let input = json!({ "indexer_id": "draft", "index": 0 });
+        run.call("indexer_response", input).await.unwrap()["responses"][0].clone()
+    };
+    run.call("indexer_test", look("hop/away")).await.unwrap();
+    let kept = newest().await;
+    assert_eq!(kept["response"]["status"], 302, "{kept}");
+    assert_eq!(run.asked(), ["hop away {}"], "the redirect is not followed");
+
+    let elsewhere = run.url.replace("127.0.0.1", "localhost");
+    for path in [
+        format!("{elsewhere}file"),
+        format!("//{}file", elsewhere.trim_start_matches("http://")),
+        format!("@{}file", elsewhere.trim_start_matches("http://")),
+    ] {
+        run.call("indexer_test", look(&path)).await.unwrap();
+        let kept = newest().await;
+        assert_eq!(kept["response"]["status"], 404, "{path}: {kept}");
+    }
+    assert_eq!(run.asked().len(), 1, "no other host was asked");
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 4, "the site got each");
+
+    let mut keyed = look("keyed");
+    keyed["secrets"] = json!({ "tracker.draft.key": KEY });
+    let refused = run.call("indexer_test", keyed).await.unwrap();
+    assert_eq!(refused["errors"][0]["field"], "secrets.tracker.draft.key");
+
+    let mut both = look("");
+    both["feed"] = json!(true);
+    let error = run.call("indexer_test", both).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::InvalidInput, "{error:?}");
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 4, "nothing more left");
+}
+
+/// With an Adapter, a look goes as its requests do: signed in, and a marker in it filled.
+#[tokio::test]
+async fn a_look_with_an_adapter_is_signed_in_and_fills_a_marker() {
+    let run = Run::new(&[("token", TOKENED), ("keyed", KEYED)]).await;
+    let signed = json!({ "indexer_id": "tokened", "look": "signed" });
+    run.call("indexer_test", signed).await.unwrap();
+    let cookie = run.asked.lock().unwrap().last().unwrap().2.clone();
+    assert_eq!(
+        cookie,
+        Some(format!("fk={TOKEN}; sid=signed-in-session")),
+        "the session goes with it"
+    );
+
+    let keyed = json!({ "indexer_id": "keyed", "look": "keyed?apikey=⟦access:api_key:pct⟧" });
+    run.call("indexer_test", keyed).await.unwrap();
+    let sent = run.asked.lock().unwrap().last().unwrap().1.clone();
+    assert_eq!(sent["apikey"], KEY);
+}
+
+/// A look spends the saved Tracker's quota, as a Feed page does.
+#[tokio::test]
+async fn a_look_counts_against_the_quota() {
+    let run = Run::paced(
+        &[],
+        json!({"calls": "6000/m", "at_once": 100, "daily": "1/d"}),
+    )
+    .await;
+    let look = json!({ "indexer_id": "public", "look": "file" });
+    run.call("indexer_test", look.clone()).await.unwrap();
+    let error = run.call("indexer_test", look).await.unwrap_err();
+    assert!(
+        error.message.contains("daily quota of 1 spent"),
+        "{error:?}"
+    );
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 1);
+}
+
+/// One answer of several, and a part of its body counted in characters: the body starts with a
+/// marker's `⟦`, three bytes long.
+#[tokio::test]
+async fn a_held_answer_is_read_one_at_a_time_and_in_parts() {
+    let run = Run::new(&[]).await;
+    for path in ["echo", "file"] {
+        let look = json!({ "indexer_id": "public", "look": path });
+        run.call("indexer_test", look).await.unwrap();
+    }
+    let bodies = async |more: Value| -> Result<Vec<String>, OperationError> {
+        let mut input = json!({ "indexer_id": "public" });
+        (input.as_object_mut().unwrap()).extend(more.as_object().unwrap().clone());
+        let answer = run.call("indexer_response", input).await?;
+        let all = answer["responses"].as_array().unwrap().iter();
+        Ok(all
+            .map(|one| one["response"]["body"].as_str().unwrap().to_owned())
+            .collect())
+    };
+    let whole = bodies(json!({})).await.unwrap();
+    assert_eq!(whole.len(), 2);
+    let echoed: Vec<char> = whole[1].chars().collect();
+    let end = echoed.len();
+    for (more, expected) in [
+        (json!({"index": 0}), vec![whole[0].clone()]),
+        (json!({"index": 1}), vec![whole[1].clone()]),
+        (
+            json!({"index": 1, "offset": 1, "length": 4}),
+            vec![echoed[1..5].iter().collect()],
+        ),
+        (
+            json!({"index": 1, "offset": end - 3, "length": 10}),
+            vec![echoed[end - 3..].iter().collect()],
+        ),
+        (json!({"index": 1, "offset": end + 1}), vec![String::new()]),
+        (json!({"length": 0}), vec![String::new(), String::new()]),
+    ] {
+        assert_eq!(bodies(more.clone()).await.unwrap(), expected, "{more}");
+    }
+    let error = bodies(json!({"index": 2})).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::NotFound, "{error:?}");
+}
