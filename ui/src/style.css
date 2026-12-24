@@ -1772,7 +1772,7 @@ td .field-error {
 
   .organizer-row .dot-to::after {
     border-color: Highlight !important;
-    background: Highlight !important;
+    background: linear-gradient(Highlight 0 100%) Canvas !important;
     forced-color-adjust: none;
   }
 
@@ -1850,7 +1850,52 @@ td .field-error {
 
   .segmented button.on *,
   button[aria-pressed="true"] * {
+    background-color: transparent !important;
     color: inherit !important;
+  }
+
+  /* A picked row is filled like a pressed button, and what lies on it turns over with it. */
+  :is(tr.current, .organizer-row.current, .search-row.on) {
+    --row-paint: CanvasText !important;
+    background: CanvasText !important;
+    color: Canvas !important;
+    forced-color-adjust: none;
+  }
+
+  :is(tr.current, .organizer-row.current, .search-row.on) * {
+    border-color: Canvas !important;
+    color: inherit !important;
+    text-decoration-color: currentColor !important;
+  }
+
+  :is(tr.current, .organizer-row.current, .search-row.on) :is(button, .poster.drawn) {
+    background: CanvasText !important;
+  }
+
+  :is(tr.current, .organizer-row.current, .search-row.on) .kind-mark,
+  button[aria-pressed="true"] .kind-mark {
+    background: Canvas !important;
+  }
+
+  :is(tr.current, .organizer-row.current, .search-row.on) button.tick::before {
+    border-color: Canvas !important;
+    background: CanvasText !important;
+  }
+
+  :is(tr.current, .organizer-row.current, .search-row.on) button.tick[aria-checked="true"]::before {
+    background: Canvas !important;
+  }
+
+  :is(tr.current, .organizer-row.current, .search-row.on) button.tick::after {
+    border-color: CanvasText !important;
+  }
+
+  .organizer-row.current .dot::after {
+    border-color: Canvas !important;
+  }
+
+  .organizer-row.current .dot-now::after {
+    background: Canvas !important;
   }
 
   .site-header nav a[aria-current="page"] .nav-word {

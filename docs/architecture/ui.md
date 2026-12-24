@@ -277,7 +277,7 @@ The search is never narrower than its placeholder. A long account name gives way
 ## Color off
 
 ### Every state differs by more than color
-**Chose:** each state differs from its opposite by shape, fill, weight or a glyph. On and pressed are filled, the current entry is underlined, focus is a ring, a Kind is its mark's shape, and fetching is striped. Which color means what is in [design-language.md](../design-language.md).
+**Chose:** each state differs from its opposite by shape, fill, weight or a glyph. On, pressed and picked are filled, the current entry is underlined, focus is a ring, a Kind is its mark's shape, and fetching is striped. Which color means what is in [design-language.md](../design-language.md).
 **Over:** a lighter shade for pressed; one color for changed, pressed and current.
 **Because:** a pressed filter looked like an unpressed one in grayscale, and in a high-contrast mode the Switch and the kind mark were not drawn at all.
 
