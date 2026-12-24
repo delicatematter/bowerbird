@@ -4634,8 +4634,7 @@ td .download {
 }
 
 /* The panel's own edge is the line over its first rows. */
-.settings-form::before,
-.config-item::before {
+.settings-form::before {
   content: "";
   position: absolute;
   inset: var(--space-2) 0 auto;
@@ -4662,13 +4661,11 @@ td .download {
 }
 
 .settings-form > :not(.field),
-.config-item > :not(.field),
 .field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
   grid-column: 1 / -1;
 }
 
-.settings-form > .panel-head,
-.config-item > .panel-head {
+.settings-form > .panel-head {
   flex-wrap: wrap;
   min-height: 52px;
   margin: 0;
