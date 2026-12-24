@@ -22,8 +22,11 @@ export const ASKED = STEPS.map(({ step }) => step).filter((step) => step !== "co
 
 export type StepsDone = Partial<Record<OnboardingStep, boolean>>;
 
-/** A step has its setting, or a person went on from it. Setup needs a Media path, so that step is never passed without. */
-const settled = (step: OnboardingStep, done: StepsDone, passed: ReadonlySet<Step>) => !!done[step] || (step !== "paths" && passed.has(step));
+/**
+ * A step has its setting, or a person went on from it. Setup needs a Media path, so that step is never passed without.
+ * Going on from any step passes Import too: the steps' line and an address kept from an older build open a later one first.
+ */
+const settled = (step: OnboardingStep, done: StepsDone, passed: ReadonlySet<Step>) => !!done[step] || (step === "import" ? passed.size > 0 : step !== "paths" && passed.has(step));
 
 /** The first step still to do; the last one once none is. */
 export const nextStep = (done: StepsDone, passed: ReadonlySet<Step>): Step => ASKED.find((step) => !settled(step, done, passed)) ?? "complete";

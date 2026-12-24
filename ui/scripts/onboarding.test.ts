@@ -28,6 +28,12 @@ test("the last step opens once every other one is done or skipped", () => {
   assert.equal(nextStep({}, passed(...ASKED)), "paths", "no Media path, whatever was passed");
 });
 
+test("Import opened past is asked no more once a later step was gone on from", () => {
+  assert.equal(nextStep({ paths: true }, without("import")), "complete", "all others passed");
+  assert.equal(nextStep({ paths: true }, passed("client_and_trackers")), "scan", "Scan opened past stays to do");
+  assert.equal(nextStep({ paths: true }, passed()), "import", "nothing gone on from");
+});
+
 test("?step= opens that step; the last one only when it is its turn", () => {
   const at = (search: string, of: ReadonlySet<Step>, ended = false) => stepAt(new URLSearchParams(search), { paths: true }, of, ended);
   assert.equal(at("step=client_and_trackers", passed()), "client_and_trackers");
