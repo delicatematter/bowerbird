@@ -404,10 +404,11 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-Two steps of setup break a first rule by design, and nothing else may cite them:
+Two steps of setup and one page break a first rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
+- **Switch to Active** (first rule 12, rule 34) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
 
 What `design-check` lets through, each with its reason:
 

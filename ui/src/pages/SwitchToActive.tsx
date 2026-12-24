@@ -4,6 +4,7 @@ import { call } from "../api";
 import { ButtonLink, ButtonSecondary } from "../button";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, KindMark, Loading, Spinner, Year, toOperationError, useLoad } from "../common";
+import { FieldError } from "../fields";
 import { restarted } from "../live";
 import { PageHead } from "../page-head";
 import { ProfileSelect } from "../profile-select";
@@ -13,7 +14,7 @@ import { saveSettings } from "../settings-save";
 import { choicesOf, leadWords, missingWords, qualityWords, rowsNow, type Judged } from "../switch-active";
 import { TableRow } from "../table-row";
 import type { LeaveUpgrades, OperationError, ShadowLeaveOutput, ShadowPlanInput, ShadowPlanOutput, TitleSaveOutput, UnmetTitle } from "../types";
-import { CONTINUE_IN_SHADOW, SWITCH_TO_ACTIVE, isShow, sizeLabel, wholeNumber, withoutYear } from "../words";
+import { CONTINUE_IN_SHADOW, SWITCH_TO_ACTIVE, isShow, shownError, sizeLabel, wholeNumber, withoutYear } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const askPlan = (input: ShadowPlanInput) => call<ShadowPlanOutput>("shadow_plan", input);
@@ -37,7 +38,7 @@ export function SwitchToActive() {
   const saving = useSaving(SWITCH_TO_ACTIVE);
   const [judged, setJudged] = useState<ReadonlyMap<string, Judged>>(new Map());
   const [leaving, setLeaving] = useState<LeaveUpgrades>();
-  const [error, setError] = useState<OperationError>();
+  const [refused, setRefused] = useState<{ upgrades: LeaveUpgrades; error: OperationError }>();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { plan, began } = loaded.value;
@@ -45,19 +46,14 @@ export function SwitchToActive() {
   const off = settings.status !== "ready" || fieldAt(settings.value.fields, "server.mode")?.pinned != null;
 
   const setProfile = async (row: UnmetTitle, profile_id: string) => {
-    setError(undefined);
-    try {
-      await call<TitleSaveOutput>("title_save", { title_id: row.title_id, profile_id });
-      const at = Date.now();
-      const { unmet } = await askPlan({ title_id: row.title_id });
-      setJudged((all) => new Map(all).set(row.title_id, { at, row: unmet[0] }));
-    } catch (failed) {
-      setError(toOperationError(failed));
-    }
+    await call<TitleSaveOutput>("title_save", { title_id: row.title_id, profile_id });
+    const at = Date.now();
+    const { unmet } = await askPlan({ title_id: row.title_id });
+    setJudged((all) => new Map(all).set(row.title_id, { at, row: unmet[0] }));
   };
-  /** Whether it switched. */
+  /** Whether it switched; a refusal stands beside its button. */
   const leave = async (upgrades: LeaveUpgrades): Promise<boolean> => {
-    setError(undefined);
+    setRefused(undefined);
     setLeaving(upgrades);
     try {
       await call<ShadowLeaveOutput>("shadow_leave", { upgrades });
@@ -66,8 +62,8 @@ export function SwitchToActive() {
       navigate("/");
       return true;
     } catch (failed) {
-      setError(toOperationError(failed));
       setLeaving(undefined);
+      setRefused({ upgrades, error: toOperationError(failed) });
       return false;
     }
   };
@@ -83,22 +79,29 @@ export function SwitchToActive() {
       )}
       {rows.length > 0 && <UnmetTable rows={rows} disabled={!!leaving} onProfile={setProfile} />}
       {downloads && <p className="tone-info">{downloads}</p>}
-      {error && <ErrorBox error={error} />}
       {rows.length > 0 ? (
         <div className="switch-tiles">
           {choicesOf(rows).map(({ upgrades, title, words, button }) => (
             <div key={upgrades} className="panel switch-tile">
               <h3 className="type-name tone-primary">{title}</h3>
               <p className="tone-info">{words}</p>
-              <ButtonSecondary disabled={off || (leaving && leaving !== upgrades)} ask={() => leave(upgrades).then(() => undefined)}>
-                {button}
-              </ButtonSecondary>
+              <div className="switch-press">
+                <ButtonSecondary disabled={off || (leaving && leaving !== upgrades)} ask={() => leave(upgrades).then(() => undefined)}>
+                  {button}
+                </ButtonSecondary>
+                {refused?.upgrades === upgrades && (
+                  <FieldError role="alert">{shownError(refused.error.message)}</FieldError>
+                )}
+              </div>
             </div>
           ))}
         </div>
       ) : (
-        <div className="actions">
-          <SaveButton submit={SWITCH_TO_ACTIVE} saving={saving} disabled={off} onSave={async () => ((await leave("skip")) ? {} : false)} />
+        <div className="switch-press">
+          <SaveButton submit={SWITCH_TO_ACTIVE} saving={saving} disabled={off} onSave={async () => (await leave("skip")) && {}} />
+          {refused && (
+            <FieldError role="alert">{shownError(refused.error.message)}</FieldError>
+          )}
         </div>
       )}
     </section>
@@ -107,7 +110,7 @@ export function SwitchToActive() {
 
 const COLUMNS: Columns = {
   name: "switch-active",
-  widths: [null, "160px", "176px", "120px", "120px", "250px"],
+  widths: [null, "160px", "176px", "120px", "120px", "290px"],
   narrow: [null, "135px", "155px", "90px", "105px", "225px"],
 };
 
@@ -115,7 +118,7 @@ function UnmetTable(props: { rows: UnmetTitle[]; disabled: boolean; onProfile: (
   return (
     <div className="panel switch-list scroll-box">
       {/* A phone's two columns, in place of the table's own heads. */}
-      <div className="switch-heads" aria-hidden="true">
+      <div className="switch-heads type-name tone-primary" aria-hidden="true">
         <span>Title</span>
         <span>Yours</span>
         <span>Target</span>
@@ -144,6 +147,7 @@ function UnmetTable(props: { rows: UnmetTitle[]; disabled: boolean; onProfile: (
 function UnmetRow({ row, disabled, onProfile }: { row: UnmetTitle; disabled: boolean; onProfile: (row: UnmetTitle, profileId: string) => Promise<void> }) {
   /** Picked, while it is saved and judged. */
   const [picked, setPicked] = useState<string>();
+  const [refused, setRefused] = useState<OperationError>();
   const { yours, target } = qualityWords(row);
   const name = withoutYear(row.name, row.year);
   return (
@@ -182,9 +186,15 @@ function UnmetRow({ row, disabled, onProfile }: { row: UnmetTitle; disabled: boo
           beside={<span className="switch-busy">{picked !== undefined && <Spinner />}</span>}
           onChange={(profileId) => {
             setPicked(profileId);
-            void onProfile(row, profileId).finally(() => setPicked(undefined));
+            setRefused(undefined);
+            void onProfile(row, profileId)
+              .catch((failed: unknown) => setRefused(toOperationError(failed)))
+              .finally(() => setPicked(undefined));
           }}
         />
+        {refused && (
+          <FieldError role="alert">{shownError(refused.message)}</FieldError>
+        )}
       </td>
     </TableRow>
   );

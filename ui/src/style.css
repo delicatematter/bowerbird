@@ -6931,6 +6931,18 @@ td .compare-title .fold {
   flex: 1;
 }
 
+.switch-press {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+/* Beside its button, where it moves nothing. */
+.switch-press > .field-error {
+  order: 2;
+  flex: 1 1 0;
+}
+
 @media (width > 64rem) {
   .switch-page.fill-window {
     display: flex;
@@ -6949,9 +6961,25 @@ td .compare-title .fold {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .switch-tile > .asked,
-  .switch-tile button {
+  .switch-press,
+  .switch-press .asking-button {
     width: 100%;
+  }
+
+  .switch-press > .asked {
+    width: 100%;
+  }
+
+  /* Room for a refusal under the button (rule 34). */
+  .switch-press {
+    flex-wrap: wrap;
+    align-content: start;
+    row-gap: var(--space-2);
+    min-height: calc(var(--control) + 22px);
+  }
+
+  .switch-press > .field-error {
+    flex-basis: 100%;
   }
 
   /* A fact's word, then Yours beside Target. */
@@ -6985,7 +7013,6 @@ td .compare-title .fold {
     padding: var(--space-4) var(--space-5);
     border-bottom: 1px solid var(--line-strong);
     background: var(--raised);
-    font-weight: 600;
   }
 }
 
