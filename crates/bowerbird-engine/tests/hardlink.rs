@@ -1,5 +1,5 @@
-//! Whether the download client's files can be hard linked: setup's check, and the one Warning a
-//! refused link raises. The refusal is given: CI runs as root, which links any file.
+//! Whether downloads can be hard linked: setup's check, and the one Warning a refused link
+//! raises. The refusal is given: CI runs as root, which links any file.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use bowerbird_core::fake::{FakeFeed, magnet_link};
+use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadClient as _, DownloadFile, LinkRefusal, LinkTried,
-    Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadFile, LinkRefusal, LinkTried, Placed,
+    PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::{Mode, OperationError, PartState, WarningKind};
 use bowerbird_files::placer::FilePlacer;
@@ -21,10 +21,12 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::json;
 
-/// The real Placer, except that the kernel refuses every hard link while `refuses`.
+/// The real Placer, except that the kernel refuses every hard link while `refuses`, and one to
+/// a file of the client's while `guards`.
 #[derive(Default)]
 struct Refusing {
     refuses: AtomicBool,
+    guards: AtomicBool,
     tries: AtomicUsize,
 }
 
@@ -59,15 +61,18 @@ impl Placer for Refusing {
 
     fn try_hardlink(
         &self,
-        file: &Path,
+        from: &Path,
         dir: &Path,
         methods: &[PlacementMethod],
     ) -> std::io::Result<LinkTried> {
         self.tries.fetch_add(1, Ordering::SeqCst);
-        match self.refuses.load(Ordering::SeqCst) {
-            true => Ok(LinkTried::Refused(LinkRefusal::Mount)),
-            false => FilePlacer.try_hardlink(file, dir, methods),
+        if self.refuses.load(Ordering::SeqCst) {
+            return Ok(LinkTried::Refused(LinkRefusal::Mount));
         }
+        if self.guards.load(Ordering::SeqCst) && from.is_file() {
+            return Ok(LinkTried::Refused(LinkRefusal::Owner));
+        }
+        FilePlacer.try_hardlink(from, dir, methods)
     }
 }
 
@@ -126,11 +131,24 @@ async fn the_hardlink_check_claims_only_what_it_tried() {
         let input = json!({"path": films, "media_path_id": "films", "hardlink": true});
         rig.call("media_path_check", input).await["hardlink"]["state"].clone()
     };
-    assert_eq!(state().await, "not_checked", "no finished download");
+    let nothing = "no folder to write in, and no finished download";
+    assert_eq!(state().await, "not_checked", "{nothing}");
+    let saves_in = rig.path("client");
+    rig.client.set_save_path(saves_in.clone());
+    assert_eq!(state().await, "not_checked", "the folder is not seen here");
+    std::fs::create_dir_all(&saves_in).unwrap();
+    assert_eq!(state().await, "works", "a trial file");
+    for folder in [&films, &saves_in] {
+        let left = std::fs::read_dir(folder).unwrap().count();
+        assert_eq!(left, 0, "the trial file and its link are removed");
+    }
     downloaded(&rig, 0).await;
-    assert_eq!(state().await, "works");
-    let left = std::fs::read_dir(&films).unwrap().count();
-    assert_eq!(left, 0, "the link is removed");
+    assert_eq!(state().await, "works", "and a finished download");
+    placer.guards.store(true, Ordering::SeqCst);
+    assert_eq!(state().await, "refused", "the client's file is another's");
+    placer.guards.store(false, Ordering::SeqCst);
+    rig.client.set_save_path(rig.path("not seen"));
+    assert_eq!(state().await, "works", "a finished download alone");
     placer.refuses.store(true, Ordering::SeqCst);
     assert_eq!(state().await, "refused");
     let unasked = rig
@@ -142,21 +160,42 @@ async fn the_hardlink_check_claims_only_what_it_tried() {
     assert_eq!(unasked.get("hardlink"), None);
 }
 
-/// Shadow writes nothing into a Media path, a link included.
+/// Shadow writes nothing into a Media path, except for setup's check.
 #[tokio::test]
-async fn in_shadow_no_hardlink_is_tried() {
+async fn in_shadow_a_hardlink_is_tried_only_during_setup() {
     let placer = Arc::new(Refusing::default());
     let mut world = World::new();
     world.mode = Mode::Shadow;
     let rig = rig(world, &placer);
-    let release = release_from("tracker", &file_of("Dune", 2021));
-    let link = magnet_link(&release).await.unwrap();
-    rig.client.add(&release, link).await.unwrap();
-    finished(&rig, 0);
-    let input = json!({"path": rig.path("films"), "media_path_id": "films", "hardlink": true});
-    let checked = rig.call("media_path_check", input).await;
-    assert_eq!(checked["hardlink"]["state"], "not_checked", "{checked}");
-    assert_eq!(placer.tries.load(Ordering::SeqCst), 0);
+    let saves_in = rig.path("downloads");
+    std::fs::create_dir_all(&saves_in).unwrap();
+    rig.client.set_save_path(saves_in);
+    let films = rig.path("films");
+    for (step, sql, state, tries) in [
+        ("never in setup", "", "not_checked", 0),
+        (
+            "in setup",
+            "INSERT INTO onboarding_begun (id) VALUES (1)",
+            "works",
+            1,
+        ),
+        (
+            "setup ended",
+            "INSERT INTO onboarding_skipped (id) VALUES (1)",
+            "not_checked",
+            1,
+        ),
+    ] {
+        rig.store
+            .call(move |c| Ok(c.execute_batch(sql)?))
+            .await
+            .unwrap();
+        let input = json!({"path": films, "media_path_id": "films", "hardlink": true});
+        let checked = rig.call("media_path_check", input).await;
+        assert_eq!(checked["hardlink"]["state"], state, "{step}: {checked}");
+        assert_eq!(placer.tries.load(Ordering::SeqCst), tries, "{step}");
+        assert_eq!(std::fs::read_dir(&films).unwrap().count(), 0, "{step}");
+    }
 }
 
 /// One Warning however many files are copied; a link that works closes it; a dismissed one never

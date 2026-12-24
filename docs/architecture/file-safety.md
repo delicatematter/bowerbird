@@ -172,11 +172,11 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 ### Bowerbird's temporary files in a Media path
 
-**Probe:** `placement::probe`
-- **Starts from:** `serve` in Active at startup, on a Library Config change, and every ten minutes while a Media path fails or is read-only. Never in Shadow.
-- **Can touch:** `.bowerbird-probe-<pid>-<n>` in the Media path.
-- **Held by:** created with `create_new`, removed through `confined`. A crash's leftovers are removed only by that exact shape. Nothing is written on a read-only mount.
-- **Tests:** `placer`: `a_probe_leaves_nothing_and_always_copies`, `a_probe_removes_only_its_own_leftovers`; `shadow_read_only.rs`: `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
+**Probe and hardlink check:** `placement::probe`, `placement::try_hardlink`
+- **Starts from:** the Probe: `serve` in Active at startup, on a Library Config change, and every ten minutes while a Media path fails or is read-only. Never in Shadow. The hardlink check: `media_path_check` with `hardlink`, in Shadow only during setup.
+- **Can touch:** `.bowerbird-probe-<process start>-<n>` in the Media path, and for the check in the folder the download client saves in.
+- **Held by:** created with `create_new`, removed through `confined`. A crash's leftovers are removed only by that exact shape, and never one of this process's own. Nothing is written on a read-only mount.
+- **Tests:** `placer`: `a_probe_leaves_nothing_and_always_copies`, `a_probe_removes_only_its_own_leftovers`, `a_tried_hardlink_leaves_nothing_and_tells_each_cause_apart`; `hardlink.rs`: `in_shadow_a_hardlink_is_tried_only_during_setup`; `shadow_read_only.rs`: `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
 
 **A placement's placing file:** `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>`
 - **Starts from:** each Placement. The Placer first removes one the same Job left there.

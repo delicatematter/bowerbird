@@ -13,10 +13,10 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
     DownloadClient, DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress, DownloadState,
-    EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol, LinkTried,
-    NameChecks, Picture, Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery,
-    SourcePath, StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread, cannot_read,
-    past_the_cache, unchecked,
+    EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol, LinkRefusal,
+    LinkTried, NameChecks, Picture, Placed, PlacementMethod, Processed, RemoveFiles, Retire,
+    SearchQuery, SourcePath, StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread,
+    cannot_read, past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -372,12 +372,12 @@ pub struct FolderCheck {
     /// or an overlap.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filesystem: Option<FilesystemFound>,
-    /// Only when asked for, and the folder can be written.
+    /// Only when asked for, and the folder is there and overlaps nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hardlink: Option<HardlinkCheck>,
 }
 
-/// Whether the download client's files can be hard linked into a Media path.
+/// Whether a Media path takes files, and the download client's can be hard linked into it.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub struct HardlinkCheck {
     pub state: HardlinkState,
@@ -389,9 +389,10 @@ pub struct HardlinkCheck {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HardlinkState {
-    /// A finished download's file was linked, and the link removed.
+    /// A trial file or a finished download's file was linked, and the link removed.
     Works,
-    /// The link was refused: each file placed is a second copy.
+    /// The link was refused, so each file placed is a second copy; or the Media path takes no
+    /// file.
     Refused,
     /// Not known: nothing was tried.
     NotChecked,
@@ -848,10 +849,11 @@ impl Engine {
         }
     }
 
-    /// Whether a file the download client finished can be hard linked into the Media path at
-    /// `path`, as a placement there would. Recorded nowhere.
+    /// Whether a new download can be hard linked into the Media path at `path`, as a placement
+    /// there would: with a trial file in the folder the download client saves in, then with a
+    /// file it finished, which can be another user's. Recorded nowhere.
     pub async fn check_hardlink(&self, path: PathBuf) -> HardlinkCheck {
-        if !self.probes() {
+        if !self.probes() && !self.in_setup().await {
             return HardlinkCheck::not_checked("Shadow writes nothing to a Media path");
         }
         let library = self.inner.library_config.library();
@@ -867,14 +869,30 @@ impl Engine {
             Ok(files) => files,
             Err(error) => return HardlinkCheck::not_checked(error.message),
         };
+        // One Bowerbird cannot see leaves the finished files to try.
+        let saves_in = client.save_path().await.ok().flatten();
         let placer = self.inner.plugins.placer.clone();
         let tried = tokio::task::spawn_blocking(move || {
+            let own = saves_in.map(|folder| placer.try_hardlink(&folder, &path, &methods));
+            if let Some(Ok(LinkTried::Shares | LinkTried::Refused(_))) = own {
+                return own;
+            }
             let seen: Vec<PathBuf> = files.into_iter().filter(|file| file.is_file()).collect();
             // One on the Media path's own filesystem, if any: only that one can be linked.
             let beside = (seen.iter())
                 .find(|file| placer.same_filesystem(file, &path).unwrap_or(false))
                 .or(seen.first());
-            beside.map(|file| placer.try_hardlink(file, &path, &methods))
+            let theirs = beside.map(|file| placer.try_hardlink(file, &path, &methods));
+            match (&own, &theirs) {
+                // Where new downloads go, the trial file knows better than an old file elsewhere;
+                // whose they are, only the client's file tells.
+                (Some(Ok(_)), theirs)
+                    if !matches!(theirs, Some(Ok(LinkTried::Refused(LinkRefusal::Owner)))) =>
+                {
+                    own
+                }
+                _ => theirs,
+            }
         })
         .await;
         match tried {
@@ -885,11 +903,24 @@ impl Engine {
                 reason: Some(refusal.fix().to_owned()),
             },
             Ok(Some(Err(error))) => HardlinkCheck::not_checked(error.to_string()),
-            Ok(None) => {
-                HardlinkCheck::not_checked("Bowerbird sees no finished download to try it with")
-            }
+            Ok(None) => HardlinkCheck::not_checked(
+                "Bowerbird cannot write to the download client's folder, and sees no finished \
+                 download to try it with",
+            ),
             Err(error) => HardlinkCheck::not_checked(error.to_string()),
         }
+    }
+
+    /// Whether setup still asks. A failed read is logged and says no.
+    async fn in_setup(&self) -> bool {
+        let media_paths = self.inner.library_config.media_paths();
+        let read = (self.inner.store)
+            .call(move |c| onboarding::setup_unfinished(c, media_paths))
+            .await;
+        read.unwrap_or_else(|error| {
+            tracing::error!(%error, "reading whether setup is unfinished");
+            false
+        })
     }
 
     async fn filesystem_found(&self, path: &Path) -> FilesystemFound {

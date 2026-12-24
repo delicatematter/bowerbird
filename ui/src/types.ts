@@ -1430,7 +1430,7 @@ export type HardcodedSubs = "generic" | {
   tagged: string;
 };
 
-/** Whether the download client's files can be hard linked into a Media path. */
+/** Whether a Media path takes files, and the download client's can be hard linked into it. */
 export type HardlinkCheck = {
   /** How to fix a `refused`, or why a `not_checked` is not known. */
   reason?: string | null;
@@ -5789,7 +5789,7 @@ export type MediaPathCheckOutput = {
    * Absent with no folder, and in Shadow, which writes nothing there.
    */
   found?: StorageProbe | null;
-  /** Only when asked for, and the folder can be written. */
+  /** Only when asked for, and the folder is there and overlaps nothing. */
   hardlink?: HardlinkCheck | null;
   /**
    * What a Media path there would overlap, as its field takes it: another Media path, one of
@@ -7262,7 +7262,10 @@ export type MatchAttemptListInput = {
 };
 
 export type MediaPathCheckInput = {
-  /** Also try to hard link a finished download of the download client into it. */
+  /**
+   * Also try to hard link into it: a trial file from the folder the download client saves
+   * in, and a finished download. In Shadow only during setup.
+   */
   hardlink?: boolean;
   /** The Media path being moved to `path`, so not one to overlap. */
   media_path_id?: MediaPathId | null;

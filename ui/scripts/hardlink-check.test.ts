@@ -1,4 +1,4 @@
-// Setup shows the hardlink check, and holds Next, only for a Media path whose files would be copied.
+// Setup shows the hardlink check, and holds Next, only for a refused Media path.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hardlinkRefusals } from "../src/hardlink-check.ts";

@@ -83,9 +83,11 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** accounts get different rights.
 
 ### A refused hardlink is found by making one
-**Chose:** `media_path_check` with `hardlink` links a file the download client finished into the Media path, under a throwaway name, and removes it. A placement that copied sets `Placed::copied_because`, which raises the one `hardlink_refused` Warning.
-**Over:** comparing user ids, groups and modes.
+**Chose:** `media_path_check` with `hardlink` writes a trial file in the Media path, then links one from the folder the download client saves in, then a file the client finished. Each has a throwaway name and is removed. During setup it runs in Shadow too. A placement that copied sets `Placed::copied_because`, which raises the one `hardlink_refused` Warning.
+**Over:** comparing user ids, groups and modes; only a finished file, which a new client does not have.
 **Because:** Linux's `protected_hardlinks` refuses a link to a file this user neither owns nor may write, and the kernel's answer also covers ACLs and mapped ids. The refusal is `EPERM`, which a filesystem without hardlinks gives too, so a file of Bowerbird's own is linked beside it to tell them apart. `EXDEV` is another mount, even of the same filesystem. Each cause has its own fix, `LinkRefusal::fix`.
+- Bowerbird owns the trial file, so only a finished file shows an `Owner` refusal. With none yet, the Warning after the first copy says it.
+- The client's folder need not be writable for anything else, so when it is not, the finished file is tried alone.
 
 ### `block_share` on ZFS, `reflink` on btrfs and XFS
 **Chose:** the `zfs` preset uses `copy_file_range` in rounds that follow ZFS's records; `btrfs` and `xfs` use `FICLONE`.

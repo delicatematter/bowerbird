@@ -50,12 +50,13 @@ pub trait Placer: Send + Sync {
         self.same_filesystem(a, b).unwrap_or(false)
     }
 
-    /// Whether placing `file` into `dir` by `methods` takes no second copy, tried for real under
-    /// a throwaway name that is removed again; `file` is only read. An error when the try says
+    /// Whether `dir` takes a file, and placing `from` there by `methods` takes no second copy,
+    /// tried for real under throwaway names that are removed again. `from` is a file, which is
+    /// only read, or a folder, where a small trial file is written. An error when the try says
     /// nothing, as with no such file. Blocks: call it off the runtime.
     fn try_hardlink(
         &self,
-        _file: &Path,
+        _from: &Path,
         _dir: &Path,
         _methods: &[PlacementMethod],
     ) -> std::io::Result<LinkTried> {
@@ -94,6 +95,9 @@ pub enum LinkRefusal {
     Mount,
     /// The filesystem has no hard links.
     Filesystem,
+    /// The Media path takes no file at all. Only setup's check finds it: a placement that
+    /// copied wrote there.
+    Write,
 }
 
 /// What a probe of a directory found.
