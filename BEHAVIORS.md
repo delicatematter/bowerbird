@@ -1486,7 +1486,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   In the editor, each rule is a row with a kind and tags. Add makes a row and the bin removes it. A rule saved with no kind is refused in its own row.
 
-  A card names its filesystem when files there share disk blocks with the download (5.6). A Plain one shows no word. A media path whose scan is refused reads Scan refused, with the cause behind its question mark.
+  A card names its filesystem when files there share disk blocks with the download (5.6). A Plain one shows no word. A media path that is not loaded (8.4) reads Media path not loaded. One whose scan is refused for another cause reads Scan refused. The cause is behind its question mark.
 
   Explain opens a fixed example above the columns. It traces four films and shows through their rules to their media paths, and hovering one lights its lines. For example, Spirited Away goes to the animation media path, and Heat to the default for films. The example ships with Bowerbird, so it reads the same on an empty library.
   - Tests: `a_media_path_that_takes_everything_is_the_default_and_stands_below_every_rule`; `the_first_media_path_that_takes_everything_is_the_default_over_the_one_named`; `a_library_missing_a_default_keeps_its_rules`; `a_stored_media_path_that_takes_everything_loads_as_the_default_below_the_rules` (`crates/bowerbird/src/settings_save.rs`); `a_default_behind_earlier_rules_takes_what_no_rule_takes`; `the_explain_example_lands_where_it_is_drawn` (the real placement over the example); `explain_traces_a_held_film_down_the_cards_to_the_default` (`crates/bowerbird-engine/tests/no_media_path.rs`), `by_rules_lands_where_choose_puts_a_new_title`
@@ -1810,7 +1810,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Nothing is placed, moved or deleted there. This is checked again right before a new file takes its final name.
   - No download starts for its films and shows. A search you ask for is refused, and a request reads Not loaded.
   - A download that was already running finishes and waits. It keeps seeding, and is neither failed nor refused.
-  - You get one warning.
+  - You get one warning, Media path not loaded, which names the media path.
 
   Bowerbird looks again every 10 minutes, at a few of the files. Once the media path is loaded, the warning closes, the media path is scanned, and the downloads that waited are placed. Each film or show that a release was passed over for is searched once.
 
@@ -2061,7 +2061,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `library_unmatched_counts_agree_with_what_each_filter_lists`; `library_unmatched_filters_and_pages`; `a_removed_title_stays_removed`; `a_removed_films_kept_file_is_listed_taken_back_and_ignored` (`crates/bowerbird-engine/tests/kept_files.rs`); `what_a_person_settles_stays_settled`; `a_person_picks_the_show_and_episode_a_file_holds`; `an_ignore_is_listed_repeated_without_a_change_and_taken_back`; `an_ignore_taken_back_lists_what_the_last_scan_found_at_once`; `an_ignore_taken_back_lists_what_a_scan_would_adopt_at_once`
   - Waits on #14: a local run, by hand
   - Code: `Unmatchable::waits`; `unmatched_page` (`bowerbird-library/src/library_scan.rs`); `of_removed`, `Adoption::known_at`, `adopt_kept` (`bowerbird-library/src/media_file.rs`); `media_file::removed_title_at`; `ImportScreen` (`ui/src/import-screen.tsx`); `useUnmatched`, `TitlesToMatch`, `useNoMatch`, `useHeldSeconds`, `TitleSearch` (`ui/src/unmatched.tsx`); `TitleCard` (`ui/src/title-card.tsx`)
-- **8.29** The top of the Library says what the last scan really did. A media path whose scan was refused reads Scan refused until a scan of it succeeds. Dismissing its warning does not hide that. Its own tab says why. Everything and Import name the media path.
+- **8.29** The top of the Library says what the last scan really did. A media path that is not loaded (8.4) reads Media path not loaded until it is loaded. One whose scan was refused for another cause, an overlap or a failure, reads Scan refused until a scan of it succeeds. Dismissing its warning does not hide either. Its own tab says why, and gives the path of one that is not loaded. Everything and Import name the media path.
 
   Everything shows the oldest scan among the media paths, so it never reads just now over one that was left alone. The file count and size leave out files that a refused scan did not find. A page opened during a scan shows that the scan is running.
   - Tests: `a_refusal_lists_past_its_dismissed_warning_and_counts_only_files_found`, `media_path_list_says_a_media_path_is_scanning_until_its_scan_ends` (`crates/bowerbird-library/src/library_scan.rs`)

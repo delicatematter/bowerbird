@@ -9,11 +9,11 @@ import { IMPORTABLE } from "../import-rows";
 import { Progress, everyListed, importChanged } from "../import-screen";
 import { imported, importWaits } from "../onboarding";
 import { libraryWithout } from "../placement-rules";
-import { ScanButton, refusalWords } from "../scan";
+import { ScanButton, refusalLabel, refusalWords } from "../scan";
 import { saveSettings } from "../settings-save";
 import { allScanned, scanSucceeded } from "../setup-arr";
 import { TableRow } from "../table-row";
-import { SCANNED_LABEL, WARNING_KIND_LABEL } from "../words";
+import { SCANNED_LABEL } from "../words";
 import { ImportRan, importRunChanged, loadImport } from "./ArrStep";
 import { entriesOf } from "./MediaPathsStep";
 import { RemovePath } from "./SettingsBlocks";
@@ -101,7 +101,7 @@ export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (
                     ) : one.refused ? (
                       <>
                         <span className="tone-error">
-                          {WARNING_KIND_LABEL.scan_refused} <Help text={refusalWords(one.refused)} about={WARNING_KIND_LABEL.scan_refused} />
+                          {refusalLabel(one.refused)} <Help text={refusalWords(one.refused)} about={refusalLabel(one.refused)} />
                         </span>
                         <ScanButton mediaPath={one.media_path_id} />
                       </>

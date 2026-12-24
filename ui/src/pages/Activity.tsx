@@ -39,7 +39,7 @@ import {
   NOT_READ_LABEL,
   FEED_GAP_LABEL,
   changedValueWords,
-  WARNING_CLOSED_LABEL,
+  warningClosedWord,
   canceledByLabel,
   configItemWords,
   countOf,
@@ -765,7 +765,7 @@ function describe(event: LoggedEvent, who: Who) {
       );
     }
     case "warning_closed":
-      return <><WarningSubject warning={event.warning} /> {WARNING_CLOSED_LABEL[event.warning.kind]}</>;
+      return <><WarningSubject warning={event.warning} /> {warningClosedWord(event.warning)}</>;
     case "warning_dismissed":
       return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
     case "warning_restored":

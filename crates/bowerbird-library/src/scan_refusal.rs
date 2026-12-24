@@ -160,7 +160,13 @@ pub(crate) fn refused(
     for open in open {
         logged.push(warning::close(&transaction, &open.id)?);
     }
-    let message = format!("{media_path_id}: {}", says(refusal));
+    let about = match refusal.cause {
+        ScanRefusalCause::NoneFound { .. }
+        | ScanRefusalCause::Missing
+        | ScanRefusalCause::Unreadable => NOT_LOADED,
+        ScanRefusalCause::Overlap | ScanRefusalCause::Failed => media_path_id.as_str(),
+    };
+    let message = format!("{about}: {}", says(refusal));
     logged.push(warning::raise(
         &transaction,
         &NewWarning {
@@ -209,6 +215,10 @@ pub(crate) fn absent_refusal(absent: &Absent) -> ScanRefusal {
     };
     ScanRefusal::new(cause, absent.to_string(), hint)
 }
+
+/// The title of the Warning for a Media path that is not loaded. The [`Absent`] after it begins
+/// with the path.
+const NOT_LOADED: &str = "Media path not loaded";
 
 const CHECK_PATH: &str = "check the Media path's path exists and Bowerbird may read it";
 

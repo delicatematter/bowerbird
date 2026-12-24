@@ -13,7 +13,7 @@ import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-chec
 import { BrowseFolder } from "../folder-pick";
 import { RULE_KINDS, defaultKey, kindsWord, libraryWithout, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
 import { redirect, useLocation } from "../router";
-import { refusalWords as scanRefusalWords } from "../scan";
+import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
@@ -70,7 +70,6 @@ import {
   ALLOWS_NO_ONE,
   REQUIRED,
   SHADOW,
-  WARNING_KIND_LABEL,
   ordinal,
   configItemWords,
   configKindMany,
@@ -1142,8 +1141,8 @@ function PathState({ id, status, suffix }: { id: string; status?: MediaPathStatu
     <>
       {refused && (
         <span className="nowrap media-method">
-          <span className="trouble">{WARNING_KIND_LABEL.scan_refused}</span>
-          <Help text={scanRefusalWords(refused)} about={`${WARNING_KIND_LABEL.scan_refused} on ${id}${suffix}`} />
+          <span className="trouble">{refusalLabel(refused)}</span>
+          <Help text={scanRefusalWords(refused)} about={`${refusalLabel(refused)} on ${id}${suffix}`} />
         </span>
       )}
       {method && (
