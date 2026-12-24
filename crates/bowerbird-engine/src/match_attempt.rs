@@ -24,7 +24,7 @@ pub struct MatchAttempt {
     /// The Title as named.
     pub name: String,
     pub year: Option<u16>,
-    /// One of its files on disk, for a Title a scan adopted.
+    /// One of its files on disk; absent when it holds none.
     pub file: Option<AttemptFile>,
     /// Tries in a row; the wait before the next grows with it. A try the Rate limit
     /// refused does not count.
@@ -51,9 +51,9 @@ pub struct AttemptFile {
 /// Which rows [`list`] returns.
 #[derive(Debug, Clone)]
 pub(crate) struct Filter {
-    /// Only Titles a scan adopted that wait for a person's pick.
+    /// Only Titles with a file on disk that wait for a person's pick.
     pub needs_pick: bool,
-    /// Only Titles a scan adopted that the metadata source found nothing for.
+    /// Only Titles with a file on disk that the metadata source found nothing for.
     pub not_found: bool,
     pub title_id: Option<TitleId>,
     pub offset: u32,
@@ -148,17 +148,17 @@ pub(crate) fn list(
     connection: &Connection,
     filter: Filter,
 ) -> Result<(Vec<MatchAttempt>, u32), StoreError> {
-    // An adopted Title whose files are all gone asks nobody what it is: its file_gone
-    // Warning asks whether to want it again.
+    // A Title whose files are all gone asks nobody what it is: its file_gone Warning
+    // asks whether to want it again.
     let mut only = String::new();
     if filter.needs_pick {
-        only.push_str(" AND want.id IS NULL AND json_extract(title.body, '$.needs_pick') = 1");
+        only.push_str(" AND json_extract(title.body, '$.needs_pick') = 1");
         only.push_str(" AND ");
         only.push_str(want::IN_LIBRARY);
     }
     if filter.not_found {
         only.push_str(
-            " AND want.id IS NULL AND json_extract(title.body, '$.needs_pick') = 0
+            " AND json_extract(title.body, '$.needs_pick') = 0
                 AND json_extract(match_attempt.body, '$.not_found') = 1",
         );
         only.push_str(" AND ");
@@ -183,7 +183,7 @@ pub(crate) fn list(
          {from}
          LEFT JOIN media_file AS file ON file.id = (SELECT media_file.id FROM part
              CROSS JOIN media_file ON media_file.part_id = part.id
-             WHERE part.title_id = title.id AND want.id IS NULL
+             WHERE part.title_id = title.id
                  AND json_extract(media_file.body, '$.replaced_by') IS NULL
                  AND json_extract(media_file.body, '$.gone_at') IS NULL
              ORDER BY media_file.media_path_id, media_file.path LIMIT 1)

@@ -1,7 +1,7 @@
 import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { MAX_PAGE, call } from "../api";
-import { Empty, ErrorBox, Loading, NoMatches, type Loaded, useChoices, useLoad, useWatchSync } from "../common";
+import { Empty, ErrorBox, Loading, NoMatches, type Loaded, remember, remembered, useChoices, useLoad, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
 import { redirect, useLocation } from "../router";
 import type { ListedTitle, MediaPathId, TitleId, TitleListOutput } from "../types";
@@ -257,13 +257,21 @@ type Shared = {
   setFilters: (next: Partial<LibraryFilter>) => void;
 };
 
+/** How many cards a view draws. Remembered, so Back from a Title has the height to return to its place. */
+type Drawn = { address: string; count: number };
+const DRAWN = "library:drawn";
+
 /** The Library: the cards, Scan and Organize. `clear`: set while a filter is on. */
 function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | undefined; address: string; noMatch: Set<string> }) {
   const { listed, view, whole, address } = props;
   // The cards drawn: a page more as the end nears, from the top again at each new view.
-  const [drawn, setDrawn] = useState({ address, count: PAGE });
+  const [drawn, setDrawn] = useState<Drawn>(() => remembered(DRAWN) ?? { address, count: PAGE });
   const count = drawn.address === address ? drawn.count : PAGE;
-  const more = { count, left: Math.max(0, (view?.shown.length ?? 0) - count), loading: false, more: () => setDrawn({ address, count: count + PAGE }) };
+  const draw = (next: Drawn) => {
+    remember(DRAWN, next);
+    setDrawn(next);
+  };
+  const more = { count, left: Math.max(0, (view?.shown.length ?? 0) - count), loading: false, more: () => draw({ address, count: count + PAGE }) };
   const head = (
     <PageHead
       title="Library"

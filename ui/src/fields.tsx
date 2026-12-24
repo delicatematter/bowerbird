@@ -79,6 +79,8 @@ type Draft = {
   failed?: OperationError;
   /** True once nothing refused it. With `stay`, a form's `onSaved` is not called: it stays open. */
   save: (stay?: boolean) => Promise<boolean>;
+  /** Every field back to what is saved. */
+  cancel: () => void;
   /** Its Save bar where a group's heading holds it, for the first group it saves to draw, with `failed` under it. */
   bar?: ReactNode;
   /** The Config items the last save wrote, with what it says of each (an Adapter's `hosts_added`). */
@@ -346,7 +348,6 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
   const savePage = () => save().then((worked) => worked && {});
   const pageSaving = useSaving(edits?.submit);
 
-  /** Every field back to what is saved. */
   const cancel = () => {
     setSettings({});
     setItems({});
@@ -383,6 +384,7 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
         saving,
         failed,
         save,
+        cancel,
         bar: inHead ? bar("head") : undefined,
         written,
       }}

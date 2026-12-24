@@ -2665,7 +2665,7 @@ export type MatchAttempt = {
    * title_refresh.
    */
   candidates: TitleMetadata[];
-  /** One of its files on disk, for a Title a scan adopted. */
+  /** One of its files on disk; absent when it holds none. */
   file: AttemptFile | null;
   /** The ids looked up one by one, as `tmdb:693423`, when all found nothing. */
   ids_tried: string[];
@@ -7267,11 +7267,11 @@ export type LibraryUnmatchedInput = {
 export type MatchAttemptListInput = {
   /** The page's size. */
   limit?: number;
-  /** Only Titles a scan adopted whose name fits several Titles. */
+  /** Only Titles with a file on disk whose name fits several Titles. */
   needs_pick?: boolean;
   /**
-   * Only Titles a scan adopted that the metadata source found nothing for, not those
-   * it failed to answer for.
+   * Only Titles with a file on disk that the metadata source found nothing for, not
+   * those it failed to answer for.
    */
   not_found?: boolean;
   /** The previous page's `next_offset`. */

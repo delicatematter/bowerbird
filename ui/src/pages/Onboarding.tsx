@@ -230,7 +230,7 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
                     <Named id={file.id} name={name} />
                   </td>
                   <td>
-                    <StateWord listed={tracker} feed={feed} on={on} />
+                    <StateWord file={file} listed={tracker} feed={feed} />
                   </td>
                   <td className="row-actions">
                     <TrackerTest id={file.id} name={name} disabled={!trackerOn(trackerState(tracker, feed, on))} />{" "}

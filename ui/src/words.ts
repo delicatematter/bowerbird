@@ -1864,6 +1864,13 @@ export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | n
   return file.errors.length > 0 ? INVALID : null;
 }
 
+/** `UNSET_SECRET` in bowerbird-settings' items.rs. */
+const UNSET_SECRET = /^Secret is not set$/;
+
+/** `itemTroubleWord` for a Tracker's file: one that only waits for a Secret is not set up, not wrong. */
+export const trackerTroubleWord = (file: Pick<Item, "item" | "errors">) =>
+  itemTroubleWord({ item: file.item, errors: file.errors.filter((error) => !UNSET_SECRET.test(error.message)) });
+
 export const NOT_VALID_YAML = "Not valid YAML";
 
 /** Who saved an Adapter in Config and when; null for one placed at setup and not saved since, or once its Event is pruned. */

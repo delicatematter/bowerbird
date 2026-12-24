@@ -177,6 +177,7 @@ function AdapterForm({ id }: { id: string }) {
       top
       bottom={false}
       changed={draft.changes > 0}
+      reset={draft.cancel}
       busy={draft.saving}
       // A refused save shows the check it ran, marks and all.
       onSubmit={() =>

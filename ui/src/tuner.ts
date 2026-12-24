@@ -102,7 +102,8 @@ export function changesOf(draft: Draft, saved: Saved) {
   }
   for (const [id, profile] of Object.entries(draft.profiles)) {
     const was = saved.draft.profiles[id];
-    if (same(profile, was ?? null)) continue;
+    // One whose file does not load is in the draft only once it is removed.
+    if (was !== undefined && same(profile, was)) continue;
     const stored = saved.profileItems[id];
     config.push({ kind: "profile", id, item: profile && profileOnto(stored, profile, was), was: stored });
   }
@@ -173,10 +174,10 @@ export function removalOf(id: string, draft: Draft, saved: Saved, refused: strin
   return why.length > 0 ? { why } : "remove";
 }
 
-/** A name, made a valid one as it is typed (`typedName`), is refused when empty or a Profile's already here. */
-export function nameRefusal(name: string, draft: Draft): string | undefined {
+/** A name, made a valid one as it is typed (`typedName`), is refused when empty or a Profile's already here, one whose file does not load too. */
+export function nameRefusal(name: string, draft: Draft, saved: Saved): string | undefined {
   if (name === "") return REQUIRED;
-  return name in draft.profiles ? "Taken" : undefined;
+  return name in draft.profiles || name in saved.profileItems ? "Taken" : undefined;
 }
 
 /** A signed number as the page writes it: +200, -1000, 0. */

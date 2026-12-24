@@ -24,9 +24,9 @@ export type MoreList = {
 type Read<T, P> = { items: T[]; last: P; ended?: boolean };
 
 /**
- * Reads the first page, then one more at each `more`, appending. A change `rereadOn` takes
- * re-reads every item shown from the top, so a new one lands in its place and one gone
- * leaves. Remembered by `key`, so Back to the list draws what was read at once.
+ * Reads the first page, then one more at each `more`, appending. A change `rereadOn` takes,
+ * or a reload, re-reads every item shown from the top, so a new one lands in its place and
+ * one gone leaves. Remembered by `key`, so Back to the list draws what was read at once.
  */
 export function usePagedList<T, P extends Paged<T>>(options: {
   key: string;
@@ -80,7 +80,7 @@ export function usePagedList<T, P extends Paged<T>>(options: {
     const again = rereader(() => void reread(generation.current));
     const off = onChange((change) => {
       const items = held.current.list?.items;
-      if (items && latest.current.rereadOn(change, items)) again.soon(change.kind === "nudge" ? 1000 : undefined);
+      if (items && (change.kind === "reload" || latest.current.rereadOn(change, items))) again.soon(change.kind === "nudge" ? 1000 : undefined);
     });
     return () => {
       again.stop();

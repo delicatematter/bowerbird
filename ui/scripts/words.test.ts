@@ -28,6 +28,7 @@ import {
   holdWords,
   inClientWords,
   isFrequency,
+  itemTroubleWord,
   JOB_OUTCOME_LABEL,
   jobWord,
   priorityWords,
@@ -74,6 +75,8 @@ import {
   titleState,
   trackerOn,
   trackerState,
+  trackerTroubleWord,
+  typedName,
   type TrackerState,
   trackLines,
   UNCHECKED_LABEL,
@@ -249,6 +252,20 @@ test("seasons newest first, an unnumbered group after them, Specials last", () =
 test("the one Library is named once; other Config items by kind and id", () => {
   assert.equal(configItemWords("library", "library"), configKindOne("library"));
   assert.equal(configItemWords("profile", "hd"), `${configKindOne("profile")} hd`);
+});
+
+test("a Tracker's file is in trouble when it does not load, not while it only waits for a Secret", () => {
+  const unset = { field: "api_key", message: "Secret is not set" };
+  const refused = { field: "rate_limit.calls", message: "required" };
+  assert.equal(trackerTroubleWord({ item: {}, errors: [] }), null);
+  assert.equal(trackerTroubleWord({ item: {}, errors: [unset] }), null);
+  assert.equal(trackerTroubleWord({ item: {}, errors: [unset, refused] }), itemTroubleWord({ item: {}, errors: [refused] }));
+  assert.equal(trackerTroubleWord({ item: null, errors: [refused] }), itemTroubleWord({ item: null, errors: [] }));
+});
+
+test("a typed name becomes one a file can have", () => {
+  const cases = { "My 1080p (Small)": "my-1080p-small", "Ünïcode  Crème": "unicode-creme", "._-Abc": "abc", "a - b": "a-b", ["x".repeat(130)]: "x".repeat(100), "()": "" };
+  for (const [typed, name] of Object.entries(cases)) assert.equal(typedName(typed), name, typed);
 });
 
 test("a Tracker's state: not set up unlisted, then off, sign-in stopped, refused, paused, failing, down, working, not checked", () => {

@@ -21,7 +21,7 @@ import {
   TRACKER_STATE_WORDS,
   pillClass,
   trackerState,
-  itemTroubleWord,
+  trackerTroubleWord,
   type TrackerState,
   shownError,
 } from "../words";
@@ -113,9 +113,8 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
   const to = trackerPage(file.id);
   const adapterId = at(file.item, "adapter");
   const feedOn = at(file.item, "check_new_releases") !== false;
-  const trouble = itemTroubleWord(file) !== null;
   // Not running, its switch is faded: on in its file, but nothing to call.
-  const runs = listed !== undefined && !trouble;
+  const runs = listed !== undefined && trackerTroubleWord(file) === null;
   return (
     <TableRow rowStyle="plain" data-item={`tracker/${file.id}`} opens>
       <td className="row-name">
@@ -124,8 +123,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
         </Link>
       </td>
       <td data-label="State">
-        {/* Left out by Config, Invalid is its one state word (BEHAVIORS 9.31). */}
-        {trouble ? <ItemTrouble file={file} /> : <StateWord listed={listed} feed={feed} on={switchedOn(file.item)} held />}
+        <StateWord file={file} listed={listed} feed={feed} held />
       </td>
       <td data-label="Adapter">
         {typeof adapterId === "string" && <Named id={adapterId} name={names.adapter(adapterId)} />}
@@ -159,8 +157,10 @@ function OnTick({ file, name, disabled }: { file: Item; name: string; disabled: 
 const TONE: Partial<Record<TrackerState, Tone>> = { unset: "off", ignored: "trouble", off: "off", sign_in_held: "trouble", refused: "trouble", failing: "trouble" };
 
 /** The state word, and why behind a question mark; with `held`, a Sign-in hold's why and since when as text, and Retry sign-in. */
-export function StateWord({ listed, feed, on, held }: { listed: ListedTracker | undefined; feed: Feed | undefined; on: boolean; held?: boolean }) {
-  const state = trackerState(listed, feed, on);
+export function StateWord({ file, listed, feed, held }: { file: Pick<Item, "item" | "errors">; listed: ListedTracker | undefined; feed: Feed | undefined; held?: boolean }) {
+  // Left out by Config, Invalid is its one state word (BEHAVIORS 9.31).
+  if (trackerTroubleWord(file)) return <ItemTrouble file={file} />;
+  const state = trackerState(listed, feed, switchedOn(file.item));
   const hold = state === "sign_in_held" ? listed?.sign_in_hold : null;
   const why = hold ? hold.message : state === "failing" ? feed?.failing : state === "down" || state === "refused" ? feed?.error : null;
   return (
