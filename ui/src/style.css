@@ -1074,17 +1074,14 @@ button[aria-busy="true"] {
 }
 
 .task-list td:nth-child(3) {
-  width: 16.5rem;
+  /* Holds a state with its time beside Cancel. */
+  width: 18.5rem;
 }
 
-@media (max-width: 40rem) {
-  .task-list td:nth-child(3) {
-    width: 12rem;
-  }
-
-  /* The time goes under the word rather than be cut. */
-  .task-end > span {
-    white-space: normal;
+/* `.stack` draws the row as lines. */
+@media (max-width: 45rem) {
+  .task-list td:nth-child(n + 2) {
+    width: auto;
   }
 }
 
@@ -1094,6 +1091,7 @@ button[aria-busy="true"] {
 
 .task-end {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--space-4);
 }

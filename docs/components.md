@@ -110,7 +110,7 @@ Paths are under `ui/src/`.
 | Held against chosen | A decision's reason in its fixed words ("Higher score: 541 → 712") over its table, open: only the facts that differ, never the Tracker, a Difference column where a fact is a number; Difference and the lit row only where the Release would replace the file; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | as Table; `--dim` cells, the deciding row `--result` |
 | Two copies | Two files for one film or episode, each with `Keep this` | `FileCopies` from `file-copies.tsx` | as Table; `--pending` on the kept one |
 | Toolbar | Search box, sort, `Filters` | `FilterBar`, `Choice`, `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |
-| Open and close list | A list with a chevron that opens over the page, eight rows then scroll | `TaskBar` from `task-bar.tsx` | `--chevron` `--row-height` `--line-strong` `--shadow-dialog` `--layer-popover` |
+| Open and close list | A list with a chevron that opens over the page, eight rows then scroll | `TaskBar` from `task-bar.tsx`; `Tasks` draws the same list as a tab of Activity | `--chevron` `--row-height` `--line-strong` `--shadow-dialog` `--layer-popover` |
 | What an action will do | Groups, each with its figures, opening to its lines; plain rows for totals | `ActionList` from `action-list.tsx` | `--line-strong` `--line-faint` `--row` `--row-alt` |
 
 ## Titles and names
