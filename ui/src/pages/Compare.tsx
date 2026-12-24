@@ -58,7 +58,7 @@ import {
   compareVerdictWords,
   pillClass,
   momentLabel,
-  levelName,
+  priorityWords,
   sizeLabel,
   withoutYear,
   reasonWords,
@@ -335,7 +335,7 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
       <span className="muted compare-detail">
         <Dots
           items={[
-            line.level && levelName(line.level),
+            line.level && priorityWords(line.level),
             <Part on={differs.has("quality")}>{line.quality}</Part>,
             hdrPart(line.hdr, differs),
             line.indexer_id && (

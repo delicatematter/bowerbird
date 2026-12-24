@@ -80,6 +80,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `Th` (`columns.tsx`), its hint by id in `hints.ts`.
 - **11. A state is one capitalized word in plain text.**
   Code: `.pill`, `StatePill` (`common.tsx`), the one component for the state of a film, show, episode, Job or Download; every word and its color in `states.ts`.
+- **71. A Level's number reads "Priority 2" on every page, never "Level 2".** Where no number is shown, the word is Level. The API, the MCP and the setting keys keep `level`.
+  Code: `priorityWords`, `factCell` (`words.ts`).
 - **40. A kind (film, show) is told by a glyph or a shape,** never by color.
   Code: `KindTag`, `KindMark` (`common.tsx`).
 - **41. While something is fetched, the page shows a spinner or a progress line** where the result will be.

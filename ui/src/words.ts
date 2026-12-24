@@ -715,7 +715,7 @@ const REASON_WORDS: Record<string, string | undefined> = { ...COMPARISON_WORDS, 
  */
 export function reasonWords(line: string): string {
   if (REASON_WORDS[line]) return REASON_WORDS[line];
-  return line.replace(/(^|: )([a-z_]+) · (.*)$/, (whole, before: string, reason: string, rest: string) => {
+  return priorityWords(line).replace(/(^|: )([a-z_]+) · (.*)$/, (whole, before: string, reason: string, rest: string) => {
     const words = REASON_WORDS[reason];
     if (!words) return whole;
     // With no deciding fact, only the episodes follow.
@@ -758,14 +758,14 @@ export function fileFactLines(fact: FileFact, side: FileFacts): string[] {
   }
 }
 
-/** A stored Level name as the page writes it: older builds stored `level 2, 1080p`. */
-export const levelName = (stored: string) => stored.replace(/^level\b/, "Level");
+/** A Level's number as pages write it: the server's `Level 2, 1080p`, or an older build's `level 2`, reads "Priority 2, 1080p". */
+export const priorityWords = (text: string) => text.replace(/\blevel (\d+)(?=,| [·→]|$)/gi, "Priority $1");
 
-/** One side's cell in a comparison's row, as `words::fact_cell` writes it, a size spaced: "Level 1, 2160p", "HDR10", "6.1 GB/h". */
+/** One side's cell in a comparison's row, as `words::fact_cell` writes it, a size spaced and a Level by its Priority: "Priority 1, 2160p", "HDR10", "6.1 GB/h". */
 export function factCell(fact: Fact, side: Facts, tracker: (id: string) => string = (id) => id): string {
   switch (fact) {
     case "level": {
-      const level = side.level == null ? "no Level" : `Level ${side.level}`;
+      const level = side.level == null ? "no Level" : `Priority ${side.level}`;
       const shown = side.resolution ? `${level}, ${side.resolution}` : level;
       return side.incomplete ? `${shown}, ${INCOMPLETE_WORD}` : shown;
     }

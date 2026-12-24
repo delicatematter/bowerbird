@@ -658,7 +658,7 @@ function LevelRow(props: {
   edit: (change: (profile: Profile) => void) => void;
 }) {
   const { id, index, level, range, edit } = props;
-  const name = `${id} Level ${index + 1}`;
+  const name = `${id} Priority ${index + 1}`;
   const set = (change: (level: Level) => void) => edit((p) => change(p.levels[index]));
   const rate = (end: "min" | "target" | "max", label: string) => (
     <td data-label={label} className={props.refusalAt(end) ? "invalid" : undefined}>
@@ -710,7 +710,7 @@ function LevelRow(props: {
         </td>
       ))}
       <td>
-        <BinButton what={`Level ${index + 1} (${resolutionWord(level.resolution)}) of Profile ${id}`} onDelete={() => edit((p) => void p.levels.splice(index, 1))} />
+        <BinButton what={`Priority ${index + 1} (${resolutionWord(level.resolution)}) of Profile ${id}`} onDelete={() => edit((p) => void p.levels.splice(index, 1))} />
       </td>
     </TableRow>
   );
