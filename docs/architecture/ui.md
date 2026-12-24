@@ -61,6 +61,12 @@ A page never works out new data from a message. It checks if the message names s
 **Because:** [TMDB's terms](https://www.themoviedb.org/api-terms-of-use) ask for the logo, less prominent than ours, and its [logo page](https://www.themoviedb.org/about/logos-attribution) offers the files for use in an application. Its [FAQ](https://developer.themoviedb.org/docs/faq) puts them in an About or Credits section, which this subpage is. TheTVDB's [API page](https://thetvdb.com/api-information) asks for a credit with a link for people who view its data, and offers the logo for it. A line on every page is noise, and Sonarr and Radarr have none in their search either. A fetched logo would tell their site this install's address.
 **Revisit if:** a source changes its logo or its terms.
 
+### An open tab moves to a new UI at its next page
+**Chose:** every answer names the UI's entry script in `x-bowerbird-ui`. When that is not the script the tab runs, the next page is loaded from the server. It waits while a leave guard or `useCarried` says the page holds unsaved values.
+**Over:** the build's version in the header; a service worker; polling; a line that asks for a reload.
+**Because:** `no-cache` on the page helps only a tab that loads one, and an app that changes pages itself never does. Vite's hash changes only with the UI, so an upgrade of the server alone reloads nothing, and the UI build needs no version. The cost: a Notice shown while going to that page is lost.
+**Revisit if:** the UI is split into several bundles that load as pages open.
+
 ## Reading and the Live stream
 
 ### Pages follow the Live stream and re-read what a message names

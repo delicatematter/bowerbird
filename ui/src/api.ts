@@ -1,3 +1,4 @@
+import { noteServed } from "./newer-ui.ts";
 import { READ_OPERATIONS, type OperationError } from "./types.ts";
 
 export type { OperationError };
@@ -100,6 +101,7 @@ export async function call<T>(name: string, args: object = {}, signal?: AbortSig
       await pause(wait);
       continue;
     }
+    noteServed(response);
     const wait = retryWait(name, tries, response);
     if (wait === undefined) return parse(response);
     await pause(wait);

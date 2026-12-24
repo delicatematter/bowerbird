@@ -1,6 +1,8 @@
 //! The UI's built assets, embedded at compile time and served as the HTTP fallback.
 
-use axum::http::{HeaderValue, StatusCode, Uri, header};
+use std::sync::LazyLock;
+
+use axum::http::{HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 
 struct Asset {
@@ -19,6 +21,12 @@ const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' https:
 /// them. `/api` and `/mcp` answer every path under them, so none reaches here. Keep in
 /// step with `bowerbird_auth::AUTH_PATH`; `.well-known` holds MCP login's metadata.
 const SERVER_PREFIXES: &[&str] = &["auth", ".well-known"];
+/// Names the UI this binary holds, so an open tab learns of a newer one (`ui/src/newer-ui.ts`).
+const UI_HEADER: HeaderName = HeaderName::from_static("x-bowerbird-ui");
+static ENTRY: LazyLock<Option<HeaderValue>> = LazyLock::new(|| {
+    let html = std::str::from_utf8(find(INDEX)?.body).ok()?;
+    HeaderValue::from_str(entry_script(html)?).ok()
+});
 /// Vite's output folder.
 const ASSET_DIR: &str = "assets";
 
@@ -64,6 +72,22 @@ pub async fn serve(uri: Uri) -> Response {
     }
 }
 
+/// Adds [`UI_HEADER`] to an answer. Mount around every route.
+pub async fn name_ui(mut response: Response) -> Response {
+    if let Some(entry) = &*ENTRY {
+        response.headers_mut().insert(UI_HEADER, entry.clone());
+    }
+    response
+}
+
+/// The address of the page's one script. Vite hashes the whole bundle into it, styles
+/// included. The placeholder page has none.
+fn entry_script(html: &str) -> Option<&str> {
+    let (_, script) = html.split_once("<script ")?;
+    let (_, address) = script.split_once("src=\"")?;
+    address.split('"').next()
+}
+
 /// Whether [`serve`] answers `path` with a file or the app.
 pub fn serves(path: &str) -> bool {
     resolve(path).is_some()
@@ -105,6 +129,19 @@ mod tests {
         assert_eq!(resolved("/"), Some(INDEX), "root");
         assert_eq!(resolved("/wants/42"), Some(INDEX), "nested route");
         assert_eq!(resolved("/index.html"), Some(INDEX), "explicit index");
+    }
+
+    /// Without the name no open tab would ever learn of a new UI.
+    #[test]
+    fn a_built_ui_is_named_by_a_script_it_serves() {
+        let built = ASSETS.iter().any(|a| first_segment(a.path) == ASSET_DIR);
+        let named = ENTRY.as_ref().map(|name| name.to_str().unwrap());
+        assert_eq!(named.is_some(), built);
+        if let Some(name) = named {
+            assert_eq!(resolved(name), Some(name.trim_start_matches('/')));
+        }
+        let page = r#"<link href="/a.svg"><script type="module" crossorigin src="/assets/index-B1.js"></script>"#;
+        assert_eq!(entry_script(page), Some("/assets/index-B1.js"));
     }
 
     #[test]

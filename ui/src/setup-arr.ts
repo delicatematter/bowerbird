@@ -23,6 +23,9 @@ export const NO_ARR: Arr = {
 const SOURCES = ["radarr", "sonarr"] as const;
 const KIND_OF: Record<Source, Kind> = { radarr: "film", sonarr: "show" };
 
+/** Whether setup still holds values no save has: a connection typed and not checked, or what Check found before the Media paths are saved. */
+export const carriesArr = ({ given, found }: Arr, pathsSaved: boolean): boolean => (found ? !pathsSaved : SOURCES.some((source) => given[source].url !== "" || given[source].api_key !== ""));
+
 /** `import_check`'s and `import_run`'s input. Every Profile shown goes along, changed or not: Import confirms them all. */
 export function arrInput({ given, found, folders, profiles }: Arr, usual: string): ImportRunInput {
   const access = (source: Source) =>
