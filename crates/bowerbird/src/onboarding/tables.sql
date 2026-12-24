@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS onboarding_step_passed (
     step TEXT PRIMARY KEY
 ) STRICT, WITHOUT ROWID;
 
--- At most one row: the step that asks about the Profiles was answered.
+-- No longer read or written: setup asks nothing about the Profiles. Kept so a store that holds
+-- it opens.
 CREATE TABLE IF NOT EXISTS onboarding_profiles_answered (
     id INTEGER PRIMARY KEY CHECK (id = 1)
 ) STRICT;

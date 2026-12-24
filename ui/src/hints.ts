@@ -129,6 +129,7 @@ export const HINTS: Record<string, string> = {
   "import.missing": "Searched for once a Tracker is on.",
   "import.to_import": "On disk, and no film or show in the Library yet.",
   "import.locked": "Not monitored there: the file is never upgraded.",
+  "setup.trackers": "The sites Bowerbird finds Releases on.",
   "setup.missing": "Searched for as soon as a Tracker is added.",
   "setup.difference": "There with a file, or only imported from disk here.",
   "import.leave_out": "The import goes on without these files.",

@@ -111,3 +111,15 @@ export function MetadataCredits() {
     </>
   );
 }
+
+/** Setup's last lines: both sources, whichever is asked. */
+export function MetadataPowered() {
+  return (
+    <p className="powered type-small muted">
+      {(["tmdb", "tvdb"] as const).map((source) => (
+        <img key={source} src={LOGO[source]} alt={METADATA_SOURCE_LABEL[source]} />
+      ))}
+      <span>Metadata powered by TMDB and TheTVDB</span>
+    </p>
+  );
+}

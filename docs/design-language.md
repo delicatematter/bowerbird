@@ -71,7 +71,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 ## Words, hints and states
 
-- **30. A tip stands behind a `?` everywhere,** also where there is room for its text. An error message is shown in full as text. A `?` with no text is never drawn. Two of setup's steps explain on the page instead (first rules 1 and 3): Shadow Mode, which also welcomes a person, and Profiles.
+- **30. A tip stands behind a `?` everywhere,** also where there is room for its text. An error message is shown in full as text. A `?` with no text is never drawn.
   Code: `Help` (`help.tsx`) draws nothing without text; `ErrorBox` (`common.tsx`) shows the whole message.
 - **8. A hint is one plain sentence behind a `?`.** A line has at most one `?`. A hint never mentions a default or that nothing is saved.
 - **8a. A hint says what the key does not say.** A key that explains itself has no `?`.
@@ -392,14 +392,19 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-What `design-check` lets through, each with its reason.
+Two steps of setup break a first rule by design, and nothing else may cite them:
+
+- **Scan** (first rule 8) holds each Media path's counts and, under them, what is on disk, because the counts say what that list is. Its Import bar stays at the window's bottom.
+- **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows.
+
+What `design-check` lets through, each with its reason:
 
 | Check | Where | Why |
 |---|---|---|
 | `fold` | `src/action-list.tsx` | What an action will do: totals first, each opening to its lines |
 | `fold` | `src/comparison.tsx (3)` | A comparison, open until closed |
 | `fold` | `src/job-story.tsx (2)` | A long list of Release names inside an opened Job |
-| `fold` | `src/pages/ArrStep.tsx` | The paths an import left out, under their count |
+| `fold` | `src/pages/ScanStep.tsx` | The paths an import left out, under their count |
 | `fold` | `src/pages/TitleHistory.tsx` | A Title's old Jobs, as the agreed Title page has them |
 | `save` | `src/pages/Organizer.tsx` `src/preview-dialog.tsx` | The button opens or answers a dialog; the request is sent by a SaveButton |
 | `button` | `src/pages/SignIn.tsx` | Never held: a password manager's fill may reach the page only at the press |
@@ -414,6 +419,7 @@ What `design-check` lets through, each with its reason.
 | `row` | `.organizer-row[data-keyed]` | The keyboard's place, an outline over any row style |
 | `row` | `.organizer-row[data-remove] (3)` | A mark on the name, dots and tick, over any row style |
 | `table` | `.rows (4)` | A list field's rows of inputs, no table to a reader |
+| `table` | `.scan-table (4)` | Under 64rem, setup's nine columns become a line of labeled numbers under each name |
 | `table` | `.schedules (3)` | On a narrow window the last run goes under its row, so the row takes two lines |
 | `table` | `.stack (2)` | On a narrow window a row is a block of labeled lines |
 | `table` | `.tuner-levels (5)` | Too narrow for eleven columns, a Level takes two lines |

@@ -1,7 +1,7 @@
 // The header's Downloads: what Bowerbird holds in the download client, under the client's name and state.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
-import { PageHead } from "../page-head";
+import { ListHead, PageHead } from "../page-head";
 import { useCancelDownload } from "../cancel-download";
 import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, sameRelease, When, toOperationError } from "../common";
 import { useDraft } from "../fields";
@@ -54,7 +54,7 @@ const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qb
 const clientAsked = ({ client, error }: Pick<DownloadListOutput, "client" | "error">): Asked =>
   client === "ready" ? { ok: true } : { ok: false, reason: shownError(error) ?? CLIENT_STATE_WORDS[client] };
 
-type ClientHeadProps = { title: ReactNode };
+type ClientHeadProps = { title: ReactNode; /** The Save of the fields under it: the head is then a section's, not the page's. */ save?: ReactNode };
 
 /** The client's state and a Test of the saved client settings, off while one is edited. Needs a DraftProvider. */
 export function ClientHead(props: ClientHeadProps) {
@@ -62,7 +62,7 @@ export function ClientHead(props: ClientHeadProps) {
 }
 
 /** `ClientHead` for a page that already reads the client's state, so it asks the client once. */
-export function ClientHeadOf({ title, shown }: ClientHeadProps & { shown: ReturnType<typeof useClientState> }) {
+export function ClientHeadOf({ title, shown, save }: ClientHeadProps & { shown: ReturnType<typeof useClientState> }) {
   const draft = useDraft();
   // Any Secret: the password is the only one on either page, and a custom name is keyed by that name.
   const edited = Object.keys(draft.settings).some(isClientKey) || Object.keys(draft.secrets).length > 0;
@@ -92,9 +92,31 @@ export function ClientHeadOf({ title, shown }: ClientHeadProps & { shown: Return
     );
   };
   const client = tested ?? shown;
+  const pill = <ClientPill client={client} told />;
+  const button = (
+    <ButtonSecondary disabled={edited} ask={test} latest={failed || !client ? undefined : clientAsked(client)}>
+      Test
+    </ButtonSecondary>
+  );
   return (
     <>
-      <PageHead title={title} summary={<ClientPill client={client} told />} actions={<ButtonSecondary disabled={edited} ask={test} latest={failed || !client ? undefined : clientAsked(client)}>Test</ButtonSecondary>} />
+      {save ? (
+        <ListHead
+          title={
+            <>
+              {title} <span className="type-body tone-info">{pill}</span>
+            </>
+          }
+          add={
+            <>
+              {button}
+              {save}
+            </>
+          }
+        />
+      ) : (
+        <PageHead title={title} summary={pill} actions={button} />
+      )}
       {failed && <ErrorBox error={failed} />}
       {client?.error && (
         <ErrorBox>

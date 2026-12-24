@@ -92,7 +92,7 @@ function saidOnPage(error: HardError, path: string, query: URLSearchParams): boo
 }
 
 /** In setup only its steps are open, so a line leads to the step that sets the same thing. */
-const STEP_FOR: Record<string, Step> = { "/settings/downloads": "client", "/settings/storage": "paths", "/settings/trackers": "tracker" };
+const STEP_FOR: Record<string, Step> = { "/settings/downloads": "client_and_trackers", "/settings/storage": "paths", "/settings/trackers": "client_and_trackers" };
 
 function inSetupLine(line: BannerLine): BannerLine {
   const step = STEP_FOR[line.to];

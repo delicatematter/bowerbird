@@ -3,7 +3,7 @@ import type { StepMark } from "./onboarding";
 import { Link } from "./router";
 import { STEP_MARK_WORDS } from "./words";
 
-/** `mark` is missing while a step is still to do. `word` says what a failed step's check found. `closed` cannot be opened yet. */
+/** `mark` is missing while a step is still to do. `word` stands under the title: what was left out, or what a failed step's check found. `closed` cannot be opened yet. */
 export type SetupStep = { title: string; to: string; mark?: StepMark; word?: string; closed?: boolean };
 
 /** Setup's steps on a line that fills as they are done. `current` is the open one. A narrow window shows the circles alone. */
@@ -19,7 +19,7 @@ export function SetupSteps({ steps, current }: { steps: SetupStep[]; current: st
             <span className="setup-step-text">
               {step.title}
               {mark === "done" && <span className="visually-hidden"> {STEP_MARK_WORDS.done}</span>}
-              {mark === "skipped" && <span className="setup-step-word">{STEP_MARK_WORDS.skipped}</span>}
+              {mark === "skipped" && <span className="setup-step-word">{step.word}</span>}
               {mark === "failed" && <span className="setup-step-word tone-error">{step.word}</span>}
             </span>
           </>

@@ -60,6 +60,7 @@ mod serve;
 mod settings_homes;
 #[cfg(test)]
 mod settings_save;
+mod setup_mode;
 mod setup_profiles;
 mod state_lock;
 mod system;
@@ -844,7 +845,11 @@ async fn run() -> anyhow::Result<Exit> {
     // Before any Secret is in memory.
     bowerbird_secrets::forbid_core_dumps().context("turning core dumps off")?;
     let older = folders.clone();
-    let rewritten = tokio::task::spawn_blocking(move || older_state::rewrite(&older)).await??;
+    let rewritten = tokio::task::spawn_blocking(move || {
+        setup_mode::run(&older)?;
+        older_state::rewrite(&older)
+    })
+    .await??;
     let opening = folders.clone();
     let secrets =
         tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))

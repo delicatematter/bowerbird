@@ -75,9 +75,10 @@ Then open `http://<machine>:7979`, create your account and walk through setup.
 
 ## Setup
 
-- If you use Radarr and Sonarr now, turn on Start in Shadow in the first step.
-- In Shadow, Bowerbird picks releases but acts on none of them. The Compare page shows where its picks differ from theirs.
+- If you use Radarr and Sonarr now, give their addresses and API keys in the first step.
+- Bowerbird then starts in Shadow: it picks releases but acts on none of them. The Compare page shows where its picks differ from theirs.
 - When you are ready, press Go Active on the Compare page and stop Radarr and Sonarr.
+- Without them, press Skip there. Bowerbird is Active from then on.
 - Setup checks that Bowerbird can hardlink qBittorrent's files. If it cannot, each file takes its space twice. Keep downloads and media in one folder on one disk, mounted once. Run qBittorrent as the same user as Bowerbird, or in the same group with umask 002. Change the files it already has too, with `chown` or `chmod -R g+w`.
 
 ### Adding trackers
