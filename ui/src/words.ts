@@ -667,8 +667,15 @@ export const FACT_LABEL: Record<Fact, string> = {
   score: "Score",
 };
 
+/** The heads of what is held and what replaces it, held first (rule 73). */
+export const YOUR_FILE = "Your file";
+export const NEW_FILE = "New file";
+/** Where a row sums several, as a season does. */
+export const YOUR_FILES = "Your files";
+export const NEW_FILES = "New files";
+
 /** A comparison's columns: the held file against a Release, or against a downloaded video. */
-export const COMPARISON_COLUMN_LABEL = { held: "Current", release: "Release", new: "Downloaded", difference: "Difference" } as const;
+export const COMPARISON_COLUMN_LABEL = { held: YOUR_FILE, new: NEW_FILE, difference: "Difference" } as const;
 
 /** Why a Release betters the held file or not, the same on every page. */
 const COMPARISON_WORDS: Record<ComparisonReason, string> = {
@@ -2390,7 +2397,6 @@ export const PREVIEW_WORDS = {
   nothing: "Nothing is searched or replaced.",
   /** The switch of a change of many Titles. */
   start: "Start searches and replacements",
-  files: "Current file and replacement",
   searched: "searched",
 };
 
@@ -2433,9 +2439,13 @@ export function timeLeftLabel(startedAt: string | null, done: number, of: number
 /** The mode, where a page says it is on. */
 export const SHADOW = "Shadow";
 
+/** The two ways out of setup in Shadow. */
+export const SWITCH_TO_ACTIVE = "Switch to Active";
+export const CONTINUE_IN_SHADOW = "Continue in Shadow";
+
 /** Go Active's dialog: its title, its rows past the groups, and what follows the switch. */
 export const GO_ACTIVE_WORDS = {
-  title: "Go Active",
+  title: SWITCH_TO_ACTIVE,
   storage: "Storage change",
   trackers: "By Tracker",
   unknownSize: "size unknown",

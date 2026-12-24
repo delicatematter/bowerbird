@@ -14,7 +14,7 @@ import { useNames } from "../tracker-names";
 import { TUNER_PATH } from "../tuner";
 import type { FoundRelease, LibrarySearchGetOutput, RankedRelease } from "../types";
 import { STATES } from "../states";
-import { LIBRARY_SEARCH_WORDS, RELEASE_ROW_LABEL, countOf, dotJoined, reasonWords, sizeLabel, timeLeftLabel, waitingUntilLabel } from "../words";
+import { LIBRARY_SEARCH_WORDS, NEW_FILES, RELEASE_ROW_LABEL, YOUR_FILES, countOf, dotJoined, reasonWords, sizeLabel, timeLeftLabel, waitingUntilLabel } from "../words";
 import { DOWNLOADS_PATH } from "./Downloads";
 
 export function LibrarySearch() {
@@ -122,12 +122,13 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
     fewSeeders: false,
   });
   return (
-    <table className="found-table">
+    <table className="found-table stack">
       <thead>
         <TableRow rowStyle="head">
           <th>Title</th>
           <th>Reason</th>
-          <th className="num">Size</th>
+          <th className="num">{YOUR_FILES}</th>
+          <th className="num">{NEW_FILES}</th>
           <th className="num">Score</th>
           <th aria-label="Releases" />
         </TableRow>
@@ -144,11 +145,9 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
                 <td>
                   <span className="tone-info">{one.reason ? reasonWords(one.reason) : STATES.missing.word}</span>
                 </td>
-                <td className="num">
-                  {held?.bytes != null && <span className="tone-info">{sizeLabel(held.bytes)} → </span>}
-                  {release.bytes != null && sizeLabel(release.bytes)}
-                </td>
-                <td className="num">
+                <td className="num tone-info" data-label={YOUR_FILES}>{held?.bytes != null && sizeLabel(held.bytes)}</td>
+                <td className="num" data-label={NEW_FILES}>{release.bytes != null && sizeLabel(release.bytes)}</td>
+                <td className="num" data-label="Score">
                   {held && <span className="tone-info">{held.score.total} → </span>}
                   {release.score.total}
                 </td>
@@ -166,8 +165,8 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
               </TableRow>
               {open === key && (
                 <TableRow rowStyle="more">
-                  <td colSpan={5}>
-                    <ReleaseTable quality={false} score rows={[...(held ? [side(held, true)] : []), side(release, false)]} />
+                  <td colSpan={6}>
+                    <ReleaseTable stack quality={false} score rows={[...(held ? [side(held, true)] : []), side(release, false)]} />
                   </td>
                 </TableRow>
               )}

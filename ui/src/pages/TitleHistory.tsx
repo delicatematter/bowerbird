@@ -53,9 +53,9 @@ export function History({ title }: { title: Title }) {
               <th>State</th>
               <th>Release</th>
               <th>Quality</th>
-              <th className="num">Size</th>
+              <th className="num">Release size</th>
               <th>Tracker</th>
-              <th>Replaced</th>
+              <th>Replaced file</th>
             </TableRow>
           </thead>
           <tbody>
@@ -104,12 +104,12 @@ function Row({ job }: { job: JobSummary }) {
         {job.release_quality && qualityLabel(job.release_quality)}
         {closest && <span className="muted">{qualityLabel({ ...closest.quality, size: null })}</span>}
       </td>
-      <td data-label="Size" className="num">
+      <td data-label="Release size" className="num">
         {sizeTextLabel(job.release_size)}
         {closest?.quality.size != null && <span className="muted">{sizeLabel(closest.quality.size * parts)}</span>}
       </td>
       <td data-label="Tracker">{job.indexer_id && <TrackerName id={job.indexer_id} />}</td>
-      <td data-label="Replaced">
+      <td data-label="Replaced file">
         <Replaced files={job.replaced} />
       </td>
     </TableRow>

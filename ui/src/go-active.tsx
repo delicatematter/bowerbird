@@ -13,7 +13,7 @@ import type { Saved } from "./notice";
 import { saveSettings } from "./settings-save";
 import { TrackerName } from "./tracker-names";
 import type { OperationError, PlannedChoice, ShadowPlanOutput } from "./types";
-import { GO_ACTIVE_WORDS, countOf, dotJoined, nameAndYear, signedSize, sizeLabel } from "./words";
+import { GO_ACTIVE_WORDS, SWITCH_TO_ACTIVE, countOf, dotJoined, nameAndYear, signedSize, sizeLabel } from "./words";
 
 /** Go Active: the one way from Shadow to Active on every page. The plan is read once it opens. */
 export function GoActive({ onClose, onSwitched }: { onClose: () => void; onSwitched?: () => void }) {
@@ -48,7 +48,7 @@ export function GoActive({ onClose, onSwitched }: { onClose: () => void; onSwitc
 export function GoActiveDialog(props: { plan?: ShadowPlanOutput; calculating?: boolean; /** What keeps Active from downloading, a sentence each. */ missing?: string[]; onClose: () => void; onSwitch: () => Promise<Saved>; children?: ReactNode }) {
   const { plan, missing = [] } = props;
   return (
-    <Dialog label={GO_ACTIVE_WORDS.title} className="go-active" submit="Switch to Active" ready={!!plan} onClose={props.onClose} onSubmit={props.onSwitch} actions={props.children}>
+    <Dialog label={GO_ACTIVE_WORDS.title} className="go-active" submit={SWITCH_TO_ACTIVE} ready={!!plan} onClose={props.onClose} onSubmit={props.onSwitch} actions={props.children}>
       {props.calculating && <Calculating />}
       {plan && (
         <>

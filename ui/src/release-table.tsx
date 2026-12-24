@@ -39,11 +39,11 @@ export type ReleaseRowView = {
 const ordered = (rows: ReleaseRowView[]) => [...rows.filter((row) => !row.out), ...rows.filter((row) => row.out)];
 
 /** `picks`: a click on a row picks it too, beside opening what is under it. */
-export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; score: boolean; action?: string; label?: string; picks?: boolean }) {
-  const { rows, quality, score, action, picks } = props;
+export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; score: boolean; action?: string; label?: string; picks?: boolean; /** On a phone each row is a card of labeled lines. */ stack?: boolean }) {
+  const { rows, quality, score, action, picks, stack } = props;
   const columns = 4 + Number(quality) + Number(score) + Number(action !== undefined);
   return (
-    <table className="release-table" aria-label={props.label}>
+    <table className={stack ? "release-table stack" : "release-table"} aria-label={props.label}>
       <thead>
         <TableRow rowStyle="head">
           <th>Release</th>
@@ -99,9 +99,9 @@ function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; qual
         )}
         {!quality && reason}
       </td>
-      <td>{row.tracker}</td>
-      <td className="num">{row.sizeText}</td>
-      <td className={`num${row.out && row.fewSeeders ? " tone-bad" : ""}`}>{row.seeders ?? ""}</td>
+      <td data-label="Tracker">{row.tracker}</td>
+      <td className="num" data-label="Size">{row.sizeText}</td>
+      <td className={`num${row.out && row.fewSeeders ? " tone-bad" : ""}`} data-label="Seeders">{row.seeders ?? ""}</td>
       {quality && (
         <td>
           {row.quality && (
@@ -117,7 +117,7 @@ function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; qual
         </td>
       )}
       {score && (
-        <td className="num release-score">
+        <td className="num release-score" data-label="Score">
           {row.scoreWas !== undefined && row.scoreWas !== row.score && <span className="muted">{row.scoreWas} → </span>}
           {row.score}
         </td>
