@@ -269,7 +269,11 @@ async fn queued_upgrades_are_searched_ten_a_day() {
     }
     let start = now();
     assert_eq!(library.leave("queue").await["titles"], 12);
-    assert_eq!(library.leave("queue").await["titles"], 0, "pressed again");
+    let again = library.leave("queue").await;
+    assert_eq!(
+        (&again["titles"], &again["change"]),
+        (&json!(0), &Value::Null)
+    );
     let queued = library.queued().await;
     let starts: Vec<i64> = (queued.iter())
         .map(|task| date::seconds(task["not_before"].as_str().unwrap()).unwrap())

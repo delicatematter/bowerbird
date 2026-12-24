@@ -267,6 +267,8 @@ pub struct ShadowLeaveInput {
 pub struct ShadowLeaveOutput {
     /// Titles queued or Locked.
     pub titles: u32,
+    /// `2 Titles, 1 choice dropped`; null when nothing changed.
+    pub change: Option<String>,
 }
 
 pub(crate) struct ShadowLeave {
@@ -286,9 +288,15 @@ impl Operation for ShadowLeave {
         input: ShadowLeaveInput,
     ) -> Result<ShadowLeaveOutput, OperationError> {
         let by = context.caller.to_string();
-        let titles = self.engine.leave_shadow(input.upgrades, &by).await?;
+        let (titles, dropped) = self.engine.leave_shadow(input.upgrades, &by).await?;
+        let change = format!(
+            "{}, {} dropped",
+            counted(titles, "Title"),
+            counted(dropped, "choice")
+        );
         Ok(ShadowLeaveOutput {
             titles: count(titles),
+            change: (titles + dropped > 0).then_some(change),
         })
     }
 }
@@ -303,12 +311,12 @@ impl Engine {
 
     /// Locks or queues the Titles [`plan`] lists, and drops the Shadow choices for Parts that
     /// hold a file: with Queue only those Titles', which their searches choose again. How many
-    /// Titles it locked or queued. Called again it adds nothing.
+    /// Titles it locked or queued, and choices it dropped. Called again it does nothing.
     async fn leave_shadow(
         &self,
         upgrades: LeaveUpgrades,
         by: &str,
-    ) -> Result<usize, OperationError> {
+    ) -> Result<(usize, usize), OperationError> {
         let listed: Vec<TitleId> = (self.shadow_plan(None).await?.unmet.into_iter())
             .map(|title| title.title_id)
             .collect();
@@ -346,6 +354,10 @@ impl Engine {
             .await?;
         self.started(&changed);
         self.tasks_changed();
-        Ok(titles)
+        Ok((titles, changed.len()))
     }
+}
+
+fn counted(n: usize, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }

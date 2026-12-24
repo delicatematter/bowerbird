@@ -6225,6 +6225,8 @@ export type SettingsSaveOutput = {
 };
 
 export type ShadowLeaveOutput = {
+  /** `2 Titles, 1 choice dropped`; null when nothing changed. */
+  change: string | null;
   /** Titles queued or Locked. */
   titles: number;
 };
