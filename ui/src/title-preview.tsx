@@ -20,6 +20,8 @@ type Props = {
   /** Which edits the server would refuse, and why. Nothing is sent then. */
   refused?: [name: string, why: string][];
   settings: SettingChange[];
+  /** The draft deletes files: names the button until the plan does. */
+  deletes?: boolean;
   /** The Release line as the draft words it. */
   looks?: string;
   /** The one file a film's move takes, under both folders. */
@@ -32,15 +34,15 @@ type Props = {
 
 export function TitlePreviewDialog(props: Props) {
   const { plan, refused, onSave, onCancel } = props;
-  const deletes = !!plan && plan.deleted.length > 0;
+  const deletes = plan ? plan.deleted.length > 0 : !!props.deletes;
   const Save = deletes ? ButtonDanger : ButtonPrimary;
   return (
     <Modal label={PREVIEW_WORDS.title} className="title-preview" busy={!plan && !refused} onClose={onCancel}>
       <div className="dialog-head">
         <h2>{PREVIEW_WORDS.title}</h2>
       </div>
-      {refused ? (
-        <div className="dialog-scroll">
+      <div className="dialog-scroll">
+        {refused ? (
           <Section name="Not saved" deletes>
             {refused.map(([name, why]) => (
               <p key={name}>
@@ -48,12 +50,12 @@ export function TitlePreviewDialog(props: Props) {
               </p>
             ))}
           </Section>
-        </div>
-      ) : plan ? (
-        <Planned {...props} plan={plan} />
-      ) : (
-        <Calculating />
-      )}
+        ) : plan ? (
+          <Planned {...props} plan={plan} />
+        ) : (
+          <Calculating />
+        )}
+      </div>
       <div className="actions">
         {refused ? (
           <ButtonSecondary onClick={onCancel}>Back to changes</ButtonSecondary>
@@ -75,7 +77,7 @@ function Planned({ plan, settings, looks, film, copies }: Props & { plan: Previe
   const searches = searchLine(plan);
   const at = (folder: string) => (film ? `${folder}/${film}` : folder);
   return (
-    <div className="dialog-scroll">
+    <>
       {searches && <Section name="Searches">{searches}</Section>}
       {looks && <Section name="Release">{looks}</Section>}
       {releases.length > 0 && (
@@ -122,7 +124,7 @@ function Planned({ plan, settings, looks, film, copies }: Props & { plan: Previe
           <Settings rows={settings} />
         </Section>
       )}
-    </div>
+    </>
   );
 }
 

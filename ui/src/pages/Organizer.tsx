@@ -872,37 +872,39 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   return (
     <Modal label="Apply" className="organizer-dialog" busy={busy || calculating} onClose={onClose}>
       <h2>Apply</h2>
-      {calculating ? (
-        <Calculating />
-      ) : (
-        <div className="apply-list">
-          <Group
-            head={dotJoined([`Profiles · ${plan.profiles.length}`, searchCount(planned?.profiles)])}
-            lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])}
-          />
-          <Group
-            head={dotJoined([`Locked · ${plan.locks.length}`, searchCount(planned?.locks)])}
-            lines={plan.locks.map(({ row, to }) => [row, to ? "Lock" : "Unlock"])}
-          />
-          <Group
-            head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
-            lines={plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])}
-          />
-          <Group head={dotJoined([`${deletesSome ? "Deletions" : "Removals"} · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
-          <Group head={`Replace · ${plan.replaces.length}`} lines={plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])} />
-          <Group
-            head={`Ignore · ${plan.ignores.length}`}
-            lines={plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])}
-          />
-          <Group
-            head={`Keep · ${plan.keeps.length}`}
-            lines={plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])}
-          />
-        </div>
-      )}
-      <HitAndRuns lines={[...(planned?.locks ?? []), ...(planned?.removals ?? [])].flatMap((one) => one.hit_and_run ?? [])} />
-      {searches > 0 && <StartSearches on={search} count={countOf(searches, "search", "searches")} disabled={busy} onChange={setSearch} />}
-      {shown && <ErrorBox error={shown} />}
+      <div className="dialog-scroll">
+        {calculating ? (
+          <Calculating />
+        ) : (
+          <div className="apply-list">
+            <Group
+              head={dotJoined([`Profiles · ${plan.profiles.length}`, searchCount(planned?.profiles)])}
+              lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])}
+            />
+            <Group
+              head={dotJoined([`Locked · ${plan.locks.length}`, searchCount(planned?.locks)])}
+              lines={plan.locks.map(({ row, to }) => [row, to ? "Lock" : "Unlock"])}
+            />
+            <Group
+              head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
+              lines={plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])}
+            />
+            <Group head={dotJoined([`${deletesSome ? "Deletions" : "Removals"} · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
+            <Group head={`Replace · ${plan.replaces.length}`} lines={plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])} />
+            <Group
+              head={`Ignore · ${plan.ignores.length}`}
+              lines={plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])}
+            />
+            <Group
+              head={`Keep · ${plan.keeps.length}`}
+              lines={plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])}
+            />
+          </div>
+        )}
+        <HitAndRuns lines={[...(planned?.locks ?? []), ...(planned?.removals ?? [])].flatMap((one) => one.hit_and_run ?? [])} />
+        {searches > 0 && <StartSearches on={search} count={countOf(searches, "search", "searches")} disabled={busy} onChange={setSearch} />}
+        {shown && <ErrorBox error={shown} />}
+      </div>
       <div className="apply-actions">
         {removals > 0 ? (
           <Confirm action={busy ? DOING_LABEL.Apply : `Apply and ${deletesSome ? "delete" : "remove"} ${countOf(removals, "Title")}`} back="Cancel" onConfirm={() => void saving.run(apply)} onBack={onClose} busy={busy} refused={!planned} as="div" />
@@ -958,15 +960,17 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
   return (
     <Modal label="Search" className="organizer-dialog" busy={busy || (!planned && !error)} onClose={onClose}>
       <h2>Search</h2>
-      {planned ? (
-        <div className="apply-list">
-          <Group head={`Searches · ${searched.length}`} lines={searched.map((row) => [row, ""])} />
-          <Group head={`Not searched · ${left.length}`} lines={left} />
-        </div>
-      ) : (
-        !error && <Calculating />
-      )}
-      {error && <ErrorBox error={error} />}
+      <div className="dialog-scroll">
+        {planned ? (
+          <div className="apply-list">
+            <Group head={`Searches · ${searched.length}`} lines={searched.map((row) => [row, ""])} />
+            <Group head={`Not searched · ${left.length}`} lines={left} />
+          </div>
+        ) : (
+          !error && <Calculating />
+        )}
+        {error && <ErrorBox error={error} />}
+      </div>
       <div className="apply-actions">
         <SaveButton submit="Search" saving={saving} disabled={searched.length === 0} onSave={search} />
         <button type="button" disabled={busy} onClick={onClose}>
