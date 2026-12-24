@@ -28,6 +28,7 @@ import {
   holdWords,
   capitalized,
   countOf,
+  NOT_SEARCHED,
   adapterSavedWords,
   trackerOn,
   trackerState,
@@ -181,6 +182,10 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
               {section === "searching" && shown.searching.map((field) =>
                 field.key === SEARCH_FOR ? (
                   <SearchForRow key={field.key} field={field} access={access} tags={tags} adapter={adapter} />
+                ) : field.key === "pages_per_search" && adapter?.search.length === 0 ? (
+                  <PlainRow key={field.key} code name={`${BASE}.${field.key}`} tip="tracker.not_searched" data-key={field.key}>
+                    {NOT_SEARCHED}
+                  </PlainRow>
                 ) : (
                   <FieldEditor key={field.key} field={field} access={access} />
                 ),

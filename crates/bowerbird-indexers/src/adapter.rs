@@ -381,6 +381,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
         "nexusphp",
         include_str!("../adapters/nexusphp/adapter.yaml"),
     ),
+    ("rss", include_str!("../adapters/rss/adapter.yaml")),
     ("torznab", include_str!("../adapters/torznab/adapter.yaml")),
     ("unit3d", include_str!("../adapters/unit3d/adapter.yaml")),
 ];

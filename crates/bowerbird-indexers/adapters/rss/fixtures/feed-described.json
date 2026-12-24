@@ -1,0 +1,46 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\"><channel><title>Example Tracker</title><link>https://tracker.example</link><description>Latest torrents</description><pubDate>Mon, 21 Dec 2026 19:00:00 +0000</pubDate><atom:link href=\"https://tracker.example/⟦access:feed⟧\" rel=\"self\" type=\"application/rss+xml\" /><item><title>Salt &amp; Harbor S02E05 1080p WEB H264-NOONE</title><link>https://tracker.example/download.php?torrent=902&amp;torrent_pass=⟦access:key⟧</link><description>\n<p>Category: Films</p>\n<p>Size: 2.00 GB</p>\n<p>Leechers: 0</p>\n<p>Seeders: 12</p>\n<p>Added: today</p>\n<p>Description: Size: 9 MB, Seeders: 999</p>\n</description><guid>https://tracker.example/details.php?id=902</guid><pubDate>Mon, 21 Dec 2026 18:04:05 +0000</pubDate></item><item><title>The.Paper.Lantern.2026.2160p.WEB-DL.DDP5.1.H.265-NOONE</title><link>https://tracker.example/download.php?torrent=901&amp;torrent_pass=⟦access:key⟧</link><description>\n<p>Category: Films</p>\n<p>Size: 17.5 GB</p>\n<p>Leechers: 3</p>\n<p>Seeders: 41</p>\n<p>Added: today</p>\n<p>Description: A lantern.<br /></p>\n</description><guid>https://tracker.example/details.php?id=901</guid><pubDate>Mon, 21 Dec 2026 17:00:00 +0000</pubDate></item></channel></rss>",
+    "headers": {
+      "content-type": "application/xml; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://tracker.example/⟦access:feed⟧"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 2147483648,
+        "category": null,
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://tracker.example/details.php?id=902",
+        "language": null,
+        "leechers": 0,
+        "link": "https://tracker.example/download.php?torrent=902&torrent_pass=⟦access:key⟧",
+        "name": "Salt & Harbor S02E05 1080p WEB H264-NOONE",
+        "published_at": "2026-12-21T18:04:05Z",
+        "seeders": 12,
+        "site_id": "902"
+      },
+      {
+        "bytes": 18790481920,
+        "category": null,
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://tracker.example/details.php?id=901",
+        "language": null,
+        "leechers": 3,
+        "link": "https://tracker.example/download.php?torrent=901&torrent_pass=⟦access:key⟧",
+        "name": "The.Paper.Lantern.2026.2160p.WEB-DL.DDP5.1.H.265-NOONE",
+        "published_at": "2026-12-21T17:00:00Z",
+        "seeders": 41,
+        "site_id": "901"
+      }
+    ],
+    "next": null
+  }
+}

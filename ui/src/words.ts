@@ -2382,6 +2382,9 @@ export const PREVIEW_WORDS = {
 };
 
 /** Library search: its page and its line on the Tuner. */
+/** A Tracker page says it of a site with no search, a library search of what it could not ask for. */
+export const NOT_SEARCHED = "Not searched";
+
 export const LIBRARY_SEARCH_WORDS = {
   title: "Library search",
   start: "Search library",
@@ -2394,7 +2397,7 @@ export const LIBRARY_SEARCH_WORDS = {
   doneHolds: "Apply or cancel it to edit these values",
   canceled: "Search canceled",
   applied: "Started",
-  notSearched: "Not searched",
+  notSearched: NOT_SEARCHED,
   /** Why the rest waits: a daily limit used up, or a pause a site asked for. */
   waitsFor: (trackers: string[], why: NotSearched) =>
     `${trackers.join(" and ")}${why === "quota_spent" ? `'s daily search limit is used up` : " asked for a pause"}. The search goes on by itself.`,

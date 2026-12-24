@@ -36,6 +36,12 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Because:** what ships must be of use to everyone who installs Bowerbird, and a site's own pages change on their own schedule. The cost: each member of a site with its own software adds its Adapter. A template in settings is a second language beside Rhai, with less to check it.
 **Revisit if:** another software or protocol is shared by many sites.
 
+### A site's RSS feed is read by one Adapter with no search
+**Chose:** the `rss` Adapter reads a site's personal RSS feed. The address after the Tracker's `url` is one Secret, `feed`. The key in it is a second one, `key`. Its `search` is empty, so the Tracker brings the newest Releases alone, and its page says Not searched.
+**Over:** the address in a plain value with a place left for the key; learning the key from the address; a search in the feed, which only older NexusPHP takes; a web page Adapter for each kind of software.
+**Because:** a person pastes the whole address, key and all, and a plain value would store it in plain text. A link may hold the key in its path, where only its value gives it away, so Bowerbird must know the key by itself. NexusPHP turned the feed's search off in 1.9.7, and a header's `search` is one for every Tracker. Many programs have such a feed, and it needs no sign-in. The Adapter makes NexusPHP's download link again from the id, because the feed's own ends after an hour.
+**Revisit if:** many sites turn out to search in their feed. That needs a second Adapter with `search` filled.
+
 ### A shipped Adapter is placed once, then a person's own
 **Chose:** a start writes each Adapter of `SHIPPED` into Config, with its fixtures, the first time it meets the id. This happens in `place_once`, before Config loads, and the id is noted in `config/adapters/.placed`. From then on it is edited, replaced and removed like one an agent added.
 

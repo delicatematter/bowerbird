@@ -200,6 +200,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string }) => unkno
         url: "https://tracker.example.com/",
         used_by: ["example"],
         used_for: ["film", "show"],
+        search: ["film", "show"],
         variables: [
           { name: "username", label: "Username", secret: true },
           { name: "password", label: "Password", secret: true },

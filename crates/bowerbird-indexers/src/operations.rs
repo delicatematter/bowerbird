@@ -99,6 +99,9 @@ pub struct ListedAdapter {
     pub variables: Vec<Variable>,
     /// What a Tracker using it is searched for while its `search_for` is empty.
     pub used_for: Vec<Kind>,
+    /// What its sites can be searched for. Empty: they have no search, and only their newest
+    /// Releases are read.
+    pub search: Vec<Kind>,
     /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
     /// Absent for one placed at setup and not saved since, and once Retention pruned that Event.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -240,6 +243,7 @@ impl Operation for AdapterList {
             };
             adapters.push(ListedAdapter {
                 used_for: kinds_used_for(&adapter.search).to_vec(),
+                search: adapter.search.clone(),
                 used_by: self.indexers.used_by(&id),
                 check,
                 differs_from_shipped: shipped().contains_key(&id) && !adapter.is_shipped(&id),

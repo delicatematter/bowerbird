@@ -1,0 +1,60 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\" xmlns:torrent=\"http://xmlns.ezrss.it/0.1/\"><channel><title>Example Tracker</title><link>https://tracker.example</link><description>Latest torrents</description><pubDate>Mon, 21 Dec 2026 19:00:00 +0000</pubDate><item><title>Salt &amp; Harbor S02E05 1080p WEB H264-NOONE</title><category/><link>https://tracker.example/torrents/902</link><guid isPermaLink=\"true\">https://tracker.example/torrents/902</guid><pubDate>21 Dec 2026 13:04 -0500</pubDate><enclosure url=\"https://tracker.example/get/902/⟦access:key⟧/salt.torrent\" length=\"48211\" type=\"application/x-bittorrent\"/><torrent:contentLength>2147483648</torrent:contentLength><torrent:infoHash>0123456789abcdef0123456789abcdef01234567</torrent:infoHash><torrent:seeds>12</torrent:seeds><torrent:peers>14</torrent:peers></item><item><title>The Paper Lantern 2026 2160p WEB-DL H.265-NOONE</title><link>https://tracker.example/torrents/901</link><guid isPermaLink=\"true\">https://tracker.example/torrents/901</guid><pubDate>Mon, 21 Dec 2026 17:00:00 GMT</pubDate><torrent xmlns=\"http://xmlns.ezrss.it/0.1/\"><contentLength>18253611008</contentLength><infoHash>89abcdef0123456789abcdef0123456789abcdef</infoHash><magnetURI><![CDATA[magnet:?xt=urn:btih:89abcdef0123456789abcdef0123456789abcdef&dn=The+Paper+Lantern]]></magnetURI></torrent></item><item><title>The Quiet Orchard 2025 1080p WEB-DL H.264-NOONE</title><link>https://tracker.example/torrents/900</link><guid isPermaLink=\"true\">https://tracker.example/torrents/900</guid><pubDate>Mon, 21 Dec 2026 16:00:00 UT</pubDate><enclosure url=\"https://tracker.example/get/900/⟦access:key⟧/orchard.torrent\" length=\"52007\" type=\"application/x-bittorrent\"/></item></channel></rss>",
+    "headers": {
+      "content-type": "application/xml; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://tracker.example/⟦access:feed⟧"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 2147483648,
+        "category": null,
+        "ids": null,
+        "info_hash": "0123456789abcdef0123456789abcdef01234567",
+        "info_url": null,
+        "language": null,
+        "leechers": null,
+        "link": "https://tracker.example/get/902/⟦access:key⟧/salt.torrent",
+        "name": "Salt & Harbor S02E05 1080p WEB H264-NOONE",
+        "published_at": "2026-12-21T18:04:00Z",
+        "seeders": 12,
+        "site_id": "https://tracker.example/torrents/902"
+      },
+      {
+        "bytes": 18253611008,
+        "category": null,
+        "ids": null,
+        "info_hash": "89abcdef0123456789abcdef0123456789abcdef",
+        "info_url": null,
+        "language": null,
+        "leechers": null,
+        "link": "magnet:?xt=urn:btih:89abcdef0123456789abcdef0123456789abcdef&dn=The+Paper+Lantern",
+        "name": "The Paper Lantern 2026 2160p WEB-DL H.265-NOONE",
+        "published_at": "2026-12-21T17:00:00Z",
+        "seeders": null,
+        "site_id": "https://tracker.example/torrents/901"
+      },
+      {
+        "bytes": null,
+        "category": null,
+        "ids": null,
+        "info_hash": null,
+        "info_url": null,
+        "language": null,
+        "leechers": null,
+        "link": "https://tracker.example/get/900/⟦access:key⟧/orchard.torrent",
+        "name": "The Quiet Orchard 2025 1080p WEB-DL H.264-NOONE",
+        "published_at": "2026-12-21T16:00:00Z",
+        "seeders": null,
+        "site_id": "https://tracker.example/torrents/900"
+      }
+    ],
+    "next": null
+  }
+}
