@@ -2707,7 +2707,13 @@ td .field-error {
 }
 
 .setting-line .tags {
+  min-width: 0;
   gap: var(--space-4);
+}
+
+/* The Add Tag box gives way where the line is narrower. */
+.setting-line .tags > li {
+  max-width: 100%;
 }
 
 .last-search {
@@ -4118,6 +4124,27 @@ span.nowrap {
   stroke: var(--beam);
 }
 
+/* Three narrow columns: a rule or a name takes up to three lines, in rows tall enough for them. */
+@media (max-width: 40rem) {
+  .explain-picture {
+    --explain-step: 88px;
+    grid-template-columns: minmax(0, 1.2fr) var(--space-6) minmax(0, 1fr) var(--space-6) minmax(0, 0.9fr);
+  }
+
+  .explain-row {
+    padding: 0 0 0 var(--space-2);
+  }
+
+  .explain-title-line {
+    display: block;
+    white-space: normal;
+  }
+
+  .explain-title-line > :first-child {
+    margin-right: var(--space-3);
+  }
+}
+
 .media-tags {
   flex-wrap: nowrap;
   min-width: 0;
@@ -5024,6 +5051,17 @@ table.rows:has(input.text-long) {
 /* The bin's. */
 table.rows:has(input.text-long) th:last-child {
   width: var(--control);
+}
+
+/* So does a menu on a phone. */
+@media (max-width: 40rem) {
+  table.rows:has(select) {
+    table-layout: fixed;
+  }
+
+  table.rows:has(select) th:last-child {
+    width: var(--control);
+  }
 }
 
 table.rows td > .field-error {
@@ -6036,6 +6074,14 @@ li.skipped .setup-step-word {
     padding-left: var(--space-3);
   }
 
+  /* Its number over its name, which has too little room beside it. */
+  .episode-name {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    overflow-wrap: anywhere;
+  }
+
   .seasons th:nth-child(6) {
     width: 134px;
   }
@@ -6244,18 +6290,19 @@ li.skipped .setup-step-word {
     overflow: clip;
   }
 
-  .stack thead {
+  /* A comparison inside it stays a table: its columns say which side a value is of. */
+  .stack thead:not(:where(.comparison-table *)) {
     display: none;
   }
 
-  .stack tr {
+  .stack tr:not(:where(.comparison-table *)) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     padding: var(--space-4) var(--space-5);
     border-top: 1px solid var(--line-faint);
   }
 
-  .stack td {
+  .stack td:not(:where(.comparison-table *)) {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -6267,9 +6314,11 @@ li.skipped .setup-step-word {
     border: 0;
     text-align: left;
     white-space: normal;
+    /* One long word, such as an email, breaks rather than run off the card. */
+    overflow-wrap: anywhere;
   }
 
-  .stack td:empty {
+  .stack td:empty:not(:where(.comparison-table *)) {
     display: none;
   }
 
@@ -6305,7 +6354,7 @@ li.skipped .setup-step-word {
   }
 
   /* Beside its label, wrapping in place rather than dropping below it whole. */
-  .stack td > .joined {
+  .stack td > :is(.joined, .download) {
     flex: 1 1 0;
   }
 
@@ -6318,10 +6367,6 @@ li.skipped .setup-step-word {
   /* On a filled row a label has the row's own ink. */
   .stack tr:is(.current, .recommended) td[data-label]::before {
     color: inherit;
-  }
-
-  .story .stack tr {
-    padding: var(--space-3) 0;
   }
 
   .story-steps .step-word,
@@ -7671,6 +7716,14 @@ table.file-copies .file-copies-path {
 .tuner-trackers th:first-child,
 .tuner-trackers td:first-child {
   white-space: nowrap;
+}
+
+/* Two boxes a row leave a phone's name less than its line. */
+@media (max-width: 40rem) {
+  .tuner-trackers td:first-child {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 
 .tuner-pair > :only-child {

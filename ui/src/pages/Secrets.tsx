@@ -49,7 +49,7 @@ export function Secrets() {
         <Empty title="No Secrets" />
       ) : (
         <div className="table-scroll">
-          <table>
+          <table className="stack">
             <thead>
               <TableRow rowStyle="head">
                 <th>Name</th>
@@ -64,8 +64,8 @@ export function Secrets() {
                   <td>
                     <code>{secret.name}</code>
                   </td>
-                  <td>{!secret.set ? NOT_SET : secret.last_use ? <When at={secret.last_use.at} /> : <span className="muted">Not used</span>}</td>
-                  <td>{secret.last_use && <By use={secret.last_use} />}</td>
+                  <td data-label="Last used">{!secret.set ? NOT_SET : secret.last_use ? <When at={secret.last_use.at} /> : <span className="muted">Not used</span>}</td>
+                  <td data-label="By">{secret.last_use && <By use={secret.last_use} />}</td>
                   <td>
                     {secret.set && secret.used_by.length === 0 && (
                       <BinButton what={`Secret ${secret.name}`} onDelete={() => call("secret_remove", { name: secret.name })} />

@@ -192,6 +192,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
   const table = (
     <div className="table-scroll">
       <ReleaseTable
+        stack
         quality={false}
         score={false}
         rows={offered.map((o) => {
