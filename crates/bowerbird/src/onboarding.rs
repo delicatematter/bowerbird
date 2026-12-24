@@ -270,7 +270,7 @@ pub struct OnboardingGet(Onboarding);
 impl Operation for OnboardingGet {
     const NAME: &'static str = "onboarding_get";
     const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: nobody ended it with \
-        onboarding_skip. Its steps: Radarr and Sonarr (import_check); Profiles \
+        onboarding_skip. Its steps: Shadow Mode (import_check); Profiles \
         (new_want_profile_set, onboarding_profiles); Media paths (the library Config item's \
         media_paths, with settings_save, which scans each, then import_run, and import_rescan \
         while import_get lists `unseen` folders); Import \

@@ -4,11 +4,11 @@ import type { ImportGetOutput, OnboardingGetOutput, OnboardingStep } from "./typ
 /** Setup's steps; `onboarding_get` sends a person here until they are ended. */
 export const ONBOARDING_PATH = "/start";
 
-/** The Radarr and Sonarr step. */
+/** The Shadow Mode step, where Radarr and Sonarr are given. */
 export const ARR_STEP_PATH = `${ONBOARDING_PATH}?step=arr`;
 
 export const STEPS = [
-  { step: "arr", title: "Radarr and Sonarr" },
+  { step: "arr", title: "Shadow Mode" },
   { step: "profiles", title: "Profiles" },
   { step: "paths", title: "Media paths" },
   { step: "import", title: "Import" },
@@ -43,13 +43,16 @@ export function stepAt(query: URLSearchParams, done: StepsDone, passed: Readonly
 /** `failed`: the download client is set and does not answer, or the import waits for folders. */
 export type StepMark = "done" | "skipped" | "failed";
 
+/** A person is past a step once they went on from it, or while a later one is open, however they got there. It moves the mark alone, never what is still to do. */
+export const isPast = (step: Step, open: Step, passed: ReadonlySet<Step>): boolean => passed.has(step) || STEPS.findIndex((one) => one.step === step) < STEPS.findIndex((one) => one.step === open);
+
 /**
- * Done once its setting holds. Skipped when a person went on without it, or setup ended.
+ * Done once its setting holds. Skipped when a person is past it without, or setup ended.
  * No mark while `done` is undefined: not read yet.
  */
-export function stepMark(done: boolean | undefined, passed: boolean): Exclude<StepMark, "failed"> | undefined {
+export function stepMark(done: boolean | undefined, past: boolean): Exclude<StepMark, "failed"> | undefined {
   if (done === undefined) return undefined;
-  return done ? "done" : passed ? "skipped" : undefined;
+  return done ? "done" : past ? "skipped" : undefined;
 }
 
 /** A step gone on from by a save (`finished`) waits for the read that has it, so a read from before the save never marks it Skipped. */
