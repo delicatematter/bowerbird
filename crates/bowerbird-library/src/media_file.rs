@@ -9,7 +9,7 @@ use std::time::Duration;
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{IndexerId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, Container, ReadFailure, Tracks, Unchecked, unchecked,
+    ClientDownloadId, Container, Parser as _, ReadFailure, Tracks, Unchecked, unchecked,
 };
 use bowerbird_core::store::record::{decode, encode};
 use bowerbird_core::store::{StoreError, Tables};
@@ -18,6 +18,7 @@ use bowerbird_core::{
     Announced, ExternalIds, Incomplete, InfoHash, Kind, Language, LibraryPath, Longer, Numbering,
     Part, PartState, Quality, Release, Resolution, Revision, Title, date, text_enum,
 };
+use bowerbird_profiles::parser::ShowParser;
 use bowerbird_wants::want;
 use rusqlite::{Connection, OptionalExtension, Params, Statement};
 use schemars::JsonSchema;
@@ -242,6 +243,7 @@ pub fn adopt(
         let mut title: Option<(TitleId, String, want::ShowParts)> = None;
         let mut removed = false;
         let mut unknown = false;
+        let mut release = None;
         let shell = show.without_episodes();
         for episode in show.episodes {
             if removed {
@@ -262,7 +264,7 @@ pub fn adopt(
                 continue;
             }
             if unknown {
-                adoption.find_episode(&shell, episode);
+                adoption.find_or_beside(connection, media_path_id, &shell, &release, episode)?;
                 continue;
             }
             let (title_id, title_name, mut show_parts) = match title.take() {
@@ -272,8 +274,15 @@ pub fn adopt(
                         Joins::Picked(id) => id.clone(),
                         Joins::Named => match show_title(connection, media_path_id, &shell)? {
                             None => {
-                                adoption.find_episode(&shell, episode);
                                 unknown = true;
+                                release = release_title(connection, &shell)?;
+                                adoption.find_or_beside(
+                                    connection,
+                                    media_path_id,
+                                    &shell,
+                                    &release,
+                                    episode,
+                                )?;
                                 continue;
                             }
                             Some(title) if title.removed => {
@@ -384,6 +393,24 @@ fn show_title(
             &ExternalIds::default(),
         ),
     }
+}
+
+/// The show a folder named as a Release says, such as `Show.S01.1080p.WEB-DL-GRP`, with the name
+/// read. It only tells a second copy: the files of such a folder join no Title by themselves.
+fn release_title(
+    connection: &Connection,
+    show: &FoundShow,
+) -> Result<Option<(TitleId, String)>, StoreError> {
+    let parsed = ShowParser.parse(show.folder.as_str());
+    let (Some(name), false, None) = (parsed.title(), parsed.seasons.is_empty(), &show.folder_ids)
+    else {
+        return Ok(None);
+    };
+    let year = parsed.year.or(show.year);
+    let title = want::title_named(connection, Kind::Show, name, year, &ExternalIds::default())?;
+    Ok(title
+        .filter(|title| !title.removed)
+        .map(|title| (title.id, comparable(name))))
 }
 
 /// The Title of a file already adopted from `folder`.
@@ -536,6 +563,39 @@ impl Adoption {
         (self.found.entry(shell.folder.clone()))
             .or_insert_with(|| StoredFound::show(shell))
             .add(episode);
+    }
+
+    /// Lists `episode` as [`Self::find_episode`] does, or beside the files of `release`, the show
+    /// [`release_title`] read, when its own name gives that show and only episodes held already.
+    fn find_or_beside(
+        &mut self,
+        connection: &Connection,
+        media_path_id: &MediaPathId,
+        shell: &FoundShow,
+        release: &Option<(TitleId, String)>,
+        episode: FoundEpisode,
+    ) -> Result<(), StoreError> {
+        let file = episode.path.as_str().rsplit('/').next().unwrap_or_default();
+        let named = ShowParser.parse_file(file);
+        let mut held = Vec::new();
+        if let Some((title_id, name)) = release
+            && named.title().is_some_and(|own| comparable(own) == *name)
+        {
+            for numbering in &episode.parts {
+                if matches!(numbering, FileNumbering::Numbered(_))
+                    && let Some(part_id) = want::find_show_part(connection, title_id, numbering)?
+                    && holds(connection, media_path_id, &part_id, &episode.path, &[])?
+                {
+                    held.push(part_id);
+                }
+            }
+        }
+        if !held.is_empty() && held.len() == episode.parts.len() {
+            self.leave_extra(episode.path, held);
+        } else {
+            self.find_episode(shell, episode);
+        }
+        Ok(())
     }
 
     /// A recorded file found again: known, or listed if it is a removed Title's.

@@ -1038,6 +1038,7 @@ impl Engine {
             if let Err(error) = library.scan_not_loaded().await {
                 tracing::error!(%error, "scanning the Media paths not loaded");
             }
+            library.forget_removed_media_paths().await;
             loop {
                 library.probe_media_paths(&mut probes, probing).await;
                 if let Err(error) = library.close_media_paths_with_room().await {
@@ -1127,6 +1128,7 @@ impl Engine {
             let before = probes.library.as_ref();
             added = added_media_paths(before, &library);
             probes.library = Some(library.clone());
+            self.forget_removed_media_paths().await;
         }
         if probing {
             for media_path in &library.media_paths {

@@ -8,7 +8,7 @@ use bowerbird_core::confined;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
-    Announced, CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind,
+    Announced, CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, Library,
     LibraryPath, LoggedEvent, Operation, OperationError, PartNumber, PartState, Scope, TagOrigin,
     Title,
 };
@@ -27,6 +27,7 @@ use crate::library_scan::{
     MediaPathUnmatched, Unmatched, no_library, no_media_path, read_unmatched, write_unmatched,
 };
 use crate::media_file::{self, Adopted, Joins, NewMediaFile};
+use crate::same_file;
 
 /// The Media path's ignored paths; a folder covers everything under it.
 pub(crate) struct Ignored(HashSet<String>);
@@ -172,9 +173,34 @@ impl Operation for LibraryAdopt {
             .call(move |connection| stored_at(connection, &id, &path))
             .await?;
         // A film's file said to be an episode is read again, for the number its name gives.
-        if let Some(stored) = stored.filter(|stored| stored.kind() == input.kind) {
-            return self.import(context, input, media_path, stored).await;
+        let stored = stored.filter(|stored| stored.kind() == input.kind);
+        let id = &input.media_path_id;
+        let files = match &stored {
+            Some(stored) => stored
+                .paths()
+                .map(|path| (id.clone(), path.clone()))
+                .collect(),
+            None => vec![(id.clone(), input.path.clone())],
+        };
+        let output = match stored {
+            Some(stored) => self.import(context, input, media_path, stored).await?,
+            None => self.adopt_file(context, input, media_path).await?,
+        };
+        // Listed as a second copy above, unless it is the held file itself.
+        if let Some(library) = self.library_config.library() {
+            settle_held_elsewhere(&self.store, &self.bus, &library, files).await?;
         }
+        Ok(output)
+    }
+}
+
+impl LibraryAdopt {
+    async fn adopt_file(
+        &self,
+        context: CallContext,
+        input: LibraryAdoptInput,
+        media_path: PathBuf,
+    ) -> Result<LibraryAdoptOutput, OperationError> {
         let file = media_path.join(input.path.as_str());
         let (found, outside) = tokio::task::spawn_blocking(move || {
             let outside = confined::leads_outside(&media_path, &file);
@@ -309,9 +335,7 @@ impl Operation for LibraryAdopt {
             .await
             .map_err(OperationError::from)?
     }
-}
 
-impl LibraryAdopt {
     /// Imports the film or show a scan listed at `input.path`, with the files of it still
     /// there.
     async fn import(
@@ -626,6 +650,83 @@ pub(crate) fn still_beside(
     Ok(still)
 }
 
+/// Takes the rows of every Media path but `configured` off the list; those Media paths.
+pub(crate) fn unlist_all_but(
+    connection: &Connection,
+    configured: &BTreeSet<MediaPathId>,
+) -> Result<BTreeSet<MediaPathId>, StoreError> {
+    let configured: Vec<&str> = configured.iter().map(MediaPathId::as_str).collect();
+    let mut statement = connection.prepare(
+        "DELETE FROM library_unmatched
+         WHERE media_path_id NOT IN (SELECT value FROM json_each(?1)) RETURNING media_path_id",
+    )?;
+    let unlisted = statement.query_map([serde_json::to_string(&configured)?], |row| {
+        Ok(MediaPathId::new(row.get::<_, String>(0)?))
+    })?;
+    Ok(unlisted.collect::<Result<_, _>>()?)
+}
+
+/// Takes each listed file that is one a Title holds elsewhere off the list. A removed Title's
+/// kept file stays.
+pub(crate) async fn settle_same_files(
+    store: &Store,
+    bus: &EventBus,
+    library: &Library,
+) -> Result<(), OperationError> {
+    let rows = store
+        .call(|connection| {
+            let sql = "SELECT path, body FROM library_unmatched
+                 WHERE json_extract(body, '$.reason') != 'removed'";
+            read_unmatched(connection, sql, [])
+        })
+        .await?;
+    let files = (rows.iter())
+        .flat_map(|row| {
+            let stored: Vec<LibraryPath> =
+                (row.stored.iter().flat_map(|stored| stored.paths().cloned())).collect();
+            let paths = if stored.is_empty() {
+                vec![row.path.clone()]
+            } else {
+                stored
+            };
+            paths
+                .into_iter()
+                .map(|path| (row.media_path_id.clone(), path))
+        })
+        .collect();
+    settle_held_elsewhere(store, bus, library, files).await
+}
+
+/// [`settle`] for those of `files` a Title holds elsewhere.
+async fn settle_held_elsewhere(
+    store: &Store,
+    bus: &EventBus,
+    library: &Library,
+    files: Vec<same_file::At>,
+) -> Result<(), OperationError> {
+    let mut same = same_file::held_elsewhere(store, library, files).await?;
+    // The next scan moves a record left in a removed Media path to the file here.
+    same.retain(|_, held| library.media_path(&held.0).is_some());
+    if same.is_empty() {
+        return Ok(());
+    }
+    let logged = store
+        .call(move |connection| {
+            let transaction = connection.transaction()?;
+            for (media_path_id, path) in same.keys() {
+                settle(&transaction, media_path_id, path)?;
+            }
+            let logged = warn_not_imported(&transaction)?;
+            transaction.commit()?;
+            Ok(logged)
+        })
+        .await?;
+    for event in logged {
+        bus.publish(event);
+    }
+    Ok(())
+}
+
 /// How many listed films and shows [`judge_again`] takes in one transaction.
 const JUDGED_AT_ONCE: usize = 300;
 
@@ -640,6 +741,7 @@ pub async fn judge_again(
     let Some(library) = library_config.library() else {
         return Ok(());
     };
+    let configured = library.clone();
     let rows = store
         .call(|connection| {
             read_unmatched(
@@ -680,6 +782,7 @@ pub async fn judge_again(
             })
             .await?;
     }
+    settle_same_files(store, bus, &configured).await?;
     let logged = store
         .call(|connection| {
             let transaction = connection.transaction()?;

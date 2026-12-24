@@ -5815,7 +5815,7 @@ export type LibrarySearchGetOutput = {
 };
 
 export type LibraryUnmatchedOutput = {
-  /** What library_ignore set aside, by Media path, whatever the filters. */
+  /** What library_ignore set aside, by Media path of the Library, whatever the filters. */
   ignored: Record<string, LibraryPath[]>;
   items: MediaPathUnmatched[];
   /**

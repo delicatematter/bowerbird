@@ -206,6 +206,8 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 - `library_adopt` judges a file a person names by hand the same way, so a name that gives no year or episode is no way around it.
 - A by-hand second row an older build recorded goes back on the list at the next scan. An upgrade before that takes it off the Part and leaves the file.
 - A gone file that comes back stays gone for a Part that took another file, and is listed.
+- A hard link of a held file, by device and inode, is that file and is not listed. A scan stats only the files not held yet and the held ones of their sizes.
+- A show folder named as a Release tells which show it copies only when every episode of the file is held. Otherwise its episodes wait under the folder's name: a Release's name is no proof of the show.
 - A file at a path where an upgrade retired the Part's file is still recorded: it is the old file put back.
 
 **Over:** recording it as a second copy; telling a copy from another film by its name or running time.

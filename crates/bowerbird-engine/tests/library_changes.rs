@@ -188,3 +188,47 @@ async fn an_added_media_path_scanned_while_it_is_probed_is_scanned_once() {
     config.send_replace(library(&[films, shows, ("more", more)]));
     assert_eq!(next_scanned(&mut nudges).await, "more", "shows only once");
 }
+
+/// A Media path removed, by whatever changed the Library: what its scan listed goes at once, and a
+/// scan of it still waiting is canceled.
+#[tokio::test(start_paused = true)]
+async fn a_removed_media_path_takes_its_listed_files_and_its_waiting_scan() {
+    let world = World::new();
+    let [films, more] = ["films", "more"].map(|name| world.path(name));
+    let film = more.join("Heat (1995)");
+    std::fs::create_dir_all(&film).unwrap();
+    std::fs::write(film.join("Heat (1995).mkv"), "a film").unwrap();
+    let count = |sql: &'static str| {
+        let read = move |c: &mut rusqlite::Connection| {
+            Ok(c.query_row(sql, [], |row| row.get::<_, i64>(0))?)
+        };
+        world.store.call(read)
+    };
+    let one = library(&[("films", films.clone())]);
+    let both = library(&[("films", films), ("more", more)]);
+    let (config, receiver) = watch::channel(both.clone());
+    let library_config = LibraryConfig::new(receiver);
+    let engine = world.engine_in(world.settings(), world.plugins(), library_config);
+    let waiting = LibraryScanInput {
+        media_path_id: Some(MediaPathId::new("more")),
+        ..LibraryScanInput::default()
+    };
+    engine.queue_scans(waiting, "ada").await.unwrap();
+    config.send_replace(one.clone());
+    engine.start();
+    const OPEN: &str = "SELECT count(*) FROM task
+        WHERE json_extract(body, '$.state') IN ('queued', 'running')";
+    while count(OPEN).await.unwrap() > 0 {}
+    let canceled = "SELECT count(*) FROM task WHERE json_extract(body, '$.state') = 'canceled'";
+    assert_eq!(count(canceled).await.unwrap(), 1, "its waiting scan");
+
+    let mut nudges = world.bus.subscribe_nudges();
+    config.send_replace(both);
+    assert_eq!(next_scanned(&mut nudges).await, "more");
+    const LISTED: &str = "SELECT count(*) FROM library_unmatched";
+    assert_eq!(count(LISTED).await.unwrap(), 1);
+
+    config.send_replace(one);
+    assert_eq!(next_scanned(&mut nudges).await, "more", "pages read again");
+    assert_eq!(count(LISTED).await.unwrap(), 0);
+}
