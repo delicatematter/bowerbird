@@ -32,11 +32,20 @@ pub(crate) async fn app_with_a_media_path(dir: &Path) -> crate::App {
     app
 }
 
-/// `settings_save` of the Library with these Media paths, asserting it gives no errors.
+/// `settings_save` of the Library with these Media paths, asserting it gives no errors. The first
+/// is every default, and the others take a Tag.
 pub(crate) async fn save_media_paths(registry: &Registry, media_paths: &[(&str, &Path)]) {
     let media_paths: Vec<Value> = media_paths
         .iter()
-        .map(|(id, path)| json!({"id": id, "path": path}))
+        .enumerate()
+        .map(|(at, (id, path))| match at {
+            0 => json!({"id": id, "path": path}),
+            _ => {
+                json!({"id": id, "path": path, "placement": [
+                    {"kind": "film", "tags": ["anime"]}, {"kind": "show", "tags": ["anime"]},
+                ]})
+            }
+        })
         .collect();
     let saved = call(
         registry,
@@ -244,7 +253,7 @@ async fn a_step_gone_on_from_stays_passed_and_does_not_end_setup() {
             call(
                 &app.registry,
                 "onboarding_skip",
-                json!({ "step": "client_and_trackers" }),
+                json!({ "step": "client" }),
             )
         };
         assert_eq!(pass().await["change"], "passed");
@@ -260,7 +269,7 @@ async fn a_step_gone_on_from_stays_passed_and_does_not_end_setup() {
     let state = call(&app.registry, "onboarding_get", json!({})).await;
     assert_eq!(
         (&state["passed"], &state["skipped"], &state["unfinished"]),
-        (&json!(["client_and_trackers"]), &json!(false), &json!(true)),
+        (&json!(["client"]), &json!(false), &json!(true)),
         "{state}"
     );
 }
@@ -411,33 +420,79 @@ async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() 
     );
 }
 
-/// A Media path saved with only an id and a folder takes nothing new. The page's Add starts from the same save.
+/// A Media path takes films or shows, by a Tag or as a default. One that lost its default to
+/// another stays until it is edited.
 #[tokio::test]
-async fn a_media_path_saved_with_only_an_id_and_a_folder_takes_nothing_new() {
+async fn a_media_path_that_takes_nothing_is_refused_once_it_is_added_or_edited() {
     let dir = tempfile::tempdir().unwrap();
     let registry = &crate::app_offline(dir.path()).registry;
-    let films = dir.path().join("films");
-    let standup = dir.path().join("standup");
-    std::fs::create_dir_all(&films).unwrap();
-    std::fs::create_dir_all(&standup).unwrap();
-    save_media_paths(registry, &[("films", &films), ("standup", &standup)]).await;
-    let listed = call(registry, "media_path_list", json!({})).await;
-    let takes = |at: usize| {
-        let status = &listed["media_paths"][at];
-        (
-            status["media_path_id"].clone(),
-            status["placement"].clone(),
-            status["default_for"].clone(),
-        )
+    let path = |name: &str| {
+        let folder = dir.path().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
     };
-    assert_eq!(
-        [takes(0), takes(1)],
-        [
-            (json!("films"), json!([]), json!(["film", "show"])),
-            (json!("standup"), json!([]), json!([])),
-        ],
-        "{listed}"
-    );
+    let (films, moved, kids) = (path("films"), path("moved"), path("kids"));
+    let anime = json!([{"kind": "film", "tags": ["anime"]}]);
+    let none = json!([]);
+    for (case, films, kids_placement, default, refused) in [
+        ("added with no rule", &films, &none, "films", Some("kids")),
+        ("added with a Tag", &films, &anime, "films", None),
+        ("its default lost", &films, &anime, "kids", None),
+        ("edited without one", &moved, &anime, "kids", Some("films")),
+        ("a default with no Tag", &films, &none, "kids", None),
+    ] {
+        let item = json!({
+            "media_paths": [
+                {"id": "films", "path": films, "placement": []},
+                {"id": "kids", "path": kids, "placement": kids_placement},
+            ],
+            "default_for_films": default,
+            "default_for_shows": default,
+        });
+        let save = json!({"config": [{"kind": "library", "id": "library", "item": item}]});
+        let answer = call(registry, "settings_save", save).await;
+        let fields: Vec<&str> = (answer["errors"].as_array().unwrap().iter())
+            .filter_map(|error| error["field"].as_str())
+            .collect();
+        let expected = refused.map(|id| format!("media_paths.{id}.placement"));
+        assert_eq!(
+            fields,
+            Vec::from_iter(expected.as_deref()),
+            "{case}: {answer}"
+        );
+    }
+}
+
+/// Becoming a default and losing it leaves a Media path's Tags as they are.
+#[tokio::test]
+async fn a_media_path_keeps_its_tags_as_it_becomes_and_loses_a_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = &crate::app_offline(dir.path()).registry;
+    let media_paths = ["films", "kids", "shows"].map(|name| {
+        let folder = dir.path().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let rules =
+            json!([{"kind": "film", "tags": [name]}, {"kind": "show", "tags": [name, "anime"]}]);
+        json!({"id": name, "path": folder, "placement": rules})
+    });
+    let tags = |listed: &Value| -> Vec<(Value, Value)> {
+        (listed["media_paths"].as_array().unwrap().iter())
+            .map(|status| (status["media_path_id"].clone(), status["placement"].clone()))
+            .collect()
+    };
+    let expected: Vec<(Value, Value)> = (media_paths.iter())
+        .map(|one| (one["id"].clone(), one["placement"].clone()))
+        .collect();
+    for default in ["films", "kids", "shows", "films"] {
+        let item = json!({
+            "media_paths": media_paths, "default_for_films": default, "default_for_shows": default,
+        });
+        let save = json!({"config": [{"kind": "library", "id": "library", "item": item}]});
+        let answer = call(registry, "settings_save", save).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        let listed = call(registry, "media_path_list", json!({})).await;
+        assert_eq!(tags(&listed), expected, "{default}");
+    }
 }
 
 /// The download client step saves through `settings_save`, its password a Secret that

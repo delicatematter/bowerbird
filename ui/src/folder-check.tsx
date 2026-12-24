@@ -17,7 +17,7 @@ export type Check = MediaPathCheckOutput & { failed?: boolean };
 /** A folder as typed, without a trailing `/`. */
 export const folderOf = (typed: string) => typed.trim().replace(/(?<=.)\/+$/, "");
 
-/** Each of `folders` checked once typing rests; `check` asks at once, as leaving the field does. `idAt`: the Media path a folder is of, which it does not overlap. `downloads`: they are download folders, as qBittorrent sees them. `downloadsAt`: the download folder a Media path's folder is given, asked again with another. */
+/** Each of `folders` checked once typing rests; `check` asks at once, as leaving the field does. `idAt`: the Media path a folder is of, which it does not overlap. `downloads`: they are download folders. `downloadsAt`: the download folder a Media path's folder is given, asked again with another. */
 export function useFolderCheck(folders: string[], idAt: (folder: string) => string | undefined, downloads = false, downloadsAt: (folder: string) => string = () => "") {
   const inputOf = (folder: string) => (downloads ? { path: folder, downloads } : { path: folder, media_path_id: idAt(folder), download_folder: downloadsAt(folder) });
   const keyOf = (folder: string) => `${folder}\n${downloadsAt(folder)}`;

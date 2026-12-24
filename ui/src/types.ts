@@ -2955,7 +2955,7 @@ export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "not_load
 export type OidcButton = "absent" | "disabled" | "enabled";
 
 /** A step of Onboarding, before Complete, which ends it. */
-export type OnboardingStep = "import" | "paths" | "scan" | "client_and_trackers";
+export type OnboardingStep = "import" | "client" | "paths" | "scan" | "trackers";
 
 /** The one error every surface renders. `hint` is the suggested fix, for agents. */
 export type OperationError = {
@@ -5468,6 +5468,18 @@ export type ConfigSchemaOutput = {
   kinds: Record<string, unknown>;
 };
 
+export type DownloadFolderListOutput = {
+  /**
+   * Where the download client saves with no `download_folder`. Null, as each, with no client
+   * and for a folder no path mapping gives Bowerbird.
+   */
+  default: string | null;
+  /** Where the downloads of the Radarr last imported go: its category's folder. */
+  radarr: string | null;
+  /** As `radarr`, for Sonarr. */
+  sonarr: string | null;
+};
+
 export type DownloadListOutput = {
   client: ClientState;
   /** Why the client is `down`, `refused` or `off` with a url set. */
@@ -6880,6 +6892,8 @@ export type ConfigSchemaInput = {
   kind?: string | null;
 };
 
+export type DownloadFolderListInput = Record<string, never>;
+
 export type DownloadListInput = {
   /** The page's size. */
   limit?: number;
@@ -7144,9 +7158,9 @@ export type MatchAttemptListInput = {
 };
 
 export type MediaPathCheckInput = {
-  /** The Media path's own `download_folder`, as qBittorrent sees it. */
+  /** The Media path's own `download_folder`. */
   download_folder?: string | null;
-  /** `path` is a `download_folder`, as qBittorrent sees it. */
+  /** `path` is a `download_folder`. */
   downloads?: boolean;
   /** The Media path being moved to `path`. */
   media_path_id?: MediaPathId | null;
@@ -7878,6 +7892,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "compare_test",
   "config_list",
   "config_schema",
+  "download_folder_list",
   "download_list",
   "event_list",
   "feed_list",

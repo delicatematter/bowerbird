@@ -43,7 +43,7 @@ A run lists each source's films and shows, then takes them one at a time through
 ### Setup offers their download client and Trackers, without the keys
 **Chose:** a run in setup also reads each source's `downloadclient` and `indexer` lists. It keeps the first qBittorrent and the Torznab indexers that are on (`import_offered`, one row per source), and `import_get` gives them as `offers` until setup ends. Several numbered addresses on one host, or a name ending in `(Prowlarr)`, are one Prowlarr.
 **Over:** importing them; storing a key where an older version sends one.
-**Because:** both apps answer a password or key as `********`, so a person has to type it anyway. The category is left out: with theirs, Bowerbird would manage their downloads. Neither gives a save path.
+**Because:** both apps answer a password or key as `********`, so a person has to type it anyway. Their category is not offered: with it, Bowerbird would manage their downloads. Its name is kept, because its folder in qBittorrent is where the Media paths of that app's root folders save, and neither gives a save path itself.
 **Cost:** two more calls per source. When one fails, nothing is offered from that source and the import goes on.
 **Revisit if:** they give the keys to a client they trust.
 

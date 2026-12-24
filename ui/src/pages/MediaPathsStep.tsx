@@ -6,14 +6,14 @@ import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
 import { overlapOf } from "../folder-mark";
 import { folderTaken, pathsNow } from "../onboarding";
 import { PageHead } from "../page-head";
-import { libraryChanges } from "../placement-rules";
+import { lacking, libraryChanges } from "../placement-rules";
 import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
 import { entriesOf, foldersConfirmed, libraryFilled, type Arr, type RootFolder } from "../setup-arr";
 import { StepButtons, useStepNext } from "../step-buttons";
-import type { SaveFieldError } from "../types";
-import { wholeCountOf } from "../words";
+import type { DownloadFolderListOutput, SaveFieldError } from "../types";
+import { LACKS, wholeCountOf } from "../words";
 import { ARR_SOURCES } from "./ImportStep";
-import { ItemErrors, MediaPaths, type SaidOfPath } from "./SettingsBlocks";
+import { ItemErrors, MediaPaths, useDownloadFolders, type SaidOfPath } from "./SettingsBlocks";
 
 type Props = {
   arr: Arr;
@@ -27,11 +27,14 @@ type Props = {
 
 export function MediaPathsStep(props: Props) {
   const library = useLibraryConfig();
-  if (library.status === "ready") return <Paths {...props} saved={library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item} />;
+  const downloads = useDownloadFolders();
+  const next = useStepNext(props.onNext);
+  if (library.status === "ready" && downloads.known) return <Paths {...props} downloads={downloads.folders} asked={downloads.asked} saved={library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item} />;
   return (
     <>
       <PageHead title="Media paths" />
       {library.status === "failed" ? <ErrorBox error={library.error} /> : <Loading />}
+      <StepButtons next={next} now={{ given: false }} onNext={() => undefined} skip={props.skip} />
     </>
   );
 }
@@ -48,9 +51,9 @@ function Theirs({ root, folder }: { root: RootFolder; folder: string }) {
 }
 
 /** What is filled in is saved by Next, and so is each change to it. With nothing filled in, each change saves at once, as in Settings. */
-function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved: unknown }) {
+function Paths({ arr, saved, downloads, asked, onSaved, onNext, onRemoved, skip }: Props & { saved: unknown; downloads?: DownloadFolderListOutput; /** A download client is set. */ asked: boolean }) {
   const kept = (saved ?? {}) as Record<string, unknown>;
-  const { item: filledIn, roots, filled } = libraryFilled(arr, kept);
+  const { item: filledIn, roots, filled } = libraryFilled(arr, kept, downloads);
   const [edited, setEdited] = useState<Record<string, unknown>>();
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
   const next = useStepNext(onNext);
@@ -59,6 +62,7 @@ function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved
   const at = (folder: string) => paths.find((one) => one.path === folder);
   const { checks, recheck, copiesInto } = useFolderCheck(paths.map((one) => one.path), (folder) => at(folder)?.id, false, (folder) => at(folder)?.downloads ?? "");
   const item = edited ?? filledIn;
+  const lacks = new Map((Array.isArray(item.media_paths) ? item.media_paths : []).map((one) => [one?.id, lacking(item, one ?? {}, asked)]));
   const held = edited || filled ? { item, from: filledIn, onChange: (now: Record<string, unknown>) => (setRefused([]), setEdited(now)) } : undefined;
   const changed = libraryChanges(filledIn, item).count;
   const errorsOf = (id: string) => refused.filter((error) => error.field === `media_paths.${id}` || error.field.startsWith(`media_paths.${id}.`));
@@ -68,7 +72,7 @@ function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved
     if (path === undefined) return {};
     const theirs = roots.filter((root) => root.id === id);
     const overlap = overlapOf(checks[path], false);
-    const errors = [...new Set([...(overlap ? [overlap] : []), ...errorsOf(id).map((error) => error.message)])];
+    const errors = [...new Set([...(overlap ? [overlap] : []), ...(lacks.get(id) ?? []).map((key) => LACKS[key]), ...errorsOf(id).map((error) => error.message)])];
     return {
       copies: copiesInto(path),
       state: <FolderMark folder={path} check={checks[path]} saved={false} />,
@@ -76,6 +80,7 @@ function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved
       refused: errors.length > 0 ? errors.map((error) => <FieldError key={error}>{error}</FieldError>) : undefined,
     };
   };
+  const now = pathsNow(paths.map((one) => checks[one.path]));
   const apply = async () => {
     const answers = await recheck(paths.map((one) => one.path));
     if (!Object.values(answers).every(folderTaken)) return false;
@@ -90,7 +95,7 @@ function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved
       <DraftProvider onSaved={() => undefined}>
         <MediaPaths page held={held} said={said} onRemoved={onRemoved} />
         <ItemErrors errors={refused.filter((error) => !placed.has(error))} fields={[]} />
-        <StepButtons next={next} now={pathsNow(paths.map((one) => checks[one.path]))} onNext={() => next.press(apply)} note={changed > 0 && <span className="changed-count">{changed} changed</span>} skip={skip} />
+        <StepButtons next={next} now={{ ...now, refused: now.refused || [...lacks.values()].some((keys) => keys.length > 0) }} onNext={() => next.press(apply)} note={changed > 0 && <span className="changed-count">{changed} changed</span>} skip={skip} />
       </DraftProvider>
     </div>
   );

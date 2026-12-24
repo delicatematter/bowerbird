@@ -3,7 +3,7 @@
 import { useState, Fragment } from "react";
 import { Banner } from "../banner";
 import { BinButton } from "../bin";
-import { AskedMark, ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary, CheckedMark } from "../button";
+import { AskedMark, ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
 import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
@@ -113,7 +113,7 @@ const GB = 1_000_000_000;
 const STEP_MARKS: Partial<Record<Step, { mark: StepMark; word?: string }>> = {
   import: { mark: "skipped", word: STEP_MARK_WORDS.skipped },
   paths: { mark: "done" },
-  client_and_trackers: { mark: "failed", word: CLIENT_STATE_WORDS.down },
+  client: { mark: "failed", word: CLIENT_STATE_WORDS.down },
 };
 
 const RANGE = { min: 4 * GB, aim: 10 * GB, max: 45 * GB, band: 2 * GB };
@@ -243,13 +243,6 @@ export function Components() {
         </Part>
         <Part name="BrowseFolder" from="folder-pick.tsx">
           <BrowseFolder folder="/media" label="path" onPick={() => undefined} />
-        </Part>
-        <Part name="CheckedMark" from="button.tsx">
-          <div className="part-line">
-            <CheckedMark asked="asking" />
-            <CheckedMark asked={{ ok: true }} />
-            <CheckedMark asked={{ ok: false, reason: tipText("reached.down") }} />
-          </div>
         </Part>
         <Part name="BinButton" from="bin.tsx">
           <BinButton what="Profile Example" onDelete={() => undefined} />

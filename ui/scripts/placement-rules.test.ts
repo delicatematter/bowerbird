@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { kindSwitched, libraryChanges, movedPast, put, ruleOf, hasTag, tagSuggestions, tagsOf, tagsText, takes, withRulesOf } from "../src/placement-rules.ts";
+import { kindSwitched, lacking, libraryChanges, movedPast, put, ruleOf, shares, hasTag, tagSuggestions, tagsOf, tagsText, takes, withRulesOf } from "../src/placement-rules.ts";
 
 // A card moves past its neighbor in its column; Media paths of other columns between them stay put.
 test("a Media path moved past another lands just before or just after it", () => {
@@ -102,4 +102,38 @@ test("a Kind switched on again takes the rules it is given, also for a Default w
   const off = kindSwitched(LIBRARY, LIBRARY, KIDS, "show", false).mediaPath;
   assert.deepEqual(kindSwitched(LIBRARY, LIBRARY, off, "show", true, typed).mediaPath.placement, [KIDS.placement[1], ...typed]);
   assert.deepEqual(kindSwitched(LIBRARY, LIBRARY, MOVIES, "film", true, []).mediaPath, MOVIES);
+});
+
+test("a Media path needs a Kind, a Tag for each that is not its Default, and a download folder with a client", () => {
+  const library = { default_for_films: "movies", default_for_shows: "tv" };
+  const film = { kind: "film" as const, tags: ["4k"] };
+  const cases: [string, Parameters<typeof lacking>, ReturnType<typeof lacking>][] = [
+    ["takes nothing", [library, { id: "a" }, false], ["placement"]],
+    ["a Tag", [library, { id: "a", placement: [film] }, false], []],
+    ["one Kind of two with no Tag", [library, { id: "a", placement: [film, { kind: "show" }] }, false], ["placement"]],
+    ["a Default needs none", [library, { id: "movies" }, false], []],
+    ["made the Default with its row still empty", [library, { id: "movies", placement: [{ kind: "film" }] }, false], []],
+    ["a Default, on for the other Kind too", [library, { id: "movies", placement: [{ kind: "show" }] }, false], ["placement"]],
+    ["no download folder", [library, { id: "movies", download_folder: " " }, true], ["download_folder"]],
+    ["all given", [library, { id: "movies", download_folder: "/dl" }, true], []],
+  ];
+  for (const [name, given, lacks] of cases) assert.deepEqual(lacking(...given), lacks, name);
+});
+
+test("a Kind asks for Tags once two Media paths take it, whichever is its Default", () => {
+  const anime = { id: "anime", placement: [{ kind: "show" as const, tags: ["anime"] }] };
+  const [movies, tv] = [{ id: "movies" }, { id: "tv" }];
+  const library = (media_paths: object[], films: string, shows: string) => ({ media_paths, default_for_films: films, default_for_shows: shows });
+  const cases: [string, ReturnType<typeof library>, string, string[]][] = [
+    ["one path", library([movies], "movies", "movies"), "movies", []],
+    ["one path a Kind", library([movies, tv], "movies", "tv"), "tv", []],
+    ["the Default of two", library([movies, tv, anime], "movies", "tv"), "tv", ["show"]],
+    ["the other of two", library([movies, tv, anime], "movies", "tv"), "anime", ["show"]],
+    ["the Default handed on", library([movies, tv, anime], "movies", "anime"), "anime", []],
+    ["a new one beside the first", library([movies, { ...anime, id: "added" }], "movies", "movies"), "added", ["show"]],
+  ];
+  for (const [name, of, id, kinds] of cases) {
+    const own = of.media_paths.find((one) => (one as { id: string }).id === id) ?? {};
+    assert.deepEqual((["film", "show"] as const).filter((kind) => takes(of, own, kind) && shares(of, id, kind)), kinds, name);
+  }
 });

@@ -33,6 +33,9 @@ pub enum QbittorrentError {
     Url(url::ParseError),
 }
 
+/// Why a download folder cannot be used.
+pub const NOT_MAPPED: &str = "No path mapping gives this folder to qBittorrent";
+
 /// How long a refused username or password is believed before Bowerbird tries again:
 /// qBittorrent bans the address for an hour after five failures in a row.
 const REFUSED_FOR: Duration = Duration::from_secs(15 * 60);
@@ -202,19 +205,29 @@ impl Qbittorrent {
             .collect())
     }
 
-    /// Where qBittorrent saves a torrent added with the category and no save path, as it sees it.
-    async fn own_save_path(&self) -> Result<PathBuf, OperationError> {
-        let preferences: Preferences = self
-            .json(|c| c.request(Method::GET, "app/preferences"))
-            .await?;
-        let category = self.settings.category.as_str();
-        if category.is_empty() || !preferences.by_category() {
-            return Ok(preferences.save_path);
+    async fn preferences(&self) -> Result<Preferences, OperationError> {
+        self.json(|c| c.request(Method::GET, "app/preferences"))
+            .await
+    }
+
+    async fn categories(&self) -> Result<HashMap<String, Category>, OperationError> {
+        self.json(|c| c.request(Method::GET, "torrents/categories"))
+            .await
+    }
+
+    /// `folder`, one of qBittorrent's, as Bowerbird sees it.
+    fn here(&self, folder: &Path) -> Result<PathBuf, OperationError> {
+        let local = self.map_path(folder);
+        if local.is_absolute() {
+            return Ok(local);
         }
-        let categories: HashMap<String, Category> = self
-            .json(|c| c.request(Method::GET, "torrents/categories"))
-            .await?;
-        Ok(preferences.category_folder(&categories, category))
+        Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            format!(
+                "qBittorrent saves in {}, which no path mapping makes a folder here",
+                folder.display()
+            ),
+        ))
     }
 
     pub(crate) fn map_path(&self, path: &Path) -> PathBuf {
@@ -481,6 +494,17 @@ impl Qbittorrent {
         upload: FetchedLink,
         folder: Option<&Path>,
     ) -> Result<ClientDownloadId, OperationError> {
+        // The Release is not at fault, so it waits for a person to fix the mapping.
+        let theirs = |folder: &Path| {
+            self.settings.theirs(folder).ok_or_else(|| {
+                OperationError::new(ErrorKind::Unavailable, NOT_MAPPED)
+                    .with_hint(
+                        "correct qbittorrent.path_mappings or the Media path's download_folder",
+                    )
+                    .client_state(ClientState::Error)
+            })
+        };
+        let folder = folder.map(theirs).transpose()?;
         let id = match &upload {
             // Each line of `urls` is a download of its own.
             FetchedLink::Magnet(magnet) if magnet.expose().contains(char::is_control) => {
@@ -501,7 +525,7 @@ impl Qbittorrent {
         let response = self
             .send_unchecked(|c| {
                 c.request(Method::POST, "torrents/add")
-                    .multipart(c.add_form(&id, &upload, folder))
+                    .multipart(c.add_form(&id, &upload, folder.as_deref()))
             })
             .await?;
         // 5.2 on answers 409 when nothing was added.
@@ -555,7 +579,7 @@ impl Qbittorrent {
         Ok(())
     }
 
-    /// `folder` is the Download's own; `None` leaves it to the settings.
+    /// `folder`, as qBittorrent sees it; `None` leaves it to qBittorrent.
     fn add_form(&self, id: &ClientDownloadId, upload: &FetchedLink, folder: Option<&Path>) -> Form {
         let mut form = Form::new().text("category", self.settings.category.clone());
         form = match upload {
@@ -565,7 +589,7 @@ impl Qbittorrent {
             ),
             FetchedLink::Magnet(magnet) => form.text("urls", magnet.expose().to_owned()),
         };
-        if let Some(save_path) = folder.or(self.settings.save_path.as_deref()) {
+        if let Some(save_path) = folder {
             // Under automatic management the category's path would win.
             form = form
                 .text("savepath", save_path.to_string_lossy().into_owned())
@@ -795,29 +819,32 @@ impl DownloadClient for Qbittorrent {
         .boxed()
     }
 
-    fn save_path<'a>(
+    fn default_folder(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
+        async move {
+            let preferences = self.preferences().await?;
+            let category = self.settings.category.as_str();
+            if category.is_empty() || !preferences.by_category() {
+                return self.here(&preferences.save_path).map(Some);
+            }
+            let categories = self.categories().await?;
+            self.here(&preferences.category_folder(&categories, category))
+                .map(Some)
+        }
+        .boxed()
+    }
+
+    fn category_folder<'a>(
         &'a self,
-        folder: Option<&'a Path>,
+        name: &'a str,
     ) -> BoxFuture<'a, Result<Option<PathBuf>, OperationError>> {
         async move {
-            if let Some(folder) = folder {
-                return Ok(self.settings.local(folder));
+            let categories = self.categories().await?;
+            if !categories.contains_key(name) {
+                return Ok(None);
             }
-            if self.settings.names_save_path() {
-                return Ok(self.settings.local_save_path());
-            }
-            let folder = self.own_save_path().await?;
-            let local = self.map_path(&folder);
-            if !local.is_absolute() {
-                return Err(OperationError::new(
-                    ErrorKind::InvalidInput,
-                    format!(
-                        "qBittorrent saves in {}, which no path mapping makes a folder here",
-                        folder.display()
-                    ),
-                ));
-            }
-            Ok(Some(local))
+            let preferences = self.preferences().await?;
+            self.here(&preferences.folder_of(&categories, name))
+                .map(Some)
         }
         .boxed()
     }

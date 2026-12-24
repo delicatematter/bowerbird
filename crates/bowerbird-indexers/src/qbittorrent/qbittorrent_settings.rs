@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["url", "username", "password", "api_key", "category", "save_path", "path_mappings"]))]
+#[schemars(extend("x-order" = ["url", "username", "password", "api_key", "category", "path_mappings"]))]
 pub struct QbittorrentSettings {
     /// qBittorrent's Web UI address, like `http://qbittorrent:8080`.
     ///
@@ -31,11 +31,6 @@ pub struct QbittorrentSettings {
     /// Only torrents in this category are seen or removed, so your other torrents are left alone.
     #[schemars(example = "bowerbird".to_owned())]
     pub category: String,
-    /// Where qBittorrent saves downloads, as qBittorrent sees it.
-    ///
-    /// If empty, qBittorrent uses the save folder of `category`.
-    #[schemars(example = "/downloads")]
-    pub save_path: Option<PathBuf>,
     /// qBittorrent tells Bowerbird where each download was saved. If qBittorrent runs in its
     /// own container, that folder can have another path there than in Bowerbird, and Bowerbird
     /// then cannot find the files. Each entry says: this path in qBittorrent is this path in
@@ -54,7 +49,6 @@ impl Default for QbittorrentSettings {
             password: None,
             api_key: None,
             category: "bowerbird".to_owned(),
-            save_path: None,
             path_mappings: Vec::new(),
         }
     }
@@ -97,22 +91,11 @@ impl QbittorrentSettings {
             .filter(|name| !name.trim().is_empty())
     }
 
-    /// Whether `save_path` is set; unset, qBittorrent picks the folder.
-    pub fn names_save_path(&self) -> bool {
-        (self.save_path.as_deref()).is_some_and(|path| !path.as_os_str().is_empty())
-    }
-
-    /// `folder`, one of qBittorrent's, as Bowerbird sees it; `None` when relative.
-    pub fn local(&self, folder: &Path) -> Option<PathBuf> {
-        Some(map_path(&self.path_mappings, folder)).filter(|path| path.is_absolute())
-    }
-
-    /// `save_path` as Bowerbird sees it; `None` when unset, and when relative, which would resolve against Bowerbird's
-    /// working folder.
-    pub fn local_save_path(&self) -> Option<PathBuf> {
-        (self.save_path.as_deref())
-            .filter(|path| !path.as_os_str().is_empty())
-            .and_then(|path| self.local(path))
+    /// `folder`, as Bowerbird sees it, as qBittorrent does; `None` when no path of qBittorrent's
+    /// is that folder here, and when relative.
+    pub fn theirs(&self, folder: &Path) -> Option<PathBuf> {
+        folder.is_absolute().then_some(())?;
+        unmap_path(&self.path_mappings, folder)
     }
 }
 
@@ -148,6 +131,14 @@ pub(crate) fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.to_owned())
 }
 
+/// The path of qBittorrent's that [`map_path`] turns into `local`; `None` when none does.
+fn unmap_path(mappings: &[PathMapping], local: &Path) -> Option<PathBuf> {
+    (mappings.iter())
+        .filter_map(|mapping| path_mapping::map_prefix(&mapping.local, &mapping.client, local))
+        .chain([local.to_owned()])
+        .find(|path| map_path(mappings, path) == local)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,7 +160,6 @@ mod tests {
                 "password",
                 "api_key",
                 "category",
-                "save_path",
                 "path_mappings"
             ]
         );
@@ -199,18 +189,29 @@ mod tests {
         assert_eq!(map("/downloadsX/c.mkv"), Path::new("/downloadsX/c.mkv"));
     }
 
-    /// An empty or relative save path is not one Bowerbird can compare (8.34).
+    /// Only a path that reads back as the same folder here.
     #[test]
-    fn local_save_path_skips_empty_and_relative() {
-        let local = |save_path: &str| {
-            QbittorrentSettings {
-                save_path: Some(save_path.into()),
-                ..QbittorrentSettings::default()
-            }
-            .local_save_path()
+    fn a_folder_here_goes_to_qbittorrent_only_as_a_path_that_reads_back() {
+        let mapping = |client: &str, local: &str| PathMapping {
+            client: client.into(),
+            local: local.into(),
         };
-        assert_eq!(local(""), None);
-        assert_eq!(local("downloads"), None);
-        assert_eq!(local("/downloads"), Some(PathBuf::from("/downloads")));
+        let settings = QbittorrentSettings {
+            path_mappings: vec![
+                mapping("/downloads/films", "/media/films"),
+                mapping("/downloads", "/data/torrents"),
+            ],
+            ..QbittorrentSettings::default()
+        };
+        for (here, theirs) in [
+            ("/data/torrents/tv", Some("/downloads/tv")),
+            ("/media/films", Some("/downloads/films")),
+            ("/other", Some("/other")),
+            ("/downloads/tv", None),
+            ("films", None),
+        ] {
+            let found = settings.theirs(Path::new(here));
+            assert_eq!(found.as_deref(), theirs.map(Path::new), "{here}");
+        }
     }
 }

@@ -69,7 +69,7 @@ docker run -d --name bowerbird --restart unless-stopped \
 
 There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.5`. A single release, like `v0.5.0`, is kept for 90 days only.
 
-qBittorrent must already run beside it. Bowerbird must see qBittorrent's folder at the same path qBittorrent uses. The simplest is a folder in your media, like `/media/incoming`, outside the library folders. If it is somewhere else, mount it too. Bowerbird asks qBittorrent which folder that is, and `save_path` in Settings > Downloads names another. A media path can also name its own `download_folder`.
+qBittorrent must already run beside it. Bowerbird must see qBittorrent's folder at the same path qBittorrent uses. The simplest is a folder in your media, like `/media/incoming`, outside the library folders. If it is somewhere else, mount it too. Each media path names its `download_folder`, the folder its downloads are saved in.
 
 Bowerbird must be able to write every folder you give it: its own four, each media path and qBittorrent's folder. The simplest is one user that owns your media and runs qBittorrent too.
 

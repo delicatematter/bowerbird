@@ -1,5 +1,6 @@
 //! The download client and Trackers a Radarr and a Sonarr use, kept for setup's Download client
-//! and Trackers step to fill in. No password or key is read: both apps mask theirs.
+//! and Trackers steps to fill in, and the category each files its downloads under, whose folder
+//! the Media paths of its root folders take. No password or key is read: both apps mask theirs.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,6 +79,10 @@ impl Listed {
         Some(Client {
             url: address(&format!("{scheme}://{host}:{port}/{base}"))?,
             username: self.text("username").map(str::to_owned),
+            category: ["movieCategory", "tvCategory"]
+                .into_iter()
+                .find_map(|field| self.text(field))
+                .map(str::to_owned),
         })
     }
 
@@ -112,6 +117,18 @@ fn address(text: &str) -> Option<String> {
 struct Client {
     url: String,
     username: Option<String>,
+    /// The category its downloads go in. Never Bowerbird's own.
+    #[serde(default)]
+    category: Option<String>,
+}
+
+/// The category `source` files its downloads under, where it has one.
+pub fn category(
+    connection: &Connection,
+    source: ImportSource,
+) -> Result<Option<String>, StoreError> {
+    let client = Offered::kept(connection, source)?.client;
+    Ok(client.and_then(|client| client.category))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,7 +249,10 @@ impl ImportOffers {
         let qbittorrent = client.map(|client| ClientOffer {
             url: client.url.clone(),
             username: client.username.clone(),
-            from: from(&|offered| offered.client.as_ref() == Some(client)),
+            from: from(&|offered| {
+                (offered.client.as_ref())
+                    .is_some_and(|one| (&one.url, &one.username) == (&client.url, &client.username))
+            }),
         });
         let urls = prowlarrs(both.iter().flat_map(|(_, offered)| &offered.trackers));
         let through = |site: &Site| site.numbered().is_some_and(|(at, _)| urls.contains(&at));
@@ -366,6 +386,24 @@ mod tests {
         let second = with(client("second", MASK), "priority", json!(2));
         let found = uses(json!([second, client("first", MASK)]), json!([]));
         assert_eq!(found.client.unwrap().url, "http://first:8080");
+    }
+
+    /// Each names its category by a field of its own, and one client used under two is one client.
+    #[test]
+    fn a_clients_category_is_kept_and_does_not_part_it() {
+        let radarr = || uses(json!([client("q", MASK)]), json!([]));
+        let mut plain = client("q", MASK);
+        plain["fields"].as_array_mut().unwrap().pop();
+        let sonarr = |name: Value| {
+            let entry = with_field(plain.clone(), "tvCategory", name);
+            uses(json!([entry]), json!([]))
+        };
+        let category = |offered: &Offered| offered.client.as_ref().unwrap().category.clone();
+        assert_eq!(category(&radarr()).as_deref(), Some("radarr"));
+        assert_eq!(category(&sonarr(json!("tv"))).as_deref(), Some("tv"));
+        assert_eq!(category(&sonarr(json!(""))), None, "none set");
+        let offer = ImportOffers::of(&radarr(), &sonarr(json!("tv"))).qbittorrent;
+        assert_eq!(offer.unwrap().from, [Radarr, Sonarr].into());
     }
 
     #[test]

@@ -693,13 +693,7 @@ impl DownloadClient for FakeDownloadClient {
         future::ready(Ok(listed)).boxed()
     }
 
-    fn save_path<'a>(
-        &'a self,
-        folder: Option<&'a Path>,
-    ) -> BoxFuture<'a, Result<Option<PathBuf>, OperationError>> {
-        if let Some(folder) = folder {
-            return future::ready(Ok(Some(folder.to_owned()))).boxed();
-        }
+    fn default_folder(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
         let downloads = lock(&self.downloads);
         let answer = (downloads.down.clone()).map_or(Ok(downloads.save_path.clone()), Err);
         future::ready(answer).boxed()

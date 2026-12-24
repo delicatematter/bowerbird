@@ -89,6 +89,18 @@ export function kindSwitched<T extends LibraryPath>(library: Library, saved: Lib
   return { mediaPath: { ...rest, ...(placement !== undefined && { placement }) } as T, defaults };
 }
 
+/** Whether another Media path takes `kind` too: alone, one takes everything of it and asks for no Tag. */
+export const shares = (library: Library, id: unknown, kind: RuleKind) =>
+  ((Array.isArray(library.media_paths) ? library.media_paths : []) as LibraryPath[]).some((one) => one.id !== id && takes(library, one, kind));
+
+/** The keys a Media path still has to give before a save takes it, as Rust refuses them. `asked`: a download client is set. */
+export function lacking(library: Library, mediaPath: LibraryPath & { download_folder?: unknown }, asked: boolean): ("download_folder" | "placement")[] {
+  const kinds = RULE_KINDS.filter((kind) => takes(library, mediaPath, kind));
+  const untagged = kinds.some((kind) => library[defaultKey(kind)] !== mediaPath.id && rulesOf(mediaPath).some((rule) => rule.kind === kind && !rule.tags?.length));
+  const folder = typeof mediaPath.download_folder === "string" && mediaPath.download_folder.trim() !== "";
+  return [...(asked && !folder ? (["download_folder"] as const) : []), ...(kinds.length === 0 || untagged ? (["placement"] as const) : [])];
+}
+
 /** `list` with `item` just before `past` (`by` -1) or just after it (1): a card moved past its neighbor in a column. */
 export function movedPast<T>(list: T[], item: T, past: T, by: -1 | 1): T[] {
   const rest = list.filter((other) => other !== item);

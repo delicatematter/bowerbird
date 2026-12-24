@@ -1,7 +1,7 @@
 // What setup read from Radarr and Sonarr, kept while the page is open, and the Media paths it fills in.
 import type { Given, Source } from "./compare-connection";
 import { defaultKey } from "./placement-rules.ts";
-import type { FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, UnseenFolder } from "./types";
+import type { DownloadFolderListOutput, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, UnseenFolder } from "./types";
 import { SCANNED_LABEL, typedName, wholeCountOf, wholeNumber } from "./words.ts";
 
 /** The addresses and keys as typed, what Connect found, and what a person confirmed: a source's root folder to a Media path, its quality profile to a Profile. */
@@ -102,9 +102,10 @@ export type RootFolder = { source: Source; kind: Kind; path: string; titles: num
 /**
  * The Library with each root folder a Media path: the one it goes to already, else a new one at its own path. A kind
  * with no default gets the Media path most of its Titles are in, else the first. `filled`: some are new, for a person to
- * confirm. Once a source's folders were confirmed, one left out stays out.
+ * confirm. Once a source's folders were confirmed, one left out stays out. `downloads` fills in each `download_folder`
+ * not set.
  */
-export function libraryFilled({ found, folders }: Pick<Arr, "found" | "folders">, item: Record<string, unknown>): { item: Record<string, unknown>; roots: RootFolder[]; filled: boolean } {
+export function libraryFilled({ found, folders }: Pick<Arr, "found" | "folders">, item: Record<string, unknown>, downloads?: DownloadFolderListOutput): { item: Record<string, unknown>; roots: RootFolder[]; filled: boolean } {
   const saved = entriesOf(item);
   const theirs = SOURCES.flatMap((source) =>
     (found?.[source]?.root_folders ?? []).flatMap(({ path, titles, media_path_id }) => {
@@ -118,12 +119,23 @@ export function libraryFilled({ found, folders }: Pick<Arr, "found" | "folders">
   const names = folderNames(theirs.map((one) => one.folder), saved);
   const roots = theirs.map(({ folder, ...one }) => ({ ...one, id: names.get(folder) ?? "" }));
   const added = [...names].filter(([, id]) => !saved.some((one) => one.id === id)).map(([path, id]) => ({ id, path }));
-  if (added.length === 0) return { item, roots, filled: false };
+  const has = Array.isArray(item.media_paths) ? item.media_paths : [];
+  const paths = withDownloads([...has, ...added], roots, downloads);
+  if (added.length === 0) return paths.every((one, at) => one === has[at]) ? { item, roots, filled: false } : { item: { ...item, media_paths: paths }, roots, filled: true };
   const most = (kind: Kind) => roots.filter((one) => one.kind === kind).sort((a, b) => b.titles - a.titles)[0]?.id;
   const usual = (kind: Kind) => saved.find((one) => one.id === item[defaultKey(kind)])?.id ?? most(kind) ?? [...saved, ...added][0]?.id;
-  const has = Array.isArray(item.media_paths) ? item.media_paths : [];
   const defaults = Object.fromEntries((["film", "show"] as const).map((kind) => [defaultKey(kind), usual(kind)]));
-  return { item: { ...item, media_paths: [...has, ...added], ...defaults }, roots, filled: true };
+  return { item: { ...item, media_paths: paths, ...defaults }, roots, filled: true };
+}
+
+/** Each Media path with a `download_folder`: the one the apps with a root folder there use, else the default. Where two use different ones, it is the person's to pick. */
+function withDownloads(paths: Record<string, unknown>[], roots: RootFolder[], downloads?: DownloadFolderListOutput): Record<string, unknown>[] {
+  return paths.map((one) => {
+    if (one.download_folder || !downloads) return one;
+    const used = roots.filter((root) => root.id === one.id).map((root) => downloads[root.source] ?? downloads.default);
+    const [folder, ...others] = new Set(used.length > 0 ? used : [downloads.default]);
+    return folder && others.length === 0 ? { ...one, download_folder: folder } : one;
+  });
 }
 
 /** Each new folder's Media path name: its last part, with its parent's before it where two would read the same. */

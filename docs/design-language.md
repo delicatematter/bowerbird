@@ -411,11 +411,13 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-Two steps of setup, one page and one cover break a rule by design, and nothing else may cite them:
+Three steps of setup, one page, one dialog and one cover break a rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
+- **Media paths in setup** (rule 72) says on a Media path's card what still holds Next, in as few words as it takes, such as Needs a Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
 - **Switch to Active** (first rule 12, rules 34 and 36) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. All three buttons switch, as the page's name says, so each names only what it does with the Titles listed: the third reads Do nothing. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
+- **The Media path dialog** (rules 22 and 34) names the setting `placement` as Films placement and Shows placement, a row each with the kind's glyph. A row shows only while its kind is on and another Media path takes that kind too, so one folder for each kind asks nothing about Tags.
 - **The cover on the way to the Library** (first rule 5, rules 41, 53 and 75) turns the whole window to the page's own black over 1 second, with a few words and the one emoji of the UI. It stands for 2 seconds or until the Library is drawn, whichever is later. It stands in place of the spinner, so nothing half drawn shows while Bowerbird restarts.
 
 What `design-check` lets through, each with its reason:
@@ -442,7 +444,7 @@ What `design-check` lets through, each with its reason:
 | `state` | `src/pages/Downloads.tsx` | The download client's state beside its name, in the head of Downloads |
 | `state` | `src/pages/SettingsBlocks.tsx` | The certificate's state, a row of its own with its date |
 | `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |
-| `word` | `src/common.tsx` `src/paged-list.tsx` | The × inside a tag; its label says the word |
+| `word` | `src/common.tsx` `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` | The × inside a tag; its label says the word |
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |
 | `row` | `.organizer-row[data-odd]` | The alternating gray: the list draws only the rows in view, so CSS cannot count them |
 | `row` | `.organizer-row[data-keyed]` | The keyboard's place, an outline over any row style |

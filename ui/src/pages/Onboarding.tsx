@@ -11,18 +11,19 @@ import { StepHold } from "../form-hold";
 import { importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { inShadow } from "../nav";
-import { ASKED, STEPS, awaitSaved, importDone, importWaits, isPast, markOf, nextStep, reachable, scanDone, skipped, stepAt, stepFailed, stepPath, toolsDone, type Step } from "../onboarding";
+import { ASKED, STEPS, awaitSaved, importDone, importWaits, isPast, markOf, nextStep, reachable, scanDone, skipped, stepAt, stepFailed, stepPath, type Step } from "../onboarding";
 import { PageHead } from "../page-head";
 import { navigate, redirect, useCarried, useLocation } from "../router";
 import { NO_ARR, allScanned, arrInput, carriesArr, connected, foldersPlaced, foldersWithout, goesOnInput, onlyOf, type Arr } from "../setup-arr";
 import { SetupSteps, type SetupStep } from "../setup-steps";
 import type { ClientState, ImportGetOutput, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep, OperationError } from "../types";
 import { CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCH_TO_ACTIVE } from "../words";
-import { ClientAndTrackersStep } from "./ClientAndTrackersStep";
+import { ClientStep } from "./ClientStep";
 import { useClientState } from "./Downloads";
 import { ARR_SOURCES, ImportStep, importRunChanged, loadImport } from "./ImportStep";
 import { MediaPathsStep } from "./MediaPathsStep";
 import { ScanStep } from "./ScanStep";
+import { SetupTrackersStep } from "./SetupTrackersStep";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 export const onboardingChanged = (change: LiveMessage) =>
@@ -46,7 +47,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const imported = useLoad("import_get", loadImport, importRunChanged);
   const waits = imported.status === "ready" && importWaits(imported.value);
   const passed: ReadonlySet<Step> = new Set([...left, ...(state.status === "ready" ? state.value.passed : [])]);
-  const { done, half, read: known } = useStepsDone(state, imported, client, arr, passed.has("scan"));
+  const { done, read: known } = useStepsDone(state, imported, client, arr, passed.has("scan"));
   // Read already, and kept over a reload: its folders fill the Media paths in.
   const read = imported.status === "ready" ? (imported.value.waits_for_path && imported.value.found) || undefined : undefined;
   const filled = { ...arr, found: arr.found ?? read };
@@ -114,16 +115,17 @@ export function Onboarding({ mode }: { mode?: Mode }) {
     const closed = one !== step && !reachable(one, done, passed, ended);
     if (one === "complete") return { title: name, to, closed };
     const past = isPast(one, step, passed) || (state.status === "ready" && state.value.skipped);
-    return { title: name, to, closed, ...markOf(awaitSaved(done[one], finished.has(one)), past, stepFailed(one, client, waits), one === "client_and_trackers" ? half : undefined) };
+    return { title: name, to, closed, ...markOf(awaitSaved(done[one], finished.has(one)), past, stepFailed(one, client, waits)) };
   });
   return (
     <section className="onboarding">
       <SetupSteps steps={steps} current={stepPath(step)} />
-      {step !== "paths" && <PageHead title={title} />}
+      {step !== "paths" && step !== "trackers" && <PageHead title={title} />}
       <StepHold key={step}>
         {step === "import" && (
-          <ImportStep mode={mode} ended={ended} follow={!passed.has("import")} arr={arr} onArr={setArr} onNext={() => saved("paths")} skip={skip} />
+          <ImportStep mode={mode} ended={ended} follow={!passed.has("import")} arr={arr} onArr={setArr} onNext={() => saved("client")} skip={skip} />
         )}
+        {step === "client" && <ClientStep shown={shown} onNext={() => saved("paths")} skip={skip()} />}
         {step === "paths" && (
           <MediaPathsStep
             arr={filled}
@@ -148,11 +150,11 @@ export function Onboarding({ mode }: { mode?: Mode }) {
             onPlaced={(placed, paths) => setArr((now) => ({ ...now, folders: foldersPlaced(now.folders, placed, paths) }))}
             error={bringing.error}
             onImport={arr.found && (() => bringing.run(arr, !!read))}
-            onNext={() => saved("client_and_trackers")}
+            onNext={() => saved("trackers")}
             skip={skip()}
           />
         )}
-        {step === "client_and_trackers" && <ClientAndTrackersStep shown={shown} onNext={() => saved()} skip={skip()} />}
+        {step === "trackers" && <SetupTrackersStep onNext={() => saved()} skip={skip()} />}
         {step === "complete" && <CompleteStep mode={mode} ended={ended} />}
       </StepHold>
       {leaving.error && <ErrorBox error={leaving.error} />}
@@ -223,8 +225,7 @@ function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
 }
 
 /**
- * Each step's setting, read from the operation that serves it; undefined until it is read. `half` is what the last asked
- * step lacks. `read` once all are, the client aside, which may be slow to answer.
+ * Each step's setting, read from the operation that serves it; undefined until it is read. `read` once all are, the client aside, which may be slow to answer.
  */
 function useStepsDone(
   state: Loaded<OnboardingGetOutput>,
@@ -232,7 +233,7 @@ function useStepsDone(
   client: ClientState | undefined,
   arr: Arr,
   scanPassed: boolean,
-): { done: Record<OnboardingStep, boolean | undefined>; half?: string; read: boolean } {
+): { done: Record<OnboardingStep, boolean | undefined>; read: boolean } {
   const settings = useSettings();
   const secrets = useSecretList();
   const media = useMediaPaths();
@@ -240,7 +241,6 @@ function useStepsDone(
   const from = <T, U>(loaded: Loaded<T>, holds: (value: T) => U) => (loaded.status === "ready" ? holds(loaded.value) : undefined);
   const kept = from(settings, ({ values }) => from(secrets, (list) => ARR_SOURCES.some(({ source }) => !!keptConnection(values, list.secrets, source))));
   const given = !!arr.found || !!kept;
-  const tools = toolsDone(client, from(state, ({ trackers }) => trackers));
   const scanned = from(media, ({ media_paths }) => allScanned(media_paths));
   // Done without a visit.
   const nothingLeft = from(waiting, ({ total }) => total === 0);
@@ -248,7 +248,8 @@ function useStepsDone(
     import: arr.found ? true : kept === undefined ? undefined : from(imported, (run) => importDone(run, kept)),
     paths: from(state, (onboarding) => onboarding.media_paths > 0),
     scan: from(imported, (run) => scanDone(run, given, scanned, nothingLeft, scanPassed)),
-    client_and_trackers: tools.done,
+    client: client && client === "ready",
+    trackers: from(state, ({ trackers }) => trackers > 0),
   };
-  return { done, half: tools.word, read: [state, imported, settings, secrets, media, waiting].every(({ status }) => status !== "loading") };
+  return { done, read: [state, imported, settings, secrets, media, waiting].every(({ status }) => status !== "loading") };
 }

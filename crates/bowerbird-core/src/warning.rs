@@ -191,7 +191,7 @@ text_enum! {
         /// address no longer refuses closes it, and so do settings that send no call to the
         /// relay.
         RelayTooOld = "relay_too_old",
-        /// A Media path holds the download client's save path or lies inside it (`reason`):
+        /// A Media path holds a folder downloads are saved in or lies inside it (`reason`):
         /// one per Media path, checked at start, after a save and after a scan. It takes no
         /// answer: a check that no longer finds it closes it.
         SavePathOverlap = "save_path_overlap",

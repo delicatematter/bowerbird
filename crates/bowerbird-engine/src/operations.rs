@@ -2193,10 +2193,10 @@ pub struct MediaPathCheckInput {
     /// The Media path being moved to `path`.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// The Media path's own `download_folder`, as qBittorrent sees it.
+    /// The Media path's own `download_folder`.
     #[serde(default)]
     pub download_folder: Option<std::path::PathBuf>,
-    /// `path` is a `download_folder`, as qBittorrent sees it.
+    /// `path` is a `download_folder`.
     #[serde(default)]
     pub downloads: bool,
 }

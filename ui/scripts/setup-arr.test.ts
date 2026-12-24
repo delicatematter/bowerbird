@@ -68,6 +68,25 @@ test("with every root folder a Media path nothing is filled in, and one left out
   assert.deepEqual(again.roots.map(({ path, id }) => [path, id]), [["/data/movies", "films"], ["/data/tv", "tv"]]);
 });
 
+test("a Media path takes the download folder of the app it came from, and none where two differ", () => {
+  const from = (radarr: string[], sonarr: string[]) => ({ found: { radarr: source(radarr.map((path) => folder(path, 1))), sonarr: source(sonarr.map((path) => folder(path, 1))) }, folders: NO_ARR.folders });
+  const both = { default: "/dl", radarr: "/dl/movies", sonarr: "/dl/tv" };
+  const cases: [string, Parameters<typeof libraryFilled>, Record<string, string | undefined>][] = [
+    ["each its own", [from(["/films"], ["/shows"]), {}, both], { films: "/dl/movies", shows: "/dl/tv" }],
+    ["two that differ", [from(["/all"], ["/all"]), {}, both], { all: undefined }],
+    ["two alike", [from(["/all"], ["/all"]), {}, { ...both, sonarr: "/dl/movies" }], { all: "/dl/movies" }],
+    ["no folder of its own", [from(["/films"], []), {}, { ...both, radarr: null }], { films: "/dl" }],
+    ["no app", [from([], []), { media_paths: [{ id: "a", path: "/a" }, { id: "b", path: "/b", download_folder: "/mine" }] }, both], { a: "/dl", b: "/mine" }],
+    ["no client", [from(["/films"], []), {}, { default: null, radarr: null, sonarr: null }], { films: undefined }],
+  ];
+  for (const [name, given, folders] of cases) {
+    const { item, filled } = libraryFilled(...given);
+    const paths = item.media_paths as { id: string; download_folder?: string }[];
+    assert.deepEqual(Object.fromEntries(paths.map((one) => [one.id, one.download_folder])), folders, name);
+    assert.equal(filled, true, name);
+  }
+});
+
 test("no two Media paths filled in share a name, and one folder both apps use is one", () => {
   const { item, roots } = libraryFilled({ found: { radarr: source([folder("/a/Movies", 1), folder("/b/movies", 1), folder("/c/b/movies/", 1)]), sonarr: source([folder("/a/Movies/", 1)]) }, folders: NO_ARR.folders }, {});
   assert.deepEqual(pathsOf(item), ["movies /a/Movies", "b-movies /b/movies", "b-movies-2 /c/b/movies"]);

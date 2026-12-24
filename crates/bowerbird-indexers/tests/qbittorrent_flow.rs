@@ -271,8 +271,15 @@ async fn categories(State(fake): State<Shared>, headers: HeaderMap) -> Response 
     if !signed_in(&fake, &headers) {
         return forbidden(&fake);
     }
-    axum::Json(json!({"bowerbird": {"name": "bowerbird", "savePath": "/library/downloads"}}))
-        .into_response()
+    let folder = |name: &str, folder: &str| json!({"name": name, "savePath": folder});
+    axum::Json(json!({
+        "bowerbird": folder("bowerbird", "/library/downloads"),
+        "radarr": folder("radarr", "/downloads/movies"),
+        "relative": folder("relative", "movies"),
+        "plain": folder("plain", ""),
+        "windows": folder("windows", r"D:\torrents\movies"),
+    }))
+    .into_response()
 }
 
 /// The fake's state and a client that logs in with `password`.
@@ -357,7 +364,7 @@ async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
     let download_client: Arc<dyn DownloadClient> = client.clone();
 
     let magnet = "magnet:?xt=urn:btih:AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT&dn=bunny".to_owned();
-    let folder = Some(Path::new("/downloads/shows"));
+    let folder = Some(Path::new("/data/torrents/shows"));
     let id = download_client
         .add(&release(magnet.clone()), fetched(&magnet), folder)
         .await
@@ -606,7 +613,7 @@ async fn an_api_key_goes_with_every_call_and_nothing_signs_in() {
     client.list().await.unwrap();
     client.files(&id).await.unwrap();
     client.why_stuck(&id).await.unwrap();
-    client.save_path(None).await.unwrap();
+    client.default_folder().await.unwrap();
     client.remove(&id, RemoveFiles::Keep).await.unwrap();
     let fake = fake.lock().unwrap();
     assert_eq!(fake.logins, 0);
@@ -779,17 +786,46 @@ async fn a_stuck_download_says_its_trackers_error() {
     );
 }
 
-/// With no `save_path` set, the client answers the folder qBittorrent would save a new
-/// torrent in, through the path mappings.
+/// The folder qBittorrent saves a new torrent in, through the path mappings.
 #[tokio::test]
-async fn with_no_save_path_set_qbittorrent_says_its_own() {
+async fn qbittorrent_says_its_default_folder() {
     let (fake, client, _secrets) = start(Answers::Json).await;
-    let folder = client.save_path(None).await.unwrap();
+    let folder = client.default_folder().await.unwrap();
     assert_eq!(folder, Some(PathBuf::from("/data/torrents")));
-    let folder = client.save_path(Some(Path::new("/downloads/shows"))).await;
-    let mapped = PathBuf::from("/data/torrents/shows");
-    assert_eq!(folder.unwrap(), Some(mapped), "one named for a Download");
     fake.lock().unwrap().by_category = true;
-    let folder = client.save_path(None).await.unwrap();
+    let folder = client.default_folder().await.unwrap();
     assert_eq!(folder, Some(PathBuf::from("/data/torrents/bowerbird")));
+}
+
+/// The folder another program's category has, through the path mappings.
+#[tokio::test]
+async fn the_folder_of_another_programs_category_is_read() {
+    let (fake, client, _secrets) = start(Answers::Json).await;
+    for (category, by_category, folder) in [
+        ("radarr", false, Some("/data/torrents/movies")),
+        ("relative", false, Some("/data/torrents/movies")),
+        ("plain", false, Some("/data/torrents")),
+        ("plain", true, Some("/data/torrents/plain")),
+        ("gone", false, None),
+    ] {
+        fake.lock().unwrap().by_category = by_category;
+        let read = client.category_folder(category).await.unwrap();
+        assert_eq!(read, folder.map(PathBuf::from), "{category}");
+    }
+    let error = client.category_folder("windows").await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::InvalidInput, "no folder here");
+}
+
+/// A folder qBittorrent has no path for holds the Release back, and refuses it nowhere.
+#[tokio::test]
+async fn a_folder_no_mapping_gives_qbittorrent_adds_nothing() {
+    let (fake, client, _secrets) = start(Answers::Json).await;
+    let magnet = format!("magnet:?xt=urn:btih:{HASH}");
+    let folder = Some(Path::new("/downloads/films"));
+    let error = client
+        .add(&release(magnet.clone()), fetched(&magnet), folder)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
+    assert_eq!(fake.lock().unwrap().adds, 0);
 }

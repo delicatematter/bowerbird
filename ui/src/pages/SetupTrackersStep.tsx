@@ -1,4 +1,4 @@
-// Setup's Download client and Trackers step: Next saves what both halves hold, then tests them.
+// Setup's Trackers step: Next saves what is typed, then tests each Tracker.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
@@ -11,11 +11,11 @@ import { DraftProvider, FieldError, RequiredMark, SecretNamesUnder, useDraft, us
 import { Refusals } from "../form";
 import { FormHold, useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
-import { TORZNAB, clientFilled, hasNoKey, isComplete, offerRows, offerSave, sourcesWords, urlOf, type OfferRow, type OfferTyped } from "../import-offers";
+import { TORZNAB, hasNoKey, isComplete, offerRows, offerSave, sourcesWords, urlOf, type OfferRow, type OfferTyped } from "../import-offers";
 import { useKeyColumn } from "../key-column";
 import { enterStays } from "../modal";
 import { trackersGiven } from "../onboarding";
-import { ListHead } from "../page-head";
+import { PageHead } from "../page-head";
 import { PICKED_PROWLARR, PROWLARR, throughProwlarr } from "../prowlarr";
 import { askRow } from "../reach";
 import { SecretBox } from "../secret-box";
@@ -25,19 +25,16 @@ import { TableRow } from "../table-row";
 import { idsWithSecrets, newTrackerId } from "../tracker-add";
 import { trackersFailing } from "../tracker-confirm";
 import { Named, useAdapterList, useNames, useTrackerList } from "../tracker-names";
-import type { ConfigListOutput, DownloadListOutput, FeedListOutput, ImportOffers, ProwlarrTestOutput, SaveFieldError, TrackerListOutput } from "../types";
-import { trackerTroubleWord, DOWNLOAD_CLIENT_NAME, NO_API_KEY, NO_CLIENT, REQUIRED, trackerOn, trackerState } from "../words";
-import { ClientConnect, type useClientState } from "./Downloads";
+import type { ConfigListOutput, FeedListOutput, ImportOffers, ProwlarrTestOutput, SaveFieldError, TrackerListOutput } from "../types";
+import { trackerTroubleWord, NO_API_KEY, REQUIRED, trackerOn, trackerState } from "../words";
 import { importRunChanged, loadImport } from "./ImportStep";
-import { RemoveItem, SettingValues, useSettings } from "./SettingsBlocks";
+import { RemoveItem, useSettings } from "./SettingsBlocks";
 import { ProwlarrBin } from "./ProwlarrConnection";
 import { NewSite, trackerAsked } from "./TrackerPage";
 import { AdapterOf, StateWord, stateAsked, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
-/** What Next does with one half: `typed` holds a value not saved yet, `save` is false where it was refused. */
-type Half = { typed: boolean; save: () => Promise<boolean> };
-/** `prowlarr`: one was saved here, whose Trackers may not be listed yet. */
-type TrackersHalf = Half & { prowlarr?: boolean };
+/** What Next does with what is typed: `typed` holds a value not saved yet, `save` is false where it was refused. `prowlarr`: one was saved here, whose Trackers may not be listed yet. */
+type Typed = { typed: boolean; save: () => Promise<boolean>; prowlarr?: boolean };
 /** What each Tracker answered on this page, by its id; a Prowlarr's is under `PICKED_PROWLARR`. */
 type Answers = Record<string, Asked | "asking">;
 
@@ -50,31 +47,19 @@ const prowlarrAsked = askRow(
     ),
   (answer) => answer.prowlarr,
 );
-const EMPTY: Half = { typed: false, save: async () => true };
 
-export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnType<typeof useClientState>; onNext: () => void; skip: ReactNode }) {
+export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
   const next = useStepNext(onNext);
-  const client = useRef<Half>(EMPTY);
-  const tracker = useRef<TrackersHalf>(EMPTY);
+  const tracker = useRef<Typed>({ typed: false, save: async () => true });
   const [given, setGiven] = useState(false);
   const [answers, setAnswers] = useState<Answers>({});
-  /** The half left out, or why neither could be asked. */
   const [lacks, setLacks] = useState<string>();
-  // An edit is about to change what was left out.
-  const edited = () => setLacks(undefined);
   /** Asks a saved Tracker, or the Prowlarr, whether it answers; its line says so. */
   const ask = async (id: string): Promise<Asked> => {
     setAnswers((was) => ({ ...was, [id]: "asking" }));
     const asked = await (id === PICKED_PROWLARR ? prowlarrAsked() : trackerAsked(id));
     setAnswers((was) => ({ ...was, [id]: asked }));
     return asked;
-  };
-  const clientWorks = async () => {
-    if (client.current.typed && !(await client.current.save())) return false;
-    const { client: now } = await call<DownloadListOutput>("download_list", { limit: 1 });
-    announceChange();
-    if (now === "off") setLacks(NO_CLIENT);
-    return now === "ready";
   };
   const trackersWork = async () => {
     if (tracker.current.typed && !(await tracker.current.save())) return false;
@@ -101,72 +86,32 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
   };
   const apply = async () => {
     setLacks(undefined);
-    const works = (await clientWorks()) && (await trackersWork());
+    const works = await trackersWork();
     // The first line that says why, once drawn: the list may be longer than the window.
     if (!works) setTimeout(() => document.querySelector(".connect-why")?.scrollIntoView({ block: "center" }));
     return works;
   };
-  const settings = useSettings();
   const imported = useLoad("import_get", loadImport, importRunChanged);
-  const offers = imported.status === "ready" ? imported.value.offers : undefined;
-  const filled = settings.status === "ready" ? clientFilled(offers, settings.value.values) : undefined;
+  const asking = imported.status === "loading";
   return (
     <>
-      {settings.status === "loading" || imported.status === "loading" ? (
-        <Loading />
-      ) : (
-        <DraftProvider inHead onSaved={() => undefined} suggested={filled}>
-          <Client shown={shown} half={client} onTyped={edited} />
-        </DraftProvider>
-      )}
+      <PageHead
+        title={
+          <>
+            Trackers <Help tip="setup.trackers" about="Trackers" />
+          </>
+        }
+      />
       <DraftProvider inHead onSaved={() => undefined}>
-        <Trackers answers={answers} ask={ask} half={tracker} onTyped={edited} onGiven={setGiven} offers={offers} loading={imported.status === "loading"} />
+        <Trackers answers={answers} ask={ask} half={tracker} onTyped={() => setLacks(undefined)} onGiven={setGiven} offers={imported.status === "ready" ? imported.value.offers : undefined} loading={asking} />
       </DraftProvider>
       {lacks && (
         <ErrorBox>
           <p>{lacks}</p>
         </ErrorBox>
       )}
-      <StepButtons next={next} now={{ given, asking: settings.status === "loading" || imported.status === "loading" }} onNext={() => next.press(apply)} skip={skip} />
+      <StepButtons next={next} now={{ given, asking }} onNext={() => next.press(apply)} skip={skip} />
     </>
-  );
-}
-
-const SAVE_PATH = "qbittorrent.save_path";
-
-const SIGN_IN = ["qbittorrent.url", "qbittorrent.username", "qbittorrent.password", "qbittorrent.api_key"];
-
-/** Settings > Downloads' address and sign-in fields. */
-function Client({ shown, half, onTyped }: { shown: ReturnType<typeof useClientState>; half: RefObject<Half>; onTyped: () => void }) {
-  const draft = useDraft();
-  const form = useRef<HTMLFormElement>(null);
-  // The fields are Settings > Downloads' own, drawn once settings load.
-  const settings = useSettings();
-  const drawn = settings.status === "ready";
-  useEffect(() => {
-    if (drawn) form.current?.querySelector("input")?.focus();
-  }, [drawn]);
-  const typed = draft.changes > 0;
-  half.current = { typed, save: draft.save };
-  useEffect(onTyped, [typed]);
-  // Drawn once refused, and kept while it is answered: with none set, qBittorrent's own may be in a Media path.
-  const refused = draft.errors.some((error) => error.field === SAVE_PATH);
-  const [asksFolder, setAsksFolder] = useState(false);
-  if (refused && !asksFolder) setAsksFolder(true);
-  return (
-    <form noValidate onKeyDown={enterStays} onSubmit={(event) => event.preventDefault()} ref={form}>
-      <ListHead
-        title={
-          <>
-            Download client <span className="type-body tone-info">{DOWNLOAD_CLIENT_NAME}</span>
-          </>
-        }
-      />
-      <SettingValues page="downloads" only={[...SIGN_IN, ...(asksFolder ? [SAVE_PATH] : [])]} needs={SIGN_IN.slice(0, 1)} />
-      <ClientConnect shown={shown} />
-      {/* A client that does not answer says so above already. */}
-      {!(shown?.error && draft.failed?.kind === "unavailable") && <Refusals />}
-    </form>
   );
 }
 
@@ -344,7 +289,7 @@ function FoundLine({ row, found, answers, ask }: { row: OfferRow; found: Found }
 }
 
 /** Each Tracker saved, those Radarr and Sonarr use, then Settings > Trackers' Site form for one more: Connect saves it, and one that answers joins the list. */
-function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask }: { half: RefObject<TrackersHalf>; onTyped: () => void; /** Whether there is a Tracker to test. */ onGiven: (given: boolean) => void; offers?: ImportOffers | null; loading: boolean } & Asking) {
+function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask }: { half: RefObject<Typed>; onTyped: () => void; /** Whether there is a Tracker to test. */ onGiven: (given: boolean) => void; offers?: ImportOffers | null; loading: boolean } & Asking) {
   const listed = useTrackerList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
@@ -382,13 +327,6 @@ function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask }: { h
   };
   return (
     <form ref={form} noValidate onKeyDown={enterStays} onSubmit={(event) => event.preventDefault()}>
-      <ListHead
-        title={
-          <>
-            Trackers <Help tip="setup.trackers" about="Trackers" />
-          </>
-        }
-      />
       {saved.length > 0 && (
         <ColumnTable columns={SAVED_COLUMNS} className="stack">
           <thead>

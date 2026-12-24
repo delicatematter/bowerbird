@@ -1,5 +1,5 @@
 // pnpm check
-// BEHAVIORS.md 8.12: setup's last step but one starts with what Radarr and Sonarr use.
+// BEHAVIORS.md 8.12: setup's Download client and Trackers steps start with what Radarr and Sonarr use.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clientFilled, isComplete, offerRows, offerSave, type OfferTyped } from "../src/import-offers.ts";
