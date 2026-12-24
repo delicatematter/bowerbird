@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Prints site/index.html as it is published: its address filled in, the code blocks colored,
-# and the star count shown unless it is 0. Usage: site-build.sh [address] [stars]
+# and the star count shown if it is given. Usage: site-build.sh [address] [stars]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-awk -v url="${1:-https://bowerbird.sh}" -v stars="${2:-0}" '
+awk -v url="${1:-https://bowerbird.sh}" -v stars="${2:-}" '
   function span(class, text) { return "<span class=\"" class "\">" text "</span>" }
   function color(line,  start) {
     if (match(line, /^ *#/)) return substr(line, 1, RLENGTH - 1) span("comment", substr(line, RLENGTH))
@@ -18,11 +18,13 @@ awk -v url="${1:-https://bowerbird.sh}" -v stars="${2:-0}" '
   }
   /<!-- / && /SITE_URL/ { next }
   { gsub(/SITE_URL/, url) }
-  /<!-- stars / {
-    if (stars == 0) next
+  /<!-- / && /COUNT/ { next }
+  /aria-label=.*COUNT stars/ { sub(/, COUNT stars/, stars == "" ? "" : ", " stars (stars == 1 ? " star" : " stars")) }
+  /class="stars"/ {
+    if (stars == "") next
     count = stars < 1000 ? stars : sprintf("%.1fk", stars / 1000)
     sub(/\.0k/, "k", count)
-    sub(/<!-- stars /, ""); sub(/COUNT -->/, count)
+    sub(/COUNT/, count)
   }
   match($0, /<pre[^>]*><code>/) {
     printf "%s", substr($0, 1, RSTART + RLENGTH - 1)

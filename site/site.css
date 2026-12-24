@@ -24,7 +24,10 @@
 :root {
   --page: #080808;
   --panel: #121212;
+  --raised: #1b1b1b;
   --line: #272727;
+  --line-strong: #313131;
+  --line-bright: #464646;
   --ink: #f5f5f5;
   --dim: #b7b7b7;
   --faint: #9b9b9b;
@@ -84,22 +87,55 @@ header::before {
   letter-spacing: -0.01em;
 }
 
-.github {
+/* One link in two parts: the repository, then its stars. */
+.repo {
   display: flex;
-  align-items: center;
-  gap: 8px;
   margin-left: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel);
   color: inherit;
-  font: 500 15px/1 var(--text);
+  font: 500 13px/1 var(--text);
+  white-space: nowrap;
   text-decoration: none;
 }
 
-.github:hover {
-  text-decoration: underline;
+.repo:hover {
+  border-color: var(--line-bright);
 }
 
-.star {
-  margin: 0 -4px 0 8px;
+.name,
+.stars {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding-inline: 12px;
+}
+
+.stars {
+  gap: 6px;
+  border-left: 1px solid var(--line-strong);
+  border-radius: 0 999px 999px 0;
+  background: var(--raised);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 520px) {
+  .owner {
+    display: none;
+  }
+
+  .name,
+  .stars {
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 350px) {
+  .name span {
+    display: none;
+  }
 }
 
 main {
