@@ -30,6 +30,8 @@ import { RemoveItem, SettingValues, useSettings } from "./SettingsBlocks";
 import { useKeyColumn } from "../key-column";
 import { SetupSteps, type SetupStep } from "../setup-steps";
 import { TableRow } from "../table-row";
+import { BinButton } from "../bin";
+import { PICKED_PROWLARR, PROWLARR, throughProwlarr } from "../prowlarr";
 import { NewSite, TrackerTest } from "./TrackerPage";
 import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
@@ -234,7 +236,7 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
                   </td>
                   <td className="row-actions">
                     <TrackerTest id={file.id} name={name} disabled={!trackerOn(trackerState(tracker, feed, on))} />{" "}
-                    <RemoveItem kind="tracker" id={file.id} name={name} />
+                    {throughProwlarr(file.item) ? <BinButton what={`Tracker ${name}`} onDelete={() => undefined} disabled /> : <RemoveItem kind="tracker" id={file.id} name={name} />}
                   </td>
                 </TableRow>
               );
@@ -260,7 +262,7 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
   const next = () => {
     if (picked === undefined) return onNext();
     const item = draft.items[`tracker/${picked}`]?.item;
-    const name = String(at(item, "name") ?? nameOf(String(at(item, "adapter"))));
+    const name = picked === PICKED_PROWLARR ? PROWLARR : String(at(item, "name") ?? nameOf(String(at(item, "adapter"))));
     void sayDone("Add", draft.save().then((worked) => worked && { name }));
   };
   return (
@@ -280,7 +282,7 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
         {picked !== undefined && <Refusals />}
       </form>
       <p className="actions">
-        <SubmitButton disabled={draft.saving || (picked === undefined && saved === 0)} onClick={next}>
+        <SubmitButton disabled={draft.saving || (picked === undefined ? saved === 0 : draft.changes === 0)} onClick={next}>
           Next
         </SubmitButton>
         {skip}

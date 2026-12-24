@@ -93,7 +93,7 @@ impl RateLimit {
 pub enum RateLimitKey {
     Indexer(IndexerId),
     Metadata(MetadataSourceName),
-    /// A Radarr or Sonarr an Import reads, by its display name.
+    /// A Radarr or Sonarr an Import reads, or the Prowlarr Trackers come from, by its display name.
     Import(&'static str),
     /// One relay address: each is its own server, with its own limits and pauses.
     Relay(String),

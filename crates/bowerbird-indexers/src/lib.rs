@@ -14,6 +14,7 @@ mod link_access;
 mod listing;
 mod operations;
 mod protocol_input;
+pub mod prowlarr;
 pub mod qbittorrent;
 mod recent_responses;
 mod recorded;

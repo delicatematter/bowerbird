@@ -21,7 +21,7 @@ Setup adds the five below.
 
 | Adapter | For | What to know |
 |---|---|---|
-| Torznab | A site or indexer manager with a Torznab address | The URL is the address up to its last part, and `path` that last part, most often `api`. Prowlarr: `<address>/<indexer number>/`, with its redirect option off. Jackett: `<address>/api/v2.0/indexers/<name>/results/torznab/`. |
+| Torznab | A site or indexer manager with a Torznab address | The URL is the address up to its last part, and `path` that last part, most often `api`. For Prowlarr, set `prowlarr.url` and `prowlarr.api_key` instead, with its redirect option off. Jackett: `<address>/api/v2.0/indexers/<name>/results/torznab/`. |
 | UNIT3D | UNIT3D | Needs the API key and the RSS key, which the site puts in its links. |
 | NexusPHP | NexusPHP 1.9 or later | Needs an API token with the `torrent:list` ability, and the passkey, which the site must take in its links. A site that hides its API does not work. |
 | RSS Feed | A site with a personal RSS feed | Newest Releases only: no search. Needs the feed's address, with download links, and the key in it. |

@@ -3575,7 +3575,7 @@ export type RuledOutBy = {
 };
 
 /** What started a run that neither its time nor a Caller started. */
-export type RunCause = "first_tracker" | "watch_sync_on" | "watch_sync_off" | "lets_encrypt_on";
+export type RunCause = "first_tracker" | "watch_sync_on" | "watch_sync_off" | "lets_encrypt_on" | "prowlarr_saved";
 
 /**
  * The running time a size is measured against: a film's, or the sum of the episodes a
@@ -3691,7 +3691,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of Bowerbird's timed jobs. */
-export type ScheduleName = "new_releases" | "needs_upgrading" | "stuck_downloads" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate" | "missing_search";
+export type ScheduleName = "new_releases" | "needs_upgrading" | "stuck_downloads" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "missing_search";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -4846,6 +4846,13 @@ export type Tracker = {
   /** The most pages of results to read per search. */
   pages_per_search?: number;
   /**
+   * The site's number in Prowlarr, if it is reached through one.
+   * 
+   * Bowerbird sets it, and keeps this Tracker's `name`, `url`, `adapter`, `variables` and
+   * `api_key` as Prowlarr has them. Once Prowlarr has no such site, the Tracker goes.
+   */
+  prowlarr?: number | null;
+  /**
    * An HTTP proxy every call to this site goes through.
    * 
    * As `http://host:port`. If none, Bowerbird reaches the site directly.
@@ -5933,6 +5940,11 @@ export type ProfileListOutput = {
   shipped: Record<string, Profile>;
   /** Titles (not removed) per Profile; a Profile no Title has is absent. */
   titles: Record<string, number>;
+};
+
+export type ProwlarrTestOutput = {
+  /** Null for none stored, or one whose key Secret is unset. */
+  prowlarr: Reached | null;
 };
 
 export type RefusalClearOutput = {
@@ -7351,6 +7363,8 @@ export type ProfileCheckInput = {
 
 export type ProfileListInput = Record<string, never>;
 
+export type ProwlarrTestInput = Record<string, never>;
+
 export type RefusalClearInput = {
   part_id: PartId;
   /** Default: every Refusal of the Part. */
@@ -8062,6 +8076,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "plex_test",
   "profile_check",
   "profile_list",
+  "prowlarr_test",
   "refusal_list",
   "relay_about",
   "release_explain",

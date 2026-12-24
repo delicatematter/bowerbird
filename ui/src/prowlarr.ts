@@ -1,0 +1,26 @@
+// A Prowlarr whose indexers are Trackers here. Kept apart from the pages so node --test can import it without JSX.
+import { at } from "./tree.ts";
+import type { SettingsSaveInput } from "./types";
+
+export const PROWLARR = "Prowlarr";
+
+/** What the add form has picked in place of a new Tracker's id: no id holds a `:`. */
+export const PICKED_PROWLARR = "prowlarr:";
+
+/** The connection's settings, in the order its form asks for them. */
+export const PROWLARR_KEYS = ["prowlarr.url", "prowlarr.api_key"];
+
+/** The address of the Prowlarr connected, if one is. */
+export function prowlarrUrl(values: unknown): string | undefined {
+  const url = at(values, "prowlarr.url");
+  return typeof url === "string" && url !== "" ? url : undefined;
+}
+
+/** Null, not a reset: a key left out would take its Secret again while that is set. */
+export const PROWLARR_REMOVED: SettingsSaveInput = { values: Object.fromEntries(PROWLARR_KEYS.map((key) => [key, null])) };
+
+/** Whether a Tracker's item is one of Prowlarr's indexers. */
+export const throughProwlarr = (item: unknown) => typeof at(item, "prowlarr") === "number";
+
+/** A Site row a person may set on a Tracker that is Prowlarr's: the others follow Prowlarr. */
+export const isPersons = (key: string) => ["on", "proxy", "must_finish_at"].includes(key);

@@ -84,8 +84,11 @@ fn harness_over(dir: TempDir, store: Store) -> Harness {
         works,
         Arc::new(std::collections::BTreeMap::new),
         Arc::new(move |name| {
-            matches!(name, ScheduleName::Certificate | ScheduleName::WatchSync)
-                .then(|| feature_on.lock().unwrap().contains(&name))
+            matches!(
+                name,
+                ScheduleName::Certificate | ScheduleName::WatchSync | ScheduleName::ProwlarrSync
+            )
+            .then(|| feature_on.lock().unwrap().contains(&name))
         }),
     );
     Harness {
@@ -512,7 +515,11 @@ async fn run_now_answers_at_once_and_its_end_is_read_later() {
 #[tokio::test]
 async fn certificate_and_watch_sync_are_on_exactly_while_their_feature_is() {
     let h = harness();
-    for name in [ScheduleName::Certificate, ScheduleName::WatchSync] {
+    for name in [
+        ScheduleName::Certificate,
+        ScheduleName::WatchSync,
+        ScheduleName::ProwlarrSync,
+    ] {
         let off = h.schedule(name).await;
         assert!(!off.on && off.next_run_at.is_none(), "{name} without it");
         h.feature(name, true);
@@ -548,7 +555,11 @@ async fn certificate_and_watch_sync_are_on_exactly_while_their_feature_is() {
 #[tokio::test]
 async fn schedule_set_refuses_to_switch_a_followed_schedule_either_way() {
     let h = harness();
-    for name in [ScheduleName::Certificate, ScheduleName::WatchSync] {
+    for name in [
+        ScheduleName::Certificate,
+        ScheduleName::WatchSync,
+        ScheduleName::ProwlarrSync,
+    ] {
         for feature in [false, true] {
             h.feature(name, feature);
             let id = ScheduleRef::Name(name);

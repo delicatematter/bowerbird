@@ -42,6 +42,19 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Because:** a person pastes the whole address, key and all, and a plain value would store it in plain text. A link may hold the key in its path, where only its value gives it away, so Bowerbird must know the key by itself. A header's `search` is one for every Tracker. NexusPHP turned the feed's search off in 1.9.7 and answers its newest Releases instead, so a site on it must use the first Adapter. Many programs have such a feed, and it needs no sign-in. The Adapter makes NexusPHP's download link again from the id, because the feed's own ends after an hour.
 **Revisit if:** an Adapter can leave its `search` to each Tracker. Then the two are one.
 
+### A Prowlarr's sites are ordinary Trackers
+**Chose:** `prowlarr.url` and `prowlarr.api_key` connect one Prowlarr. The `prowlarr_sync` Schedule reads its list (`/api/v1/indexer`) and writes a `tracker` Config item for each enabled torrent site with films or shows. It uses the Torznab Adapter at `<address>/<number>/`. The item's `prowlarr` holds that number.
+
+- Prowlarr sets the item's `name`, `url`, `adapter`, `variables` and `api_key`. Every other field is the person's, and a refresh keeps it.
+- Each address is built from the one the person typed, never read from Prowlarr's answer. Each Tracker holds a copy of the key as its own Secret.
+- A Tracker keeps its id by its number. When the address changed too, the name must match as well: numbers of another Prowlarr are other sites.
+- A list that did not arrive whole changes nothing.
+
+**Over:** one Tracker for all of Prowlarr; a kind of Tracker of its own, held in memory; Trackers that name `prowlarr.api_key`.
+**Because:** as ordinary items they get priorities, limits, Feeds, Tests and history from code that exists, and nothing else has to know Prowlarr. One Tracker for all would mix sites whose seeding rules and points differ. A Config item may name only its own Secrets ([secrets.md](secrets.md#a-field-names-only-a-secret-of-its-own)), and an exception would open that rule.
+**Given up:** switching a site off in Prowlarr drops the settings its Tracker had here.
+**Revisit if:** people run more than one Prowlarr, or lose settings by switching sites off there.
+
 ### A shipped Adapter is placed once, then a person's own
 **Chose:** a start writes each Adapter of `SHIPPED` into Config, with its fixtures, the first time it meets the id. This happens in `place_once`, before Config loads, and the id is noted in `config/adapters/.placed`. From then on it is edited, replaced and removed like one an agent added.
 

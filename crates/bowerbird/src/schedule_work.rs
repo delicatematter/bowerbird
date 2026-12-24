@@ -8,8 +8,10 @@ use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, ErrorKind, date};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_engine::{Engine, OWN, Polls};
+use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
 use bowerbird_library::LibraryScanInput;
-use bowerbird_settings::config::KindReceiver;
+use bowerbird_settings::SettingsSection as _;
+use bowerbird_settings::config::{Joint, JointCheck, JointSave, KindReceiver};
 use bowerbird_wants::Retention;
 
 pub fn works(
@@ -18,6 +20,7 @@ pub fn works(
     outlets: Outlets,
     store: Store,
     certificate: Work,
+    prowlarr: Prowlarr,
 ) -> impl Fn(ScheduleName) -> Work {
     move |name| match name {
         ScheduleName::NewReleases => new_releases(engine.clone()),
@@ -31,14 +34,18 @@ pub fn works(
         ScheduleName::Pruning => prune(retention.clone()),
         ScheduleName::WatchSync => watch_sync(outlets.clone(), store.clone()),
         ScheduleName::Certificate => certificate.clone(),
+        ScheduleName::ProwlarrSync => prowlarr_sync(prowlarr.clone()),
     }
 }
 
-/// Whether the feature `certificate` and `watch_sync` follow is set up, read at each look.
+/// Whether the feature `certificate`, `watch_sync` and `prowlarr_sync` follow is set up, read
+/// at each look. `through_prowlarr`: a Tracker is still there to remove.
 pub fn follows(
     lets_encrypt: bowerbird_settings::Live<bowerbird::server_settings::ServerSettings>,
     jellyfin: KindReceiver<bowerbird::events::JellyfinSink>,
     plex: KindReceiver<bowerbird::events::PlexServer>,
+    prowlarr: Prowlarr,
+    through_prowlarr: impl Fn() -> bool + Send + Sync + 'static,
 ) -> bowerbird_engine::schedules::Follows {
     std::sync::Arc::new(move |name| match name {
         ScheduleName::Certificate => Some(lets_encrypt.get().lets_encrypt_name().is_some()),
@@ -46,8 +53,63 @@ pub fn follows(
             jellyfin.borrow().values().any(|sink| sink.sync_watch_data)
                 || plex.borrow().values().any(|server| server.sync_watch_data),
         ),
+        ScheduleName::ProwlarrSync => Some(prowlarr.connected() || through_prowlarr()),
         _ => None,
     })
+}
+
+fn prowlarr_sync(p: Prowlarr) -> Work {
+    work(move |_: Run| {
+        let prowlarr = p.clone();
+        async move {
+            let done = prowlarr.refresh(OWN).await.map_err(|e| e.message)?;
+            let mut said = count(done.trackers, "Tracker");
+            let steps = [
+                (done.added, "added"),
+                (done.changed, "changed"),
+                (done.removed, "removed"),
+            ];
+            for (n, what) in steps.into_iter().filter(|(n, _)| *n > 0) {
+                said.push_str(&format!(", {n} {what}"));
+            }
+            // Each change logged its own `config_applied`.
+            Ok(Outcome::nothing_if(true, said))
+        }
+    })
+}
+
+/// A save of the Prowlarr connection or its key runs `prowlarr_sync` at once.
+pub fn prowlarr_saved(prowlarr: Prowlarr, schedules: Schedules) -> JointCheck {
+    std::sync::Arc::new(move |save: JointSave| {
+        let (prowlarr, schedules) = (prowlarr.clone(), schedules.clone());
+        Box::pin(async move {
+            let section = ProwlarrSettings::KEY;
+            let own = format!("{section}.");
+            let touched = save.before.get(section) != save.after.get(section)
+                || (save.secrets.keys()).any(|name| name.as_str().starts_with(&own));
+            let mut joint = Joint::default();
+            if touched {
+                joint.then.push(Box::pin(sync_now(prowlarr, schedules)));
+            }
+            Ok(joint)
+        })
+    })
+}
+
+async fn sync_now(prowlarr: Prowlarr, schedules: Schedules) {
+    let run = schedules.run_for(ScheduleName::ProwlarrSync, RunCause::ProwlarrSaved);
+    match run.await {
+        Ok(_) => {}
+        // A run is under way, maybe with the connection from before: follow it with one more.
+        Err(error) if error.kind == ErrorKind::Conflict => {
+            tokio::spawn(async move {
+                if let Err(error) = prowlarr.refresh(OWN).await {
+                    tracing::warn!(%error, "reading Prowlarr again after a save");
+                }
+            });
+        }
+        Err(error) => tracing::warn!(%error, "running prowlarr_sync after a save"),
+    }
 }
 
 /// One pass over every syncing player's watch history, stored whole. Logs `schedule_ran`

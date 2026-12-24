@@ -236,6 +236,7 @@ const EVERY_UNIT: Record<ScheduleName, Unit> = {
   pruning: spanUnit("d"),
   watch_sync: spanUnit("h"),
   certificate: spanUnit("d"),
+  prowlarr_sync: spanUnit("h"),
 };
 
 /** A Schedule's `when` as a number in its unit; it gives the Span to store, empty when nothing is typed. */

@@ -46,6 +46,9 @@ metadata:
   films: tmdb
   relay_url: http://127.0.0.1:1/
   shows: tvdb
+prowlarr:
+  api_key: prowlarr.api_key
+  url: http://127.0.0.1:1/
 pruning:
   keep_activity: 30d
   keep_jobs: 30d

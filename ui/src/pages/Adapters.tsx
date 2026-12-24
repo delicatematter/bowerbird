@@ -15,8 +15,10 @@ import type { AdapterContractOutput, Item, ListedAdapter, OperationError, Shippe
 import { adapterCheckWords, adapterSavedWords } from "../words";
 import { RemoveItem } from "./SettingsBlocks";
 import { ADAPTERS_LIST, Trackers, trackerPage, useConfigList } from "./Trackers";
+import { ProwlarrConnection } from "./ProwlarrConnection";
 import { AgentInstructions } from "../agent-instructions";
 import { adapterPage } from "./AdapterPage";
+import { PROWLARR, throughProwlarr } from "../prowlarr";
 import { Link, redirect } from "../router";
 import { TableRow } from "../table-row";
 
@@ -25,6 +27,7 @@ export function TrackersAndAdapters() {
   return (
     <>
       <Trackers />
+      <ProwlarrConnection />
       <Adapters />
     </>
   );
@@ -40,6 +43,7 @@ export function Adapters() {
   const adapterList = useAdapterList();
   const trackerList = useTrackerList();
   const configured = useConfigList("adapter");
+  const trackers = useConfigList("tracker");
   const [adding, setAdding] = useState(false);
   const absent = adapterList.status === "ready" ? adapterList.value.not_in_config : [];
   const head = (
@@ -60,7 +64,8 @@ export function Adapters() {
   if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
   if (trackerList.status === "failed") return <ErrorBox error={trackerList.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
-  if (adapterList.status !== "ready" || trackerList.status !== "ready" || configured.status !== "ready") {
+  if (trackers.status === "failed") return <ErrorBox error={trackers.error} />;
+  if (adapterList.status !== "ready" || trackerList.status !== "ready" || configured.status !== "ready" || trackers.status !== "ready") {
     return (
       <Anchored drawn={false}>
         {head}
@@ -70,6 +75,7 @@ export function Adapters() {
   }
   const { adapters } = adapterList.value;
   const names = namesOf(trackerList.value, adapterList.value);
+  const prowlarrs = new Set((trackers.value.kinds[0]?.items ?? []).filter((tracker) => throughProwlarr(tracker.item)).map((tracker) => tracker.id));
   // A file Config refused runs as no Adapter, so `adapter_list` lacks it; its row still offers Remove.
   const refused = (configured.value.kinds[0]?.items ?? []).filter((file) => !adapters.some((adapter) => adapter.id === file.id));
   // A column empty for every row is not drawn.
@@ -89,7 +95,7 @@ export function Adapters() {
         </thead>
         <tbody>
           {adapters.map((adapter) => (
-            <AdapterRow key={adapter.id} adapter={adapter} name={names.adapter(adapter.id)} columns={columns} />
+            <AdapterRow key={adapter.id} adapter={adapter} name={names.adapter(adapter.id)} prowlarrs={prowlarrs} columns={columns} />
           ))}
           {refused.map((file) => (
             <RefusedRow key={`file/${file.id}`} file={file} columns={columns} />
@@ -156,7 +162,9 @@ const ADAPTER_COLUMNS = { name: "adapters", widths: ["200px", null, null], narro
 
 type Columns = { usedBy: boolean; saved: boolean };
 
-function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: string; columns: Columns }) {
+/** `prowlarrs`: the Trackers whose Adapter reads Prowlarr in their own rows, so one word stands for them here. */
+function AdapterRow({ adapter, name, prowlarrs, columns }: { adapter: ListedAdapter; name: string; prowlarrs: Set<string>; columns: Columns }) {
+  const own = adapter.used_by.filter((id) => !prowlarrs.has(id));
   const removable = adapter.used_by.length === 0;
   const to = adapterPage(adapter.id);
   return (
@@ -170,7 +178,8 @@ function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: 
         <td data-label="Used by">
           {adapter.used_by.length > 0 && (
             <span className="joined">
-              <TrackerNames ids={adapter.used_by} link={trackerPage} />
+              <TrackerNames ids={own} link={trackerPage} />
+              {own.length < adapter.used_by.length && `${own.length > 0 ? ", " : ""}${PROWLARR}`}
             </span>
           )}
         </td>

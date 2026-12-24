@@ -7,7 +7,7 @@
     "settings": ["engine", "scoring"],
     "config": ["profile"]
   },
-  "trackers": { "settings": [], "config": ["tracker", "adapter"] },
+  "trackers": { "settings": ["prowlarr"], "config": ["tracker", "adapter"] },
   "downloads": {
     "settings": ["qbittorrent", "downloads"],
     "config": []

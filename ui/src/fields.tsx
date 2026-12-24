@@ -440,6 +440,8 @@ export type Access = {
   shows?: (field: Field) => boolean;
   /** A new item: a required key never filled in is refused too, where an edit is judged by what it changed. */
   fresh?: boolean;
+  /** For a key this form asks for though its Field is optional: whether it is given. */
+  given?: (key: string) => boolean | undefined;
   /** A page's own input for a Field, such as a Profile's Levels as bars; undefined draws the shape's. */
   input?: (props: InputProps) => ReactNode;
   disabled?: boolean;
@@ -503,7 +505,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const known: Refusal[] =
     hidden || disabled || off
       ? []
-      : check && (value == null || value === "")
+      : access.given?.(field.key) === false || (check && (value == null || value === ""))
         ? [{ field: field.key, message: REQUIRED }]
         : changed || access.fresh
           ? refusalsIn(field, value, access.fresh)
@@ -523,7 +525,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
       <FieldKey name={name} plain={props.plain} origin={states.length > 0 && <StateMarks tip={tip} text={props.reason} name={name} id={described} states={states} />}>
-        <RequiredMark when={mustGive(field)} />
+        <RequiredMark when={mustGive(field) || access.given?.(field.key) !== undefined} />
         {states.length === 0 && <Help tip={props.reason === undefined ? tip : undefined} text={props.reason} about={name} id={described} />}
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>

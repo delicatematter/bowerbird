@@ -947,6 +947,29 @@ impl Config {
             .await?
     }
 
+    /// [`Self::save`] by Bowerbird itself, logged as `by`: Config items and Secrets alone. A
+    /// person's edit saved since `was` was read is kept, or refuses the save when it is of the
+    /// same field.
+    pub async fn save_own(
+        &self,
+        changes: Vec<Change>,
+        secrets: BTreeMap<SecretName, Plaintext>,
+        by: &str,
+    ) -> Result<Saved, ConfigError> {
+        let config = self.clone();
+        let by = by.to_owned();
+        self.store
+            .call(move |connection| {
+                Ok(config.onto_current(changes).and_then(|(changes, clashes)| {
+                    if !clashes.is_empty() {
+                        return Err(ConfigError::Invalid(clashes));
+                    }
+                    config.save_blocking(connection, changes, None, secrets, BTreeSet::new(), by)
+                }))
+            })
+            .await?
+    }
+
     fn save_blocking(
         &self,
         connection: &mut Connection,
