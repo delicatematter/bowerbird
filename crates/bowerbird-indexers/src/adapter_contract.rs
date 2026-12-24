@@ -27,23 +27,29 @@ const GUIDE: &str = include_str!("../../../docs/adapters.md");
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdapterContractInput {
-    /// Also answer this Adapter's Config item, fixtures, check and Trackers.
+    /// Answer this Adapter instead of the contract: its Config item, fixtures, check and
+    /// Trackers.
     #[serde(default)]
     pub adapter: Option<AdapterId>,
-    /// Also answer this Adapter as Bowerbird ships it, one of `shipped`.
+    /// Answer this Adapter as Bowerbird ships it instead, one of the contract's `shipped`.
     #[serde(default)]
     pub shipped: Option<AdapterId>,
-    /// Answer only `text`: all of it as one Markdown document.
+    /// Answer only `text`: the contract, or `adapter`, as one Markdown document.
     #[serde(default)]
     pub text: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AdapterContractOutput {
-    /// Absent with `text`.
+    /// Absent when an Adapter or `text` is asked for.
     #[serde(flatten)]
     pub contract: Option<AdapterContractParts>,
-    /// The guide, the contract as JSON, then `adapter`'s YAML, fixtures and problems.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<AdapterContractAdapter>,
+    /// The Adapter `shipped` asked for, as an `adapter` Config item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shipped_item: Option<Adapter>,
+    /// The guide, then the contract as JSON. With `adapter`, its YAML, fixtures and problems.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 }
@@ -54,11 +60,6 @@ pub struct AdapterContractParts {
     pub guide: &'static str,
     #[serde(flatten)]
     pub contract: AdapterContractBody,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub adapter: Option<AdapterContractAdapter>,
-    /// The Adapter `shipped` asked for, as an `adapter` Config item.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shipped_item: Option<Adapter>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -182,8 +183,9 @@ impl Operation for AdapterContract {
     const DESCRIPTION: &'static str = "How to write an Adapter for a site no \
         Adapter serves: the functions it defines, with the JSON Schema of each input and answer, the host \
         functions it can call, the failures it throws, its limits, and the JSON Schema of an \
-        `adapter` Config item (`header`). `guide` says how to add one; `shipped` lists the \
-        Adapters Bowerbird ships. Save one with settings_save as an `adapter` Config item; a \
+        `adapter` Config item (`header`). `guide` says how to add one, with a whole \
+        example; `shipped` lists the Adapters Bowerbird ships, and `adapter` with an id answers \
+        that one's source instead. Save one with settings_save as an `adapter` Config item; a \
         Tracker names it in `adapter`. A Tracker's `proxy` carries its Site requests and link \
         fetches; an Adapter never sees it.";
     const READ_ONLY: bool = true;
@@ -195,7 +197,6 @@ impl Operation for AdapterContract {
         _: CallContext,
         input: AdapterContractInput,
     ) -> Result<AdapterContractOutput, OperationError> {
-        let contract = contract(self.indexers.script_limits().clone(), self.feed_pages);
         let adapter = match input.adapter {
             Some(id) => Some(self.adapter(id).await?),
             None => None,
@@ -210,21 +211,27 @@ impl Operation for AdapterContract {
             })?),
             None => None,
         };
-        let parts = AdapterContractParts {
+        // An Adapter comes without the contract, so its size takes no room from the guide.
+        // `text` has no form for `shipped`.
+        let whole = adapter.is_none() && (shipped_item.is_none() || input.text);
+        let contract = whole.then(|| AdapterContractParts {
             guide: GUIDE,
+            contract: contract(self.indexers.script_limits().clone(), self.feed_pages),
+        });
+        let answer = AdapterContractOutput {
             contract,
             adapter,
             shipped_item,
+            text: None,
         };
-        if input.text {
-            return Ok(AdapterContractOutput {
-                contract: None,
-                text: Some(text(&parts)?),
-            });
+        if !input.text {
+            return Ok(answer);
         }
         Ok(AdapterContractOutput {
-            contract: Some(parts),
-            text: None,
+            text: Some(text(&answer)?),
+            contract: None,
+            adapter: None,
+            shipped_item: None,
         })
     }
 }
@@ -255,14 +262,17 @@ impl AdapterContract {
     }
 }
 
-/// The guide, then the contract, then the Adapter: one document an agent reads top down.
-fn text(parts: &AdapterContractParts) -> Result<String, OperationError> {
-    let mut text = format!(
-        "{}\n# The contract\n\n```json\n{}\n```\n",
-        parts.guide,
-        json(&parts.contract)?
-    );
-    if let Some(adapter) = &parts.adapter {
+/// What was asked for as one document an agent reads top down.
+fn text(answer: &AdapterContractOutput) -> Result<String, OperationError> {
+    let mut text = String::new();
+    if let Some(parts) = &answer.contract {
+        text.push_str(&format!(
+            "{}\n# The contract\n\n```json\n{}\n```\n",
+            parts.guide,
+            json(&parts.contract)?
+        ));
+    }
+    if let Some(adapter) = &answer.adapter {
         let used_by: Vec<&str> = adapter.used_by.iter().map(IndexerId::as_str).collect();
         let used_by = match used_by.is_empty() {
             true => "none".to_owned(),
@@ -276,7 +286,7 @@ fn text(parts: &AdapterContractParts) -> Result<String, OperationError> {
         }
         let yaml = adapter.yaml.trim_end();
         text.push_str(&format!(
-            "\n# The Adapter {id}\n\nUsed by: {used_by}.\n\n```yaml\n{yaml}\n```\n\n\
+            "# The Adapter {id}\n\nUsed by: {used_by}.\n\n```yaml\n{yaml}\n```\n\n\
              ## Fixtures\n\n{fixtures}\n## Problems\n\n```json\n{check}\n```\n",
             id = adapter.id,
             check =

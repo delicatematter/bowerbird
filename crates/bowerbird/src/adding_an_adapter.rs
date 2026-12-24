@@ -229,15 +229,16 @@ async fn the_page_adds_a_working_tracker() {
     let app = crate::app_in(dir.path());
 
     // 1. An Adapter placed at setup, asked for by id.
+    let contract = call(&app, "adapter_contract", json!({})).await;
+    let listed = contract["shipped"].as_array().expect("shipped");
     for shipped in ["example-form", "example-key"] {
-        let contract = call(&app, "adapter_contract", json!({"adapter": shipped})).await;
-        let listed = contract["shipped"].as_array().expect("shipped");
         assert!(
             listed.iter().any(|s| s["id"] == shipped),
             "{shipped} is listed"
         );
+        let answer = call(&app, "adapter_contract", json!({"adapter": shipped})).await;
         assert!(
-            contract["adapter"]["item"]["source"].is_string(),
+            answer["adapter"]["item"]["source"].is_string(),
             "{shipped}'s item"
         );
     }
@@ -454,10 +455,10 @@ async fn the_pages_login_throws_challenge_on_a_captcha() {
     assert_eq!(tested["responses"][1]["yields"], json!({"request": null}));
 }
 
-/// `adapter_contract` with `text` is one document an agent fetches whole: this page,
-/// the contract, then the Adapter's YAML, its fixtures, its problems and who uses it.
+/// `adapter_contract` answers this page and the contract, or one Adapter: its YAML, its
+/// fixtures, its problems and who uses it. `text` is the same as one document.
 #[tokio::test]
-async fn the_contract_text_holds_the_guide_and_the_adapters_source() {
+async fn an_adapters_source_comes_without_the_guide_and_the_contract() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
     let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
@@ -495,13 +496,16 @@ async fn the_contract_text_holds_the_guide_and_the_adapters_source() {
         // An agent copies it, edits it and saves it back.
         serde_json::from_value::<bowerbird_indexers::Adapter>(source.clone())
             .unwrap_or_else(|error| panic!("{id}: its item is an Adapter: {error}"));
+        let answered: Vec<&String> = (structured.as_object().expect("an object"))
+            .keys()
+            .collect();
+        assert_eq!(answered, ["adapter"], "{id}: only the Adapter");
         let line = source_line(source["source"].as_str().expect("source"));
-        assert!(text.starts_with(PAGE), "{id}: the guide comes first");
         // Each part after the one before it.
-        let mut rest = &text[PAGE.len()..];
+        let title = format!("# The Adapter {id}\n");
+        assert!(text.starts_with(&title), "{id}: nothing before the Adapter");
+        let mut rest = &text[title.len()..];
         let parts = [
-            "\n# The contract\n".to_owned(),
-            format!("\n# The Adapter {id}\n"),
             used_by.to_owned(),
             line,
             "\n## Fixtures\n".to_owned(),
@@ -515,27 +519,15 @@ async fn the_contract_text_holds_the_guide_and_the_adapters_source() {
         }
     }
 
-    // An agent reads any answer in one call. `text` counts the document, not its JSON escaping.
-    let listed = call(&app, "adapter_contract", json!({})).await;
-    let shipped = listed["shipped"].as_array().expect("shipped");
-    let ids = (shipped
-        .iter()
-        .map(|adapter| adapter["id"].as_str().expect("an id")))
-    .chain(["example"]);
-    for id in ids {
-        for text in [false, true] {
-            let answer = call(
-                &app,
-                "adapter_contract",
-                json!({"adapter": id, "text": text}),
-            )
-            .await;
-            let bytes = match answer["text"].as_str() {
-                Some(text) => text.len(),
-                None => answer.to_string().len(),
-            };
-            assert!(bytes <= 56 * 1024, "{id}, text {text}: {bytes} bytes");
-        }
+    // An agent reads the guide and the contract in one call. `text` counts the document, not
+    // its JSON escaping.
+    let contract = call(&app, "adapter_contract", json!({})).await;
+    let answer = call(&app, "adapter_contract", json!({"text": true})).await;
+    let text = answer["text"].as_str().expect("text");
+    let rest = text.strip_prefix(PAGE).expect("the guide comes first");
+    assert!(rest.starts_with("\n# The contract\n"), "then the contract");
+    for (form, bytes) in [("JSON", contract.to_string().len()), ("text", text.len())] {
+        assert!(bytes <= 56 * 1024, "{form}: {bytes} bytes");
     }
 }
 

@@ -81,10 +81,10 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 ## The contract
 
 ### The contract is served from the tables the host runs on
-**Chose:** `adapter_contract` builds its answer from the tables and types the host itself uses. A test fails when a registered host function is missing from it. An Adapter's own text comes only when asked for by id. A test holds every answer, for each Adapter and in both forms, under 56 KiB, about 16,000 tokens.
-**Over:** a contract written by hand in docs; every shipped Adapter in each answer.
-**Because:** agents write Adapters against it, and a second copy drifts from what the host does. The limit keeps it to what an agent reads in one call. The largest Adapters come near it, so the guide has little room to grow.
-**Revisit if:** the shipped Adapters get small enough to send whole.
+**Chose:** `adapter_contract` builds its answer from the tables and types the host itself uses. A test fails when a registered host function is missing from it. The guide holds one whole example Adapter, and `shipped` names the others. Asked for by id, an Adapter comes alone, without the guide and the contract. A test holds the guide and the contract together, in both forms, under 56 KiB, about 16,000 tokens.
+**Over:** a contract written by hand in docs; every shipped Adapter in each answer; the guide and the contract beside each Adapter.
+**Because:** agents write Adapters against it, and a second copy drifts from what the host does. The limit keeps it to what an agent reads in one call. An Adapter beside them took that room from the guide, and an agent that asks for one has often read the contract already. The cost: an agent that wants both makes two calls.
+**Revisit if:** the guide and the contract alone pass the limit.
 
 ### The contract only grows
 **Chose:** `crates/bowerbird-indexers/contract.json` holds the functions (when each is needed, and its input and output schemas), the signatures of host functions and failures, and the header's schema. `the_contract_only_grows` fails on anything removed or retyped. It also fails on an addition until the file is written again. Doc text, type names and `limits` are left out.

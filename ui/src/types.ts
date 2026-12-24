@@ -5399,7 +5399,7 @@ export type AdapterContractOutput = {
   shipped?: ShippedAdapter[];
   /** The Adapter `shipped` asked for, as an `adapter` Config item. */
   shipped_item?: Adapter | null;
-  /** The guide, the contract as JSON, then `adapter`'s YAML, fixtures and problems. */
+  /** The guide, then the contract as JSON. With `adapter`, its YAML, fixtures and problems. */
   text?: string | null;
 };
 
@@ -6937,11 +6937,14 @@ export type AdapterCheckInput = {
 };
 
 export type AdapterContractInput = {
-  /** Also answer this Adapter's Config item, fixtures, check and Trackers. */
+  /**
+   * Answer this Adapter instead of the contract: its Config item, fixtures, check and
+   * Trackers.
+   */
   adapter?: AdapterId | null;
-  /** Also answer this Adapter as Bowerbird ships it, one of `shipped`. */
+  /** Answer this Adapter as Bowerbird ships it instead, one of the contract's `shipped`. */
   shipped?: AdapterId | null;
-  /** Answer only `text`: all of it as one Markdown document. */
+  /** Answer only `text`: the contract, or `adapter`, as one Markdown document. */
   text?: boolean;
 };
 
