@@ -1,0 +1,58 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"results\": [{\"id\": 21, \"name\": \"The Paper Lantern\", \"covers\": [], \"category\": \"FeatureFilm\", \"content_type\": \"movie\", \"tags\": [], \"original_release_date\": \"2026-11-04\", \"original_release_date_only_year_known\": false, \"platform\": null, \"edition_groups\": [{\"id\": 31, \"title_group_id\": 21, \"name\": null, \"release_date\": null, \"release_date_only_year_known\": false, \"distributor\": null, \"covers\": [], \"source\": \"Web\", \"details\": {\"content_type\": \"movie\"}, \"torrents\": [{\"id\": 402, \"upload_factor\": 100, \"download_factor\": 100, \"seeders\": 12, \"leechers\": 1, \"times_completed\": 9, \"grabbed\": 11, \"edition_group_id\": 1402, \"created_at\": \"2026-12-22T03:04:00.512034+01:00\", \"created_by\": null, \"uploaded_as_anonymous\": true, \"extras\": [], \"release_name\": \"The.Paper.Lantern.2026.2160p.WEB-DL.H265-NOONE\", \"release_group\": \"NOONE\", \"trumpable\": null, \"staff_checked\": true, \"container\": \"mkv\", \"size\": 18253611008, \"features\": [], \"media\": {\"media_kind\": \"video\", \"languages\": [\"English\"], \"subtitle_languages\": [], \"video_codec\": \"h265\", \"video_resolution\": \"2160p\", \"video_resolution_other_x\": null, \"video_resolution_other_y\": null, \"audio_codec\": \"ac3\", \"audio_channels\": \"5.1\", \"audio_bitrate_sampling\": null, \"audio_bitrate\": null, \"duration\": null}, \"extra_text\": null, \"log_score\": null, \"log_checksum\": null, \"reports\": [], \"peer_status\": null, \"bonus_points_snatch_cost\": 0, \"upload_method\": \"manual\"}, {\"id\": 310, \"upload_factor\": 100, \"download_factor\": 100, \"seeders\": 12, \"leechers\": 1, \"times_completed\": 9, \"grabbed\": 11, \"edition_group_id\": 1310, \"created_at\": \"2026-11-05T08:15:00+01:00\", \"created_by\": null, \"uploaded_as_anonymous\": true, \"extras\": [], \"release_name\": \"The.Paper.Lantern.2026.1080p.WEB-DL.H264-NOONE\", \"release_group\": null, \"trumpable\": null, \"staff_checked\": true, \"container\": \"mkv\", \"size\": 9663676416, \"features\": [], \"media\": {\"media_kind\": \"video\", \"languages\": [\"English\"], \"subtitle_languages\": [], \"video_codec\": \"h265\", \"video_resolution\": \"2160p\", \"video_resolution_other_x\": null, \"video_resolution_other_y\": null, \"audio_codec\": \"ac3\", \"audio_channels\": \"5.1\", \"audio_bitrate_sampling\": null, \"audio_bitrate\": null, \"duration\": null}, \"extra_text\": null, \"log_score\": null, \"log_checksum\": null, \"reports\": [], \"peer_status\": null, \"bonus_points_snatch_cost\": 0, \"upload_method\": \"manual\"}]}], \"affiliated_artists\": [], \"series\": null, \"user_rating_average\": null, \"user_rating_count\": 0, \"public_ratings\": [{\"external_link\": \"https://www.imdb.com/title/tt0000001/\", \"rating\": 7.1, \"votes\": 10, \"collected_at\": \"2026-12-20T00:00:00Z\"}, {\"external_link\": \"https://www.themoviedb.org/movie/900001\", \"rating\": 7.1, \"votes\": 10, \"collected_at\": \"2026-12-20T00:00:00Z\"}]}], \"page\": 1, \"page_size\": 50, \"total_items\": 1}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": {
+      "feed": false,
+      "older": [],
+      "page": 1
+    },
+    "status": 200,
+    "url": "https://tracker.example/api/search/torrents/lite?order_by_column=torrent_created_at&order_by_direction=desc&page=1&page_size=50&title_group_include_empty_groups=false&title_group_name=The%20Paper%20Lantern&title_group_content_type[]=movie"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 18253611008,
+        "category": "movie",
+        "ids": {
+          "imdb_id": "tt0000001",
+          "tmdb_id": 900001,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://tracker.example/torrent/402",
+        "language": null,
+        "leechers": 1,
+        "link": "https://tracker.example/api/torrents?id=402",
+        "name": "The.Paper.Lantern.2026.2160p.WEB-DL.H265-NOONE",
+        "published_at": "2026-12-22T02:04:00.512034Z",
+        "seeders": 12,
+        "site_id": 402
+      },
+      {
+        "bytes": 9663676416,
+        "category": "movie",
+        "ids": {
+          "imdb_id": "tt0000001",
+          "tmdb_id": 900001,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://tracker.example/torrent/310",
+        "language": null,
+        "leechers": 1,
+        "link": "https://tracker.example/api/torrents?id=310",
+        "name": "The.Paper.Lantern.2026.1080p.WEB-DL.H264-NOONE",
+        "published_at": "2026-11-05T07:15:00Z",
+        "seeders": 12,
+        "site_id": 310
+      }
+    ],
+    "next": null
+  }
+}

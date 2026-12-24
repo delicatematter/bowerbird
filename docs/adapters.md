@@ -17,13 +17,14 @@ Call `adapter_contract`. It gives the functions an Adapter defines, what each ge
 
 First look in `adapter_list` for one that fits the site: an Adapter serves any number of Trackers. `adapter_contract` with `{"adapter": "<id>"}` gives that Adapter alone: its Config item (`item`), its fixtures, its check and the Trackers that use it. Step 2 has a whole Adapter for a JSON API. To learn from another, read `unit3d` for a larger JSON API, or `torznab` for XML. Add `"text": true` to get either answer as one Markdown document, with the comments of a shipped Adapter.
 
-Setup adds the five below.
+Setup adds the six below.
 
 | Adapter | For | What to know |
 |---|---|---|
 | Torznab | A site or indexer manager with a Torznab address | The URL is the address up to its last part, and `path` that last part, most often `api`. For Prowlarr, set `prowlarr.url` and `prowlarr.api_key` instead, with its redirect option off. Jackett: `<address>/api/v2.0/indexers/<name>/results/torznab/`. |
 | UNIT3D | A site that runs UNIT3D | Needs the API key and the RSS key, which the site puts in its links. |
 | NexusPHP | A site that runs NexusPHP 1.9 or later | Needs an API token with the `torrent:list` ability, and the passkey, which the site must take in its links. A site that hides its API does not work. |
+| Arcadia | A site that runs Arcadia | Needs an API key with the Torrents scope. Arcadia has not released its 1.0.0: the Adapter is written against commit [`5707ce2`](https://github.com/Arcadia-Solutions/arcadia/tree/5707ce2) of its API, and a later change may break it. |
 | RSS Feed | A site that gives each member an RSS feed with a key in its address | Brings the newest Releases only: it has no search. Needs the feed's address, with download links, and the key in it by itself. |
 | RSS Feed with Search | A site that runs NexusPHP up to 1.9.6 | Needs the same as RSS Feed, and can also be searched. Later versions ignore the search and send their newest Releases. For those, use RSS Feed. |
 

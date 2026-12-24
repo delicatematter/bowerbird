@@ -245,6 +245,64 @@ fn nexusphp_asks_by_name_with_the_tag_or_year_first() {
     );
 }
 
+#[test]
+fn arcadia_asks_by_name_alone_with_the_key_in_its_header() {
+    let ask = |query| asked("arcadia", "search_request", query, json!({}));
+    let (url, request) = ask(film());
+    assert_eq!(
+        url,
+        "/api/search/torrents/lite order_by_column=torrent_created_at order_by_direction=desc \
+         page=1 page_size=50 title_group_content_type[]=movie \
+         title_group_include_empty_groups=false title_group_name=Junbip"
+    );
+    assert_eq!(request["headers"]["api-key"], "⟦access:api_key⟧");
+    let (url, request) = ask(episode());
+    assert!(url.contains("[]=tv_show"), "{url}");
+    assert!(url.ends_with("title_group_name=Junbip"), "{url}");
+    // The site ignores a list whose brackets are encoded, and would answer with every kind.
+    let sent = request["url"].as_str().unwrap();
+    assert!(sent.contains("title_group_content_type[]="), "{sent}");
+}
+
+/// A page lists each title with its old torrents too. One older than the page reaches comes with
+/// the page it belongs to, so no poll stops at it early and none is lost.
+#[test]
+fn an_arcadia_feed_keeps_an_old_torrent_for_its_own_page() {
+    let host = host();
+    let adapter = &shipped()[&AdapterId::new("arcadia")];
+    let read = |case: &str| -> (Value, Value) {
+        let path = folder("arcadia").join(format!("{case}.json"));
+        let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let got = yields(&host, adapter, &fixture);
+        (fixture["response"]["state"]["older"].clone(), got)
+    };
+    let ids = |listings: &Value| -> Vec<i64> {
+        let listings = listings.as_array().unwrap().iter();
+        listings
+            .map(|one| one["site_id"].as_i64().unwrap())
+            .collect()
+    };
+    let (_, first) = read("feed");
+    assert_eq!(ids(&first["listings"]), [402]);
+    assert_eq!(ids(&first["next"]["older"]), [401, 310]);
+    let (older, last) = read("feed-last-page");
+    assert_eq!(older, first["next"]["older"]);
+    assert_eq!(ids(&last["listings"]), [401, 390, 310, 120]);
+    assert_eq!(last["next"], Value::Null);
+}
+
+/// A site answers a path it does not serve with its own web page, so a wrong `url` reads so.
+#[test]
+fn an_arcadia_web_page_reads_as_not_json() {
+    let adapter = &shipped()[&AdapterId::new("arcadia")];
+    let path = folder("arcadia").join("search.json");
+    let mut fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    fixture["response"]["body"] = json!("<!DOCTYPE html><html><body></body></html>");
+    let got = yields(&host(), adapter, &fixture);
+    let message = got["error"]["message"].as_str().unwrap();
+    assert!(message.contains("not JSON"), "{message}");
+}
+
 /// A site's own Adapter is added as Config: what ships names no address and no host.
 #[test]
 fn a_shipped_adapter_is_for_no_single_site() {

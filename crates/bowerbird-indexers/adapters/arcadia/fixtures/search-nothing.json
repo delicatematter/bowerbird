@@ -1,0 +1,21 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"results\": [], \"page\": 1, \"page_size\": 50, \"total_items\": 0}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": {
+      "feed": false,
+      "older": [],
+      "page": 1
+    },
+    "status": 200,
+    "url": "https://tracker.example/api/search/torrents/lite?order_by_column=torrent_created_at&order_by_direction=desc&page=1&page_size=50&title_group_include_empty_groups=false&title_group_name=The%20Paper%20Lantern&title_group_content_type[]=movie"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [],
+    "next": null
+  }
+}

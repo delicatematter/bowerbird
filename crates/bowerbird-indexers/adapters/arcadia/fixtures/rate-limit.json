@@ -1,0 +1,20 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"error\": \"too many requests\"}",
+    "headers": {
+      "content-type": "application/json",
+      "retry-after": "30"
+    },
+    "state": {
+      "feed": false,
+      "older": [],
+      "page": 1
+    },
+    "status": 429,
+    "url": "https://tracker.example/api/search/torrents/lite?order_by_column=torrent_created_at&order_by_direction=desc&page=1&page_size=50&title_group_include_empty_groups=false&title_group_name=The%20Paper%20Lantern&title_group_content_type[]=movie"
+  },
+  "yields": {
+    "failure": "site_said"
+  }
+}

@@ -85,7 +85,7 @@ Then open `http://<machine>:7979`, create your account and walk through setup.
 
 A tracker needs an adapter, which is a script. Give your [agent](#agents) the site's address and point it at [ADD_TRACKER.md](ADD_TRACKER.md).
 
-A site with Torznab, UNIT3D, NexusPHP or an RSS feed of your own needs no script. Add it yourself in Settings > Trackers.
+A site with Torznab, UNIT3D, NexusPHP, Arcadia or an RSS feed of your own needs no script. Add it yourself in Settings > Trackers.
 
 ## Tuning & Organizing
 
