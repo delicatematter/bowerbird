@@ -19,8 +19,8 @@ import { entriesOf } from "./MediaPathsStep";
 import { RemovePath } from "./SettingsBlocks";
 import { UnseenFolders } from "./UnseenFolders";
 
-const COLUMNS: Columns = { name: "setup-scans", widths: [null, "150px", "190px", "170px", "240px", "72px"] };
-const ALONE: Columns = { name: "setup-scans-alone", widths: [null, "150px", "170px", "240px", "72px"] };
+const COLUMNS: Columns = { name: "setup-scans", widths: [null, "150px", "190px", "170px", "240px", "72px"], narrow: [null, "80px", "160px", "120px", "110px", "52px"] };
+const ALONE: Columns = { name: "setup-scans-alone", widths: [null, "150px", "170px", "240px", "72px"], narrow: [null, "80px", "120px", "180px", "52px"] };
 
 /** `names`: the Media paths just saved, waited for until they are listed. `saved`: the Library item. `onImport`: imports again, while the page has the addresses and keys. */
 export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (id: string) => void; onPlaced: ComponentProps<typeof UnseenFolders>["onPlaced"]; error?: OperationError; onImport?: () => Promise<void>; onNext: () => void; onBack: () => void }) {

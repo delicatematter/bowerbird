@@ -149,7 +149,7 @@ function HeldNext({ disabled, held: saves, onClick }: { disabled: boolean; held:
   );
 }
 
-const PROFILE_COLUMNS: Columns = { name: "import-profiles", widths: [null, "140px", "100px", "260px"] };
+const PROFILE_COLUMNS: Columns = { name: "import-profiles", widths: [null, "140px", "100px", "260px"], narrow: [null, "90px", "80px", "260px"] };
 
 /**
  * Radarr and Sonarr, either or both. Check counts what they hold. With a Media path, Import brings it in here; with

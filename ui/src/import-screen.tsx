@@ -22,7 +22,7 @@ import { TableRow } from "./table-row";
 import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, TaskAddOutput, TitleLookupOutput, Unmatchable } from "./types";
 import { countOf, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
 
-const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "35%", "210px"] };
+const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "35%", "210px"], narrow: ["44px", null, "52px", "82px", "66px", "26%", "148px"] };
 const PATH_COLUMNS: Columns = { name: "import-paths", widths: [null, "160px", "110px"] };
 const LEFT_COLUMNS: Columns = { name: "import-left", widths: [null, "160px", "180px", "110px"] };
 const DRAWN = 50;

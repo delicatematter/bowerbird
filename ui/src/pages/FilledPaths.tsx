@@ -19,7 +19,7 @@ import { ARR_SOURCES } from "./ArrStep";
 import { entriesOf } from "./MediaPathsStep";
 import { ItemErrors } from "./SettingsBlocks";
 
-const COLUMNS: Columns = { name: "setup-paths", widths: ["28%", null, "150px", "200px", "72px"] };
+const COLUMNS: Columns = { name: "setup-paths", widths: ["28%", null, "150px", "200px", "72px"], narrow: ["22%", null, "110px", "120px", "56px"] };
 const KINDS: Kind[] = ["film", "show"];
 
 export function FilledPaths({ arr, saved, onSaved }: { arr: Arr; saved: unknown; onSaved: (names: string[], folders: Arr["folders"]) => Promise<void> }) {
