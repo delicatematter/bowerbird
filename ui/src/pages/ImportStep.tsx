@@ -224,7 +224,7 @@ export function ImportStep(props: {
       <FormHold>
         {!ended && (
           <p>
-            Welcome to Bowerbird. Give it Radarr, Sonarr or both, and it brings in their films and shows. It changes nothing in them.
+            Welcome to Bowerbird. Give it Radarr, Sonarr or both, and it brings in their films and shows.
             {shadow && " You start in Shadow Mode: Bowerbird picks Releases and downloads nothing until you turn it off in the last step."}
           </p>
         )}

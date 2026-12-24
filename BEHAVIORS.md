@@ -648,7 +648,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - What is no longer missing when its turn comes is not searched for.
   - Trackers added together share each search.
 
-  After a gap of any length, the next poll reads on from the newest release. The feed in Activity reads Some Releases may have been missed until its next good poll. Activity logs a gap only when it is at least 2 hours, and once.
+  After a gap of any length, the next poll reads on from the newest release. The feed in Activity reads More Releases came out than Bowerbird read until its next good poll. Activity logs a gap only when it is at least 2 hours, and once.
 
   A restart starts no search.
   - Tests: `an_added_tracker_is_asked_once_a_season_a_minute_apart`, `a_film_no_longer_missing_at_its_turn_is_not_searched`, `trackers_added_together_share_each_search`, `a_gap_of_two_hours_searches_what_is_missing_at_most_once_a_day` (`crates/bowerbird-engine/tests/search_missing.rs`); `what_a_gap_missed_ends_at_the_oldest_release_read` (`crates/bowerbird-engine/src/feed.rs`); `an_import_asking_one_season_leaves_the_held_ones_in_the_library` (`crates/bowerbird-engine/tests/held_asks.rs`); `only_a_part_never_searched_or_asked_for_is_due` (`crates/bowerbird-engine/src/pacing.rs`); `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound` (`crates/bowerbird-engine/tests/feeds.rs`); `want_search_for_a_title_searches_a_held_episode_its_profile_wants_better_than`; `a_season_asked_for_is_searched_at_once_and_the_rest_waits` (`crates/bowerbird-engine/tests/asked_again.rs`); `a_film_goes_from_wanted_to_placed_across_a_restart` (`crates/bowerbird-engine/tests/flow.rs`)
@@ -937,7 +937,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   So a higher upgrade threshold offers nothing. More points for a tracker leave out the files that came from it, and fewer points reach only those files. A number alone offers no search for something missing, because anything that fits the profile is taken there. Picked files (4.9) and Locked ones (2.10) are left out.
 
-  A line under the Tuner's head then says when the values changed, and about how many films and shows may have a better fitting file. Search library starts the search, and Dismiss removes the line. A second save before that adds to the line.
+  A line under the Tuner's head then says when the values changed, and how many films and shows it would search. Search library starts the search, and Dismiss removes the line. A second save before that adds to the line.
 
   The search has its own page, Library search:
   - It searches one film or show at a time through the task queue, after the work you asked for and at each tracker's pace. It asks no tracker that answered in the last 12 hours (3.42).

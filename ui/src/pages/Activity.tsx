@@ -1151,7 +1151,7 @@ function Feeds() {
               )}
               {feed.gap_open && (
                 <span className="cell-note">
-                  {FEED_GAP_LABEL} <Help tip="feed.gap" about={FEED_GAP_LABEL} />
+                  {FEED_GAP_LABEL}
                 </span>
               )}
               {feed.error && <span className="cell-note">{shownError(feed.error)}</span>}

@@ -12,7 +12,7 @@ It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpacker
 
 ## Install
 
-Make four folders for Bowerbird first, then give them to the user that owns your media. Change `1000:1000` to that user's ids, which `id` prints, here and in `user:` or `--user` below. If Docker makes the folders, they belong to root and Bowerbird does not start.
+Make four folders for Bowerbird first, then give them to the user that owns your media. Change `1000:1000` to that user's ids, which `id` prints, here and in `user:` or `--user` below.
 
 ```sh
 mkdir state secrets cache key
@@ -69,7 +69,7 @@ docker run -d --name bowerbird --restart unless-stopped \
 
 There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.5`. A single release, like `v0.5.0`, is kept for 90 days only.
 
-qBittorrent must already run beside it. Give it its own folder in your media, like `/media/incoming`, outside the library folders. If they overlap, removing an item in qBittorrent could remove a library file.
+qBittorrent must already run beside it. Give it its own folder in your media, like `/media/incoming`, outside the library folders.
 
 Then open `http://<machine>:7979`, create your account and walk through setup.
 
@@ -118,7 +118,6 @@ If you only use the CLI, run `tailscale serve --bg 7979` in step 1 instead. That
 - The image is built from scratch: one static binary, no shell, no package manager, no system libraries.
 - Bowerbird runs as an ordinary user, not root, and with no special Linux rights.
 - That user must be able to write Bowerbird's four folders and your media, and to read and hardlink qBittorrent's files. The simplest is one user that owns your media and runs qBittorrent too.
-- If qBittorrent runs as another user, Bowerbird can hardlink only the files it may also write. [Setup](#setup) checks this.
 - Few dependencies. CI refuses one with a known advisory or an unapproved license.
 - Automated patching: updates are opened, tested and merged by a bot, and go out with the next daily release.
 - No anonymous access: every page and every API call needs a sign-in, from the first start. An agent gets its own Token, which a signed-in person must allow.

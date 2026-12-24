@@ -396,7 +396,7 @@ mod tests {
 
         let answer = call(&app, "settings_save", library(&[("all", &library_folder)])).await;
         let why = format!(
-            "This folder holds qBittorrent's save path ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            "This folder holds qBittorrent's save path ({}). Give downloads their own folder.",
             downloads.display()
         );
         assert_eq!(
@@ -408,7 +408,7 @@ mod tests {
         let inside = folder(&base, "library/downloads/films");
         let answer = call(&app, "settings_save", library(&[("films", &inside)])).await;
         let why = format!(
-            "This folder is inside qBittorrent's save path ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            "This folder is inside qBittorrent's save path ({}). Give downloads their own folder.",
             downloads.display()
         );
         assert_eq!(
@@ -479,7 +479,7 @@ mod tests {
         };
         let answer = call(&app, "settings_save", save("/downloads")).await;
         let why = format!(
-            "This folder is inside Media path films ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            "This folder is inside Media path films ({}). Give downloads their own folder.",
             films.display()
         );
         assert_eq!(
@@ -513,7 +513,7 @@ mod tests {
         let values = json!({"values": {"qbittorrent.save_path": downloads}});
         let answer = call(&app, "settings_save", values).await;
         let why = format!(
-            "This folder holds Media path films ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            "This folder holds Media path films ({}). Give downloads their own folder.",
             films.display()
         );
         assert_eq!(
@@ -528,7 +528,7 @@ mod tests {
         assert_eq!(answer["errors"], json!([]), "{answer}");
         let answer = call(&app, "settings_save", library(&[("films", &elsewhere)])).await;
         let why = format!(
-            "This folder is qBittorrent's save path ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            "This folder is qBittorrent's save path ({}). Give downloads their own folder.",
             elsewhere.display()
         );
         assert_eq!(
@@ -546,11 +546,12 @@ mod tests {
             [
                 (
                     "qbittorrent.save_path".to_owned(),
-                    "This folder is Media path films, so removing a download there could remove a Library file. Give downloads their own folder.".to_owned()
+                    "This folder is Media path films. Give downloads their own folder.".to_owned()
                 ),
                 (
                     "media_paths.films.path".to_owned(),
-                    "This folder is qBittorrent's save path, so removing a download there could remove a Library file. Give downloads their own folder.".to_owned()
+                    "This folder is qBittorrent's save path. Give downloads their own folder."
+                        .to_owned()
                 ),
             ],
             "{answer}"
@@ -577,7 +578,7 @@ mod tests {
         );
         std::fs::write(config.join("library.yaml"), yaml).expect("library.yaml");
         let why = format!(
-            "Media path all ({}) holds qBittorrent's save path ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            "Media path all ({}) holds qBittorrent's save path ({}). Give downloads their own folder.",
             library_folder.display(),
             downloads.display()
         );
@@ -674,7 +675,7 @@ mod tests {
 
         let answer = call(&app, "settings_save", client(&url, "hunter2")).await;
         let why = format!(
-            "The default folder in qBittorrent ({}) is inside Media path films ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            "The default folder in qBittorrent ({}) is inside Media path films ({}). Give downloads their own folder.",
             downloads.display(),
             films.display()
         );
@@ -694,7 +695,7 @@ mod tests {
         let checked = call(&app, "media_path_check", json!({"path": films})).await;
         let saved = call(&app, "settings_save", library(&[("films", &films)])).await;
         let why = format!(
-            "This folder holds qBittorrent's save path ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            "This folder holds qBittorrent's save path ({}). Give downloads their own folder.",
             downloads.display()
         );
         assert_eq!(checked["overlaps"], json!(why), "{checked}");

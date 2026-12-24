@@ -216,9 +216,8 @@ pub fn save_path_overlaps(library: &Library, folder: &Path) -> BTreeMap<MediaPat
         .collect()
 }
 
-/// Why the client's save path and a Media path stay apart, and what to do.
-const DOWNLOADS_APART: &str = "so removing a download there could remove a Library file. \
-     Give downloads their own folder.";
+/// What to do when the client's save path and a Media path overlap.
+const DOWNLOADS_APART: &str = "Give downloads their own folder.";
 
 /// A refused field's words, `other` being the save path or the Media path in the way.
 pub fn save_path_refusal(overlap: Overlap, other: &str) -> String {
@@ -226,14 +225,14 @@ pub fn save_path_refusal(overlap: Overlap, other: &str) -> String {
         Overlap::Same => "is",
         Overlap::Holds | Overlap::Inside => overlap.words(),
     };
-    format!("This folder {stands} {other}, {DOWNLOADS_APART}")
+    format!("This folder {stands} {other}. {DOWNLOADS_APART}")
 }
 
 /// The `save_path_overlap` Warning's reason: "Media path films (/films) holds qBittorrent's
 /// save path (/films/incoming): …".
 pub fn save_path_warning(media_path: &str, overlap: Overlap, save_path: &str) -> String {
     format!(
-        "{media_path} {} {save_path}, {DOWNLOADS_APART}",
+        "{media_path} {} {save_path}. {DOWNLOADS_APART}",
         overlap.words()
     )
 }

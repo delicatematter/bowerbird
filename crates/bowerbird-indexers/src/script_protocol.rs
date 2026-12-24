@@ -1268,7 +1268,7 @@ fn signed_out_error(message: &str, signed_in: bool) -> OperationError {
         .with_hint("sign in to the site in a browser to see why");
     }
     OperationError::new(ErrorKind::Forbidden, format!("signed out: {message}"))
-        .with_hint("check the Tracker's access: a key may have expired")
+        .with_hint("check the Tracker's access")
 }
 
 /// A challenge page: no second factor or CAPTCHA to turn off, so its own hint. A held
