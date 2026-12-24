@@ -25,6 +25,7 @@ import {
   type TrackerState,
   shownError,
 } from "../words";
+import { PROWLARR, throughProwlarr } from "../prowlarr";
 import { SavedCheckbox } from "../saved-checkbox";
 import { saveSettings } from "../settings-save";
 import { TableRow } from "../table-row";
@@ -126,7 +127,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
         <StateWord file={file} listed={listed} feed={feed} held />
       </td>
       <td data-label="Adapter">
-        {typeof adapterId === "string" && <Named id={adapterId} name={names.adapter(adapterId)} />}
+        {throughProwlarr(file.item) ? PROWLARR : typeof adapterId === "string" && <Named id={adapterId} name={names.adapter(adapterId)} />}
       </td>
       <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
       {/* Its last poll, not on or off: beside the On tick, a plain "on" read as a second one. */}

@@ -1,0 +1,206 @@
+//! A Prowlarr connection through the registry (BEHAVIORS.md 3.44), against a stand-in with
+//! made-up answers in the form of Prowlarr's API and of Torznab.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::IntoResponse as _;
+use bowerbird_core::{CallContext, Caller, id::UserId};
+use bowerbird_http::testing::{Answer, Call, replay};
+use serde_json::{Value, json};
+
+use crate::App;
+
+const KEY: &str = "made-up-prowlarr-key-7731";
+
+struct Prowlarr {
+    key: String,
+    indexers: Value,
+    /// Instead of the list.
+    broken: Option<StatusCode>,
+    /// Each Torznab call: its path and `t`.
+    asked: Vec<(String, String)>,
+}
+
+type Shared = Arc<Mutex<Prowlarr>>;
+
+fn indexer(id: u32, name: &str) -> Value {
+    json!({"id": id, "name": name, "enable": true, "protocol": "torrent", "supportsRss": true,
+        "capabilities": {"categories": [{"id": 2000}, {"id": 5000}],
+            "movieSearchParams": ["q", "imdbId"], "tvSearchParams": ["q", "season", "ep"]}})
+}
+
+/// `AT` is its own address, as Prowlarr builds each download link.
+const FEED: &str = r#"<?xml version="1.0"?><rss version="2.0"><channel><item>
+<title>Harbor.Film.2000.1080p.WEB-DL.H.264-MADEUP</title><guid>made-up-1</guid>
+<pubDate>Wed, 23 Dec 2026 10:00:00 +0000</pubDate><size>4000000000</size>
+<enclosure url="http://AT/2/download?apikey=made-up-prowlarr-key-7731&amp;link=abc"
+ length="4000000000" type="application/x-bittorrent"/>
+</item></channel></rss>"#;
+
+async fn stand_in(dir: &Path) -> (String, Shared) {
+    let shared = Arc::new(Mutex::new(Prowlarr {
+        key: KEY.to_owned(),
+        indexers: json!([indexer(1, "Harbor"), indexer(2, "Lantern")]),
+        broken: None,
+        asked: Vec::new(),
+    }));
+    let state = Arc::clone(&shared);
+    let empty = dir.join("no-recordings");
+    std::fs::create_dir_all(&empty).unwrap();
+    let url = replay(empty, move |call: &Call| {
+        let mut state = state.lock().unwrap();
+        let key = call.headers.get("x-api-key").and_then(|k| k.to_str().ok());
+        if key != Some(state.key.as_str()) {
+            return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
+        }
+        Answer::Made(match call.path.as_str() {
+            "/api/v1/system/status" => Json(json!({"appName": "Prowlarr"})).into_response(),
+            "/api/v1/indexer" => match state.broken {
+                Some(status) => {
+                    (status, [("location", "/elsewhere")], "{\"half\": ").into_response()
+                }
+                None => Json(state.indexers.clone()).into_response(),
+            },
+            path => {
+                let t = call.query.get("t").cloned().unwrap_or_default();
+                state.asked.push((path.to_owned(), t));
+                let at = call.headers["host"].to_str().unwrap();
+                FEED.replace("AT", at).into_response()
+            }
+        })
+    });
+    (url.await.unwrap(), shared)
+}
+
+async fn call(app: &App, name: &str, input: Value) -> Value {
+    let caller = Caller::User(UserId::generate());
+    let context = CallContext { caller };
+    match app.registry.call(context, name, input).await {
+        Ok(output) => output,
+        Err(error) => panic!("{name}: {error:?}"),
+    }
+}
+
+async fn save(app: &App, input: Value) {
+    let saved = call(app, "settings_save", input).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+}
+
+fn connection(url: &str, key: &str) -> Value {
+    json!({
+        "values": {"prowlarr.url": url, "prowlarr.api_key": "prowlarr.api_key"},
+        "secrets": {"prowlarr.api_key": key},
+    })
+}
+
+/// The newest run of `prowlarr_sync` once it ended: a save started it, so it is listed.
+async fn synced(app: &App) -> Value {
+    let listed = call(app, "schedule_list", json!({})).await;
+    let schedules = listed["schedules"].as_array().unwrap();
+    let ours = schedules.iter().find(|s| s["name"] == "prowlarr_sync");
+    crate::ended(app, &ours.unwrap()["runs"][0]).await
+}
+
+async fn sync(app: &App) -> Value {
+    let input = json!({"schedule_id": "prowlarr_sync"});
+    let started = call(app, "schedule_run", input).await;
+    crate::ended(app, &started).await
+}
+
+async fn trackers(app: &App) -> Vec<String> {
+    let listed = call(app, "tracker_list", json!({})).await;
+    let trackers = listed["trackers"].as_array().unwrap();
+    trackers
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// From the connection to its removal; each step reads the state the last one left.
+#[tokio::test]
+async fn trackers_follow_the_prowlarr_connected() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, prowlarr) = stand_in(dir.path()).await;
+    let app = crate::app_offline(dir.path());
+    let test = || call(&app, "prowlarr_test", json!({}));
+    assert_eq!(test().await["prowlarr"], Value::Null, "none stored");
+
+    save(&app, connection(&url, KEY)).await;
+    let run = synced(&app).await;
+    assert_eq!(run["cause"], "prowlarr_saved", "{run}");
+    assert_eq!(run["outcome"], "2 Trackers, 2 added", "{run}");
+    assert_eq!(trackers(&app).await, ["Harbor", "Lantern"]);
+    assert_eq!(test().await["prowlarr"], "ready");
+
+    // Its newest Releases and a search go to that indexer alone, and no answer has the key.
+    let input = json!({"indexer_id": "lantern", "feed": true});
+    let feed = call(&app, "indexer_test", input).await;
+    let film = json!({"kind": "film", "name": "Harbor Film", "ids": {"imdb_id": "tt0000009"}});
+    let input = json!({"indexer_id": "lantern", "query": film});
+    let search = call(&app, "indexer_test", input).await;
+    for answer in [&feed, &search] {
+        assert_eq!(answer["releases"].as_array().unwrap().len(), 1, "{answer}");
+        assert!(!answer.to_string().contains(KEY), "{answer}");
+    }
+    let asked = std::mem::take(&mut prowlarr.lock().unwrap().asked);
+    let to = |t: &str| ("/2/api".to_owned(), t.to_owned());
+    assert_eq!(asked, [to("search"), to("movie")]);
+
+    // A Prowlarr in trouble says nothing about its indexers.
+    for (broken, said) in [
+        (StatusCode::NOT_FOUND, "404"),
+        (StatusCode::OK, "cannot read"),
+        // Followed, the key would go along.
+        (StatusCode::TEMPORARY_REDIRECT, "307"),
+    ] {
+        prowlarr.lock().unwrap().broken = Some(broken);
+        let run = sync(&app).await;
+        assert_eq!(run["failed"], true, "{run}");
+        assert!(run["outcome"].as_str().unwrap().contains(said), "{run}");
+        assert_eq!(trackers(&app).await, ["Harbor", "Lantern"]);
+    }
+    prowlarr.lock().unwrap().broken = None;
+
+    // A new key there is refused here until it is given, and then reaches each Tracker.
+    prowlarr.lock().unwrap().key = "made-up-second-key".to_owned();
+    assert_eq!(sync(&app).await["failed"], true);
+    assert_eq!(test().await["prowlarr"], "refused");
+    assert_eq!(trackers(&app).await, ["Harbor", "Lantern"]);
+    let secrets = json!({"secrets": {"prowlarr.api_key": "made-up-second-key"}});
+    save(&app, secrets).await;
+    assert_eq!(synced(&app).await["outcome"], "2 Trackers");
+    let input = json!({"indexer_id": "harbor", "feed": true});
+    call(&app, "indexer_test", input).await;
+
+    prowlarr.lock().unwrap().indexers = json!([indexer(2, "Lantern"), indexer(3, "Quay")]);
+    let run = sync(&app).await;
+    assert_eq!(run["outcome"], "2 Trackers, 1 added, 1 removed", "{run}");
+    assert_eq!(trackers(&app).await, ["Lantern", "Quay"]);
+    let secrets = || async {
+        let listed = call(&app, "secret_list", json!({})).await;
+        let listed = listed["secrets"].as_array().cloned().unwrap();
+        listed
+            .iter()
+            .map(|s| s["name"].as_str().unwrap().to_owned())
+            .filter(|name| !name.starts_with("auth."))
+            .collect::<Vec<_>>()
+    };
+    let named = [
+        "prowlarr.api_key",
+        "tracker.lantern.api_key",
+        "tracker.quay.api_key",
+    ];
+    assert_eq!(secrets().await, named);
+
+    save(
+        &app,
+        json!({"values": {"prowlarr.url": null, "prowlarr.api_key": null}}),
+    )
+    .await;
+    assert_eq!(synced(&app).await["outcome"], "0 Trackers, 2 removed");
+    assert_eq!(trackers(&app).await, Vec::<String>::new());
+    assert_eq!(secrets().await, Vec::<String>::new());
+}

@@ -23,7 +23,7 @@ pub struct ScheduleDefault {
     pub waits_at_launch: bool,
 }
 
-pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 8] = [
+pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     ScheduleDefault {
         name: ScheduleName::NewReleases,
         description: "Reads each Tracker's newest Releases for what is wanted.",
@@ -86,6 +86,14 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 8] = [
         on: false,
         when: Span::days(1),
         follows: Some("Let's Encrypt is configured"),
+        waits_at_launch: false,
+    },
+    ScheduleDefault {
+        name: ScheduleName::ProwlarrSync,
+        description: "Adds and removes Trackers as Prowlarr has them.",
+        on: false,
+        when: Span::hours(1),
+        follows: Some("Prowlarr is connected"),
         waits_at_launch: false,
     },
 ];

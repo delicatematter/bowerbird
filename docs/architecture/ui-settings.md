@@ -210,7 +210,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Revisit if:** an operation tests unsaved client settings.
 
 ### Compare connections are rows, tested when the page opens
-**Chose:** Settings > Connections has one row per stored Sonarr or Radarr and calls `compare_test` as it opens. Add and Edit open one dialog for the address and the key together. Jellyfin and Plex rows do the same with `jellyfin_test` and `plex_test`. `ui/src/reach.tsx` holds the test for all of them, and runs it again after each save.
+**Chose:** Settings > Connections has one row per stored Sonarr or Radarr and calls `compare_test` as it opens. Add and Edit open one dialog for the address and the key together. Jellyfin and Plex rows do the same with `jellyfin_test` and `plex_test`. `ui/src/reach.tsx` holds the test for all of them, and runs it again after each save. A Prowlarr has the same row under Settings > Trackers once it is connected. It is added from the add form's Adapter field, because a person looks there for new Trackers.
 **Over:** the section's Fields under the page's Save; a test only on a click; the state from `sink_list`'s last send, which says nothing until a file is placed.
 **Because:** an address and its key only work together, so apart they read as broken. The test only reads, one status call to each program, so showing the state unasked costs little.
 **Revisit if:** Compare holds more than one Sonarr or Radarr.

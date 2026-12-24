@@ -21,6 +21,7 @@ import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { ruleWords } from "../placement-rule-list";
 import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
+import { isPersons, PICKED_PROWLARR, PROWLARR, PROWLARR_KEYS, prowlarrUrl, throughProwlarr } from "../prowlarr";
 import SECTIONS from "../tracker-sections.json";
 import { at, withAt } from "../tree";
 import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, PlacementRule, SignInHold } from "../types";
@@ -36,7 +37,8 @@ import {
   TRACKER_STATE_WORDS,
   shownError,
 } from "../words";
-import { ItemErrors, RemovePageItem, Rules, useItemAccess } from "./SettingsBlocks";
+import { ProwlarrFields } from "./ProwlarrConnection";
+import { ItemErrors, RemovePageItem, Rules, useItemAccess, useSettings } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
 import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
@@ -58,7 +60,7 @@ export function TrackerPage({ id }: { id: string }) {
   // save: until config_list re-reads, the new Tracker's page loads instead of reading Not found.
   const [picked, setPicked] = useState<string>();
   return (
-    <DraftProvider key={id} onSaved={() => id === NEW_TRACKER && picked && redirect(trackerPage(picked))}>
+    <DraftProvider key={id} onSaved={() => id === NEW_TRACKER && picked && redirect(picked === PICKED_PROWLARR ? TRACKERS : trackerPage(picked))}>
       <HintScope value="tracker.">
         <TrackerForm id={id} picked={picked} setPicked={setPicked} />
       </HintScope>
@@ -75,7 +77,8 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const mediaPaths = useMediaPaths();
   const draft = useDraft();
   const adding = address === NEW_TRACKER;
-  const id = adding ? (picked ?? "") : address;
+  const connecting = adding && picked === PICKED_PROWLARR;
+  const id = adding ? (connecting ? "" : (picked ?? "")) : address;
   const saved = configured.status === "ready" ? (configured.value.kinds[0]?.items ?? []) : [];
   const file = adding ? undefined : saved.find((item) => item.id === id);
   const adapters = adapterList.status === "ready" ? adapterList.value.adapters : [];
@@ -87,6 +90,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     base: BASE,
   });
   const { item, errors } = own;
+  const prowlarrs = !adding && throughProwlarr(file?.item);
   const adapter = adapters.find((a) => a.id === at(item, "adapter"));
   const inForce = adapter?.rate_limit;
   const access: Access = {
@@ -116,14 +120,14 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     ),
   };
   const shown = {
-    site: siteRows(fields, adapter, item),
+    site: siteRows(fields, adapter, item).filter(({ field }) => !prowlarrs || isPersons(field.key)),
     searching: sectionFields(fields, "searching"),
   };
-  const ready = id !== "" && draft.changes > 0;
+  const ready = (id !== "" || connecting) && draft.changes > 0;
   // An unsaved Tracker is not listed yet: its typed name or its picked Adapter names it.
   const typed = at(item, "name");
   const drafted = (typeof typed === "string" && typed.trim()) || adapter?.name;
-  const title = adding ? (drafted ?? "Add Tracker") : (tracker?.name ?? id);
+  const title = connecting ? PROWLARR : adding ? (drafted ?? "Add Tracker") : (tracker?.name ?? id);
   const state = trackerState(tracker, feed, switchedOn(file?.item));
   // One that works says nothing.
   const summary = file && state !== "working" && (
@@ -151,7 +155,8 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       bottom={adding}
       after={
         !adding && (
-          <RemovePageItem kind="tracker" id={id} name={title} to={TRACKERS}>
+          // Prowlarr would bring its own back.
+          <RemovePageItem kind="tracker" id={id} name={title} to={TRACKERS} disabled={prowlarrs}>
             <p>{TRACKER_SECRETS_GO}</p>
           </RemovePageItem>
         )
@@ -166,7 +171,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
             </Panel>
           ) : id === "" ? null : section === "seeding" ? (
             seedingField && (
-              <Panel key={section} section={section} help={<HelpMark field={seedingField} name="tracker.seeding" />}>
+              <Panel key={section} section={section} help={prowlarrs ? <> <Help tip="tracker.prowlarr.seeding" about={TITLES.seeding} /></> : <HelpMark field={seedingField} name="tracker.seeding" />}>
                 <Seeding field={seedingField} access={access} />
               </Panel>
             )
@@ -179,6 +184,11 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
             )
           ) : (
             <Panel key={section} section={section}>
+              {section === "site" && prowlarrs && (
+                <PlainRow code name="tracker.adapter" tip="tracker.prowlarr" data-key="adapter">
+                  {PROWLARR}
+                </PlainRow>
+              )}
               {section === "site" && <SiteRows rows={shown.site} access={access} />}
               {section === "searching" && shown.searching.map((field) =>
                 field.key === SEARCH_FOR ? (
@@ -209,7 +219,7 @@ const sectionFields = (fields: Field[], section: Section) =>
 /** The Site's own rows, then what its Adapter asks for. */
 const siteRows = (fields: Field[], adapter: ListedAdapter | undefined, item: unknown): VariableRow[] => [
   ...sectionFields(fields, "site")
-    .filter((field) => field.key !== "variables")
+    .filter((field) => field.key !== "variables" && field.key !== "prowlarr")
     // Left empty, these two are its Adapter's.
     .map((field) => ({ field: field.key === "name" || field.key === "must_finish_at" ? { ...field, example: adapter?.[field.key] ?? null } : field })),
   ...variableRows(fields, adapter?.variables ?? [], item),
@@ -225,52 +235,75 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (id: stri
   const configured = useConfigList("tracker");
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const secrets = useSecretList();
+  const settings = useSettings();
   const draft = useDraft();
   const adapters = listed.status === "ready" ? listed.value.adapters : [];
-  const own = useItemAccess({ kind: "tracker", id: picked ?? "", base: BASE });
+  const connecting = picked === PICKED_PROWLARR;
+  const own = useItemAccess({ kind: "tracker", id: connecting ? "" : (picked ?? ""), base: BASE });
   const { item } = own;
   const adapter = adapters.find((adapter) => adapter.id === at(item, "adapter"));
-  const failed = [listed, configured, schema, secrets].find((load) => load.status === "failed");
+  const failed = [listed, configured, schema, secrets, settings].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
-  if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || secrets.status !== "ready") return <Loading />;
+  if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || secrets.status !== "ready" || settings.status !== "ready") return <Loading />;
   const taken = [...(configured.value.kinds[0]?.items ?? []).map((item) => item.id), ...idsWithSecrets(secrets.value.secrets.map((secret) => secret.name))];
+  const offersProwlarr = prowlarrUrl(settings.value.values) === undefined;
+  const dropProwlarr = () => {
+    for (const key of PROWLARR_KEYS) {
+      draft.setSetting(key, undefined, undefined);
+      draft.setSecret(key, undefined);
+    }
+  };
+  const pickProwlarr = () => {
+    if (picked) {
+      draft.setItem("tracker", picked, null, null);
+      for (const { from } of renamedSecrets(draft.secrets, picked, picked)) draft.setSecret(from, undefined);
+    }
+    onPick(PICKED_PROWLARR);
+  };
   /** Drafts `next` under the id its name gives, and the Secrets `typed` for it. */
   const put = (next: unknown, adapterId: string, typed: Record<string, string>) => {
     const id = newTrackerId(at(next, "name"), adapterId, taken);
-    if (picked && picked !== id) {
+    if (picked && !connecting && picked !== id) {
       draft.setItem("tracker", picked, null, null);
       for (const secret of renamedSecrets(typed, picked, id)) {
         draft.setSecret(secret.from, undefined);
         draft.setSecret(secret.to, secret.value);
       }
     }
-    draft.setItem("tracker", id, picked ? renamedTracker(next, picked, id) : next, undefined);
+    draft.setItem("tracker", id, picked && !connecting ? renamedTracker(next, picked, id) : next, undefined);
     onPick(id);
   };
   const pick = (next: ListedAdapter) => {
     // The last Adapter's typed Secrets are not this one's.
-    if (picked) for (const { from } of renamedSecrets(draft.secrets, picked, picked)) draft.setSecret(from, undefined);
+    if (connecting) dropProwlarr();
+    else if (picked) for (const { from } of renamedSecrets(draft.secrets, picked, picked)) draft.setSecret(from, undefined);
     put(newTracker(next, at(item, "name")), next.id, {});
   };
   const access: Access = {
     ...own.access,
-    // With none picked there is no Tracker yet, so nothing is missing from it.
-    fresh: picked !== undefined && own.access.fresh,
+    // With no Adapter picked there is no Tracker, so nothing is missing from it.
+    fresh: adapter !== undefined && own.access.fresh,
     input: (props) =>
       props.field.key === "adapter" ? (
-        <SitePick adapters={offeredAdapters(adapters)} picked={adapter?.id} describedBy={props.describedBy} onPick={(id) => props.onChange(id)} />
+        <SitePick adapters={offeredAdapters(adapters)} prowlarr={offersProwlarr} picked={connecting ? PICKED_PROWLARR : adapter?.id} describedBy={props.describedBy} onPick={(id) => props.onChange(id)} />
       ) : (
         trackerInputs(adapters, adapter)?.(props)
       ),
     write: (key, value) => {
       const next = key === "adapter" && adapters.find((a) => a.id === value);
-      if (next) pick(next);
+      if (key === "adapter" && value === PICKED_PROWLARR) pickProwlarr();
+      else if (next) pick(next);
       else if (key === "name" && adapter) put(withAt(item, "name", value), adapter.id, draft.secrets);
       else own.access.write(key, variableValue(key, value, adapter?.variables ?? []));
     },
   };
   const fields = schema.value.fields.tracker ?? [];
-  return <SiteRows rows={siteRows(fields, adapter, item).filter(({ field }) => picked || field.key === "adapter")} access={access} />;
+  return (
+    <>
+      <SiteRows rows={siteRows(fields, adapter, item).filter(({ field }) => (picked && !connecting) || field.key === "adapter")} access={access} />
+      {connecting && <ProwlarrFields />}
+    </>
+  );
 }
 
 /**
@@ -459,8 +492,8 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
   );
 }
 
-/** A new Tracker's first pick: a named Adapter. */
-function SitePick({ adapters, picked, describedBy, onPick }: { adapters: ListedAdapter[]; picked?: string; describedBy?: string; onPick: (id: string) => void }) {
+/** A new Tracker's first pick: a named Adapter, or a Prowlarr while none is connected. */
+function SitePick({ adapters, prowlarr, picked, describedBy, onPick }: { adapters: ListedAdapter[]; prowlarr: boolean; picked?: string; describedBy?: string; onPick: (id: string) => void }) {
   return (
     <select aria-label="tracker.adapter" aria-describedby={describedBy} autoFocus value={picked ?? ""} onChange={(event) => onPick(event.target.value)}>
       <option value="" disabled>
@@ -471,6 +504,7 @@ function SitePick({ adapters, picked, describedBy, onPick }: { adapters: ListedA
           {adapter.name}
         </option>
       ))}
+      {prowlarr && <option value={PICKED_PROWLARR}>{PROWLARR}</option>}
     </select>
   );
 }

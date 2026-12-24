@@ -20,6 +20,7 @@ text_enum! {
         Pruning = "pruning",
         WatchSync = "watch_sync",
         Certificate = "certificate",
+        ProwlarrSync = "prowlarr_sync",
     }
 }
 
@@ -34,6 +35,8 @@ text_enum! {
         WatchSyncOff = "watch_sync_off",
         /// `server.lets_encrypt` turned on: `certificate` runs at once.
         LetsEncryptOn = "lets_encrypt_on",
+        /// The Prowlarr connection was saved or removed: `prowlarr_sync` runs at once.
+        ProwlarrSaved = "prowlarr_saved",
     }
 }
 

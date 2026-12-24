@@ -207,6 +207,7 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   watch_sync_on: "Sync on",
   watch_sync_off: "Sync off",
   lets_encrypt_on: "Let's Encrypt on",
+  prowlarr_saved: "Prowlarr saved",
 };
 
 /** Let's Encrypt's state at its switch. */

@@ -3,6 +3,8 @@
 // name. No entry, no question mark. The page fills in `{name}`. The schema's descriptions stay as agents read them.
 export const HINTS: Record<string, string> = {
   // Settings
+  "prowlarr.url": "Each site it has becomes a Tracker here.",
+  "prowlarr.api_key": "In Prowlarr: Settings → General → API key.",
   "server.lets_encrypt.enabled": "Gets an HTTPS certificate from Let's Encrypt.",
   "server.lets_encrypt_email": "The email of your Let's Encrypt account.",
   "auth.password.enabled": "Sign in with an email and password.",
@@ -72,6 +74,7 @@ export const HINTS: Record<string, string> = {
   "schedule.library_scan": "Finds files added or removed outside Bowerbird.",
   "schedule.needs_upgrading": "Searches again once a download to be replaced is done.",
   "schedule.stuck_downloads": "Cancels a stuck download and tries another Release.",
+  "schedule.prowlarr_sync": "On while Prowlarr is connected.",
   "schedule.pruning": "Deletes old Activity and finished Jobs.",
   "schedule.title_refresh": "Checks for new episodes and updates film and show details.",
   "schedule.watch_sync": "Reads plays. On while Jellyfin or Plex syncs watch data.",
@@ -99,6 +102,9 @@ export const HINTS: Record<string, string> = {
   "seeding.unmanaged": "qBittorrent's own limits decide when downloads are removed.",
   "tracker.proxy": "Sends every call to this site through this HTTP proxy.",
   "tracker.search_for.tags": "Tags come from metadata, your Sonarr or Radarr import, or you. They are checked before each search: a film or show needs all of these.",
+
+  "tracker.prowlarr": "Its name, address and key follow Prowlarr.",
+  "tracker.prowlarr.seeding": "Prowlarr does not say how long this site asks you to seed.",
 
   // An Adapter
   "adapter.added_dub": "A dub the site adds beside the original audio.",
@@ -162,6 +168,7 @@ export const HINTS: Record<string, string> = {
   "server.lets_encrypt_needs_name": "Set server.public_url first.",
   "users": "The people who may sign in.",
   "tokens": "An agent gets one by MCP login. Add makes one for metrics.",
+  "connections.prowlarr": "Its sites are the Trackers marked Prowlarr.",
   "connections.compare": "Shadow checks its picks against these Sonarr and Radarr.",
   "connections.jellyfin_sink": "Tells Jellyfin which folders changed, so it rescans only those. With Sync watch data on, also reads when each film and show was last played.",
   "jellyfin_sink.api_key": "In Jellyfin: Dashboard → API Keys.",

@@ -37,6 +37,8 @@ mod older_state;
 mod onboarding_steps;
 mod password_sign_in;
 #[cfg(test)]
+mod prowlarr;
+#[cfg(test)]
 mod query_plans;
 #[cfg(test)]
 mod relay_answers;
@@ -460,8 +462,22 @@ fn app(
     bowerbird_settings::config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store)?;
     let syncing = (jellyfin_sinks.clone(), plex_servers.clone());
-    let follows =
-        schedule_work::follows(server.clone(), jellyfin_sinks.clone(), plex_servers.clone());
+    // After every kind is claimed: its saves look over them all.
+    let prowlarr = bowerbird_indexers::prowlarr::Prowlarr::new(
+        settings.section()?,
+        http.clone(),
+        secrets.clone(),
+        config.clone(),
+    );
+    bowerbird_indexers::prowlarr::register(&mut registry, &prowlarr)?;
+    let through_prowlarr = trackers_saved.clone();
+    let follows = schedule_work::follows(
+        server.clone(),
+        jellyfin_sinks.clone(),
+        plex_servers.clone(),
+        prowlarr.clone(),
+        move || (through_prowlarr.borrow().values()).any(|tracker| tracker.prowlarr.is_some()),
+    );
     let outlets = Outlets::new(
         jellyfin_sinks,
         plex_servers,
@@ -480,6 +496,7 @@ fn app(
             outlets.clone(),
             store.clone(),
             lets_encrypt.work(),
+            prowlarr.clone(),
         ),
         Arc::new(move || {
             (trackers_on().into_iter())
@@ -549,6 +566,7 @@ fn app(
             adapter_save::joint_check(Arc::clone(&saving)),
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
             password_sign_in::joint_check(),
+            schedule_work::prowlarr_saved(prowlarr, schedules.clone()),
         ],
     )?;
     let config_pointers = config.config_schema_pointers();

@@ -2746,6 +2746,8 @@ async fn a_live_key_saved_restarts_nothing() {
         ("compare.sonarr.api_key", json!("compare.radarr.api_key")),
         ("compare.radarr.url", json!("http://radarr:7879")),
         ("compare.radarr.api_key", json!("compare.sonarr.api_key")),
+        ("prowlarr.url", json!("http://127.0.0.1:2")),
+        ("prowlarr.api_key", json!("prowlarr.other_key")),
         ("auth.token_lifetime", json!("30d")),
         // Off needs `auth.oidc`, a restart key: on is the save here.
         ("auth.password.enabled", json!(true)),
@@ -2774,16 +2776,18 @@ async fn a_live_key_saved_restarts_nothing() {
     std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), file).expect("settings.yaml");
     let app = start(dir.path());
     // A connection is saved whole, so the rows above change one half of a stored one.
-    let compare = json!({
+    let connections = json!({
         "values": {
             "compare.sonarr.url": "http://sonarr:8989",
             "compare.sonarr.api_key": "compare.sonarr.api_key",
             "compare.radarr.url": "http://radarr:7878",
             "compare.radarr.api_key": "compare.radarr.api_key",
+            "prowlarr.url": "http://127.0.0.1:1",
+            "prowlarr.api_key": "prowlarr.api_key",
         },
-        "secrets": {"compare.sonarr.api_key": "x", "compare.radarr.api_key": "x"},
+        "secrets": {"compare.sonarr.api_key": "x", "compare.radarr.api_key": "x", "prowlarr.api_key": "x"},
     });
-    let answer = call(&app, "settings_save", compare).await;
+    let answer = call(&app, "settings_save", connections).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let serve = app.saved.restart();
     let mut saveable = Vec::new();
@@ -2810,10 +2814,13 @@ async fn a_live_key_saved_restarts_nothing() {
     assert_eq!(answer["errors"], json!([]), "{answer}");
     for (key, value) in live {
         let mut input = json!({"values": {key: value}});
+        // Another address needs its Secrets again.
         if key.starts_with("compare.") {
-            // Another address needs its Secrets again.
             input["secrets"] =
                 json!({"compare.sonarr.api_key": "x", "compare.radarr.api_key": "x"});
+        }
+        if key.starts_with("prowlarr.") {
+            input["secrets"] = json!({"prowlarr.api_key": "x", "prowlarr.other_key": "x"});
         }
         let answer = call(&app, "settings_save", input).await;
         assert_eq!(answer["errors"], json!([]), "{key}: {answer}");

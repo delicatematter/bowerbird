@@ -19,6 +19,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 | `pruning` | 1d | deletes old Events and finished Jobs |
 | `watch_sync` | 6h | reads what was watched; follows its feature |
 | `certificate` | 1d | gets and renews the certificate; follows its feature |
+| `prowlarr_sync` | 1h | makes the Trackers match Prowlarr's sites; follows its feature |
 
 A loop looks at them at least once a minute and starts what is due.
 
@@ -44,8 +45,8 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Because:** people and agents change them while Bowerbird runs. A default only seeds the store, so saving a new default would change nothing.
 **Revisit if:** people want Schedules in Git. Then a Config kind, with `schedule_set` writing it.
 
-### `certificate` and `watch_sync` follow their feature
-**Chose:** each is on exactly while its feature is set up: Let's Encrypt for `certificate`, a Jellyfin or Plex with Sync watch data for `watch_sync`. `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. `schedule_set` refuses the switch with a field error, while `when` stays editable. Turning the feature on runs the Schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept.
+### `certificate`, `watch_sync` and `prowlarr_sync` follow their feature
+**Chose:** each is on exactly while its feature is set up: Let's Encrypt for `certificate`, a Jellyfin or Plex with Sync watch data for `watch_sync`, a Prowlarr connection for `prowlarr_sync`. `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. `schedule_set` refuses the switch with a field error, while `when` stays editable. Turning the feature on runs the Schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept. Every save of the Prowlarr connection runs `prowlarr_sync`, and it stays on until no Tracker is Prowlarr's.
 **Over:** a stored switch a person sets; a Schedule that is on with nothing to do.
 **Because:** a switch that can disagree with its feature only misleads. Once a day is enough for a certificate, which renews a third of its lifetime before the end (BEHAVIORS.md 9.44). A failed request backs off by its own rule.
 
@@ -75,6 +76,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 
 - `library_scan` finds what was added or removed while Bowerbird was down. It changes nothing on a Media path that is missing, unreadable or empty ([library.md](library.md#the-unmounted-disk-guard-refuses-one-media-path-not-the-scan)), as a disk not mounted yet is.
 - `watch_sync` keeps the plays it has when a Jellyfin or Plex does not answer.
+- `prowlarr_sync` changes nothing unless Prowlarr gives its whole list.
 - `title_refresh` keeps what is stored when a lookup fails.
 - `pruning` goes by age, and keeps the Events a Sink has not read.
 - `needs_upgrading` keeps its flag until every Tracker asked has answered ([downloads.md](downloads.md)).

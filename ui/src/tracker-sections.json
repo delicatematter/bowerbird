@@ -1,5 +1,5 @@
 {
-  "site": ["adapter", "name", "on", "url", "variables", "proxy", "must_finish_at"],
+  "site": ["adapter", "name", "on", "url", "prowlarr", "variables", "proxy", "must_finish_at"],
   "rate_limit": ["rate_limit"],
   "seeding": ["seeding"],
   "searching": ["check_new_releases", "pages_per_search", "search_for", "film_points", "show_points"]

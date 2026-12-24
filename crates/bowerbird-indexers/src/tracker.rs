@@ -92,13 +92,19 @@ pub struct Tracker {
     /// Points added to the score of its Releases of shows.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub show_points: i64,
+    /// The site's number in Prowlarr, if it is reached through one.
+    ///
+    /// Bowerbird sets it, and keeps this Tracker's `name`, `url`, `adapter`, `variables` and
+    /// `api_key` as Prowlarr has them. Once Prowlarr has no such site, the Tracker goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prowlarr: Option<u32>,
     /// Every other key: the Secret of each secret variable of its Adapter.
     #[serde(flatten)]
     pub access: BTreeMap<String, SecretName>,
 }
 
 /// The keys no Adapter may name a variable.
-pub(crate) const OWN_KEYS: [&str; 14] = [
+pub(crate) const OWN_KEYS: [&str; 15] = [
     "on",
     "url",
     "proxy",
@@ -113,6 +119,7 @@ pub(crate) const OWN_KEYS: [&str; 14] = [
     "search_for",
     "film_points",
     "show_points",
+    "prowlarr",
 ];
 
 impl Tracker {

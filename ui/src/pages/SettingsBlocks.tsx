@@ -138,6 +138,20 @@ export function SettingValues({ page, only, title, add, after }: { page: Setting
   return <Values page={page} only={only} title={title} add={add} after={after} />;
 }
 
+/** Just the settings `only`, as rows of a panel around them. `together`: each has to be given, as they are saved whole. */
+export function SettingRows({ page, only, together }: { page: SettingsPage; only: string[]; together?: boolean }) {
+  const loaded = useSettings();
+  const draft = useDraft();
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const access = settingsAccess(loaded.value, draft, page);
+  if (together) access.given = (key) => [draft.secrets[key], access.read(key).value].some((value) => value != null && value !== "");
+  return only.flatMap((key) => {
+    const field = fieldAt(loaded.value.fields, key);
+    return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
+  });
+}
+
 /** `?key=server.mode` lands on that field once the page is `ready`. */
 function useLanding(ready: boolean) {
   const landing = useLocation().query.get("key");
@@ -161,10 +175,7 @@ function Values({ page, only, title, add, after }: { page: SettingsPage; only?: 
   if (only) {
     return (
       <SettingsGroup title={title} add={add}>
-        {only.flatMap((key) => {
-          const field = fieldAt(fields, key);
-          return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
-        })}
+        <SettingRows page={page} only={only} />
         {after}
       </SettingsGroup>
     );
@@ -731,7 +742,7 @@ export function RemoveItem({ kind, id, name }: { kind: string; id: string; name?
 }
 
 /** Delete at the foot of an item's own page: `to`, its list, follows. `children`: what else goes. */
-export function RemovePageItem({ kind, id, name, to, children }: { kind: string; id: string; name: string; to: string; children?: ReactNode }) {
+export function RemovePageItem({ kind, id, name, to, disabled, children }: { kind: string; id: string; name: string; to: string; disabled?: boolean; children?: ReactNode }) {
   return (
     <div className="page-remove">
       <AskDelete
@@ -742,7 +753,7 @@ export function RemovePageItem({ kind, id, name, to, children }: { kind: string;
           redirect(to);
         }}
         button={(ask) => (
-          <button type="button" aria-label={`Delete ${name}`} onClick={ask}>
+          <button type="button" aria-label={`Delete ${name}`} disabled={disabled} onClick={ask}>
             Delete…
           </button>
         )}
