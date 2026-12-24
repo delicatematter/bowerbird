@@ -3809,6 +3809,10 @@ span.nowrap {
   box-shadow: 0 0 0 1px var(--line);
 }
 
+.media-card[data-opens]:hover {
+  background: var(--row-hover);
+}
+
 .media-tray .media-card {
   grid-template-columns: minmax(0, 1fr) auto;
   padding-left: var(--space-5);
@@ -3862,6 +3866,18 @@ span.nowrap {
   gap: var(--space-3);
   margin-left: auto;
   white-space: nowrap;
+}
+
+/* Four controls leave no room for the name beside them. */
+@media (max-width: 40rem) {
+  .media-tray .media-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .media-tray .row-actions {
+    gap: 0;
+    margin-left: 0;
+  }
 }
 
 .media-default-head {
@@ -3949,14 +3965,6 @@ span.nowrap {
   flex-wrap: nowrap;
   min-width: 0;
   overflow: hidden;
-}
-
-/* Unsorted: drawn in the tint of the Hard errors band. */
-.media-tray.unsorted {
-  background: var(--red-ground);
-  box-shadow:
-    inset 2px 0 0 var(--red),
-    0 0 0 1px var(--red-dim);
 }
 
 .media-tray .media-card[draggable="true"] {
