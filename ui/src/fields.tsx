@@ -30,7 +30,7 @@ import {
   draftItem,
   itemChanges,
   itemsLeft,
-  draftRead,
+  draftRead, readLeft,
   draftSchedule,
   draftSetting,
   lastKey,
@@ -313,8 +313,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested }: {
     // One edited again while its save was out keeps the newer edit.
     const newer = <T,>(sent: Record<string, T>) => (now: Record<string, T>) => Object.fromEntries(Object.entries(now).filter(([key, edit]) => !(key in sent) || edit !== sent[key]));
     setSettings(newer(settings));
-    // One edited again meanwhile names nothing: the server may have written what was sent its own way.
-    setRead({});
+    setRead((now) => readLeft(now, settings));
     setItems((now) => itemsLeft(now, items));
     setSecrets(newer(secrets));
     if (saved.restarting) {

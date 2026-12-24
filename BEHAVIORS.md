@@ -2489,7 +2489,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Enter never saves a form. The exception is where one field is the whole edit, such as a profile's name.
   - In a list of texts or of placement rules, Enter opens the next empty row.
   - In a list of choices, such as `engine.languages`, nothing is added until you pick a choice. The box offers only choices that are not in the list yet. Typing narrows them, and Enter takes the last one left.
-  - A value you must give has an asterisk after its name, on every page. While it is empty, Save stays off. The field says Required once you leave it. The sign-in page and the page that makes the first account show no asterisk, because every field there must be given. Their button stays on, and an empty field says Required when you press it.
+  - A value you must give has an asterisk after its name, on every page. While it is empty, Save stays off. The field says Required once you leave it. The pages before the app show no asterisk, because every field there must be given: sign-in, the first account, and your name. The Sign in button stays on, and an empty field says Required when you press it.
   - Add Tracker shows one Add and one Cancel.
   - Escape closes the dialogs Pick Release, Change match and Move to, wherever the cursor is.
   - If you type `/` and some letters before the page has drawn the search bar, the letters are in the search box once it appears.

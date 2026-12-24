@@ -3,7 +3,7 @@
 // settings_save. Keys are real ones; the server side is `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chosen, draftItem, itemChanges, itemsLeft, draftRead, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
+import { chosen, draftItem, itemChanges, itemsLeft, draftRead, readLeft, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
 import { withAt } from "../src/tree.ts";
 import type { Field } from "../src/types.ts";
 
@@ -122,6 +122,8 @@ test("a save names what each setting read when its edits began, whatever was sav
   assert.deepEqual(draftRead(more, key, 5, 5), {}, "back at what is saved, nothing is drafted");
   assert.deepEqual(draftRead({}, key, undefined, 5), { [key]: 5 }, "a reset");
   assert.deepEqual(draftRead({}, key, 2, undefined), { [key]: null }, "a key that was unset");
+  assert.deepEqual(draftRead({ [key]: null }, key, 3, 5), { [key]: null }, "unset when its edits began");
+  assert.deepEqual(readLeft({ [key]: 1, "pruning.keep_jobs": 7 }, { [key]: 2 }), { "pruning.keep_jobs": 7 }, "edited while a save of another was out");
   const group = draftRead(draftRead({}, "tmdb.rate_limit.at_once", 5, 20), "tmdb.rate_limit", null, { at_once: 20 });
   assert.deepEqual(group, { "tmdb.rate_limit": { at_once: 20 } }, "the group stands for its keys");
   assert.equal(draftRead(group, "tmdb.rate_limit.at_once", 5, 20), group);

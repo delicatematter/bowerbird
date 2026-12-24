@@ -161,7 +161,8 @@ export function ConnectionField(props: { fields: Field[]; setting: string; leaf:
 
 /** Add (no `stored`) or change one connection. The key is typed, never shown: left empty, the one set stays. */
 function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: Field[]; onDone: (saved: boolean) => void }) {
-  const { stored } = props;
+  // As it was when the dialog opened: what a save says it read.
+  const [stored] = useState(props.stored);
   const adding = stored === undefined;
   // Add shows only while a source is missing, so `choices` is never empty here.
   const [source, setSource] = useState<Source>(stored?.source ?? props.choices[0]!);

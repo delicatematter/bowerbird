@@ -121,8 +121,16 @@ export function draftRead(read: SettingsDraft, key: string, value: unknown, orig
   if (Object.keys(read).some((k) => key.startsWith(`${k}.`))) return read;
   const next = Object.fromEntries(Object.entries(read).filter(([k]) => !k.startsWith(`${key}.`)));
   if (value === undefined ? original === undefined : same(value, original)) delete next[key];
-  else next[key] ??= original ?? null;
+  else if (!(key in next)) next[key] = original ?? null;
   return next;
+}
+
+/**
+ * `read` after a save of `sent`. A key sent and edited again meanwhile names nothing: the server may have written what
+ * was sent its own way.
+ */
+export function readLeft(read: SettingsDraft, sent: SettingsDraft): SettingsDraft {
+  return Object.fromEntries(Object.entries(read).filter(([key]) => !(key in sent)));
 }
 
 /** Keys one control writes together: the Relay switch sets both. */
