@@ -104,12 +104,6 @@ sudo chown -R 1000:1000 state secrets cache key
         There is a release a day. Instead of <code>latest</code> you can stay on a major version with <code>v0</code>, or
         on a minor one with <code>v0.5</code>. A single release, like <code>v0.5.0</code>, is kept for 90 days only.
       </p>
-      <p>
-        Setup checks that Bowerbird can hardlink qBittorrent's files. If it cannot, each file takes its space twice. Keep
-        downloads and media in one folder on one disk, mounted once. Run qBittorrent as the same user as Bowerbird, or in
-        the same group with umask 002. Change the files it already has too, with <code>chown</code> or
-        <code>chmod -R g+w</code>.
-      </p>
     </main>
   </body>
 </html>
