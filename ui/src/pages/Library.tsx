@@ -4,6 +4,7 @@ import { MAX_PAGE, call } from "../api";
 import { Empty, ErrorBox, Loading, NoMatches, type Loaded, useChoices, useLoad, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
 import { redirect, useLocation } from "../router";
+import { MetadataLine } from "../attribution";
 import type { ListedTitle, MediaPathId, TitleId, TitleListOutput } from "../types";
 import {
   KINDS,
@@ -304,6 +305,7 @@ function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | und
       </ul>
       {reading && <Loading />}
       {!reading && cards.length > 0 && <MoreOnScroll list={more} />}
+      {!reading && cards.length > 0 && <MetadataLine />}
     </section>
   );
 }
@@ -332,7 +334,10 @@ function OrganizeLibrary(props: Shared & { onDoctor: () => void; findings: () =>
       {listed.status === "failed" ? (
         <ErrorBox error={listed.error} />
       ) : whole && view ? (
-        <Organizer rows={whole} shown={view.shown} marks={marks} bar={props.bar} onDoctor={props.onDoctor} findings={props.findings} />
+        <>
+          <Organizer rows={whole} shown={view.shown} marks={marks} bar={props.bar} onDoctor={props.onDoctor} findings={props.findings} />
+          <MetadataLine />
+        </>
       ) : (
         <Loading />
       )}

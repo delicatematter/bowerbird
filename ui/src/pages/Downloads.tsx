@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
+import { MetadataLine } from "../attribution";
 import { useCancelDownload } from "../cancel-download";
 import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, sameRelease, When, toOperationError } from "../common";
 import { useDraft } from "../fields";
@@ -156,6 +157,7 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
         </table>
       </div>
       <MoreOnScroll list={list.scroll} />
+      <MetadataLine />
     </>
   );
 }

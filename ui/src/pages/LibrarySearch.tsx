@@ -7,6 +7,7 @@ import { actOnSearch, sayCanceled, searchActive, useLibrarySearch } from "../lib
 import { useNow } from "../live";
 import { say } from "../notice";
 import { PageHead } from "../page-head";
+import { MetadataLine } from "../attribution";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { Link, navigate, redirect } from "../router";
 import { TableRow } from "../table-row";
@@ -100,6 +101,7 @@ function Searched({ search }: { search: LibrarySearchGetOutput }) {
           ]}
         />
       )}
+      {found.length + not_searched.length > 0 && <MetadataLine />}
     </section>
   );
 }
