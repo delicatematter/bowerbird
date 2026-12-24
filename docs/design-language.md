@@ -129,8 +129,18 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `UnitInput` (`fields.tsx`), units in `units.ts`; `fittingUnit` picks the unit a value opens in, `menuUnits` what its menu offers. Checked: a unit in a placeholder fails.
 - **45. Units are words:** secs, mins, hrs, days, weeks, months, years, and `per min` for a rate of calls. The same unit reads the same on every page. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`).
   Code: `timeWord`, `timeAmount` (`units.ts`), `durationLabel`, `momentLabel` (`words.ts`). Checked: a one-letter unit after a number fails.
-- **44. An input's width never depends on its value or its range.** Every number box has one width, narrow. Every text box and menu has one width. An address or a path is long. In a card too narrow for a long box, such as setup's Radarr and Sonarr, the boxes fill the card so that they line up (first rule 9).
-  Code: `--number-box`, `--text-box` (`style.css`); `isLong` (`units.ts`) goes by the setting's key, example or default. A Tuner Level's row holds three numbers, so its boxes are one narrower width. Checked: a width of a field's own fails.
+- **44. An input's kind sets its width.** Its value, its range and its page never do. There are five kinds:
+
+  | Kind | Width | Which inputs |
+  |---|---|---|
+  | Number | 7 digits, or `Not set` | A number, with its unit after it |
+  | Text | 15rem | A name, an email, a user name, a password, a key, a Tag, and every menu |
+  | Long | 24rem | An address or a path |
+  | Search | 22rem | A search box, and a list's filter by name |
+  | Filter | 10.75rem | A box or a menu in the row `Filters` opens, which holds six |
+
+  An input is narrower only where its place is. In setup's Radarr and Sonarr cards, narrower than an address, the API key is as wide as the address so that they line up (first rule 9). A Tuner Level's row holds three numbers and two menus, so its boxes are narrower.
+  Code: `--number-box`, `--text-box`, `--long-box`, `--search-box`, `--filter-box`, all set in one block of `style.css`; `isLong` (`units.ts`) goes by the setting's key, example or default, and gives the class `text-long`. Checked: a width of a field's own fails.
 - **19. A password, key or token is the one Secret field.** It is empty when nothing is stored, and a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog.
   Code: `SecretBox` (`secret-box.tsx`), `SecretInput` (`fields.tsx`). Checked.
 - **20. A user name and a password are two plain fields in their rows** (`qbittorrent.username`, `qbittorrent.password`). Secrets are listed only under Advanced. No other list has a Secrets column.
@@ -246,7 +256,7 @@ Read this before touching ui/. Colors come from the theme the setting `appearanc
 | Row height | `--row-height` `--row-height-dense` | 44 40 px (dense: the Organizer) |
 | Control height | `--control` `--control-s` `--control-xs` | 40 32 24 px |
 | Page column | `--max` `--gutter` | 1600px; the space beside it |
-| Field width (rule 44) | `--number-box` `--text-box` | 7 digits; 15rem |
+| Field width (rule 44) | `--number-box` `--text-box` `--long-box` `--search-box` `--filter-box` | 7 digits; 15 24 22 10.75rem |
 | Show card plates | `--stack-step` | 7px: how far each plate sits out |
 | Layers | `--layer-under` `--layer-raised` `--layer-header` `--layer-popover` `--layer-dialog` `--layer-tooltip` `--layer-skip` | -1 1 2 40 50 60 70 |
 
@@ -412,5 +422,6 @@ What `design-check` lets through, each with its reason.
 | `scroll` | `code.path` | A path longer than its box |
 | `scroll` | `.source-editor` | Code, whose lines do not wrap |
 | `scroll` | `.organizer-scroll` `.organizer-foot` | The Organizer has a column per Profile and Media path |
-| `width` | `.toolbar input` `.toolbar.add-item input` `.search-for input` | A search box, not a setting |
-| `width` | `.tuner-levels select:not(.unit-menu)` | A Tuner Level's row (rule 44) |
+| `width` | `.search input` | It fills the header's search, which has the search width |
+| `width` | `.unit-input select.unit-menu` | A unit reads as a word, as wide as it is |
+| `width` | `.tuner-levels select:not(.unit-menu)` `.tuner-levels td:nth-child(3) select` | A Tuner Level's row (rule 44) |

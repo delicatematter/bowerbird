@@ -92,7 +92,7 @@ export function FilledPaths({ arr, saved, onSaved }: { arr: Arr; saved: unknown;
                     )}
                   </td>
                   <td data-label="Folder">
-                    <input type="text" aria-label={label} spellCheck={false} value={row.folder} onChange={(event) => type(at, event.target.value)} onBlur={() => check(folder)} />
+                    <input type="text" className="text-long" aria-label={label} spellCheck={false} value={row.folder} onChange={(event) => type(at, event.target.value)} onBlur={() => check(folder)} />
                     {errors.map((error) => (
                       <FieldError key={error.field + error.message}>{error.message}</FieldError>
                     ))}

@@ -532,7 +532,7 @@ function layoutFaults(file: string, rules: Rule[]): Found[] {
         const fault = (check: string, say: string) => [{ check, where: given.replace(/\s+/g, " "), at: `${file}:${line}`, say }];
         if (/^overflow(-x)?$/.test(property) && /^(auto|scroll)/.test(value)) return fault("scroll", "rule 31: no page scrolls sideways; use overflow-y, or list it");
         // One with a height is a checkbox.
-        if (/^(width|flex|flex-basis|inline-size)$/.test(property) && !rule.declarations.some((one) => one.property === "height") && /^(input|select)/.test(on) && !on.includes("::") && /\d(px|rem|em|ch)\b/.test(value)) return fault("width", "rule 44: a number box is --number-box wide, a text box or menu --text-box");
+        if (/^((min-|max-)?width|flex|flex-basis|inline-size)$/.test(property) && !rule.declarations.some((one) => one.property === "height") && /^(input|select)/.test(on) && !on.includes("::") && !/^((\d \d )?var\(--(number|text|long|search|filter)-box\)|none|0|1 1 0|0 1 auto)$/.test(value) && !(property === "max-width" && value === "100%")) return fault("width", "rule 44: an input is as wide as its kind: --number-box, --text-box, --long-box, --search-box or --filter-box");
         if (/^(max-|min-)?width$/.test(property) && compounds(first).length === 1 && tagOf(first) === "main" && !/^(100%|var\(--max\))$/.test(value)) return fault("page", "rule 55: every page is --max wide");
         if (/^(border|background)/.test(property) && /^\.(pill|kind)(?![\w-])/.test(on) && !/^(0|none)$/.test(value)) return fault("plain", "rule 12: only a thing that can be clicked has a border or a fill");
         return [];
@@ -543,7 +543,7 @@ function layoutFaults(file: string, rules: Rule[]): Found[] {
 
 test("design-check: rules 12, 17, 31, 44 and 55, the stylesheet's layout", () => {
   const of = (css: string) => layoutFaults("x.css", rulesOf(css)).map(({ check }) => check);
-  assert.deepEqual(of(".a { overflow: auto; } .b { overflow-y: auto; } .x select { width: 90px; } .x input { width: var(--number-box); } main { max-width: 60rem; } .pill { border: 1px solid var(--line); }"), ["scroll", "width", "page", "plain"]);
+  assert.deepEqual(of(".a { overflow: auto; } .b { overflow-y: auto; } .x select { width: 90px; } .y input { min-width: 100%; } .x input { width: var(--number-box); max-width: 100%; } main { max-width: 60rem; } .pill { border: 1px solid var(--line); }"), ["scroll", "width", "width", "page", "plain"]);
   holds(["scroll", "width", "page", "plain"], STYLES.flatMap(({ file, rules }) => layoutFaults(file, rules)));
   assert.ok(!/prefers-color-scheme/.test(read("src/style.css")), "rule 17: the dark theme only");
 });
