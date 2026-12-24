@@ -1,5 +1,6 @@
 // A few routes do not need a router library: the path, history.pushState and popstate.
 import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { loadsNewUi } from "./newer-ui";
 
 const CHANGE = "bowerbird:navigate";
 
@@ -17,6 +18,17 @@ let closing: (() => void) | null = null;
 /** The next popstate is a `go` the guard let through. */
 let passing = false;
 let shown = location.pathname + location.search;
+/** Set by a page that carries unsaved values from one address to the next, where `leaving` would ask. */
+let carrying = false;
+const running = document.querySelector('script[src^="/assets/"]')?.getAttribute("src") ?? undefined;
+
+/** Loads the address just moved to from the server, when that has a newer UI. */
+function reloaded(): boolean {
+  // `leaving` is still set when a person chose to leave without saving: a reload would make the browser ask again.
+  if (!loadsNewUi(running, leaving !== null || carrying)) return false;
+  location.reload();
+  return true;
+}
 
 // Registered before any page's listener, so a declined Back reaches none of them. The
 // browser has already moved; pushing the shown address back undoes it.
@@ -30,6 +42,7 @@ window.addEventListener("popstate", (event) => {
     return;
   }
   shown = location.pathname + location.search;
+  if (reloaded()) event.stopImmediatePropagation();
 });
 
 /** Returns the guard it replaced, so a form inside a page can put the page's back. */
@@ -46,6 +59,16 @@ export function setBackCloses(close: (() => void) | null): (() => void) | null {
   return before;
 }
 
+/** While `carried`, moving between pages keeps the running UI, and with it what the page holds. */
+export function useCarried(carried: boolean) {
+  useEffect(() => {
+    carrying = carried;
+    return () => {
+      carrying = false;
+    };
+  }, [carried]);
+}
+
 export function navigate(to: string) {
   if (leaving && !leaving(() => go(to))) return;
   go(to);
@@ -56,6 +79,7 @@ function go(to: string) {
   history.replaceState({ scroll: window.scrollY }, "");
   history.pushState(null, "", to);
   shown = location.pathname + location.search;
+  if (reloaded()) return;
   window.dispatchEvent(new Event(CHANGE));
   window.scrollTo(0, 0);
 }

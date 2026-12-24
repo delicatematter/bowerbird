@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, answerRefused, arrInput, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, libraryWith, missingHere, muchMore, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, carriesArr, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, libraryWith, missingHere, muchMore, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, outside: 0, absent: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -22,6 +22,19 @@ test("an import confirms every Profile shown, and names only the sources given",
   });
   const changed = arrInput({ ...arr, profiles: { radarr: { "4K": "any" }, sonarr: {} } }, "any");
   assert.deepEqual(changed.radarr_profiles, { "4K": "any" });
+});
+
+test("setup carries what is typed until Check, and what Check found until the Media paths are saved", () => {
+  const typed: Arr = { ...arr, found: undefined, given: { ...NO_ARR.given, sonarr: { url: "", api_key: "k" } } };
+  const rows: [string, Arr, boolean, boolean][] = [
+    ["nothing typed", NO_ARR, false, false],
+    ["typed", typed, false, true],
+    ["typed again after the Media paths", typed, true, true],
+    ["typed, then cleared", { ...NO_ARR, edited: { "sonarr.api_key": true } }, false, false],
+    ["checked", arr, false, true],
+    ["checked, Media paths saved", { ...typed, found: arr.found }, true, false],
+  ];
+  for (const [name, held, saved, carried] of rows) assert.equal(carriesArr(held, saved), carried, name);
 });
 
 test("each root folder starts at its own path, or at the Media path it goes to", () => {

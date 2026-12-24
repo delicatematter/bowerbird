@@ -11,9 +11,9 @@ import { IMPORTABLE } from "../import-rows";
 import { ImportScreen, importChanged } from "../import-screen";
 import { ARR_STEP_PATH, ASKED, STEPS, awaitSaved, heldByImport, importDone, importWaits, isPast, nextStep, stepAt, stepMark, stepPath, type Step } from "../onboarding";
 import { enterStays } from "../modal";
-import { navigate, redirect, useLocation } from "../router";
+import { navigate, redirect, useCarried, useLocation } from "../router";
 import { say, sayDone } from "../notice";
-import { NO_ARR, allScanned, type Arr } from "../setup-arr";
+import { NO_ARR, allScanned, carriesArr, type Arr } from "../setup-arr";
 import { ButtonPrimary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
 import { at } from "../tree";
@@ -61,6 +61,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const passed: ReadonlySet<Step> = new Set([...left, ...(state.status === "ready" ? state.value.passed : [])]);
   const imported = useLoad("import_get", loadImport, importRunChanged);
   const { done, read: known } = useStepsDone(state, imported, client, arr, passed);
+  useCarried(carriesArr(arr, !!done.paths));
   const step = stepAt(query, done, passed, ended);
   const title = STEPS.find((one) => one.step === step)?.title ?? "";
   // Named in the address, so a setting read or saved while the step is open never moves the page to another.

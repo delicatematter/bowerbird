@@ -166,6 +166,7 @@ pub(crate) fn router(
     )
     .merge(metrics)
     .merge(probes(store))
+    .layer(middleware::map_response(bowerbird_ui::name_ui))
     .layer(middleware::from_fn(track_requests))
 }
 
@@ -668,6 +669,41 @@ pub(crate) mod tests {
         for missing in ["/assets/missing.js", "/auth/nope"] {
             let (status, _) = send(&router, get(missing)).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+        }
+    }
+
+    /// A page is asked for anew at each load, and an answer names the UI, so an open tab
+    /// learns of a newer one.
+    #[tokio::test]
+    async fn a_page_is_never_kept_and_an_answer_names_the_ui() {
+        let dir = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir);
+        let get = async |path: &str| {
+            let request = Request::get(path).body(Body::empty()).unwrap();
+            router.clone().oneshot(request).await.unwrap()
+        };
+        let mut page = String::new();
+        for path in ["/", "/wants", "/index.html"] {
+            let answer = get(path).await;
+            assert_eq!(
+                answer.headers()[header::CACHE_CONTROL],
+                "no-cache",
+                "{path}"
+            );
+            let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+            page = String::from_utf8(body.unwrap().to_vec()).unwrap();
+        }
+        let answer = get("/auth/session").await;
+        let named = answer.headers().get("x-bowerbird-ui");
+        // A build without `ui/dist` serves a placeholder with no script.
+        assert_eq!(named.is_some(), page.contains("/assets/"));
+        if let Some(script) = named {
+            let script = script.to_str().unwrap();
+            assert!(page.contains(script), "{script}");
+            assert_eq!(
+                get(script).await.headers()[header::CACHE_CONTROL],
+                "public, max-age=31536000, immutable"
+            );
         }
     }
 

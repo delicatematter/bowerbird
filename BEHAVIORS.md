@@ -2609,6 +2609,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   The check for samples is not listed here. It decides which file of a download is the film, not whether the film is the right one.
   - Tests: `a_live_key_saved_restarts_nothing`; the engine test of each key, named in its statement
   - Code: `Matching` (`ui/src/pages/SettingsBlocks.tsx`); `MatchingSettings` (`bowerbird-engine/src/matching_settings.rs`)
+- **9.49** After an upgrade with a changed UI, an open tab loads the new UI the next time you go to another page or setup step. While a page holds changes you have not saved, it waits until you have saved or left them. A reload always gets the newest UI.
+  - Tests: `a_page_is_never_kept_and_an_answer_names_the_ui`; `a_built_ui_is_named_by_a_script_it_serves` (`crates/bowerbird-ui/src/lib.rs`); `ui/scripts/newer-ui.test.ts`; `ui/scripts/setup-arr.test.ts`
+  - Code: `serve`, `name_ui` (`bowerbird-ui/src/lib.rs`); `loadsNewUi` (`ui/src/newer-ui.ts`); `navigate`, `useCarried` (`ui/src/router.tsx`)
 
 ## 10. Not yet
 
