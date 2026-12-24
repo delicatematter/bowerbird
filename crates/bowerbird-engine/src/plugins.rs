@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::IndexerId;
@@ -54,13 +54,21 @@ pub type Indexers = dyn Fn() -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> + 
 
 /// Whether some Tracker in Config is used for the Title, for the store's Want reads.
 pub fn has_indexer(indexers: Arc<Indexers>) -> bowerbird_wants::want::HasIndexer {
-    Arc::new(move |title| used_for(&indexers(), title))
+    Arc::new(move |title| indexers().values().any(|indexer| indexer.used_for(title)))
 }
 
-/// Whether some of `indexers` is used for the Title: none is, with none in Config.
-pub(crate) fn used_for(
-    indexers: &BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>,
+/// The Trackers a search for the Title asks.
+pub(crate) fn searched_trackers(
+    indexers: &Indexers,
     title: &bowerbird_core::Title,
-) -> bool {
-    indexers.values().any(|indexer| indexer.used_for(title))
+) -> BTreeSet<IndexerId> {
+    (indexers().into_iter())
+        .filter(|(_, indexer)| indexer.searched_for(title))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Whether a search for the Title asks some Tracker in Config, for the store's Want reads.
+pub fn is_searched(indexers: Arc<Indexers>) -> bowerbird_wants::want::HasIndexer {
+    Arc::new(move |title| !searched_trackers(indexers.as_ref(), title).is_empty())
 }

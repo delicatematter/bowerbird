@@ -87,6 +87,7 @@ pub fn served() -> crate::want::Served {
     crate::want::Served {
         unplaceable_of: crate::want::all_placeable(),
         has_indexer: Arc::new(|_| true),
+        is_searched: Arc::new(|_| true),
         judged_of: nothing_judged(),
     }
 }

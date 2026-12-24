@@ -124,13 +124,17 @@ impl Tracker {
             .unwrap_or(SeedingRule::UNMANAGED)
     }
 
-    /// Whether it is searched for `title`, and its Feed counts for it. The Adapter's `search`
-    /// Kinds bound it (see [`kinds_used_for`]) and
-    /// `search_for` narrows them.
+    /// Whether its Feed counts for `title`. The Adapter's `search` Kinds bound it (see
+    /// [`kinds_used_for`]) and `search_for` narrows them.
     pub fn used_for(&self, title: &Title, searches: &[Kind]) -> bool {
         let rules = &self.search_for;
         kinds_used_for(searches).contains(&title.kind)
             && (rules.is_empty() || rules.iter().any(|r| r.matches(title)))
+    }
+
+    /// Whether it is searched for `title`: never on an Adapter with no `search`.
+    pub fn searched_for(&self, title: &Title, searches: &[Kind]) -> bool {
+        searches.contains(&title.kind) && self.used_for(title, searches)
     }
 
     pub fn points(&self, kind: Kind) -> i64 {
@@ -318,6 +322,9 @@ mod tests {
         assert!(!films.used_for(&film, &[Kind::Show]));
         assert!(!films.used_for(&show, &[Kind::Show]));
         assert!(films.used_for(&film, &[]), "a Feed-only adapter");
+        assert!(films.searched_for(&film, &[Kind::Film]));
+        assert!(!films.searched_for(&film, &[]), "a Feed-only adapter");
+        assert!(!films.searched_for(&show, &[Kind::Film, Kind::Show]));
     }
 
     /// BEHAVIORS.md 5.8: Unmanaged is the default, and a ratio or seed time saved under it is

@@ -448,7 +448,7 @@ impl Engine {
     async fn apply_library_search(&self) -> Result<Vec<Job>, OperationError> {
         let profiles = self.inner.plugins.profiles.clone();
         let (now, kinds) = (self.now(), self.kinds());
-        let indexers = (self.inner.plugins.indexers)();
+        let indexers = self.inner.plugins.indexers.clone();
         let started = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
@@ -469,10 +469,7 @@ impl Engine {
                         .into_iter())
                     .flatten()
                     .collect();
-                    let used = (indexers.iter())
-                        .filter(|(_, indexer)| indexer.used_for(&title))
-                        .map(|(id, _)| id.clone())
-                        .collect();
+                    let used = crate::plugins::searched_trackers(indexers.as_ref(), &title);
                     let subject = stored(&transaction, &title.id, None)?;
                     let searches = last_search::of_title(&transaction, &title.id)?;
                     for mut group in groups {
@@ -611,7 +608,7 @@ impl Engine {
             groups,
             searches,
         } = self.read_for_preview(title_id).await?;
-        let used = self.used_trackers(&subject.title);
+        let used = self.searched_trackers(&subject.title);
         let mut failed = BTreeSet::new();
         let mut owed = Vec::new();
         let mut first: Option<SearchWait> = None;

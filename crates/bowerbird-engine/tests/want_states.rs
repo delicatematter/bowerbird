@@ -276,6 +276,7 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
             world.mode,
         ),
         has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
+        is_searched: bowerbird_engine::is_searched(Arc::clone(&indexers)),
         judged_of: bowerbird_engine::judged_of(profiles()),
     };
     let mut registry = Registry::default();
@@ -354,6 +355,26 @@ async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value
         warned["title_want"]["state"].clone(),
         added["state"].clone(),
     ]
+}
+
+/// A Tracker with a Feed alone may still bring it, so it reads Missing, and says that nothing
+/// is searched.
+#[tokio::test]
+async fn a_want_only_a_feed_brings_reads_missing_and_not_searched() {
+    let world = World::new();
+    let feed_only = Arc::new(FakeFeed {
+        has_feed: true,
+        feed_only: true,
+        ..FakeFeed::default()
+    });
+    let registry = every_registry(&world, common::indexers(vec![("feed", feed_only as _)]));
+    let (want, _) = world
+        .matched_film("Quillon", 2019, "hd", PartState::Missing, None)
+        .await;
+    let got = call(&registry, "want_get", json!({"want_id": want.id})).await;
+    let want = &got["want"];
+    assert_eq!(want["state"], "missing", "{got:#}");
+    assert_eq!(want["not_searched"], "no_tracker", "{got:#}");
 }
 
 /// A canceled Want's search result offers the Scope its page's Ask again asks for.

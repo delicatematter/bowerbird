@@ -1416,7 +1416,7 @@ impl Engine {
         let library = self.judged_library().await?;
         let clock = self.search_clock(&library).await?;
         let used = |id: &TitleId| {
-            (library.titles.titles.get(id)).is_some_and(|title| indexer.used_for(title))
+            (library.titles.titles.get(id)).is_some_and(|title| indexer.searched_for(title))
         };
         let mut missing: Vec<WantedPart> = (library.missing.iter())
             .filter(|w| used(&w.part.title_id) && !clock.due(&w.part.id))
@@ -2190,6 +2190,7 @@ impl Engine {
         want::Served {
             unplaceable_of: self.unplaceable_of(),
             has_indexer: crate::plugins::has_indexer(Arc::clone(&plugins.indexers)),
+            is_searched: crate::plugins::is_searched(Arc::clone(&plugins.indexers)),
             judged_of: judged_of(plugins.profiles.clone()),
         }
     }
@@ -2734,7 +2735,7 @@ impl Engine {
             .filter_map(|title| {
                 let used: Vec<&IndexerId> = (indexers.iter())
                     .filter(|(_, indexer)| reached(indexer.as_ref(), asks))
-                    .filter(|(_, indexer)| indexer.used_for(title))
+                    .filter(|(_, indexer)| indexer.searched_for(title))
                     .map(|(id, _)| id)
                     .collect();
                 if used.is_empty() {
@@ -4645,7 +4646,7 @@ impl Engine {
                         Asker::FollowedJob => reached(indexer.as_ref(), Asks::Followed),
                         Asker::Job | Asker::PickRelease => true,
                     };
-                    asked && indexer.used_for(title)
+                    asked && indexer.searched_for(title)
                 })
                 .collect()
         } else {
@@ -9625,7 +9626,7 @@ fn queries_after(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Untracked {
     NoTracker,
-    /// Every Tracker used for it waits for its limits; this wait ends first.
+    /// Every Tracker searched for it waits for its limits; this wait ends first.
     Waits(SearchWait),
 }
 

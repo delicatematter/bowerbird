@@ -2682,6 +2682,7 @@ mod tests {
             served: Served {
                 unplaceable_of: want::all_placeable(),
                 has_indexer: Arc::new(|_| true),
+                is_searched: Arc::new(|_| true),
                 judged_of: judging(None),
             },
             judging,
@@ -2838,6 +2839,7 @@ mod tests {
             served: Served {
                 unplaceable_of: want::all_placeable(),
                 has_indexer: Arc::new(|_| true),
+                is_searched: Arc::new(|_| true),
                 judged_of: judging(None),
             },
             judging,
@@ -3008,6 +3010,7 @@ mod tests {
             served: Served {
                 unplaceable_of: want::all_placeable(),
                 has_indexer: Arc::new(|_| true),
+                is_searched: Arc::new(|_| true),
                 judged_of: judging(None),
             },
             judging,
@@ -3239,6 +3242,7 @@ mod tests {
             served: Served {
                 unplaceable_of: unplaceable_of(library_config, bowerbird_core::Mode::Active),
                 has_indexer: Arc::new(|_| true),
+                is_searched: Arc::new(|_| true),
                 judged_of: judging(None),
             },
             judging,
@@ -3397,6 +3401,7 @@ mod tests {
                 served: Served {
                     unplaceable_of: unplaceable_of(library_config, bowerbird_core::Mode::Active),
                     has_indexer: Arc::new(|_| true),
+                    is_searched: Arc::new(|_| true),
                     judged_of: judging(None),
                 },
                 judging,

@@ -336,6 +336,7 @@ impl World {
                     self.mode,
                 ),
                 has_indexer: Arc::new(|_| true),
+                is_searched: Arc::new(|_| true),
                 judged_of,
             },
             &(Arc::new(|_: &bowerbird_core::Title| bowerbird_profiles::TrackerOrder::default())

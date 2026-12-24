@@ -228,7 +228,7 @@ impl ReadOnlyMediaPath {
 /// The Trackers' rungs for a Title now. The engine area gives it: Trackers live in Config.
 pub type TrackerOrderOf = Arc<dyn Fn(&Title) -> TrackerOrder + Send + Sync>;
 
-/// Whether some Tracker in Config now is used for the Title. The engine area gives it, as
+/// Whether some Tracker in Config now serves the Title, as [`Served`] says. The engine area gives it, as
 /// [`TrackerOrderOf`].
 pub type HasIndexer = Arc<dyn Fn(&Title) -> bool + Send + Sync>;
 
@@ -312,7 +312,10 @@ pub type JudgedOf = Arc<
 #[derive(Clone)]
 pub struct Served {
     pub unplaceable_of: UnplaceableOf,
+    /// Used for it, a Tracker with a Feed alone too.
     pub has_indexer: HasIndexer,
+    /// A search asks some Tracker: not one with a Feed alone.
+    pub is_searched: HasIndexer,
     pub judged_of: JudgedOf,
 }
 
@@ -1930,9 +1933,8 @@ fn with_state_of_page(
         want.progress = progress(activity, &judged);
         let unplaceable = unplaceable_by_title.remove(&want.title.id);
         let read_only = unplaceable.as_ref().and_then(Unplaceable::read_only);
-        let has_indexer = (served.has_indexer)(&want.title);
         let facts = WantFacts {
-            no_tracker: !has_indexer,
+            no_tracker: !(served.has_indexer)(&want.title),
             not_loaded: matches!(unplaceable, Some(Unplaceable::NotLoaded(_))),
             read_only: read_only.is_some(),
             no_place: matches!(unplaceable, Some(Unplaceable::NoMediaPath(_))),
@@ -1953,7 +1955,7 @@ fn with_state_of_page(
             .filter(|_| want.state == WantState::ReadOnly)
             .map(|media_path| media_path.media_path_id.clone());
         detail.not_searched = NotSearched::of(
-            has_indexer,
+            (served.is_searched)(&want.title),
             want.matched,
             unplaceable.as_ref().map(Unplaceable::not_searched),
         );

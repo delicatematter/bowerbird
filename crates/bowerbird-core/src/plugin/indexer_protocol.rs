@@ -42,8 +42,12 @@ pub trait IndexerProtocol: Send + Sync {
     /// Whether the worker follows this Indexer's Feed. One without is asked only by an ask or a first search.
     fn has_feed(&self) -> bool;
 
-    /// Whether it is searched for `title`, and its Feed's Releases count for it.
+    /// Whether its Feed's Releases count for `title`.
     fn used_for(&self, title: &Title) -> bool;
+
+    /// Whether a search for `title` asks it: used for it, and its site has a search. One with
+    /// a Feed alone is never asked, nor counted as asked.
+    fn searched_for(&self, title: &Title) -> bool;
 
     /// The points it adds to a Release of a Title of `kind`.
     fn points(&self, kind: Kind) -> i64;
