@@ -97,7 +97,7 @@ function Ended({ paths, posters, taking }: { paths: MediaPathStatus[]; posters: 
       {posters && titles.length > 0 && (
         <ul className="grid one-line">
           {titles.map((one) => (
-            <TitleCard key={one.title.id} summary={one} />
+            <TitleCard key={one.title.id} summary={one} noTrackerYet />
           ))}
         </ul>
       )}

@@ -1835,8 +1835,9 @@ td .field-error {
   }
 
   /* Its edge is a shadow, which color off drops. */
-  .notice {
-    outline: 1px solid CanvasText;
+  .notice,
+  .dialog:not(.dialog-waiting) {
+    outline: 1px solid CanvasText !important;
   }
 
   /* Opted out of the text's backplate, which is Canvas and would hide Canvas text. */
@@ -1917,6 +1918,44 @@ td .field-error {
   .fold .caret {
     forced-color-adjust: none;
     border-left-color: CanvasText !important;
+  }
+
+  /* The film drawings and the spinner: the mode leaves an SVG's own colors, which may be the page's. */
+  .film-dark,
+  .reel-done > circle {
+    fill: Canvas !important;
+  }
+
+  .reel-film,
+  .strip-frame > rect {
+    fill: CanvasText !important;
+    fill-opacity: 1 !important;
+  }
+
+  .reel-strip,
+  .reel-rim,
+  .reel-done > :is(circle, path) {
+    stroke: CanvasText !important;
+  }
+
+  .reel-holes {
+    stroke: Canvas !important;
+  }
+
+  /* Read on the wound film and on the empty reel alike. */
+  .reel-spoke {
+    stroke: GrayText !important;
+  }
+
+  .reel-hub,
+  .strip-film,
+  .strip-part {
+    fill: GrayText !important;
+  }
+
+  /* The color of the words around it: a button's, or a picked row's turned over. */
+  .spinner svg {
+    fill: currentColor !important;
   }
 
   /* The logo is a picture: the mode would drop its gradients and leave nothing. */
@@ -6053,11 +6092,6 @@ li.skipped .setup-step-word {
     align-content: start;
   }
 
-  /* The buttons stand at the bottom, as under what takes its place. */
-  .title-preview > .calculating {
-    margin-bottom: auto;
-  }
-
   .add-dialog > .actions {
     bottom: 0;
     margin: 0 -16px -16px;
@@ -7428,13 +7462,12 @@ table.file-copies .file-copies-path {
   width: min(1040px, 100%);
 }
 
-.preview-dialog > p {
-  min-height: 72px;
+.preview-dialog p {
   margin: 0;
 }
 
 .preview-replacements {
-  max-height: 310px;
+  min-height: 8rem;
   border-bottom: 1px solid var(--line-strong);
 }
 
@@ -7495,12 +7528,40 @@ table.file-copies .file-copies-path {
   justify-content: flex-end;
 }
 
-/* What takes its place is as tall at the least, so no button moves up (rule 34). */
+/* A Preview's body is as tall while it calculates as after, so its answer moves no button (rule 34). On a phone it
+   fills the screen. */
+@media (width > 40rem) {
+  .dialog:is(.title-preview, .organizer-dialog) > .dialog-scroll {
+    flex: 0 1 320px;
+  }
+
+  .dialog.preview-dialog > .dialog-scroll {
+    flex: 0 1 380px;
+  }
+
+  .dialog.go-active > .dialog-scroll {
+    flex: 0 1 440px;
+  }
+}
+
+.dialog:is(.title-preview, .go-active) > .dialog-scroll {
+  align-content: start;
+}
+
+/* Only the list in it scrolls: what stands under the list stays in view. */
+.dialog:is(.organizer-dialog, .preview-dialog) > .dialog-scroll {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog:is(.organizer-dialog, .preview-dialog) > .dialog-scroll > :not(.apply-list, .preview-replacements) {
+  flex: none;
+}
+
 .calculating {
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  min-height: 72px;
   margin: 0;
   color: var(--dim);
 }
@@ -7516,7 +7577,6 @@ table.file-copies .file-copies-path {
 
 .apply-list {
   min-height: 72px;
-  max-height: 60vh;
   overflow-y: auto;
 }
 

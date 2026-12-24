@@ -72,30 +72,32 @@ export function PreviewDialog({ plan, error, onSave, onCancel }: { plan?: Plan; 
       <div className="dialog-head">
         <h2>{PREVIEW_WORDS.title}</h2>
       </div>
-      {rows ? (
-        rows.length > 0 ? (
-          <ActionList
-            groups={rows.map(({ key, head, figure }) => ({
-              key,
-              head: (
-                <>
-                  {head}
-                  {tipText(`preview.${key}`) && <Help about={head} tip={`preview.${key}`} />}
-                </>
-              ),
-              figures: [figure],
-            }))}
-          />
+      <div className="dialog-scroll">
+        {rows ? (
+          rows.length > 0 ? (
+            <ActionList
+              groups={rows.map(({ key, head, figure }) => ({
+                key,
+                head: (
+                  <>
+                    {head}
+                    {tipText(`preview.${key}`) && <Help about={head} tip={`preview.${key}`} />}
+                  </>
+                ),
+                figures: [figure],
+              }))}
+            />
+          ) : (
+            <p>{PREVIEW_WORDS.nothing}</p>
+          )
+        ) : error ? (
+          <ErrorBox error={error} />
         ) : (
-          <p>{PREVIEW_WORDS.nothing}</p>
-        )
-      ) : error ? (
-        <ErrorBox error={error} />
-      ) : (
-        <Calculating />
-      )}
-      {replacements.length > 0 && <Replacements replacements={replacements} />}
-      {starts && <StartSearches on={search} onChange={setSearch} />}
+          <Calculating />
+        )}
+        {replacements.length > 0 && <Replacements replacements={replacements} />}
+        {starts && <StartSearches on={search} onChange={setSearch} />}
+      </div>
       <div className="actions">
         <ButtonPrimary disabled={!plan} onClick={() => onSave(starts && search)}>
           Save

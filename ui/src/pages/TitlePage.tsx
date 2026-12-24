@@ -271,7 +271,7 @@ function Drafted({ got }: { got: TitleGetOutput }) {
         <TitlePreviewDialog plan={previewing.plan} refused={previewing.refused} settings={previewing.plan ? settingsOf(got, previewing.of, previewing.plan, aim) : []}
           // As the Release line: a running Download or a picked Release stands there instead.
           looks={!previewing.plan || previewing.of.release || got.downloads.length > 0 ? undefined : draftedWords(got, previewing.of, previewing.plan.looks, fits)}
-          film={film} copies={previewing.of.move?.copies} onSave={() => answer(true)} onCancel={() => answer(false)} />
+          deletes={Object.values(previewing.of.seasons ?? {}).some((season) => season.delete)} film={film} copies={previewing.of.move?.copies} onSave={() => answer(true)} onCancel={() => answer(false)} />
       )}
       {panel && "pick" in panel && (
         <TitlePick

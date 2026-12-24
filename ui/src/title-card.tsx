@@ -25,6 +25,8 @@ type CardProps = {
   to?: string;
   /** The metadata source found nothing for it: its state reads No match. */
   noMatch?: boolean;
+  /** In setup's Scan step, before the Trackers: No Tracker goes unsaid. */
+  noTrackerYet?: boolean;
 };
 
 export function TitleCard(props: CardProps) {
@@ -37,7 +39,7 @@ function DownloadingCard({ summary, ...rest }: CardProps) {
   return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} {...rest} />;
 }
 
-function Card({ summary, to, noMatch }: CardProps) {
+function Card({ summary, to, noMatch, noTrackerYet }: CardProps) {
   const { title, downloads } = summary;
   const { parts_available: available, parts_out_all: out, parts_unreleased: unreleased } = summary;
   const film = title.kind === "film";
@@ -53,7 +55,7 @@ function Card({ summary, to, noMatch }: CardProps) {
   const frames = countedFrames(out, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
   const state = noMatch ? { word: NO_MATCH_LABEL, tone: STATES.needs_pick.tone } : titleState(summary);
   // Held goes unsaid.
-  const pill = state.word !== STATES.available.word;
+  const pill = state.word !== STATES.available.word && !(noTrackerYet && state === STATES.no_tracker);
   const gate = useRef<HTMLDivElement>(null);
   const plates = usePlates(gate, film ? undefined : title.poster);
   return (
