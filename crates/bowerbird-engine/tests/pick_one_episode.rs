@@ -86,14 +86,14 @@ impl Harness {
     }
 
     /// Fernhollow wanted for these episodes of season 1, the rest left out by hand,
-    /// searched; its `want_get` answer.
+    /// searched; its `title_read` answer.
     async fn wanted(&self, episodes: &[u32]) -> Value {
         let input = json!({
             "kind": "show", "name": "Fernhollow", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "uhd",
             "scope": {"selection": {"seasons": [1]}, "future": false},
         });
-        let added = self.call("want_add", input).await;
+        let added = self.call("title_create", input).await;
         let want_id = serde_json::from_value(added["id"].clone()).unwrap();
         let kept: Vec<_> = episodes.iter().map(|number| (1, *number)).collect();
         let listed = self.listed.clone();
@@ -102,12 +102,13 @@ impl Harness {
         for minute in 0..3 {
             self.run(start + minute * MINUTE).await;
         }
-        self.call("want_get", json!({"want_id": added["id"]})).await
+        self.call("title_read", json!({"want_id": added["id"]}))
+            .await
     }
 
     async fn season_list(&self, title_id: &Value) -> Vec<Value> {
         let input = json!({"title_id": title_id, "season": 1});
-        let listed = self.call("release_list", input).await;
+        let listed = self.call("title_list_releases", input).await;
         listed["releases"].as_array().unwrap().clone()
     }
 }
@@ -185,7 +186,7 @@ async fn a_pick_answers_the_episodes_it_brings_back() {
         h.tracker.find(vec![release(E1_UHD), release(PACK_UHD)]);
         h.season_list(&title_id).await;
         let input = json!({"title_id": title_id, "release_name": name});
-        let taken = h.call("want_search", input).await;
+        let taken = h.call("title_set_pick", input).await;
         assert_eq!(taken["widened"], widened, "{name}: {taken:#?}");
     }
 }

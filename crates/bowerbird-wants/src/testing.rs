@@ -20,7 +20,7 @@ pub fn keep_nowhere() -> KeepReadOnly {
     Arc::new(|_, _| Ok(()))
 }
 
-/// Refuses what only the engine does: for a test whose want_add never names a new Profile
+/// Refuses what only the engine does: for a test whose title_create never names a new Profile
 /// for a Want nor reopens a done one. The engine's [`crate::want::AskAgainOf`] needs a
 /// running engine.
 pub fn no_ask_again() -> crate::want::AskAgainOf {

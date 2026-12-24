@@ -6,17 +6,9 @@ import { FileCompared } from "./comparison";
 import { Confirm, useConfirm } from "./confirm";
 import { TableRow } from "./table-row";
 import { searchedNothing } from "./title-head";
-import type { OperationError, Part, Refusal, RefusalClearInput, RefusalClearOutput, RefusalListOutput, Title, Want, WantSearchOutput } from "./types";
+import type { OperationError, Part, Refusal, TitleClearRefusalsOutput, TitleListRefusalsOutput, Title, Want } from "./types";
 import { offers } from "./want-actions";
 import { episodesLabel, partNumbers, reasonWords } from "./words";
-
-/** Clears each Refusal asked, one or every one of a Part, then searches the Want. */
-async function clearAndSearch(clears: RefusalClearInput[], want: Want): Promise<string | undefined> {
-  for (const clear of clears) {
-    await call<RefusalClearOutput>("refusal_clear", clear);
-  }
-  return searchedNothing(await call<WantSearchOutput>("want_search", { want_id: want.id }));
-}
 
 /** Refusals by Release name, as Decide matches them, newest first. */
 function byRelease(refusals: Refusal[]): [Refusal, ...Refusal[]][] {
@@ -40,8 +32,8 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
   const [nothing, setNothing] = useState<string>();
   const ids = parts.map((part) => part.id).join(",");
   const loaded = useLoad(
-    `refusal_list:${titleId}:${ids}`,
-    () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [], seeding: [] })),
+    `title_list_refusals:${titleId}:${ids}`,
+    () => (ids ? call<TitleListRefusalsOutput>("title_list_refusals", { title_id: titleId }) : Promise.resolve({ refusals: [], seeding: [] })),
     (change) =>
       (change.kind === "event" && ["release_refused", "refusal_cleared", "download_replaced"].includes(change.event.name)) ||
       (change.kind === "nudge" && change.nudge.name === "job"),
@@ -73,11 +65,9 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
     setBusy(true);
     setError(undefined);
     setNothing(undefined);
-    const clears = row
-      ? row.map((refusal) => ({ part_id: refusal.part_id, refusal_id: refusal.id }))
-      : [...new Set(mine.map((refusal) => refusal.part_id))].map((part_id) => ({ part_id }));
+    const refusal_ids = (row ?? mine).map((refusal) => refusal.id);
     try {
-      setNothing(await clearAndSearch(clears, want));
+      setNothing(searchedNothing(await call<TitleClearRefusalsOutput>("title_clear_refusals", { title_id: titleId, refusal_ids })));
     } catch (e: unknown) {
       setError(toOperationError(e));
     } finally {

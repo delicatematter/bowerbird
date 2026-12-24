@@ -39,7 +39,7 @@ import type {
   ClientState,
   ConfigAction,
   DatedPart,
-  TitleGetOutput,
+  TitleReadOutput,
   DecidedBy,
   DownloadProgress,
   DownloadSummary,
@@ -271,7 +271,7 @@ export const wholeCountOf = (n: number, one: string): string => `${wholeNumber(n
 /** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Removing a Title asks this wherever it is offered, from `title_remove`'s plan. With no plan, no files sentence. */
+/** Removing a Title asks this wherever it is offered, from `title_delete`'s plan. With no plan, no files sentence. */
 export function removeWords(plan: { files: number; deletes_files: boolean }, wanted: boolean): string {
   const one = plan.files === 1;
   const its = one ? "its file" : `its ${plan.files} files`;
@@ -361,7 +361,7 @@ export const barredBy = (why: NotSearched | null | undefined): NotSearched | und
   why && why !== "quota_spent" && why !== "rate_limited" && why !== "canceled" ? why : undefined;
 
 /** Whether a better file is looked for in this one's place: never while its Title is Locked. */
-export const seeksBetter = (title: Pick<TitleGetOutput["title"], "locked">, file: Pick<TitleFile, "wants_better">): boolean => file.wants_better && !title.locked;
+export const seeksBetter = (title: Pick<TitleReadOutput["title"], "locked">, file: Pick<TitleFile, "wants_better">): boolean => file.wants_better && !title.locked;
 
 /**
  * A Title page's Release line with no Download: what is looked for. `fits`: its files against their target, as the size
@@ -369,7 +369,7 @@ export const seeksBetter = (title: Pick<TitleGetOutput["title"], "locked">, file
  * why nothing can be searched.
  */
 export function releaseWords(
-  got: Pick<TitleGetOutput, "title" | "want" | "want_state" | "media_files">,
+  got: Pick<TitleReadOutput, "title" | "want" | "want_state" | "media_files">,
   parts: DatedPart[],
   fits: "over" | "under" | "on" | undefined,
   now: number,
@@ -406,12 +406,12 @@ export function outWords(part: DatedPart | undefined, now: number, dated = false
   return ahead ? `${name} ${dated ? `${dateLabel(date)}, ` : ""}${ahead}` : undefined;
 }
 
-type Running = Pick<TitleGetOutput, "media_files"> & { downloads: DownloadProgress[] };
+type Running = Pick<TitleReadOutput, "media_files"> & { downloads: DownloadProgress[] };
 
 const fetched = (downloads: DownloadProgress[]): Set<string> => new Set(downloads.flatMap((download) => download.part_ids));
 
 /** What stands under a Title page's state: how far its Download is, or when a film comes out. */
-export function stateNote(got: Running & Pick<TitleGetOutput, "title">, parts: DatedPart[], now: number): string | undefined {
+export function stateNote(got: Running & Pick<TitleReadOutput, "title">, parts: DatedPart[], now: number): string | undefined {
   const downloads = got.downloads.filter((download) => !download.stopping);
   const [first] = downloads;
   if (!first) return !isShow(got.title.kind) && got.media_files.length === 0 ? outWords(parts[0], now, true) : undefined;
@@ -2147,7 +2147,7 @@ export function titleState(
 /** A Download as a page draws it: the client's figures, with the stream's age when it has one. */
 export type DownloadShown = Omit<DownloadProgress, "part_ids" | "reported_at"> & { reported_at?: string };
 
-/** What `downloadWord` reads: a Download as `title_get`, `job_list` and `download_list` serve it. */
+/** What `downloadWord` reads: a Download as `title_read`, `job_list` and `download_list` serve it. */
 export type DownloadWordOf = Pick<DownloadProgress, "state" | "stopping" | "stuck"> & Partial<Pick<DownloadSummary, "moving">>;
 
 /** Complete, on its way into the Library. Only `download_list` lists others that are complete, so only it serves `moving`. */

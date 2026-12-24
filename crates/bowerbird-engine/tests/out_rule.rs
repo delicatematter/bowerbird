@@ -1,5 +1,5 @@
-//! BEHAVIORS.md 6.6: one rule says whether a Part is out. `title_lookup`,
-//! `release_list` and `title_get` answer the same for a stored Part, an undated one, one
+//! BEHAVIORS.md 6.6: one rule says whether a Part is out. `metadata_lookup`,
+//! `title_list_releases` and `title_read` answer the same for a stored Part, an undated one, one
 //! airing today and a special.
 #![allow(
     clippy::unwrap_used,
@@ -94,15 +94,15 @@ impl Harness {
         common::call(&self.registry, name, input).await
     }
 
-    /// `title_lookup`'s `out`, in source order.
+    /// `metadata_lookup`'s `out`, in source order.
     async fn looked_up(&self) -> Value {
         let looked = self
-            .call("title_lookup", json!({"kind": "show", "tmdb_id": SHOW}))
+            .call("metadata_lookup", json!({"kind": "show", "tmdb_id": SHOW}))
             .await;
         looked["out"].clone()
     }
 
-    /// `release_list`'s `out` for each episode, in source order.
+    /// `title_list_releases`'s `out` for each episode, in source order.
     async fn listed(&self) -> Value {
         let mut out = Vec::new();
         for (season, episode) in [(1, 1), (1, 2), (1, 3), (0, 1)] {
@@ -110,16 +110,16 @@ impl Harness {
                 "kind": "show", "ids": {"tmdb_id": SHOW}, "profile_id": "hd",
                 "season": season, "episode": episode,
             });
-            out.push(self.call("release_list", input).await["out"].clone());
+            out.push(self.call("title_list_releases", input).await["out"].clone());
         }
         Value::Array(out)
     }
 
-    /// `title_get`'s `out` for each episode, in source order.
+    /// `title_read`'s `out` for each episode, in source order.
     async fn counted(&self, title_id: &TitleId) -> Value {
         let got = self
             .call(
-                "title_get",
+                "title_read",
                 json!({"title_id": title_id, "seasons": [0, 1]}),
             )
             .await;
@@ -155,9 +155,9 @@ impl Harness {
             "kind": "show", "name": "Marrowby", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "hd",
         });
-        let added = self.call("want_add", input).await;
-        let input = json!({"want_id": added["id"], "tmdb_id": SHOW});
-        self.call("want_match", input).await;
+        let added = self.call("title_create", input).await;
+        let input = json!({"title_id": added["title"]["id"], "match_ids": {"tmdb_id": SHOW}});
+        self.call("title_update", input).await;
         serde_json::from_value(added["title"]["id"].clone()).unwrap()
     }
 

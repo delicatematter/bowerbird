@@ -47,7 +47,7 @@ text_enum! {
 }
 
 /// What a Decide that took nothing saw: the failed `choose` step's detail, and what
-/// `want_get` and `want_list` answer for a Want's missing Parts.
+/// `title_read` and `title_list_wanted` answer for a Want's missing Parts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Missed {
     pub job_id: JobId,

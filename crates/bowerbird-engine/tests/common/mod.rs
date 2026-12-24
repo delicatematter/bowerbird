@@ -287,7 +287,7 @@ impl World {
         self.registry_picking(profiles, engine, &engine.pick_of())
     }
 
-    /// [`World::registry_with`], with want_add's picks going through `pick_of`.
+    /// [`World::registry_with`], with title_create's picks going through `pick_of`.
     pub fn registry_picking(
         &self,
         profiles: &Profiles,

@@ -516,7 +516,7 @@ pub(crate) mod tests {
             let (status, body) = send(&router, request).await;
             assert_eq!(status, StatusCode::OK, "{path}: {body}");
         }
-        for path in ["/api/v1/operations/want_add", "/api/v2"] {
+        for path in ["/api/v1/operations/title_create", "/api/v2"] {
             let request = Request::post(path)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from("{}"))

@@ -40,13 +40,13 @@ A name is unique only on one Tracker, so the Tracker is in the hash. The same up
 ## One Title, one Want
 
 ### A Title row from the moment a Want is added
-**Chose:** `want_add` reuses the same Title (next entry) or creates one from the name, year and Kind given. The Want is not `matched` until a metadata source confirms it. A match moves the Want onto an older Title its metadata names and drops the empty one.
+**Chose:** `title_create` reuses the same Title (next entry) or creates one from the name, year and Kind given. The Want is not `matched` until a metadata source confirms it. A match moves the Want onto an older Title its metadata names and drops the empty one.
 **Over:** a nullable `want.title_id` with the request text on the Want.
 **Because:** there is one join path and no missing Title anywhere. Matching only fills in or merges the Title.
 **Revisit if:** duplicate Titles appear that merging cannot clean up.
 
 ### One test for "the same Title"
-**Chose:** `is_same` in `want.rs`, for `want_add`, match and `library_scan`:
+**Chose:** `is_same` in `want.rs`, for `title_create`, match and `library_scan`:
 1. A TMDB, IMDb or TVDB id both sides carry decides alone.
 2. Without one, the year must be equal and the names must be equal under `bowerbird_core::title::comparable_without_year`, which drops a trailing "(2018)" that repeats the year. A show's year counts only when both sides have one.
 3. Show Kinds count as one.
@@ -61,7 +61,7 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 **Revisit if:** remade shows whose folders carry no year get merged.
 
 ### One Want per Title
-**Chose:** a `UNIQUE` `want.title_id`. `want_add` for a Title with a Want widens its Scope to the union of the old and the asked, and changes the Title's Profile. That reopens a done or canceled Want. Widening only moves Parts out of `skipped`. A match applies the Want's Scope to every Part the Title already has. A match onto a Title that already has a Want is refused.
+**Chose:** a `UNIQUE` `want.title_id`. `title_create` for a Title with a Want widens its Scope to the union of the old and the asked, and changes the Title's Profile. That reopens a done or canceled Want. Widening only moves Parts out of `skipped`. A match applies the Want's Scope to every Part the Title already has. A match onto a Title that already has a Want is refused.
 **Over:** several Wants whose Scopes add up per Part.
 **Because:** Part state, Scope included, is per Title ([below](#scope-is-stored-as-part-states)). Adding up Scopes would need to know when each Part was announced to each Want. A Want not yet matched, with no ids or a misspelled name, shows to be the same only at the match, so the match refuses there and the reason waits for an answer.
 **Revisit if:** people want two Profiles for one film or show.
@@ -69,7 +69,7 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 ### New episodes join the one Want
 **Chose:** `future` is stored on the Want. A Want whose Scope may still grow (`Scope::closed`) stays while everything is held, and a refresh adds the new Parts to it. A Title with no Want takes no new Part.
 - A done Want stays, and so does a canceled one. A canceled one's Scope is empty (`Scope::nothing`), its held Parts stay `available` and the rest go `skipped`.
-- A Want deleted before Wants stayed answers `want_get` from its last `want_fulfilled` or `want_canceled`.
+- `title_read` finds the Title of a Want deleted before Wants stayed by that Want's id, from its last `want_fulfilled` or `want_canceled`.
 - The Profile stays on the Title. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
 
 **Over:** `follow` on the Title, with a new Want for each batch of new episodes.
@@ -98,7 +98,7 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 ## The end of a Want
 
 ### Done is read; `done_at` marks it for SQL
-**Chose:** a Want reads In Library from its Scope, Parts and the Title's `status` at read (`WantState::of`). `fulfill` sets `WantRecord.done_at`, logging `want_fulfilled`, and clears it, logging `want_changed` `reopened`. SQL reads open Wants by it (`open_want!`: no `done_at`, and a Scope that is not empty): `want_list`, the `bowerbird_wants` gauges, Retention, `still_wanted` and the match loop. So done ones lag until the next `fulfill`. A Part the source dropped is a flag on the Part (`dropped`), set and cleared by each refresh.
+**Chose:** a Want reads In Library from its Scope, Parts and the Title's `status` at read (`WantState::of`). `fulfill` sets `WantRecord.done_at`, logging `want_fulfilled`, and clears it, logging `want_changed` `reopened`. SQL reads open Wants by it (`open_want!`: no `done_at`, and a Scope that is not empty): `title_list_wanted`, the `bowerbird_wants` gauges, Retention, `still_wanted` and the match loop. So done ones lag until the next `fulfill`. A Part the source dropped is a flag on the Part (`dropped`), set and cleared by each refresh.
 **Over:** a stored state; marking a dropped Part `skipped`.
 **Because:** a stored state goes stale whenever a Part, the status or the Scope moves. A stale `done_at` only delays an Event and a list. `skipped` means outside the Scope, and the next `apply_scope` would move it back.
 **Revisit if:** something must act the moment a Want becomes done, outside the callers of `fulfill`.
@@ -110,13 +110,13 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 **Revisit if:** Warnings pile up unanswered and need expiry.
 
 ### Removing a Title deletes its files by default
-**Chose:** `title_remove` marks the Title `removed_at`, cancels its Want, hides it and stops scans adopting it again. Its media files are deleted unless `storage.delete_files_of_removed_titles` is off (default on). Shadow refuses a removal that deletes. `want_add` for the Title clears the mark.
+**Chose:** `title_delete` marks the Title `removed_at`, cancels its Want, hides it and stops scans adopting it again. Its media files are deleted unless `storage.delete_files_of_removed_titles` is off (default on). Shadow refuses a removal that deletes. `title_create` for the Title clears the mark.
 **Over:** deleting the rows; keeping files by default and asking per removal.
 **Because:** deleting rows would let the next scan adopt the files again. People who remove a Title expect the space back, and one setting beats a question on every removal. The Guard still refuses files it cannot prove are the Title's.
 **Revisit if:** a removal deletes a file someone wanted.
 
 ### "Locked" is a flag beside the Profile
-**Chose:** `title.locked`: no upgrades, as BEHAVIORS.md 2.10 defines it. `title_set` sets the Profile and Locked apart, each leaving the other, so the Title page shows two controls. `title.locked_chosen` marks one a person set, which an Import then leaves alone. `want_add` keeps it, because an ask names Parts and a Profile, not whether held files may be replaced. An Import sets it only for what Radarr or Sonarr hold unmonitored, with no Profile ([import.md](import.md)).
+**Chose:** `title.locked`: no upgrades, as BEHAVIORS.md 2.10 defines it. `title_set_profile` sets the Profile and `title_update` Locked, each leaving the other, so the Title page shows two controls. `title.locked_chosen` marks one a person set, which an Import then leaves alone. `title_create` keeps it, because an ask names Parts and a Profile, not whether held files may be replaced. An Import sets it only for what Radarr or Sonarr hold unmonitored, with no Profile ([import.md](import.md)).
 **Over:** a `profile_decided` flag that also marks a chosen Profile; a reserved Profile id meaning none.
 **Because:** a Profile says what to download, Locked says not to upgrade what is held, and a person needs both. A reserved id would leak into every place that compiles or lists Profiles.
 **Revisit if:** something must tell a Profile a person chose from one a scan gave.

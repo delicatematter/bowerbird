@@ -182,7 +182,7 @@ impl Library {
 async fn searched(releases: Vec<Release>, downloads: Vec<Vec<(&str, Vec<u8>)>>) -> (Library, Ran) {
     let library = english_film(releases).await;
     let input = json!({ "title_id": library.title });
-    library.call("want_search", input).await;
+    library.call("title_search", input).await;
     let ran = library.deliver(downloads).await;
     (library, ran)
 }
@@ -220,7 +220,7 @@ async fn a_download_heard_only_in_an_unwanted_language_is_refused_and_another_ta
         assert_eq!(ran.added, [&*dub, &*next], "{dub}: never taken again");
         assert_eq!(ran.placed, [PLACED], "{dub}");
         let listed = library
-            .call("refusal_list", json!({ "title_id": library.title }))
+            .call("title_list_refusals", json!({ "title_id": library.title }))
             .await;
         assert_eq!(listed["refusals"][0]["release_name"], dub, "{listed:#}");
         assert_eq!(listed["refusals"][0]["reason"], reason, "{listed:#}");
@@ -259,7 +259,7 @@ async fn a_download_with_a_wanted_or_unstated_track_among_several_is_kept() {
 async fn a_picked_download_heard_only_in_an_unwanted_language_is_placed() {
     let library = english_film(vec![listed(GROUP, 50, 20 * GB), listed(DUB, 10, 20 * GB)]).await;
     let input = json!({ "title_id": library.title, "release_name": DUB });
-    library.call("want_search", input).await;
+    library.call("title_set_pick", input).await;
     let ran = library
         .deliver(vec![vec![(&*format!("{DUB}.mkv"), film(&[audio("hun")]))]])
         .await;

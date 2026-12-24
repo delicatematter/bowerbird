@@ -35,10 +35,10 @@ import type {
   TaskAddOutput,
   Title,
   TitleFile,
-  TitleGetOutput,
+  TitleReadOutput,
   TitleListOutput,
   TitleRefreshOutput,
-  TitleSaveOutput,
+  TitleUpdateOutput,
   WarningListOutput,
 } from "../types";
 import { AttemptPick, picksChanged } from "../unmatched";
@@ -52,7 +52,7 @@ type TitleTab = "library" | "wants";
 export type LitTab = { titleId: string; tab: TitleTab };
 
 /** A wanted Title that is not Held is not in the Library, so it belongs to Wants. */
-function tabOf(loaded: Loaded<TitleGetOutput>): TitleTab | undefined {
+function tabOf(loaded: Loaded<TitleReadOutput>): TitleTab | undefined {
   if (loaded.status === "loading") return undefined;
   if (loaded.status === "ready" && loaded.value.want && loaded.value.media_files.length === 0) return "wants";
   return "library";
@@ -62,9 +62,10 @@ function tabOf(loaded: Loaded<TitleGetOutput>): TitleTab | undefined {
 export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void }) {
   const { titleId, onTab } = props;
   const loaded = useLoad(
-    `title_get:${titleId}`,
-    () => call<TitleGetOutput>("title_get", { title_id: titleId, held_or_wanted: true }),
-    touchesTitle,
+    `title_read:${titleId}`,
+    () => call<TitleReadOutput>("title_read", { title_id: titleId, held_or_wanted: true }),
+    // Its Want's words follow the settings too: a Tracker added is searched.
+    (change, got) => touchesTitle(change, got) || (change.kind === "event" && change.event.name === "config_applied"),
   );
   const tab = tabOf(loaded);
   useEffect(() => {
@@ -80,7 +81,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
 }
 
 /** Drawn once what its lines stand on is in too, so none moves as it comes. */
-function Opened({ got }: { got: TitleGetOutput }) {
+function Opened({ got }: { got: TitleReadOutput }) {
   const waits = [useChoices(), useMediaPaths(), useAttempt(got.title), useSearchPlan(got.title)].some((loaded) => loaded.status === "loading");
   // Once drawn it stays, whatever is read again.
   const drawn = useRef(false);
@@ -89,7 +90,7 @@ function Opened({ got }: { got: TitleGetOutput }) {
 }
 
 /** Asked for again, it comes back with the files it left (BEHAVIORS.md 1.7). */
-function Removed({ got }: { got: TitleGetOutput }) {
+function Removed({ got }: { got: TitleReadOutput }) {
   const { title } = got;
   const [asking, setAsking] = useState(false);
   const adding = useAction();
@@ -128,7 +129,7 @@ function Removed({ got }: { got: TitleGetOutput }) {
 const editAt = (edits: TitleEdits, key: EditKey) => (key.startsWith("season.") ? edits.seasons?.[Number(key.slice("season.".length))] : edits[key as keyof TitleEdits]);
 
 /** The page over its draft: nothing is sent until Preview's Save, but for Search now, Cancel…, Want it again and Remove…. */
-function Drafted({ got }: { got: TitleGetOutput }) {
+function Drafted({ got }: { got: TitleReadOutput }) {
   const { title, seasons, media_files: files, want } = got;
   const show = isShow(title.kind);
   const [typed, setTyped] = useState<TitleEdits>({});
@@ -136,7 +137,7 @@ function Drafted({ got }: { got: TitleGetOutput }) {
   const [refused, setRefused] = useState<RefusedEdits>({});
   const [panel, setPanel] = useState<HeadPanel>();
   // With the edits it was asked for: the Live stream may settle one meanwhile.
-  const [previewing, setPreviewing] = useState<{ of: TitleEdits; plan?: TitleSaveOutput; refused?: [string, string][]; answer: (go: boolean) => void }>();
+  const [previewing, setPreviewing] = useState<{ of: TitleEdits; plan?: TitleUpdateOutput; refused?: [string, string][]; answer: (go: boolean) => void }>();
   const roots = useRoots();
   const aim = useAim(got);
   const close = () => setPanel(undefined);

@@ -1,4 +1,4 @@
-// Preview on a Title's page: what Save will do by `title_save`'s plan, and nothing it will not.
+// Preview on a Title's page: what Save will do by `title_update`'s plan, and nothing it will not.
 import type { ReactNode } from "react";
 import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
 import { PathName, ReleaseName } from "./common";
@@ -7,12 +7,12 @@ import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
 import { TableRow } from "./table-row";
 import { searchLine, type SettingChange } from "./title-draft";
-import type { TitleSaveOutput } from "./types";
+import type { TitleUpdateOutput } from "./types";
 import { OTHER_DISK, PREVIEW_WORDS, SAME_DISK, countOf, sizeLabel } from "./words";
 
 const filesOf = ({ files, bytes }: { files: number; bytes: number }) => `${countOf(files, "file")}, ${sizeLabel(bytes)}`;
 
-type PreviewedSave = Pick<TitleSaveOutput, "search" | "move" | "deleted" | "canceled" | "release_names"> & { title: Pick<TitleSaveOutput["title"], "name" | "year"> };
+type PreviewedSave = Pick<TitleUpdateOutput, "search" | "move" | "deleted" | "canceled" | "release_names"> & { title: Pick<TitleUpdateOutput["title"], "name" | "year"> };
 
 type Props = {
   /** What Save will do; without it, or `refused`, it is still calculating. */

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { adoptInput, asked, heldAt, heldFiles, importFilterOf, inOrder, isTicked, keptOrder, matchOf, needsMatch, noneUnticks, openTab, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, withImportFilter, withSeason, type Ask, type Listed, type Match, type Order, type SeasonAsk } from "../src/import-rows.ts";
-import type { TitleMetadata, TitleSearchOutput } from "../src/types.ts";
+import type { TitleMetadata, MetadataSearchOutput } from "../src/types.ts";
 
 const title = (kind: TitleMetadata["kind"], name: string, year: number, tmdb_id: number) => ({ kind, name, year, ids: { tmdb_id }, parts: [] }) as unknown as TitleMetadata;
-const answer = (...titles: TitleMetadata[]) => titles.map((one) => ({ title: one })) as TitleSearchOutput["titles"];
+const answer = (...titles: TitleMetadata[]) => titles.map((one) => ({ title: one })) as MetadataSearchOutput["titles"];
 const row = (name: string, year?: number): Listed => ({
   media_path_id: "films",
   path: `${name}/${name}.mkv`,
@@ -156,7 +156,7 @@ test("a lone episode is the one a person gave, else the one its name gives", () 
 test("a row the Library holds already starts unticked, and a person's tick stands", () => {
   const held: Match = { sure: "yes", title: heat, held: ["films/Heat/a.mkv"] };
   assert.deepEqual([isTicked(held), isTicked(held, true)], [false, true]);
-  const known = (files: boolean) => matchOf({ titles: [{ title: heat, known: { held: files, title_id: "title_1" } }] as unknown as TitleSearchOutput["titles"], fit: { sure: "yes", ids: [{ tmdb_id: 949 }] } }).titleId;
+  const known = (files: boolean) => matchOf({ titles: [{ title: heat, known: { held: files, title_id: "title_1" } }] as unknown as MetadataSearchOutput["titles"], fit: { sure: "yes", ids: [{ tmdb_id: 949 }] } }).titleId;
   assert.deepEqual([known(true), known(false)], ["title_1", undefined], "only one that holds a file is asked for its files");
 });
 

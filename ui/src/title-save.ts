@@ -3,7 +3,7 @@ import { call } from "./api";
 import { toOperationError, useLoad } from "./common";
 import { named } from "./live";
 import { changesOf, looksInput, refusedKeys, saveInput, type EditKey, type TitleEdits } from "./title-draft";
-import type { SaveLooks, SaveRefusal, TitleGetOutput, TitleSaveOutput } from "./types";
+import type { SaveLooks, SaveRefusal, TitleReadOutput, TitleUpdateOutput } from "./types";
 import { saveRefusalWords } from "./words";
 
 /** What the server refused, under the line it was edited on. */
@@ -16,9 +16,9 @@ const saidOf = (one: SaveRefusal) => {
 };
 
 /** What Save would do; a refused part refuses it whole. */
-export async function planSave({ title }: TitleGetOutput, edits: TitleEdits): Promise<{ plan?: TitleSaveOutput; refused: Refused }> {
+export async function planSave({ title }: TitleReadOutput, edits: TitleEdits): Promise<{ plan?: TitleUpdateOutput; refused: Refused }> {
   try {
-    const plan = await call<TitleSaveOutput>("title_save", { ...saveInput(title, edits), plan: true });
+    const plan = await call<TitleUpdateOutput>("title_update", { ...saveInput(title, edits), plan: true });
     const refused = Object.fromEntries(plan.refused.flatMap((one) => refusedKeys(edits, one.part).map((key) => [key, saidOf(one)])));
     return { plan: plan.refused.length > 0 ? undefined : plan, refused };
   } catch (error: unknown) {
@@ -27,11 +27,11 @@ export async function planSave({ title }: TitleGetOutput, edits: TitleEdits): Pr
 }
 
 /** What the Title would look for once `edits` are saved; undefined until its plan answers, or where they decide nothing. */
-export function useLooks({ title }: TitleGetOutput, edits: TitleEdits): SaveLooks | null | undefined {
+export function useLooks({ title }: TitleReadOutput, edits: TitleEdits): SaveLooks | null | undefined {
   const input = looksInput(title, edits);
   const loaded = useLoad(
-    `title_save:looks:${JSON.stringify(input ?? null)}`,
-    async () => (input ? (await call<TitleSaveOutput>("title_save", input)).looks : null),
+    `title_update:looks:${JSON.stringify(input ?? null)}`,
+    async () => (input ? (await call<TitleUpdateOutput>("title_update", input)).looks : null),
     (change) =>
       !!input &&
       ((change.kind === "nudge" && change.nudge.name === "job") ||
@@ -41,9 +41,9 @@ export function useLooks({ title }: TitleGetOutput, edits: TitleEdits): SaveLook
 }
 
 /** Saves them all or, refused, none. */
-export async function saveTitle({ title }: TitleGetOutput, edits: TitleEdits): Promise<{ saved?: TitleSaveOutput; refused: Refused }> {
+export async function saveTitle({ title }: TitleReadOutput, edits: TitleEdits): Promise<{ saved?: TitleUpdateOutput; refused: Refused }> {
   try {
-    return { saved: await call<TitleSaveOutput>("title_save", saveInput(title, edits)), refused: {} };
+    return { saved: await call<TitleUpdateOutput>("title_update", saveInput(title, edits)), refused: {} };
   } catch (error: unknown) {
     return { refused: whole(edits, error) };
   }

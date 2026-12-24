@@ -929,7 +929,7 @@ pub(crate) const SHADOW_DROPPED: &str = "Shadow pick dropped";
 /// The [`SHADOW_STEP`] reason of a Shadow choice that, judged again, is no longer taken.
 pub const JUDGED_NOT_TAKEN: &str = "judged again: not taken";
 
-/// Lives in bowerbird-wants because `want_get` reads it too.
+/// Lives in bowerbird-wants because `title_read` reads it too.
 pub(crate) use bowerbird_wants::want::NEEDS_HELP_STEP;
 
 /// The Step that records a Part another Job took for its Release.
@@ -2355,7 +2355,7 @@ pub(crate) fn get(connection: &Connection, id: &JobId) -> Result<JobRow, StoreEr
     Ok(row)
 }
 
-/// The progress lives on the Parts (the store owns it), so `title_get` reads it too.
+/// The progress lives on the Parts (the store owns it), so `title_read` reads it too.
 fn with_download(connection: &Connection, job: &mut Job) -> Result<(), StoreError> {
     if job.state == JobState::Running {
         job.download = want::download_of(connection, &job.part_ids)?;

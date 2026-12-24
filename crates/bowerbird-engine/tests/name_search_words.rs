@@ -61,7 +61,7 @@ async fn a_film_with_punctuation_is_found_by_its_release_spelling() {
         .unwrap();
 
     let at = json!({"title_id": want.title.id});
-    let listed = rig.call("release_list", at).await;
+    let listed = rig.call("title_list_releases", at).await;
     assert_eq!(
         listed["terms"],
         json!([

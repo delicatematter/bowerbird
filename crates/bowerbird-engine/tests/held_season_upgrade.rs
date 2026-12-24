@@ -115,7 +115,7 @@ impl Harness {
     /// A person gives the show `profile` on its page (2.11): its Want covers what it holds.
     async fn give_profile(&self, profile: &str) -> String {
         let input = json!({ "title_id": self.title_id, "profile_id": profile });
-        self.call("title_set", input).await;
+        self.call("title_set_profile", input).await;
         let title = self.title().await;
         title["want"]["id"].as_str().unwrap().to_owned()
     }
@@ -155,7 +155,7 @@ impl Harness {
 
     async fn title(&self) -> Value {
         let input = json!({ "title_id": self.title_id, "seasons": [1, 2] });
-        self.call("title_get", input).await
+        self.call("title_read", input).await
     }
 
     /// The episode numbers the Job that took `release` holds.
@@ -181,7 +181,7 @@ impl Harness {
         numbers
     }
 
-    /// Each episode's state and the names of its live files, on `title_get`.
+    /// Each episode's state and the names of its live files, on `title_read`.
     async fn episodes(&self) -> Vec<(u64, String, Vec<String>)> {
         let title = self.title().await;
         let files = title["media_files"].as_array().unwrap().clone();
@@ -279,23 +279,24 @@ async fn the_same_season_under_a_1080p_profile_takes_nothing() {
 async fn the_same_season_with_the_other_left_out_by_hand_refuses_the_pack() {
     for case in ["unselected", "canceled, then season 1 asked for"] {
         let h = Harness::new(&[PACK.to_owned(), single(1), single(2)]).await;
-        let want_id = h.give_profile("uhd").await;
+        h.give_profile("uhd").await;
         let scope =
             |seasons: &[u32]| json!({ "selection": { "seasons": seasons }, "future": false });
         if case == "unselected" {
-            for seasons in [&[1, 2][..], &[1]] {
-                let input = json!({ "want_id": want_id, "scope": scope(seasons) });
-                h.call("want_rescope", input).await;
+            for (field, seasons) in [("seasons_wanted", &[1, 2][..]), ("seasons_unwanted", &[2])] {
+                let input = json!({ "title_id": h.title_id, field: seasons });
+                h.call("title_update", input).await;
             }
         } else {
-            h.call("want_cancel", json!({ "want_id": want_id })).await;
+            h.call("title_cancel", json!({ "title_id": h.title_id }))
+                .await;
             let input = json!({
                 "kind": "show",
                 "name": "Copper Fen",
                 "ids": { "tmdb_id": TMDB },
                 "scope": scope(&[1]),
             });
-            h.call("want_add", input).await;
+            h.call("title_create", input).await;
         }
         h.run_a_day(now()).await;
 
@@ -332,7 +333,7 @@ async fn a_season_added_on_the_page_leaves_out_no_other() {
         for seasons in &saves {
             let mut input = seasons.clone();
             input["title_id"] = json!(h.title_id);
-            h.call("title_save", input).await;
+            h.call("title_update", input).await;
         }
         h.run_a_day(now()).await;
         let mut taken = h.taken();

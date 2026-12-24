@@ -103,7 +103,7 @@ impl Harness {
     }
 
     async fn want(&self, want: &Want) -> Value {
-        self.call("want_get", json!({"want_id": want.id})).await["want"].clone()
+        self.call("title_read", json!({"want_id": want.id})).await["want"].clone()
     }
 
     async fn tasks(&self) -> Vec<Value> {
@@ -342,7 +342,9 @@ async fn a_persons_search_waits_for_a_held_tracker() {
     let want = h.film("Dune").await;
     h.hold(Limit::Pause, 0, Some(now() + HOUR));
     for _ in 0..2 {
-        let asked = h.call("want_search", json!({"want_id": want.id})).await;
+        let asked = h
+            .call("title_search", json!({"title_id": want.title.id}))
+            .await;
         assert_eq!(asked["not_searched"], "rate_limited");
         assert_eq!(asked["jobs"], json!([]));
     }
@@ -367,7 +369,8 @@ async fn a_search_made_meanwhile_answers_for_the_waiting_one() {
     let h = Harness::new(1);
     let want = h.film("Dune").await;
     h.hold(Limit::Quota, 0, Some(now() + HOUR));
-    h.call("want_search", json!({"want_id": want.id})).await;
+    h.call("title_search", json!({"title_id": want.title.id}))
+        .await;
     // The store's clock is the real one, which does not move here.
     (h.store)
         .call(|c| {

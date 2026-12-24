@@ -12,7 +12,9 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
 use bowerbird_core::id::{LibraryId, MediaPathId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{ErrorKind, Event, Kind, Library, PartState, PlacementRule, Registry, Tag};
+use bowerbird_core::{
+    ErrorKind, Event, Kind, Library, PartState, PlacementRule, Registry, Tag, TagOrigin,
+};
 use bowerbird_core::{Want, WarningKind};
 use bowerbird_library::LibraryConfig;
 use common::{Rig, World, call, hd, now, profiles, release_from};
@@ -59,10 +61,10 @@ async fn warned(world: &World) -> usize {
     world.open_warnings(WarningKind::NoMediaPath).await.len()
 }
 
-/// With no Library, then a Library of no Media path, want_add is refused. With one whose
+/// With no Library, then a Library of no Media path, title_create is refused. With one whose
 /// rules take only shows, a show is added, and a film only when the Media path is picked.
 #[tokio::test(start_paused = true)]
-async fn want_add_is_refused_while_no_media_path_takes_the_title() {
+async fn title_create_is_refused_while_no_media_path_takes_the_title() {
     let mut world = World::new();
     let (config, receiver) = watch::channel(Arc::new(BTreeMap::new()));
     world.library_config = LibraryConfig::new(receiver);
@@ -73,7 +75,10 @@ async fn want_add_is_refused_while_no_media_path_takes_the_title() {
         ("no Media path", common::library(&[])),
     ] {
         config.send_replace(library);
-        let refused = rig.try_call("want_add", show.clone()).await.unwrap_err();
+        let refused = rig
+            .try_call("title_create", show.clone())
+            .await
+            .unwrap_err();
         assert_eq!(
             (refused.kind, refused.message.as_str()),
             (
@@ -85,18 +90,18 @@ async fn want_add_is_refused_while_no_media_path_takes_the_title() {
     }
 
     config.send_replace(taking(&rig, &[Kind::Show]));
-    rig.call("want_add", show).await;
+    rig.call("title_create", show).await;
     let film = json!({"kind": "film", "name": "Dune"});
-    let refused = rig.try_call("want_add", film).await.unwrap_err();
+    let refused = rig.try_call("title_create", film).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "a film no rule takes");
     assert_eq!(
         refused.message,
         "no Media path takes this film: add a placement rule in Settings > Storage, or give \
-         want_add a media_path_id",
+         title_create a media_path_id",
         "a film no rule takes"
     );
     let picked = json!({"kind": "film", "name": "Dune", "media_path_id": "films"});
-    rig.call("want_add", picked).await;
+    rig.call("title_create", picked).await;
 }
 
 /// Two films whose rule is removed: nothing is searched and one Warning names both, until the
@@ -124,9 +129,9 @@ async fn a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_
     assert_eq!(names, ["Dune", "Arrival"], "rule gone");
 
     let title = json!({"title_id": want.title.id});
-    let searched = rig.call("want_search", title).await;
+    let searched = rig.call("title_search", title).await;
     assert_eq!(searched["not_searched"], "no_place", "asked: {searched}");
-    let got = rig.call("want_get", json!({"want_id": want.id})).await;
+    let got = rig.call("title_read", json!({"want_id": want.id})).await;
     assert_eq!(got["want"]["not_searched"], "no_place", "asked: {got}");
     assert_eq!(got["want"]["state"], "no_place", "asked: {got}");
     assert_eq!(rig.jobs_made().await, 0, "asked: no Job");
@@ -204,11 +209,11 @@ async fn a_download_finished_after_its_rule_went_waits_before_place() {
 #[tokio::test(start_paused = true)]
 async fn a_finished_download_no_media_path_takes_reads_no_place_and_can_be_canceled() {
     let (rig, _config, want) = finished_with_no_media_path().await;
-    let got = rig.call("want_get", json!({ "want_id": want.id })).await;
+    let got = rig.call("title_read", json!({ "want_id": want.id })).await;
     assert_eq!(got["want"]["state"], "no_place");
     let running = rig.call("job_list", json!({ "state": "running" })).await;
     let job_id = &running["items"][0]["id"];
-    rig.call("download_cancel", json!({ "job_id": job_id }))
+    rig.call("title_cancel_download", json!({ "job_id": job_id }))
         .await;
     rig.engine.tick().await.unwrap();
     assert_eq!(rig.client.removed(), [ClientDownloadId::new("fake-1")]);
@@ -264,10 +269,15 @@ fn library_registry(world: &World) -> Registry {
     registry
 }
 
-/// `(media_path_id, reason, rule)` of placement_explain's choice for the Title of a Want.
+/// `(media_path_id, reason, rule)` of title_explain_placement's choice for the Title of a Want.
 async fn explained(registry: &Registry, added: &Value) -> (Value, Value, Value) {
     let title_id = &added["title"]["id"];
-    let explained = call(registry, "placement_explain", json!({"title_id": title_id})).await;
+    let explained = call(
+        registry,
+        "title_explain_placement",
+        json!({"title_id": title_id}),
+    )
+    .await;
     let choice = &explained["choice"];
     (
         choice["media_path_id"].clone(),
@@ -295,10 +305,8 @@ async fn a_title_no_rule_takes_goes_to_its_kinds_default() {
         let library = defaulting(&world, media_paths, films, shows);
         world.library_config = LibraryConfig::new(watch::channel(library).1);
         let registry = library_registry(&world);
-        let new = json!({"kind": kind, "name": "Paper Lanterns"});
-        let added = call(&registry, "want_add", new).await;
-        let tag = json!({"title_id": added["title"]["id"], "tag": "stand-up"});
-        call(&registry, "tag_add", tag).await;
+        let new = json!({"kind": kind, "name": "Paper Lanterns", "tags": ["stand-up"]});
+        let added = call(&registry, "title_create", new).await;
         assert_eq!(
             explained(&registry, &added).await,
             default(films),
@@ -369,7 +377,7 @@ fn tagged_columns(world: &World) -> Arc<BTreeMap<LibraryId, Library>> {
     )
 }
 
-/// A held film tagged `tag`, its file in Media path `held_in`; `placement_explain`'s answer.
+/// A held film tagged `tag`, its file in Media path `held_in`; `title_explain_placement`'s answer.
 async fn explained_held(held_in: &'static str, tag: &str) -> (World, Value) {
     let mut world = World::new();
     world.library_config = LibraryConfig::new(watch::channel(tagged_columns(&world)).1);
@@ -377,16 +385,18 @@ async fn explained_held(held_in: &'static str, tag: &str) -> (World, Value) {
     let (want, part) = world
         .matched_film("Paper Lanterns", 2019, "hd", PartState::Available, None)
         .await;
+    let title_id = json!(want.title.id);
+    let (id, tag) = (want.title.id, Tag::new(tag).unwrap());
     world
         .store
-        .call(move |c| common::hold(c, &part, held_in, "Paper Lanterns (2019)/a.mkv", 40, "{}"))
+        .call(move |c| {
+            bowerbird_wants::tag::set(c, &id, &tag, TagOrigin::Added)?;
+            common::hold(c, &part, held_in, "Paper Lanterns (2019)/a.mkv", 40, "{}")
+        })
         .await
         .unwrap();
-    let title_id = json!(want.title.id);
-    let tagged = json!({"title_id": title_id, "tag": tag});
-    call(&registry, "tag_add", tagged).await;
     let title = json!({"title_id": title_id});
-    let explained = call(&registry, "placement_explain", title).await;
+    let explained = call(&registry, "title_explain_placement", title).await;
     (world, explained)
 }
 

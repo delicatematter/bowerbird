@@ -129,7 +129,7 @@ impl Downloading {
 
     async fn flags(&self) -> Value {
         let input = json!({ "title_id": self.title_id });
-        self.call("title_get", input).await["flags"].clone()
+        self.call("title_read", input).await["flags"].clone()
     }
 
     async fn job_id(&self) -> Value {
@@ -168,7 +168,7 @@ async fn a_feeds_better_release_replaces_only_a_download_its_tracker_lets_go() {
                 });
             assert_eq!(cause, Some(RefusalCause::Bettered), "{case}");
             let refused = json!({ "title_id": d.title_id });
-            let refused = d.call("refusal_list", refused).await;
+            let refused = d.call("title_list_refusals", refused).await;
             assert_eq!(refused["refusals"], json!([]), "{case}: not refused");
         } else {
             assert_eq!(d.taken(), [FIRST], "{case}");
@@ -294,7 +294,7 @@ async fn a_ruled_out_download_past_the_share_finishes() {
         let d = Downloading::new(Some("10%"), 8, done_gb, false).await;
         d.tracker.find(vec![release_gb(BETTER, 8)]);
         let input = json!({ "title_id": d.title_id, "profile_id": "uhd" });
-        d.call("title_set", input).await;
+        d.call("title_set_profile", input).await;
         for _ in 0..3 {
             d.tick().await;
         }
@@ -328,7 +328,7 @@ async fn a_stuck_download_is_canceled_only_under_the_share() {
         if picked {
             d.tracker.find(vec![release_gb(BETTER, 8)]);
             let input = json!({ "title_id": d.title_id, "release_names": [BETTER] });
-            d.call("title_save", input).await;
+            d.call("title_update", input).await;
             d.tick().await;
             gone.push(id(1));
         }
@@ -346,7 +346,7 @@ async fn a_stuck_download_is_canceled_only_under_the_share() {
         assert_eq!(d.flags().await, Value::Null, "{case}");
         assert_eq!(d.live().await.len(), usize::from(held), "{case}: the file");
         let input = json!({ "title_id": d.title_id });
-        let refused = d.call("refusal_list", input).await;
+        let refused = d.call("title_list_refusals", input).await;
         let stuck = (refused["refusals"].as_array().unwrap().iter())
             .filter(|refusal| refusal["blocked_by"] == "bowerbird")
             .count();
@@ -371,12 +371,12 @@ async fn stopping_a_download_past_the_share_says_so_first() {
         let case = format!("{done_gb} GB down");
 
         let input = json!({ "job_id": d.job_id().await, "plan": true });
-        let cancel = d.call("download_cancel", input).await;
+        let cancel = d.call("title_cancel_download", input).await;
         assert_eq!(cancel["hit_and_run"], one, "{case}: cancel");
         assert_eq!(cancel["change"], Value::Null, "{case}: cancel");
 
         let input = json!({ "title_id": title_id, "plan": true });
-        let remove = d.call("title_remove", input).await;
+        let remove = d.call("title_delete", input).await;
         assert_eq!(remove["hit_and_run"], json!(each), "{case}: remove");
 
         let changes = json!([
@@ -395,17 +395,17 @@ async fn stopping_a_download_past_the_share_says_so_first() {
         d.tracker
             .find(vec![release_gb(FIRST, 8), release_gb(BETTER, 8)]);
         let listed = d
-            .call("release_list", json!({ "title_id": title_id }))
+            .call("title_list_releases", json!({ "title_id": title_id }))
             .await;
         assert_eq!(listed["hit_and_run"], one, "{case}: Pick Release");
         let mut input = json!({ "title_id": title_id, "release_names": [BETTER], "plan": true });
-        let plan = d.call("title_save", input.clone()).await;
+        let plan = d.call("title_update", input.clone()).await;
         let stopped = &plan["canceled"][0];
         assert_eq!(stopped["release_name"], json!(FIRST), "{case}: pick's plan");
         assert_eq!(stopped["hit_and_run"], one, "{case}: pick's plan");
 
         input["plan"] = json!(false);
-        d.call("title_save", input).await;
+        d.call("title_update", input).await;
         d.tick().await;
         assert_eq!(d.taken(), [FIRST, BETTER], "{case}: picked");
         assert_eq!(d.client.removed(), [id(1)], "{case}: picked");

@@ -49,9 +49,9 @@ impl Harness {
         (Self { rig, trackers }, want)
     }
 
-    /// The Want, as `want_get` gives it.
+    /// The Want, as `title_read` gives it.
     async fn got(&self, want: &Want) -> Value {
-        self.call("want_get", json!({"want_id": want.id})).await["want"].clone()
+        self.call("title_read", json!({"want_id": want.id})).await["want"].clone()
     }
 
     fn spend(&self, tracker: usize, until: Option<i64>) {
@@ -72,7 +72,9 @@ async fn a_spent_quota_starts_no_search_and_the_want_reads_it_until_the_reset() 
     assert_eq!(h.jobs_made().await, 0, "no Job");
     assert!(h.trackers.iter().all(|t| t.searches() == 0));
 
-    let asked = h.call("want_search", json!({"want_id": want.id})).await;
+    let asked = h
+        .call("title_search", json!({"title_id": want.title.id}))
+        .await;
     assert_eq!(asked["not_searched"], "quota_spent");
     assert_eq!(asked["jobs"], json!([]));
     assert_eq!(
@@ -120,7 +122,7 @@ async fn unlocking_under_a_spent_quota_owes_nothing_for_a_missing_film_and_keeps
     for title_id in [&missing.title.id, &held.title.id] {
         for locked in [true, false] {
             let set = json!({"title_id": title_id, "locked": locked});
-            h.call("title_set", set).await;
+            h.call("title_update", set).await;
         }
     }
     assert_eq!(h.count("SELECT count(*) FROM task").await, 0);

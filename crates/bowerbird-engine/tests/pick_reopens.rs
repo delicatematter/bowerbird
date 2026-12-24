@@ -1,4 +1,4 @@
-//! A pick reopens the Title's one request (BEHAVIORS.md 4.8), through want_add too.
+//! A pick reopens the Title's one request (BEHAVIORS.md 4.8), through title_create too.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -84,17 +84,18 @@ impl Harness {
         }
     }
 
-    /// Saltmarsh wanted, nothing found, and its Want canceled; the Want's id.
+    /// Saltmarsh wanted, nothing found, and its Want canceled; the Title's id.
     async fn canceled_film(start: i64) -> (Self, Value) {
         let h = Self::new(vec![]);
         let input = json!({
             "kind": "film", "name": "Saltmarsh", "year": 2020, "ids": {"tmdb_id": FILM},
             "profile_id": "hd",
         });
-        let want_id = h.call("want_add", input).await["id"].clone();
+        let title_id = h.call("title_create", input).await["title"]["id"].clone();
         h.minutes(start, 0..3).await;
-        h.call("want_cancel", json!({ "want_id": want_id })).await;
-        (h, want_id)
+        h.call("title_cancel", json!({ "title_id": title_id }))
+            .await;
+        (h, title_id)
     }
 
     /// Fernhollow wanted for season 1 alone, its pack [`S1`] downloading.
@@ -105,14 +106,14 @@ impl Harness {
             "profile_id": "hd",
             "scope": {"selection": {"seasons": [1]}, "future": false},
         });
-        h.call("want_add", input).await;
+        h.call("title_create", input).await;
         h.minutes(start, 0..3).await;
         assert_eq!(h.taken(), [S1], "season 1 wanted");
         h
     }
 }
 
-/// `want_add` naming `pack`, as an agent asks again.
+/// `title_create` naming `pack`, as an agent asks again.
 fn show_again(pack: &str) -> Value {
     json!({
         "kind": "show", "name": "Fernhollow", "year": 2021, "ids": {"tmdb_id": SHOW},
@@ -120,7 +121,7 @@ fn show_again(pack: &str) -> Value {
     })
 }
 
-/// `want_add` naming [`LOW`], as an agent asks again.
+/// `title_create` naming [`LOW`], as an agent asks again.
 fn film_again() -> Value {
     json!({
         "kind": "film", "name": "Saltmarsh", "year": 2020, "ids": {"tmdb_id": FILM},
@@ -129,18 +130,18 @@ fn film_again() -> Value {
 }
 
 /// BEHAVIORS.md 4.8: a pick reopens a canceled film's one request, asked again through
-/// `want_add` or, though a canceled Want's own search answers `canceled`, `want_search`.
+/// `title_create` or, though a canceled Want's own search answers `canceled`, `title_set_pick`.
 #[tokio::test(start_paused = true)]
 async fn a_pick_reopens_a_canceled_film_and_takes_it() {
-    for operation in ["want_add", "want_search"] {
+    for operation in ["title_create", "title_set_pick"] {
         let start = now();
-        let (h, want_id) = Harness::canceled_film(start).await;
+        let (h, title_id) = Harness::canceled_film(start).await;
         h.tracker.find(vec![release(BEST), release(LOW)]);
-        if operation == "want_add" {
+        if operation == "title_create" {
             let again = h.call(operation, film_again()).await;
             assert_eq!(again["picked"], true, "{operation}: {again:#}");
         } else {
-            let picked = json!({ "want_id": want_id, "release_name": LOW });
+            let picked = json!({ "title_id": title_id, "release_name": LOW });
             let answer = h.call(operation, picked).await;
             assert_eq!(
                 answer["not_searched"],
@@ -155,10 +156,10 @@ async fn a_pick_reopens_a_canceled_film_and_takes_it() {
 
 /// An agent asks again for a show it has, naming a pack for the season the Want leaves out.
 #[tokio::test(start_paused = true)]
-async fn want_add_naming_a_season_the_want_leaves_out_takes_that_pack() {
+async fn title_create_naming_a_season_the_want_leaves_out_takes_that_pack() {
     let start = now();
     let h = Harness::season_1_running(start).await;
-    let again = h.call("want_add", show_again(S2)).await;
+    let again = h.call("title_create", show_again(S2)).await;
     assert_eq!(again["picked"], true, "{again:#}");
     h.minutes(start, 3..6).await;
     assert_eq!(h.taken(), [S1, S2]);
@@ -166,9 +167,12 @@ async fn want_add_naming_a_season_the_want_leaves_out_takes_that_pack() {
 
 /// The words "a download is already running" come only when one is.
 #[tokio::test(start_paused = true)]
-async fn want_add_naming_a_season_a_download_holds_says_it_is_running() {
+async fn title_create_naming_a_season_a_download_holds_says_it_is_running() {
     let h = Harness::season_1_running(now()).await;
-    let error = h.try_call("want_add", show_again(S1)).await.unwrap_err();
+    let error = h
+        .try_call("title_create", show_again(S1))
+        .await
+        .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
     let running = "a download is already running for it";
     assert!(error.message.ends_with(running), "{error:?}");
@@ -177,11 +181,11 @@ async fn want_add_naming_a_season_a_download_holds_says_it_is_running() {
 /// Reopened, a canceled film is judged like any other: a name no Tracker lists, while
 /// another Release is listed, is refused.
 #[tokio::test(start_paused = true)]
-async fn want_add_naming_what_no_tracker_lists_for_a_canceled_film_is_refused() {
+async fn title_create_naming_what_no_tracker_lists_for_a_canceled_film_is_refused() {
     let start = now();
     let (h, _) = Harness::canceled_film(start).await;
     h.tracker.find(vec![release(BEST)]);
-    let error = h.try_call("want_add", film_again()).await.unwrap_err();
+    let error = h.try_call("title_create", film_again()).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::NotFound, "{error:?}");
     h.run(start + 4 * MINUTE).await;
     assert!(h.taken().is_empty());

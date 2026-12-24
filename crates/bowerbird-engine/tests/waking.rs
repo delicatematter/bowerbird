@@ -69,7 +69,7 @@ async fn a_want_added_between_rounds_is_matched_at_once() {
 
     let mut events = rig.bus.subscribe();
     let input = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "hd"});
-    let added = common::call(&registry, "want_add", input).await;
+    let added = common::call(&registry, "title_create", input).await;
     let matched = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             if let Event::WantMatched { want, .. } = events.recv().await.unwrap().event {
@@ -144,7 +144,7 @@ async fn a_want_by_name_is_matched_while_another_is_looked_up_by_its_id() {
     });
     let add = json!({"kind": "film", "name": "Heron", "year": 2020,
         "ids": {"tmdb_id": HERON}, "profile_id": "hd"});
-    let by_id = rig.call("want_add", add).await;
+    let by_id = rig.call("title_create", add).await;
     let mut matching = Box::pin(rig.engine.match_named_at(common::now()));
     tokio::select! {
         ended = &mut matching => panic!("ended before the lookup: {ended:?}"),
@@ -152,10 +152,10 @@ async fn a_want_by_name_is_matched_while_another_is_looked_up_by_its_id() {
     }
 
     let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "hd"});
-    let by_name = rig.call("want_add", add).await;
+    let by_name = rig.call("title_create", add).await;
     rig.engine.pace().await;
     let matched = async |want: &serde_json::Value| {
-        let got = rig.call("want_get", json!({"want_id": want["id"]})).await;
+        let got = rig.call("title_read", json!({"want_id": want["id"]})).await;
         got["want"]["matched"] == true
     };
     assert!(matched(&by_name).await, "by name, in this round");
@@ -167,43 +167,28 @@ async fn a_want_by_name_is_matched_while_another_is_looked_up_by_its_id() {
     assert_eq!(source.lookups.load(Ordering::Relaxed), 1, "asked once");
 }
 
-/// The add from search wakes the worker, which matches first; the page's `want_match`
-/// with the same id then answers the matched Want rather than a conflict.
+/// The add from search wakes the worker, which matches first; the page's match to the
+/// same entry then changes nothing rather than answer a conflict.
 #[tokio::test(start_paused = true)]
-async fn want_match_after_the_workers_match_answers_the_matched_want() {
+async fn a_match_after_the_workers_to_the_same_entry_changes_nothing() {
     let source = dune();
     let rig = Rig::with(World::new(), hd(), |plugins| {
         plugins.metadata_source = source.clone();
     });
-    let mut registry = rig.world.registry(&rig.profiles);
-    bowerbird_metadata::register(
-        &mut registry,
-        &source,
-        &rig.store,
-        &rig.bus,
-        &rig.library_config,
-        &bowerbird_http::cache::Caches::new(rig.path("cache")),
-        &rig.engine.served(),
-        rig.mode,
-        &bowerbird_wants::testing::no_refresh_queue(),
-    )
-    .unwrap();
     let input = json!({"kind": "film", "name": "Dune", "year": 2021,
         "ids": {"tmdb_id": 438_631}, "profile_id": "hd"});
-    let added = common::call(&registry, "want_add", input).await;
+    let added = rig.call("title_create", input).await;
     rig.engine.pace().await;
-    let got = common::call(&registry, "want_get", json!({"want_id": added["id"]})).await;
+    let got = rig
+        .call("title_read", json!({"want_id": added["id"]}))
+        .await;
     assert_eq!(got["want"]["matched"], true, "the worker matched it");
 
-    let asked = json!({"want_id": added["id"], "tmdb_id": 438_631});
-    let matched = common::call(&registry, "want_match", asked).await;
-    assert_eq!(matched["want"]["matched"], true, "{matched}");
+    let asked = json!({"title_id": added["title"]["id"], "match_ids": {"tmdb_id": 438_631}});
+    let matched = rig.call("title_update", asked).await;
     assert_eq!(matched["change"], json!(null), "the worker matched it");
-    assert_eq!(matched["parts"].as_array().map(Vec::len), Some(1));
-    let other = json!({"want_id": added["id"], "tmdb_id": 1});
-    let refused = common::try_call(&registry, "want_match", other)
-        .await
-        .unwrap_err();
+    let other = json!({"title_id": added["title"]["id"], "match_ids": {"tmdb_id": 1}});
+    let refused = rig.try_call("title_update", other).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
 }
 
@@ -238,7 +223,8 @@ async fn a_canceled_wants_download_leaves_the_client_at_once() {
     assert!(rig.client.removed().is_empty(), "still running");
 
     let started = tokio::time::Instant::now();
-    rig.call("want_cancel", json!({"want_id": want.id})).await;
+    rig.call("title_cancel", json!({"title_id": want.title.id}))
+        .await;
     while rig.client.removed().is_empty() {
         every.tick().await;
     }

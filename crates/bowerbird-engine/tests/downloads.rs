@@ -130,9 +130,8 @@ async fn a_canceled_wants_download_reads_stopping_until_it_leaves_the_client() {
     let title_id = &titles[0];
     // As the Want and Title pages read it.
     let input = json!({"title_id": title_id, "held_or_wanted": true});
-    let want_id = rig.call("title_get", input.clone()).await["want"]["id"].clone();
     let stopping = || async {
-        let got = rig.call("title_get", input.clone()).await;
+        let got = rig.call("title_read", input.clone()).await;
         let listed = rig.call("download_list", json!({})).await;
         [&got["downloads"], &listed["items"]].map(|served| {
             let served = served.as_array().unwrap();
@@ -142,12 +141,13 @@ async fn a_canceled_wants_download_reads_stopping_until_it_leaves_the_client() {
     };
     assert_eq!(stopping().await, [false; 2], "running");
 
-    rig.call("want_cancel", json!({"want_id": want_id})).await;
+    rig.call("title_cancel", json!({"title_id": title_id}))
+        .await;
     assert_eq!(stopping().await, [true; 2], "canceled, still in the client");
 
     rig.engine.tick_at(common::now()).await.unwrap();
     assert_eq!(rig.client.removed(), [id(0)]);
-    let got = rig.call("title_get", input.clone()).await;
+    let got = rig.call("title_read", input.clone()).await;
     assert_eq!(got["downloads"], json!([]), "gone with the Download");
 }
 
@@ -171,18 +171,18 @@ async fn a_download_another_job_still_holds_does_not_read_stopping() {
         .matched_show("Shoal Bay", 2020, "up", &[(1, 1), (2, 1)], None)
         .await;
     let title_id = want.title.id.clone();
-    let scope = |seasons: &[u32]| json!({"want_id": want.id, "scope": {"selection": {"seasons": seasons}, "future": false}});
+    let season_2 = |field: &str| json!({"title_id": want.title.id, field: [2]});
     let listed = || async {
         let items = rig.call("download_list", json!({})).await["items"].clone();
         assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
         items[0].clone()
     };
 
-    rig.call("want_rescope", scope(&[1])).await;
+    rig.call("title_update", season_2("seasons_unwanted")).await;
     rig.engine.search_title(title_id.clone()).await.unwrap();
     rig.engine.tick_at(common::now()).await.unwrap();
     let first = listed().await["job_id"].clone();
-    rig.call("want_rescope", scope(&[1, 2])).await;
+    rig.call("title_update", season_2("seasons_wanted")).await;
     rig.engine.search_title(title_id.clone()).await.unwrap();
     rig.engine.tick_at(common::now()).await.unwrap();
     assert_eq!(rig.client.added().len(), 2, "each Job added its Release");
@@ -197,7 +197,7 @@ async fn a_download_another_job_still_holds_does_not_read_stopping() {
     rig.client
         .set_status(&id(0), DownloadState::Downloading, 0.5, half);
     rig.engine.tick_at(common::now()).await.unwrap();
-    rig.call("want_rescope", scope(&[1])).await;
+    rig.call("title_update", season_2("seasons_unwanted")).await;
 
     let row = listed().await;
     assert_eq!(
@@ -206,7 +206,7 @@ async fn a_download_another_job_still_holds_does_not_read_stopping() {
         "{row}"
     );
     let input = json!({"title_id": title_id, "held_or_wanted": true});
-    let got = rig.call("title_get", input).await;
+    let got = rig.call("title_read", input).await;
     assert_eq!(got["downloads"][0]["stopping"], false, "{got}");
 
     rig.engine.tick_at(common::now()).await.unwrap();
@@ -445,21 +445,21 @@ async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
     reading.abort();
 }
 
-/// BEHAVIORS.md 5.32: from the Take on, `want_get`, `want_list` and
+/// BEHAVIORS.md 5.32: from the Take on, `title_read`, `title_list_wanted` and
 /// `download_list` read one word for the Download at each state the client walks through,
 /// before the round's next check: the Live read and `download_list` store the state they read.
 #[tokio::test]
-async fn a_download_reads_one_word_in_want_get_want_list_and_download_list() {
+async fn a_download_reads_one_word_in_title_read_title_list_wanted_and_download_list() {
     let (rig, titles) = downloading(1, unmanaged()).await;
     let input = json!({"title_id": titles[0], "held_or_wanted": true});
-    let got = rig.call("title_get", input).await;
+    let got = rig.call("title_read", input).await;
     let want_id = got["want"]["id"].clone();
     let want_word = || async {
-        let got = rig.call("want_get", json!({"want_id": want_id})).await;
+        let got = rig.call("title_read", json!({"want_id": want_id})).await;
         got["want"]["state"].as_str().unwrap().to_owned()
     };
     let listed_word = || async {
-        let listed = rig.call("want_list", json!({})).await;
+        let listed = rig.call("title_list_wanted", json!({})).await;
         listed["items"][0]["state"].as_str().unwrap().to_owned()
     };
     let download_row = || async {

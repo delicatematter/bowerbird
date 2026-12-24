@@ -27,7 +27,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 | Short name | File |
 |---|---|
 | `placer` | `crates/bowerbird-files/src/placer/placement.rs` |
-| `flow.rs`, `pieces.rs`, `tasks.rs`, `title_save.rs`, `library_doctor.rs`, `shadow_read_only.rs`, `unmounted_disk.rs`, `tests/moving.rs` | `crates/bowerbird-engine/tests/` |
+| `flow.rs`, `pieces.rs`, `tasks.rs`, `title_update.rs`, `library_doctor.rs`, `shadow_read_only.rs`, `unmounted_disk.rs`, `tests/moving.rs` | `crates/bowerbird-engine/tests/` |
 | `src/moving.rs`, `src/engine.rs` | `crates/bowerbird-engine/src/` |
 
 ### Placing and replacing
@@ -78,7 +78,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 ### Removing what a person asks to remove
 
 **Remove a Title:** `Engine::remove_title` → `guard::clear`, `guard::delete`
-- **Starts from:** `title_remove` or a removal Task, unless `storage.delete_files_of_removed_titles` is off (on by default).
+- **Starts from:** `title_delete` or a removal Task, unless `storage.delete_files_of_removed_titles` is off (on by default).
 - **Can touch:** the Title's live media files.
 - **Held by:**
   - refused in Shadow, its plan too;
@@ -95,10 +95,10 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - `shadow_read_only.rs`: `in_shadow_a_removal_that_deletes_files_is_refused`
 
 **Delete a season not wanted:** `Engine::save_title` → `clear_files` → `guard::clear`, `guard::delete`
-- **Starts from:** `title_save` naming the season.
+- **Starts from:** `title_update` naming the season.
 - **Can touch:** the live media files of its episodes, except one that also holds an episode of a season that stays.
 - **Held by:** refused in Shadow, for a season still wanted, and while a Media path of its files is not loaded, its plan too. Then the Guard: a refused file stays on disk and is named in `kept`.
-- **Tests:** `title_save.rs`: `deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares`, `a_season_still_wanted_is_not_deleted`, `in_shadow_a_save_refuses_a_move_and_a_deletion`
+- **Tests:** `title_update.rs`: `deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares`, `a_season_still_wanted_is_not_deleted`, `in_shadow_a_save_refuses_a_move_and_a_deletion`
 
 **Keep this on a duplicate:** `Engine::keep_file` → `doctor::keep` → `guard::clear` for a held file, `guard::clear_unrecorded` for a second video; `guard::delete` after the commit
 - **Starts from:** a `file.keep` Task. With `storage.delete_files_of_removed_titles` off, the dropped file stays and its path is ignored.

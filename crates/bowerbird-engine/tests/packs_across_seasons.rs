@@ -150,13 +150,14 @@ async fn a_pack_of_two_seasons_is_taken_once_for_each_season_that_has_not_chosen
             "profile_id": "hd",
             "scope": {"selection": {"seasons": wanted}, "future": false},
         });
-        rig.call("want_add", input).await;
+        rig.call("title_create", input).await;
         run(&rig).await;
         if let Some(later) = later {
             *out.lock().unwrap() = later;
-            let listed = rig.call("want_list", json!({})).await;
-            let want_id = &listed["items"][0]["id"];
-            rig.call("want_search", json!({ "want_id": want_id })).await;
+            let listed = rig.call("title_list_wanted", json!({})).await;
+            let title_id = &listed["items"][0]["title"]["id"];
+            rig.call("title_search", json!({ "title_id": title_id }))
+                .await;
             run(&rig).await;
         }
         let expected: Vec<(String, Vec<String>)> = (expected.into_iter())

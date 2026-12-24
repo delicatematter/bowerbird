@@ -10,7 +10,7 @@ import { heldRunningSeconds } from "./rematch";
 import { navigate } from "./router";
 import { movedAs } from "./title-draft";
 import { placesOf } from "./title-places";
-import type { OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleRemoveOutput, TitleSearchOutput } from "./types";
+import type { OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleDeleteOutput, MetadataSearchOutput } from "./types";
 import { MATCHED_NOW, countOf, filesMoved, isShow, kindWord, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
@@ -124,8 +124,8 @@ export function MatchDialog({ title, files, busy, error, onChoose, onClose }: Ta
   }, [typed]);
   const held = isShow(title.kind) ? undefined : heldRunningSeconds(files);
   const found = useLoad(
-    `title_search:rematch:${title.kind}:${name}:${!!held}`,
-    async () => (name ? (await call<TitleSearchOutput>("title_search", { kind: title.kind, name, running: held ? true : undefined })).titles : []),
+    `metadata_search:rematch:${title.kind}:${name}:${!!held}`,
+    async () => (name ? (await call<MetadataSearchOutput>("metadata_search", { kind: title.kind, name, running: held ? true : undefined })).titles : []),
     false,
   );
   const heading = `Change the match of ${withoutYear(title.name, title.year)}`;
@@ -187,22 +187,22 @@ export function MatchDialog({ title, files, busy, error, onChoose, onClose }: Ta
 const TRANSIENT: OperationError["kind"][] = ["unavailable", "internal"];
 
 /**
- * Removes at once, once it has said what that does to the files and the Want, from `title_remove`'s plan. A refused plan
+ * Removes at once, once it has said what that does to the files and the Want, from `title_delete`'s plan. A refused plan
  * (Shadow while removing deletes files) says why and leaves the button off.
  */
 export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; files: TitleFile[]; wanted: boolean; onClose: () => void }) {
-  const [plan, setPlan] = useState<TitleRemoveOutput>();
+  const [plan, setPlan] = useState<TitleDeleteOutput>();
   const [refused, setRefused] = useState<OperationError>();
   const removing = useAction();
   const roots = useRoots();
   const ask = () =>
-    call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: true }).then(setPlan, (error: unknown) => setRefused(toOperationError(error)));
+    call<TitleDeleteOutput>("title_delete", { title_id: title.id, plan: true }).then(setPlan, (error: unknown) => setRefused(toOperationError(error)));
   useEffect(() => void ask(), []);
   // A refused removal plans again, so the button does only what is shown.
-  const remove = (shown: TitleRemoveOutput) =>
+  const remove = (shown: TitleDeleteOutput) =>
     void removing
       .run(
-        () => call<TitleRemoveOutput>("title_remove", { title_id: title.id, deletes_files: shown.deletes_files }),
+        () => call<TitleDeleteOutput>("title_delete", { title_id: title.id, deletes_files: shown.deletes_files }),
         () => navigate("/"),
       )
       .then((removed) => {

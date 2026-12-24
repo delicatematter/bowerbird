@@ -9,9 +9,9 @@ import type {
   MediaPathUnmatched,
   PartNumber,
   SeasonOnDisk,
-  TitleGetOutput,
+  TitleReadOutput,
   TitleMetadata,
-  TitleSearchOutput,
+  MetadataSearchOutput,
   TitleId,
   Unmatchable,
 } from "./types";
@@ -68,7 +68,7 @@ export function shortPaths(rows: Pick<Listed, "media_path_id" | "path">[]): (row
   return (row) => (folderOf(row.path) && held.get(folder(row)) === 1 ? folderOf(row.path) : row.path);
 }
 
-export function matchOf({ titles, fit }: Pick<TitleSearchOutput, "titles" | "fit">): Match {
+export function matchOf({ titles, fit }: Pick<MetadataSearchOutput, "titles" | "fit">): Match {
   if (!fit || fit.sure === "none") return { sure: "none" };
   if (fit.sure === "several") return { sure: "several", several: fit.ids.length };
   const found = titles.find((one) => fit.ids.some((ids) => sameIds(ids, one.title.ids)));
@@ -77,8 +77,8 @@ export function matchOf({ titles, fit }: Pick<TitleSearchOutput, "titles" | "fit
 
 export const inLibrary = (known?: Pick<Known, "held" | "title_id"> | null): Pick<Match, "titleId"> => (known?.held ? { titleId: known.title_id } : {});
 
-/** `Match.held`: each film or episode of the row, by the Title's files as `title_get` serves them. Undefined while one of them has none, or the names do not say which it is. */
-export function heldFiles(row: Listed, episode: PartNumber | undefined, { seasons, media_files }: Pick<TitleGetOutput, "seasons" | "media_files">): string[] | undefined {
+/** `Match.held`: each film or episode of the row, by the Title's files as `title_read` serves them. Undefined while one of them has none, or the names do not say which it is. */
+export function heldFiles(row: Listed, episode: PartNumber | undefined, { seasons, media_files }: Pick<TitleReadOutput, "seasons" | "media_files">): string[] | undefined {
   const parts = seasons.flatMap((season) => season.parts ?? []);
   const show = parts.some(({ season }) => season !== null);
   const wanted = show ? episodesOf(row, episode)?.map((at) => parts.find(({ season, number }) => season === at.season && number === at.number)) : parts;

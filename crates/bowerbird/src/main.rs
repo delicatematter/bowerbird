@@ -388,7 +388,7 @@ fn app(
     )?;
     let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;
     let statting = bowerbird_library::gauges::Statting::default();
-    // Before the store area's operations: a repeated want_add changes a Profile through it.
+    // Before the store area's operations: a repeated title_create changes a Profile through it.
     let engine = Engine::new(
         engine_settings,
         scoring_settings.clone(),

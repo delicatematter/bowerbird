@@ -56,12 +56,12 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (router, session, _relay) = started(&dir).await;
     let known = json!({"local": true, "name": "Velvet Quarry", "year": 2021});
-    let nothing = rest(&router, &session, "title_search", known.clone()).await;
+    let nothing = rest(&router, &session, "metadata_search", known.clone()).await;
     assert_eq!(nothing["titles"], json!([]), "Bowerbird knows nothing yet");
     let found = rest(
         &router,
         &session,
-        "title_search",
+        "metadata_search",
         json!({"kind": "film", "name": "Velvet Quarry", "year": 2021}),
     )
     .await;
@@ -72,14 +72,14 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
     );
     assert_eq!(found["titles"][0]["known"], Value::Null);
     let typed = json!({"local": true, "name": "ve"});
-    let remembered = rest(&router, &session, "title_search", typed.clone()).await;
+    let remembered = rest(&router, &session, "metadata_search", typed.clone()).await;
     assert_eq!(
         remembered["titles"][0]["title"]["ids"], quarry["ids"],
         "the source's answer is known at the next key: {remembered}"
     );
 
     let lookup = json!({"kind": "film", "ids": quarry["ids"]});
-    let preview = rest(&router, &session, "title_lookup", lookup.clone()).await;
+    let preview = rest(&router, &session, "metadata_lookup", lookup.clone()).await;
     assert_eq!(preview["media_path_choice"]["media_path_id"], "films");
     assert_eq!(
         preview["media_paths"],
@@ -92,13 +92,13 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
 
     let input = json!({"kind": "film", "name": "Velvet Quarry", "year": 2021, "ids": quarry["ids"],
         "profile_id": "1080p-compressed", "media_path_id": "more"});
-    let added = rest(&router, &session, "want_add", input).await;
+    let added = rest(&router, &session, "title_create", input).await;
     let want_id = added["id"].clone();
-    let matched = json!({"want_id": want_id, "tmdb_id": quarry["ids"]["tmdb_id"]});
-    let matched = rest(&router, &session, "want_match", matched).await;
-    assert_eq!(matched["want"]["matched"], true, "{matched}");
+    let matching = json!({"title_id": added["title"]["id"]});
+    rest(&router, &session, "title_refresh", matching).await;
 
-    let asked = rest(&router, &session, "want_get", json!({"want_id": want_id})).await;
+    let asked = rest(&router, &session, "title_read", json!({"want_id": want_id})).await;
+    assert_eq!(asked["want"]["matched"], true, "{asked}");
     assert_eq!(
         asked["want"]["title"]["profile_id"], "1080p-compressed",
         "{asked}"
@@ -107,7 +107,7 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
         asked["seasons"][0]["parts"].as_array().map(Vec::len),
         Some(1)
     );
-    let now = rest(&router, &session, "title_lookup", lookup).await;
+    let now = rest(&router, &session, "metadata_lookup", lookup).await;
     assert_eq!(
         (
             &now["media_path_choice"]["media_path_id"],
@@ -116,7 +116,7 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
         (&json!("more"), &json!("picked")),
         "{now}"
     );
-    let first = rest(&router, &session, "title_search", typed).await;
+    let first = rest(&router, &session, "metadata_search", typed).await;
     let known = &first["titles"][0]["known"];
     assert_eq!(
         (&known["want_id"], &known["held"]),
@@ -141,38 +141,43 @@ async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {
     let call = async |name: &str, input: Value| tool(&router, &token, name, input).await;
 
     let found = call(
-        "title_search",
+        "metadata_search",
         json!({"kind": "show", "name": "Harbor Lights"}),
     )
     .await
     .expect("found");
     let show = found["titles"][0]["title"].clone();
     assert_eq!(show["name"], "Harbor Lights", "{found}");
-    let preview = call("title_lookup", json!({"kind": "show", "ids": show["ids"]}))
-        .await
-        .expect("looked up");
+    let preview = call(
+        "metadata_lookup",
+        json!({"kind": "show", "ids": show["ids"]}),
+    )
+    .await
+    .expect("looked up");
     assert_eq!(preview["media_path_choice"]["media_path_id"], "shows");
     let input = json!({"kind": "show", "name": show["name"], "year": show["year"],
         "ids": show["ids"], "profile_id": "2160p-compressed",
         "scope": {"selection": {"seasons": [1]}, "future": false}});
-    let added = call("want_add", input).await.expect("added");
-    let matched = json!({"want_id": added["id"], "tvdb_id": show["ids"]["tvdb_id"]});
-    let matched = call("want_match", matched).await.expect("matched");
+    let added = call("title_create", input).await.expect("added");
+    let title = json!({"title_id": added["title"]["id"]});
+    (call("title_refresh", title.clone()).await).expect("matched");
+    let matched = call("title_read", title).await.expect("got");
     assert_eq!(matched["want"]["matched"], true, "{matched}");
     assert_eq!(matched["want"]["title"]["profile_id"], "2160p-compressed");
 
     let added = call(
-        "want_add",
+        "title_create",
         json!({"kind": "film", "name": "The Glass Orchard"}),
     )
     .await
     .expect("added");
     let want_id = added["id"].clone();
-    let refused = call("want_match", json!({"want_id": want_id}))
+    let title_id = added["title"]["id"].clone();
+    let refused = call("title_refresh", json!({"title_id": title_id}))
         .await
         .expect_err("two films share the name");
     assert!(refused.contains("The Glass Orchard"), "{refused}");
-    let waiting = call("want_get", json!({"want_id": want_id}))
+    let waiting = call("title_read", json!({"want_id": want_id}))
         .await
         .expect("got");
     assert_eq!(waiting["want"]["matched"], false, "{waiting}");
@@ -184,7 +189,7 @@ async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {
     );
 
     let found = call(
-        "title_search",
+        "metadata_search",
         json!({"kind": "film", "name": "The Glass Orchard"}),
     )
     .await
@@ -196,10 +201,9 @@ async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {
     );
     assert_eq!(first_two("year"), [json!(1988), json!(2016)]);
     let picked = found["titles"][1]["title"]["ids"]["tmdb_id"].clone();
-    let matched = call("want_match", json!({"want_id": want_id, "tmdb_id": picked}))
-        .await
-        .expect("matched");
-    let title = &matched["want"]["title"];
+    let pick = json!({"title_id": title_id, "match_ids": {"tmdb_id": picked}});
+    let matched = call("title_update", pick).await.expect("matched");
+    let title = &matched["title"];
     assert_eq!(
         (&title["year"], &title["needs_pick"]),
         (&json!(2016), &json!(false)),
@@ -214,20 +218,25 @@ async fn a_removed_film_is_found_as_removed_and_asked_for_again() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (router, session, _relay) = started(&dir).await;
     let source = json!({"kind": "film", "name": "Velvet Quarry", "year": 2021});
-    let found = rest(&router, &session, "title_search", source.clone()).await;
+    let found = rest(&router, &session, "metadata_search", source.clone()).await;
     let quarry = found["titles"][0]["title"].clone();
     let ask = json!({"kind": "film", "name": "Velvet Quarry", "year": 2021, "ids": quarry["ids"]});
-    let added = rest(&router, &session, "want_add", ask.clone()).await;
-    let matched = json!({"want_id": added["id"], "tmdb_id": quarry["ids"]["tmdb_id"]});
-    let matched = rest(&router, &session, "want_match", matched).await;
-    let title_id = matched["want"]["title"]["id"].clone();
+    let added = rest(&router, &session, "title_create", ask.clone()).await;
+    let title_id = added["title"]["id"].clone();
+    rest(
+        &router,
+        &session,
+        "title_refresh",
+        json!({"title_id": title_id}),
+    )
+    .await;
     let remove = json!({"title_id": title_id, "deletes_files": true});
-    rest(&router, &session, "title_remove", remove).await;
+    rest(&router, &session, "title_delete", remove).await;
 
     let typed = json!({"local": true, "name": "ve"});
     for answer in [
-        rest(&router, &session, "title_search", typed.clone()).await,
-        rest(&router, &session, "title_search", source).await,
+        rest(&router, &session, "metadata_search", typed.clone()).await,
+        rest(&router, &session, "metadata_search", source).await,
     ] {
         let known = &answer["titles"][0]["known"];
         assert_eq!(
@@ -237,9 +246,9 @@ async fn a_removed_film_is_found_as_removed_and_asked_for_again() {
         );
     }
 
-    let again = rest(&router, &session, "want_add", ask).await;
+    let again = rest(&router, &session, "title_create", ask).await;
     assert_eq!(again["title"]["id"], title_id, "the same Title comes back");
-    let first = rest(&router, &session, "title_search", typed).await;
+    let first = rest(&router, &session, "metadata_search", typed).await;
     let known = &first["titles"][0]["known"];
     assert_eq!(
         (&known["removed"], &known["want_id"]),
@@ -255,7 +264,7 @@ async fn a_stand_up_special_from_tmdb_is_tagged_standup() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (router, session, _relay) = started(&dir).await;
     let lookup = json!({"kind": "film", "tmdb_id": 9_300_006});
-    let special = rest(&router, &session, "title_lookup", lookup).await;
+    let special = rest(&router, &session, "metadata_lookup", lookup).await;
     let tags = special["tags"].as_array().expect("tags");
     assert!(tags.contains(&json!("standup")), "{special}");
     assert_eq!(special["title"]["facts"]["rating"], 8.1, "{special}");

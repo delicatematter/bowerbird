@@ -5,7 +5,7 @@ import { Help } from "./help";
 import { liveDownload, useNow } from "./live";
 import { Link } from "./router";
 import { STATES } from "./states";
-import type { DatedPart, TitleFile, TitleGetOutput } from "./types";
+import type { DatedPart, TitleFile, TitleReadOutput } from "./types";
 import {
   GONE_LABEL,
   warningWord,
@@ -34,7 +34,7 @@ import { heldRunningSeconds } from "./rematch";
 
 type Row = [name: string, value: ReactNode];
 
-export function TitleSide({ got }: { got: TitleGetOutput }) {
+export function TitleSide({ got }: { got: TitleReadOutput }) {
   const { title, media_files: files, seasons } = got;
   const part = isShow(title.kind) ? undefined : seasons[0]?.parts?.[0];
   const rows = isShow(title.kind) ? showFacts(got) : files.length > 0 ? filmFacts(got) : noFile(part, got.file_gone.length > 0 && part?.state === "skipped");
@@ -58,7 +58,7 @@ export function TitleSide({ got }: { got: TitleGetOutput }) {
 }
 
 /** The card's word for it, but In Library while only better files download. */
-function State({ got, part }: { got: TitleGetOutput; part?: DatedPart }) {
+function State({ got, part }: { got: TitleReadOutput; part?: DatedPart }) {
   const now = useNow();
   const gone = part?.state === "skipped" ? got.file_gone.find((warning) => warning.parts.some(({ id }) => id === part.id)) : undefined;
   const downloads = got.downloads.map(liveDownload);
@@ -78,7 +78,7 @@ function State({ got, part }: { got: TitleGetOutput; part?: DatedPart }) {
   );
 }
 
-function filmFacts(got: TitleGetOutput): Row[] {
+function filmFacts(got: TitleReadOutput): Row[] {
   const files = got.media_files;
   const [file] = files;
   const pieces = files.filter((one) => one.piece != null);
@@ -96,7 +96,7 @@ function filmFacts(got: TitleGetOutput): Row[] {
   ]);
 }
 
-function showFacts(got: TitleGetOutput): Row[] {
+function showFacts(got: TitleReadOutput): Row[] {
   const files = got.media_files;
   return filled([
     ["Episodes", `${got.parts_available} of ${got.parts_out_all}`],
@@ -134,8 +134,8 @@ const notFound = (words?: string) =>
 const filled = (rows: Row[]) => rows.filter(([, value]) => value);
 
 /** What a scan or a check found wrong with the files, in the words their cards use. */
-function fileTrouble(got: TitleGetOutput, files: TitleFile[]): string {
-  const named = (warnings: TitleGetOutput["file_gone"] | undefined) => (warnings ?? []).find((warning) => files.some((file) => warning.paths.includes(file.path)));
+function fileTrouble(got: TitleReadOutput, files: TitleFile[]): string {
+  const named = (warnings: TitleReadOutput["file_gone"] | undefined) => (warnings ?? []).find((warning) => files.some((file) => warning.paths.includes(file.path)));
   const incomplete = named(got.file_incomplete);
   const unchecked = files.find((file) => file.unchecked)?.unchecked;
   return [files.some((file) => file.not_found) && NOT_FOUND, unchecked ? UNCHECKED_WORD[unchecked] : incomplete && warningWord(incomplete), named(got.file_longer) && LENGTH_LABEL.longer]

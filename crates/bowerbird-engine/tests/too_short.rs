@@ -445,7 +445,7 @@ async fn a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed() 
 }
 
 /// A library film whose file will not parse is not whole. A scan raises one
-/// `file_incomplete` for it, and `title_get` serves its `unchecked` as `unreadable`. With no
+/// `file_incomplete` for it, and `title_read` serves its `unchecked` as `unreadable`. With no
 /// Want that is all; a Part a Want covers is wanted again. A read that works closes the
 /// Warning and holds the Part again.
 #[tokio::test(start_paused = true)]
@@ -464,13 +464,13 @@ async fn an_unreadable_library_file_is_not_whole_until_a_read_works() {
         );
         write(&rig, &format!("films/{SHORT}"), bytes);
     };
-    // Each Title's name, `unchecked` and film Part's state, as `title_get` serves them.
+    // Each Title's name, `unchecked` and film Part's state, as `title_read` serves them.
     let served = || async {
         let listed = rig.call("title_list", json!({ "held": null })).await;
         let mut served = Vec::new();
         for item in listed["items"].as_array().unwrap() {
             let id = &item["title"]["id"];
-            let got = rig.call("title_get", json!({ "title_id": id })).await;
+            let got = rig.call("title_read", json!({ "title_id": id })).await;
             served.push((
                 got["title"]["name"].as_str().unwrap().to_owned(),
                 got["unchecked"].clone(),
@@ -583,10 +583,10 @@ async fn a_want_whose_held_file_is_incomplete_reads_missing_once_its_search_took
  {
     let found = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
     let (rig, want, part_id) = arrow_lake(Mode::Shadow, uhd_over_hd(), found).await;
-    // `want_get`'s word, Missing count and Part state, `want_list`'s word, and its `by_state`.
+    // `title_read`'s word, Missing count and Part state, `title_list_wanted`'s word, and its `by_state`.
     let served = || async {
-        let got = rig.call("want_get", json!({ "want_id": want.id })).await;
-        let listed = rig.call("want_list", json!({})).await;
+        let got = rig.call("title_read", json!({ "want_id": want.id })).await;
+        let listed = rig.call("title_list_wanted", json!({})).await;
         (
             got["want"]["state"].clone(),
             got["want"]["progress"]["missing"].clone(),
@@ -623,14 +623,16 @@ async fn a_want_whose_held_file_is_incomplete_reads_missing_once_its_search_took
 async fn a_want_whose_held_file_is_incomplete_reads_its_running_upgrades_download_word() {
     let found = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
     let (rig, want, part_id) = arrow_lake(Mode::Active, uhd_over_hd(), found).await;
-    // `want_get`'s word and Part state, `want_list`'s word, and its `by_state`. Every state
+    // `title_read`'s word and Part state, `title_list_wanted`'s word, and its `by_state`. Every state
     // asked for: a done Want is not open, so the default leaves it out.
     let every: Vec<&str> = (WantState::ALL.iter())
         .map(|state| state.as_str())
         .collect();
     let served = || async {
-        let got = rig.call("want_get", json!({ "want_id": want.id })).await;
-        let listed = rig.call("want_list", json!({ "states": every })).await;
+        let got = rig.call("title_read", json!({ "want_id": want.id })).await;
+        let listed = rig
+            .call("title_list_wanted", json!({ "states": every }))
+            .await;
         (
             got["want"]["state"].clone(),
             got["seasons"][0]["parts"][0]["state"].clone(),

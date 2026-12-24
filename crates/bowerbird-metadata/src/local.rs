@@ -1,4 +1,4 @@
-//! Local search: `title_search` with `local: true` ranks what Bowerbird already knows by
+//! Local search: `metadata_search` with `local: true` ranks what Bowerbird already knows by
 //! name and never asks the Metadata source, so the search bar can answer every keystroke.
 //! It knows every Title row and the Metadata source's recent search answers (the Searched
 //! cache).

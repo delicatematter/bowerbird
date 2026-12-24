@@ -17,7 +17,7 @@ import { allScanned, broughtIn, entriesOf, posterMix, scanShown, scanSucceeded, 
 import { cardsOnce } from "../setup-cards";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TitleCard } from "../title-card";
-import type { Kind, LibraryScanOutput, LibraryUnmatchedOutput, MediaPathListOutput, MediaPathStatus, ScanProgress, TitleGetOutput, TitleListOutput, TitleRefreshOutput, TitleSummary, WantMatchOutput } from "../types";
+import type { Kind, LibraryScanOutput, LibraryUnmatchedOutput, MediaPathListOutput, MediaPathStatus, ScanProgress, TitleReadOutput, TitleListOutput, TitleRefreshOutput, TitleSummary } from "../types";
 import { wholeCountOf } from "../words";
 import { importRunChanged, loadImport } from "./ImportStep";
 import { UnseenFolders } from "./UnseenFolders";
@@ -81,13 +81,12 @@ async function newest(): Promise<TitleSummary[]> {
 
 /** Its metadata now, ahead of the rest of the Library. The worker may be at it already: then only what it read counts. */
 async function lookUp({ title: { id } }: TitleSummary, signal: AbortSignal): Promise<TitleSummary> {
-  const read = (title_id: string) => call<TitleGetOutput>("title_get", { title_id, seasons: [] }, signal);
-  const { want } = await read(id);
-  const matched =
-    want && !want.matched
-      ? call<WantMatchOutput>("want_match", { want_id: want.id }, signal).then(() => id)
-      : call<TitleRefreshOutput>("title_refresh", { title_id: id }, signal).then(({ refreshed }) => refreshed[0]?.title_id ?? id);
-  return read(await matched.catch(() => id));
+  const read = (title_id: string) => call<TitleReadOutput>("title_read", { title_id, seasons: [] }, signal);
+  const matched = await call<TitleRefreshOutput>("title_refresh", { title_id: id }, signal).then(
+    ({ refreshed }) => refreshed[0]?.title_id ?? id,
+    () => id,
+  );
+  return read(matched);
 }
 
 /** Its poster in the browser, and a show's plates, so the card is whole at once. */

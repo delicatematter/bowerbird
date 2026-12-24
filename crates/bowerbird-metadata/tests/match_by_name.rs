@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::Router;
 use axum::extract::RawQuery;
 use axum::routing::get;
+use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::store::Store;
 use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
@@ -16,6 +17,7 @@ use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_metadata::tmdb::{Tmdb, TmdbSettings};
 use bowerbird_settings::Live;
+use bowerbird_wants::want;
 use serde_json::{Value, json};
 
 fn fixture(name: &str) -> String {
@@ -82,7 +84,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         &bowerbird_wants::want::Served {
-            // These tests place nothing, and want_add needs a Media path.
+            // These tests place nothing, and title_create needs a Media path.
             unplaceable_of: bowerbird_wants::want::all_placeable(),
             has_indexer: Arc::new(|_| true),
             is_searched: Arc::new(|_| true),
@@ -116,12 +118,19 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
 
     let add = json!({"kind": "film", "name": "velvet quarry", "year": 2021,
                      "profile_id": "1080p-compressed"});
-    let want = call(&registry, "want_add", add.clone()).await.unwrap();
-    let matched = call(&registry, "want_match", json!({"want_id": want["id"]}))
+    let want = call(&registry, "title_create", add.clone()).await.unwrap();
+    let title_id: TitleId = serde_json::from_value(want["title"]["id"].clone()).unwrap();
+    let refresh = json!({"title_id": title_id});
+    let refreshed = call(&registry, "title_refresh", refresh.clone()).await;
+    let added = refreshed.unwrap()["refreshed"][0]["added"].clone();
+
+    let id = title_id.clone();
+    let (matched, parts) = store
+        .call(move |c| Ok((want::of_title(c, &id)?.unwrap(), want::parts(c, &id)?)))
         .await
         .unwrap();
-
-    let title = &matched["want"]["title"];
+    assert!(matched.matched, "{matched:?}");
+    let title = &json!(matched.title);
     assert_eq!(title["name"], "Velvet Quarry", "TMDB's spelling wins");
     assert_eq!(
         title["ids"],
@@ -131,30 +140,26 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         title["poster"],
         "https://image.tmdb.org/t/p/w342/velvet-quarry.jpg"
     );
-    let parts = matched["parts"].as_array().unwrap();
-    assert_eq!(parts.len(), 1, "{parts:?}");
+    let parts = json!(parts);
+    assert_eq!(added, json!([parts[0]["id"]]), "{parts}");
     assert_eq!(
         parts[0]["release_dates"],
         json!({"cinema": "2021-03-10", "digital": "2021-06-01", "physical": "2021-08-10",
                "air": null})
     );
     assert_eq!(parts[0]["state"], "missing", "out since 2021");
-    assert_eq!(matched["want"]["matched"], true);
-
-    assert_eq!(matched["change"], "matched");
-    let again = call(&registry, "want_match", json!({"want_id": want["id"]}))
-        .await
-        .unwrap();
-    assert_eq!(again["change"], json!(null), "a repeat changes nothing");
-    assert_eq!(again["want"]["matched"], true);
 
     // Asking again widens the one Want, canceled too: it stays matched.
-    let same = call(&registry, "want_add", add.clone()).await.unwrap();
+    let same = call(&registry, "title_create", add.clone()).await.unwrap();
     assert_eq!(same["id"], want["id"]);
-    call(&registry, "want_cancel", json!({"want_id": want["id"]}))
-        .await
-        .unwrap();
-    let second = call(&registry, "want_add", add).await.unwrap();
+    call(
+        &registry,
+        "title_cancel",
+        json!({"title_id": want["title"]["id"]}),
+    )
+    .await
+    .unwrap();
+    let second = call(&registry, "title_create", add).await.unwrap();
     assert_eq!(second["id"], want["id"]);
     assert_eq!(second["title"]["id"], title["id"]);
     assert_eq!(second["state"], "missing");
@@ -195,14 +200,14 @@ async fn without_a_key_it_says_what_to_set() {
     .unwrap();
     let found = call(
         &registry,
-        "title_search",
+        "metadata_search",
         json!({"kind": "film", "name": "Velvet Quarry"}),
     )
     .await;
     assert_eq!(found, Err(ErrorKind::Unavailable));
 }
 
-/// Without a Library, title_lookup places nothing.
+/// Without a Library, metadata_lookup places nothing.
 fn no_library_config() -> bowerbird_library::LibraryConfig {
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
     bowerbird_library::LibraryConfig::new(libraries)

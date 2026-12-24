@@ -23,12 +23,12 @@ const FILMS: [(u64, &str); 6] = [
     (900_706, "A Field of Clocks"),
 ];
 
-async fn want_add(registry: &Registry, tmdb: u64, name: &str) -> Value {
+async fn title_create(registry: &Registry, tmdb: u64, name: &str) -> Value {
     let input = json!({
         "kind": "film", "name": name, "year": 2019,
         "ids": {"tmdb_id": tmdb}, "profile_id": "hd",
     });
-    common::call(registry, "want_add", input).await
+    common::call(registry, "title_create", input).await
 }
 
 /// Titles and Wants per TMDB id.
@@ -64,7 +64,7 @@ async fn two_want_adds_at_once_make_one_title_and_one_want() {
     let calls = FILMS
         .iter()
         .flat_map(|&(tmdb, name)| [(tmdb, name), (tmdb, name)])
-        .map(|(tmdb, name)| want_add(&registry, tmdb, name));
+        .map(|(tmdb, name)| title_create(&registry, tmdb, name));
     let answers = join_all(calls).await;
 
     assert_eq!(counts(&world).await, one_each(1));
@@ -74,7 +74,7 @@ async fn two_want_adds_at_once_make_one_title_and_one_want() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_want_add_racing_a_scan_that_adopts_the_film_makes_one_title() {
+async fn a_title_create_racing_a_scan_that_adopts_the_film_makes_one_title() {
     let world = Rig::with(World::new(), common::hd(), |_| {});
     for (tmdb, name) in FILMS {
         let folder = world
@@ -85,7 +85,7 @@ async fn a_want_add_racing_a_scan_that_adopts_the_film_makes_one_title() {
         std::fs::write(folder.join(file), b"video").unwrap();
     }
     let registry = world.registry();
-    let adds = join_all(FILMS.map(|(tmdb, name)| want_add(&registry, tmdb, name)));
+    let adds = join_all(FILMS.map(|(tmdb, name)| title_create(&registry, tmdb, name)));
     let (_, scanned) = tokio::join!(adds, world.engine.scan_library());
 
     let scanned = scanned.unwrap().unwrap();
@@ -94,7 +94,7 @@ async fn a_want_add_racing_a_scan_that_adopts_the_film_makes_one_title() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_import_racing_a_want_add_makes_one_title() {
+async fn an_import_racing_a_title_create_makes_one_title() {
     let world = World::new();
     let registry = world.registry(&common::profiles(common::hd()));
     let raced = FILMS.iter().enumerate().map(|(at, &(tmdb, name))| {
@@ -122,7 +122,7 @@ async fn an_import_racing_a_want_add_makes_one_title() {
             transaction.commit()?;
             Ok(brought)
         });
-        let add = want_add(&registry, tmdb, name);
+        let add = title_create(&registry, tmdb, name);
         // Joined, the import's store call lands before the add's find-and-insert call, so half
         // run the add alone first to cover the other order.
         async move {

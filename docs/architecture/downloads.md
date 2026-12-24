@@ -57,7 +57,7 @@ A Download missing from the answer is gone. The exception is one just added that
 **Revisit if:** many Downloads at a short poll interval make the writes show.
 
 ### Choosing and Queued come from the Job at read, not from the Part state
-**Chose:** `PartActivity` reads a Part's running Job at every read. A Job choosing reads `choosing`. A Job with a Release the client does not have yet, or a Download in the client's queue, reads `queued`. Want progress counts by it, and `want_get` and `title_get` serve it on each Part, so a Part's word and its Want's count agree. The stored Part stays `searching` until the client has the Release.
+**Chose:** `PartActivity` reads a Part's running Job at every read. A Job choosing reads `choosing`. A Job with a Release the client does not have yet, or a Download in the client's queue, reads `queued`. Want progress counts by it, and `title_read` serves it on each Part, so a Part's word and its Want's count agree. The stored Part stays `searching` until the client has the Release.
 **Over:** setting the Part `downloading` when Decide takes a Release.
 **Because:** other readers use `searching` to ask whether a Part still waits on a search, like the `still_wanted` Warning. Moving it earlier changes them for one round. The cost: a Job waiting in Fetch on a read-only Media path reads `queued`, not `read_only`.
 **Revisit if:** the read-only case shows up, or the Part needs the word stored.
@@ -146,7 +146,7 @@ Once the cause is gone, the next search takes the same Release. The client answe
 **Revisit if:** people cancel to stop a Download for now, and miss the Release later.
 
 ### Nothing cancels a complete Download on its way into the Library
-**Chose:** these could stop a Download: `download_cancel`, `want_cancel`, `want_rescope`, `title_save`, `title_set`, `title_remove`, and a pick over it. Each makes its change, then asks `want::refuse_to_stop_moving` in the same transaction, and is refused with `want::MOVING`. `download_cancel` reads the client first, so the refusal starts at the last byte and not at the next round. The worker drops a cancel whose Download completed after it was asked.
+**Chose:** these could stop a Download: `title_cancel_download`, `title_cancel`, `title_update`, `title_set_profile`, `title_delete`, and a pick over it. Each makes its change, then asks `want::refuse_to_stop_moving` in the same transaction, and is refused with `want::MOVING`. `title_cancel_download` reads the client first, so the refusal starts at the last byte and not at the next round. The worker drops a cancel whose Download completed after it was asked.
 **Over:** a list of what each operation may do while a Job is in Process or Place.
 **Because:** the whole Download is already here, so stopping it only wastes it. Asking after the change uses the worker's own rule (`want::wants_none`), so an operation and the worker never disagree.
 **Except:** no Media path takes the Title. The Download then moves nowhere until a person adds one, so it reads No place and can be canceled.

@@ -490,7 +490,7 @@ async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
 }
 
 impl Harness {
-    /// The Want's `searched_at`, as `want_get` gives it.
+    /// The Want's `searched_at`, as `title_read` gives it.
     async fn searched_at(&self, want_id: &WantId) -> Option<String> {
         let id = want_id.clone();
         self.store
@@ -625,7 +625,7 @@ impl Harness {
     /// Pick Release on the Title's page.
     async fn pick(&self, title: &TitleId, name: &str) -> Result<Value, OperationError> {
         let input = json!({ "title_id": title, "release_name": name });
-        self.try_call("want_search", input).await
+        self.try_call("title_set_pick", input).await
     }
 
     async fn part_state(&self, title: &TitleId) -> PartState {
@@ -670,7 +670,9 @@ async fn a_release_naming_no_year_is_placed_only_for_the_film_it_is_picked_for()
     assert_eq!(h.taken(), [""; 0], "from the Feed");
 
     h.indexer.find(vec![release(YEARLESS), release(NEW)]);
-    let listed = h.call("release_list", json!({ "title_id": old })).await;
+    let listed = h
+        .call("title_list_releases", json!({ "title_id": old }))
+        .await;
     let rows = listed["releases"].as_array().unwrap();
     let row = rows.iter().find(|row| row["name"] == YEARLESS).unwrap();
     assert_eq!(row["ruled_out"], "Same name", "listed: {row:#}");

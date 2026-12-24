@@ -154,7 +154,7 @@ impl Wanted {
 
     async fn listed(&self) -> Vec<Value> {
         let input = json!({ "title_id": self.title_id });
-        let list = self.call("release_list", input).await;
+        let list = self.call("title_list_releases", input).await;
         list["releases"].as_array().unwrap().clone()
     }
 
@@ -168,10 +168,10 @@ impl Wanted {
         explained["releases"].as_array().unwrap().clone()
     }
 
-    /// `title_get`'s `wants_better` of the one file.
+    /// `title_read`'s `wants_better` of the one file.
     async fn wants_better(&self) -> bool {
         let got = self
-            .call("title_get", json!({ "title_id": self.title_id }))
+            .call("title_read", json!({ "title_id": self.title_id }))
             .await;
         got["media_files"][0]["wants_better"] == true
     }
@@ -348,7 +348,7 @@ async fn the_points_decide_a_replacement_however_the_release_arrives() {
                 .await;
             let lock = |on: bool| json!({ "title_id": film.title_id, "locked": on });
             if locked || way == Unlocked {
-                film.call("title_set", lock(true)).await;
+                film.call("title_update", lock(true)).await;
             }
             assert!(!film.wants_better().await, "{way:?}, {case}");
             film.tracker.find(vec![better.clone()]);
@@ -364,7 +364,7 @@ async fn the_points_decide_a_replacement_however_the_release_arrives() {
                         .unwrap();
                     film.engine.search_again().await.unwrap();
                 }
-                Unlocked => drop(film.call("title_set", lock(false)).await),
+                Unlocked => drop(film.call("title_update", lock(false)).await),
             }
             film.engine.tick_at(now()).await.unwrap();
             let expected: &[&str] = if taken { &[PLAIN] } else { &[] };
@@ -388,7 +388,7 @@ async fn a_done_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a
         .await;
         if locked {
             let input = json!({ "title_id": film.title_id, "locked": true });
-            film.call("title_set", input).await;
+            film.call("title_update", input).await;
         }
         assert!(!film.wants_better().await, "locked {locked}");
 
@@ -464,7 +464,7 @@ async fn an_open_wants_file_in_a_language_with_fewer_points_takes_the_most_from_
             .await
             .unwrap();
         let input = json!({ "title_id": title_id, "seasons": [1] });
-        let got = rig.call("title_get", input).await;
+        let got = rig.call("title_read", input).await;
         assert_eq!(got["media_files"][0]["wants_better"], false, "{held}");
 
         for at in (0..DAY).step_by(common::LOOK) {

@@ -23,7 +23,7 @@ fn touch(media_path: &Path, path: &str) {
     std::fs::write(path, b"video").unwrap();
 }
 
-/// [`crate::app_in`] with one Media path, `media`: want_add is refused without one.
+/// [`crate::app_in`] with one Media path, `media`: title_create is refused without one.
 pub(crate) async fn app_with_a_media_path(dir: &Path) -> crate::App {
     let app = crate::app_in(dir);
     let media = dir.join("media");

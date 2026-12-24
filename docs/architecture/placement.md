@@ -41,7 +41,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** no install from before the two defaults is left.
 
 ### Refuse placement into a read-only Media path before fetching
-**Chose:** the Probe's `read_only` decides. For a Title whose Media path is read-only, `want_add` and a `file_gone`'s `want` refuse, and the worker starts no Job.
+**Chose:** the Probe's `read_only` decides. For a Title whose Media path is read-only, `title_create` and a `file_gone`'s `want` refuse, and the worker starts no Job.
 - A Probe that finds the Media path read-only raises its `read_only` Warning, unless one is open or a person kept it.
 - `keep` is marked on the probe row (`kept`), and a Probe error carries it. A Probe that writes there closes the Warning and clears it.
 
@@ -51,7 +51,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 - Filtered after pacing, such a Title would stay first in line and spend every search.
 - A stored `keep` lets a Library kept read-only on purpose answer once, though the Probe tries again every ten minutes and at each start. Raising only on the change to read-only lost the Warning to a Probe error between two read-only ones.
 
-**Revisit if:** a narrower Tag the Classifier adds at match often sends an accepted Title to a read-only Media path; the worker leaves it out, but `want_add` said yes.
+**Revisit if:** a narrower Tag the Classifier adds at match often sends an accepted Title to a read-only Media path; the worker leaves it out, but `title_create` said yes.
 
 ## How the bytes get there
 

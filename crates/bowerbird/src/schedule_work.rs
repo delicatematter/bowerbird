@@ -464,7 +464,7 @@ mod tests {
         assert_eq!(saved["errors"], json!([]), "{saved}");
         let input = json!({"kind": "film", "name": "Harbor Film", "year": 2000,
             "ids": {"tmdb_id": 7801}, "profile_id": "any"});
-        let added = call(&app.registry, "want_add", input).await;
+        let added = call(&app.registry, "title_create", input).await;
         let title_id = added["title"]["id"].as_str().unwrap().to_owned();
         let day_ago = bowerbird_core::date::timestamp(now - 86_400);
         app.store

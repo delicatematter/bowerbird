@@ -263,7 +263,7 @@ mod tests {
 
     async fn lock(app: &crate::App, title_id: &TitleId) {
         let set = json!({"title_id": title_id, "locked": true});
-        call(app, "title_set", set).await;
+        call(app, "title_update", set).await;
     }
 
     /// A save that changes one Profile's Levels searches for nothing: it offers each Title under

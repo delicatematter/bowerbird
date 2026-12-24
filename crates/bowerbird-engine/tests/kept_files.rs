@@ -17,7 +17,7 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
+use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, MetadataSource, PartMetadata, ReleaseDates, TitleMetadata,
@@ -26,7 +26,7 @@ use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartState, Registry};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_wants::want;
-use common::{GB, Rig, World, now, release_gb};
+use common::{ChangingSource, GB, Rig, World, now, release_gb};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
@@ -60,6 +60,7 @@ static DISK: Mutex<()> = Mutex::new(());
 struct Harness {
     rig: Rig,
     indexer: Arc<FakeFeed>,
+    source: Arc<ChangingSource>,
     registry: Registry,
     now: i64,
     title_id: Option<TitleId>,
@@ -80,15 +81,18 @@ impl Harness {
         let disk = DISK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut world = World::new();
         let indexer = FakeFeed::new(true);
+        let source = Arc::new(ChangingSource::default());
         world.storage.delete_files_of_removed_titles = false;
         let rig = Rig::with(world, top(), |plugins| {
             plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
             plugins.placer = Arc::new(FilePlacer);
+            plugins.metadata_source = source.clone();
         });
         let registry = rig.registry();
         Self {
             rig,
             indexer,
+            source,
             registry,
             now: now(),
             title_id: None,
@@ -181,7 +185,7 @@ impl Harness {
     /// The Title removed as [`Self::removed_with_its_file_kept`] says.
     async fn remove_keeping_the_file(&mut self) {
         let title_id = self.title_id.clone().unwrap();
-        self.call("title_remove", json!({"title_id": title_id}))
+        self.call("title_delete", json!({"title_id": title_id}))
             .await;
         let id = title_id.clone();
         self.store
@@ -203,7 +207,7 @@ impl Harness {
     async fn ask_again(&self) {
         let asked = json!({"kind": "show", "name": "Moss Lane", "year": 2019,
                            "profile_id": "top"});
-        self.call("want_add", asked).await;
+        self.call("title_create", asked).await;
     }
 }
 
@@ -309,10 +313,10 @@ async fn an_adopted_title_removed_takes_its_kept_file_back_by_an_add_and_by_a_ma
             // Misspelled, so it names a Title of its own until the match.
             let asked =
                 json!({"kind": "show", "name": "Mos Lane", "year": 2019, "profile_id": "top"});
-            let want = h.call("want_add", asked).await;
-            let matched = json!({"want_id": want["id"], "tmdb_id": 7});
-            let matched = h.call("want_match", matched).await;
-            assert_eq!(matched["want"]["title"]["id"], json!(h.title_id), "{case}");
+            let want = h.call("title_create", asked).await;
+            let matched = json!({"title_id": want["title"]["id"], "match_ids": {"tmdb_id": 7}});
+            let matched = h.call("title_update", matched).await;
+            assert_eq!(matched["title"]["id"], json!(h.title_id), "{case}");
         }
         assert_eq!(h.state().await, PartState::Available, "{case}");
         assert_eq!(h.live().await, [format!("films:{PLACED}")], "{case}");
@@ -322,53 +326,52 @@ async fn an_adopted_title_removed_takes_its_kept_file_back_by_an_add_and_by_a_ma
 
 /// A Title has one Want: another matched to it is refused while that one is open, and takes the
 /// place of a canceled one, whether the Title was removed or not. The canceled one's id still
-/// answers.
+/// finds the Title.
 #[tokio::test(start_paused = true)]
 async fn a_match_takes_the_place_of_a_canceled_want_and_not_of_an_open_one() {
     for case in ["open", "canceled", "removed"] {
         let mut h = Harness::new();
         h.metadata(moss_lane());
         let named = |name| json!({"kind": "show", "name": name, "year": 2019, "profile_id": "top"});
-        let first = h.call("want_add", named("Moss Lane")).await;
-        let matched = json!({"want_id": first["id"], "tmdb_id": 7});
-        let title_id = h.call("want_match", matched).await["want"]["title"]["id"].clone();
+        let first = h.call("title_create", named("Moss Lane")).await;
+        let matched = json!({"title_id": first["title"]["id"], "match_ids": {"tmdb_id": 7}});
+        let title_id = h.call("title_update", matched).await["title"]["id"].clone();
         match case {
             "canceled" => {
-                h.call("want_cancel", json!({"want_id": first["id"]})).await;
+                h.call("title_cancel", json!({"title_id": first["title"]["id"]}))
+                    .await;
             }
             "removed" => {
-                h.call("title_remove", json!({"title_id": title_id})).await;
+                h.call("title_delete", json!({"title_id": title_id})).await;
             }
             _ => {}
         }
 
-        let second = h.call("want_add", named("Mos Lane")).await;
-        let input = json!({"want_id": second["id"], "tmdb_id": 7});
-        let matched = common::try_call(&h.registry, "want_match", input).await;
-        let old = h.call("want_get", json!({"want_id": first["id"]})).await;
+        let second = h.call("title_create", named("Mos Lane")).await;
+        let input = json!({"title_id": second["title"]["id"], "match_ids": {"tmdb_id": 7}});
+        let matched = common::try_call(&h.registry, "title_update", input).await;
+        let old = h.call("title_read", json!({"want_id": first["id"]})).await;
         if case == "open" {
             let refused = matched.unwrap_err();
             assert!(refused.message.contains("already wanted"), "{refused:?}");
             assert_ne!(old["want"]["state"], "canceled", "{case}");
             continue;
         }
-        let want = &matched.unwrap()["want"];
-        assert_eq!(want["title"]["id"], title_id, "{case}");
+        assert_eq!(matched.unwrap()["title"]["id"], title_id, "{case}");
+        let got = h.call("title_read", json!({"title_id": title_id})).await;
+        let want = &got["want"];
         assert_eq!(want["id"], second["id"], "{case}");
         assert_ne!(want["state"], "canceled", "{case}");
-        assert_eq!(old["want"]["state"], "canceled", "{case}");
-        let title = h.call("title_get", json!({"title_id": title_id})).await;
-        assert_ne!(title["title"]["removed"], true, "{case}");
-        assert_eq!(title["want"]["id"], second["id"], "{case}");
+        assert_eq!(old["title"]["id"], title_id, "{case}");
+        assert_ne!(got["title"]["removed"], true, "{case}");
     }
 }
 
 impl Harness {
     /// The metadata operations, with a source that knows only `title`.
     fn metadata(&mut self, title: TitleMetadata) {
-        let source: Arc<dyn MetadataSource> = Arc::new(FakeMetadataSource {
-            titles: vec![title],
-        });
+        self.source.set(title);
+        let source: Arc<dyn MetadataSource> = self.source.clone();
         let served = want::Served {
             unplaceable_of: media_path_storage::unplaceable_of(
                 self.library_config.clone(),
@@ -407,7 +410,7 @@ async fn a_removed_films_kept_file_is_listed_taken_back_and_ignored() {
                        "title_id": title_id}]);
     let listed = h.call("library_unmatched", removed.clone()).await;
     assert_eq!(listed["items"], kept, "removed");
-    let title = h.call("title_get", json!({"title_id": title_id})).await;
+    let title = h.call("title_read", json!({"title_id": title_id})).await;
     assert_eq!(title["title"]["removed"], true, "removed");
 
     let stray = h.path("films").join("stray.mkv");
@@ -428,16 +431,16 @@ async fn a_removed_films_kept_file_is_listed_taken_back_and_ignored() {
     );
 
     let film = json!({"kind": "film", "tmdb_id": 8});
-    let looked = h.call("title_lookup", film).await;
+    let looked = h.call("metadata_lookup", film).await;
     assert_eq!(looked["known"]["kept"], 1, "looked up");
     let asked = json!({"kind": "film", "name": "Quillmere", "year": 2019,
                        "ids": {"tmdb_id": 8}, "profile_id": "top"});
-    h.call("want_add", asked).await;
+    h.call("title_create", asked).await;
     let listed = h.call("library_unmatched", removed.clone()).await;
     assert_eq!(listed["items"], json!([]), "asked again");
     assert_eq!(h.live().await, [format!("films:{FILM}")], "asked again");
 
-    h.call("title_remove", json!({"title_id": title_id})).await;
+    h.call("title_delete", json!({"title_id": title_id})).await;
     h.engine.scan_library().await.unwrap().unwrap();
     let listed = h.call("library_unmatched", removed).await;
     assert_eq!(listed["items"], kept, "removed again");
@@ -472,9 +475,12 @@ impl Harness {
         let title_id = scanned.media_paths[&MediaPathId::new("films")].adopted_list[0]
             .title_id
             .clone();
-        self.call("title_refresh", json!({"title_id": title_id, "tmdb_id": 8}))
-            .await;
-        self.call("title_remove", json!({"title_id": title_id}))
+        self.call(
+            "title_update",
+            json!({"title_id": title_id, "match_ids": {"tmdb_id": 8}}),
+        )
+        .await;
+        self.call("title_delete", json!({"title_id": title_id}))
             .await;
         self.engine.scan_library().await.unwrap().unwrap();
         title_id

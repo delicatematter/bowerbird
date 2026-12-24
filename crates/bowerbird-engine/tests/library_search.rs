@@ -191,8 +191,11 @@ async fn a_locked_title_is_searched_only_for_what_is_missing() {
         .await;
     let (dune, arrival) = (dune.title.id, h.held("Arrival").await);
     for title_id in [&dune, &arrival] {
-        h.call("title_set", json!({"title_id": title_id, "locked": true}))
-            .await;
+        h.call(
+            "title_update",
+            json!({"title_id": title_id, "locked": true}),
+        )
+        .await;
     }
     h.trackers[0].find(vec![better("tracker-0")]);
     h.offer(&[&dune, &arrival]).await;
@@ -356,7 +359,7 @@ async fn a_job_no_tracker_answered_hides_no_kept_answer() {
     h.work(60).await;
     h.age(HOUR).await;
     *h.trackers[0].down.lock().unwrap() = true;
-    h.call("want_search", json!({"title_id": dune})).await;
+    h.call("title_search", json!({"title_id": dune})).await;
     h.work(60).await;
     assert_eq!(h.jobs_made().await, 1);
     let ranked = h.call("release_rank", json!({"title_id": dune})).await;

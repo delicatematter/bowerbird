@@ -276,7 +276,7 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
         assert_eq!(want_state, &Value::Null, "{held_outside}: never asked for");
     }
     let metropolis_id = &titles["Metropolis (1927)"]["title"]["id"];
-    let got = call(registry, "title_get", json!({"title_id": metropolis_id})).await;
+    let got = call(registry, "title_read", json!({"title_id": metropolis_id})).await;
     let files: Vec<&Value> = got["media_files"].as_array().unwrap().iter().collect();
     assert_eq!(files.len(), 1, "{got}");
     assert_eq!(
@@ -402,7 +402,7 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     matched.await.unwrap();
     call(
         registry,
-        "want_add",
+        "title_create",
         json!({"kind": "film", "name": "Own Film", "year": 2001, "ids": {"tmdb_id": 77}, "profile_id": "any"}),
     )
     .await;
@@ -413,7 +413,7 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     let compared = &state["compared"];
     assert_eq!(compared["not_matched"], 9);
     assert_eq!(counts(compared)[1], json!(["movies", 5, 4, 3, 1]));
-    let listed = call(registry, "want_list", json!({"missing": true})).await;
+    let listed = call(registry, "title_list_wanted", json!({"missing": true})).await;
     let wants: Vec<_> = (listed["items"].as_array().unwrap().iter())
         .map(|want| (&want["title"]["name"], &want["state"]))
         .collect();

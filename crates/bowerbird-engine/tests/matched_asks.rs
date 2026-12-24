@@ -91,7 +91,7 @@ impl Harness {
         self.title_id().await
     }
 
-    /// `want_add` for one season of Ember Bay and new episodes.
+    /// `title_create` for one season of Ember Bay and new episodes.
     async fn ask_season(&self, season: u32) -> Value {
         let ask = json!({
             "kind": "show",
@@ -104,7 +104,7 @@ impl Harness {
             },
             "profile_id": "hd",
         });
-        self.call("want_add", ask).await
+        self.call("title_create", ask).await
     }
 
     /// A few of the worker's rounds, from `start`.
@@ -130,7 +130,7 @@ impl Harness {
     /// What the source fills on the Title: its poster, genre and Tags.
     async fn filled(&self, title_id: &TitleId) -> Value {
         let input = json!({ "title_id": title_id, "held_or_wanted": true });
-        let title = self.call("title_get", input).await;
+        let title = self.call("title_read", input).await;
         let title = &title["title"];
         json!({ "poster": title["poster"], "genre": title["genre"], "tags": title["tags"] })
     }
@@ -151,7 +151,7 @@ async fn asking_one_more_season_of_a_matched_show_keeps_its_match() {
     h.run(now()).await;
 
     let want_id = added["id"].as_str().unwrap();
-    let got = h.call("want_get", json!({ "want_id": want_id })).await;
+    let got = h.call("title_read", json!({ "want_id": want_id })).await;
     assert_eq!(got["want"]["matched"], true, "{got:#}");
     assert_eq!(got["want"]["progress"]["parts"], 1, "{got:#}");
     assert_eq!(h.filled(&title_id).await, before);
@@ -197,7 +197,7 @@ async fn asking_for_what_the_stored_list_lacks_matches_the_want() {
         h.run(now()).await;
 
         let want_id = added["id"].as_str().unwrap();
-        let got = h.call("want_get", json!({ "want_id": want_id })).await;
+        let got = h.call("title_read", json!({ "want_id": want_id })).await;
         assert_eq!(got["want"]["matched"], true, "{case}: {got:#}");
         assert_eq!(got["want"]["state"], "missing", "{case}: {got:#}");
         assert!(h.calls() > calls, "{case}: the source is asked");
@@ -205,7 +205,7 @@ async fn asking_for_what_the_stored_list_lacks_matches_the_want() {
         let filled = h.filled(&title_id).await;
         assert_eq!(filled["poster"], "/first.jpg", "{case}: {filled:#}");
         let input = json!({ "title_id": title_id, "held_or_wanted": true });
-        let title = h.call("title_get", input).await;
+        let title = h.call("title_read", input).await;
         let fifth = (title["seasons"].as_array().unwrap().iter())
             .flat_map(|season| season["parts"].as_array().into_iter().flatten())
             .find(|part| part["number"] == 5)

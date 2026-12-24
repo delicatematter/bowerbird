@@ -134,7 +134,7 @@ impl Disk {
     /// The Title's flags.
     async fn flags(&self) -> Value {
         let input = json!({ "title_id": self.title_id });
-        self.call("title_get", input).await["flags"].clone()
+        self.call("title_read", input).await["flags"].clone()
     }
 
     async fn not_loaded(&self) -> usize {
@@ -171,7 +171,7 @@ async fn a_finished_download_waits_for_the_disk_and_is_placed_once_it_is_back() 
         assert_eq!(files(&disk.path("films")), before, "{left:?}: written");
         assert_eq!(disk.not_loaded().await, 1, "{left:?}");
         let input = json!({ "title_id": disk.title_id });
-        let refused = disk.try_call("title_remove", input).await.unwrap_err();
+        let refused = disk.try_call("title_delete", input).await.unwrap_err();
         assert_eq!(refused.kind, ErrorKind::Conflict, "{left:?}: {refused:?}");
         disk.scanned().await;
         disk.tick().await;
@@ -282,7 +282,7 @@ async fn a_title_passed_over_is_searched_again_once_its_disk_is_back() {
     let start = now();
     disk.engine.follow(start).await;
     let added = json!({"kind": "film", "name": "Heat", "year": 1995, "media_path_id": "more"});
-    let more = disk.call("want_add", added).await;
+    let more = disk.call("title_create", added).await;
     let more = serde_json::from_value(more["title"]["id"].clone()).unwrap();
     matched(&disk, more).await;
     disk.unmount(None);
@@ -299,7 +299,7 @@ async fn a_title_passed_over_is_searched_again_once_its_disk_is_back() {
     assert_eq!(disk.flags().await, flagged);
     let noted = "SELECT count(*) FROM feed_reject WHERE json_extract(body, '$.not_loaded')";
     assert_eq!(disk.count(noted).await, 1, "the Release passed over");
-    let asked = disk.call("want_search", search.clone()).await;
+    let asked = disk.call("title_search", search.clone()).await;
     assert_eq!(asked["not_searched"], "not_loaded", "{asked}");
     assert_eq!(disk.engine.search_again().await.unwrap(), 0, "not loaded");
     assert_eq!(disk.flags().await, flagged, "not loaded");
@@ -322,7 +322,7 @@ async fn a_title_passed_over_is_searched_again_once_its_disk_is_back() {
     assert_eq!(disk.engine.search_again().await.unwrap(), 0, "not again");
 }
 
-/// The Want `want_add` made, matched and missing.
+/// The Want `title_create` made, matched and missing.
 async fn matched(rig: &Rig, title_id: TitleId) {
     rig.store
         .call(move |c| {

@@ -273,7 +273,7 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 ### A file gone from disk is a Warning, not a download
 **Chose:** a recorded file that is `NotFound`, and that follows no other video, gets `gone_at`. A Part left with no live file goes `skipped`, and its Title raises one `file_gone` Warning. Its answers:
 - `want`: the Parts join the Title's Want, or become its first, and go `missing`.
-- `remove`: `title_remove`, unless other files of it are on disk.
+- `remove`: `title_delete`, unless other files of it are on disk.
 
 The file coming back, or another taking its place, closes the Warning.
 **Over:** `missing` again, so the worker fetches it; deleting the rows.
@@ -287,8 +287,8 @@ The file coming back, or another taking its place, closes the Warning.
 **Revisit if:** a person wants a show's other episodes upgraded while one file's Warning waits.
 
 ### A removed Title asked for again adopts its kept files at once
-**Chose:** asking for a removed Title again, by `want_add` or a match onto it, makes its gone rows live again in the same transaction (`want::bring_back`, `media_file::adopt_kept`). The Guard must find, at each path, a regular file of the recorded size that no other Title's live row holds. Its Part goes `available` and the path leaves the unmatched list.
-**Over:** the Placer taking a gone row's path as the Part's own; scanning the Title's folders at `want_add`.
+**Chose:** asking for a removed Title again, by `title_create` or a match onto it, makes its gone rows live again in the same transaction (`want::bring_back`, `media_file::adopt_kept`). The Guard must find, at each path, a regular file of the recorded size that no other Title's live row holds. Its Part goes `available` and the path leaves the unmatched list.
+**Over:** the Placer taking a gone row's path as the Part's own; scanning the Title's folders at `title_create`.
 **Because:** otherwise the kept files read `removed` until the next scan, and the Guard refuses a new Release under the same name. Recognizing them only at Place would download what is already held.
 **Revisit if:** files a removal kept are often changed on disk before the Title is asked for again.
 
@@ -309,7 +309,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Revisit if:** disks often come back while Bowerbird runs, and waiting for the next scan costs a person something.
 
 ### A file missing under a refusal is marked not found, and only counts read the mark
-**Chose:** a scan refused `missing` or `none_found` sets `not_found` on every live file; `unreadable` sets none. Any scan that is not refused clears every mark, and a file that follows elsewhere loses its own. `title_list` and `title_get` count a Title's marked files, and `media_path_list`'s `held` and the Library's bytes leave them out. No Part state, Want state, Warning or search reads the mark.
+**Chose:** a scan refused `missing` or `none_found` sets `not_found` on every live file; `unreadable` sets none. Any scan that is not refused clears every mark, and a file that follows elsewhere loses its own. `title_list` and `title_read` count a Title's marked files, and `media_path_list`'s `held` and the Library's bytes leave them out. No Part state, Want state, Warning or search reads the mark.
 **Over:** a stat of every live file whenever a Title is served.
 **Because:** the Library list is polled, and a hung network mount would hang the page. The scan already stats the files.
 **Revisit if:** something other than a scan finds files missing.
@@ -392,7 +392,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Revisit if:** a field must be there for every Title at once, such as one a rule reads.
 
 ### A Tag a person adds holds at most 40 characters, checked only where it is added
-**Chose:** `tag_add` and `want_add` refuse a Tag over 40 characters in its saved form. Reading a Tag, an Import's labels and the Classifier are not limited. One case file, `tag_forms.json`, holds the page's `tagOf` and limit to Rust's.
+**Chose:** `title_update` and `title_create` refuse a Tag over 40 characters in its saved form. Reading a Tag, an Import's labels and the Classifier are not limited. One case file, `tag_forms.json`, holds the page's `tagOf` and limit to Rust's.
 **Over:** the limit inside `Tag::new`; the page sending what was typed and showing the saved form after.
 **Because:** a check on read would stop a stored longer Tag from decoding, and an Import refusing a label would drop the item. Showing the saved form before Add is the only way a person sees the rewrite in time, and asking the server on every key costs a round trip per key. The case file catches a difference only where it holds a case, so each place JavaScript and Rust differ gets one (a final `Σ`).
 **Revisit if:** a longer Tag from an Import or the Classifier is a problem in practice, or the page's form and the saved one differ for a Tag in use.

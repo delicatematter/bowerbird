@@ -37,7 +37,7 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &FileMove,
     &TitleSetProfile,
     &TitleSetLocked,
-    &TitleRemove,
+    &TitleDelete,
     &FileReplace,
     &FileIgnore,
     &FileKeep,
@@ -265,7 +265,7 @@ pub(crate) const SET_PROFILE_QUIT: &str =
 /// How often a Profile change reads whether its search has ended.
 const SEARCH_CHECK_EVERY: Duration = Duration::from_secs(1);
 
-/// Gives a Title another Profile, as `title_set` does.
+/// Gives a Title another Profile, as `title_set_profile` does.
 pub(crate) struct TitleSetProfile;
 
 #[derive(Deserialize, JsonSchema)]
@@ -326,7 +326,7 @@ impl TaskHandler for TitleSetProfile {
     }
 }
 
-/// `title_set`'s `change`, then waits while any search of the Title runs, one already running
+/// [`Engine::set_title`]'s `change`, then waits while any search of the Title runs, one already running
 /// included: so a run again after a restart starts nothing and waits for the cut-short run's.
 async fn set_and_wait(
     engine: &Engine,
@@ -359,7 +359,7 @@ async fn searched(engine: &Engine, title_id: TitleId) -> Result<Option<String>, 
     }
 }
 
-/// The Title a change names, refused when removed, as `title_set` refuses it.
+/// The Title a change names, refused when removed, as `title_set_profile` refuses it.
 async fn listed_title(engine: &Engine, title_id: &TitleId) -> Result<Title, OperationError> {
     let id = title_id.clone();
     let title = (engine.inner.store)
@@ -368,7 +368,7 @@ async fn listed_title(engine: &Engine, title_id: &TitleId) -> Result<Title, Oper
     if title.removed {
         return Err(OperationError::new(
             ErrorKind::Conflict,
-            format!("{} is removed; want_add brings it back", title.name),
+            format!("{} is removed; title_create brings it back", title.name),
         ));
     }
     Ok(title)
@@ -381,7 +381,7 @@ pub(crate) const SET_LOCKED_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 /// Why a Locked change quit.
 pub(crate) const SET_LOCKED_QUIT: &str = "the Locked change and its search did not end in an hour";
 
-/// Locks or unlocks a Title, as `title_set` does; unlocking searches for better files.
+/// Locks or unlocks a Title, as `title_update` does; unlocking searches for better files.
 pub(crate) struct TitleSetLocked;
 
 #[derive(Deserialize, JsonSchema)]
@@ -447,8 +447,8 @@ pub(crate) const REMOVE_QUIT_AFTER: Duration = Duration::from_secs(10 * 60);
 /// Why a removal quit.
 pub(crate) const REMOVE_QUIT: &str = "the removal did not end in 10 minutes";
 
-/// Removes a Title, as `title_remove` does, deleting files only as its plan said.
-pub(crate) struct TitleRemove;
+/// Removes a Title, as `title_delete` does, deleting files only as its plan said.
+pub(crate) struct TitleDelete;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -456,7 +456,7 @@ struct TitleRemoveChange {
     title_id: TitleId,
 }
 
-impl TaskHandler for TitleRemove {
+impl TaskHandler for TitleDelete {
     fn kind(&self) -> &'static str {
         "title.remove"
     }

@@ -48,7 +48,7 @@ pub struct ReleaseRankInput {
     /// Whole, as config_schema describes them.
     #[serde(default)]
     pub profiles: BTreeMap<ProfileId, Value>,
-    /// Search every Tracker as release_list does, unless the Title has a search under
+    /// Search every Tracker as title_list_releases does, unless the Title has a search under
     /// 12 hours old. Starts no Job.
     #[serde(default)]
     pub search: bool,

@@ -13,7 +13,7 @@ test("a read with no answer, or a proxy's in its place, waits 12 s over three mo
 });
 
 test("a write or another failure is not tried again", () => {
-  assert.equal(retryWait("want_add", 1, answered(503)), undefined);
-  assert.equal(retryWait("want_add", 1), undefined);
+  assert.equal(retryWait("title_create", 1, answered(503)), undefined);
+  assert.equal(retryWait("title_create", 1), undefined);
   for (const status of [200, 401, 404, 500, 503]) assert.equal(retryWait("title_list", 1, answered(status, "application/json")), undefined);
 });

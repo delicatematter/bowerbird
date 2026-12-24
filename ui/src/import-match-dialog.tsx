@@ -8,7 +8,7 @@ import { guess, inLibrary, type Match } from "./import-rows";
 import { Modal } from "./modal";
 import { Lengths } from "./pick";
 import { Segment, Segmented } from "./segmented";
-import type { Found, Kind, LibraryUnmatchedOutput, MediaPathUnmatched, TitleSearchOutput } from "./types";
+import type { Found, Kind, LibraryUnmatchedOutput, MediaPathUnmatched, MetadataSearchOutput } from "./types";
 import { isShow, kindWord, MATCHED_NOW, withoutYear } from "./words";
 
 const KINDS: Kind[] = ["film", "show"];
@@ -42,8 +42,8 @@ export function ImportMatchDialog(props: {
   const held = film && file.status === "ready" ? file.value ?? undefined : undefined;
   const reading = film && file.status === "loading";
   const search = useLoad(
-    `title_search:import:${kind}:${name}:${reading ? "reading" : !!held}`,
-    async () => (name && !reading ? (await call<TitleSearchOutput>("title_search", { kind, name, running: held ? true : undefined })).titles : []),
+    `metadata_search:import:${kind}:${name}:${reading ? "reading" : !!held}`,
+    async () => (name && !reading ? (await call<MetadataSearchOutput>("metadata_search", { kind, name, running: held ? true : undefined })).titles : []),
     false,
   );
   const found = reading ? ({ status: "loading" } as const) : search;

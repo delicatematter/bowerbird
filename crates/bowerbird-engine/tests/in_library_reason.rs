@@ -66,12 +66,12 @@ async fn reads(quality: &str, gb: u64, mark: &str) -> (Value, Value, bool) {
         .unwrap();
     if mark == "locked" {
         let input = json!({ "title_id": title_id, "locked": true });
-        rig.call("title_set", input).await;
+        rig.call("title_update", input).await;
     }
     rig.engine.tick_at(now()).await.unwrap();
 
     let all = json!({ "states": ["available", "off_target"] });
-    let listed = rig.call("want_list", all).await;
+    let listed = rig.call("title_list_wanted", all).await;
     let want = &listed["items"][0];
     let better = rig
         .call("title_list", json!({ "wants_better": true }))

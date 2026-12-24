@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { call, type OperationError } from "./api";
 import { toOperationError } from "./common";
 import { asked, clues, hasId, heldFiles, inLibrary, matchOf, rowId, type Listed, type Match } from "./import-rows";
-import type { TitleGetOutput, TitleLookupOutput, TitleSearchOutput } from "./types";
+import type { TitleReadOutput, MetadataLookupOutput, MetadataSearchOutput } from "./types";
 
 const AT_ONCE = 4;
 /** Answers are drawn together this often, so 2,000 rows are not drawn 2,000 times. */
@@ -34,7 +34,7 @@ function forgetHeld() {
 /** `match` with the files the Library holds of it already. */
 export async function withHeld(row: Listed, match: Match): Promise<Match> {
   if (!match.titleId) return match;
-  return { ...match, held: heldFiles(row, match.episode, await call<TitleGetOutput>("title_get", { title_id: match.titleId, held_or_wanted: true })) };
+  return { ...match, held: heldFiles(row, match.episode, await call<TitleReadOutput>("title_read", { title_id: match.titleId, held_or_wanted: true })) };
 }
 
 async function suggest(row: Listed): Promise<Match> {
@@ -56,13 +56,13 @@ async function found(row: Listed): Promise<Match> {
   const { kind, name, year, ids } = read;
   if (ids && hasId(ids)) {
     try {
-      const { title, known } = await call<TitleLookupOutput>("title_lookup", { kind, ids });
+      const { title, known } = await call<MetadataLookupOutput>("metadata_lookup", { kind, ids });
       return { sure: "yes", title, ...inLibrary(known) };
     } catch (error) {
       if (toOperationError(error).kind !== "not_found") throw error;
     }
   }
-  const match = matchOf(await call<TitleSearchOutput>("title_search", { kind, name, year }));
+  const match = matchOf(await call<MetadataSearchOutput>("metadata_search", { kind, name, year }));
   // With no year, one film of that name is a guess, not the film.
   return kind === "film" && year === null && match.sure === "yes" ? { ...match, sure: "no" } : match;
 }

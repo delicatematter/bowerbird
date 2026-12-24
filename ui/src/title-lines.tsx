@@ -16,10 +16,10 @@ import { useFits } from "./size-slider";
 import { Checkbox } from "./checkbox";
 import { useRoots } from "./title-dialogs";
 import { draftedWords, needsProfile, newEpisodesOn, tagAdded, tagRemoved, type EditKey, type TitleEdits } from "./title-draft";
-import { ChangeMatch, MediaPathLine, SearchNow, TagAdder, canPick, missedLines, useAttempt, useSearchPlan, useTagOrder, useWantDetail, type HeadPanel } from "./title-head";
+import { ChangeMatch, MediaPathLine, SearchNow, TagAdder, canPick, missedLines, useAttempt, useSearchPlan, useTagOrder, type HeadPanel } from "./title-head";
 import { placesOf } from "./title-places";
 import { useNames } from "./tracker-names";
-import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleGetOutput, TitleMoveOutput, Warning } from "./types";
+import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
 import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
@@ -31,7 +31,7 @@ function useHeldRoom(now: boolean): boolean {
 }
 
 export function TitleLines(props: {
-  got: TitleGetOutput;
+  got: TitleReadOutput;
   edits: TitleEdits;
   /** What they would have it look for (`useLooks`). */
   looks: SaveLooks | null | undefined;
@@ -153,7 +153,7 @@ function Suggested({ titleId, to, onMove }: { titleId: string; to: string; onMov
 }
 
 /** What it looks for or downloads, or the Release picked for a film. */
-function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; profileId: string | null; again: Map<string, Warning>; changed: boolean; error?: string; undo: ReactNode; onPanel: (panel: HeadPanel) => void }) {
+function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; profileId: string | null; again: Map<string, Warning>; changed: boolean; error?: string; undo: ReactNode; onPanel: (panel: HeadPanel) => void }) {
   const { got, edits, looks, profileId, again, changed, error, undo, onPanel } = props;
   const { title, want, downloads, jobs, media_files: files } = got;
   const show = isShow(title.kind);
@@ -240,10 +240,9 @@ function ShowDownloads({ downloads }: { downloads: DownloadProgress[] }) {
 }
 
 /** What it looks for, in words; a state a person can clear, as the Wants page words it; then the last search and what it missed. */
-function Looking(props: { got: TitleGetOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; barred?: NotSearched; profileId: string | null; parts: DatedPart[] }) {
+function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; barred?: NotSearched; profileId: string | null; parts: DatedPart[] }) {
   const { got, edits, looks, barred, profileId, parts } = props;
-  const { title, want, want_state: state } = got;
-  const detail = useWantDetail(want, state);
+  const { title, want: detail, want_state: state } = got;
   const names = useNames();
   const fits = useFits(got, profileId);
   const drafted = draftedWords(got, edits, looks, fits);
@@ -258,12 +257,12 @@ function Looking(props: { got: TitleGetOutput; edits: TitleEdits; looks: SaveLoo
       {drafted && <span className="tone-pending">{drafted}</span>}
       {/* Under a draft's words it keeps its height, so nothing below moves (rule 34). */}
       <div className={`setting-line-stack${drafted ? " held-room" : ""}`} aria-hidden={!!drafted || undefined}>
-        {want && state && troubled(state) ? (
+        {detail && state && troubled(state) ? (
           <>
             <span>
               <WantPill state={state} kind={title.kind} />
             </span>
-            {detail && <WantLine want={detail} linked={false} />}
+            <WantLine want={detail} linked={false} />
           </>
         ) : (
           <span className={missing ? undefined : "tone-info"}>
@@ -290,7 +289,7 @@ function Looking(props: { got: TitleGetOutput; edits: TitleEdits; looks: SaveLoo
 }
 
 /** Where its files are, struck, and where Save moves them; with none, the Media paths alone. */
-function Moved({ got, plan }: { got: TitleGetOutput; plan: TitleMoveOutput }) {
+function Moved({ got, plan }: { got: TitleReadOutput; plan: TitleMoveOutput }) {
   const roots = useRoots();
   const places = plan.folder === null ? [{ path: "" }] : placesOf(got.media_files, isShow(got.title.kind)).filter((one) => one.media_path_id === plan.from);
   const at = (id: string, path: string) => [roots.get(id) ?? id, path].filter(Boolean).join("/");
@@ -311,7 +310,7 @@ function Moved({ got, plan }: { got: TitleGetOutput; plan: TitleMoveOutput }) {
 }
 
 /** Its Tags but `film` and `show`, which the head says: one removed struck, one added after them. */
-function TagLine({ got, edits, onEdit }: { got: TitleGetOutput; edits: TitleEdits; onEdit: (change: TitleEdits) => void }) {
+function TagLine({ got, edits, onEdit }: { got: TitleReadOutput; edits: TitleEdits; onEdit: (change: TitleEdits) => void }) {
   const { title } = got;
   const { ordered, fixed } = useTagOrder(title);
   const listed = ordered.filter((tag) => !fixed.includes(tag));

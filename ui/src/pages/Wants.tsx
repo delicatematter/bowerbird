@@ -11,7 +11,7 @@ import { STATES, WANT_STATES } from "../states";
 import type {
   DownloadProgress,
   ListedWant,
-  WantListOutput,
+  TitleListWantedOutput,
   WantSort,
   WantState,
 } from "../types";
@@ -30,24 +30,24 @@ import {
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
 
-/** The counts as `want_list` last served them, so they hold still while another filter loads. */
-const COUNTS = "want_list:counts";
+/** The counts as `title_list_wanted` last served them, so they hold still while another filter loads. */
+const COUNTS = "title_list_wanted:counts";
 
-type Counts = Pick<WantListOutput, "by_state" | "open">;
+type Counts = Pick<TitleListWantedOutput, "by_state" | "open">;
 
 export function Wants() {
   const { query } = useLocation();
   const filter = filterOf(query, WANT_STATES);
   const { name, shown, sort, missing } = filter;
-  const list = usePagedList<ListedWant, WantListOutput>({
-    key: `want_list:${name}:${shown}:${sort}:${missing}`,
+  const list = usePagedList<ListedWant, TitleListWantedOutput>({
+    key: `title_list_wanted:${name}:${shown}:${sort}:${missing}`,
     page: PAGE,
-    read: (offset, limit): Promise<WantListOutput> => {
+    read: (offset, limit): Promise<TitleListWantedOutput> => {
       const states = statesOf(shown, WANT_STATES);
       // Under a name, this read supplies only the tab counts, so a name never narrows them.
-      const every: Promise<WantListOutput | undefined> =
-        name && offset === 0 ? call<WantListOutput>("want_list", { states, limit: 1 }) : Promise.resolve(undefined);
-      const page = call<WantListOutput>("want_list", { name: name || undefined, states, missing, sort, offset, limit });
+      const every: Promise<TitleListWantedOutput | undefined> =
+        name && offset === 0 ? call<TitleListWantedOutput>("title_list_wanted", { states, limit: 1 }) : Promise.resolve(undefined);
+      const page = call<TitleListWantedOutput>("title_list_wanted", { name: name || undefined, states, missing, sort, offset, limit });
       return Promise.all([page, every]).then(([listed, every]) => {
         const counted = name ? every : listed;
         if (counted) remember(COUNTS, { by_state: counted.by_state, open: counted.open });

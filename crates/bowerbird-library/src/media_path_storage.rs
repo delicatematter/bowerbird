@@ -223,11 +223,11 @@ fn unplaceable_titles(
         .collect())
 }
 
-/// A Media path a person may pick for a Title at want_add.
+/// A Media path a person may pick for a Title at title_create.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct MediaPathOffer {
     pub media_path_id: MediaPathId,
-    /// Its last probe found it read-only: want_add refuses it.
+    /// Its last probe found it read-only: title_create refuses it.
     pub read_only: bool,
 }
 
@@ -249,7 +249,7 @@ pub fn offers_with_state(
         .collect())
 }
 
-/// Why a Title is [`Unplaceable`]: `want_add` refuses it, unless its Media path is only not
+/// Why a Title is [`Unplaceable`]: `title_create` refuses it, unless its Media path is only not
 /// loaded, and its Want reads `not_loaded`, `read_only` or `no_place`.
 pub fn unplaceable_of(library_config: LibraryConfig, mode: Mode) -> UnplaceableOf {
     Arc::new(move |connection, titles, placed| {

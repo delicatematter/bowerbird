@@ -26,9 +26,9 @@ fn profiles() -> Profiles {
 /// A file below the top Level, a cam and a file meeting no Level want better. None keeps a
 /// Want open.
 #[tokio::test]
-async fn want_get_counts_held_files_a_better_release_would_replace() {
+async fn title_read_counts_held_files_a_better_release_would_replace() {
     let world = World::new();
-    let registry = world.registry(&profiles());
+    let registry = every_registry(&world, removable(Arc::new(AtomicBool::new(false))));
     let show = world
         .matched_show(
             "Ferrowind",
@@ -60,7 +60,7 @@ async fn want_get_counts_held_files_a_better_release_would_replace() {
         })
         .await
         .unwrap();
-    let got = call(&registry, "want_get", json!({"want_id": show.id})).await;
+    let got = call(&registry, "title_read", json!({"want_id": show.id})).await;
     let progress = &got["want"]["progress"];
     assert_eq!(progress["available"], 4, "{got}");
     assert_eq!(progress["wants_better"], 3, "{got}");
@@ -69,7 +69,7 @@ async fn want_get_counts_held_files_a_better_release_would_replace() {
 
 /// Each listed Want's name and state.
 async fn listed(registry: &Registry, input: Value) -> Vec<(String, String)> {
-    let answer = call(registry, "want_list", input).await;
+    let answer = call(registry, "title_list_wanted", input).await;
     let items = answer["items"].as_array().unwrap();
     assert_eq!(answer["total"], items.len(), "{answer}");
     items
@@ -98,10 +98,11 @@ async fn set_state(world: &World, want_id: &WantId, state: PartState) {
 }
 
 #[tokio::test]
-async fn want_list_hides_done_and_canceled_unless_named() {
+async fn title_list_wanted_hides_done_and_canceled_unless_named() {
     let world = World::new();
     let registry = world.registry(&profiles());
     let mut ids = Vec::new();
+    let mut titles = Vec::new();
     for (name, state) in [
         ("Quillon", PartState::Missing),
         ("Brasswick", PartState::Unreleased),
@@ -110,9 +111,10 @@ async fn want_list_hides_done_and_canceled_unless_named() {
     ] {
         let (want, _) = world.matched_film(name, 2019, "hd", state, None).await;
         ids.push(want.id);
+        titles.push(want.title.id);
     }
     set_state(&world, &ids[2], PartState::Available).await;
-    call(&registry, "want_cancel", json!({"want_id": ids[3]})).await;
+    call(&registry, "title_cancel", json!({"title_id": titles[3]})).await;
     let show = world
         .matched_show("Ferrowind", 2021, "hd", &[(1, 1), (1, 2)], None)
         .await;
@@ -131,7 +133,7 @@ async fn want_list_hides_done_and_canceled_unless_named() {
     };
     assert_eq!(listed(&registry, json!({})).await, owned(&open));
     let every = json!({"states": every_state()});
-    let answer = call(&registry, "want_list", every.clone()).await;
+    let answer = call(&registry, "title_list_wanted", every.clone()).await;
     let counted: u64 = (answer["by_state"].as_array().unwrap().iter())
         .map(|row| row["wants"].as_u64().unwrap())
         .sum();
@@ -167,7 +169,7 @@ async fn with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_
         .matched_show("Ferrowind", 2021, "hd", &[(1, 1)], None)
         .await;
     let state = async || {
-        let got = call(&registry, "want_get", json!({"want_id": show.id})).await;
+        let got = call(&registry, "title_read", json!({"want_id": show.id})).await;
         got["want"]["state"].as_str().unwrap().to_owned()
     };
     assert_eq!(state().await, "missing");
@@ -313,16 +315,16 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
     registry
 }
 
-/// The word for `want` from want_list, want_get, title_get's Want, title_get, title_list,
-/// title_search, warning_list's and warning_get's `title_want` and want_add, in that order.
+/// The word for `want` from title_list_wanted, title_read's Want by want_id and by title_id, title_list,
+/// metadata_search, warning_list's and warning_get's `title_want` and title_create, in that order.
 async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value> {
     let every = json!({"states": ["missing", "no_tracker", "read_only", "no_place", "available"]});
-    let listed = call(registry, "want_list", every).await;
-    let got = call(registry, "want_get", json!({"want_id": want.id})).await;
-    let title = call(registry, "title_get", json!({"title_id": want.title.id})).await;
+    let listed = call(registry, "title_list_wanted", every).await;
+    let got = call(registry, "title_read", json!({"want_id": want.id})).await;
+    let title = call(registry, "title_read", json!({"title_id": want.title.id})).await;
     let titles = call(registry, "title_list", json!({"held": null})).await;
     let search = json!({"name": want.title.name, "local": true});
-    let found = call(registry, "title_search", search).await;
+    let found = call(registry, "metadata_search", search).await;
     let one = |items: &Value, id: &dyn Fn(&Value) -> &Value, of: &str| -> Value {
         let items = items.as_array().unwrap();
         items.iter().find(|item| id(item) == of).unwrap().clone()
@@ -337,8 +339,8 @@ async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value
     )
     .await;
     let ask = json!({"kind": want.title.kind, "name": want.title.name, "year": want.title.year});
-    // A write: want_add reopens a Canceled Want, so no Want here may be Canceled.
-    let added = call(registry, "want_add", ask).await;
+    // A write: title_create reopens a Canceled Want, so no Want here may be Canceled.
+    let added = call(registry, "title_create", ask).await;
     vec![
         one(&listed["items"], &|item| &item["id"], want.id.as_str())["state"].clone(),
         got["want"]["state"].clone(),
@@ -371,7 +373,7 @@ async fn a_want_only_a_feed_brings_reads_missing_and_not_searched() {
     let (want, _) = world
         .matched_film("Quillon", 2019, "hd", PartState::Missing, None)
         .await;
-    let got = call(&registry, "want_get", json!({"want_id": want.id})).await;
+    let got = call(&registry, "title_read", json!({"want_id": want.id})).await;
     let want = &got["want"];
     assert_eq!(want["state"], "missing", "{got:#}");
     assert_eq!(want["not_searched"], "no_tracker", "{got:#}");
@@ -385,18 +387,23 @@ async fn a_canceled_wants_search_result_offers_its_ask_again() {
     let show = world
         .matched_show("Ferrowind", 2021, "hd", &[(1, 1), (2, 1)], None)
         .await;
-    call(&registry, "want_cancel", json!({"want_id": show.id})).await;
-    let got = call(&registry, "want_get", json!({"want_id": show.id})).await;
+    call(
+        &registry,
+        "title_cancel",
+        json!({"title_id": show.title.id}),
+    )
+    .await;
+    let got = call(&registry, "title_read", json!({"want_id": show.id})).await;
     assert!(got["want"]["ask_again"].is_object(), "{got}");
 
     let search = json!({"name": "Ferrowind", "local": true});
-    let found = call(&registry, "title_search", search).await;
+    let found = call(&registry, "metadata_search", search).await;
     let known = &found["titles"][0]["known"];
     assert_eq!(known["want_state"], "canceled", "{found}");
     assert_eq!(known["ask_again"], got["want"]["ask_again"], "{found}");
 }
 
-/// The Title, Warning and want_add answers read the same word as want_list and want_get.
+/// The Title, Warning and title_create answers read the same word as title_list_wanted and title_read.
 #[tokio::test]
 async fn every_operation_serving_a_want_gives_it_the_same_word() {
     let mut world = World::with_media_paths(|dir| {
@@ -462,15 +469,15 @@ async fn every_operation_serving_a_want_gives_it_the_same_word() {
         }
     };
     words(["missing", "available", "read_only", "no_place"]).await;
-    let got = call(&registry, "want_get", json!({"want_id": wants[2].id})).await;
+    let got = call(&registry, "title_read", json!({"want_id": wants[2].id})).await;
     let title = call(
         &registry,
-        "title_get",
+        "title_read",
         json!({"title_id": wants[2].title.id}),
     )
     .await;
     assert_eq!(got["want"]["read_only_media_path"], "vault");
-    assert_eq!(title["read_only_media_path"], "vault");
+    assert_eq!(title["want"]["read_only_media_path"], "vault");
 
     removed.store(true, Ordering::SeqCst);
     words(["no_tracker", "available", "no_tracker", "no_tracker"]).await;

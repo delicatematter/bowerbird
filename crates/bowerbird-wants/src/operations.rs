@@ -2,12 +2,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::part;
-use bowerbird_core::plugin::ReleaseDates;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
-    NotSearched, Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
-    PartState, Registry, RegistryError, Scope, Span, Tag, Want, WantDetail, WantState, Warning,
-    WarningDetail, date,
+    NotSearched, Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartState,
+    Registry, RegistryError, Scope, Span, Tag, Want, WantDetail, WantState, Warning, WarningDetail,
+    date,
 };
 use bowerbird_profiles::{LanguagesOf, ProfileSummary, Profiles};
 use rusqlite::Connection;
@@ -39,7 +38,7 @@ pub fn register(
     remove_refused_of: &bowerbird_core::RemoveRefusedOf<ProfileId>,
 ) -> Result<(), RegistryError> {
     registry
-        .register(WantAdd {
+        .register(TitleCreate {
             store: store.clone(),
             bus: bus.clone(),
             profiles: profiles.clone(),
@@ -60,7 +59,7 @@ pub fn register(
             bus: bus.clone(),
             profiles: profiles.clone(),
         })?
-        .register(WantList {
+        .register(TitleListWanted {
             store: store.clone(),
             served: served.clone(),
             profiles: profiles.clone(),
@@ -69,21 +68,7 @@ pub fn register(
             match_at_of: match_at_of.clone(),
             search_at_of: search_at_of.clone(),
         })?
-        .register(WantGet {
-            store: store.clone(),
-            served: served.clone(),
-            profiles: profiles.clone(),
-            order_of: order_of.clone(),
-            languages_of: languages_of.clone(),
-            match_at_of: match_at_of.clone(),
-            search_at_of: search_at_of.clone(),
-        })?
-        .register(WantRescope {
-            store: store.clone(),
-            bus: bus.clone(),
-            unplaceable_of: served.unplaceable_of.clone(),
-        })?
-        .register(WantCancel {
+        .register(TitleCancel {
             store: store.clone(),
             bus: bus.clone(),
             unplaceable_of: served.unplaceable_of.clone(),
@@ -105,7 +90,7 @@ pub fn register(
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WantAddInput {
+pub struct TitleCreateInput {
     /// `film` or `show`.
     pub kind: Kind,
     /// As you would search for it, e.g. "Dune".
@@ -124,7 +109,7 @@ pub struct WantAddInput {
     /// Default: the caller's New Want Profile; a Want keeps its own.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// Usually one of title_lookup's `media_paths`. Default: the first with a placement
+    /// Usually one of metadata_lookup's `media_paths`. Default: the first with a placement
     /// rule the Title matches. Files already in a Media path stay there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
@@ -133,7 +118,7 @@ pub struct WantAddInput {
     /// number too.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// The Release to take, by its name as release_list lists it. Needs `ids`. It is
+    /// The Release to take, by its name as title_list_releases lists it. Needs `ids`. It is
     /// taken even when the Profile rules it out, and its file is kept as your choice.
     /// Absent, or nothing to pick: Best Release.
     #[serde(default)]
@@ -141,7 +126,7 @@ pub struct WantAddInput {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct WantAddOutput {
+pub struct TitleCreateOutput {
     #[serde(flatten)]
     pub want: Want,
     /// The Title had this Want already: the call widened it and changed only what it named
@@ -150,7 +135,7 @@ pub struct WantAddOutput {
     /// For a Want it had, what changed as its Events say it, e.g. `profile hd → 2160p-compressed
     /// · searching`; null when nothing did, and then nothing is logged.
     pub change: Option<String>,
-    /// Why no Job will search for it, as want_get says.
+    /// Why no Job will search for it, as title_read says.
     pub not_searched: Option<NotSearched>,
     /// RFC 3339, UTC: when the worker's match is due, while it is not matched.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,7 +146,7 @@ pub struct WantAddOutput {
     pub picked: Option<bool>,
 }
 
-pub struct WantAdd {
+pub struct TitleCreate {
     store: Store,
     bus: EventBus,
     profiles: Profiles,
@@ -173,26 +158,26 @@ pub struct WantAdd {
     pick_of: want::PickOf,
 }
 
-impl Operation for WantAdd {
-    const NAME: &'static str = "want_add";
+impl Operation for TitleCreate {
+    const NAME: &'static str = "title_create";
     const DESCRIPTION: &'static str = "Ask for a Title. A Title has one Want for life. A Title \
         already known (adopted, removed, or wanted before) is reused; one with a Want answers \
         that Want with `existed` true: `scope` widens it, reopening a done or canceled one, and \
-        `profile_id` changes its Profile as want_set does. Refused while its Media path is \
+        `profile_id` changes its Profile as title_set_profile does. Refused while its Media path is \
         read-only. It answers at once: the worker then matches one Want a minute (`match_at`) \
-        for its year, ids and Parts; want_match matches one now. With release_name (Pick \
-        release) it is matched at once and takes that Release as want_search does; with nothing \
+        for its year, ids and Parts; title_refresh matches one now. With release_name (Pick \
+        release) it is matched at once and takes that Release as title_set_pick does; with nothing \
         to pick it is added on Best Release, `picked: false`. A name no Tracker lists while \
         others are, one a pick may not take, or one for a Part the Title lacks, is refused \
         before anything is written.";
-    type Input = WantAddInput;
-    type Output = WantAddOutput;
+    type Input = TitleCreateInput;
+    type Output = TitleCreateOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        input: WantAddInput,
-    ) -> Result<WantAddOutput, OperationError> {
+        input: TitleCreateInput,
+    ) -> Result<TitleCreateOutput, OperationError> {
         if input.name.trim().is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
@@ -325,7 +310,7 @@ impl Operation for WantAdd {
     }
 }
 
-impl WantAdd {
+impl TitleCreate {
     /// Answered when `with_state` fails: a read-only Media path refuses the call, so only
     /// `no_tracker` and `not_matched` are left to say.
     fn not_searched(&self, want: &Want) -> Option<NotSearched> {
@@ -342,8 +327,8 @@ impl WantAdd {
     async fn add(
         &self,
         context: &CallContext,
-        input: WantAddInput,
-    ) -> Result<WantAddOutput, OperationError> {
+        input: TitleCreateInput,
+    ) -> Result<TitleCreateOutput, OperationError> {
         let profile_id = match input.profile_id {
             Some(profile_id) => profile_id,
             None => self.new_want_profile(context).await?,
@@ -382,7 +367,7 @@ impl WantAdd {
                 )
             })
             .await?;
-        Ok(WantAddOutput {
+        Ok(TitleCreateOutput {
             not_searched: self.not_searched(&want),
             want,
             existed: false,
@@ -398,8 +383,8 @@ impl WantAdd {
         &self,
         context: &CallContext,
         want_id: WantId,
-        input: WantAddInput,
-    ) -> Result<WantAddOutput, OperationError> {
+        input: TitleCreateInput,
+    ) -> Result<TitleCreateOutput, OperationError> {
         let by = context.caller.to_string();
         let again = want::AskAgain {
             kind: input.kind,
@@ -477,7 +462,7 @@ impl WantAdd {
             said.extend(change);
             want = set;
         }
-        Ok(WantAddOutput {
+        Ok(TitleCreateOutput {
             not_searched: self.not_searched(&want),
             want,
             existed: true,
@@ -492,7 +477,7 @@ impl WantAdd {
 pub struct ProfileListOutput {
     /// By id.
     pub profiles: Vec<ProfileSummary>,
-    /// The caller's New Want Profile: what want_add uses when given none.
+    /// The caller's New Want Profile: what title_create uses when given none.
     pub new_want_profile_id: ProfileId,
     /// Titles (not removed) per Profile; a Profile no Title has is absent.
     pub titles: BTreeMap<ProfileId, u32>,
@@ -568,7 +553,7 @@ pub struct NewWantProfileSet {
 
 impl Operation for NewWantProfileSet {
     const NAME: &'static str = "new_want_profile_set";
-    const DESCRIPTION: &'static str = "Set the caller's New Want Profile: the one want_add uses \
+    const DESCRIPTION: &'static str = "Set the caller's New Want Profile: the one title_create uses \
         when given none, which the web UI calls Default. Other users keep theirs.";
     type Input = NewWantProfileSetInput;
     type Output = NewWantProfileSetOutput;
@@ -605,7 +590,7 @@ impl Operation for NewWantProfileSet {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WantListInput {
+pub struct TitleListWantedInput {
     /// Only Wants whose Title's name contains this, case and punctuation aside.
     #[serde(default)]
     pub name: Option<String>,
@@ -625,7 +610,7 @@ pub struct WantListInput {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct WantListOutput {
+pub struct TitleListWantedOutput {
     #[serde(flatten)]
     pub page: Page<ListedWant>,
     /// Every Want whose name contains `name`, whatever `states` keeps: one row per state
@@ -635,7 +620,7 @@ pub struct WantListOutput {
     pub open: u32,
 }
 
-/// A Want as `want_list` lists it.
+/// A Want as `title_list_wanted` lists it.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedWant {
     #[serde(flatten)]
@@ -644,7 +629,7 @@ pub struct ListedWant {
     pub summary: want::TitleSummary,
 }
 
-pub struct WantList {
+pub struct TitleListWanted {
     store: Store,
     served: want::Served,
     profiles: Profiles,
@@ -654,21 +639,21 @@ pub struct WantList {
     search_at_of: want::SearchAtOf,
 }
 
-impl Operation for WantList {
-    const NAME: &'static str = "want_list";
+impl Operation for TitleListWanted {
+    const NAME: &'static str = "title_list_wanted";
     const DESCRIPTION: &'static str = "List Wants, needing a person first. `by_state` counts \
         every Want `name` fits by state, whatever `states` asks. `needs_pick`: pass the chosen tmdb_id to \
-        want_match. Each says why its last search took nothing, the best Release it saw, and \
+        title_update as match_ids. Each says why its last search took nothing, the best Release it saw, and \
         when the worker matches or searches it next.";
     const READ_ONLY: bool = true;
-    type Input = WantListInput;
-    type Output = WantListOutput;
+    type Input = TitleListWantedInput;
+    type Output = TitleListWantedOutput;
 
     async fn call(
         &self,
         _: CallContext,
-        input: WantListInput,
-    ) -> Result<WantListOutput, OperationError> {
+        input: TitleListWantedInput,
+    ) -> Result<TitleListWantedOutput, OperationError> {
         let (offset, limit) = (input.offset, input.limit.get());
         let name = input.name.filter(|name| !name.trim().is_empty());
         let served = self.served.clone();
@@ -708,29 +693,12 @@ impl Operation for WantList {
             .zip(summaries)
             .map(|(want, summary)| ListedWant { want, summary })
             .collect();
-        Ok(WantListOutput {
+        Ok(TitleListWantedOutput {
             page: Page::new(items, listed.total, offset),
             by_state: listed.by_state,
             open: listed.open,
         })
     }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WantGetInput {
-    pub want_id: WantId,
-    /// Serve the Parts outside its Scope too.
-    #[serde(default)]
-    pub skipped: bool,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct WantGetOutput {
-    pub want: WantDetail,
-    /// The Parts in its Scope by season, or with input `skipped` every Part of the Title.
-    /// A film's one group has no season.
-    pub seasons: Vec<PartGroup>,
 }
 
 /// One season's Parts, counted as `title_list` counts a Title.
@@ -822,200 +790,43 @@ pub fn by_season(
     groups
 }
 
-pub struct WantGet {
-    store: Store,
-    served: want::Served,
-    profiles: Profiles,
-    order_of: want::TrackerOrderOf,
-    languages_of: LanguagesOf,
-    match_at_of: want::MatchAtOf,
-    search_at_of: want::SearchAtOf,
-}
-
-impl Operation for WantGet {
-    const NAME: &'static str = "want_get";
-    const DESCRIPTION: &'static str = "One Want: its Title, Profile, Scope and progress, with \
-        the Parts in its Scope. `needs_pick`: its name fits several Titles; match_attempt_list \
-        has them, want_match with a tmdb_id picks one. `missed` says why the last search of a \
-        missing film or episode took nothing. An old deleted Want answers with no `seasons`.";
-    const READ_ONLY: bool = true;
-    type Input = WantGetInput;
-    type Output = WantGetOutput;
-
-    async fn call(
-        &self,
-        _: CallContext,
-        input: WantGetInput,
-    ) -> Result<WantGetOutput, OperationError> {
-        let served = self.served.clone();
-        let order_of = self.order_of.clone();
-        let profiles = self.profiles.clone();
-        let languages = (self.languages_of)();
-        let mut output = self
-            .store
-            .read(move |connection| {
-                let mut want = match want::get(connection, &input.want_id) {
-                    Err(StoreError::NotFound(_)) => {
-                        return Ok(WantGetOutput {
-                            want: WantDetail::from(want::last_logged(connection, &input.want_id)?),
-                            seasons: Vec::new(),
-                        });
-                    }
-                    got => WantDetail::from(got?),
-                };
-                want::with_state(connection, &served, std::slice::from_mut(&mut want))?;
-                want::with_detail(
-                    connection,
-                    &profiles,
-                    &order_of,
-                    &languages,
-                    std::slice::from_mut(&mut want),
-                )?;
-                want::with_out_date(connection, std::slice::from_mut(&mut want))?;
-                let title = &want.want.title;
-                let film_year = ReleaseDates::film_year(title.kind, title.year);
-                let title_id = &want.want.title.id;
-                let parts = want::parts(connection, title_id)?;
-                let running = want::running_minutes(connection, title_id)?;
-                let activity = want::activity(connection, title_id)?;
-                let unsure = want::unsure(&want.missed);
-                Ok(WantGetOutput {
-                    want,
-                    seasons: by_season(
-                        parts,
-                        input.skipped,
-                        &running,
-                        &activity,
-                        &unsure,
-                        film_year,
-                        &date::today(),
-                    ),
-                })
-            })
-            .await?;
-        want::Due::of(&self.match_at_of, &self.search_at_of)
-            .await?
-            .fill(std::slice::from_mut(&mut output.want));
-        Ok(output)
-    }
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WantRescopeInput {
-    pub want_id: WantId,
-    #[serde(deserialize_with = "Scope::asked")]
-    pub scope: Scope,
-    /// Report which Parts would move, change nothing.
-    #[serde(default)]
-    pub plan: bool,
+pub struct TitleCancelInput {
+    pub title_id: TitleId,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct WantRescopeOutput {
-    pub want: Want,
-    /// Parts leaving `skipped`, with the state each takes.
-    pub unskipped: Vec<PartChange>,
-    /// Parts becoming `skipped`, with the state each had.
-    pub skipped: Vec<PartChange>,
-    /// Nothing in the new Scope is missing and it cannot grow, so the Want is done.
-    pub fulfilled: bool,
-    /// False for a plan.
-    pub applied: bool,
-    /// The Parts moved, e.g. `3 parts skipped · 1 back`, or `scope changed` when none did; null
-    /// for the Scope it has. On a plan, what saving would log.
-    pub change: Option<String>,
-}
-
-pub struct WantRescope {
+pub struct TitleCancel {
     store: Store,
     bus: EventBus,
     unplaceable_of: want::UnplaceableOf,
 }
 
-impl Operation for WantRescope {
-    const NAME: &'static str = "want_rescope";
-    const DESCRIPTION: &'static str = "Change which Parts a Want covers. Parts outside become \
-        skipped, Parts back inside take their real state; media files, Jobs and history stay. A \
-        Scope with nothing missing that cannot grow fulfills the Want. A Scope that moves no \
-        Part changes nothing: `change` null. One that asks for nothing is refused: want_cancel \
-        withdraws a Want. Refused too while a Download it would stop is moving into the Library.";
-    type Input = WantRescopeInput;
-    type Output = WantRescopeOutput;
-
-    async fn call(
-        &self,
-        context: CallContext,
-        input: WantRescopeInput,
-    ) -> Result<WantRescopeOutput, OperationError> {
-        check_asks_something(&input.scope)?;
-        let (bus, unplaceable_of) = (self.bus.clone(), self.unplaceable_of.clone());
-        let by = context.caller.to_string();
-        let today = date::today();
-        let commit = if input.plan {
-            want::Commit::Plan
-        } else {
-            want::Commit::Apply
-        };
-        let rescoped = self
-            .store
-            .call(move |connection| {
-                want::rescope(
-                    connection,
-                    &bus,
-                    &unplaceable_of,
-                    &input.want_id,
-                    input.scope,
-                    &today,
-                    commit,
-                    &by,
-                )
-            })
-            .await?;
-        Ok(WantRescopeOutput {
-            change: rescoped.change(),
-            want: rescoped.want,
-            unskipped: rescoped.unskipped,
-            skipped: rescoped.skipped,
-            fulfilled: rescoped.fulfilled,
-            applied: commit == want::Commit::Apply,
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WantCancelInput {
-    pub want_id: WantId,
-}
-
-pub struct WantCancel {
-    store: Store,
-    bus: EventBus,
-    unplaceable_of: want::UnplaceableOf,
-}
-
-impl Operation for WantCancel {
-    const NAME: &'static str = "want_cancel";
-    const DESCRIPTION: &'static str = "Withdraw a Want: its Scope becomes empty and new episodes \
-        are no longer taken. A running Job, an upgrade's included, stops at the worker's next \
-        round: its Download leaves the client with its files and reads `stopping` until then. \
-        Refused (a conflict) while a complete one is moving into the Library. Files already in \
-        the Library stay. want_add for the Title widens it again.";
-    type Input = WantCancelInput;
+impl Operation for TitleCancel {
+    const NAME: &'static str = "title_cancel";
+    const DESCRIPTION: &'static str = "Stop getting a Title: its Want's Scope becomes empty and \
+        new episodes are no longer taken. A running Job, an upgrade's included, stops at the \
+        worker's next round: its Download leaves the client with its files and reads `stopping` \
+        until then. Refused (a conflict) while a complete one is moving into the Library. Files \
+        already in the Library stay; title_delete takes the Title out. title_create asks for it \
+        again.";
+    type Input = TitleCancelInput;
     type Output = Want;
 
     async fn call(
         &self,
         context: CallContext,
-        input: WantCancelInput,
+        input: TitleCancelInput,
     ) -> Result<Want, OperationError> {
         let (bus, unplaceable_of) = (self.bus.clone(), self.unplaceable_of.clone());
         let by = context.caller.to_string();
         Ok(self
             .store
             .call(move |connection| {
-                want::cancel_unless_moving(connection, &bus, &unplaceable_of, &input.want_id, &by)
+                let title_id = input.title_id;
+                let want = want::of_title(connection, &title_id)?
+                    .ok_or_else(|| StoreError::NotFound(format!("a Want of {title_id}")))?;
+                want::cancel_unless_moving(connection, &bus, &unplaceable_of, &want.id, &by)
             })
             .await?)
     }
@@ -1137,7 +948,7 @@ impl Operation for WarningGet {
     }
 }
 
-/// The Want of each FileGone Warning's Title, served as want_list serves it; one
+/// The Want of each FileGone Warning's Title, served as title_list_wanted serves it; one
 /// [`want::with_state`] for them all.
 fn title_wants(
     connection: &Connection,
@@ -1231,7 +1042,7 @@ pub fn recheck_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<()
     check_profile(profiles, profile_id).map_err(|error| StoreError::Conflict(error.message))
 }
 
-/// An empty Scope is a cancel, and only want_cancel withdraws a Want.
+/// An empty Scope is a cancel, and only title_cancel withdraws a Want.
 /// [`Scope::asked`] for a Scope that may be left out.
 fn asked_scope<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -1245,7 +1056,7 @@ fn check_asks_something(scope: &Scope) -> Result<(), OperationError> {
     if scope.is_empty() {
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
-            "scope asks for nothing; want_cancel withdraws a Want",
+            "scope asks for nothing; title_cancel withdraws a Want",
         ));
     }
     Ok(())
@@ -1365,10 +1176,10 @@ mod tests {
         assert_eq!(&got, heat_warning);
     }
 
-    /// A save that removes a Profile after want_add's check and before its write
+    /// A save that removes a Profile after title_create's check and before its write
     /// leaves no Title on it. The save is held on the store's connection, as a real one runs.
     #[tokio::test]
-    async fn want_add_lands_on_no_profile_removed_after_its_check() {
+    async fn title_create_lands_on_no_profile_removed_after_its_check() {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let kept = ProfileId::new("kept");
@@ -1381,7 +1192,7 @@ mod tests {
         )));
         let (_libraries, libraries) =
             tokio::sync::watch::channel(std::sync::Arc::new(BTreeMap::new()));
-        let add = WantAdd {
+        let add = TitleCreate {
             store: store.clone(),
             bus: EventBus::default(),
             profiles: Profiles::new(profiles),
@@ -1402,7 +1213,7 @@ mod tests {
         }));
         holding.await.unwrap();
 
-        let input = WantAddInput {
+        let input = TitleCreateInput {
             kind: Kind::Film,
             name: "Cedar Hollow".into(),
             year: Some(2011),

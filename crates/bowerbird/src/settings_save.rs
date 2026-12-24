@@ -291,7 +291,7 @@ async fn an_empty_tracker_field_is_refused_as_required() {
     }
 }
 
-/// An agent reorders Media paths with settings_save, and title_lookup's choice follows: the
+/// An agent reorders Media paths with settings_save, and metadata_lookup's choice follows: the
 /// first with a rule the Title matches.
 #[tokio::test]
 async fn moving_a_media_path_up_changes_where_a_title_goes() {
@@ -316,7 +316,7 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
 
     let saved = call(&app, "settings_save", save(json!([movies, scifi]))).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    let looked = call(&app, "title_lookup", lookup.clone()).await;
+    let looked = call(&app, "metadata_lookup", lookup.clone()).await;
     let choice = &looked["media_path_choice"];
     assert_eq!(
         (&choice["media_path_id"], &choice["rule"]),
@@ -330,7 +330,7 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
 
     let saved = call(&app, "settings_save", save(json!([scifi, movies]))).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    let looked = call(&app, "title_lookup", lookup).await;
+    let looked = call(&app, "metadata_lookup", lookup).await;
     let choice = &looked["media_path_choice"];
     assert_eq!(
         (&choice["media_path_id"], &choice["reason"]),
@@ -385,7 +385,7 @@ async fn a_stored_media_path_that_takes_everything_loads_as_the_default_below_th
         "{listed}"
     );
     let lookup = json!({"kind": "film", "tmdb_id": 9300001});
-    let looked = call(&app, "title_lookup", lookup).await;
+    let looked = call(&app, "metadata_lookup", lookup).await;
     let choice = &looked["media_path_choice"];
     assert_eq!(
         (&choice["media_path_id"], &choice["reason"]),
@@ -2049,7 +2049,7 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     assert_eq!(save(profile).await["errors"], json!([]));
     let ask = async |name: &str, profile: &str| {
         let input = json!({"kind": "film", "name": name, "year": 2001, "profile_id": profile});
-        call(&app, "want_add", input).await
+        call(&app, "title_create", input).await
     };
     let first = ask("A Film", "kept").await;
     ask("Another Film", "kept").await;
@@ -2064,7 +2064,7 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     let listed = call(&app, "profile_list", json!({})).await;
     assert_eq!(listed["titles"]["kept"], 2, "{listed}");
     let id = &first["title"]["id"];
-    let title = call(&app, "title_get", json!({"title_id": id})).await;
+    let title = call(&app, "title_read", json!({"title_id": id})).await;
     assert_eq!(title["title"]["profile_id"], "kept", "{title}");
 
     ask("A Film", "1080p-compressed").await;
@@ -2096,7 +2096,7 @@ async fn a_renamed_profile_keeps_its_titles_and_the_default() {
     let kept = json!({"config": [{"kind": "profile", "id": "kept", "item": profile}]});
     assert_eq!(call(&app, "settings_save", kept).await["errors"], json!([]));
     let film = json!({"kind": "film", "name": "A Film", "year": 2001, "profile_id": "kept"});
-    let asked = call(&app, "want_add", film).await;
+    let asked = call(&app, "title_create", film).await;
     let title_id = asked["title"]["id"].clone();
     call(&app, "new_want_profile_set", json!({"profile_id": "kept"})).await;
 
@@ -2127,7 +2127,7 @@ async fn a_renamed_profile_keeps_its_titles_and_the_default() {
     };
     assert_eq!(found("kept"), None, "{listed}");
     assert_eq!(found("mine").expect("renamed")["item"]["levels"], levels);
-    let title = call(&app, "title_get", json!({"title_id": title_id})).await;
+    let title = call(&app, "title_read", json!({"title_id": title_id})).await;
     assert_eq!(title["title"]["profile_id"], "mine", "{title}");
 }
 
@@ -2145,7 +2145,7 @@ async fn profile_list_serves_the_refusal_the_save_gives() {
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let ask = async |profile: &str| {
         let input = json!({"kind": "film", "name": "A Film", "year": 2001, "profile_id": profile});
-        call(&app, "want_add", input).await
+        call(&app, "title_create", input).await
     };
     let refused = async || call(&app, "profile_list", json!({})).await["remove_refused"].clone();
     // A shipped one is refused as any other.

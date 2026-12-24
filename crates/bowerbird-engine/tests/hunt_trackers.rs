@@ -156,7 +156,7 @@ async fn a_kept_alternative_replaces_a_ruled_out_download_only_while_its_tracker
     assert_eq!(h.taken(), [BEST]);
     let set_profile = async |profile_id: &str| {
         let input = json!({ "title_id": h.title, "profile_id": profile_id });
-        h.call("title_set", input).await;
+        h.call("title_set_profile", input).await;
         h.engine.tick().await.unwrap();
     };
 
@@ -186,18 +186,22 @@ async fn a_pick_from_the_kept_list_waits_for_its_tracker_to_be_on() {
     let a = FakeFeed::finding(vec![offer("a", NEXT, 8)]);
     let b = FakeFeed::finding(vec![offer("b", BEST, 20)]);
     let h = Switched::new("b", &b, Some(("a", a))).await;
-    h.call("release_list", json!({ "title_id": h.title })).await;
+    h.call("title_list_releases", json!({ "title_id": h.title }))
+        .await;
 
     h.switch(false);
     let pick = json!({ "title_id": h.title, "release_name": BEST });
-    let error = h.try_call("want_search", pick.clone()).await.unwrap_err();
+    let error = h
+        .try_call("title_set_pick", pick.clone())
+        .await
+        .unwrap_err();
     assert_eq!(error.kind, ErrorKind::NotFound, "{error:?}");
     h.ticks([now()]).await;
     assert_eq!(h.taken(), [""; 0], "nothing fetched while off");
     assert_eq!(h.refusals().await, 0, "nothing refused");
 
     h.switch(true);
-    h.call("want_search", pick).await;
+    h.call("title_set_pick", pick).await;
     h.ticks([now(), now() + 1]).await;
     assert_eq!(h.taken(), [BEST], "switched on, the pick is taken");
     assert_eq!(b.searches(), 1, "from the kept list");

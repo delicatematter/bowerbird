@@ -221,11 +221,11 @@ async fn one_episode_is_asked_for_as_sxxeyy_when_its_absolute_number_finds_none_
     }
 }
 
-/// Through `want_add` as the add dialog calls it: a show added tagged
+/// Through `title_create` as the add dialog calls it: a show added tagged
 /// `anime`, wanting two episodes of a season but not the one between, finds both in one
 /// search by name and takes neither the unwanted episode nor a pack.
 #[tokio::test(start_paused = true)]
-async fn want_add_tagged_anime_finds_several_missing_episodes_of_a_season() {
+async fn title_create_tagged_anime_finds_several_missing_episodes_of_a_season() {
     // S02E01 and S02E03.
     let wanted = [
         "[Group] Hollow Lantern - 04 (1080p)",
@@ -244,7 +244,7 @@ async fn want_add_tagged_anime_finds_several_missing_episodes_of_a_season() {
         "tags": ["anime"],
         "scope": { "selection": {"seasons": [2]}, "future": false },
     });
-    let added = rig.call("want_add", input).await;
+    let added = rig.call("title_create", input).await;
     let want_id = serde_json::from_value(added["id"].clone()).unwrap();
     rig.match_keeping(&want_id, metadata(), &[(2, 1), (2, 3)])
         .await;

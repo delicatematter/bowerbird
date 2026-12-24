@@ -111,7 +111,7 @@ impl Lib {
     }
 
     async fn profile_of(&self, film: &Film) -> String {
-        let got = self.call("title_get", json!({"title_id": film.id})).await;
+        let got = self.call("title_read", json!({"title_id": film.id})).await;
         got["title"]["profile_id"].as_str().unwrap().to_owned()
     }
 
@@ -262,7 +262,7 @@ async fn copies_past_the_room_are_refused_in_one_list_and_beside_the_queued_ones
 
     let later = lib.add(moves_to_archive(&[&b])).await;
     no_room("beside the queued", &later[0]["refused"], "25 B");
-    for name in ["title_move", "title_save"] {
+    for name in ["title_move", "title_update"] {
         let mut input = json!({"title_id": b.id, "media_path_id": "archive", "plan": true});
         let planned = lib.call(name, input.clone()).await;
         assert_eq!(planned["refused"][0]["cause"], "no_room", "{name}");
@@ -425,9 +425,9 @@ impl Lib {
         item["media_path_id"].as_str().unwrap().to_owned()
     }
 
-    /// Where `title_get` has the Title's files: `media_path:path`, by path.
+    /// Where `title_read` has the Title's files: `media_path:path`, by path.
     async fn files_of(&self, title: &TitleId) -> Vec<String> {
-        let got = self.call("title_get", json!({"title_id": title})).await;
+        let got = self.call("title_read", json!({"title_id": title})).await;
         let mut files: Vec<(String, String)> = (got["media_files"].as_array().unwrap().iter())
             .map(|file| {
                 let text = |key: &str| file[key].as_str().unwrap().to_owned();

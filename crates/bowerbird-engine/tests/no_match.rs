@@ -290,15 +290,21 @@ async fn a_want_on_a_title_with_no_id_needs_a_match_and_is_never_searched() {
         json!({"title_id": quill, "plan": true}),
         json!({"title_id": quill, "release_name": "Nora.Quill.Evergreen.2017.1080p.WEB.h264"}),
     ] {
-        let answer = rig.call("want_search", input.clone()).await;
+        let picks = input.get("release_name").is_some();
+        let operation = if picks {
+            "title_set_pick"
+        } else {
+            "title_search"
+        };
+        let answer = rig.call(operation, input.clone()).await;
         assert_eq!(answer["not_searched"], "not_matched", "{input} {answer:#}");
         assert_eq!(answer["jobs"], json!([]), "{input} {answer:#}");
         assert_eq!(answer["part_ids"], json!([]), "{input} {answer:#}");
     }
-    let listed = rig.try_call("release_list", json!({"title_id": quill}));
+    let listed = rig.try_call("title_list_releases", json!({"title_id": quill}));
     assert_eq!(listed.await.unwrap_err().kind, ErrorKind::Conflict);
     let want_id = want_of(&rig, &quill).await.id;
-    let got = rig.call("want_get", json!({"want_id": want_id})).await;
+    let got = rig.call("title_read", json!({"want_id": want_id})).await;
     assert_eq!(got["want"]["not_searched"], "not_matched", "{got:#}");
     assert_eq!(rig.engine.search_title(quill).await.unwrap(), Vec::new());
     a_day(&rig, start + DAY).await;
@@ -359,7 +365,7 @@ async fn a_done_want_on_a_title_with_no_id_reads_open_and_is_tried_for_a_match()
     let source = Arc::new(Uncached::new(Arc::new(OneIdSource::default())));
     let rig = asking(world, source.clone());
 
-    let listed = rig.call("want_list", json!({})).await;
+    let listed = rig.call("title_list_wanted", json!({})).await;
     assert_eq!(listed["open"], 1, "at the start: {listed:#}");
     let item = &listed["items"][0];
     assert_eq!(item["title"]["id"], title_id.as_str(), "{listed:#}");
@@ -496,8 +502,8 @@ async fn a_title_kept_apart_from_the_wanted_one_reads_refused_and_not_merged() {
         let row = items.find(|item| item.pointer(id).is_some_and(|id| id == of));
         row.unwrap().clone()
     };
-    let listed = rig.call("want_list", json!({})).await;
-    let got = rig.call("want_get", json!({"want_id": want.id})).await;
+    let listed = rig.call("title_list_wanted", json!({})).await;
+    let got = rig.call("title_read", json!({"want_id": want.id})).await;
     for want in [&row(&listed, "/id", want.id.as_str()), &got["want"]] {
         assert_eq!(want["last_attempt"]["outcome"], "refused", "{want:#}");
         assert_eq!(want["state"], "not_merged", "{want:#}");

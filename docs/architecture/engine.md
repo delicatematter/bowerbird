@@ -1,6 +1,6 @@
 # Engine
 
-This doc exists so that a change to how a Job runs keeps three promises: a restart repeats work but loses none, a Part never loses its file to a failed upgrade, and every choice can be explained afterward. Read it before you change a Job's Steps, what is stored between them, how files are placed, Shadow, or `title_save`. Without it, the likely mistakes are storing too much, writing a judgment that is already out of date, and stopping a placement halfway.
+This doc exists so that a change to how a Job runs keeps three promises: a restart repeats work but loses none, a Part never loses its file to a failed upgrade, and every choice can be explained afterward. Read it before you change a Job's Steps, what is stored between them, how files are placed, Shadow, or `title_update`. Without it, the likely mistakes are storing too much, writing a judgment that is already out of date, and stopping a placement halfway.
 
 Three docs cover the work around a Job:
 
@@ -54,7 +54,7 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 ## Matching comes before a Job
 
 ### Matching is not a Job Step
-**Chose:** `want_search` refuses a Want that is not matched. The worker matches Wants on its own clock, outside any Job, and writes through `want::match_title`, as `want_match` does.
+**Chose:** `title_search` refuses a Want that is not matched. The worker matches Wants on its own clock, outside any Job, and writes through `want::match_title`, as `title_refresh` does.
 **Over:** a match Step at the start of every Job.
 **Because:** matching writes Titles and Parts, not one attempt at a Part. With one writer of Parts, the two paths cannot disagree.
 
@@ -67,7 +67,7 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 ## What a Job can reach
 
 ### A missing plugin fails its Step, not the start
-**Chose:** the download client is an `Option` in `Plugins`. Without one, Fetch fails and says so. With no Tracker, neither the worker nor `want_search` starts a search.
+**Chose:** the download client is an `Option` in `Plugins`. Without one, Fetch fails and says so. With no Tracker, neither the worker nor `title_search` starts a search.
 **Over:** refusing to start `serve` until both exist; starting Jobs that fail at once.
 **Because:** Trackers come from Config, which can be empty at start, and `serve` must be up for a person to add them. Pacing reads Job history, where a Job that failed at once looks like a search. Wants asked for before the first Tracker would then never get their first search.
 
@@ -130,8 +130,8 @@ With one episode left, the pack is ruled out and the episode waits for its own R
 - the Job's Parts, and who holds the ones it claims
 - whether its Parts are still wanted
 
-If one moved, nothing is written and the Job runs again from the top. A Feed poll writing to a choosing Job, and `title_set` judging one again, make the same check. `title_set` also compares what the Job collected.
-**Over:** holding the store across the search; handing what was found to the second judging; `title_set` replacing only what it read and keeping a Feed's later Releases unjudged.
+If one moved, nothing is written and the Job runs again from the top. A Feed poll writing to a choosing Job, and `title_set_profile` judging one again, make the same check. `title_set_profile` also compares what the Job collected.
+**Over:** holding the store across the search; handing what was found to the second judging; `title_set_profile` replacing only what it read and keeping a Feed's later Releases unjudged.
 **Because:** a search waits for Trackers outside the store, and the store has one connection. A change mid-search is rare, so a second search costs little and still goes through the Rate limit. Judging collected or Feed Releases again asks no Tracker.
 **Revisit if:** Profile changes get so frequent that the repeated searches show in a Tracker's budget.
 
@@ -142,7 +142,7 @@ If one moved, nothing is written and the Job runs again from the top. A Feed pol
 **Over:** a failed Job per search, trimmed by Retention; a search record on the Part, with no Job until something is chosen.
 **Because:** a person may search for such a Part again and again, and Retention keeps every Job of a Wanted Title. So failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and pacing already read. Any other outcome breaks the run: a choice, a Refusal, a Part let go. So a new Job always tells something new.
 
-`searched_at` lets `want_list` say when it last looked without reading Jobs. The worker still paces from Job history, which also knows that a Job is running. The two can differ by a Job's run time.
+`searched_at` lets `title_list_wanted` say when it last looked without reading Jobs. The worker still paces from Job history, which also knows that a Job is running. The two can differ by a Job's run time.
 **Revisit if:** people need each fruitless search's results, like when a Tracker started failing.
 
 ### A search that takes nothing stays `failed`; its outcome is read from its last step
@@ -152,7 +152,7 @@ If one moved, nothing is written and the Job runs again from the top. A Feed pol
 **Revisit if:** something other than a page needs to filter Jobs by outcome in SQL.
 
 ### Why a Want took nothing is read from its Job's steps
-**Chose:** a Decide that takes nothing records a Missed as the detail of its failed `choose` step. `want_list` and `want_get`, in the wants crate, read it from each missing Part's latest failed Job.
+**Chose:** a Decide that takes nothing records a Missed as the detail of its failed `choose` step. `title_list_wanted` and `title_read`, in the wants crate, read it from each missing Part's latest failed Job.
 **Over:** a column on the Part or Want; working it out from the `judged` steps at each read.
 **Because:** a folded Job keeps only its latest search's steps, so the step already is the last look. Retention keeps each Part's latest Job. Naming the best that missed needs a ranking only Decide has.
 
@@ -163,7 +163,7 @@ The cost: the wants crate reads the engine's tables, so its tests create every a
 
 ### Cancel at a Step boundary
 **Chose:** before each advance, the worker ends a Job `canceled` when its Want is canceled or every Part it holds is `skipped`. A step result says why. Its Download is let go under [its Tracker's rule](downloads.md#a-complete-download-nothing-was-placed-from-follows-its-trackers-rule). A `canceled` Job does not count as a search.
-**Over:** stopping Jobs inside `want_rescope` or `want_cancel`.
+**Over:** stopping Jobs inside `want::widen` or `title_cancel`.
 **Because:** the worker already owns every Job transition and every client call. A canceled Job never searched to the end, so a Part back in its Scope is searched at once.
 
 ### A Job that stops mid-search ends; the start does not wait for the Import
@@ -186,7 +186,7 @@ The cost: the wants crate reads the engine's tables, so its tests create every a
 **Revisit if:** a Job with no archive waits long behind another's unpack.
 
 ### A Part with a media file stays available
-**Chose:** while a Part has a live media file, every Job transition leaves it `available`. An upgrade shows as its running Job (in `job_list` and `title_get`'s `jobs`) and as Download progress on the Part.
+**Chose:** while a Part has a live media file, every Job transition leaves it `available`. An upgrade shows as its running Job (in `job_list` and `title_read`'s `jobs`) and as Download progress on the Part.
 **Over:** `searching` and `downloading` during an upgrade.
 **Because:** the file is in the Library the whole time, and a failed upgrade would otherwise send the Part to `missing`.
 
@@ -232,7 +232,7 @@ The cost: each decided Job stores one list of files, Active ones too. A Part wit
 ## Saving a Title
 
 ### A Title is saved in one call, and its plan is the save rolled back
-**Chose:** `title_save` runs its store writes (match, Tags, Scope, season deletion) in one transaction. Each part has its own savepoint, so every refusal is named at once, and one refusal stops the whole save. The plan runs the same writes and drops the transaction. Then the operations that own them do the rest, in this order:
+**Chose:** `title_update` runs its store writes (match, Tags, Scope, season deletion) in one transaction. Each part has its own savepoint, so every refusal is named at once, and one refusal stops the whole save. The plan runs the same writes and drops the transaction. Then the operations that own them do the rest, in this order:
 
 1. the move's Tasks are queued, before anything is fetched, so no placement is in their way
 2. a pick is taken

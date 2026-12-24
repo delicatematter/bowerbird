@@ -239,7 +239,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ### `release_explain` given a Title serves Decide's own judging
 **Chose:** with `title_id`, the engine runs Decide's `judge` on each Release as a pick of its name would (`bowerbird_engine::decide_of`). Its size per Part, its measure over the stored running time and its comparison come from that; `release_explain` ranks and words the rest. `on_disk_name`, `on_disk`, `running` and a Release's `part_count` are refused beside `title_id`. A Release's own `published_at` reaches the reading of its name. No Tracker is named on its side.
 **Over:** comparing held files in `release_explain`, which needed a second copy of Decide's refusals, running time and held Tracker, and drifted each time Decide changed.
-**Because:** one rule has one place. Judging as a pick by name keeps it equal to `release_list` and Pick Release. The Job's step agrees whenever its Job holds the Parts the name gives, which a season pack of another order may not.
+**Because:** one rule has one place. Judging as a pick by name keeps it equal to `title_list_releases` and Pick Release. The Job's step agrees whenever its Job holds the Parts the name gives, which a season pack of another order may not.
 **Revisit if:** `release_explain` needs a Tracker for the Release, or a Job's own Parts.
 
 ### A why is a Comparison, its line the refused step's reason

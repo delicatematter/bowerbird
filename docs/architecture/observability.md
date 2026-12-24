@@ -120,7 +120,7 @@ On a terminal, lines are text. Anywhere else each line is one flat JSON object. 
 |---|---|---|
 | `timestamp` | Timestamp | When, in RFC 3339, UTC. |
 | `level` | SeverityText | `DEBUG`, `INFO`, `WARN`, `ERROR` or `FATAL`. |
-| `message` | Body | What happened, like `want_add failed` or `panicked`. Group errors by it. |
+| `message` | Body | What happened, like `title_create failed` or `panicked`. Group errors by it. |
 | `exception.type` | same | The error's kind, like `internal`, where it has one. `panic` for a panic. |
 | `exception.message` | same | The line's `error` field: the text, with its causes where the error writes them. A panic's message. |
 | `exception.stacktrace` | same | A panic's backtrace, as text. |

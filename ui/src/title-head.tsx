@@ -1,4 +1,4 @@
-// The parts of a Title's page that read more than `title_get`: its search, its Want, its match, its Tags and where it lands.
+// The parts of a Title's page that read more than `title_read`: its search, its Want, its match, its Tags and where it lands.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
@@ -19,14 +19,13 @@ import type {
   MatchAttemptListOutput,
   Missed,
   Part,
-  PlacementExplainOutput,
-  TagListOutput,
+  TitleExplainPlacementOutput,
+  TitleListTagsOutput,
   Title,
   TitleFile,
   Want,
   WantDetail,
-  WantGetOutput,
-  WantSearchOutput,
+  TitleSearchOutput,
   WantState,
 } from "./types";
 import { picksChanged } from "./unmatched";
@@ -85,26 +84,11 @@ export const canPick = (title: Title, want: Want | WantDetail | null, parts: Dat
   (!want || offers(want.state, "pick")) &&
   (isShow(title.kind) ? parts.some((part) => part.season != null && part.state !== "skipped" && part.out) : !!parts[0]?.out);
 
-/** The Want's full read, as `want_get` serves it; the Want itself when it already is one. */
-export function useWantDetail(want: Want | WantDetail | null, state?: WantState | null): WantDetail | undefined {
-  const full = want && "missed" in want ? want : undefined;
-  // Keyed by the served state as well, so a Download's new word, which re-reads only `title_get`, moves it too.
-  const key = want && !full ? `want_get:${want.id}:${state ?? want.state}` : "want_get:none";
-  const loaded = useLoad(
-    key,
-    async () => (want && !full ? (await call<WantGetOutput>("want_get", { want_id: want.id })).want : null),
-    (change) =>
-      key !== "want_get:none" &&
-      (change.kind === "event" ? change.event.name !== "feed_gap" : change.kind === "nudge" && change.nudge.name === "job"),
-  );
-  return full ?? (loaded.status === "ready" ? (loaded.value ?? undefined) : undefined);
-}
-
 /** Which Parts a search now would search, and why it would search none. */
 export function useSearchPlan(title: Title) {
   return useLoad(
-    `want_search:plan:${title.id}`,
-    () => call<WantSearchOutput>("want_search", { title_id: title.id, plan: true }),
+    `title_search:plan:${title.id}`,
+    () => call<TitleSearchOutput>("title_search", { title_id: title.id, plan: true }),
     (change) =>
       (change.kind === "nudge" && change.nudge.name === "job") ||
       (change.kind === "event" && (named(change.event).titles.includes(title.id) || change.event.name === "config_applied")),
@@ -112,7 +96,7 @@ export function useSearchPlan(title: Title) {
 }
 
 /** Why a search started nothing; Already running only when no other cause holds. */
-export function searchedNothing({ jobs, not_searched }: WantSearchOutput): string | undefined {
+export function searchedNothing({ jobs, not_searched }: Pick<TitleSearchOutput, "jobs" | "not_searched">): string | undefined {
   if (not_searched) return `${NOT_SEARCHED}: ${STATES[not_searched].word}`;
   return jobs.length === 0 ? "Already running" : undefined;
 }
@@ -134,7 +118,7 @@ function SearchNowButton({ title, state, disabled }: { title: Title; state?: Wan
   const search = () => {
     setNothing(undefined);
     void action.run(
-      () => call<WantSearchOutput>("want_search", { title_id: title.id }),
+      () => call<TitleSearchOutput>("title_search", { title_id: title.id }),
       (answer) => setNothing(searchedNothing(answer)),
     );
   };
@@ -209,8 +193,8 @@ export function missedLines(want: WantDetail, parts: Part[]): ReactNode[] {
 /** A Title's Tags in order, the Classifier's first, then those people added; `film` or `show` cannot be removed. */
 export function useTagOrder(title: Title): { ordered: string[]; fixed: string[] } {
   const origins = useLoad(
-    `tag_list:${title.id}:${title.tags.join(",")}`,
-    () => call<TagListOutput>("tag_list", { title_id: title.id }),
+    `title_list_tags:${title.id}:${title.tags.join(",")}`,
+    () => call<TitleListTagsOutput>("title_list_tags", { title_id: title.id }),
     false,
   );
   // The last origins hold while an add or remove reloads them, so the row does not reorder.
@@ -233,7 +217,7 @@ export function useTagOrder(title: Title): { ordered: string[]; fixed: string[] 
 /** The Add Tag box: known Tags offered as it is typed, Enter adds. */
 export function TagAdder({ has, onAdd }: { has: string[]; onAdd: (tag: string) => void }) {
   const [typed, setTyped] = useState("");
-  // The box holds what tag_add will keep, as it is typed.
+  // The box holds what a save will keep, as it is typed.
   const form = tagOf(typed);
   const tooLong = tagTooLong(form);
   const mediaPaths = useMediaPaths();
@@ -262,8 +246,8 @@ export function TagAdder({ has, onAdd }: { has: string[]; onAdd: (tag: string) =
 
 const usePlacement = (title: Title) =>
   useLoad(
-    `placement_explain:${title.id}:${title.tags.join(",")}`,
-    () => call<PlacementExplainOutput>("placement_explain", { title_id: title.id }),
+    `title_explain_placement:${title.id}:${title.tags.join(",")}`,
+    () => call<TitleExplainPlacementOutput>("title_explain_placement", { title_id: title.id }),
     (change) => change.kind === "event" && (change.event.name === "config_applied" || named(change.event).titles.includes(title.id)),
   );
 

@@ -99,7 +99,7 @@ async fn a_want_for_a_read_only_media_path_is_refused_with_its_name() {
     probed(&rig, "films", true).await;
 
     let dune = json!({"kind": "film", "name": "Dune"});
-    let refused = rig.try_call("want_add", dune).await.unwrap_err();
+    let refused = rig.try_call("title_create", dune).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict);
     let films = rig.path("films");
     assert!(
@@ -107,20 +107,23 @@ async fn a_want_for_a_read_only_media_path_is_refused_with_its_name() {
             && refused.message.contains(&*films.to_string_lossy()),
         "{refused:?}"
     );
-    let wants = rig.call("want_list", json!({})).await;
+    let wants = rig.call("title_list_wanted", json!({})).await;
     assert_eq!(wants["total"], 0, "nothing was added");
 
     // Picked into a writable Media path it is added; moved by a later pick to the read-only one,
     // refused.
     let into =
         |media_path: &str| json!({"kind": "film", "name": "Dune", "media_path_id": media_path});
-    rig.call("want_add", into("more")).await;
-    let moved = rig.try_call("want_add", into("films")).await.unwrap_err();
+    rig.call("title_create", into("more")).await;
+    let moved = rig
+        .try_call("title_create", into("films"))
+        .await
+        .unwrap_err();
     assert!(moved.message.contains("media path films"), "{moved:?}");
 
     probed(&rig, "films", false).await;
     let arrival = json!({"kind": "film", "name": "Arrival", "year": 2016});
-    rig.call("want_add", arrival).await;
+    rig.call("title_create", arrival).await;
 }
 
 /// A default takes a Title no rule takes, and is refused read-only like any other.
@@ -141,22 +144,22 @@ async fn a_want_for_a_read_only_default_is_refused_with_its_name() {
 
     let lanterns = json!({"kind": "film", "name": "Paper Lanterns"});
     let refused = rig
-        .try_call("want_add", lanterns.clone())
+        .try_call("title_create", lanterns.clone())
         .await
         .unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict);
     assert!(refused.message.contains("media path more"), "{refused:?}");
 
     probed(&rig, "more", false).await;
-    rig.call("want_add", lanterns).await;
+    rig.call("title_create", lanterns).await;
 }
 
-/// `(state, read_only_media_path)` as `want_list`, `want_get`, `title_get` and `title_list` give
+/// `(state, read_only_media_path)` as `title_list_wanted`, `title_read` by `want_id` and by `title_id`, and `title_list` give
 /// them; `title_list` serves no Media path.
 async fn want_words(rig: &Rig, want: &Want) -> Vec<(Value, Value)> {
-    let listed = rig.call("want_list", json!({})).await;
-    let got = rig.call("want_get", json!({"want_id": want.id})).await;
-    let title = (rig.call("title_get", json!({"title_id": want.title.id}))).await;
+    let listed = rig.call("title_list_wanted", json!({})).await;
+    let got = rig.call("title_read", json!({"want_id": want.id})).await;
+    let title = (rig.call("title_read", json!({"title_id": want.title.id}))).await;
     let titles = rig.call("title_list", json!({"held": null})).await;
     vec![
         (
@@ -169,7 +172,7 @@ async fn want_words(rig: &Rig, want: &Want) -> Vec<(Value, Value)> {
         ),
         (
             title["want"]["state"].clone(),
-            title["read_only_media_path"].clone(),
+            title["want"]["read_only_media_path"].clone(),
         ),
         (titles["items"][0]["want_state"].clone(), Value::Null),
     ]
@@ -263,7 +266,10 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
 
     let mut events = rig.bus.subscribe();
     let planned = rig
-        .call("want_search", json!({"want_id": want.id, "plan": true}))
+        .call(
+            "title_search",
+            json!({"title_id": want.title.id, "plan": true}),
+        )
         .await;
     // A plan answers why it would search nothing, never a conflict a page must hide.
     assert_eq!(
@@ -394,7 +400,7 @@ async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one()
         json!(die_hard),
         "{answered:#}"
     );
-    let wants = rig.call("want_list", json!({})).await;
+    let wants = rig.call("title_list_wanted", json!({})).await;
     assert_eq!(wants["items"][0]["title"]["id"], json!(die_hard));
     assert_ne!(wants["items"][0]["state"], "read_only", "{wants:#}");
     let picked = rig
@@ -488,12 +494,12 @@ async fn a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot
         (rig.client).complete(&ClientDownloadId::new("fake-1"), vec![file]);
         rig.engine.tick().await.unwrap();
 
-        let got = rig.call("want_get", json!({"want_id": want.id})).await;
+        let got = rig.call("title_read", json!({"want_id": want.id})).await;
         assert_eq!(got["want"]["state"], state, "{case}");
         let open = rig.open_warnings(WarningKind::ReadOnly).await;
         assert_eq!(open.len(), usize::from(!folder), "{case}");
         let arrival = json!({"kind": "film", "name": "Arrival"});
-        let added = rig.try_call("want_add", arrival).await;
+        let added = rig.try_call("title_create", arrival).await;
         let refused = added.err().map(|error| error.kind);
         assert_eq!(refused, (!folder).then_some(ErrorKind::Conflict), "{case}");
         let output = rig.job_output(&rig.engine, &job).await;

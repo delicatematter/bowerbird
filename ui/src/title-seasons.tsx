@@ -15,7 +15,7 @@ import { partsOf, useSeasonRead } from "./title-pick";
 import { originOf, originWords } from "./title-side";
 import { useNames, type Names } from "./tracker-names";
 import { STATES } from "./states";
-import type { DatedPart, DownloadProgress, Job, SaveLooks, TitleFile, TitleGetOutput, TitleSeason, Warning } from "./types";
+import type { DatedPart, DownloadProgress, Job, SaveLooks, TitleFile, TitleReadOutput, TitleSeason, Warning } from "./types";
 import {
   GONE_LABEL,
   NOT_FOUND,
@@ -43,7 +43,7 @@ import {
 } from "./words";
 
 type Shared = {
-  got: TitleGetOutput;
+  got: TitleReadOutput;
   /** Each Part's Warning of a file that never finished, answered by wanting it again. */
   again: Map<string, Warning>;
 };
@@ -141,7 +141,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
   );
 }
 
-/** A season `title_get` served without its Parts: read once it opens. */
+/** A season `title_read` served without its Parts: read once it opens. */
 function SeasonParts({ season, ...rest }: Shared & { season: number }) {
   const loaded = useSeasonRead(rest.got.title.id, season);
   if (loaded.status !== "ready") {

@@ -113,13 +113,13 @@ impl Harness {
             "kind": "film", "name": "Larkspur", "year": 1987, "ids": {"tmdb_id": WRONG},
             "profile_id": "hd",
         });
-        let added = self.call("want_add", input).await;
+        let added = self.call("title_create", input).await;
         (added["id"].clone(), added["title"]["id"].clone())
     }
 
     /// The Want's searched time and what its last searches saw, as its page reads them.
     async fn searched(&self, want_id: &Value) -> (Value, Value) {
-        let got = self.call("want_get", json!({ "want_id": want_id })).await;
+        let got = self.call("title_read", json!({ "want_id": want_id })).await;
         (
             got["want"]["searched_at"].clone(),
             got["want"]["missed"].clone(),
@@ -127,7 +127,7 @@ impl Harness {
     }
 
     async fn list(&self, title_id: &Value) {
-        self.call("release_list", json!({ "title_id": title_id }))
+        self.call("title_list_releases", json!({ "title_id": title_id }))
             .await;
     }
 }
@@ -157,8 +157,8 @@ async fn a_change_of_match_drops_the_old_searches_and_searches_again() {
         .unwrap();
 
     h.call(
-        "title_refresh",
-        json!({ "title_id": title_id, "tmdb_id": RIGHT }),
+        "title_update",
+        json!({ "title_id": title_id, "match_ids": { "tmdb_id": RIGHT } }),
     )
     .await;
 
@@ -193,7 +193,7 @@ async fn a_change_of_match_wakes_the_worker() {
     let (_, title_id) = h.add_wrong().await;
     h.engine.start();
     // One list before the first round, one at its end, after it matched the Want. Waiting on
-    // less, such as the match-attempt sweep, lets title_refresh meet an unmatched Want.
+    // less, such as the match-attempt sweep, lets title_update meet an unmatched Want.
     tokio::time::timeout(Duration::from_secs(5), async {
         let mut every = tokio::time::interval(Duration::from_millis(20));
         while h.client.list_calls() < 2 {
@@ -205,8 +205,8 @@ async fn a_change_of_match_wakes_the_worker() {
     h.tracking.store(true, Ordering::Relaxed);
 
     h.call(
-        "title_refresh",
-        json!({ "title_id": title_id, "tmdb_id": RIGHT }),
+        "title_update",
+        json!({ "title_id": title_id, "match_ids": { "tmdb_id": RIGHT } }),
     )
     .await;
 

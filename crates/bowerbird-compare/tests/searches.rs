@@ -147,7 +147,7 @@ async fn a_film_added_and_grabbed_there_reads_both_choices_after_one_poll() {
     );
     assert_eq!(row["first"], Value::Null, "a search is never first: {row}");
 
-    // Past the half hour `release_list` keeps its answers: only the kept search stops a
+    // Past the half hour `title_list_releases` keeps its answers: only the kept search stops a
     // second call.
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(31 * 60)).await;

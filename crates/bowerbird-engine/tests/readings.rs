@@ -568,10 +568,10 @@ impl Lib {
         assert!(reasons.contains(&&json!(reason)), "{what}: {reasons:?}");
     }
 
-    /// `release_list` for `at`, and the tags it asked the Tracker.
+    /// `title_list_releases` for `at`, and the tags it asked the Tracker.
     async fn list(&self, at: Value) -> (Value, Vec<String>) {
         let before = self.asked().len();
-        let listed = self.call("release_list", at).await;
+        let listed = self.call("title_list_releases", at).await;
         (listed, self.asked().split_off(before))
     }
 
@@ -584,7 +584,7 @@ impl Lib {
     /// A person picks `name` for the show; the rounds after.
     async fn pick(&mut self, name: &str) -> Result<Value, OperationError> {
         let input = json!({"title_id": self.title, "release_name": name});
-        let picked = common::try_call(self.registry(), "want_search", input).await;
+        let picked = common::try_call(self.registry(), "title_set_pick", input).await;
         self.settle().await;
         picked
     }
@@ -597,7 +597,7 @@ impl Lib {
     /// Each episode's state in `season`, by number.
     async fn states(&self, season: u32) -> Vec<String> {
         let input = json!({"title_id": self.title, "seasons": [season]});
-        let title = self.call("title_get", input).await;
+        let title = self.call("title_read", input).await;
         (title["seasons"][0]["parts"].as_array().unwrap().iter())
             .map(|part| part["state"].as_str().unwrap().to_owned())
             .collect()
@@ -806,7 +806,7 @@ async fn an_early_copy_is_unsure_and_a_late_one_is_its_aired_episode() {
         assert_eq!(detail["size"], 900_000_000, "{step:#}");
     }
     let input = json!({"title_id": lib.title, "seasons": [1]});
-    let title = lib.call("title_get", input).await;
+    let title = lib.call("title_read", input).await;
     let parts = title["seasons"][0]["parts"].as_array().unwrap();
     let unsure: Vec<_> = (parts.iter())
         .filter(|part| part["unsure"] == true)
@@ -1025,7 +1025,7 @@ async fn a_pack_let_through_whose_files_are_not_the_season_is_refused_once() {
         lib.says(ESTATE_S01, refused, "searched").await;
         assert_eq!(lib.calls()[1], 1, "{refused}: one torrent file fetched");
 
-        lib.call("want_search", json!({"title_id": lib.title}))
+        lib.call("title_search", json!({"title_id": lib.title}))
             .await;
         lib.settle().await;
         assert_eq!(lib.calls()[1], 1, "{refused}: not fetched again");
@@ -1330,7 +1330,7 @@ async fn a_pack_is_read_with_its_season_as_it_is_when_its_files_are_first_known(
         let refreshed = lib.engine.refresh_titles_since(lib.now, false).await;
         refreshed.unwrap();
         lib.settle().await;
-        let title = lib.call("title_get", json!({"title_id": lib.title})).await;
+        let title = lib.call("title_read", json!({"title_id": lib.title})).await;
         assert_eq!(title["title"]["status"], "ended", "{what}: refreshed");
 
         lib.held = false;

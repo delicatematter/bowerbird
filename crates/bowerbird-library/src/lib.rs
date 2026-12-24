@@ -51,7 +51,8 @@ pub use media_path_choice::{
     MediaPathChoice, MediaPathReason, TitleMediaPaths, library_on_save, validate_library,
 };
 pub use operations::{
-    PlacementExplainInput, PlacementExplainOutput, TagInput, TagListInput, TagListOutput, register,
+    TitleExplainPlacementInput, TitleExplainPlacementOutput, TitleListTagsInput,
+    TitleListTagsOutput, register,
 };
 pub use own_folders::{
     CLIENT_SAVE_PATH, Overlap, OwnFolders, download_folder_of, media_path_in_the_way,

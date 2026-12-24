@@ -1,6 +1,6 @@
 //! A show's life with the real Placer and Verify: each Download is small Matroska
 //! files written in the test, read by `HeaderReader` and placed by `FilePlacer` into a temp
-//! Media path. The end state is the folder tree and what `title_get` and `refusal_list` say.
+//! Media path. The end state is the folder tree and what `title_read` and `title_list_refusals` say.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -304,7 +304,7 @@ impl Show {
 
     async fn title(&self) -> Value {
         self.call(
-            "title_get",
+            "title_read",
             json!({"title_id": self.title_id, "held_or_wanted": true}),
         )
         .await
@@ -362,7 +362,7 @@ impl Show {
     async fn refusals(&self) -> Vec<(String, String)> {
         let codes = Self::codes(&self.title().await);
         let listed = self
-            .call("refusal_list", json!({"title_id": self.title_id}))
+            .call("title_list_refusals", json!({"title_id": self.title_id}))
             .await;
         listed["refusals"]
             .as_array()
@@ -434,7 +434,7 @@ async fn a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it()
     let before = show.states().await;
     show.indexer.find(vec![release("S01.720p")]);
     let pick = json!({"title_id": show.title_id, "release_name": release("S01.720p").name});
-    show.call("want_search", pick).await;
+    show.call("title_set_pick", pick).await;
     show.tick().await;
     assert_eq!(show.added_since(1), names(&["S01.720p"]), "picked");
     show.complete(&[

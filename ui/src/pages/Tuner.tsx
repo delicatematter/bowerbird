@@ -839,7 +839,7 @@ function Fitting({ draft, saved, bar, onRanked }: { draft: Draft; saved: Saved; 
     <>
       <ListHead title="Fitting" add={bar} />
       <div className="toolbar add-item">
-        <TitleSearch onPick={add} />
+        <MetadataSearch onPick={add} />
       </div>
       {failed && <ErrorBox error={failed} />}
       {offered === undefined && !failed ? (
@@ -865,7 +865,7 @@ function Fitting({ draft, saved, bar, onRanked }: { draft: Draft; saved: Saved; 
 }
 
 /** A Library Title by name; choosing one adds it to Fitting. */
-function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
+function MetadataSearch({ onPick }: { onPick: (title: Title) => void }) {
   const [typed, setTyped] = useState("");
   const { offered, waiting } = useTitlesLookup(typed, true);
   // The text Enter was pressed on before its lookup answered.

@@ -429,9 +429,9 @@ async fn a_tracker_removed_and_added_again_starts_the_search_of_what_is_missing(
     std::fs::create_dir_all(&films).expect("films folder");
     crate::onboarding_steps::save_media_paths(&app.registry, &[("films", &films)]).await;
     let film = json!({"kind": "film", "name": "Made Up Film", "ids": {"tmdb_id": 9300001}});
-    let want = call(&app, "want_add", film).await;
-    let matching = json!({"want_id": want["id"], "tmdb_id": 9300001});
-    call(&app, "want_match", matching).await;
+    let want = call(&app, "title_create", film).await;
+    let matching = json!({"title_id": want["title"]["id"]});
+    call(&app, "title_refresh", matching).await;
     // Missing as an import leaves it, so no first search of its own is due.
     let found_missing = app.store.call(|c| {
         let ids: Vec<bowerbird_core::id::PartId> = c
@@ -689,23 +689,20 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     .await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let want = mcp(
-        "want_add",
+        "title_create",
         json!({"kind": "film", "name": "Made Up Film", "ids": {"tmdb_id": 9300001}}),
     )
     .await;
-    let want_id = want["id"].clone();
-    let matched = mcp(
-        "want_match",
-        json!({"want_id": want_id, "tmdb_id": 9300001}),
-    )
-    .await;
-    let imdb_id = matched["want"]["title"]["ids"]["imdb_id"].as_str();
+    let title_id = want["title"]["id"].clone();
+    mcp("title_refresh", json!({"title_id": title_id})).await;
+    let matched = mcp("title_read", json!({"title_id": title_id})).await;
+    let imdb_id = matched["title"]["ids"]["imdb_id"].as_str();
     let searched_for = format!("imdb={}&page=1", imdb_id.expect("an IMDb id"));
 
     // Searched on the site, under the Job the search started. Asked before the worker
-    // starts: its first round searches the new Part itself, and want_search then leaves
+    // starts: its first round searches the new Part itself, and title_search then leaves
     // out a Part a running Job holds.
-    let searched = mcp("want_search", json!({ "want_id": want_id })).await;
+    let searched = mcp("title_search", json!({ "title_id": title_id })).await;
     let job_id = searched["jobs"][0]["id"].clone();
     assert!(job_id.is_string(), "{searched}");
     engine.start();

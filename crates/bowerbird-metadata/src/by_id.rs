@@ -1,5 +1,5 @@
 //! A search typed as one external id, or a TheTVDB link by slug:
-//! `title_search` answers that Title alone, never a search by name.
+//! `metadata_search` answers that Title alone, never a search by name.
 
 use bowerbird_core::{ExternalIds, Kind};
 

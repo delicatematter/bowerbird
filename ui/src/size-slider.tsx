@@ -2,7 +2,7 @@
 import { type CSSProperties, Fragment, type ReactNode } from "react";
 import { useChoices } from "./common";
 import { against, averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt, type Sizes } from "./size-scale";
-import type { ProfileSummary, TitleGetOutput } from "./types";
+import type { ProfileSummary, TitleReadOutput } from "./types";
 import { isShow, sizeHeading, sizeLabel, sizeSpan, spanMinutes } from "./words";
 
 const across = ({ from, to }: { from: number; to: number }) => ({ left: `${from}%`, width: `${to - from}%` });
@@ -54,7 +54,7 @@ function Mark({ kind, name, value }: { kind: "target" | "range"; name: string; v
 }
 
 /** What a Profile takes for a Title: its file, or a show's average episode. Undefined with no running time to size by. */
-export function sizesFor(got: TitleGetOutput, profile: ProfileSummary) {
+export function sizesFor(got: TitleReadOutput, profile: ProfileSummary) {
   const show = isShow(got.title.kind);
   const files = heldSizes(got.media_files);
   const held = show ? averageOf(files) : files[0];
@@ -69,7 +69,7 @@ export function sizesFor(got: TitleGetOutput, profile: ProfileSummary) {
 }
 
 /** The size each Profile aims for on this Title, for its Preview. */
-export function useAim(got: TitleGetOutput): (profileId: string) => string | undefined {
+export function useAim(got: TitleReadOutput): (profileId: string) => string | undefined {
   const choices = useChoices();
   return (profileId) => {
     const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
@@ -79,7 +79,7 @@ export function useAim(got: TitleGetOutput): (profileId: string) => string | und
 }
 
 /** Its files against the sizes of the Profile it has or a draft gives it; undefined with none to judge. */
-export function useFits(got: TitleGetOutput, profileId: string | null): "over" | "under" | "on" | undefined {
+export function useFits(got: TitleReadOutput, profileId: string | null): "over" | "under" | "on" | undefined {
   const choices = useChoices();
   const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
   const judged = profile && sizesFor(got, profile);
@@ -91,7 +91,7 @@ export function useFits(got: TitleGetOutput, profileId: string | null): "over" |
  * against that Profile's sizes. None where there is no running time to size it
  * by; with no Profile its room is held, so picking one moves nothing (rule 34).
  */
-export function TitleSizes({ got, profileId, wanted }: { got: TitleGetOutput; profileId: string | null; wanted: boolean }) {
+export function TitleSizes({ got, profileId, wanted }: { got: TitleReadOutput; profileId: string | null; wanted: boolean }) {
   const choices = useChoices();
   const profiles = choices.status === "ready" ? choices.value.profiles : [];
   const profile = profileId === null ? profiles[0] : profiles.find((one) => one.id === profileId);

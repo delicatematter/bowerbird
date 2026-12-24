@@ -75,10 +75,10 @@ impl Harness {
             .collect()
     }
 
-    /// The paths of the Title's files `title_get` serves `not_found`, and its own count.
+    /// The paths of the Title's files `title_read` serves `not_found`, and its own count.
     async fn not_found_files(&self, title_id: &TitleId) -> (Vec<String>, u64) {
         let input = json!({ "title_id": title_id, "held_or_wanted": true });
-        let got = self.call("title_get", input).await;
+        let got = self.call("title_read", input).await;
         let files = got["media_files"].as_array().unwrap().iter();
         let paths = files
             .filter(|file| file["not_found"] == true)
@@ -236,20 +236,20 @@ impl Harness {
         self.call("warning_answer", input).await
     }
 
-    /// The Want's state as `want_list`, `want_get`, `title_get` and the open `file_gone`'s
+    /// The Want's state as `title_list_wanted`, `title_read` by `want_id` and by `title_id`, and the open `file_gone`'s
     /// `title_want` serve it.
     async fn served_states(&self, want_id: &WantId, title_id: &TitleId) -> [Value; 4] {
         let states = json!({ "states": ["missing", "available"] });
-        let listed = self.call("want_list", states).await;
+        let listed = self.call("title_list_wanted", states).await;
         let listed = listed["items"]
             .as_array()
             .unwrap()
             .iter()
             .find(|want| want["id"] == want_id.as_str())
             .map(|want| want["state"].clone());
-        let got = self.call("want_get", json!({ "want_id": want_id })).await;
+        let got = self.call("title_read", json!({ "want_id": want_id })).await;
         let title = self
-            .call("title_get", json!({ "title_id": title_id }))
+            .call("title_read", json!({ "title_id": title_id }))
             .await;
         let warnings = self.call("warning_list", json!({})).await;
         let gone = warnings["items"]
@@ -633,7 +633,7 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
     let higher = || vec![release(HIGHER, 20)];
     h.fetches_nothing(start, higher(), "no Profile").await;
 
-    // title_set refuses a Profile with no Want; set one under it so `available` alone
+    // title_set_profile refuses a Profile with no Want; set one under it so `available` alone
     // keeps the film from a search.
     let change = want::TitleChange {
         profile_id: Some(ProfileId::new("two")),
@@ -767,7 +767,7 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     );
     assert_eq!(h.state(title_id).await, Some(WantState::Missing), "deleted");
     let plan = json!({ "title_id": title_id, "plan": true });
-    let planned = h.call("want_search", plan).await;
+    let planned = h.call("title_search", plan).await;
     let planned = planned["part_ids"].as_array().unwrap().len();
     assert_eq!(planned, 1, "a search takes in the held one alone");
 

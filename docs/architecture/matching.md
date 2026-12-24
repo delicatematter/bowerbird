@@ -39,7 +39,7 @@ A lookup is one call, and 8 covers a show listed in half a dozen countries.
 **Revisit if:** this list ranks a right result below a wrong one. Then change the list; do not add a rule beside it.
 
 ### An exact tie takes the source's first
-**Chose:** `want_match` with no id and the worker share this rule (`bowerbird_metadata::pick`). The Title keeps `namesakes`, its place among those with its name and year; any but the first gets its id in its folder's name. A looser tie sets `needs_pick`, and the worker stops trying until `want_match` gets an id, or `want_add` asks again with an id it lacked.
+**Chose:** `title_refresh` and the worker share this rule (`bowerbird_metadata::pick`). The Title keeps `namesakes`, its place among those with its name and year; any but the first gets its id in its folder's name. A looser tie sets `needs_pick`, and the worker stops trying until `title_update` gets an id, or `title_create` asks again with an id it lacked.
 **Over:** asking at every exact tie; letting the source's order break loose ties too.
 **Because:** a scan would leave many folders waiting on exact ties, and a source lists the best known first. The original name counts because TMDB searches it too.
 **Revisit if:** the first of an exact tie is often wrong.
@@ -93,14 +93,14 @@ A lookup is one call, and 8 covers a show listed in half a dozen countries.
 ## Changing a match
 
 ### A wrong match is changed by picking again
-**Chose:** `title_refresh` with an id on a matched Title moves it to that entry in place (`want::rematch`).
+**Chose:** `title_update` with `match_ids` on a matched Title moves it to that entry in place (`want::rematch`).
 - Parts are read against the new entry by season and number, so files stay on their Parts. A held Part the entry does not list gets `parts_unlisted`; an empty one is skipped.
 - The Want, Profile, Media path and folder stay.
 - It is refused while a Part is searching, downloading or processing.
 - The Want's `matched_at` moves to the change, so searches for the old entry stop counting.
 
 **Over:** a new operation; removing the Title and adopting its files again; renaming the folder.
-**Because:** removing loses the Want and the Profile. `title_refresh` already picks for an unmatched Title, so the page and agents use one call. Moving a show's files is a risk for a cosmetic gain. A running Job was judged against the old entry.
+**Because:** removing loses the Want and the Profile. `title_update` matches an unmatched Title too, so the page and agents use one call. Moving a show's files is a risk for a cosmetic gain. A running Job was judged against the old entry.
 **Revisit if:** a wrong folder name misleads a media server.
 
 ### A match that learns a held id merges the other Title in, or leaves the id off
@@ -136,7 +136,7 @@ After a refusal, a refresh leaves the id off and the next one tries again; an ad
 **Revisit if:** a known show still ranks under an obscure film of its name, or the reverse.
 
 ### Local search ranks Title rows and recent answers in memory
-**Chose:** `title_search` with `local: true` ranks every Title row and the Searched cache: the sources' search answers that have a TMDB id, up to 5,000 for 24 hours. The whole name ranks first, then the start of the name, then the start of a later word; aliases count. Each title appears once, and a Title row wins over a search answer.
+**Chose:** `metadata_search` with `local: true` ranks every Title row and the Searched cache: the sources' search answers that have a TMDB id, up to 5,000 for 24 hours. The whole name ranks first, then the start of the name, then the start of a later word; aliases count. Each title appears once, and a Title row wins over a search answer.
 **Over:** a table in SQLite; the File cache, which is keyed by URL; SQL `LIKE`, which cannot see `Spider-Man` in `spiderman`.
 **Because:** ranking by comparable names needs every name in Rust anyway, and hundreds of Titles rank in a few milliseconds. SQLite holds state, never cache.
 **Revisit if:** a Library grows past tens of thousands of Titles. Then store the comparable forms.

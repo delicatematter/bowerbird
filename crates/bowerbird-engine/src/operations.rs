@@ -14,9 +14,9 @@ use bowerbird_core::plugin::{
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::want::{Seeks, season_airing};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, LibraryPath, Limit, NoInput,
-    NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber, PartState, Quality,
-    Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, TitleFlag, Want, Warning,
+    CallContext, ErrorKind, HdrSeen, JobOutcome, Kind, LibraryPath, Limit, NoInput, NotSearched,
+    Offset, Operation, OperationError, Page, PartNumber, PartState, Quality, Registry,
+    RegistryError, ReplacedFile, Resolution, Size, Tag, Title, TitleFlag, WantDetail, Warning,
     WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
@@ -51,22 +51,22 @@ pub fn register(
     store: &Store,
 ) -> Result<(), RegistryError> {
     registry
-        .register(WantSet {
+        .register(TitleSearch {
             engine: engine.clone(),
         })?
-        .register(WantSearch {
+        .register(TitleSetPick {
             engine: engine.clone(),
         })?
-        .register(ReleaseList {
+        .register(TitleListReleases {
             engine: engine.clone(),
         })?
         .register(ReleaseRank {
             engine: engine.clone(),
         })?
-        .register(TitleSet {
+        .register(TitleSetProfile {
             engine: engine.clone(),
         })?
-        .register(crate::title_save::TitleSave {
+        .register(crate::title_update::TitleUpdate {
             engine: engine.clone(),
         })?
         .register(WarningAnswerOp {
@@ -81,11 +81,8 @@ pub fn register(
             facts_of: engine.facts_of(),
             kept_page: engine.kept_page_of(),
         })?
-        .register(TitleGet {
-            store: store.clone(),
-            served: engine.served(),
-            profiles: engine.inner.plugins.profiles.clone(),
-            library_config: engine.inner.library_config.clone(),
+        .register(TitleRead {
+            engine: engine.clone(),
         })?
         .register(FeedList {
             engine: engine.clone(),
@@ -99,14 +96,13 @@ pub fn register(
         .register(MatchAttemptList {
             store: store.clone(),
         })?
-        .register(RefusalList {
+        .register(TitleListRefusals {
             store: store.clone(),
         })?
-        .register(RefusalClear {
-            store: store.clone(),
-            bus: engine.inner.bus.clone(),
+        .register(TitleClearRefusals {
+            engine: engine.clone(),
         })?
-        .register(TitleRemove {
+        .register(TitleDelete {
             engine: engine.clone(),
         })?
         .register(TitleMove {
@@ -115,7 +111,7 @@ pub fn register(
         .register(DownloadList {
             engine: engine.clone(),
         })?
-        .register(DownloadCancelOp {
+        .register(TitleCancelDownload {
             engine: engine.clone(),
         })?
         .register(MediaPathCheck {
@@ -259,7 +255,7 @@ impl Operation for DownloadList {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct DownloadCancelInput {
+pub struct TitleCancelDownloadInput {
     /// As download_list gives it.
     pub job_id: JobId,
     /// Say what canceling would do, change nothing.
@@ -268,7 +264,7 @@ pub struct DownloadCancelInput {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct DownloadCancelOutput {
+pub struct TitleCancelDownloadOutput {
     pub job: Job,
     /// To tell the person first: its Tracker likely counts this a hit and run.
     pub hit_and_run: Option<String>,
@@ -276,24 +272,24 @@ pub struct DownloadCancelOutput {
     pub change: Option<String>,
 }
 
-pub struct DownloadCancelOp {
+pub struct TitleCancelDownload {
     engine: Engine,
 }
 
-impl Operation for DownloadCancelOp {
-    const NAME: &'static str = "download_cancel";
+impl Operation for TitleCancelDownload {
+    const NAME: &'static str = "title_cancel_download";
     const DESCRIPTION: &'static str = "Cancel a running Job's Download. The worker's next round \
         removes it from the client with its files. Nothing in the Library changes. The Release is blocked for its Title: only a pick takes it \
-        again, or Bowerbird after refusal_clear. Refused (a conflict) for a complete one moving into the Library, \
+        again, or Bowerbird after title_clear_refusals. Refused (a conflict) for a complete one moving into the Library, \
         and for a Job with no Download in the client: one seeding after placing, or ended. `change` is null when this cancel was asked already. Call with plan: true first: tell the person its `hit_and_run`.";
-    type Input = DownloadCancelInput;
-    type Output = DownloadCancelOutput;
+    type Input = TitleCancelDownloadInput;
+    type Output = TitleCancelDownloadOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        input: DownloadCancelInput,
-    ) -> Result<DownloadCancelOutput, OperationError> {
+        input: TitleCancelDownloadInput,
+    ) -> Result<TitleCancelDownloadOutput, OperationError> {
         let by = context.caller.to_string();
         self.read_state(input.job_id.clone()).await?;
         let unplaceable_of = self.engine.unplaceable_of();
@@ -322,7 +318,7 @@ impl Operation for DownloadCancelOp {
         if asked {
             self.engine.started([&job.id]);
         }
-        Ok(DownloadCancelOutput {
+        Ok(TitleCancelDownloadOutput {
             job,
             hit_and_run,
             change: asked.then(|| "cancel asked".to_owned()),
@@ -330,7 +326,7 @@ impl Operation for DownloadCancelOp {
     }
 }
 
-impl DownloadCancelOp {
+impl TitleCancelDownload {
     /// Stores what the client says now: the last read may be from before its last byte. A
     /// client that does not answer leaves the stored state.
     async fn read_state(&self, job_id: JobId) -> Result<(), OperationError> {
@@ -450,61 +446,39 @@ fn held_by(
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RefusalListInput {
-    /// One of `want_id` and `title_id`.
-    #[serde(default)]
-    pub want_id: Option<WantId>,
-    #[serde(default)]
-    pub title_id: Option<TitleId>,
+pub struct TitleListRefusalsInput {
+    pub title_id: TitleId,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct RefusalListOutput {
+pub struct TitleListRefusalsOutput {
     /// Newest first.
     pub refusals: Vec<Refusal>,
     /// The `client_download_id`s of those still seeding out in the client.
     pub seeding: Vec<ClientDownloadId>,
 }
 
-pub struct RefusalList {
+pub struct TitleListRefusals {
     store: Store,
 }
 
-impl Operation for RefusalList {
-    const NAME: &'static str = "refusal_list";
+impl Operation for TitleListRefusals {
+    const NAME: &'static str = "title_list_refusals";
     const DESCRIPTION: &'static str = "The Releases given up on for a Title's Parts, with why. \
-        Bowerbird never chooses them until refusal_clear; one with `blocked_by` can be picked.";
+        Bowerbird never chooses them until title_clear_refusals; one with `blocked_by` can be picked.";
     const READ_ONLY: bool = true;
-    type Input = RefusalListInput;
-    type Output = RefusalListOutput;
+    type Input = TitleListRefusalsInput;
+    type Output = TitleListRefusalsOutput;
 
     async fn call(
         &self,
         _: CallContext,
-        input: RefusalListInput,
-    ) -> Result<RefusalListOutput, OperationError> {
-        enum Of {
-            Want(WantId),
-            Title(TitleId),
-        }
-        let of = match (input.want_id, input.title_id) {
-            (Some(want_id), None) => Of::Want(want_id),
-            (None, Some(title_id)) => Of::Title(title_id),
-            _ => {
-                return Err(OperationError::new(
-                    ErrorKind::InvalidInput,
-                    "give one of want_id and title_id",
-                ));
-            }
-        };
+        input: TitleListRefusalsInput,
+    ) -> Result<TitleListRefusalsOutput, OperationError> {
         let refusals = self
             .store
             .call(move |c| {
-                let title_id = match of {
-                    Of::Want(want_id) => want::get(c, &want_id)?.title.id,
-                    Of::Title(title_id) => title_id,
-                };
-                let parts: Vec<PartId> = want::parts(c, &title_id)?
+                let parts: Vec<PartId> = want::parts(c, &input.title_id)?
                     .into_iter()
                     .map(|part| part.id)
                     .collect();
@@ -519,59 +493,71 @@ impl Operation for RefusalList {
             })
             .await?;
         let (refusals, seeding) = refusals;
-        Ok(RefusalListOutput { refusals, seeding })
+        Ok(TitleListRefusalsOutput { refusals, seeding })
     }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RefusalClearInput {
-    pub part_id: PartId,
-    /// Default: every Refusal of the Part.
+pub struct TitleClearRefusalsInput {
+    pub title_id: TitleId,
+    /// As title_list_refusals gives them. Default: every one of the Title.
     #[serde(default)]
-    pub refusal_id: Option<RefusalId>,
+    pub refusal_ids: Vec<RefusalId>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct RefusalClearOutput {
+pub struct TitleClearRefusalsOutput {
     pub cleared: u32,
-    pub part: Part,
-    /// What changed, e.g. `2 refusals forgotten`; null when nothing did: nothing is
-    /// logged.
+    /// What changed, e.g. `2 refusals forgotten`; null when there was none: nothing is logged
+    /// or searched.
     pub change: Option<String>,
+    /// The Jobs started.
+    pub jobs: Vec<Job>,
+    /// Why it searched nothing.
+    pub not_searched: Option<NotSearched>,
 }
 
-pub struct RefusalClear {
-    store: Store,
-    bus: EventBus,
+pub struct TitleClearRefusals {
+    engine: Engine,
 }
 
-impl Operation for RefusalClear {
-    const NAME: &'static str = "refusal_clear";
-    const DESCRIPTION: &'static str = "Forget one or every refused Release of a Part, so it may \
-        be picked again. The worker searches the Part on its schedule; want_search does it \
-        now. With nothing to do, `change` is null.";
-    type Input = RefusalClearInput;
-    type Output = RefusalClearOutput;
+impl Operation for TitleClearRefusals {
+    const NAME: &'static str = "title_clear_refusals";
+    const DESCRIPTION: &'static str = "Forget the refused Releases of a Title, or those named, \
+        so they may be taken again, and search the Title now as title_search does. With nothing \
+        to forget, `change` is null and it searches nothing.";
+    type Input = TitleClearRefusalsInput;
+    type Output = TitleClearRefusalsOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        input: RefusalClearInput,
-    ) -> Result<RefusalClearOutput, OperationError> {
+        input: TitleClearRefusalsInput,
+    ) -> Result<TitleClearRefusalsOutput, OperationError> {
         let by = context.caller.to_string();
-        let (cleared, part, logged) = self
-            .store
-            .call(move |c| refusal::clear(c, &input.part_id, input.refusal_id.as_ref(), by))
+        let title_id = input.title_id.clone();
+        let (cleared, logged) = (self.engine.inner.store)
+            .call(move |c| refusal::clear(c, &input.title_id, &input.refusal_ids, &by))
             .await?;
-        let change = logged.map(|(logged, change)| {
-            self.bus.publish(logged);
-            change
-        });
-        Ok(RefusalClearOutput {
+        for event in logged {
+            self.engine.inner.bus.publish(event);
+        }
+        if cleared == 0 {
+            return Ok(TitleClearRefusalsOutput {
+                cleared,
+                change: None,
+                jobs: Vec::new(),
+                not_searched: None,
+            });
+        }
+        let searched = self.engine.search_asked_title(title_id).await?;
+        let s = if cleared == 1 { "" } else { "s" };
+        Ok(TitleClearRefusalsOutput {
             cleared,
-            part,
-            change,
+            change: Some(format!("{cleared} refusal{s} forgotten")),
+            jobs: searched.jobs,
+            not_searched: searched.not_searched,
         })
     }
 }
@@ -620,7 +606,7 @@ impl Operation for MatchAttemptList {
     const NAME: &'static str = "match_attempt_list";
     const DESCRIPTION: &'static str = "The Titles the engine would not match to metadata on its \
         own, with why and the candidates, and how many adopted Titles still wait for metadata. \
-        Pass a candidate's tmdb_id to want_match, or for a Title with no Want to title_refresh.";
+        Pass a candidate's id to title_update as match_ids.";
     const READ_ONLY: bool = true;
     type Input = MatchAttemptListInput;
     type Output = MatchAttemptListOutput;
@@ -682,165 +668,162 @@ impl Operation for FeedList {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WantSetInput {
-    pub want_id: WantId,
-    /// Its Title keeps it if the Want is canceled.
-    pub profile_id: ProfileId,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct WantSetOutput {
-    /// As it is now.
-    pub want: Want,
-    #[serde(flatten)]
-    pub changed: Changed,
-}
-
-pub struct WantSet {
-    engine: Engine,
-}
-
-impl Operation for WantSet {
-    const NAME: &'static str = "want_set";
-    const DESCRIPTION: &'static str = "Change a Want's Profile, and with it its Title's, in \
-        effect at once: a choice being collected for is judged again, and missing Parts are \
-        searched. A running download the new Profile rules out is replaced once another is \
-        found. Answers the Want with `change` (null when the Profile was already that), the Jobs \
-        it judged again or started, and `not_searched` (`no_tracker`, `not_loaded`, \
-        `read_only`, `no_place`) when it searched nothing.";
-    type Input = WantSetInput;
-    type Output = WantSetOutput;
-
-    async fn call(
-        &self,
-        context: CallContext,
-        input: WantSetInput,
-    ) -> Result<WantSetOutput, OperationError> {
-        let (want, changed) = self
-            .engine
-            .set_profile(input.want_id, input.profile_id, context.caller.to_string())
-            .await?;
-        Ok(WantSetOutput { want, changed })
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WantSearchInput {
-    /// Give this or `title_id`.
-    #[serde(default)]
-    pub want_id: Option<WantId>,
+pub struct TitleSearchInput {
     /// With or without a Want.
-    #[serde(default)]
-    pub title_id: Option<TitleId>,
-    /// The Release's name, as release_list or a Job's steps list it. Its Job starts at
-    /// once, even when the Profile rules it out, and its file replaces the held one and
-    /// is kept as your choice.
-    #[serde(default)]
-    pub release_name: Option<String>,
-    /// Say which Parts it would search, start nothing. Not with `release_name`.
+    pub title_id: TitleId,
+    /// Say which Parts it would search, start nothing.
     #[serde(default)]
     pub plan: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct WantSearchOutput {
+pub struct TitleSearchOutput {
     /// The Jobs started; none for a plan.
     pub jobs: Vec<Job>,
     /// The Parts searched, or for a plan those it would search.
     pub part_ids: Vec<PartId>,
     /// Why it searched nothing, or for a plan would: no Job started.
     pub not_searched: Option<NotSearched>,
-    /// The episodes a pick widened the Title's Want by, in order.
-    pub widened: Vec<PartNumber>,
 }
 
-pub struct WantSearch {
+impl TitleSearchOutput {
+    fn nothing(why: NotSearched) -> Self {
+        Self {
+            jobs: Vec::new(),
+            part_ids: Vec::new(),
+            not_searched: Some(why),
+        }
+    }
+}
+
+impl Engine {
+    /// What a person's or an agent's ask to search a Title does.
+    async fn search_asked_title(
+        &self,
+        title_id: TitleId,
+    ) -> Result<TitleSearchOutput, OperationError> {
+        // Not in `Engine::not_searched`: title_read would answer it there, and a canceled
+        // Want's state already says Canceled.
+        if self.is_canceled(&title_id).await? {
+            return Ok(TitleSearchOutput::nothing(NotSearched::Canceled));
+        }
+        // The plan's refusal: no Job is started only to fail.
+        if let Some(why) = self.not_searched(&title_id).await? {
+            self.owe_title(&title_id, why).await?;
+            return Ok(TitleSearchOutput::nothing(why));
+        }
+        let jobs = self.search_title(title_id).await?;
+        Ok(TitleSearchOutput {
+            part_ids: jobs.iter().flat_map(|job| job.part_ids.clone()).collect(),
+            jobs,
+            not_searched: None,
+        })
+    }
+}
+
+pub struct TitleSearch {
     engine: Engine,
 }
 
-impl Operation for WantSearch {
-    const NAME: &'static str = "want_search";
-    const DESCRIPTION: &'static str = "Start Jobs now for the missing Parts of a Want's or a \
-        Title's, and for each available Part, whose file a better Release replaces: \
-        search, decide and grab. A Part a running Job holds is left out. It forgets every pick \
-        of the Title. With release_name (Pick Release), take that one Release \
-        by hand: nothing replaces it, and if it is refused the next best is taken; it reopens the Title's Want for the Parts it takes, or makes one. A held file \
-        goes only once the new one passes Verify. Follow it with job_get. With no Tracker, a \
+impl Operation for TitleSearch {
+    const NAME: &'static str = "title_search";
+    const DESCRIPTION: &'static str = "Search the Trackers for a Title now, and download: starts \
+        Jobs for its missing Parts, and for each available Part, whose file a better Release \
+        replaces. A Part a running Job holds is left out. It forgets every pick of the Title. A \
+        held file goes only once the new one passes Verify. Follow it with job_get. With no \
+        Tracker, a read-only Media path or none that takes it, it starts nothing and answers \
+        `not_searched`. A canceled Want searches nothing and answers `canceled`: title_create \
+        asks for it again. To find a film or show by name, metadata_search; to take one \
+        Release, title_set_pick.";
+    type Input = TitleSearchInput;
+    type Output = TitleSearchOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: TitleSearchInput,
+    ) -> Result<TitleSearchOutput, OperationError> {
+        if !input.plan {
+            return self.engine.search_asked_title(input.title_id).await;
+        }
+        if self.engine.is_canceled(&input.title_id).await? {
+            return Ok(TitleSearchOutput::nothing(NotSearched::Canceled));
+        }
+        let (part_ids, not_searched) = self.engine.search_plan(input.title_id).await?;
+        Ok(TitleSearchOutput {
+            jobs: Vec::new(),
+            part_ids,
+            not_searched,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TitleSetPickInput {
+    /// With or without a Want.
+    pub title_id: TitleId,
+    /// The Release's name, as title_list_releases or a Job's steps list it.
+    pub release_name: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TitleSetPickOutput {
+    /// The Job that takes it; none when `not_searched` says why.
+    pub jobs: Vec<Job>,
+    /// The Parts it takes.
+    pub part_ids: Vec<PartId>,
+    /// Why it took nothing.
+    pub not_searched: Option<NotSearched>,
+    /// The episodes the pick widened the Title's Want by, in order.
+    pub widened: Vec<PartNumber>,
+}
+
+pub struct TitleSetPick {
+    engine: Engine,
+}
+
+impl Operation for TitleSetPick {
+    const NAME: &'static str = "title_set_pick";
+    const DESCRIPTION: &'static str = "Take one Release for a Title by hand (Pick Release). Its \
+        Job starts at once, even when the Profile rules the Release out, and its file replaces \
+        the held one and is kept as your choice; if it is refused the next best is taken. It \
+        reopens the Title's Want for the Parts it takes, or makes one. With no Tracker, a \
         read-only Media path or none that takes it, it starts nothing and answers \
-        `not_searched`. A canceled Want searches nothing and answers `canceled`: ask for it \
-        again first.";
-    type Input = WantSearchInput;
-    type Output = WantSearchOutput;
+        `not_searched`.";
+    type Input = TitleSetPickInput;
+    type Output = TitleSetPickOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        input: WantSearchInput,
-    ) -> Result<WantSearchOutput, OperationError> {
-        let invalid = |message| Err(OperationError::new(ErrorKind::InvalidInput, message));
-        if input.plan && input.release_name.is_some() {
-            return invalid("plan searches nothing to take release_name with");
-        }
-        let title_id = match (&input.want_id, input.title_id) {
-            (Some(want_id), None) => self.engine.matched_title(want_id.clone()).await?,
-            (None, Some(title_id)) => title_id,
-            _ => return invalid("give want_id or title_id"),
-        };
-        // A pick reopens the Want (4.8). Not in `Engine::not_searched`: want_get would
-        // answer it there, and a canceled Want's state already says Canceled.
-        if input.release_name.is_none() && self.engine.is_canceled(&title_id).await? {
-            return Ok(WantSearchOutput {
-                jobs: Vec::new(),
-                part_ids: Vec::new(),
-                not_searched: Some(NotSearched::Canceled),
-                widened: Vec::new(),
-            });
-        }
-        if input.plan {
-            let (part_ids, not_searched) = self.engine.search_plan(title_id).await?;
-            return Ok(WantSearchOutput {
-                jobs: Vec::new(),
-                part_ids,
-                not_searched,
-                widened: Vec::new(),
-            });
-        }
-        // The plan's refusal: no Job is started only to fail.
-        if let Some(why) = self.engine.not_searched(&title_id).await? {
-            if input.release_name.is_none() {
-                self.engine.owe_title(&title_id, why).await?;
-            }
-            return Ok(WantSearchOutput {
-                jobs: Vec::new(),
-                part_ids: Vec::new(),
-                not_searched: Some(why),
-                widened: Vec::new(),
-            });
-        }
-        let (jobs, widened) = match input.release_name {
-            Some(name) => {
-                let (job, widened) = (self.engine).pick(title_id, name, &context.caller).await?;
+        input: TitleSetPickInput,
+    ) -> Result<TitleSetPickOutput, OperationError> {
+        let not_searched = self.engine.not_searched(&input.title_id).await?;
+        let (jobs, widened) = match not_searched {
+            Some(_) => (Vec::new(), Vec::new()),
+            None => {
+                let (job, widened) = (self.engine)
+                    .pick(input.title_id, input.release_name, &context.caller)
+                    .await?;
                 (vec![job], widened)
             }
-            None => (self.engine.search_title(title_id).await?, Vec::new()),
         };
-        let part_ids = jobs.iter().flat_map(|job| job.part_ids.clone()).collect();
-        Ok(WantSearchOutput {
+        Ok(TitleSetPickOutput {
+            part_ids: jobs.iter().flat_map(|job| job.part_ids.clone()).collect(),
             jobs,
-            part_ids,
-            not_searched: None,
+            not_searched,
             widened,
         })
     }
 }
 
-pub struct ReleaseList {
+pub struct TitleListReleases {
     engine: Engine,
 }
 
-impl Operation for ReleaseList {
-    const NAME: &'static str = "release_list";
+impl Operation for TitleListReleases {
+    const NAME: &'static str = "title_list_releases";
     const DESCRIPTION: &'static str = "Pick Release: search every Tracker once for a film, or a \
         show's season or episode, and list each Release found, best first, the one Best Release \
         would take marked `best`. Starts nothing. A row the Profile or a Rule rules out says why \
@@ -849,19 +832,21 @@ impl Operation for ReleaseList {
         added yet kind, ids and profile_id. `held` marks the Release a held file came from. A \
         Title with no Profile is judged under your New Want Profile. With nothing asked for out \
         yet, it asks no Tracker and lists nothing, `out` false. The answers are kept for half an \
-        hour: want_add or want_search with release_name takes them with no second search. A \
+        hour: title_create or title_set_pick with a release_name takes them with no second search. A \
         running download of all that is asked is named in `running_release`; picking another \
         replaces it.";
     const READ_ONLY: bool = true;
-    type Input = crate::pick::ReleaseListInput;
-    type Output = crate::pick::ReleaseListOutput;
+    type Input = crate::pick::TitleListReleasesInput;
+    type Output = crate::pick::TitleListReleasesOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        input: crate::pick::ReleaseListInput,
-    ) -> Result<crate::pick::ReleaseListOutput, OperationError> {
-        self.engine.release_list(&context.caller, input).await
+        input: crate::pick::TitleListReleasesInput,
+    ) -> Result<crate::pick::TitleListReleasesOutput, OperationError> {
+        self.engine
+            .title_list_releases(&context.caller, input)
+            .await
     }
 }
 
@@ -983,57 +968,49 @@ impl Operation for WarningAnswerOp {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TitleSetInput {
+pub struct TitleSetProfileInput {
     pub title_id: TitleId,
-    /// A Title with no Want gets one over the Parts it holds.
-    #[serde(default)]
-    pub profile_id: Option<ProfileId>,
-    /// True: no Release replaces a held file but by file.replace. Missing Parts are
-    /// still fetched under its Profile, and no scan changes that Profile. False clears
-    /// that, and an Import then leaves it as set.
-    #[serde(default)]
-    pub locked: Option<bool>,
+    pub profile_id: ProfileId,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct TitleSetOutput {
+pub struct TitleSetProfileOutput {
     pub title: Title,
     #[serde(flatten)]
     pub changed: Changed,
-    /// The Want a Profile gave a Title that had none.
+    /// The Want a Profile gave a Title that had none, over the Parts it holds.
     pub want_added: Option<WantId>,
 }
 
-pub struct TitleSet {
+pub struct TitleSetProfile {
     engine: Engine,
 }
 
-impl Operation for TitleSet {
-    const NAME: &'static str = "title_set";
-    const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, its Locked, \
-        or both; what is left out stays. A new Profile is in effect at once, as with want_set: a \
-        choice being collected for is judged again, and missing Parts and better files for \
-        what is held are searched for now. Locked means no upgrades: what is missing is \
-        still searched for, and unlocking searches for better files. Answers the \
-        Title with `change` (null when nothing changed), the Jobs it judged again or started, \
-        and `not_searched` (`no_tracker`, `not_loaded`, `read_only`, `no_place`) when it \
-        searched nothing.";
-    type Input = TitleSetInput;
-    type Output = TitleSetOutput;
+impl Operation for TitleSetProfile {
+    const NAME: &'static str = "title_set_profile";
+    const DESCRIPTION: &'static str = "Change a Title's Profile, in effect at once: a choice \
+        being collected for is judged again, and missing Parts and better files for what is held \
+        are searched for now, in every season. A running download the new Profile rules out is \
+        replaced once another is found. Answers the Title with `change` (null when the Profile \
+        was already that), the Jobs it judged again or started, and `not_searched` (`no_tracker`, \
+        `not_loaded`, `read_only`, `no_place`) when it searched nothing. title_update with plan: \
+        true says first what it would do.";
+    type Input = TitleSetProfileInput;
+    type Output = TitleSetProfileOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        input: TitleSetInput,
-    ) -> Result<TitleSetOutput, OperationError> {
+        input: TitleSetProfileInput,
+    ) -> Result<TitleSetProfileOutput, OperationError> {
         let by = context.caller.to_string();
         let change = want::TitleChange {
-            profile_id: input.profile_id,
-            locked: input.locked,
+            profile_id: Some(input.profile_id),
+            ..want::TitleChange::default()
         };
         let (title, changed, want_added) =
             self.engine.set_title(input.title_id, change, by).await?;
-        Ok(TitleSetOutput {
+        Ok(TitleSetProfileOutput {
             title,
             changed,
             want_added,
@@ -1057,7 +1034,7 @@ pub struct TitleListInput {
     #[serde(default)]
     pub tags: Vec<Tag>,
     /// Only Titles under this Media path: the one their files are in, else the one picked at
-    /// want_add, else the first with a placement rule they match.
+    /// title_create, else the first with a placement rule they match.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
     /// Only Titles whose every file on disk is at least this resolution; unknown is
@@ -1346,8 +1323,13 @@ impl Operation for TitleList {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TitleGetInput {
-    pub title_id: TitleId,
+pub struct TitleReadInput {
+    /// This or `want_id`.
+    #[serde(default)]
+    pub title_id: Option<TitleId>,
+    /// The Title of a Want, as a Job, a Warning or an Event names it.
+    #[serde(default)]
+    pub want_id: Option<WantId>,
     /// Serve these seasons' Parts and media files.
     #[serde(default)]
     pub seasons: Vec<u32>,
@@ -1369,7 +1351,7 @@ pub struct ReleaseFiles {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct TitleGetOutput {
+pub struct TitleReadOutput {
     /// As `title_list` gives it, counts and Downloads included.
     #[serde(flatten)]
     pub summary: want::TitleSummary,
@@ -1378,11 +1360,9 @@ pub struct TitleGetOutput {
     pub seasons: Vec<TitleSeason>,
     /// Live media files of the Parts served, by Part.
     pub media_files: Vec<TitleFile>,
-    /// Its open Want: what is still missing or on its way.
-    pub want: Option<Want>,
-    /// The read-only Media path its Want waits on, while the Want's `state` is `read_only`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub read_only_media_path: Option<MediaPathId>,
+    /// Its Want, done and canceled too: its Scope, progress, and in `missed` why the last search
+    /// of a missing film or episode took nothing.
+    pub want: Option<WantDetail>,
     /// Its running Jobs, last changed first, an upgrade's among them.
     pub jobs: Vec<Job>,
     /// Each served Part a running Job upgrades, with that Job: `upgrading`'s rule, per Part.
@@ -1411,7 +1391,7 @@ pub struct TitleGetOutput {
     pub flags: Vec<TitleFlag>,
 }
 
-/// One season as `title_get` serves it: its counts and bytes, and its Parts when asked.
+/// One season as `title_read` serves it: its counts and bytes, and its Parts when asked.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleSeason {
     pub season: Option<u32>,
@@ -1425,7 +1405,7 @@ pub struct TitleSeason {
     pub first_out_date: Option<String>,
     /// The latest `out_date` of its Parts; null with none known.
     pub last_out_date: Option<String>,
-    /// Its Want covers it whole, chosen or joined as announced later: title_save's `seasons_wanted` and `seasons_unwanted` change it. A
+    /// Its Want covers it whole, chosen or joined as announced later: title_update's `seasons_wanted` and `seasons_unwanted` change it. A
     /// film's one is its Want being on.
     pub wanted: bool,
     /// Its Parts the Want covers: with `wanted` false, those announced later that joined.
@@ -1503,42 +1483,57 @@ pub struct TitleFile {
     pub hdr_unread: bool,
 }
 
-pub struct TitleGet {
-    store: Store,
-    served: Served,
-    profiles: Profiles,
-    library_config: LibraryConfig,
+pub struct TitleRead {
+    engine: Engine,
 }
 
-impl Operation for TitleGet {
-    const NAME: &'static str = "title_get";
-    const DESCRIPTION: &'static str = "One Title with each season's counts, its open Want, its \
-        running Jobs and Downloads and its `file_gone` and `file_incomplete` Warnings. A \
-        season's Parts and media files are served only when `seasons` or `held_or_wanted` asks; \
-        a film's always. Each media file has what its headers say, why it was not read, and how \
-        the Title's Profile judges it. A show read from TheTVDB has its other episode `orders`.";
+impl Operation for TitleRead {
+    const NAME: &'static str = "title_read";
+    const DESCRIPTION: &'static str = "One Title with each season's counts, its Want and why \
+        its last search took nothing, its running Jobs and Downloads and its `file_gone` and \
+        `file_incomplete` Warnings. A season's Parts and media files are served only when \
+        `seasons` or `held_or_wanted` asks; a film's always. Each media file has what its \
+        headers say, why it was not read, and how the Title's Profile judges it. A show read \
+        from TheTVDB has its other episode `orders`. When its name fits several Titles, \
+        match_attempt_list has them and title_update's match_ids picks one.";
     const READ_ONLY: bool = true;
-    type Input = TitleGetInput;
-    type Output = TitleGetOutput;
+    type Input = TitleReadInput;
+    type Output = TitleReadOutput;
 
     async fn call(
         &self,
         _: CallContext,
-        input: TitleGetInput,
-    ) -> Result<TitleGetOutput, OperationError> {
-        let id = input.title_id;
-        let served = self.served.clone();
-        let profiles = self.profiles.clone();
-        let library_config = self.library_config.clone();
-        Ok(self
+        input: TitleReadInput,
+    ) -> Result<TitleReadOutput, OperationError> {
+        let inner = &self.engine.inner;
+        let served = self.engine.served();
+        let profiles = inner.plugins.profiles.clone();
+        let library_config = inner.library_config.clone();
+        let order_of = crate::decide::tracker_order_of(Arc::clone(&inner.plugins.indexers));
+        let languages = self.engine.listed_languages();
+        let due = want::Due::of(&self.engine.match_at_of(), &self.engine.search_at_of()).await?;
+        let (title_id, want_id) = (input.title_id, input.want_id);
+        if title_id.is_some() == want_id.is_some() {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "give title_id or want_id",
+            ));
+        }
+        Ok(inner
             .store
             .read(move |connection| {
-                let detail = want::wants_of_titles(connection, &served, std::slice::from_ref(&id))?
-                    .remove(&id);
-                let read_only_media_path = detail
-                    .as_ref()
-                    .and_then(|detail| detail.read_only_media_path.clone());
-                let want = detail.map(|detail| detail.want);
+                let id = match (title_id, want_id) {
+                    (Some(title_id), _) => title_id,
+                    (None, Some(want_id)) => want::title_of_want(connection, &want_id)?,
+                    (None, None) => return Err(StoreError::NotFound("a Title".to_owned())),
+                };
+                let mut want =
+                    want::wants_of_titles(connection, &served, std::slice::from_ref(&id))?
+                        .remove(&id);
+                let wants = want.as_mut_slice();
+                want::with_detail(connection, &profiles, &order_of, &languages, wants)?;
+                want::with_out_date(connection, wants)?;
+                due.fill(wants);
                 let summary = want::summary(connection, &served, &id)?;
                 let mut parts = want::parts(connection, &id)?;
                 let (status, today) = (summary.title.status, date::today());
@@ -1548,7 +1543,7 @@ impl Operation for TitleGet {
                     .filter(|season| season_airing(*season, status, &parts, &today))
                     .collect();
                 let files = media_file::live_of_title(connection, &id)?;
-                let scope = want.as_ref().map(|want| &want.scope);
+                let scope = want.as_ref().map(|detail| &detail.want.scope);
                 let wanted: HashMap<Option<u32>, (bool, usize)> =
                     (parts.iter().map(|part| part.season))
                         .collect::<HashSet<_>>()
@@ -1637,13 +1632,12 @@ impl Operation for TitleGet {
                 let suggested_media_path_id = library_config.library().and_then(|library| {
                     media_path_choice::suggested(&library, &summary.title, current)
                 });
-                Ok(TitleGetOutput {
+                Ok(TitleReadOutput {
                     suggested_media_path_id,
                     seasons,
                     media_files,
                     summary,
                     want,
-                    read_only_media_path,
                     upgrades,
                     jobs: job::list(connection, &running)?
                         .0
@@ -2064,7 +2058,7 @@ fn part_numbers(connection: &Connection, ids: &[PartId]) -> Result<Vec<PartNumbe
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TitleRemoveInput {
+pub struct TitleDeleteInput {
     pub title_id: TitleId,
     /// Say what removing would do, change nothing.
     #[serde(default)]
@@ -2074,7 +2068,7 @@ pub struct TitleRemoveInput {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct TitleRemoveOutput {
+pub struct TitleDeleteOutput {
     pub title: Title,
     /// Its files on disk.
     pub files: u32,
@@ -2095,27 +2089,27 @@ pub struct TitleRemoveOutput {
     pub change: Option<String>,
 }
 
-pub struct TitleRemove {
+pub struct TitleDelete {
     engine: Engine,
 }
 
-impl Operation for TitleRemove {
-    const NAME: &'static str = "title_remove";
+impl Operation for TitleDelete {
+    const NAME: &'static str = "title_delete";
     const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden from \
         lists, its Want is canceled, and a scan no longer takes its files in. Its files are \
         deleted unless storage.delete_files_of_removed_titles is off (on by default). Call with \
         plan: true first to tell the person which, then apply with the plan's deletes_files. \
         With deleting on, it is refused in Shadow and while a Media path of its files is empty \
-        or unreadable, which may be a drive not mounted. want_add brings it back. On a Title \
+        or unreadable, which may be a drive not mounted. title_create brings it back. On a Title \
         removed already `change` is null.";
-    type Input = TitleRemoveInput;
-    type Output = TitleRemoveOutput;
+    type Input = TitleDeleteInput;
+    type Output = TitleDeleteOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        input: TitleRemoveInput,
-    ) -> Result<TitleRemoveOutput, OperationError> {
+        input: TitleDeleteInput,
+    ) -> Result<TitleDeleteOutput, OperationError> {
         let commit = if input.plan {
             want::Commit::Plan
         } else {
@@ -2130,7 +2124,7 @@ impl Operation for TitleRemove {
                 input.deletes_files,
             )
             .await?;
-        Ok(TitleRemoveOutput {
+        Ok(TitleDeleteOutput {
             title: removal.title,
             files: removal.files,
             deletes_files: removal.deletes_files,
@@ -2242,306 +2236,13 @@ impl Operation for MediaPathCheck {
 mod tests {
     use bowerbird_core::LibraryPath;
     use bowerbird_core::id::MediaPathId;
-    use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
-    use bowerbird_core::{Caller, ExternalIds, FileNumbering, Kind, PartState, Scope};
+    use bowerbird_core::plugin::{PartMetadata, ReleaseDates};
+    use bowerbird_core::{Caller, EventBus, FileNumbering, Kind, Part, PartState, Scope};
     use bowerbird_library::media_file::NewMediaFile;
     use bowerbird_wants::want::NewWant;
 
     use super::*;
     use crate::judged_library::KeptPage;
-
-    /// A long show's page reads summaries, then the seasons it opens.
-    #[tokio::test]
-    async fn title_get_serves_the_parts_and_files_of_the_seasons_asked_for() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
-        let title_id = store
-            .call(|connection| {
-                let want = want::add(
-                    connection,
-                    &EventBus::default(),
-                    NewWant {
-                        kind: Kind::Show,
-                        name: "Severance".into(),
-                        year: Some(2022),
-                        ids: Default::default(),
-                        scope: Scope::default(),
-                        profile_id: ProfileId::new("hd"),
-                    },
-                    "local",
-                )?;
-                let title_id = want.title.id;
-                let mut s1e1 = None;
-                for (season, number, state) in [
-                    (2, 1, PartState::Available),
-                    (1, 1, PartState::Available),
-                    (1, 2, PartState::Missing),
-                    (3, 1, PartState::Skipped),
-                ] {
-                    let at = FileNumbering::Numbered(PartNumber { season, number });
-                    let id = want::show_part(connection, &title_id, &at)?;
-                    want::set_part_state(connection, &id, state)?;
-                    if (season, number) == (1, 1) {
-                        s1e1 = Some(id);
-                    }
-                }
-                let s1e1 = s1e1.unwrap();
-                let file = |path: &str| {
-                    NewMediaFile::new(
-                        s1e1.clone(),
-                        MediaPathId::new("shows"),
-                        LibraryPath::new(path),
-                        100,
-                    )
-                };
-                media_file::record(connection, &file("old.mkv"))?;
-                let new = media_file::record(connection, &file("new.mkv"))?;
-                for old in media_file::retiring(connection, &s1e1, &new)? {
-                    media_file::replace(connection, &old.id, &new)?;
-                }
-                Ok(title_id)
-            })
-            .await
-            .unwrap();
-
-        let get = |seasons: Vec<u32>, held_or_wanted| {
-            let operation = TitleGet {
-                store: store.clone(),
-                served: bowerbird_wants::testing::served(),
-                profiles: Profiles::shipped(),
-                library_config: LibraryConfig::new(tokio::sync::watch::channel(Arc::default()).1),
-            };
-            let input = TitleGetInput {
-                title_id: title_id.clone(),
-                seasons,
-                held_or_wanted,
-                file_lists: false,
-            };
-            async move {
-                let context = CallContext {
-                    caller: Caller::User(bowerbird_core::id::UserId::generate()),
-                };
-                operation.call(context, input).await.unwrap()
-            }
-        };
-        let served = |got: &TitleGetOutput| -> Vec<(Option<u32>, u32, u64, Option<usize>)> {
-            got.seasons
-                .iter()
-                .map(|group| {
-                    let parts = group.parts.as_ref().map(Vec::len);
-                    (group.season, group.parts_total, group.bytes, parts)
-                })
-                .collect()
-        };
-        let paths = |got: &TitleGetOutput| -> Vec<String> {
-            got.media_files
-                .iter()
-                .map(|f| f.file.path.as_str().to_owned())
-                .collect()
-        };
-
-        let summaries = get(Vec::new(), false).await;
-        assert_eq!(
-            served(&summaries),
-            vec![
-                (Some(1), 2, 100, None),
-                (Some(2), 1, 0, None),
-                (Some(3), 1, 0, None)
-            ],
-            "the replaced file is not counted"
-        );
-        assert!(paths(&summaries).is_empty());
-        assert_eq!(summaries.summary.counts.parts_out_all, 3);
-        assert!(summaries.want.is_some());
-        assert!(summaries.jobs.is_empty());
-
-        let page = get(Vec::new(), true).await;
-        assert_eq!(
-            served(&page),
-            vec![
-                (Some(1), 2, 100, Some(2)),
-                (Some(2), 1, 0, Some(1)),
-                (Some(3), 1, 0, None)
-            ],
-            "season 3 is all skipped"
-        );
-        assert_eq!(paths(&page), ["new.mkv"], "the replaced file is not live");
-
-        let third = get(vec![3], false).await;
-        assert_eq!(served(&third), vec![(Some(3), 1, 0, Some(1))]);
-        assert!(paths(&third).is_empty());
-    }
-
-    /// The Library card (`title_list`), the Title page's head and its season rows count
-    /// one way: unaired episodes left out, a wanted special counted once out, held or not,
-    /// an unwanted special only once held.
-    #[tokio::test]
-    async fn title_get_counts_as_title_list_and_its_seasons_add_up() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
-        // A run across UTC midnight can fail: TitleGet reads today() again.
-        let now = date::now_seconds();
-        let day = |seconds: i64| date::timestamp(seconds)[..10].to_owned();
-        let today = day(now);
-        let yesterday = day(now - 86_400);
-        let tomorrow = day(now + 86_400);
-        let aired = move |season: u32, number: u32, air: &str| PartMetadata {
-            season: Some(season),
-            number: Some(number),
-            name: None,
-            release_dates: ReleaseDates {
-                air: Some(air.to_owned()),
-                ..ReleaseDates::default()
-            },
-            running_minutes: None,
-            absolute: None,
-            tvdb_id: None,
-        };
-        let metadata = TitleMetadata {
-            ids: ExternalIds {
-                tmdb_id: Some(95396),
-                ..ExternalIds::default()
-            },
-            parts: vec![
-                aired(1, 1, "2022-02-18"),
-                aired(1, 2, &yesterday),
-                aired(1, 3, &today),
-                aired(1, 4, "2099-01-01"),
-                aired(0, 1, "2021-12-01"),
-                aired(0, 2, "2021-12-02"),
-                aired(0, 3, "2021-12-03"),
-                aired(0, 4, "2099-01-01"),
-            ],
-            status: Some(ShowStatus::Ended),
-            ..TitleMetadata::new(Kind::Show, "Severance", Some(2022))
-        };
-        let scope = Scope {
-            ..Scope::seasons([0, 1].into(), false)
-        };
-        let match_today = today.clone();
-        let (title_id, listed) = store
-            .call(move |connection| {
-                let bus = EventBus::default();
-                let want = want::add(
-                    connection,
-                    &bus,
-                    NewWant {
-                        kind: Kind::Show,
-                        name: "Severance".into(),
-                        year: Some(2022),
-                        ids: metadata.ids.clone(),
-                        scope,
-                        profile_id: ProfileId::new("hd"),
-                    },
-                    "local",
-                )?;
-                let want = want::match_title(
-                    connection,
-                    &bus,
-                    &want.id,
-                    &metadata,
-                    None,
-                    &match_today,
-                    bowerbird_core::date::now_seconds(),
-                    &want::adopts_nothing(),
-                    None,
-                )?;
-                for part in want::parts(connection, &want.title.id)? {
-                    if (part.season, part.number) == (Some(0), Some(3)) {
-                        want::set_part_state(connection, &part.id, PartState::Skipped)?;
-                    }
-                    if matches!(
-                        (part.season, part.number),
-                        (Some(1), Some(1)) | (Some(0), Some(2))
-                    ) {
-                        want::set_part_state(connection, &part.id, PartState::Available)?;
-                    }
-                }
-                let every = want::TitleFilter {
-                    held: None,
-                    limit: 10,
-                    ..want::TitleFilter::default()
-                };
-                Ok((
-                    want.title.id,
-                    want::titles(connection, &bowerbird_wants::testing::served(), &every)?.titles,
-                ))
-            })
-            .await
-            .unwrap();
-
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let got = TitleGet {
-            store,
-            served: bowerbird_wants::testing::served(),
-            profiles: Profiles::shipped(),
-            library_config: LibraryConfig::new(tokio::sync::watch::channel(Arc::default()).1),
-        }
-        .call(
-            context,
-            TitleGetInput {
-                title_id,
-                seasons: Vec::new(),
-                held_or_wanted: true,
-                file_lists: false,
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(listed, vec![got.summary.clone()], "card and page agree");
-        assert_eq!(got.summary.title.status, Some(ShowStatus::Ended));
-
-        // S1E1, S1E2 aired yesterday, the wanted S0E1 and the held S0E2; not S1E3 airing
-        // today, the unwanted S0E3 or anything in 2099.
-        assert_eq!(
-            (
-                got.summary.counts.parts_out_all,
-                got.summary.counts.parts_available
-            ),
-            (4, 2)
-        );
-        let seasons: Vec<(Option<u32>, u32, u32)> = got
-            .seasons
-            .iter()
-            .map(|group| {
-                (
-                    group.season,
-                    group.counts.parts_available,
-                    group.counts.parts_out_all,
-                )
-            })
-            .collect();
-        assert_eq!(seasons, vec![(Some(0), 1, 2), (Some(1), 1, 2)]);
-
-        let s1 = got
-            .seasons
-            .iter()
-            .find(|group| group.season == Some(1))
-            .unwrap();
-        assert_eq!(s1.parts_total, 4);
-        assert_eq!(
-            (s1.first_out_date.as_deref(), s1.last_out_date.as_deref()),
-            (Some("2022-02-19"), Some("2099-01-02"))
-        );
-        let dated: Vec<(bool, Option<&str>)> = s1
-            .parts
-            .iter()
-            .flatten()
-            .map(|dated| (dated.out, dated.out_date.as_deref()))
-            .collect();
-        assert_eq!(
-            dated,
-            vec![
-                (true, Some("2022-02-19")),
-                (true, Some(today.as_str())),
-                (false, Some(tomorrow.as_str())),
-                (false, Some("2099-01-02")),
-            ],
-            "out the day after it airs"
-        );
-    }
 
     /// A show no metadata source knows: two held episodes, no dates.
     #[test]

@@ -145,10 +145,10 @@ impl Lib {
             .collect()
     }
 
-    /// The Media path `placement_explain` gives the Title's files, and why.
+    /// The Media path `title_explain_placement` gives the Title's files, and why.
     async fn placed(&self) -> (String, String) {
         let explained = self
-            .call("placement_explain", json!({"title_id": self.title}))
+            .call("title_explain_placement", json!({"title_id": self.title}))
             .await;
         let choice = &explained["choice"];
         (
@@ -157,10 +157,10 @@ impl Lib {
         )
     }
 
-    /// The Title's live files as `title_get` serves them: `media_path:path`.
+    /// The Title's live files as `title_read` serves them: `media_path:path`.
     async fn files(&self) -> Vec<String> {
         let got = self
-            .call("title_get", json!({"title_id": self.title}))
+            .call("title_read", json!({"title_id": self.title}))
             .await;
         let mut files: Vec<String> = got["media_files"]
             .as_array()
@@ -284,7 +284,7 @@ impl Lib {
 
 /// A Tag added to a held Title moves no file, even where a rule now names another Media path.
 /// A move on one filesystem: one rename of the folder. The file keeps its inode and its hard
-/// link to the Download, `placement_explain` then names the new Media path as `already_there`, and a
+/// link to the Download, `title_explain_placement` then names the new Media path as `already_there`, and a
 /// scan of both Media paths changes nothing.
 #[tokio::test]
 async fn a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links() {
@@ -294,8 +294,11 @@ async fn a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links() 
     std::fs::hard_link(lib.path(format!("films/{FILM}")), &download).unwrap();
     let inode = std::fs::metadata(&download).unwrap().ino();
 
-    lib.call("tag_add", json!({"title_id": lib.title, "tag": "archive"}))
-        .await;
+    lib.call(
+        "title_update",
+        json!({"title_id": lib.title, "tags_added": ["archive"]}),
+    )
+    .await;
     lib.engine.tick().await.unwrap();
     lib.untouched("tagged");
     assert_eq!(lib.placed().await.0, "films", "tagged");
@@ -586,7 +589,7 @@ async fn a_move_that_cannot_be_made_is_refused_with_its_cause_and_changes_no_fil
 }
 
 /// With no file nothing moves, in Shadow too: the next file goes to the Media path picked. Only
-/// what a pick at want_add is refused for refuses it.
+/// what a pick at title_create is refused for refuses it.
 #[tokio::test]
 async fn a_title_with_no_file_changes_its_media_path_alone() {
     for mode in [Mode::Active, Mode::Shadow] {

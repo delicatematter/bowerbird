@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { STATES } from "../src/states.ts";
 import { changesOf, draftedWords, looksInput, needsProfile, newEpisodesOn, partlyWanted, pending, refusedKeys, saveInput, searchLine, seasonEdited, seasonNote, seasonSelected, settingsOf, tagAdded, tagRemoved, unsent, wantedAfter, type TitleEdits } from "../src/title-draft.ts";
-import type { SaveLooks, TitleGetOutput, TitleSaveOutput, TitleSeason } from "../src/types.ts";
+import type { SaveLooks, TitleReadOutput, TitleUpdateOutput, TitleSeason } from "../src/types.ts";
 import { numbersIn } from "./numbers-in.ts";
 
 const season = (n: number, more: Partial<TitleSeason> = {}) => ({ season: n, wanted: true, airing: false, parts_available: 30, parts_out_all: 30, parts_total: 30, ...more }) as TitleSeason;
@@ -15,14 +15,14 @@ const show = {
   seasons: [season(13, { airing: true, parts_total: 34 }), season(12, { parts_available: 15 }), season(11, { wanted: false })],
   media_files: [],
   downloads: [],
-} as unknown as TitleGetOutput;
+} as unknown as TitleReadOutput;
 
 const film = {
   title: { id: "title_f", kind: "film", name: "Digger", year: 2026, tags: [], profile_id: "2160p", locked: false },
   want: null,
   seasons: [{ season: null, wanted: false }],
   media_files: [],
-} as unknown as TitleGetOutput;
+} as unknown as TitleReadOutput;
 
 const [airing, half] = show.seasons;
 
@@ -41,7 +41,7 @@ test("a season taken off while it airs turns New episodes off, and back on gives
 
 test("a season wanted in part says how much, and is changed both ways", () => {
   const part = season(11, { wanted: false, parts_wanted: 5, parts_total: 10 });
-  const got = { ...show, seasons: [half, part] } as TitleGetOutput;
+  const got = { ...show, seasons: [half, part] } as TitleReadOutput;
   assert.deepEqual(numbersIn(partlyWanted(part)), ["5", "10"]);
   assert.equal(partlyWanted(season(11, { wanted: false, parts_wanted: 0 })), undefined);
   assert.equal(partlyWanted(season(12, { parts_wanted: 30 })), undefined);
@@ -114,7 +114,7 @@ test("wanting something takes a Profile, saved or drafted", () => {
 });
 
 test("Preview says what is searched in one line", () => {
-  const line = (seasons: number[]) => searchLine({ search: { seasons, waits: null }, title: film.title } as TitleSaveOutput);
+  const line = (seasons: number[]) => searchLine({ search: { seasons, waits: null }, title: film.title } as TitleUpdateOutput);
   assert.deepEqual(numbersIn(line([12, 11])), ["11", "12"]);
   assert.deepEqual(numbersIn(line([11, 12, 13, 14, 15, 16, 17])), ["7"], "many are counted, not listed");
   assert.match(line([]) ?? "", /Digger \(2026\)$/);
@@ -151,8 +151,8 @@ test("Preview names the size a Profile aims for", () => {
 const looks = (more: Partial<SaveLooks> = {}): SaveLooks => ({ missing: 0, better: 0, better_seasons: [], seeks: null, not_searched: null, ...more });
 
 test("the Release line promises only what the save's plan looks for", () => {
-  const held = { ...film, media_files: [{}] } as unknown as TitleGetOutput;
-  const heldShow = { ...show, media_files: [{}] } as unknown as TitleGetOutput;
+  const held = { ...film, media_files: [{}] } as unknown as TitleReadOutput;
+  const heldShow = { ...show, media_files: [{}] } as unknown as TitleReadOutput;
   const said = (edits: TitleEdits, plan?: SaveLooks, got = held, fits: "over" | "under" | "on" = "under") => draftedWords(got, edits, plan, fits);
   const profile = { profile: "1080p" };
   assert.equal(new Set((["better", "smaller", "larger"] as const).map((seeks) => said(profile, looks({ better: 1, seeks })))).size, 3);

@@ -155,7 +155,7 @@ async fn the_plan_lists_each_title_with_files_its_profile_would_replace() {
     let show = library.show("Harbor Lights", &held).await;
     let unwanted = library.film("Dry Dock", Some((GB, SMALL))).await;
     let lock = json!({ "title_id": locked, "locked": true });
-    library.call("title_set", lock).await;
+    library.call("title_update", lock).await;
     (library.store)
         .call(move |c| {
             c.execute("DELETE FROM want WHERE title_id = ?1", [&unwanted])?;
@@ -183,7 +183,7 @@ async fn the_plan_lists_each_title_with_files_its_profile_would_replace() {
     assert_eq!(one["unmet"], json!([row]), "one Title reads as in the list");
     for (profile, bytes) in [("large", 12 * GB), ("p", 6 * GB)] {
         let set = json!({ "title_id": small, "profile_id": profile });
-        library.call("title_set", set).await;
+        library.call("title_set_profile", set).await;
         let one = library.call("shadow_plan", of(&small)).await;
         assert_eq!(one["unmet"][0]["target_bytes"], bytes, "{profile}: {one}");
     }
@@ -297,9 +297,9 @@ async fn queued_upgrades_are_searched_ten_a_day() {
     library.rig.world.mode = Mode::Active;
     library.rig.restart();
     let lock = json!({ "title_id": titles[3], "locked": true });
-    library.call("title_set", lock).await;
+    library.call("title_update", lock).await;
     let remove = json!({ "title_id": titles[4], "deletes_files": true });
-    library.call("title_remove", remove).await;
+    library.call("title_delete", remove).await;
     let now_too =
         json!({ "search": true, "changes": [{ "kind": "title.search", "title_id": titles[11] }] });
     let added = library.call("task_add", now_too).await;

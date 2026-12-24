@@ -5,10 +5,10 @@ import type { Kind, ListedRelease, PartState, Scope } from "./types";
 /** The choice in the add dialog: Bowerbird's best, or a Release the person picks. */
 export type ReleaseChoice = "best" | "pick";
 
-/** What `release_list` lists: a film whole, a show by one season or one episode. */
+/** What `title_list_releases` lists: a film whole, a show by one season or one episode. */
 export type PickAt = { season?: number; episode?: number };
 
-/** A Part as `title_lookup` gives it, with whether it is out. */
+/** A Part as `metadata_lookup` gives it, with whether it is out. */
 export type OutPart = { season: number | null; number: number | null; out: boolean };
 
 /**

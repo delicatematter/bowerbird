@@ -59,7 +59,10 @@ async fn a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at
         })
         .await
         .unwrap();
-    let title = async || rig.call("title_get", json!({ "title_id": title_id })).await;
+    let title = async || {
+        rig.call("title_read", json!({ "title_id": title_id }))
+            .await
+    };
     let run = async || {
         let at = now();
         rig.pace(at).await;
@@ -81,10 +84,10 @@ async fn a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at
     // The reviewer's case: the kept file is the Want's at once, and what the Profile wants
     // better is searched at once.
     let input = json!({ "title_id": title_id });
-    rig.call("title_remove", input).await;
+    rig.call("title_delete", input).await;
     let ask = json!({ "kind": "film", "name": "Mirror Hall Live", "year": 2007,
                       "profile_id": "wide" });
-    let again = rig.call("want_add", ask).await;
+    let again = rig.call("title_create", ask).await;
     assert_eq!(again["existed"], true, "asked again: {again}");
     assert_eq!(run().await, 1, "asked again: searched at once");
     let state = title().await["want"]["state"].clone();
@@ -92,6 +95,6 @@ async fn a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at
     assert_eq!(run().await, 1, "asked again: searched once");
 
     let input = json!({ "title_id": title_id, "profile_id": "full" });
-    rig.call("title_set", input).await;
+    rig.call("title_set_profile", input).await;
     assert_eq!(run().await, 2, "another Profile: searched at once");
 }

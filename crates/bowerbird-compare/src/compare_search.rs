@@ -1,5 +1,5 @@
 //! Compare search: what Bowerbird would have chosen for a grab of theirs it has no choice
-//! for, asked once of the Title's Trackers through `release_list`.
+//! for, asked once of the Title's Trackers through `title_list_releases`.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -7,7 +7,7 @@ use crate::import::ImportSource;
 use bowerbird_core::id::PartId;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{Event, ExternalIds, Kind, OperationError, PartState, WantState, date};
-use bowerbird_engine::{ReleaseListInput, ReleaseListOutput};
+use bowerbird_engine::{TitleListReleasesInput, TitleListReleasesOutput};
 use bowerbird_library::media_file;
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
@@ -40,7 +40,7 @@ pub struct CompareSearch {
 impl CompareSearch {
     /// `answer`'s top choice, and how it saw `theirs`, their Release's name.
     pub(crate) fn of(
-        answer: Result<ReleaseListOutput, OperationError>,
+        answer: Result<TitleListReleasesOutput, OperationError>,
         theirs: &str,
         at: i64,
     ) -> Self {
@@ -79,7 +79,7 @@ pub(crate) struct Due {
     pub(crate) grabbed_at: i64,
     /// Their Release's name.
     pub(crate) release: String,
-    pub(crate) input: ReleaseListInput,
+    pub(crate) input: TitleListReleasesInput,
 }
 
 /// One grab's records share a source, a download (else a name), a film or show, and a
@@ -210,7 +210,7 @@ fn ready(
         record_ids: records.iter().map(|(id, _)| *id).collect(),
         grabbed_at,
         release: first.release_name.clone(),
-        input: ReleaseListInput {
+        input: TitleListReleasesInput {
             title_id: Some(title_id),
             kind: None,
             ids: ExternalIds::default(),

@@ -62,9 +62,9 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ## Cards and counts
 
 ### One Title, one card
-**Chose:** `TitleCard` draws a Title on the Library. Wants is a table, a row for each Want, and `want_list` serves its Title as `title_list` counts it (`summary`), Downloads included. Only `TitleCard` and a Title's own page draw a full-size `Poster`.
+**Chose:** `TitleCard` draws a Title on the Library. Wants is a table, a row for each Want, and `title_list_wanted` serves its Title as `title_list` counts it (`summary`), Downloads included. Only `TitleCard` and a Title's own page draw a full-size `Poster`.
 **Over:** cards on Wants too, with the Want's facts under each; progress from `job_list`.
-**Because:** a card with its facts let five Wants fit a screen, and search times are compared down a column. `job_list` leaves out a Download queued in the client. The cost: `want_list` serves the Title twice.
+**Because:** a card with its facts let five Wants fit a screen, and search times are compared down a column. `job_list` leaves out a Download queued in the client. The cost: `title_list_wanted` serves the Title twice.
 **Revisit if:** a Want gets more facts than a row has room for.
 
 ### A card's lines sit level across a row
@@ -99,20 +99,20 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** a state needs a word per Part.
 
 ### Wants better is the server's judgment
-**Chose:** a page shows `wants_better` and its reason as `title_get` and `want_list` give them. On a Title's page an episode's file says Upgrade.
+**Chose:** a page shows `wants_better` and its reason as `title_read` and `title_list_wanted` give them. On a Title's page an episode's file says Upgrade.
 **Over:** the page comparing a file with the Profile's Levels.
 **Because:** a search makes the same judgment (`CompiledProfile::wants_better`), and a copy would drift from it.
 
 ## Search and adding
 
 ### The search bar answers at every key, and from the source after a pause
-**Chose:** `title_search` with `local: true` at every key, never waiting on the network. The Metadata source is asked 500 ms after the last key, from two letters on, and a newer key cancels it. Both answers make one list: the source's fills a row it shares in place, and adds the rest below. A shared row has the same TMDB or TheTVDB id, else the same Kind, name and year.
+**Chose:** `metadata_search` with `local: true` at every key, never waiting on the network. The Metadata source is asked 500 ms after the last key, from two letters on, and a newer key cancels it. Both answers make one list: the source's fills a row it shares in place, and adds the rest below. A shared row has the same TMDB or TheTVDB id, else the same Kind, name and year.
 **Over:** `title_list` by name in a group of its own; a new operation for the local answer.
 **Because:** nothing moves under the pointer. One operation gives one shape for both answers, so an agent asks the same way. Ranking is on the server, with the names.
 **Revisit if:** the local answer needs more than 8 rows.
 
 ### One search covers films and shows
-**Chose:** the bar calls `title_search` with no `kind`, and the server asks both and ranks them together.
+**Chose:** the bar calls `metadata_search` with no `kind`, and the server asks both and ranks them together.
 **Over:** a call per Kind; a Kind toggle beside the field.
 **Because:** a person should not have to choose first, and two lists ranked apart cannot be put in one order.
 
@@ -124,19 +124,19 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### The add dialog starts on the user's New Want Profile
 **Chose:** the dialog has the Profile, a show's seasons, and the Media path when there are several. The Profile is the Title's own when it has one, else the user's New Want Profile, from `profile_list`. On a Title that holds files, a different pick reads Sets Profile. A pick is for that Title only. Nothing offers new episodes of an ended show, but a saved `future` stays, so a show that returns still takes them.
 **Over:** the last pick becoming the default; the New Want Profile for every Title.
-**Because:** a pick made for one Title should not decide the next. `want_add` replaces a Title's Profile, so starting on another would change a whole show to add one season.
+**Because:** a pick made for one Title should not decide the next. `title_create` replaces a Title's Profile, so starting on another would change a whole show to add one season.
 **Revisit if:** people want a Profile per Kind remembered.
 
-### The add dialog previews the Media path through `title_lookup`
-**Chose:** `title_lookup` classifies the fetched metadata and serves the Media paths in the order offered, each read-only or not. The first writable one is picked. `want_add` gets a `media_path_id` only when the person changed it.
+### The add dialog previews the Media path through `metadata_lookup`
+**Chose:** `metadata_lookup` classifies the fetched metadata and serves the Media paths in the order offered, each read-only or not. The first writable one is picked. `title_create` gets a `media_path_id` only when the person changed it.
 **Over:** adding first and showing it after; an operation for the preview.
 **Because:** a person or an agent should see where a Title lands before asking for it, and the lookup already has the facts. A Media path sent only when changed lets a later Tag edit still move a Title that has no files.
 **Revisit if:** the choice reads something only a stored Title has.
 
 ### A new Want's Scope is previewed in the browser
-**Chose:** `title_lookup` serves the show's episodes without storing them, and the page counts which are in the Scope. A shared case file tests the page and the server alike (`crates/bowerbird-core/src/scope-includes.cases.json`). A change to an existing Want previews with `want_rescope`'s plan. It reads No change only when the plan's `change` is null, since New episodes moves no Part.
-**Over:** a `plan` on `want_add`; adding the Want paused, then changing it.
-**Because:** a plan on `want_add` would have to match first. A paused Want stays behind when the tab is closed. Counting seasons over known episodes is a few lines.
+**Chose:** `metadata_lookup` serves the show's episodes without storing them, and the page counts which are in the Scope. A shared case file tests the page and the server alike (`crates/bowerbird-core/src/scope-includes.cases.json`). A change to an existing Want previews with `title_update`'s plan. It reads No change only when the plan's `change` is null, since New episodes moves no Part.
+**Over:** a `plan` on `title_create`; adding the Want paused, then changing it.
+**Because:** a plan on `title_create` would have to match first. A paused Want stays behind when the tab is closed. Counting seasons over known episodes is a few lines.
 **Revisit if:** a Scope depends on more than which seasons are chosen.
 
 ### The season chooser is one row per season
@@ -160,13 +160,13 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** one Title can have two Wants.
 
 ### The page is a draft until Save
-**Chose:** every setting edits a draft (`ui/src/title-draft.ts`). Preview sends `title_save` with `plan`, and the dialog lists only what will be done: searches, downloads, moves, deletes, stops and settings. Its Save sends the same input without `plan`. All of it is saved, or none. A refused plan shows its reasons in the same dialog, and each also stands under its line.
+**Chose:** every setting edits a draft (`ui/src/title-draft.ts`). Preview sends `title_update` with `plan`, and the dialog lists only what will be done: searches, downloads, moves, deletes, stops and settings. Its Save sends the same input without `plan`. All of it is saved, or none. A refused plan shows its reasons in the same dialog, and each also stands under its line.
 **Over:** each control saving as it changes; listing what stays the same; searching the Trackers for the preview; a question per change.
 **Because:** the page works as Settings does. What will not change is noise in a preview, and a search before Save would cost calls for a plan nobody may accept.
 **Revisit if:** most saves are one change, so the second click costs more than it tells.
 
 ### A show's page reads the Parts it needs
-**Chose:** `title_get` always serves every season's counts and size. It serves Parts and their files only when asked: `seasons` for those seasons, `held_or_wanted` for each season with a Part that is not `skipped`. The page asks `held_or_wanted`, draws every season as a row, and reads another season's Parts when it opens.
+**Chose:** `title_read` always serves every season's counts and size. It serves Parts and their files only when asked: `seasons` for those seasons, `held_or_wanted` for each season with a Part that is not `skipped`. The page asks `held_or_wanted`, draws every season as a row, and reads another season's Parts when it opens.
 **Over:** every Part on every read; counts alone, then each open season; old seasons folded into one row.
 **Because:** a show can have over a thousand episodes, and an agent's first read should stay small. The page needs every held or wanted Part at once, since it marks the held ones and matches a new Download to them.
 **Revisit if:** the `held_or_wanted` read gets slow for a long show.
@@ -189,7 +189,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** people almost always pick what the rules say.
 
 ### Removing states what it does from a plan
-**Chose:** `title_remove` with `plan: true` returns the file count and if the files are deleted, and the dialog says that. Remove then acts at once. A plan that is refused turns the button off, with the reason beside it.
+**Chose:** `title_delete` with `plan: true` returns the file count and if the files are deleted, and the dialog says that. Remove then acts at once. A plan that is refused turns the button off, with the reason beside it.
 **Over:** the page reading `storage.delete_files_of_removed_titles`.
 **Because:** the operation that acts says what it will do, so an agent gets the same answer and the page does not copy what a setting means.
 **Revisit if:** removing gains a choice per call.
@@ -201,7 +201,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** the right film is often marked.
 
 ### Pick Release is the Tuner's table in a dialog
-**Chose:** `TitlePick` (`ui/src/title-pick.tsx`) draws `release_list` with the Tuner's `ReleaseTable`.
+**Chose:** `TitlePick` (`ui/src/title-pick.tsx`) draws `title_list_releases` with the Tuner's `ReleaseTable`.
 
 - The highest score is first. Ten rows show, the held and the recommended always among them.
 - A row's comparison opens under it once picked, one at a time.

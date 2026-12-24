@@ -89,7 +89,7 @@ Tables `task_counts` and `task_title_counts` hold the counts of each run and Tit
 **Revisit if:** a Title with tens of thousands of files makes a Task per file slower than one copy of the folder.
 
 ### Moves are checked for room together
-**Chose:** every move's plan (`task_add`, `title_move`, `title_save`) adds up the copies per destination filesystem or ZFS pool. It counts first what the queued and running Tasks have left to copy, then its own list in order. Each move that does not fit beside those before it is refused with `no_room`. A copy within one pool is left out.
+**Chose:** every move's plan (`task_add`, `title_move`, `title_update`) adds up the copies per destination filesystem or ZFS pool. It counts first what the queued and running Tasks have left to copy, then its own list in order. Each move that does not fit beside those before it is refused with `no_room`. A copy within one pool is left out.
 **Over:** refusing the whole list; counting the room that the list's own moves and removals free.
 **Because:** each plan alone reads all the free space, so copies that fit only one by one all passed, and the later ones failed while running. Within one pool each old file is deleted before the next copy starts, so a sum would refuse moves that work. Freed room is not sure, since a Download or a snapshot may hold it.
 **Revisit if:** btrfs subvolumes hold Media paths. They read as separate filesystems, so copies between them are added up.
@@ -103,7 +103,7 @@ Tables `task_counts` and `task_title_counts` hold the counts of each run and Tit
 ## Changes that search
 
 ### A queued Profile change ends when its search has
-**Chose:** `title.set_profile` runs `set_title`, then waits until no Job of its Title is yet to search (`job::searching`), read every second. A search already running counts. So after a restart it starts no second search and waits for the first. The running Task serves `searching` meanwhile. `title_set` itself does not wait.
+**Chose:** `title.set_profile` runs `set_title`, then waits until no Job of its Title is yet to search (`job::searching`), read every second. A search already running counts. So after a restart it starts no second search and waits for the first. The running Task serves `searching` meanwhile. `title_set_profile` itself does not wait.
 
 `task_add` with `plan` queues nothing and answers how many searches each Profile change starts (`Engine::profile_searches`), and the Organizer's Apply list shows the sum. It runs `search_now` in a transaction that is rolled back. A change `set_title` would refuse counts none, and its Task fails when it runs.
 **Over:** the Task ending once its search Jobs exist; a search queue of its own.

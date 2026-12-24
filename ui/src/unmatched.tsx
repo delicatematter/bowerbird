@@ -16,9 +16,9 @@ import type {
   LibraryUnmatchedOutput,
   MatchAttempt,
   MatchAttemptListOutput,
-  TitleGetOutput,
+  TitleReadOutput,
   TitleMetadata,
-  TitleSearchOutput,
+  MetadataSearchOutput,
 } from "./types";
 import { type UnmatchedCounts } from "./unmatched-tab";
 import { kindWord, nameAndYear, NO_MATCH_LABEL } from "./words";
@@ -145,8 +145,8 @@ function PickRow({ attempt }: { attempt: MatchAttempt }) {
 function useHeldSeconds(attempt: MatchAttempt): number | undefined {
   const film = attempt.kind === "film";
   const loaded = useLoad(
-    `title_get:file:${attempt.title_id}`,
-    () => (film ? call<TitleGetOutput>("title_get", { title_id: attempt.title_id }) : Promise.resolve(undefined)),
+    `title_read:file:${attempt.title_id}`,
+    () => (film ? call<TitleReadOutput>("title_read", { title_id: attempt.title_id }) : Promise.resolve(undefined)),
     false,
   );
   return loaded.status === "ready" && loaded.value ? heldRunningSeconds(loaded.value.media_files) : undefined;
@@ -154,7 +154,7 @@ function useHeldSeconds(attempt: MatchAttempt): number | undefined {
 
 /**
  * Pick the match of a Title taken in from disk: from the attempt's candidates, or a search.
- * Picking calls `want_match` for a pending Want, else `title_refresh`; either takes the Title off every list.
+ * Picking takes the Title off every list.
  */
 export function AttemptPick({ attempt, head, lead }: { attempt: MatchAttempt; head: ReactNode; lead?: ReactNode }) {
   const [searching, setSearching] = useState(false);
@@ -162,11 +162,7 @@ export function AttemptPick({ attempt, head, lead }: { attempt: MatchAttempt; he
   const [picked, setPicked] = useState<TitleMetadata>();
   const choose = (title: TitleMetadata) => {
     setPicked(title);
-    pick.run(() =>
-      attempt.want_id
-        ? call("want_match", { want_id: attempt.want_id, ...title.ids })
-        : call("title_refresh", { title_id: attempt.title_id, ...title.ids }),
-    );
+    pick.run(() => call("title_update", { title_id: attempt.title_id, match_ids: title.ids }));
   };
   const filling = pick.pending || (picked !== undefined && !pick.error);
   const some = attempt.candidates.length > 0;
@@ -194,7 +190,7 @@ export function AttemptPick({ attempt, head, lead }: { attempt: MatchAttempt; he
       )}
       {/* Mounted while filling in, so a refused pick leaves the search as typed. */}
       {searching ? (
-        <TitleSearch
+        <MetadataSearch
           kinds={[attempt.kind]}
           first={{ kind: attempt.kind, name: attempt.name, year: attempt.year?.toString() ?? "" }}
           onPick={choose}
@@ -217,7 +213,7 @@ export function AttemptPick({ attempt, head, lead }: { attempt: MatchAttempt; he
 }
 
 /** Search the catalog as on the add page, searching at once for the first guess, and pick. */
-export function TitleSearch(props: {
+export function MetadataSearch(props: {
   kinds: Kind[];
   first: { kind: Kind; name: string; year: string };
   onPick: (title: TitleMetadata) => void;
@@ -233,7 +229,7 @@ export function TitleSearch(props: {
   const [kind, setKind] = useState<Kind>(first.kind);
   const [name, setName] = useState(first.name);
   const [year, setYear] = useState(first.year);
-  const [results, setResults] = useState<TitleSearchOutput["titles"]>();
+  const [results, setResults] = useState<MetadataSearchOutput["titles"]>();
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<OperationError>();
   const typedYear = /^\d{4}$/.test(year.trim()) ? Number(year.trim()) : undefined;
@@ -253,7 +249,7 @@ export function TitleSearch(props: {
     setError(undefined);
     setResults(undefined);
     const running = heldSeconds ? true : undefined;
-    call<TitleSearchOutput>("title_search", { kind, name: name.trim(), year: typedYear, running })
+    call<MetadataSearchOutput>("metadata_search", { kind, name: name.trim(), year: typedYear, running })
       .then((found) => setResults(found.titles))
       .catch((e: unknown) => setError(toOperationError(e)))
       .finally(() => setSearching(false));

@@ -1,4 +1,4 @@
-//! An IMDb id does not say its Kind, so `title_search` looks it up as a film, then
+//! An IMDb id does not say its Kind, so `metadata_search` looks it up as a film, then
 //! as a show; a Kind asked for, or named by the id, is the one lookup. Never a name search.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
@@ -77,7 +77,10 @@ async fn search(source: &Arc<OneShow>, input: Value) -> (Value, Vec<String>) {
     let context = CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
-    let found = registry.call(context, "title_search", input).await.unwrap();
+    let found = registry
+        .call(context, "metadata_search", input)
+        .await
+        .unwrap();
     let calls = std::mem::take(&mut *source.calls.lock().unwrap());
     (found, calls)
 }

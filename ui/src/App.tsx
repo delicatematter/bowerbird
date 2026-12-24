@@ -24,7 +24,7 @@ import { Closed, Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
 import { ONBOARDING_PATH, closedBySetup } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
-import type { Mode, AppearanceSettings, SystemInfoOutput, User, WantGetOutput } from "./types";
+import type { Mode, AppearanceSettings, SystemInfoOutput, User, TitleReadOutput } from "./types";
 import { Help } from "./help";
 import { Blackout } from "./blackout";
 import { LIBRARY_SEARCH_PATH } from "./library-search";
@@ -312,8 +312,8 @@ function pageAt(path: string): ((props: PageProps) => ReactNode) | undefined {
 /** A Want has no page of its own: its address opens its Title's. */
 function WantAddress({ wantId }: { wantId: string }) {
   const { query } = useLocation();
-  const loaded = useLoad(`want_get:${wantId}`, () => call<WantGetOutput>("want_get", { want_id: wantId }), false);
-  const title = loaded.status === "ready" ? loaded.value.want.title.id : undefined;
+  const loaded = useLoad(`title_read:want:${wantId}`, () => call<TitleReadOutput>("title_read", { want_id: wantId, seasons: [] }), false);
+  const title = loaded.status === "ready" ? loaded.value.title.id : undefined;
   useEffect(() => {
     if (title) redirect(`/titles/${title}${query.size > 0 ? `?${query}` : ""}`);
   }, [title]);

@@ -189,7 +189,7 @@ A person picks one Release from the list instead of letting Decide choose.
 | Rule | Why |
 |---|---|
 | A pick starts its Job at Fetch, as if Decide had chosen that Release | no second way to choose: Fetch, Verify and Place are the same code |
-| `release_list`'s answers stay in the Engine's memory for 30 minutes, at most 32 lists. A pick in that time asks no Tracker | a person reads a list and picks in minutes, and seeders move within the hour. A restart costs only one more search |
+| `title_list_releases`'s answers stay in the Engine's memory for 30 minutes, at most 32 lists. A pick in that time asks no Tracker | a person reads a list and picks in minutes, and seeders move within the hour. A restart costs only one more search |
 | With stale or missing answers the pick searches once more. A name no Tracker lists then is refused before anything is written | a pick never takes a Release no Tracker offers now |
 | `PartRecord::picked` marks the file. No Feed or judge replaces it until Search now, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
 | A refused pick ends its Job. Its Parts with no file are searched again at once, no longer picked | a failed download needs nothing from the person |
@@ -213,8 +213,8 @@ A Blocked Release can be picked though it is a Refusal. It has no fault: a perso
 | Rule | Why |
 |---|---|
 | With nothing to pick, Pick Release acts as Best Release: nothing asked for is out, or no Tracker lists a Release a pick may take | no Want waits on a person. Nothing was turned down, so Bowerbird choosing later overrules nobody |
-| `want_add` with a `release_name` no Tracker lists is refused while others a pick may take are listed | a wrong name is a mistake the caller can fix now. Falling back would take a Release the caller never named |
-| `want_add` and `want_search` refuse a `release_name` for a season or episode the Title lacks, or for a season announced with no episodes. A name is read as Decide reads it: season pack, air date, episode or Absolute number | the source lists episodes before they air, so no Part means a mistake. For an announced season, the caller adds on Best Release |
+| `title_create` with a `release_name` no Tracker lists is refused while others a pick may take are listed | a wrong name is a mistake the caller can fix now. Falling back would take a Release the caller never named |
+| `title_create` and `title_set_pick` refuse a `release_name` for a season or episode the Title lacks, or for a season announced with no episodes. A name is read as Decide reads it: season pack, air date, episode or Absolute number | the source lists episodes before they air, so no Part means a mistake. For an announced season, the caller adds on Best Release |
 
 ## Cancel a download
 
@@ -222,11 +222,11 @@ A cancel blocks its Release ([why](downloads.md#a-canceled-download-blocks-its-r
 
 | Rule | Why |
 |---|---|
-| The block is a Refusal with `blocked_by` set and the cause `canceled` | Decide, `refusal_list`, `refusal_clear` and Compare already handle Refusals. A second table would have to be taught to each |
-| `download_cancel` only stores the ask on the Job (`JobRecord::cancel`). The worker removes the Download at its next round | the worker owns a running Job. Canceling from the operation would race its round. A stored ask survives a restart |
+| The block is a Refusal with `blocked_by` set and the cause `canceled` | Decide, `title_list_refusals`, `title_clear_refusals` and Compare already handle Refusals. A second table would have to be taught to each |
+| `title_cancel_download` only stores the ask on the Job (`JobRecord::cancel`). The worker removes the Download at its next round | the worker owns a running Job. Canceling from the operation would race its round. A stored ask survives a restart |
 | The ask names its Download. The Job ignores it once it holds another | a refusal in between moves the Job on, and the ask must not cancel the next Download |
 | The Download is removed with its files at once and not seeded out. A complete one is refused ([why](downloads.md#nothing-cancels-a-complete-download-on-its-way-into-the-library)) | the person asked for it gone. The confirm names the Tracker and what came down, so they see the cost first |
-| Picking a Blocked Release by hand leaves the block. `refusal_clear` lifts it | the block is for Bowerbird's own choice |
+| Picking a Blocked Release by hand leaves the block. `title_clear_refusals` lifts it | the block is for Bowerbird's own choice |
 | A canceled pick is no longer picked: its Job and its Parts with no file drop `picked`. A held file keeps its own mark | the person turned that Release down, so Best Release takes over. They did not turn down an earlier pick of the held file |
 
 ## Readings

@@ -146,7 +146,7 @@ pub(crate) fn same_title(a: &ExternalIds, b: &ExternalIds) -> bool {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ReleaseListInput {
+pub struct TitleListReleasesInput {
     /// A Title in the Library, with or without a Want.
     #[serde(default)]
     pub title_id: Option<TitleId>,
@@ -170,7 +170,7 @@ pub struct ReleaseListInput {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct ReleaseListOutput {
+pub struct TitleListReleasesOutput {
     /// One row per Release name, best first: the one Best Release would take, the rest it
     /// accepts, then those ruled out.
     pub releases: Vec<ListedRelease>,
@@ -894,12 +894,12 @@ impl Engine {
         )
     }
 
-    /// [`ReleaseListInput`]: searches every Tracker once and keeps the answers for a pick.
-    pub(crate) async fn release_list(
+    /// [`TitleListReleasesInput`]: searches every Tracker once and keeps the answers for a pick.
+    pub(crate) async fn title_list_releases(
         &self,
         caller: &Caller,
-        input: ReleaseListInput,
-    ) -> Result<ReleaseListOutput, OperationError> {
+        input: TitleListReleasesInput,
+    ) -> Result<TitleListReleasesOutput, OperationError> {
         // BEHAVIORS.md 1.2: Pick Release asks no Tracker for a Want not matched.
         if let Some(title_id) = input.title_id.clone() {
             let id = title_id.clone();
@@ -911,20 +911,20 @@ impl Engine {
                     ErrorKind::Conflict,
                     format!("the Want of {title_id} is not matched"),
                 )
-                .with_hint("want_match it first"));
+                .with_hint("title_update's match_ids matches it"));
             }
         }
         self.list_releases(Some(caller), input, None).await
     }
 
-    /// `release_list` for a stored Title, each Part judged against the file it held at
+    /// `title_list_releases` for a stored Title, each Part judged against the file it held at
     /// `at`, Unix seconds: none where it held none then. A Title with no Profile is
     /// refused, as no caller's New Want Profile stands in.
-    pub async fn release_list_held_at(
+    pub async fn list_releases_held_at(
         &self,
-        input: ReleaseListInput,
+        input: TitleListReleasesInput,
         at: i64,
-    ) -> Result<ReleaseListOutput, OperationError> {
+    ) -> Result<TitleListReleasesOutput, OperationError> {
         self.list_releases(None, input, Some(date::timestamp(at)))
             .await
     }
@@ -932,9 +932,9 @@ impl Engine {
     async fn list_releases(
         &self,
         caller: Option<&Caller>,
-        input: ReleaseListInput,
+        input: TitleListReleasesInput,
         held_at: Option<String>,
-    ) -> Result<ReleaseListOutput, OperationError> {
+    ) -> Result<TitleListReleasesOutput, OperationError> {
         let stored = input.title_id.is_some();
         let (mut subject, asked, covered, out, profile_id) = match (input.title_id, input.kind) {
             (Some(title_id), None) => {
@@ -974,7 +974,7 @@ impl Engine {
         };
         let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
         if !out {
-            return Ok(ReleaseListOutput {
+            return Ok(TitleListReleasesOutput {
                 releases: Vec::new(),
                 unsearched: Vec::new(),
                 terms: Vec::new(),
@@ -1108,7 +1108,7 @@ impl Engine {
         } else {
             None
         };
-        Ok(ReleaseListOutput {
+        Ok(TitleListReleasesOutput {
             releases: rows,
             unsearched,
             terms,
@@ -1285,7 +1285,7 @@ impl Engine {
         Ok((job, widened))
     }
 
-    /// What want_add's `release_name` needs: a check before the Want is written, and the
+    /// What title_create's `release_name` needs: a check before the Want is written, and the
     /// pick once it is, matched at once.
     pub fn pick_of(&self) -> want::PickOf {
         let (listing, taking) = (self.clone(), self.clone());
@@ -1609,7 +1609,7 @@ impl Engine {
         })
     }
 
-    /// A Tuner search, asked as `release_list` asks: a film whole, a show by its
+    /// A Tuner search, asked as `title_list_releases` asks: a film whole, a show by its
     /// newest season with an episode out; none when nothing is out. The Trackers whose search
     /// failed.
     pub(crate) async fn tuner_answers(

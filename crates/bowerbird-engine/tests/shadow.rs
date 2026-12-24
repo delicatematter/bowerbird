@@ -179,7 +179,7 @@ async fn a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active
         assert_eq!(choice["replaces"], Value::Null, "chosen");
         assert_eq!(h.fetched(), NOTHING, "client {client}: chosen");
         assert_eq!(h.taken(), NOTHING, "client {client}: chosen");
-        let got = h.call("want_get", json!({ "want_id": want_id })).await;
+        let got = h.call("title_read", json!({ "want_id": want_id })).await;
         // A Shadow choice reads as its Part would without it.
         assert_eq!(got["want"]["state"], "missing", "client {client}: {got}");
         assert_eq!(got["want"]["progress"]["missing"], 1);
@@ -264,7 +264,7 @@ async fn an_upgrade_choice_waits_beside_the_held_file_until_a_new_one_appears() 
         let job = h.newest_job().await;
         assert_eq!(job["job"]["state"], "running", "waiting: {job}");
         assert_eq!(h.live().await, held, "waiting: the file stays");
-        let got = h.call("want_get", json!({ "want_id": want.id })).await;
+        let got = h.call("title_read", json!({ "want_id": want.id })).await;
         assert_eq!(got["want"]["progress"]["available"], 1, "waiting: {got}");
 
         let new = if same_path {
@@ -334,7 +334,7 @@ async fn a_better_release_is_a_new_choice_and_a_file_on_disk_ends_the_wait() {
     let job = h.newest_job().await;
     assert_eq!(job["job"]["state"], "canceled", "on disk: {job}");
     assert!(shadow_step(&job, "on disk"), "on disk: {job}");
-    let got = h.call("want_get", json!({ "want_id": want.id })).await;
+    let got = h.call("title_read", json!({ "want_id": want.id })).await;
     assert_eq!(got["want"]["progress"]["missing"], 0, "on disk: {got}");
     assert_eq!(got["want"]["progress"]["available"], 1, "on disk: {got}");
 
@@ -363,8 +363,8 @@ async fn a_better_release_replaces_a_pick_in_shadow_only_once_asked_for() {
             .await;
         h.run(start).await;
         h.publish(&[HD]);
-        let pick = json!({ "want_id": want.id, "release_name": HD });
-        h.call("want_search", pick).await;
+        let pick = json!({ "title_id": want.title.id, "release_name": HD });
+        h.call("title_set_pick", pick).await;
         h.run(start + MINUTE).await;
         let chosen = async || -> Vec<String> {
             (h.shadowed().await.iter())
@@ -382,12 +382,13 @@ async fn a_better_release_replaces_a_pick_in_shadow_only_once_asked_for() {
         assert_eq!(job["job"]["picked"], true, "{asked}: {job}");
 
         if asked == "search now" {
-            h.call("want_search", json!({ "want_id": want.id })).await;
+            h.call("title_search", json!({ "title_id": want.title.id }))
+                .await;
         } else {
             let set = json!({ "title_id": want.title.id, "profile_id": "hd" });
-            h.call("title_set", set).await;
+            h.call("title_set_profile", set).await;
             let back = json!({ "title_id": want.title.id, "profile_id": "uhd" });
-            h.call("title_set", back).await;
+            h.call("title_set_profile", back).await;
         }
         for round in 0..3 {
             h.run(start + 2 * DAY + round * MINUTE).await;
@@ -411,8 +412,8 @@ async fn search_now_asks_the_trackers_while_a_shadow_choice_waits() {
         h.run(start).await;
         if picked {
             h.publish(&[HD]);
-            let pick = json!({ "want_id": want.id, "release_name": HD });
-            h.call("want_search", pick).await;
+            let pick = json!({ "title_id": want.title.id, "release_name": HD });
+            h.call("title_set_pick", pick).await;
             h.run(start + MINUTE).await;
         } else {
             h.feed(&[HD], start + MINUTE).await;
@@ -421,15 +422,15 @@ async fn search_now_asks_the_trackers_while_a_shadow_choice_waits() {
         let ask = async |spent: Option<i64>| {
             *h.tracker.quota_spent_until.lock().unwrap() = spent;
             let before = h.tracker.searches();
-            let search = json!({ "want_id": want.id });
+            let search = json!({ "title_id": want.title.id });
             if spent.is_none() {
-                let plan = json!({ "want_id": want.id, "plan": true });
-                let plan = h.call("want_search", plan).await;
-                let asked = h.call("want_search", search).await;
+                let plan = json!({ "title_id": want.title.id, "plan": true });
+                let plan = h.call("title_search", plan).await;
+                let asked = h.call("title_search", search).await;
                 assert_eq!(plan["part_ids"], asked["part_ids"], "{asked}");
                 assert_eq!(asked["part_ids"].as_array().unwrap().len(), 1, "{asked}");
             } else {
-                h.call("want_search", search).await;
+                h.call("title_search", search).await;
             }
             h.work(30).await;
             h.tracker.searches() - before
@@ -483,7 +484,9 @@ async fn search_now_on_a_show_in_shadow_covers_the_episodes_with_a_choice() {
     let found = better.iter().map(|name| release_from("tracker", name));
     h.tracker.find(found.collect());
     let before = h.tracker.searches();
-    let asked = h.call("want_search", json!({ "want_id": want.id })).await;
+    let asked = h
+        .call("title_search", json!({ "title_id": want.title.id }))
+        .await;
     assert_eq!(asked["part_ids"].as_array().unwrap().len(), 2, "{asked}");
     h.work(30).await;
     assert!(h.tracker.searches() > before + 1, "each season is searched");
@@ -509,8 +512,8 @@ async fn a_search_of_many_titles_covers_a_waiting_shadow_choice_but_no_pick() {
         h.run(start).await;
         if picked {
             h.publish(&[HD]);
-            let pick = json!({ "want_id": want.id, "release_name": HD });
-            h.call("want_search", pick).await;
+            let pick = json!({ "title_id": want.title.id, "release_name": HD });
+            h.call("title_set_pick", pick).await;
             h.run(start + MINUTE).await;
         } else {
             h.feed(&[HD], start + MINUTE).await;
@@ -553,7 +556,7 @@ async fn an_episode_picked_in_shadow_leaves_the_others_to_better_releases() {
     let (one, two) = (name(1, "1080p"), name(2, "1080p"));
     h.feed(&[&one, &two], start + 15 * MINUTE).await;
     let pick = json!({ "title_id": want.title.id, "release_name": one });
-    h.call("want_search", pick).await;
+    h.call("title_set_pick", pick).await;
     h.run(start + 20 * MINUTE).await;
     let (better_one, better_two) = (name(1, "2160p"), name(2, "2160p"));
     h.feed(&[&better_one, &better_two], start + 30 * MINUTE)
@@ -596,7 +599,7 @@ async fn a_season_choice_waits_for_the_episodes_still_without_a_file() {
     let job = h.newest_job().await;
     assert_eq!(job["job"]["state"], "running", "{job}");
     assert_eq!(job["job"]["stage"], "fetch");
-    let got = h.call("want_get", json!({ "want_id": want.id })).await;
+    let got = h.call("title_read", json!({ "want_id": want.id })).await;
     assert_eq!(got["want"]["progress"]["missing"], 6, "{got}");
     assert_eq!(got["want"]["progress"]["available"], 4);
 
@@ -618,7 +621,7 @@ async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
     let job = h.newest_job().await;
     assert_ne!(job["job"]["choose_at"], Value::Null, "choosing: {job}");
     let set = json!({ "title_id": title_id, "profile_id": "uhd" });
-    h.call("title_set", set).await;
+    h.call("title_set_profile", set).await;
     let job = h.newest_job().await;
     assert_eq!(job["job"]["release_name"], HD, "decided: {job}");
     assert_eq!(job["job"]["shadowed_at"], Value::Null, "not yet recorded");
@@ -634,7 +637,7 @@ async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
 }
 
 /// S01E09 waits on a Shadow choice, the season's other eight
-/// held. `title_get` counts it missing on its season and the Title, as with no choice,
+/// held. `title_read` counts it missing on its season and the Title, as with no choice,
 /// so held and missing add up to the episodes out.
 #[tokio::test(start_paused = true)]
 async fn an_episode_held_by_a_shadow_choice_counts_missing_on_its_season_and_title() {
@@ -665,7 +668,7 @@ async fn an_episode_held_by_a_shadow_choice_counts_missing_on_its_season_and_tit
     assert_eq!(h.shadowed().await.len(), 1, "{}", h.newest_job().await);
 
     let got = h
-        .call("title_get", json!({ "title_id": want.title.id }))
+        .call("title_read", json!({ "title_id": want.title.id }))
         .await;
     let counts = |of: &Value| {
         ["parts_out_all", "parts_available", "parts_missing"]

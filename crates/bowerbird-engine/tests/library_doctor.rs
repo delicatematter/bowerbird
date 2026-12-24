@@ -90,7 +90,7 @@ impl Library {
     /// The Title's live files, by path.
     async fn held(&self, title_id: &TitleId) -> Vec<Value> {
         let got = self
-            .call("title_get", json!({ "title_id": title_id }))
+            .call("title_read", json!({ "title_id": title_id }))
             .await;
         (got["media_files"].as_array().unwrap().iter())
             .map(|file| file["path"].clone())
@@ -338,7 +338,10 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
         .await;
     library.scan().await;
     library
-        .call("title_set", json!({ "title_id": title_id, "locked": true }))
+        .call(
+            "title_update",
+            json!({ "title_id": title_id, "locked": true }),
+        )
         .await;
     library.tick().await;
     assert_eq!(
@@ -367,7 +370,7 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
     assert_eq!(live.len(), 1, "{live:?}");
     assert_ne!(live, [held], "replaced");
     let got = library
-        .call("title_get", json!({ "title_id": title_id }))
+        .call("title_read", json!({ "title_id": title_id }))
         .await;
     assert_eq!(got["title"]["locked"], true, "still Locked");
     assert_eq!(library.findings(&title_id).await, Vec::<Value>::new());
@@ -508,7 +511,7 @@ async fn a_not_merged_pair_reads_duplicate_until_one_side_is_kept() {
         assert_eq!(library.findings(&one).await, Vec::<Value>::new(), "{why}");
         assert_eq!(library.held(&one).await, [json!(ONE)], "{why}");
         let got = library
-            .call("title_get", json!({ "title_id": other }))
+            .call("title_read", json!({ "title_id": other }))
             .await;
         assert_eq!(got["title"]["removed"], json!(true), "{why}");
         assert_eq!(library.on_disk(OTHER), !deleting, "{why}");
