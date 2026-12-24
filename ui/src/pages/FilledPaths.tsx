@@ -15,7 +15,7 @@ import { folderNames, folderRows, foldersConfirmed, libraryWith, usualFolder, ty
 import { TableRow } from "../table-row";
 import type { Kind, SaveFieldError } from "../types";
 import { countOf } from "../words";
-import { ARR_SOURCES } from "./ArrStep";
+import { ARR_SOURCES } from "./ImportStep";
 import { entriesOf } from "./MediaPathsStep";
 import { ItemErrors } from "./SettingsBlocks";
 

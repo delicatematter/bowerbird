@@ -13,7 +13,7 @@ import { answerRefused, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, typ
 import { TableRow } from "../table-row";
 import type { FolderLooked, ImportFolderCheckOutput, ImportRescanOutput, UnseenFolder } from "../types";
 import { FOLDERS_TO_CONFIRM, countOf, shownError } from "../words";
-import { ARR_SOURCES } from "./ArrStep";
+import { ARR_SOURCES } from "./ImportStep";
 
 const COLUMNS: Columns = { name: "setup-unseen", widths: ["32%", null, "200px", "170px"], narrow: ["24%", null, "130px", "130px"] };
 

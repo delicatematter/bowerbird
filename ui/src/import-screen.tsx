@@ -1,4 +1,4 @@
-// The one Import screen: setup's Import step and the Library's Import tab.
+// The one Import screen: under setup's Scan step, and the Library's Import tab.
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { call, MAX_PAGE } from "./api";
 import { ButtonPrimary, ButtonSecondary } from "./button";
@@ -32,7 +32,7 @@ const REASONS = Object.keys(UNMATCHABLE_SHORT) as Unmatchable[];
 type Run = { done: number; total: number; path: string };
 
 export const importChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored", "library_unignored", "file_kept"].includes(change.event.name);
+  change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored", "library_unignored", "file_kept", "import_finished"].includes(change.event.name);
 
 /** Every path the last scans listed, and those ignored. */
 export async function everyListed(): Promise<{ rows: MediaPathUnmatched[]; ignored: LibraryUnmatchedOutput["ignored"] }> {
@@ -48,10 +48,10 @@ export async function everyListed(): Promise<{ rows: MediaPathUnmatched[]; ignor
 }
 
 /**
- * `onDone`: setup's next step, once everything ticked is in. `also`: what waits for a match besides files, under the
- * Needs a match tab, and how many.
+ * `setup`: `onSkip` goes on past matches that cannot be read, `onTaking` says while the ticked rows are brought in,
+ * `beside` stands at Import's side. `also`: what waits for a match besides files, under the Needs a match tab, and how many.
  */
-export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { count: number; list: ReactNode } }) {
+export function ImportScreen({ setup, also }: { setup?: { onSkip: () => void; onTaking: (now: boolean) => void; beside: (busy: boolean) => ReactNode }; also?: { count: number; list: ReactNode } }) {
   const running = useRef(false);
   const listed = useLoad("library_unmatched:every", everyListed, (change) => !running.current && importChanged(change));
   const choices = useChoices();
@@ -99,6 +99,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
     const leaving = rows.filter((row) => !ticked(row));
     const failed = new Map<string, string>();
     running.current = true;
+    setup?.onTaking(true);
     const each = async (row: MediaPathUnmatched, work: () => Promise<unknown>) => {
       try {
         await work();
@@ -115,11 +116,11 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
       await each(row, () => call("library_ignore", { media_path_id: row.media_path_id, path: row.path }));
     }
     running.current = false;
+    setup?.onTaking(false);
     setRun(undefined);
     setRefused(failed);
     filter({ tab: "all" });
     announceChange();
-    if (failed.size === 0) onDone?.();
   };
 
   const tabs: [ImportFilter["tab"], string, number][] = [
@@ -129,7 +130,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
     ["left", "Cannot import", left.length],
   ];
   return (
-    <div className={onDone ? "import-screen fill-window" : "import-screen"}>
+    <div className="import-screen">
       <div className="toolbar">
         <TextFilter label="Filter by name" value={name} onChange={(next) => filter({ name: next })} />
         <Segmented label="Show">
@@ -142,17 +143,13 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
       </div>
       {suggested.error && (
         <ErrorBox error={suggested.error}>
-          <ButtonSecondary onClick={suggested.again}>Try again</ButtonSecondary> {onDone && <ButtonSecondary onClick={onDone}>Skip</ButtonSecondary>}
+          <ButtonSecondary onClick={suggested.again}>Try again</ButtonSecondary> {setup && <ButtonSecondary onClick={setup.onSkip}>Skip</ButtonSecondary>}
         </ErrorBox>
       )}
       {tab === "ignored" ? (
-        <div className="import-list">
-          <Ignored paths={ignored.filter(named)} />
-        </div>
+        <Ignored paths={ignored.filter(named)} />
       ) : tab === "left" ? (
-        <div className="import-list">
-          <Left rows={left.filter(named)} />
-        </div>
+        <Left rows={left.filter(named)} />
       ) : (
         <>
           {rows.length === 0 && !(tab === "match" && also?.count) && <Empty title="Nothing to import" />}
@@ -184,63 +181,58 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
                   </>
                 )}
               </div>
-              <div className="import-list">
-                <ColumnTable columns={COLUMNS} className="stack import-table">
-                  <thead>
-                    <TableRow rowStyle="head">
-                      <th aria-label="Import" />
-                      <th>On disk</th>
-                      <th className="num">Files</th>
-                      <th className="num">Size</th>
-                      <th>Res</th>
-                      <Th tip="import.match">Match</Th>
-                      <th>Profile</th>
-                    </TableRow>
-                  </thead>
-                  <tbody>
-                    {shown.slice(0, drawn).map((row) => {
-                      const id = rowId(row);
-                      return (
-                        <Row
-                          key={id}
-                          row={row}
-                          name={shortPath(row)}
-                          match={match(row)}
-                          on={ticked(row)}
-                          busy={busy}
-                          taking={run?.path === row.path}
-                          refused={refused.get(id)}
-                          open={open === id}
-                          profile={profile(row)}
-                          profiles={profiles}
-                          ask={asks.get(id) ?? {}}
-                          onAsk={(ask) => setAsks(new Map(asks).set(id, ask))}
-                          onTick={(on) => setTicks(new Map(ticks).set(id, on))}
-                          onOpen={() => setOpen(open === id ? undefined : id)}
-                          onProfile={(profileId) => setPicked(new Map(picked).set(id, profileId))}
-                          onChange={() => setChanging(row)}
-                        />
-                      );
-                    })}
-                  </tbody>
-                </ColumnTable>
-                {shown.length === 0 && <Empty title="Nothing matches" />}
-                <MoreOnScroll
-                  list={{ count: Math.min(drawn, shown.length), left: Math.max(0, shown.length - drawn), loading: false, more: () => setDrawn(drawn + DRAWN) }}
-                />
-              </div>
+              <ColumnTable columns={COLUMNS} className="stack import-table">
+                <thead>
+                  <TableRow rowStyle="head">
+                    <th aria-label="Import" />
+                    <th>On disk</th>
+                    <th className="num">Files</th>
+                    <th className="num">Size</th>
+                    <th>Res</th>
+                    <Th tip="import.match">Match</Th>
+                    <th>Profile</th>
+                  </TableRow>
+                </thead>
+                <tbody>
+                  {shown.slice(0, drawn).map((row) => {
+                    const id = rowId(row);
+                    return (
+                      <Row
+                        key={id}
+                        row={row}
+                        name={shortPath(row)}
+                        match={match(row)}
+                        on={ticked(row)}
+                        busy={busy}
+                        taking={run?.path === row.path}
+                        refused={refused.get(id)}
+                        open={open === id}
+                        profile={profile(row)}
+                        profiles={profiles}
+                        ask={asks.get(id) ?? {}}
+                        onAsk={(ask) => setAsks(new Map(asks).set(id, ask))}
+                        onTick={(on) => setTicks(new Map(ticks).set(id, on))}
+                        onOpen={() => setOpen(open === id ? undefined : id)}
+                        onProfile={(profileId) => setPicked(new Map(picked).set(id, profileId))}
+                        onChange={() => setChanging(row)}
+                      />
+                    );
+                  })}
+                </tbody>
+              </ColumnTable>
+              {shown.length === 0 && <Empty title="Nothing matches" />}
+              <MoreOnScroll
+                list={{ count: Math.min(drawn, shown.length), left: Math.max(0, shown.length - drawn), loading: false, more: () => setDrawn(drawn + DRAWN) }}
+              />
             </>
           )}
           {tab === "match" && also?.list}
-          {(rows.length > 0 || onDone) && (
+          {rows.length > 0 && (
             <div className="actions import-actions">
-              {rows.length === 0 ? (
-                <ButtonPrimary onClick={onDone}>Next</ButtonPrimary>
-              ) : (
-                <ButtonPrimary disabled={busy || suggested.left > 0} onClick={() => void start()}>
-                  {busy ? "Importing…" : taking.length === 0 ? "Import none" : `Import ${taking.length}`}
-                </ButtonPrimary>
-              )}
+              <ButtonPrimary disabled={busy || suggested.left > 0} onClick={() => void start()}>
+                {busy ? "Importing…" : taking.length === 0 ? "Import none" : `Import ${taking.length}`}
+              </ButtonPrimary>
+              {setup?.beside(busy)}
               {!busy && rows.length > taking.length && (
                 <span className="tone-info">
                   {rows.length - taking.length} to ignore <Help tip="import.ignored" about="ignored" />

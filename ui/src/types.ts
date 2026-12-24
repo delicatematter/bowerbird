@@ -2935,8 +2935,8 @@ export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "not_load
 /** How the setup and sign-in pages draw the OIDC button. */
 export type OidcButton = "absent" | "disabled" | "enabled";
 
-/** A step of Onboarding, before its last page, which ends it. */
-export type OnboardingStep = "arr" | "profiles" | "paths" | "import" | "missing" | "client" | "tracker";
+/** A step of Onboarding, before Complete, which ends it. */
+export type OnboardingStep = "import" | "paths" | "scan" | "client_and_trackers";
 
 /** Why a film or an episode is missing here and not in Radarr or Sonarr. */
 export type OnlyHere = "not_found" | "not_theirs";
@@ -3906,16 +3906,6 @@ export type ServedUpstream = {
   /** `tmdb` or `tvdb`. */
   name: string;
   terms: string;
-};
-
-export type SetupProfile = {
-  /** Whether it takes `lower` too. */
-  allow_lower: boolean;
-  id: ProfileId;
-  /** Its own Levels. */
-  levels: LevelSummary[];
-  /** The Levels a yes adds under them. */
-  lower: LevelSummary[];
 };
 
 /** What a Field holds, and so which input edits it. */
@@ -5831,30 +5821,6 @@ export type OnboardingGetOutput = {
   metadata: string | null;
   /** The steps gone on from, done or skipped. */
   passed: OnboardingStep[];
-  /** The Profiles onboarding_profiles may still write: each as setup saved it. */
-  profiles: SetupProfile[];
-  /** Whether onboarding_profiles was called. */
-  profiles_answered: boolean;
-  skipped: boolean;
-  /** Tracker items in Config that load, on or off. */
-  trackers: number;
-  /** Not ended with onboarding_skip: the web UI opens nothing else. */
-  unfinished: boolean;
-};
-
-export type OnboardingProfilesOutput = {
-  /** The Profiles written; null when each was so already. */
-  change: ProfileId[] | null;
-  /** Media paths the Library has in Config. */
-  media_paths: number;
-  /** Why no Title can be looked up yet, such as a missing key; none when one can. */
-  metadata: string | null;
-  /** The steps gone on from, done or skipped. */
-  passed: OnboardingStep[];
-  /** The Profiles onboarding_profiles may still write: each as setup saved it. */
-  profiles: SetupProfile[];
-  /** Whether onboarding_profiles was called. */
-  profiles_answered: boolean;
   skipped: boolean;
   /** Tracker items in Config that load, on or off. */
   trackers: number;
@@ -5871,10 +5837,6 @@ export type OnboardingSkipOutput = {
   metadata: string | null;
   /** The steps gone on from, done or skipped. */
   passed: OnboardingStep[];
-  /** The Profiles onboarding_profiles may still write: each as setup saved it. */
-  profiles: SetupProfile[];
-  /** Whether onboarding_profiles was called. */
-  profiles_answered: boolean;
   skipped: boolean;
   /** Tracker items in Config that load, on or off. */
   trackers: number;
@@ -7308,14 +7270,6 @@ export type NewWantProfileSetInput = {
 };
 
 export type OnboardingGetInput = Record<string, never>;
-
-export type OnboardingProfilesInput = {
-  /**
-   * The ones that take the resolution below too, until their own is out. All others take
-   * their own only.
-   */
-  allow_lower?: ProfileId[];
-};
 
 export type OnboardingSkipInput = {
   /** Only record that this step was gone on from; Onboarding goes on. */

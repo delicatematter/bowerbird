@@ -34,6 +34,5 @@ pub use rule_chain::{
 };
 pub use running::{Measured, Running};
 pub use shipped_profiles::{
-    Asked, DEFAULTS, RETIRED, Retired, asked_at_setup, older_profiles, profiles_at_setup,
-    shipped_profiles,
+    DEFAULTS, RETIRED, Retired, older_profiles, profiles_at_setup, shipped_profiles,
 };

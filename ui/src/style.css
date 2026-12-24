@@ -4337,11 +4337,7 @@ td .download {
     min-height: 0;
   }
 
-  .onboarding:has(.fill-window) {
-    flex: 1;
-  }
-
-  :is(.settings-page, .onboarding):has(.fill-window) {
+  .settings-page:has(.fill-window) {
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -4380,6 +4376,24 @@ td .download {
   margin-left: auto;
   padding-left: var(--space-9);
   align-self: center;
+}
+
+/* Room for its longest label, so a tick moves nothing beside it. */
+.import-actions > .primary {
+  min-width: 8rem;
+}
+
+/* In a section's head the count and the mark stand left of its Test, so no button moves. */
+.list-head :is(.save-bar, .save-cancel) {
+  display: contents;
+}
+
+.list-head > .section-title {
+  order: -2;
+}
+
+.list-head :is(.changed-count, .save-asked > .asked-mark) {
+  order: -1;
 }
 
 .save-bar.top {
@@ -4978,6 +4992,26 @@ table.account-list td[data-label="User"] {
   max-height: 2.5rem;
 }
 
+/* Setup's last line, quiet under the button. */
+.powered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+  margin-top: var(--space-10);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--line-faint);
+}
+
+.powered img {
+  height: 1rem;
+}
+
+/* TheTVDB's file has room around its mark. */
+.powered img:last-of-type {
+  height: 1.75rem;
+}
+
 /* ---- Dialogs */
 
 .dialog-backdrop {
@@ -5470,16 +5504,6 @@ li.skipped .setup-step-word {
   margin: 0;
 }
 
-/* The size columns line up from one slot to the next. */
-.kind-slot .profile-levels {
-  width: 100%;
-  table-layout: fixed;
-}
-
-.kind-slot .profile-levels th:first-child {
-  width: 44%;
-}
-
 .kind-slot .folder-name code {
   color: var(--ink);
 }
@@ -5537,14 +5561,6 @@ li.skipped .setup-step-word {
     display: flex;
     flex-direction: column;
   }
-
-  .kind-slot .profile-levels :is(th, td) {
-    padding-inline: var(--space-4);
-  }
-
-  .kind-slot .profile-levels th:first-child {
-    width: 28%;
-  }
 }
 
 /* Radarr and Sonarr side by side. */
@@ -5555,15 +5571,36 @@ li.skipped .setup-step-word {
 
 /* The welcome, as wide as the cards under it. */
 .import-step > p:first-child {
-  max-width: 54rem;
+  max-width: 64rem;
   margin: 0;
+}
+
+.onboarding > .list-head + p {
+  max-width: 64rem;
+  margin-top: 0;
+}
+
+/* The Trackers added stand apart from the form for the next one. */
+.onboarding table + .settings-form {
+  margin-top: var(--space-6);
 }
 
 .import-sources {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
   gap: var(--space-6);
-  max-width: 54rem;
+  max-width: 64rem;
+}
+
+/* In a line, so the Profiles under them fit a laptop's window. */
+.import-sources .facts {
+  display: flex;
+  flex-wrap: wrap;
+}
+.import-sources .fact-group {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
 }
 
 .import-step fieldset {
@@ -8357,7 +8394,7 @@ button.bin-button:active {
   transform: rotate(180deg);
 }
 
-/* The Import screen and setup's steps around it. */
+/* The Import screen and setup's steps. */
 .import-band {
   display: flex;
   align-items: center;
@@ -8399,25 +8436,6 @@ button.bin-button:active {
   margin-top: 0;
   padding: var(--space-6) 0;
   background: var(--page);
-}
-/* Setup's Import step fills the window: the list scrolls between its band and the buttons. */
-@media (width > 64rem) {
-  .import-screen.fill-window {
-    display: flex;
-    flex-direction: column;
-  }
-  .import-screen.fill-window > .import-list {
-    flex: 1;
-    min-height: calc(3 * var(--row-height));
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-hover) transparent;
-  }
-  .import-screen.fill-window .import-table > thead th {
-    position: sticky;
-    top: 0;
-    z-index: var(--layer-raised);
-  }
 }
 .import-table td .cell-note code {
   color: inherit;
@@ -8485,5 +8503,62 @@ button.bin-button:active {
   }
   .import-table .import-match {
     flex: 1;
+  }
+}
+@media (max-width: 40rem) {
+  .onboarding .list-head {
+    flex-wrap: wrap;
+  }
+}
+
+/* Two or three lines, so nine columns fit a laptop. */
+.scan-table th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+/* Setup's Scan table has nine columns: under 64rem each row is a line of labeled numbers under its name, until a phone's
+ * stacked card. */
+@media (45rem < width < 64rem) {
+  .scan-table,
+  .scan-table > tbody {
+    display: block;
+  }
+  .scan-table > :is(colgroup, thead) {
+    display: none;
+  }
+  .scan-table > tbody > tr:not(.more) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-7);
+    padding: var(--space-4) var(--space-5);
+    border-top: 1px solid var(--line-faint);
+    background: var(--row-paint);
+  }
+  .scan-table > tbody > tr:not(.more) > td {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    width: auto;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    order: 2;
+  }
+  .scan-table > tbody > tr:not(.more) > td:first-child {
+    flex: 1 1 calc(100% - 4rem);
+    order: 0;
+  }
+  .scan-table > tbody > tr:not(.more) > td.row-actions {
+    order: 1;
+  }
+  .scan-table > tbody > tr:not(.more) > td:empty {
+    display: none;
+  }
+  .scan-table > tbody > tr:not(.more) > td[data-label]::before {
+    content: attr(data-label);
+    color: var(--faint);
   }
 }

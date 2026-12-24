@@ -19,8 +19,10 @@ export function ProfileSelect(props: {
   minutes?: number | null;
   /** What it aims for in a few words, in place of its Levels and the Tuner link. */
   brief?: boolean;
+  /** The box with the name alone, where its row has no more room. */
+  alone?: boolean;
 }) {
-  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes, brief } = props;
+  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes, brief, alone } = props;
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
   const profiles = choices.status === "ready" ? choices.value.profiles : [];
@@ -50,7 +52,7 @@ export function ProfileSelect(props: {
           )}
           {ids.map((profileId) => (
             <option key={profileId} value={profileId}>
-              {profileId === defaultId ? `${profileId} · ${DEFAULT_PROFILE_LABEL}` : profileId}
+              {profileId === defaultId && !alone ? `${profileId} · ${DEFAULT_PROFILE_LABEL}` : profileId}
             </option>
           ))}
         </select>
@@ -61,9 +63,9 @@ export function ProfileSelect(props: {
         ) : (
           beside
         )}
-        {brief ? chosen && <span className="type-small tone-info">{levelBrief(chosen.levels[0])}</span> : <Link to={TUNER_PATH}>Tuner</Link>}
+        {alone ? null : brief ? chosen && <span className="type-small tone-info">{levelBrief(chosen.levels[0])}</span> : <Link to={TUNER_PATH}>Tuner</Link>}
       </span>
-      {chosen && !brief && <ProfileLevels levels={chosen.levels} minutes={minutes} />}
+      {chosen && !brief && !alone && <ProfileLevels levels={chosen.levels} minutes={minutes} />}
     </span>
   );
 }

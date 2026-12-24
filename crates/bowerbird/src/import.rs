@@ -327,7 +327,7 @@ fn miss(
     Ok(())
 }
 
-/// Setup's Missing step shows what is missing here and which of it Radarr and Sonarr do not miss
+/// Setup's Scan step shows what is missing here and which of it Radarr and Sonarr do not miss
 /// (8.12): a file gone from its Media path, and a film they do not hold.
 #[tokio::test]
 async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing() {

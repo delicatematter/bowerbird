@@ -265,19 +265,19 @@
     "reason": "The Title page's heading as designed."
   },
   {
-    "file": "src/pages/ArrStep.tsx",
-    "text": "Welcome to Bowerbird. In Shadow Mode, it picks Releases but acts on none of them. The Compare page shows where its picks differ from those of Radarr and Sonarr. Turn on Start in Shadow to try it first.",
-    "reason": "Setup's first step welcomes a person and explains Shadow (BEHAVIORS.md 8.12)."
+    "file": "src/pages/ImportStep.tsx",
+    "text": "Welcome to Bowerbird. Give it Radarr, Sonarr or both, and it brings in their films and shows. It changes nothing in them.",
+    "reason": "Setup's first step welcomes a person and says what it does (BEHAVIORS.md 8.12)."
   },
   {
-    "file": "src/pages/ProfilesStep.tsx",
-    "text": "Every film and show has a Profile, which says what to download for it. With the resolution below allowed, you have something to watch sooner: Bowerbird replaces it once the better one is out.",
-    "reason": "This setup step explains more than a page does (BEHAVIORS.md 8.12)."
+    "file": "src/pages/ImportStep.tsx",
+    "text": "You start in Shadow Mode: Bowerbird picks Releases and downloads nothing until you turn it off in the last step.",
+    "reason": "Setup's first step welcomes a person and says what it does (BEHAVIORS.md 8.12)."
   },
   {
-    "file": "src/pages/ProfilesStep.tsx",
-    "text": "Allow x until x is out",
-    "reason": "This setup step explains more than a page does (BEHAVIORS.md 8.12)."
+    "file": "src/pages/Onboarding.tsx",
+    "text": "Shadow Mode is on: Bowerbird picks Releases and downloads nothing. Keep it on for a day, and see on the Compare page where its picks differ from those of Radarr and Sonarr. Then turn it off on that page.",
+    "reason": "Setup's last step explains Shadow Mode beside its switch (BEHAVIORS.md 8.12)."
   },
   {
     "file": "src/pages/Compare.tsx",

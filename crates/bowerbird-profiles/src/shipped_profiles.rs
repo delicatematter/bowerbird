@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
+use bowerbird_core::Profile;
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::{Level, Profile};
 
 /// What a new install is set up with, as Config items (docs/architecture/rules.md).
 const PROFILES: &[(&str, &str)] = &[
@@ -24,7 +24,7 @@ const PROFILES: &[(&str, &str)] = &[
     ANY,
 ];
 
-/// The Levels a Profile has under its own while the resolution below it is allowed.
+/// The Levels a Profile of a new install has under its own: the resolution below it.
 const LOWER: [(&str, &str); 4] = [
     (
         "2160p-lossless",
@@ -106,47 +106,15 @@ pub fn older_profiles() -> BTreeMap<ProfileId, Profile> {
     all_parsed(OLDER)
 }
 
-/// A shipped Profile setup asks about: whether it takes the resolution below too.
-pub struct Asked {
-    pub id: ProfileId,
-    pub profile: Profile,
-    /// The Levels a yes adds, in order.
-    pub lower: Vec<Level>,
-}
-
-impl Asked {
-    /// The Profile setup writes for the answer.
-    pub fn answered(&self, lower: bool) -> Profile {
-        let mut profile = self.profile.clone();
-        if lower {
-            profile.levels.extend(self.lower.iter().cloned());
-        }
-        profile
-    }
-}
-
-/// In the order asked.
-pub fn asked_at_setup() -> Vec<Asked> {
-    let mut shipped = shipped_profiles();
-    (LOWER.iter())
-        .filter_map(|(id, yaml)| {
-            let id = ProfileId::new(*id);
-            let profile = shipped.remove(&id)?;
-            let lower = parsed(yaml).levels;
-            Some(Asked { id, profile, lower })
-        })
-        .collect()
-}
-
-/// What setup of a new install saves, once, each then a Profile like any other: until a person
-/// answers, every one asked about takes the resolution below too.
+/// What setup of a new install saves, once, each then a Profile like any other, with the
+/// Levels of the resolution below it too.
 pub fn profiles_at_setup() -> BTreeMap<ProfileId, Profile> {
     let mut profiles = shipped_profiles();
-    profiles.extend(
-        asked_at_setup()
-            .into_iter()
-            .map(|asked| (asked.id.clone(), asked.answered(true))),
-    );
+    for (id, yaml) in LOWER {
+        if let Some(profile) = profiles.get_mut(&ProfileId::new(id)) {
+            profile.levels.extend(parsed(yaml).levels);
+        }
+    }
     profiles
 }
 

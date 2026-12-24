@@ -733,9 +733,9 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
         "read_only_media_paths answers none",
     ),
     (
-        "ui/src/compare-connection.ts",
+        "ui/src/onboarding.ts",
         1,
-        "setup's Start in Shadow saves server.mode",
+        "setup's Import turns Shadow on with a Radarr or Sonarr, and off without",
     ),
     (
         "crates/bowerbird/src/main.rs",
@@ -743,9 +743,14 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
         "the Compare poller runs only in Shadow",
     ),
     (
+        "crates/bowerbird/src/setup_mode.rs",
+        1,
+        "a new install starts in Shadow",
+    ),
+    (
         "ui/src/nav.ts",
         1,
-        "in Shadow the header says so and shows Compare in place of Activity, /compare is a page, setup's switch is on, and \
+        "in Shadow the header says so and shows Compare in place of Activity, /compare is a page, setup's last step explains it, and \
          Settings leaves it only through Go Active",
     ),
 ];

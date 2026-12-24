@@ -2598,15 +2598,15 @@ async fn a_saved_mode_restarts_serve_and_the_next_start_runs_in_it() {
     assert_eq!(info["mode"], "shadow", "{info}");
 }
 
-/// Setup's Start in Shadow is one save of the mode and the Compare connection, and the
+/// Setup's Import turns Shadow on and keeps the Compare connection in one save, and the
 /// next start runs in Shadow holding both.
 #[tokio::test]
-async fn setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart() {
+async fn setup_turned_to_shadow_keeps_its_mode_and_connection_after_the_restart() {
     const KEY: &str = "made-up-arr-key-1263";
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let serve = app.saved.restart();
-    // As `startInShadow` (ui/src/compare-connection.ts) sends it, with Radarr alone given.
+    // As setup's Import (ui/src/pages/ImportStep.tsx) sends it, with Radarr alone given.
     let save = json!({
         "values": {
             "server.mode": "shadow",

@@ -1,4 +1,4 @@
-// What setup's Download client step does with the hardlink check. Kept apart from the page so node --test can import it.
+// What setup's Download client and Trackers step does with the hardlink check. Kept apart from the page so node --test can import it.
 import { HARDLINK_LABEL, WARNING_KIND_LABEL } from "./words.ts";
 import type { MediaPathCheckOutput } from "./types";
 

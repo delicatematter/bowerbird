@@ -24,13 +24,13 @@ A run lists each source's films and shows, then takes them one at a time through
 **Revisit if:** a large source's list is slow to answer every 15 minutes.
 
 ### Setup reads the sources first and imports once the Media paths are saved
-**Chose:** setup's first step only checks. Its root folders fill in the Media paths step, and saving that starts the scans and the Import together. What a scan finds that is no Title then waits on the Import step ([library.md](library.md)).
+**Chose:** setup's first step only checks. Its root folders fill in the Media paths step, and saving that starts the scans and the Import together. What a scan finds that is no Title then waits on the Scan step ([library.md](library.md)).
 **Over:** the Import before the Media paths, with every file outside.
 **Because:** a file counts only under a Media path, and the sources already know the folders. What an Import takes in leaves the list of what waits (`unmatched::settle_held`), whichever ends first.
 
 ### Setup's first scan does not wait for the Import
 **Chose:** a Media path saved in setup is scanned at once, like any other ([library.md](library.md)).
-**Over:** scanning only after the Import step, which spares each file Radarr or Sonarr knows a place on the list of what waits.
+**Over:** scanning only after the Import, which spares each file Radarr or Sonarr knows a place on the list of what waits.
 **Because:** adding a Media path starts a scan everywhere else. Waiting left a Library empty until its Schedule ran.
 
 ### In setup, a run waits while a source's folder is not seen here

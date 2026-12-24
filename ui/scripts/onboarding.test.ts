@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKED, STEPS, awaitSaved, closedBySetup, heldByImport, importDone, imported, isPast, nextStep, opensOnScans, stepAt, stepMark, type Step } from "../src/onboarding.ts";
+import { ASKED, STEPS, awaitSaved, closedBySetup, importDone, imported, isPast, markOf, modeAfterImport, nextStep, passedWith, scanDone, stepAt, stepFailed, stepMark, toolsDone, type Step } from "../src/onboarding.ts";
 
 const unseen = [{ source: "radarr" as const, folder: "/data/movies", titles: 2, files: 2, suggested: null, typed: null, left_out: false }];
 
@@ -11,7 +11,7 @@ const without = (step: Step) => passed(...ASKED.filter((one) => one !== step));
 
 test("until setup is ended a person reaches no page but setup's own", () => {
   assert.deepEqual(PAGES.filter((path) => !closedBySetup({ unfinished: true }, path)), []);
-  for (const own of ["/start", "/start?step=tracker", "/start#x"]) assert.equal(closedBySetup({ unfinished: true }, own), false, own);
+  for (const own of ["/start", "/start?step=scan", "/start?step=complete", "/start#x"]) assert.equal(closedBySetup({ unfinished: true }, own), false, own);
 });
 
 test("an install whose setup is over, or whose state cannot be read, has every page open", () => {
@@ -21,21 +21,21 @@ test("an install whose setup is over, or whose state cannot be read, has every p
 test("the last step opens once every other one is done or skipped", () => {
   const all = Object.fromEntries(ASKED.map((step) => [step, true]));
   assert.equal(nextStep(all, passed()), "complete", "all done");
-  assert.equal(nextStep({ ...all, tracker: false }, passed("tracker")), "complete", "one skipped");
-  assert.equal(nextStep({ ...all, tracker: false }, passed()), "tracker", "one untouched");
-  assert.equal(nextStep({ ...all, client: undefined }, passed()), "client", "one not read yet");
+  assert.equal(nextStep({ ...all, import: false }, passed("import")), "complete", "one skipped");
+  assert.equal(nextStep({ ...all, client_and_trackers: false }, passed()), "client_and_trackers", "one untouched");
+  assert.equal(nextStep({ ...all, scan: undefined }, passed()), "scan", "one not read yet");
   assert.equal(nextStep({ paths: true }, passed(...ASKED)), "complete", "all skipped but the Media paths");
   assert.equal(nextStep({}, passed(...ASKED)), "paths", "no Media path, whatever was passed");
 });
 
 test("?step= opens that step; the last one only when it is its turn", () => {
   const at = (search: string, of: ReadonlySet<Step>, ended = false) => stepAt(new URLSearchParams(search), { paths: true }, of, ended);
-  assert.equal(at("step=tracker", passed()), "tracker");
-  assert.equal(at("", passed("arr")), "profiles", "the first still to do");
-  assert.equal(at("step=gone", passed("arr", "profiles")), "import");
-  assert.equal(at("step=complete", without("tracker")), "tracker");
+  assert.equal(at("step=client_and_trackers", passed()), "client_and_trackers");
+  assert.equal(at("", passed("import")), "scan", "the first still to do");
+  assert.equal(at("step=gone", passed("import")), "scan");
+  assert.equal(at("step=complete", without("client_and_trackers")), "client_and_trackers");
   assert.equal(at("step=complete", passed(...ASKED)), "complete");
-  assert.equal(at("", passed(), true), "arr", "setup is over");
+  assert.equal(at("", passed(), true), "import", "setup is over");
   assert.equal(at("step=complete", passed(), true), "complete", "setup is over");
 });
 
@@ -47,52 +47,51 @@ test("a step reads Done by its setting and Skipped once passed without it", () =
 });
 
 test("each step before the open one reads Skipped unless its setting holds, and stays to do", () => {
-  const done = { profiles: true, arr: false, paths: false, import: false, missing: false, client: undefined, tracker: false };
+  const done = { import: false, paths: true, scan: false, client_and_trackers: false };
   const marks = (open: Step, of: ReadonlySet<Step>) => ASKED.map((step) => stepMark(done[step], isPast(step, open, of)));
-  assert.deepEqual(marks("missing", passed("arr")), ["skipped", "done", "skipped", "skipped", undefined, undefined, undefined]);
-  assert.deepEqual(marks("tracker", passed()), ["skipped", "done", "skipped", "skipped", "skipped", undefined, undefined], "not read yet");
-  assert.deepEqual(marks("arr", passed("tracker")), [undefined, "done", undefined, undefined, undefined, undefined, "skipped"], "gone on from, then back");
-  assert.equal(nextStep(done, passed("arr")), "paths");
+  assert.deepEqual(marks("client_and_trackers", passed("import")), ["skipped", "done", "skipped", undefined]);
+  assert.deepEqual(marks("import", passed("client_and_trackers")), [undefined, "done", undefined, "skipped"], "gone on from, then back");
+  assert.equal(nextStep(done, passed("import")), "scan");
 });
 
-test("a Radarr or Sonarr kept with no import run yet leaves its step unmarked, not Skipped", () => {
+test("the download client and Trackers read Done with both, and name the half left out", () => {
+  const word = (...of: Parameters<typeof toolsDone>) => {
+    const { done, word } = toolsDone(...of);
+    return markOf(done, true, stepFailed("client_and_trackers", of[0], false), word).word ?? stepMark(done, true);
+  };
+  assert.equal(word("ready", 1), "done");
+  assert.equal(word("ready", 0), "No Trackers");
+  assert.equal(word("off", 2), "No download client");
+  assert.equal(word("off", 0), "Skipped", "neither");
+  assert.equal(word("down", 1), "Not answering");
+  assert.equal(word(undefined, 1), undefined, "not read yet");
+  assert.equal(markOf(false, false, undefined, "No Trackers").word, undefined, "not reached yet");
+});
+
+test("a Radarr or Sonarr given leaves Import done, and Scan unmarked until its import is in", () => {
   const at = "2026-12-23T10:00:00Z";
   const compared = (read: boolean) => ({ media_paths: [], not_matched: 0, read });
   const failed = { kind: "unavailable" as const, message: "no answer" };
-  const idle = { running: false, unseen: [] };
-  const cases: [string, Parameters<typeof importDone>, string | undefined][] = [
-    ["nothing given", [{ ...idle, finished_at: null, error: null, compared: compared(false) }, false], "skipped"],
-    ["kept, not run", [{ ...idle, finished_at: null, error: null, compared: compared(false) }, true], undefined],
-    ["kept, stopped short", [{ ...idle, finished_at: at, error: failed, compared: compared(false) }, true], undefined],
-    ["stopped short", [{ ...idle, finished_at: at, error: failed, compared: compared(false) }, false], "skipped"],
-    ["finished", [{ ...idle, finished_at: at, error: null, compared: compared(false) }, false], "done"],
-    ["finished before a restart", [{ ...idle, finished_at: null, error: null, compared: compared(true) }, true], "done"],
-    ["running, nothing kept", [{ ...idle, running: true, finished_at: null, error: null, compared: null }, false], undefined],
-    ["read, waits for a folder", [{ ...idle, unseen, finished_at: null, error: null, compared: compared(false) }, false], "done"],
+  const idle = { running: false, unseen: [], finished_at: null, error: null, compared: compared(false) };
+  const cases: [string, Parameters<typeof importDone>[0], boolean, string, string | undefined][] = [
+    ["nothing given", idle, false, "skipped", "done"],
+    ["given, not run", idle, true, "done", undefined],
+    ["given, stopped short", { ...idle, finished_at: at, error: failed }, true, "done", undefined],
+    ["stopped short", { ...idle, finished_at: at, error: failed }, false, "skipped", "done"],
+    ["finished", { ...idle, finished_at: at }, false, "done", "done"],
+    ["finished before a restart", { ...idle, compared: compared(true) }, true, "done", "done"],
+    ["running, nothing kept", { ...idle, running: true, compared: null }, false, "done", undefined],
+    ["read, waits for a folder", { ...idle, unseen }, false, "done", undefined],
   ];
-  for (const [name, given, mark] of cases) assert.equal(stepMark(importDone(...given), true), mark, name);
+  for (const [name, run, given, first, scan] of cases) assert.deepEqual([stepMark(importDone(run, given), true), stepMark(scanDone(run, given, true), true)], [first, scan], name);
+  assert.equal(stepMark(scanDone(idle, false, false), true), "skipped", "gone on with files left on disk");
 });
 
-test("while the import waits for a folder, setup is held at the Media paths and Import is not done", () => {
-  const run = (running: boolean, waits: boolean) => ({ running, unseen: waits ? unseen : [], finished_at: null, error: null, compared: null });
-  const others = { arr: true, profiles: true, missing: true, client: true, tracker: true };
-  const next = (running: boolean, waits: boolean) => nextStep({ ...others, ...heldByImport(run(running, waits), true, true) }, passed("paths"));
-  assert.equal(next(false, true), "paths", "waits, though passed and on disk");
-  assert.equal(next(true, false), "import", "runs");
-  assert.equal(next(false, false), "complete", "ended");
-  assert.equal(stepMark(heldByImport(run(false, true), true, true).import, true), undefined, "neither Done nor Skipped");
-  assert.equal(heldByImport(run(false, false), false, undefined).paths, false, "no Media path");
-});
-
-test("Media paths opens on its scans once there are any, unless Check just read folders to confirm", () => {
-  const run = { running: false, unseen: [], finished_at: null, error: null, compared: null };
-  const finished = { ...run, finished_at: "2026-12-24T00:00:00Z" };
-  assert.equal(opensOnScans(run, 3, false), true, "reloaded");
-  assert.equal(opensOnScans(run, 0, false), false, "none saved");
-  assert.equal(opensOnScans(run, 3, true), false, "just checked");
-  assert.equal(opensOnScans({ ...run, running: true }, 3, true), true, "runs");
-  assert.equal(opensOnScans({ ...run, unseen }, 3, true), true, "waits");
-  assert.equal(opensOnScans(finished, 3, true), true, "imported");
+test("folders to confirm hold setup at Scan, and its mark says so", () => {
+  const all = { import: true, paths: true, scan: undefined, client_and_trackers: true };
+  assert.equal(nextStep(all, passedWith(passed(...ASKED), true)), "scan");
+  assert.equal(nextStep(all, passedWith(passed(...ASKED), false)), "complete");
+  assert.deepEqual(markOf(undefined, true, stepFailed("scan", "ready", true)), { mark: "failed", word: "Folders to confirm" });
 });
 
 test("an import reads as in once it finished, also when a restart forgot the run", () => {
@@ -104,7 +103,15 @@ test("an import reads as in once it finished, also when a restart forgot the run
   assert.equal(imported({ ...run, compared: read, unseen }), false, "waits");
 });
 
+test("Shadow follows Import: on with a Radarr or Sonarr, off without", () => {
+  const of = { given: false, kept: false, shadow: true, pinned: false, ended: false };
+  assert.equal(modeAfterImport(of), "active", "skipped");
+  assert.equal(modeAfterImport({ ...of, given: true }), undefined, "a new install is in Shadow already");
+  assert.equal(modeAfterImport({ ...of, given: true, shadow: false }), "shadow", "given after a Skip");
+  assert.equal(modeAfterImport({ ...of, given: true, shadow: false, kept: true }), undefined, "turned off on Complete, then back");
+  for (const given of [true, false]) for (const shadow of [true, false]) for (const stays of [{ pinned: true }, { ended: true }]) assert.equal(modeAfterImport({ ...of, given, shadow, ...stays }), undefined);
+});
+
 test("setup shows what is missing before a Tracker starts a search for it", () => {
-  const at = (step: string) => STEPS.findIndex((one) => one.step === step);
-  assert.ok(at("arr") < at("paths") && at("paths") < at("import") && at("import") < at("missing") && at("missing") < at("tracker"));
+  assert.deepEqual(STEPS.map(({ step }) => step), ["import", "paths", "scan", "client_and_trackers", "complete"]);
 });

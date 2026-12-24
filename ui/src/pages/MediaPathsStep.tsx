@@ -1,19 +1,15 @@
 import { FormHold, SubmitButton } from "../form-hold";
-import { useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
-import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad } from "../common";
+import { useState, type CSSProperties } from "react";
+import { ErrorBox, Loading, useAction, useLibraryConfig } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { BrowseFolder } from "../folder-pick";
 import { FieldError, RequiredMark } from "../fields";
 import { Help } from "../help";
 import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
-import { opensOnScans } from "../onboarding";
 import { atFields, saveSettings } from "../settings-save";
 import { Checkbox } from "../checkbox";
-import { arrInput, foldersPlaced, foldersWithout, type Arr, type SavedPath } from "../setup-arr";
-import { importRunChanged, loadImport } from "./ArrStep";
+import type { Arr, SavedPath } from "../setup-arr";
 import { FilledPaths } from "./FilledPaths";
-import { ScansStep } from "./ScansStep";
 import { ItemErrors } from "./SettingsBlocks";
 import type { SaveFieldError } from "../types";
 import { capitalized, listWords, typedName } from "../words";
@@ -25,61 +21,16 @@ export const entriesOf = (item: Record<string, unknown>): SavedPath[] =>
   });
 
 /**
- * Onboarding's Media paths step: one folder for each kind's default, later ones able to share the first's.
- * `kinds` is the list of kinds, so a third adds a slot and nothing else.
+ * Onboarding's Media paths step: the root folders Radarr and Sonarr have, or one folder for each kind's default, later
+ * ones able to share the first's. `kinds` is the list of kinds, so a third adds a slot and nothing else. `onSaved` is
+ * given the names saved, and what a person confirmed for each root folder.
  */
-export function MediaPathsStep({ arr, onArr, onNext, kinds = RULE_KINDS }: { arr: Arr; onArr: Dispatch<SetStateAction<Arr>>; onNext: () => void; kinds?: readonly string[] }) {
+export function MediaPathsStep({ arr, onSaved, kinds = RULE_KINDS }: { arr: Arr; onSaved: (names: string[], folders?: Arr["folders"]) => Promise<void>; kinds?: readonly string[] }) {
   const library = useLibraryConfig();
-  const choices = useChoices();
-  // The names just saved: their scans are awaited here.
-  const [scanned, setScanned] = useState<string[]>();
-  const [changing, setChanging] = useState(false);
-  const run = useLoad("import_get", loadImport, importRunChanged);
-  const [error, setError] = useState<OperationError>();
-  if (run.status === "failed") return <ErrorBox error={run.error} />;
   if (library.status === "failed") return <ErrorBox error={library.error} />;
-  if (choices.status === "failed") return <ErrorBox error={choices.error} />;
-  if (library.status !== "ready" || choices.status !== "ready" || run.status !== "ready") return <Loading />;
-  const file = library.value.kinds[0]?.items.find((entry) => entry.id === "library");
-  const bringIn = async (from: Arr) => {
-    setError(undefined);
-    await call("import_run", arrInput(from, choices.value.new_want_profile_id)).catch((failed: unknown) => setError(toOperationError(failed)));
-  };
-  const removed = (id: string) => {
-    setScanned((names) => names?.filter((name) => name !== id));
-    onArr((now) => ({ ...now, folders: foldersWithout(now.folders, id) }));
-  };
-  if (!scanned && !changing && opensOnScans(run.value, entriesOf((file?.item ?? {}) as Record<string, unknown>).length, !!arr.found)) setScanned([]);
-  const back = () => {
-    setScanned(undefined);
-    setChanging(true);
-  };
-  if (scanned)
-    return (
-      <ScansStep
-        names={scanned}
-        saved={file?.item}
-        onRemoved={removed}
-        onPlaced={(placed) => onArr((now) => ({ ...now, folders: foldersPlaced(now.folders, placed, entriesOf((file?.item ?? {}) as Record<string, unknown>)) }))}
-        error={error}
-        onImport={arr.found && (() => bringIn(arr))}
-        onNext={onNext}
-        onBack={back}
-      />
-    );
-  if (!arr.found) return <Slots saved={file?.item} kinds={kinds} onSaved={setScanned} />;
-  return (
-    <FilledPaths
-      arr={arr}
-      saved={file?.item}
-      onSaved={async (names, folders) => {
-        const confirmed = { ...arr, folders };
-        onArr(confirmed);
-        await bringIn(confirmed);
-        setScanned(names);
-      }}
-    />
-  );
+  if (library.status !== "ready") return <Loading />;
+  const saved = library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item;
+  return arr.found ? <FilledPaths arr={arr} saved={saved} onSaved={onSaved} /> : <Slots saved={saved} kinds={kinds} onSaved={(names) => void onSaved(names)} />;
 }
 
 function Slots({ saved, kinds, onSaved }: { saved: unknown; kinds: readonly string[]; onSaved: (names: string[]) => void }) {

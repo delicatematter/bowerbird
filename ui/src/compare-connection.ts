@@ -55,9 +55,6 @@ export function connectionSave(source: Source, url: string, typedKey: string, na
   return { values, secrets };
 }
 
-/** Setup's Start in Shadow: saved as the switch turns on, so nothing after it runs in Active. */
-export const START_IN_SHADOW: SettingsSaveInput = { values: { "server.mode": "shadow" } };
-
 /**
  * One save of each source given as its Compare connection; undefined when none is. An address without a key
  * names no Secret, so the save refuses it there and then.

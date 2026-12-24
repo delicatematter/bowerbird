@@ -40,7 +40,7 @@ import { RangeScale, RangeTrack, SizeFor } from "../range-track";
 import type { RowStyle } from "../row-styles";
 import { TableRow } from "../table-row";
 import { GB as GB_UNIT, HOURS } from "../units";
-import { CLIENT_STATE_WORDS, REQUIRED, choiceWords, sizeLabel } from "../words";
+import { CLIENT_STATE_WORDS, STEP_MARK_WORDS, REQUIRED, choiceWords, sizeLabel } from "../words";
 import { THEME_NAMES, lastPainted, paint } from "../theme";
 import { Part, Section } from "./part";
 import { SettingsSamples } from "./Settings";
@@ -109,7 +109,11 @@ const RELEASES: ReleaseRowView[] = [
 
 const GB = 1_000_000_000;
 
-const STEP_MARKS: Partial<Record<Step, StepMark>> = { arr: "skipped", profiles: "done", paths: "done", client: "failed" };
+const STEP_MARKS: Partial<Record<Step, { mark: StepMark; word?: string }>> = {
+  import: { mark: "skipped", word: STEP_MARK_WORDS.skipped },
+  paths: { mark: "done" },
+  client_and_trackers: { mark: "failed", word: CLIENT_STATE_WORDS.down },
+};
 
 const RANGE = { min: 4 * GB, aim: 10 * GB, max: 45 * GB, band: 2 * GB };
 
@@ -356,7 +360,7 @@ export function Components() {
           </Segmented>
         </Part>
         <Part name="SetupSteps" from="setup-steps.tsx">
-          <SetupSteps current="#import" steps={STEPS.map(({ step, title }) => ({ title, to: `#${step}`, mark: STEP_MARKS[step], word: CLIENT_STATE_WORDS.down, closed: step === "complete" }))} />
+          <SetupSteps current="#scan" steps={STEPS.map(({ step, title }) => ({ title, to: `#${step}`, ...STEP_MARKS[step], closed: step === "complete" }))} />
         </Part>
         <Part name="NotFound" from="not-found.tsx" wide>
           <NotFound />
