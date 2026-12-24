@@ -3,6 +3,7 @@ import { useRef, type ComponentProps } from "react";
 import type { OperationError } from "../api";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { CountedBar, ErrorBox, Loading, PathName, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { ImportReels } from "../film";
 import { Help } from "../help";
 import { IMPORTABLE } from "../import-rows";
 import { ImportScreen, everyListed, importChanged } from "../import-screen";
@@ -11,7 +12,7 @@ import { ListHead } from "../page-head";
 import { ScanButton, refusalLabel, refusalWords, useScanProgress } from "../scan";
 import { allScanned, broughtWords, filesNotFound, scanShown, scanSucceeded, type SavedPath } from "../setup-arr";
 import type { ImportCounts, ImportGetOutput, MediaPathStatus, ScanProgress, SkipReason } from "../types";
-import { wholeCountOf, wholeNumber } from "../words";
+import { wholeCountOf } from "../words";
 import { Facts, importRunChanged, loadImport, type Fact } from "./ImportStep";
 import { entriesOf } from "./MediaPathsStep";
 import { UnseenFolders } from "./UnseenFolders";
@@ -163,7 +164,7 @@ export function ScanStep(props: {
           {running && ended && (
             <li>
               <span>Importing</span>
-              <CountedBar running share={counts.done / Math.max(1, counts.films + counts.shows)} words={`${wholeNumber(counts.done)} of ${wholeCountOf(counts.films + counts.shows, "Title")}`} />
+              <ImportReels done={counts.done} of={counts.films + counts.shows} unit="Title" />
             </li>
           )}
         </ul>

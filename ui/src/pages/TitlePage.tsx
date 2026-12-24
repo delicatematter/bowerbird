@@ -7,6 +7,7 @@ import { DraftProvider } from "../fields";
 import { FileCopies } from "../file-copies";
 import { keepChange } from "../file-keep";
 import { Help } from "../help";
+import { leastWait } from "../least-wait";
 import { named, touchesTitle, type LiveMessage } from "../live";
 import { wantNamed, type Saved } from "../notice";
 import { duplicateOf } from "../organizer";
@@ -22,7 +23,7 @@ import { changesOf, draftedWords, editName, pending, seasonEdited, settingsOf, u
 import { TitleName, useAttempt, useSearchPlan, type HeadPanel } from "../title-head";
 import { TitleLines } from "../title-lines";
 import { TitlePick } from "../title-pick";
-import { RefusedPreview, TitlePreviewDialog } from "../title-preview";
+import { TitlePreviewDialog } from "../title-preview";
 import { planSave, saveTitle, type Refused as RefusedEdits, useLooks } from "../title-save";
 import { SeasonTable } from "../title-seasons";
 import { Refused } from "../title-refused";
@@ -141,9 +142,8 @@ function Drafted({ got }: { got: TitleGetOutput }) {
   const edits = pending(got, typed);
   const [refused, setRefused] = useState<RefusedEdits>({});
   const [panel, setPanel] = useState<HeadPanel>();
-  // With the edits it was asked for: the page stays open to more while the plan is asked.
-  const [previewing, setPreviewing] = useState<{ plan: TitleSaveOutput; of: TitleEdits; answer: (go: boolean) => void }>();
-  const [cannot, setCannot] = useState<[string, string][]>();
+  // With the edits it was asked for: the Live stream may settle one meanwhile.
+  const [previewing, setPreviewing] = useState<{ of: TitleEdits; plan?: TitleSaveOutput; refused?: [string, string][]; answer: (go: boolean) => void }>();
   const roots = useRoots();
   const aim = useAim(got);
   const close = () => setPanel(undefined);
@@ -163,14 +163,21 @@ function Drafted({ got }: { got: TitleGetOutput }) {
   const edit = (change: TitleEdits) => setEdits({ ...edits, ...change });
   /** Answers whether to save, once the person has read what that does. */
   const preview: Before = async (shown) => {
-    const { plan, refused: said } = await planSave(got, edits);
+    let answer = (_go: boolean) => {};
+    const answered = new Promise<boolean>((resolve) => (answer = resolve));
+    setPreviewing({ of: edits, answer });
+    // Cancel answers before the plan does.
+    const asked = await Promise.race([answered.then(() => undefined), leastWait(planSave(got, edits))]);
+    if (!asked) return false;
+    const { plan, refused: said } = asked;
     setRefused(said);
     if (!plan) {
-      setCannot(Object.entries(said).map(([key, why]) => [editName(edits, key as EditKey), why ?? ""]));
+      setPreviewing({ of: edits, refused: Object.entries(said).map(([key, why]) => [editName(edits, key as EditKey), why ?? ""]), answer });
       return "refused";
     }
     shown();
-    return new Promise<boolean>((resolve) => setPreviewing({ plan, of: edits, answer: resolve }));
+    setPreviewing({ of: edits, plan, answer });
+    return answered;
   };
   const save = async () => {
     const { saved, refused: said } = await saveTitle(got, edits);
@@ -261,12 +268,11 @@ function Drafted({ got }: { got: TitleGetOutput }) {
         </div>
       </div>
       {previewing && (
-        <TitlePreviewDialog plan={previewing.plan} settings={settingsOf(got, previewing.of, previewing.plan, aim)}
+        <TitlePreviewDialog plan={previewing.plan} refused={previewing.refused} settings={previewing.plan ? settingsOf(got, previewing.of, previewing.plan, aim) : []}
           // As the Release line: a running Download or a picked Release stands there instead.
-          looks={previewing.of.release || got.downloads.length > 0 ? undefined : draftedWords(got, previewing.of, previewing.plan.looks, fits)}
+          looks={!previewing.plan || previewing.of.release || got.downloads.length > 0 ? undefined : draftedWords(got, previewing.of, previewing.plan.looks, fits)}
           film={film} copies={previewing.of.move?.copies} onSave={() => answer(true)} onCancel={() => answer(false)} />
       )}
-      {cannot && <RefusedPreview refused={cannot} onClose={() => setCannot(undefined)} />}
       {panel && "pick" in panel && (
         <TitlePick
           title={title}

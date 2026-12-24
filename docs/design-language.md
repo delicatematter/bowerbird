@@ -84,8 +84,11 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `priorityWords`, `factCell` (`words.ts`).
 - **40. A kind (film, show) is told by a glyph or a shape,** never by color.
   Code: `KindTag`, `KindMark` (`common.tsx`).
-- **41. While something is fetched, the page shows a spinner or a progress line** where the result will be.
-  Code: `Loading` (`common.tsx`).
+- **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. Two kinds of work have a drawing of their own, the same wherever that work shows. Neither moves for a person who asked for less motion.
+  - A running import shows two film reels beside its count: the full one winds onto the empty one. It is on setup's Scan step and over the Import list.
+  - A dialog that is working out what a change will do (rule 67) shows a strip of film whose frames fill one by one, beside Calculating…. It stays for 1 second at the least, so it never flashes. It is in the Tuner's and a Title page's Preview, Organize's Apply and Search, and Go Active.
+
+  Code: `Loading`, `CountedBar` (`common.tsx`); `ImportReels`, `Calculating` (`film.tsx`); `leastWait` (`least-wait.ts`).
 - **16. An explainer uses a fixed example that ships with the binary,** never the Library.
   Code: `ExplainPanel` (`explain-placement.tsx`), drawn from `placement-example.json`.
 - **24. A decision (a pick, a refusal, a replacement) shows its reason in fixed words,** one short line for each reason, over a table of held against chosen. The same reason reads the same on every page. It has no generated sentence, and only the API and MCP show the constant (`score_up`).
@@ -164,7 +167,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **38. In a view that collects changes (Organizer, Tuner), a click only marks.** `Apply` carries the marks out; on the Tuner it is `Preview`, then `Save`. Leaving the view drops them.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
 - **67. A big change says what it will do before it starts,** such as one that searches for many Titles. Its Preview lists what will happen and nothing that will not.
-  Code: `previewed` (`preview-dialog.tsx`) for the Tuner, `TitlePreviewDialog` (`title-preview.tsx`), `ApplyList` (`pages/Organizer.tsx`).
+  Code: `previewed` (`preview-dialog.tsx`) for the Tuner, `TitlePreviewDialog` (`title-preview.tsx`), `ApplyList` and `SearchList` (`pages/Organizer.tsx`), `GoActive` (`go-active.tsx`).
 - **15. No dialog opens for a reversible action,** other than a delete (rule 59) or a big change (rule 67), or for a single field. The field is edited in its row.
   Code: `FieldEditor`.
 

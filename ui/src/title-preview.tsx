@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
 import { PathName, ReleaseName } from "./common";
+import { Calculating } from "./film";
 import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
 import { TableRow } from "./table-row";
@@ -13,94 +14,115 @@ const filesOf = ({ files, bytes }: { files: number; bytes: number }) => `${count
 
 type PreviewedSave = Pick<TitleSaveOutput, "search" | "move" | "deleted" | "canceled" | "release_names"> & { title: Pick<TitleSaveOutput["title"], "name" | "year"> };
 
-/** A save the server would refuse: which edit, and why. Nothing of it is sent. */
-export function RefusedPreview({ refused, onClose }: { refused: [name: string, why: string][]; onClose: () => void }) {
+type Props = {
+  /** What Save will do; without it, or `refused`, it is still calculating. */
+  plan?: PreviewedSave;
+  /** Which edits the server would refuse, and why. Nothing is sent then. */
+  refused?: [name: string, why: string][];
+  settings: SettingChange[];
+  /** The Release line as the draft words it. */
+  looks?: string;
+  /** The one file a film's move takes, under both folders. */
+  film?: string;
+  /** The move goes to another disk. */
+  copies?: boolean;
+  onSave: () => void;
+  onCancel: () => void;
+};
+
+export function TitlePreviewDialog(props: Props) {
+  const { plan, refused, onSave, onCancel } = props;
+  const deletes = !!plan && plan.deleted.length > 0;
+  const Save = deletes ? ButtonDanger : ButtonPrimary;
   return (
-    <Modal label={PREVIEW_WORDS.title} className="title-preview" onClose={onClose}>
+    <Modal label={PREVIEW_WORDS.title} className="title-preview" busy={!plan && !refused} onClose={onCancel}>
       <div className="dialog-head">
         <h2>{PREVIEW_WORDS.title}</h2>
       </div>
-      <div className="dialog-scroll">
-        <Section name="Not saved" deletes>
-          {refused.map(([name, why]) => (
-            <p key={name}>
-              {name}: {why}
-            </p>
-          ))}
-        </Section>
-      </div>
+      {refused ? (
+        <div className="dialog-scroll">
+          <Section name="Not saved" deletes>
+            {refused.map(([name, why]) => (
+              <p key={name}>
+                {name}: {why}
+              </p>
+            ))}
+          </Section>
+        </div>
+      ) : plan ? (
+        <Planned {...props} plan={plan} />
+      ) : (
+        <Calculating />
+      )}
       <div className="actions">
-        <ButtonSecondary onClick={onClose}>Back to changes</ButtonSecondary>
+        {refused ? (
+          <ButtonSecondary onClick={onCancel}>Back to changes</ButtonSecondary>
+        ) : (
+          <>
+            <Save disabled={!plan} onClick={onSave}>
+              {deletes ? "Save and delete" : "Save"}
+            </Save>
+            <ButtonSecondary onClick={onCancel}>Cancel</ButtonSecondary>
+          </>
+        )}
       </div>
     </Modal>
   );
 }
 
-export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: SettingChange[]; /** The Release line as the draft words it. */ looks?: string; /** The one file a film's move takes, under both folders. */ film?: string; /** The move goes to another disk. */ copies?: boolean; onSave: () => void; onCancel: () => void }) {
-  const { plan, settings, looks, film, copies, onSave, onCancel } = props;
+function Planned({ plan, settings, looks, film, copies }: Props & { plan: PreviewedSave }) {
   const { move, deleted, canceled, release_names: releases } = plan;
   const searches = searchLine(plan);
-  const deletes = deleted.length > 0;
-  const Save = deletes ? ButtonDanger : ButtonPrimary;
   const at = (folder: string) => (film ? `${folder}/${film}` : folder);
   return (
-    <Modal label={PREVIEW_WORDS.title} className="title-preview" onClose={onCancel}>
-      <div className="dialog-head">
-        <h2>{PREVIEW_WORDS.title}</h2>
-      </div>
-      <div className="dialog-scroll">
-        {searches && <Section name="Searches">{searches}</Section>}
-        {looks && <Section name="Release">{looks}</Section>}
-        {releases.length > 0 && (
-          <Section name="Downloads" figure={countOf(releases.length, "Release")}>
-            {releases.map((name) => (
-              <ReleaseName key={name} name={name} />
-            ))}
-          </Section>
-        )}
-        {move && (
-          <Section name="Moves" figure={filesOf(move)}>
-            <dl>
-              <dt>From</dt>
-              <dd>
-                <PathName path={at(move.from_folder)} />
-              </dd>
-              <dt>To</dt>
-              <dd>
-                <PathName path={at(move.to_folder)} />
-              </dd>
-            </dl>
-            <p className="type-small">{copies ? OTHER_DISK : SAME_DISK}</p>
-          </Section>
-        )}
-        {deletes && (
-          <Section
-            name="Deletes"
-            figure={filesOf({ files: deleted.reduce((sum, one) => sum + one.files, 0), bytes: deleted.reduce((sum, one) => sum + one.bytes, 0) })}
-            deletes
-          >
-            {deleted.map(({ season, folder }) => (
-              <PathName key={season} path={folder} />
-            ))}
-          </Section>
-        )}
-        {canceled.length > 0 && (
-          <Section name="Stops" figure={countOf(canceled.length, "download")}>
-            {canceled.map((job) => job.release_name && <ReleaseName key={job.job_id} name={job.release_name} />)}
-            <HitAndRuns lines={canceled.flatMap((job) => job.hit_and_run ?? [])} />
-          </Section>
-        )}
-        {settings.length > 0 && (
-          <Section name="Settings" figure={`${settings.length} changed`}>
-            <Settings rows={settings} />
-          </Section>
-        )}
-      </div>
-      <div className="actions">
-        <Save onClick={onSave}>{deletes ? "Save and delete" : "Save"}</Save>
-        <ButtonSecondary onClick={onCancel}>Cancel</ButtonSecondary>
-      </div>
-    </Modal>
+    <div className="dialog-scroll">
+      {searches && <Section name="Searches">{searches}</Section>}
+      {looks && <Section name="Release">{looks}</Section>}
+      {releases.length > 0 && (
+        <Section name="Downloads" figure={countOf(releases.length, "Release")}>
+          {releases.map((name) => (
+            <ReleaseName key={name} name={name} />
+          ))}
+        </Section>
+      )}
+      {move && (
+        <Section name="Moves" figure={filesOf(move)}>
+          <dl>
+            <dt>From</dt>
+            <dd>
+              <PathName path={at(move.from_folder)} />
+            </dd>
+            <dt>To</dt>
+            <dd>
+              <PathName path={at(move.to_folder)} />
+            </dd>
+          </dl>
+          <p className="type-small">{copies ? OTHER_DISK : SAME_DISK}</p>
+        </Section>
+      )}
+      {deleted.length > 0 && (
+        <Section
+          name="Deletes"
+          figure={filesOf({ files: deleted.reduce((sum, one) => sum + one.files, 0), bytes: deleted.reduce((sum, one) => sum + one.bytes, 0) })}
+          deletes
+        >
+          {deleted.map(({ season, folder }) => (
+            <PathName key={season} path={folder} />
+          ))}
+        </Section>
+      )}
+      {canceled.length > 0 && (
+        <Section name="Stops" figure={countOf(canceled.length, "download")}>
+          {canceled.map((job) => job.release_name && <ReleaseName key={job.job_id} name={job.release_name} />)}
+          <HitAndRuns lines={canceled.flatMap((job) => job.hit_and_run ?? [])} />
+        </Section>
+      )}
+      {settings.length > 0 && (
+        <Section name="Settings" figure={`${settings.length} changed`}>
+          <Settings rows={settings} />
+        </Section>
+      )}
+    </div>
   );
 }
 

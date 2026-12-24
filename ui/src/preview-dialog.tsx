@@ -4,7 +4,9 @@ import { ButtonPrimary } from "./button";
 import { ActionList } from "./action-list";
 import type { OperationError } from "./api";
 import { ErrorBox, ReleaseName, toOperationError, When } from "./common";
+import { Calculating } from "./film";
 import { Help, tipText } from "./help";
+import { leastWait } from "./least-wait";
 import { Modal } from "./modal";
 import { previewRows, startsSomething, type LikelyReplacement, type Plan } from "./preview";
 import { refusedFields, saveSettings } from "./settings-save";
@@ -37,7 +39,7 @@ export function previewed(input: SettingsSaveInput): Promise<Going | undefined> 
       if (!answered) show({ ...now, answer });
     };
     known({});
-    saveSettings({ ...input, plan: true }).then(
+    leastWait(saveSettings({ ...input, plan: true })).then(
       (plan) => known({ plan }),
       (error: unknown) => {
         if (refusedFields(error).length === 0) known({ error: toOperationError(error) });
@@ -66,7 +68,7 @@ export function PreviewDialog({ plan, error, onSave, onCancel }: { plan?: Plan; 
   const rows = plan && previewRows(plan);
   const replacements = plan?.replacements ?? [];
   return (
-    <Modal label={PREVIEW_WORDS.title} className={`preview-dialog${replacements.length > 0 ? " wide" : ""}`} busy={!plan && !error} onClose={onCancel}>
+    <Modal label={PREVIEW_WORDS.title} className="preview-dialog" busy={!plan && !error} onClose={onCancel}>
       <div className="dialog-head">
         <h2>{PREVIEW_WORDS.title}</h2>
       </div>
@@ -90,9 +92,7 @@ export function PreviewDialog({ plan, error, onSave, onCancel }: { plan?: Plan; 
       ) : error ? (
         <ErrorBox error={error} />
       ) : (
-        <p className="loading" role="status">
-          {PREVIEW_WORDS.calculating}
-        </p>
+        <Calculating />
       )}
       {replacements.length > 0 && <Replacements replacements={replacements} />}
       {starts && <StartSearches on={search} onChange={setSearch} />}
