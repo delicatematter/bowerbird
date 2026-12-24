@@ -81,7 +81,8 @@ pub fn add(
 pub struct Picked {
     /// The Media path its files go to.
     pub media_path_id: Option<MediaPathId>,
-    /// Tags `added` or `removed`; the Classifier's match keeps to both.
+    /// Tags `added` or `removed`, which the Classifier's match keeps to, and the Classifier's
+    /// where [`PickOf::classified`] knows them.
     pub tags: Vec<(Tag, TagOrigin)>,
 }
 
@@ -497,7 +498,15 @@ pub fn add_in(
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
     let asked = ask_in(transaction, input, title_id, adopt_kept_of)?;
     let title_id = read_want(transaction, &asked.want_id)?.title_id;
-    for (tag, origin) in tags {
+    let (classified, given): (Vec<_>, Vec<_>) =
+        (tags.iter()).partition(|(_, origin)| *origin == TagOrigin::Classifier);
+    if !classified.is_empty() {
+        let mut title = read_title(transaction, &title_id)?;
+        let tags = classified.into_iter().map(|(tag, _)| tag.clone()).collect();
+        tag::replace_classified(&mut title, tags);
+        write_title(transaction, &title)?;
+    }
+    for (tag, origin) in given {
         tag::set(transaction, &title_id, tag, *origin)?;
     }
     let want = get(transaction, &asked.want_id)?;
@@ -811,7 +820,8 @@ pub enum PickAnswer {
     BestRelease,
 }
 
-/// What title_create's `release_name` needs from the engine, which keeps the Trackers' answers.
+/// What title_create needs from the engine, which keeps the Trackers' answers and has the
+/// metadata source.
 #[derive(Clone)]
 pub struct PickOf {
     /// Before the Want is written: refuses a name no Tracker lists now for the Title while
@@ -828,6 +838,14 @@ pub struct PickOf {
     /// After: matches the Want if it is not yet, then takes the Release by its name, as
     /// `title_search`'s `release_name` does.
     pub take: Arc<dyn Fn(WantId, String, Caller) -> Picking + Send + Sync>,
+    /// The Classifier's Tags of a film or show, while some Media path is read-only: whether
+    /// the Title goes there is then known before its match. Else none, so Add waits for no
+    /// metadata source; none too when the source does not answer.
+    pub classified: Arc<
+        dyn Fn(Kind, ExternalIds) -> futures::future::BoxFuture<'static, BTreeSet<Tag>>
+            + Send
+            + Sync,
+    >,
 }
 
 /// The Title a `release_name` is checked for, as title_create would write it.

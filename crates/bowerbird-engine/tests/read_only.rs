@@ -5,13 +5,14 @@
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
+use crate::download_folders::{FILMS, film, own_folders};
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bowerbird_core::LibraryPath;
-use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacementMethod, Placer, Retire,
@@ -152,6 +153,44 @@ async fn a_want_for_a_read_only_default_is_refused_with_its_name() {
 
     probed(&rig, "more", false).await;
     rig.call("title_create", lanterns).await;
+}
+
+/// `kids` takes the films tagged so, by a person or the Classifier; the default `films` the rest.
+#[tokio::test]
+async fn a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_path() {
+    let (none, kids) = (json!([]), json!(["kids"]));
+    for (case, read_only, genre, tags, removed, goes_to) in [
+        ("the Classifier's", "films", "Family", &none, &none, "kids"),
+        ("a person's", "films", "Drama", &kids, &none, "kids"),
+        ("no Tag", "films", "Drama", &none, &none, "films"),
+        ("into it", "kids", "Family", &none, &none, "kids"),
+        ("a person's into it", "kids", "Drama", &kids, &none, "kids"),
+        ("taken off", "kids", "Family", &none, &kids, "films"),
+    ] {
+        let rig = Rig::with(own_folders(), hd(), |plugins| {
+            plugins.metadata_source = Arc::new(FakeMetadataSource {
+                titles: vec![film(0, genre)],
+            });
+        });
+        probed(&rig, read_only, true).await;
+        let (name, year) = FILMS[0];
+        let ask = json!({
+            "kind": "film", "name": name, "year": year, "ids": {"tmdb_id": 1},
+            "tags": tags, "tags_removed": removed,
+        });
+        let asked = rig.try_call("title_create", ask).await;
+        if goes_to == read_only {
+            let refused = asked.unwrap_err();
+            assert_eq!(refused.kind, ErrorKind::Conflict, "{case}");
+            let named = format!("media path {read_only}");
+            assert!(refused.message.contains(&named), "{case}: {refused:?}");
+            let wants = rig.call("title_list_wanted", json!({})).await;
+            assert_eq!(wants["total"], 0, "{case}: nothing was added");
+        } else {
+            let state = &asked.unwrap()["state"];
+            assert!(state.is_string() && state != "read_only", "{case}: {state}");
+        }
+    }
 }
 
 /// `(state, read_only_media_path)` as `title_list_wanted`, `title_read` by `want_id` and by `title_id`, and `title_list` give

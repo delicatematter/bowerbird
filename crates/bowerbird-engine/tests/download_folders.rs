@@ -16,7 +16,7 @@ use common::{Answering, Rig, World, hd, now, release_from};
 use futures::FutureExt as _;
 use serde_json::json;
 
-const FILMS: [(&str, u16); 3] = [("Dune", 2021), ("Heat", 1995), ("Arrival", 2016)];
+pub(crate) const FILMS: [(&str, u16); 3] = [("Dune", 2021), ("Heat", 1995), ("Arrival", 2016)];
 
 fn rig() -> Rig {
     let releases = (FILMS.iter())
@@ -28,7 +28,7 @@ fn rig() -> Rig {
     })
 }
 /// `films`, the default, names no download folder; `kids` and `vault` have their own.
-fn own_folders() -> World {
+pub(crate) fn own_folders() -> World {
     let mut world = World::with_media_paths(|dir| {
         (["films", "kids", "vault"].into_iter())
             .map(|id| (id, dir.join(id)))
@@ -91,7 +91,7 @@ async fn a_download_is_saved_in_the_folder_of_its_titles_media_path() {
 }
 
 /// A film the source calls a family one, which the Classifier tags `kids`, or a drama.
-fn film(at: usize, genre: &str) -> TitleMetadata {
+pub(crate) fn film(at: usize, genre: &str) -> TitleMetadata {
     let (name, year) = FILMS[at];
     TitleMetadata {
         ids: ExternalIds {

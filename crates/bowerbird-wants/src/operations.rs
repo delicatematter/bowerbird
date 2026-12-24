@@ -165,8 +165,8 @@ impl Operation for TitleCreate {
     const DESCRIPTION: &'static str = "Ask for a Title. A Title has one Want for life. A Title \
         already known (adopted, removed, or wanted before) is reused; one with a Want answers \
         that Want with `existed` true: `scope` widens it, reopening a done or canceled one, and \
-        `profile_id` changes its Profile as title_set_profile does. Refused while its Media path is \
-        read-only. It answers at once: the worker then matches one Want a minute (`match_at`) \
+        `profile_id` changes its Profile as title_set_profile does. Refused while the Media path \
+        its Kind and Tags pick is read-only. It answers at once: the worker then matches one Want a minute (`match_at`) \
         for its year, ids and Parts; title_refresh matches one now. With release_name (Pick \
         release) it is matched at once and takes that Release as title_set_pick does; with nothing \
         to pick it is added on Best Release, `picked: false`. A name no Tracker lists while \
@@ -352,9 +352,12 @@ impl TitleCreate {
             Some(profile_id) => profile_id,
             None => self.new_want_profile(context).await?,
         };
+        let classified = (self.pick_of.classified)(input.kind, input.ids.clone()).await;
+        let mut tags = with_origins(input.tags, input.tags_removed);
+        tags.extend((classified.into_iter()).map(|tag| (tag, TagOrigin::Classifier)));
         let picked = want::Picked {
             media_path_id: input.media_path_id,
-            tags: with_origins(input.tags, input.tags_removed),
+            tags,
         };
         let new = want::NewWant {
             kind: input.kind,
