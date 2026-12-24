@@ -18,7 +18,7 @@ mod token;
 mod user;
 mod value;
 
-pub use auth::{Auth, AuthError, TABLES};
+pub use auth::{Auth, AuthError, OidcButton, SetupUnfinished, TABLES};
 pub use auth_settings::{AuthSettings, OidcSettings, PasswordSettings};
 pub use bowerbird_core::id::TokenId;
 pub use caller_names::{CallerName, names as caller_names};

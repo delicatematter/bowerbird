@@ -110,7 +110,7 @@ impl Onboarding {
                 )?;
                 Ok((
                     onboarding::skipped(c)?,
-                    onboarding::unfinished(c, media_paths)? || onboarding::asking(c)?,
+                    onboarding::setup_unfinished(c, media_paths)?,
                     answered,
                     passed(c)?,
                 ))

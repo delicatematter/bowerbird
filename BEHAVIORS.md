@@ -2345,13 +2345,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - While no account exists, on a new or an emptied Bowerbird, every page asks for the first one.
   - OIDC lets in only an email listed in `auth.oidc.allowed_emails`, or an email at a domain in `auth.oidc.allowed_domains`. One of the two lists must be filled in to turn OIDC on. A save that leaves both empty is refused at the list.
   - An older Bowerbird could have OIDC on with both lists empty. It still starts, but OIDC then signs nobody in. A password still works, and one warning says what to fill in.
+  - While password sign-in is on, no page shows the OIDC button until setup is finished (8.12), so a new Bowerbird's first account is made with an email and a password. After that the button shows, and it is disabled while both lists are empty. The one exception is password sign-in turned off (9.39): then the button always shows and is never disabled, because it is the only way to make the first account and to sign in.
   - A person OIDC lets in gets an account at the first sign-in, and Activity shows it. A person you removed is not added again this way: a signed-in person must add them first.
   - When a sign-in through OIDC fails, the sign-in page says why. It never shows a reason that a link made by someone else carries.
   - However many people start an OIDC sign-in, Bowerbird asks the provider for its addresses about once an hour.
   - An agent gets a token that lasts 90 days, unless you change `auth.token_lifetime`. After that the agent must ask again.
   - An agent's name is shown as one line of at most 64 characters, without hidden characters.
   - An agent publishes a document about itself. If that document says the agent can sign in only with a secret or key of its own, the sign-in is refused.
-  - Tests: `setup_first_then_sign_in`; `an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token`; `an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days`; `an_agent_signs_in_only_if_its_document_allows_no_secret_or_key`; `a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke`; `an_agents_name_is_one_short_line`; `a_removed_oidc_user_stays_removed_until_added_again`; `nobody_resets_another_users_password`; `ui/scripts/oidc-return.test.ts`; `oidc_needs_an_email_or_a_domain_to_let_in`; `an_email_signs_in_by_either_list_and_nobody_by_two_empty_ones`; `many_oidc_starts_ask_the_provider_once`
+  - Tests: `setup_first_then_sign_in`; `an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token`; `an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days`; `an_agent_signs_in_only_if_its_document_allows_no_secret_or_key`; `a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke`; `an_agents_name_is_one_short_line`; `a_removed_oidc_user_stays_removed_until_added_again`; `nobody_resets_another_users_password`; `ui/scripts/oidc-return.test.ts`; `the_oidc_button_waits_for_setup_and_is_disabled_while_it_lets_nobody_in`; `the_oidc_button_comes_once_setup_is_ended`; `oidc_needs_an_email_or_a_domain_to_let_in`; `an_email_signs_in_by_either_list_and_nobody_by_two_empty_ones`; `many_oidc_starts_ask_the_provider_once`
 - **9.3** There are no roles. Every signed-in person and every agent can do everything, with these exceptions:
   - Nobody can change another person's password.
   - An agent cannot add or remove people, change a password, make a metrics token or revoke a token.
@@ -2569,7 +2570,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A switch you cannot change is drawn disabled, and its question mark says why.
   - OIDC cannot be turned off while password sign-in is off.
   - The settings file and the environment can turn either one on or off, whoever signed in. That is the way back in when the provider is gone.
-  - While password sign-in is off, no password signs in, and none can be set or changed. The Password row and the limits are hidden, and the sign-in and setup pages show only the OIDC button. Stored passwords are kept and work again once it is on.
+  - While password sign-in is off, no password signs in, and none can be set or changed. The Password row and the limits are hidden, and the sign-in and setup pages show only the OIDC button, also before setup is finished (9.2). Stored passwords are kept and work again once it is on.
   - Turning password sign-in off applies at once and signs nobody out. Tokens stay valid too.
   - OIDC turned off keeps its settings. OIDC has no Remove.
   - While both are on, one warning suggests turning the password off. A dismissed warning stays dismissed. The warning closes when password sign-in or OIDC goes off.

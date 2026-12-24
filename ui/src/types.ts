@@ -2940,6 +2940,9 @@ export type Namesakes = {
  */
 export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "no_place" | "canceled" | "quota_spent" | "rate_limited";
 
+/** How the setup and sign-in pages draw the OIDC button. */
+export type OidcButton = "absent" | "disabled" | "enabled";
+
 /** A step of Onboarding, before its last page, which ends it. */
 export type OnboardingStep = "arr" | "profiles" | "paths" | "import" | "missing" | "client" | "tracker";
 
@@ -7882,10 +7885,13 @@ export type WarningListInput = {
 export type SessionState = {
   /** The bearer Session was made by OIDC: only such a one turns password sign-in off. */
   by_oidc: boolean;
-  /** The OIDC button on the setup and sign-in pages can be pressed. */
-  offers_oidc: boolean;
   /** The OIDC provider's name, when OIDC sign-in is on. */
   oidc: string | null;
+  /**
+   * The OIDC button on the setup and sign-in pages: absent until setup is finished, while a
+   * password signs in.
+   */
+  oidc_button: OidcButton;
   /** A password signs in, and may be set (`auth.password.enabled`). */
   password_sign_in: boolean;
   /** No user exists: only setup, or a first OIDC sign-in, works. */

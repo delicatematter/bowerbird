@@ -197,14 +197,6 @@ fn app(
     let auth_settings: Live<bowerbird_auth::AuthSettings> = settings.section()?;
     let lets_encrypt =
         lets_encrypt::LetsEncrypt::new(server.clone(), secrets.clone(), store.clone(), acme);
-    let auth = Auth::new(
-        auth_settings,
-        server.get().public_url.as_deref(),
-        store.clone(),
-        bus.clone(),
-        secrets.clone(),
-    )?;
-    bowerbird_auth::register(&mut registry, &auth)?;
     let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
     let scoring_settings = settings.section::<bowerbird_engine::ScoringSettings>()?;
@@ -264,6 +256,18 @@ fn app(
             // A folder that cannot be read does not say that no Library was set up.
             (files.ids_on_disk::<bowerbird_core::Library>()).map_or(true, |ids| !ids.is_empty())
         });
+    let setup_library = library_config.clone();
+    let auth = Auth::new(
+        auth_settings,
+        server.get().public_url.as_deref(),
+        store.clone(),
+        bus.clone(),
+        secrets.clone(),
+        Arc::new(move |c| {
+            bowerbird_library::onboarding::setup_unfinished(c, setup_library.media_paths())
+        }),
+    )?;
+    bowerbird_auth::register(&mut registry, &auth)?;
     config.refuse_delete_in_use::<bowerbird_core::Profile>(|connection, id| {
         bowerbird_wants::want::profile_in_use(
             connection,

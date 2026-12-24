@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::auth::{Auth, AuthError};
+use crate::auth::{Auth, AuthError, OidcButton};
 use crate::credential::Claims;
 use crate::mcp_login::{self, Agent, McpLogin, TokenError};
 use crate::oidc::{self, Pending};
@@ -289,8 +289,9 @@ pub struct SessionState {
     setup: bool,
     /// The OIDC provider's name, when OIDC sign-in is on.
     oidc: Option<String>,
-    /// The OIDC button on the setup and sign-in pages can be pressed.
-    offers_oidc: bool,
+    /// The OIDC button on the setup and sign-in pages: absent until setup is finished, while a
+    /// password signs in.
+    oidc_button: OidcButton,
     /// A password signs in, and may be set (`auth.password.enabled`).
     password_sign_in: bool,
     /// Who the bearer Session signs in as.
@@ -312,10 +313,14 @@ async fn session(State(auth): State<Auth>, headers: HeaderMap) -> Response {
         None => None,
     };
     let (user, by_oidc) = signed_in.map_or((None, false), |(user, by_oidc)| (Some(user), by_oidc));
+    let oidc_button = match auth.oidc_button().await {
+        Ok(button) => button,
+        Err(error) => return failure(error.into()),
+    };
     let state = SessionState {
         setup,
         oidc: auth.oidc().map(|oidc| oidc.provider_name().to_owned()),
-        offers_oidc: auth.offers_oidc(),
+        oidc_button,
         password_sign_in: auth.password_sign_in(),
         user,
         by_oidc,
@@ -675,6 +680,7 @@ mod tests {
             store(dir),
             EventBus::default(),
             secrets(dir),
+            Arc::new(|_| Ok(false)),
         )
         .unwrap()
     }
@@ -921,9 +927,16 @@ mod tests {
         secrets.set(session_key(), short).await.unwrap();
         let (_settings, _saved, live) =
             bowerbird_settings::testing::started(&AuthSettings::default());
-        let error = Auth::new(live, None, store(&dir), EventBus::default(), secrets)
-            .unwrap_err()
-            .to_string();
+        let error = Auth::new(
+            live,
+            None,
+            store(&dir),
+            EventBus::default(),
+            secrets,
+            Arc::new(|_| Ok(false)),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(
             error.contains("auth.session_signing_key"),
             "names it: {error}"
@@ -1272,6 +1285,7 @@ mod tests {
             store(&dir),
             EventBus::default(),
             secrets(&dir),
+            Arc::new(|_| Ok(false)),
         )
         .unwrap();
         let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
@@ -1329,6 +1343,7 @@ mod tests {
             store(&dir),
             EventBus::default(),
             secrets(&dir),
+            Arc::new(|_| Ok(false)),
         )
         .unwrap();
         let app = app(&auth);
@@ -1381,28 +1396,43 @@ mod tests {
         assert_eq!(state["user"]["email"], json!(ADA), "OIDC set up");
     }
 
-    /// `/auth/session` offers OIDC where it can let someone in, and where it is the only way.
+    /// Beside a password it is absent until setup is finished, then disabled while both lists
+    /// are empty. With password sign-in off it is the only way in, so always enabled.
     #[tokio::test]
-    async fn oidc_is_offered_unless_it_lets_nobody_in_beside_a_password() {
+    async fn the_oidc_button_waits_for_setup_and_is_disabled_while_it_lets_nobody_in() {
         let (email, domain) = (["ada@example.com"].as_slice(), ["example.com"].as_slice());
-        for (case, emails, domains, password, offered) in [
-            ("both lists empty", &[][..], &[][..], true, false),
-            ("an email", email, &[], true, true),
-            ("a domain", &[], domain, true, true),
-            ("both empty, no password", &[], &[], false, true),
+        for (case, emails, domains, password, button) in [
+            ("both lists empty", &[][..], &[][..], true, "disabled"),
+            ("an email", email, &[], true, "enabled"),
+            ("a domain", &[], domain, true, "enabled"),
+            ("both empty, no password", &[], &[], false, "enabled"),
+            ("a domain, no password", &[], domain, false, "enabled"),
         ] {
             let mut settings = oidc_settings("http://127.0.0.1:9");
             settings.password.enabled = password;
             let oidc = settings.oidc.as_mut().unwrap();
             oidc.allowed_emails = emails.iter().map(ToString::to_string).collect();
             oidc.allowed_domains = domains.iter().map(ToString::to_string).collect();
-            let dir = tempfile::tempdir().unwrap();
-            let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
-            let value = Plaintext::new("client secret".to_owned());
-            secrets(&dir).set(name, value).await.unwrap();
-            let app = app(&started(settings, &dir).await);
-            let state = send(&app, "GET", SESSION_PATH, None, None).await.json();
-            assert_eq!(state["offers_oidc"], json!(offered), "{case}");
+            let before = if password { "absent" } else { "enabled" };
+            for (unfinished, expected) in [(true, before), (false, button)] {
+                let dir = tempfile::tempdir().unwrap();
+                let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
+                let value = Plaintext::new("client secret".to_owned());
+                secrets(&dir).set(name, value).await.unwrap();
+                let (_settings, _saved, live) = bowerbird_settings::testing::started(&settings);
+                let auth = Auth::new(
+                    live,
+                    Some(OIDC_PUBLIC_URL),
+                    store(&dir),
+                    EventBus::default(),
+                    secrets(&dir),
+                    Arc::new(move |_| Ok(unfinished)),
+                )
+                .unwrap();
+                let state = send(&app(&auth), "GET", SESSION_PATH, None, None).await;
+                let shown = state.json()["oidc_button"].clone();
+                assert_eq!(shown, json!(expected), "{case}, unfinished: {unfinished}");
+            }
         }
     }
 
@@ -1462,6 +1492,7 @@ mod tests {
             store(dir),
             EventBus::default(),
             secrets(dir),
+            Arc::new(|_| Ok(false)),
             Arc::new(move || ticks.load(Ordering::Relaxed)),
         )
         .unwrap();
