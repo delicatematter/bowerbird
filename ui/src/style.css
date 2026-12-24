@@ -4787,6 +4787,31 @@ select {
   width: 100%;
 }
 
+/* Rule 44: entries that each hold one choice stand four in a line, fewer where the longest key would be cut off. */
+.map-input.of-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(10.75rem + var(--longest-key) * 0.5625rem, (100% - 3 * var(--space-7)) / 4)), 1fr));
+  gap: var(--space-3) var(--space-7);
+}
+
+/* The key, its menu and the bin: a new key's box lines up with the keys above it. */
+.of-choices > .map-row {
+  display: grid;
+  grid-template-columns: minmax(0, var(--text-box)) 6rem 1.75rem;
+}
+
+.of-choices > .map-row > button {
+  justify-self: start;
+}
+
+.of-choices .field-error {
+  grid-column: 1 / -1;
+}
+
+.of-choices > .map-row:last-of-type {
+  grid-column-start: 1;
+}
+
 .item-editor {
   flex: 1 1 20rem;
   min-width: 0;

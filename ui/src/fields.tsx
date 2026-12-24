@@ -1,6 +1,6 @@
 // Inputs drawn from a Field (settings_get, config_schema), so no page names a key. A page's
 // edits wait in one Draft until its Save sends them all in one settings_save.
-import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
 import { ButtonDanger, ButtonSecondary } from "./button";
 import { BinButton } from "./bin";
@@ -1260,13 +1260,21 @@ function MapInput(props: {
   onChange: (value: unknown) => void;
 }) {
   const map = props.value !== null && typeof props.value === "object" && !Array.isArray(props.value) ? (props.value as Record<string, unknown>) : {};
+  // As first drawn, so an edit never resizes the others: a longer key scrolls in its box, as in any field.
+  const [longest] = useState(() => Math.max(5, ...Object.keys(map).map((key) => key.length)));
   const item = props.field.item;
   if (!item) return <AnyInput value={props.value} disabled={props.disabled} label={props.label} errors={props.errors} onChange={props.onChange} />;
   const entries = Object.entries(map);
   const rename = (from: string, to: string) =>
     props.onChange(Object.fromEntries(entries.map(([key, value]) => [key === from ? to : key, value])));
   return (
-    <div className="map-input" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
+    <div
+      className={`map-input${item.shape === "choice" ? " of-choices" : ""}`}
+      style={{ "--longest-key": longest } as CSSProperties}
+      role="group"
+      aria-label={props.label}
+      aria-describedby={props.describedBy}
+    >
       {entries.map(([key, value], index) => {
         // A group entry draws its own fields' refusals.
         const error = item.shape === "group" ? undefined : props.errors?.errorOf(`${props.label}.${key}`);
