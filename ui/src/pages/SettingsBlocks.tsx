@@ -24,9 +24,7 @@ import { DraftDialog, DraftPage } from "../form";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
-import { Segment, Segmented } from "../segmented";
 import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
-import { API_KEY, PASSWORD, USERNAME, signInWith, signInWrites, type SignInWith } from "../sign-in-with";
 import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { ConnectButton } from "../connect-button";
@@ -136,71 +134,23 @@ const APART = ["server", "matching"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. */
 /** `after`: rows that are no setting, drawn after `only`'s in its group. `under`: what acts on a section, below its fields. */
-export function SettingValues({ page, only, title, add, after, given, under }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode; given?: Access["given"]; under?: Record<string, ReactNode> }) {
+export function SettingValues({ page, only, title, add, after, under }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode; under?: Record<string, ReactNode> }) {
   if (HOMES[page].settings.length === 0) return null;
-  return <Values page={page} only={only} title={title} add={add} after={after} given={given} under={under} />;
+  return <Values page={page} only={only} title={title} add={add} after={after} under={under} />;
 }
 
 /** Just the settings `only`, as rows of a panel around them. `together`: each has to be given, as they are saved whole. */
-export function SettingRows({ page, only, together, given }: { page: SettingsPage; only: string[]; together?: boolean; given?: Access["given"] }) {
+export function SettingRows({ page, only, together }: { page: SettingsPage; only: string[]; together?: boolean }) {
   const loaded = useSettings();
   const draft = useDraft();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const access = { ...settingsAccess(loaded.value, draft, page), given };
+  const access = settingsAccess(loaded.value, draft, page);
   if (together) access.given = (key) => [draft.secrets[key], access.read(key).value].some((value) => value != null && value !== "");
-  return rows(only.flatMap((key) => fieldAt(loaded.value.fields, key) ?? []), access);
-}
-
-/** A row for each of `fields`; the download client's sign-in is one choice with the fields of what is chosen. */
-const rows = (fields: Field[], access: Access) =>
-  fields.flatMap((field) => {
-    if (field.key === USERNAME) return [<ClientSignIn key={field.key} fields={fields} access={access} />];
-    return field.key === PASSWORD || field.key === API_KEY ? [] : [<FieldEditor key={field.key} field={field} access={access} />];
+  return only.flatMap((key) => {
+    const field = fieldAt(loaded.value.fields, key);
+    return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
   });
-
-const SIGN_IN_WITH = "Sign in with";
-
-function ClientSignIn({ fields, access }: { fields: Field[]; access: Access }) {
-  const draft = useDraft();
-  const [picked, setPicked] = useState<SignInWith>();
-  const [username, setUsername] = useState<unknown>();
-  const value = (key: string) => access.read(key).value;
-  const saved = (key: string) => access.read(key).original;
-  const shown = signInWith(value, picked, access.given?.(API_KEY) !== undefined);
-  // Emptying its last field keeps the one shown.
-  if (picked !== shown) setPicked(shown);
-  const pick = (next: SignInWith) => {
-    if (next === shown) return;
-    if (next === "api_key") setUsername(value(USERNAME));
-    for (const key of [PASSWORD, API_KEY]) draft.setSecret(String(value(key) ?? key), undefined);
-    for (const [key, to] of signInWrites(next, saved, username)) access.write(key, to);
-    setPicked(next);
-  };
-  const keyed: Access = { ...access, given: (key) => (key === API_KEY ? !!value(API_KEY) : access.given?.(key)) };
-  const drawn = shown === "api_key" ? [API_KEY] : [USERNAME, PASSWORD];
-  const pinned = fields.some((field) => field.key === USERNAME && field.pinned != null);
-  // The fields not drawn cannot carry the mark of their own change.
-  const changed = [USERNAME, PASSWORD, API_KEY].some((key) => !drawn.includes(key) && (value(key) ?? null) !== (saved(key) ?? null));
-  return (
-    <>
-      <PlainRow name={SIGN_IN_WITH} changed={changed}>
-        <Segmented label={SIGN_IN_WITH} radio>
-          <Segment on={shown === "password"} disabled={pinned} onClick={() => pick("password")}>
-            Username and password
-          </Segment>
-          <Segment on={shown === "api_key"} disabled={pinned} onClick={() => pick("api_key")}>
-            API key
-          </Segment>
-        </Segmented>
-      </PlainRow>
-      {fields
-        .filter((field) => drawn.includes(field.key))
-        .map((field) => (
-          <FieldEditor key={field.key} field={field} access={shown === "api_key" ? keyed : access} />
-        ))}
-    </>
-  );
 }
 
 /** `?key=server.mode` lands on that field once the page is `ready`. */
@@ -214,7 +164,7 @@ function useLanding(ready: boolean) {
   }, [ready, landing]);
 }
 
-function Values({ page, only, title, add, after, given, under }: Parameters<typeof SettingValues>[0]) {
+function Values({ page, only, title, add, after, under }: Parameters<typeof SettingValues>[0]) {
   const loaded = useSettings();
   const draft = useDraft();
   const library = useLibraryConfig();
@@ -226,7 +176,7 @@ function Values({ page, only, title, add, after, given, under }: Parameters<type
   if (only) {
     return (
       <SettingsGroup title={title} add={add}>
-        <SettingRows page={page} only={only} given={given} />
+        <SettingRows page={page} only={only} />
         {after}
       </SettingsGroup>
     );
@@ -242,7 +192,7 @@ function Values({ page, only, title, add, after, given, under }: Parameters<type
         <Fragment key={section.key}>
           <SettingsGroup title={title ?? groupWords(section.key)} add={first && index === 0 && draft.bar} data-section={section.key}>
             {first && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
-            {rows(section.fields.filter((field) => !APART.includes(field.key)), access)}
+            {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
           </SettingsGroup>
           {under?.[section.key]}
         </Fragment>

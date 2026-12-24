@@ -71,6 +71,10 @@ struct Fake {
     files: usize,
     /// Every `torrents/trackers` call.
     trackers: usize,
+    /// Asks this address for no sign-in.
+    trusts: bool,
+    /// The last sign-in's form.
+    signed_in_with: String,
     /// Torrents are managed automatically, so a category's folder counts.
     by_category: bool,
 }
@@ -95,7 +99,7 @@ fn signed_in(fake: &Shared, headers: &HeaderMap) -> bool {
         return !matches!(fake.answers, Answers::Text) && *sent == format!("Bearer {API_KEY}");
     }
     let session = fake.session.clone();
-    session.is_some() && cookie == session.as_deref()
+    fake.trusts || session.is_some() && cookie == session.as_deref()
 }
 
 fn forbidden(fake: &Shared) -> Response {
@@ -117,6 +121,7 @@ async fn page(State(fake): State<Shared>) -> Response {
 async fn login(State(fake): State<Shared>, body: String) -> Response {
     let mut fake = fake.lock().unwrap();
     fake.logins += 1;
+    fake.signed_in_with.clone_from(&body);
     if fake.banned {
         return (StatusCode::FORBIDDEN, BANNED).into_response();
     }
@@ -276,14 +281,14 @@ async fn start_with(
     password: &str,
 ) -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
     let settings = json!({"username": "admin", "password": "qbittorrent.password"});
-    start_as(answers, settings, ("qbittorrent.password", password)).await
+    start_as(answers, settings, &[("qbittorrent.password", password)]).await
 }
 
 /// As [`start_with`], signing in by `settings` and the Secret they name.
 async fn start_as(
     answers: Answers,
     mut settings: serde_json::Value,
-    secret: (&str, &str),
+    secrets: &[(&str, &str)],
 ) -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
     let fake = Shared::new(Mutex::new(Fake {
         answers,
@@ -304,7 +309,7 @@ async fn start_as(
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
 
-    let (dir, secrets) = bowerbird_secrets::testing::secrets_with(&[secret]);
+    let (dir, secrets) = bowerbird_secrets::testing::secrets_with(secrets);
     settings["url"] = json!(format!("{url}/"));
     settings["path_mappings"] = json!([
         {"client": "/downloads", "local": "/data/torrents"},
@@ -582,7 +587,7 @@ async fn start_with_key(
     key: &str,
 ) -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
     let settings = json!({"api_key": "qbittorrent.api_key"});
-    start_as(answers, settings, ("qbittorrent.api_key", key)).await
+    start_as(answers, settings, &[("qbittorrent.api_key", key)]).await
 }
 
 #[tokio::test]
@@ -604,6 +609,53 @@ async fn an_api_key_goes_with_every_call_and_nothing_signs_in() {
     assert!(fake.keyed >= 8, "{}", fake.keyed);
     assert_eq!((fake.adds, fake.files, fake.trackers), (1, 1, 1));
     assert_eq!(fake.deleted.len(), 1);
+}
+
+/// The key first, then what there is of a user name and password, then nothing. Half a pair is
+/// sent as it is, and qBittorrent refuses it.
+#[tokio::test]
+async fn a_key_goes_before_a_user_name_and_password_and_those_before_nothing() {
+    let all = json!({
+        "username": "admin", "password": "qbittorrent.password", "api_key": "qbittorrent.api_key",
+    });
+    for (names, sent, works) in [
+        (&["username", "password", "api_key"][..], None, true),
+        (
+            &["username", "password"],
+            Some("username=admin&password=hunter2"),
+            true,
+        ),
+        (&["username"], Some("username=admin&password="), false),
+        (&["password"], Some("username=&password=hunter2"), false),
+        (&[], None, false),
+    ] {
+        let mut settings = all.clone();
+        let settings_map = settings.as_object_mut().unwrap();
+        settings_map.retain(|key, _| names.contains(&key.as_str()));
+        let secrets = [
+            ("qbittorrent.password", "hunter2"),
+            ("qbittorrent.api_key", API_KEY),
+        ];
+        let (fake, client, _secrets) = start_as(Answers::Json, settings, &secrets).await;
+        let listed = client.list().await;
+        assert_eq!(listed.is_ok(), works, "{names:?}: {listed:?}");
+        if let Err(error) = listed {
+            assert_eq!(ClientState::of(&error), ClientState::Refused, "{names:?}");
+            assert_eq!(error.message, UNAUTHORIZED, "{names:?}");
+        }
+        let fake = fake.lock().unwrap();
+        assert_eq!(fake.logins, usize::from(sent.is_some()), "{names:?}");
+        assert_eq!(fake.signed_in_with, sent.unwrap_or_default(), "{names:?}");
+        assert_eq!(fake.keyed > 0, names.contains(&"api_key"), "{names:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_qbittorrent_that_trusts_the_address_needs_no_sign_in() {
+    let (fake, client, _secrets) = start_as(Answers::Json, json!({}), &[]).await;
+    fake.lock().unwrap().trusts = true;
+    client.list().await.unwrap();
+    assert_eq!(fake.lock().unwrap().logins, 0);
 }
 
 /// 5.1 answers a key as it answers no sign-in, so only its Web UI page tells it apart.

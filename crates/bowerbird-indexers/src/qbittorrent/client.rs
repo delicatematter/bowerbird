@@ -307,7 +307,10 @@ impl Qbittorrent {
         {
             return Ok(Some(current.to_owned()));
         }
-        let password = self.secret(secret, "set qBittorrent's password on Settings")?;
+        let password = match secret {
+            Some(name) => self.secret(name, "set qBittorrent's password on Settings")?,
+            None => Plaintext::new(String::new()),
+        };
         if let Some((at, error, refused)) = &session.refused
             && at.elapsed() < REFUSED_FOR
             && *refused == password
@@ -370,7 +373,7 @@ impl Qbittorrent {
                 ErrorKind::Unavailable,
                 "This qBittorrent takes no API key: it needs version 5.2 or later",
             )
-            .with_hint("update qBittorrent, or give qbittorrent.username and qbittorrent.password")
+            .with_hint("update qBittorrent, or empty qbittorrent.api_key and give qbittorrent.username and qbittorrent.password")
         } else {
             OperationError::new(ErrorKind::Unavailable, UNAUTHORIZED).with_hint(
                 "check qbittorrent.api_key, and that qbittorrent.url has the Web UI's own port",
@@ -455,9 +458,13 @@ impl Qbittorrent {
         }
         let error = OperationError::from(HttpError::status(response.url(), status));
         Err(match status {
-            StatusCode::FORBIDDEN => error.with_hint(
-                "check qbittorrent.username and qbittorrent.password, or whether qBittorrent banned Bowerbird's address",
-            ),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                OperationError::new(ErrorKind::Unavailable, UNAUTHORIZED)
+                    .with_hint(
+                        "check qbittorrent.username and qbittorrent.password, or whether qBittorrent banned Bowerbird's address",
+                    )
+                    .client_state(ClientState::Refused)
+            }
             // The same file would be refused again.
             StatusCode::UNSUPPORTED_MEDIA_TYPE => OperationError::new(
                 ErrorKind::InvalidInput,

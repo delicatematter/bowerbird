@@ -536,7 +536,7 @@ async fn a_restart_keeps_what_an_import_waits_for_and_what_was_typed() {
     let all = ["/data/copies", "/data/movies", "/data/tv"].map(untouched);
     assert_eq!(folders(&waits), all);
     let offers = json!({
-        "qbittorrent": {"url": "http://qbittorrent:8080", "username": "someone", "has_key": false, "from": ["radarr"]},
+        "qbittorrent": {"url": "http://qbittorrent:8080", "username": "someone", "from": ["radarr"]},
         "prowlarr": null,
         "trackers": [{"name": "Quay", "url": "https://quay.example", "path": "api",
             "has_key": true, "from": ["radarr"]}],

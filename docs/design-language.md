@@ -147,8 +147,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `--number-box`, `--text-box`, `--long-box`, `--search-box`, `--filter-box`, all set in one block of `style.css`; `isLong` (`units.ts`) goes by the setting's key, example or default, and gives the class `text-long`. Checked: a width of a field's own fails.
 - **19. A password, key or token is the one Secret field.** It is empty when nothing is stored, and a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog.
   Code: `SecretBox` (`secret-box.tsx`), `SecretInput` (`fields.tsx`). Checked.
-- **20. A user name and a password are two plain fields in their rows** (`qbittorrent.username`, `qbittorrent.password`). Where an API key can stand in for them, one choice above shows either those two or the key. Secrets are listed only under Advanced. No other list has a Secrets column.
-  Code: `ClientSignIn` (`pages/SettingsBlocks.tsx`); the Secrets list is `pages/Secrets.tsx`.
+- **20. A user name, a password and an API key are plain fields in their rows** (`qbittorrent.username`, `qbittorrent.password`, `qbittorrent.api_key`). Where a key can stand in for the other two, all three show. Secrets are listed only under Advanced. No other list has a Secrets column.
+  Code: the Secrets list is `pages/Secrets.tsx`.
 - **60. A refused value says why under its own field,** as soon as the page can know, on every page. Nothing on the form can be saved until it is fixed. Only a refusal that belongs to no field stands in the form's error box.
   Code: `useRefusal` and `FormHold` (`form-hold.tsx`). A drawn `FieldError` turns off the form's `SaveButton` or `SubmitButton` by itself; `aside` is for words that refuse no value. The error under the field is checked.
 
