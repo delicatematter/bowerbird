@@ -1482,7 +1482,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The last entry is the default, named Every other film or Every other show. Change on it picks another media path and saves at once. In that list, a media path that takes only the other kind says so. Escape closes the list.
 
-  A media path that has no rule and is no default stands under the columns, in red, under Media placement not configured. You can drag it onto a column. Its editor then opens with one rule for that column, and Save waits until the rule has a tag. Cancel leaves it there.
+  A media path that has no rule and is no default stands under the columns, under Media placement not configured. Use for films or Use for shows on it, or dragging it onto a column, opens its editor with one rule for that kind. Save waits until the rule has a tag. Cancel leaves it there.
 
   In the editor, each rule is a row with a kind and tags. Add makes a row and the bin removes it. A rule saved with no kind is refused in its own row.
 

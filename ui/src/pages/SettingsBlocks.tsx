@@ -892,7 +892,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
   // The page's Draft: unsaved edits of the Library item's own fields.
   const page = useDraft();
   const shown = useLocation().query.get("media_path");
-  // `kind`: an Unsorted Media path dropped on that Kind's column, so its editor opens with one rule of it.
+  // `kind`: an Unsorted Media path put to use for that Kind, so its editor opens with one rule of it.
   const [open, setOpen] = useState<{ id?: string; kind?: RuleKind }>();
   // The Unsorted Media path being dragged, and the column it is over.
   const [dragged, setDragged] = useState<string>();
@@ -1054,7 +1054,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
           </div>
         )}
         {tray.length > 0 && (
-          <section className="media-tray unsorted">
+          <section className="media-tray">
             <h3 className="media-column-head">
               <span>
                 {UNSORTED_LABEL}
@@ -1066,6 +1066,8 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
                 <TrayCard
                   key={entry.id}
                   entry={entry}
+                  kinds={kinds}
+                  onUse={(kind) => setOpen({ id: entry.id, kind: kind as RuleKind })}
                   onEdit={() => setOpen({ id: entry.id })}
                   onDrag={(on) => {
                     setDragged(on ? entry.id : undefined);
@@ -1384,8 +1386,15 @@ function DefaultPicks(props: { kind: string; words: string; entry?: Placed; plac
   );
 }
 
-/** An Unsorted Media path: its `::` grip drags it onto a Kind's column; Edit is the keyboard's way. */
-function TrayCard(props: { entry: Placed; onEdit: () => void; onDrag: (on: boolean) => void; removal: Removal }) {
+/** An Unsorted Media path: a button per Kind puts it to use, as does dragging it by its `::` grip onto that Kind's column. */
+function TrayCard(props: {
+  entry: Placed;
+  kinds: readonly string[];
+  onUse: (kind: string) => void;
+  onEdit: () => void;
+  onDrag: (on: boolean) => void;
+  removal: Removal;
+}) {
   const { entry } = props;
   const draggable = entry.editable;
   return (
@@ -1414,6 +1423,11 @@ function TrayCard(props: { entry: Placed; onEdit: () => void; onDrag: (on: boole
       <span className="row-actions">
         {entry.editable && (
           <>
+            {props.kinds.map((kind) => (
+              <ButtonSecondary key={kind} label={`Use for ${kindsWord(kind)}: Media path ${entry.id}`} onClick={() => props.onUse(kind)}>
+                Use for {kindsWord(kind)}
+              </ButtonSecondary>
+            ))}
             <button type="button" aria-label={`Edit Media path ${entry.id}`} onClick={props.onEdit}>
               Edit
             </button>

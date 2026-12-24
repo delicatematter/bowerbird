@@ -169,7 +169,7 @@ export const STEP_MARK_WORDS = { done: "Done", skipped: SKIPPED_LABEL } as const
 /** A Kind's Default card: what no card above it takes. */
 export const everyOther = (kind: string) => `Every other ${kind}`;
 
-/** A Media path with no rule that is no default: it takes nothing new until it is dragged into a Kind's column. */
+/** A Media path with no rule that is no default: it takes nothing new until it is put to use for a Kind. */
 export const UNSORTED_LABEL = "Media placement not configured";
 
 /** The Media path editor's Probe of its folder's filesystem, each result one word. */
