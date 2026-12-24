@@ -2,7 +2,7 @@
 //! and takes one Release in place of the one Bowerbird would choose. The pick starts its
 //! Job at Fetch, as if Decide had chosen it: there is no second way to choose.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use bowerbird_core::{
     Caller, Comparison, ErrorKind, ExternalIds, Kind, Languages, OperationError, Part, PartNumber,
     PartState, Quality, Release, SearchTerms, Size, Tag, Title, date, languages_words,
 };
-use bowerbird_library::media_file;
+use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_profiles::{
     CompiledProfile, DecideOf, Decided, Profiles, REJECT_DISC, TITLE_MATCH, TrackerOrder, Unmet,
 };
@@ -1288,7 +1288,7 @@ impl Engine {
     /// What title_create's `release_name` needs: a check before the Want is written, and the
     /// pick once it is, matched at once.
     pub fn pick_of(&self) -> want::PickOf {
-        let (listing, taking) = (self.clone(), self.clone());
+        let (listing, taking, classifying) = (self.clone(), self.clone(), self.clone());
         want::PickOf {
             listed: Arc::new(move |check| {
                 let engine = listing.clone();
@@ -1302,7 +1302,43 @@ impl Engine {
                     engine.pick(title_id, name, &caller).await.map(|_| ())
                 })
             }),
+            classified: Arc::new(move |kind, ids| {
+                let engine = classifying.clone();
+                Box::pin(async move {
+                    match engine.classified(kind, &ids).await {
+                        Ok(tags) => tags,
+                        Err(error) => {
+                            tracing::warn!(%error, "could not read the Classifier's Tags");
+                            BTreeSet::new()
+                        }
+                    }
+                })
+            }),
         }
+    }
+
+    async fn classified(
+        &self,
+        kind: Kind,
+        ids: &ExternalIds,
+    ) -> Result<BTreeSet<Tag>, OperationError> {
+        let Some(library) = self.inner.library_config.library() else {
+            return Ok(BTreeSet::new());
+        };
+        let mode = self.inner.mode;
+        let any = move |c: &mut rusqlite::Connection| {
+            media_path_storage::any_read_only(c, &library, mode)
+        };
+        if ids.is_empty() || !self.inner.store.call(any).await? {
+            return Ok(BTreeSet::new());
+        }
+        let source = self.inner.plugins.metadata_source.as_ref();
+        let title = source.lookup(kind, ids).await?;
+        Ok(bowerbird_core::tag::classify(
+            title.kind,
+            title.year,
+            &title.facts,
+        ))
     }
 
     /// Refuses a name no Tracker lists now for the Title while others a pick may take are

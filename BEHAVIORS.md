@@ -1257,7 +1257,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Nothing about the filesystem is set or shown. A media path saved with its filesystem by an older version loads as before, and what it says is ignored.
 
   Bowerbird tests whether it can write to each media path. It writes nothing to a read-only one:
-  - A film or show that would go there is refused when you ask for it.
+  - A film or show is refused when you ask for it only if it would go there, by its kind and tags or because you picked that media path. The tags are yours and the ones Bowerbird gives it (5.7), as far as they are known when you ask. A read-only default does not stop one that goes elsewhere.
   - A request already there reads read-only, and nothing downloads for it.
   - You are warned once. The warning stays until you accept it or the drive can be written.
 
@@ -1266,7 +1266,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A media path with no room for a file raises one Warning, which reads Full. It names the largest file that did not fit, and closes once the path has room for that file. If you set it aside, it returns for a larger file, or when the path fills up again.
 
   In Shadow, Bowerbird does not test for writing, and counts no media path as read-only. A film or show there is searched and chosen for like any other.
-  - Tests: `each_method_is_tried_in_order_and_the_first_that_works_places`; `a_clone_of_a_file_not_on_disk_yet_is_tried_again`; `a_clone_never_ready_goes_on_to_copy_file_range`; `between_datasets_of_one_pool_copy_file_range_places_it`; `a_pool_it_cannot_name_is_tried`; `a_real_placement_takes_the_hard_link`; `a_media_path_saved_with_its_filesystem_loads_and_its_file_is_left_as_it_is`; `a_refused_hardlink_an_older_build_warned_of_is_closed`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `in_shadow_the_folder_check_does_not_probe_and_leaves_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
+  - Tests: `each_method_is_tried_in_order_and_the_first_that_works_places`; `a_clone_of_a_file_not_on_disk_yet_is_tried_again`; `a_clone_never_ready_goes_on_to_copy_file_range`; `between_datasets_of_one_pool_copy_file_range_places_it`; `a_pool_it_cannot_name_is_tried`; `a_real_placement_takes_the_hard_link`; `a_media_path_saved_with_its_filesystem_loads_and_its_file_is_left_as_it_is`; `a_refused_hardlink_an_older_build_warned_of_is_closed`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_path`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `in_shadow_the_folder_check_does_not_probe_and_leaves_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
 - **5.7** Bowerbird tags every film and show on its own: film or show, genres, original language and decade.
   - A show is also tagged when it is a miniseries, talk show, news, reality or documentary.
   - A genre or keyword that names stand-up, documentary, animation or kids gives that tag. A close word counts too, such as `family` for kids or `animated` for animation.
@@ -2146,7 +2146,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `Engine::inside_library` (`crates/bowerbird-engine/src/engine.rs`); `save_path_overlaps` (`crates/bowerbird-library/src/own_folders.rs`); `joint_check`, `download_folder_overlaps`, `SavePathOverlap` (`crates/bowerbird/src/save_path_overlap.rs`); `warning::save_path_overlaps`
 - **8.32** A library with media paths needs a default for films and a default for shows. One media path may be both. A save without both is refused and names what is missing. Adding or editing a media path asks for a missing default in the same dialog. The first media path becomes both defaults without asking, since there is no other.
 
-  A default takes its kind in a scan, even when its rules take only the other kind. A read-only default is refused like any read-only media path.
+  A default takes its kind in a scan, even when its rules take only the other kind. A film or show that goes to a read-only default is refused, as with any read-only media path (5.6).
 
   A default can be removed only in a save that names the new default. So Remove on a default asks which media path takes its kind next, and saves both together. Remove on the only media path is off. When the save would refuse a removal for another reason, Remove says that reason and offers only Cancel.
 

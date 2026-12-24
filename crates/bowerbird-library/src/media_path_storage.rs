@@ -139,6 +139,14 @@ fn read_only_media_paths(
     Ok(read_only)
 }
 
+pub fn any_read_only(
+    connection: &Connection,
+    library: &Library,
+    mode: Mode,
+) -> Result<bool, StoreError> {
+    Ok(!read_only_media_paths(connection, library, mode)?.is_empty())
+}
+
 /// The Media paths nothing is downloaded for now.
 #[derive(Debug, Default)]
 struct Closed {

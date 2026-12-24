@@ -387,6 +387,7 @@ async fn a_pick_wins_over_the_search_its_add_started() {
                 take(want_id, name, caller).await
             })
         }),
+        classified: real.classified.clone(),
     };
     let registry = h.registry_picking(&h.profiles, &h.engine, &pick_of);
     let input = json!({
