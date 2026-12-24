@@ -17,6 +17,7 @@ import type {
 } from "../types";
 import { SORTS, TAB_OF, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
 import { PageHead } from "../page-head";
+import { MetadataLine } from "../attribution";
 import {
   ATTEMPT_OUTCOME_LABEL,
   countOf,
@@ -101,6 +102,7 @@ export function Wants() {
       {list.loading && wants.length === 0 && <Loading />}
       {wants.length > 0 && <WantTable wants={wants} />}
       {wants.length > 0 && <MoreOnScroll list={list.scroll} />}
+      {wants.length > 0 && <MetadataLine />}
     </section>
   );
 }

@@ -4945,6 +4945,10 @@ table.account-list {
   border-top: 1px solid var(--line-faint);
 }
 
+main .attribution-line {
+  margin-top: var(--space-10);
+}
+
 /* A source's logo at one width, so the credits start at one x. */
 .credit {
   display: grid;
@@ -4960,6 +4964,12 @@ table.account-list {
 
 .attribution-notice {
   display: block;
+}
+
+/* On a page they share a line where they fit. */
+main .attribution-notice {
+  display: inline-block;
+  margin-right: var(--space-7);
 }
 
 /* ---- Dialogs */

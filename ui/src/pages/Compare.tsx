@@ -4,6 +4,7 @@ import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "../api";
 import { ButtonPrimary } from "../button";
 import { PageHead } from "../page-head";
+import { MetadataLine } from "../attribution";
 import { useNow } from "../live";
 import { Empty, ErrorBox, Loading, NoMatches, useLoad, ReleaseName, When, Year } from "../common";
 import { type MoreList, MoreOnScroll, usePagedList } from "../paged-list";
@@ -166,6 +167,7 @@ function Listed(props: {
         </div>
       )}
       <MoreOnScroll list={scroll} />
+      {rows.length > 0 && <MetadataLine />}
     </>
   );
 }

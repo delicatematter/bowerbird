@@ -32,6 +32,7 @@ Paths are under `ui/src/`.
 | Settings pane | What a Settings page's groups are drawn in | `SettingsPane` from `pages/Settings.tsx` | |
 | Setup steps | Setup's steps over each of its pages, with what each came to | `SetupSteps` from `setup-steps.tsx` | `--selected` `--selected-ink` `--line-strong` `--success` `--error` `--dim` `--faint` |
 | Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--error` |
+| Metadata credit | The last thing on every page that shows Titles; `kind` on a page of one Title | `MetadataLine` from `attribution.tsx` | `--dim` `--line-faint` |
 | Toast | The word after an action is done | `say`, `sayDone`, `sayTaken` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |
 
 ## Settings rows

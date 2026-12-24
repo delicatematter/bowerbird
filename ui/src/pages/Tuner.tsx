@@ -24,6 +24,7 @@ import { refusedFields, saveSettings } from "../settings-save";
 import { LibrarySearchLine, searchActive, useLibrarySearch } from "../library-search";
 import { SaveCancel, useSaving, type Outcome } from "../save-cancel";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
+import { MetadataLine } from "../attribution";
 import { TOP, topRows } from "../release-pick";
 import { ReleaseTable } from "../release-table";
 import { titleNamed, titleWords, useTitlesLookup } from "../titles-named";
@@ -838,6 +839,7 @@ function Fitting({ draft, saved, bar, onRanked }: { draft: Draft; saved: Saved; 
           ))}
         </div>
       )}
+      {offered && offered.length > 0 && <MetadataLine />}
     </>
   );
 }
