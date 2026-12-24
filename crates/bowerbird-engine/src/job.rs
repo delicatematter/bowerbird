@@ -395,6 +395,10 @@ pub(crate) struct SeedingOut {
 }
 
 impl JobRecord {
+    fn is_shadow_choice(&self) -> bool {
+        self.stage == Stage::Fetch && self.shadowed_at.is_some()
+    }
+
     fn into_row(self, part_ids: Vec<PartId>) -> JobRow {
         JobRow {
             job: Job {
@@ -1245,6 +1249,27 @@ pub(crate) fn held_elsewhere(
         .optional()?)
 }
 
+/// What a running Job makes of a Part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Held {
+    Free,
+    /// It only recorded a Shadow choice, and downloads nothing.
+    ShadowChoice,
+    /// It searches for the Part, downloads or places it.
+    Busy,
+}
+
+pub(crate) fn held(connection: &Connection, part_id: &PartId) -> Result<Held, StoreError> {
+    let Some(id) = held_elsewhere(connection, None, part_id)? else {
+        return Ok(Held::Free);
+    };
+    Ok(if read(connection, &id)?.is_shadow_choice() {
+        Held::ShadowChoice
+    } else {
+        Held::Busy
+    })
+}
+
 /// Whether the steps asked a Tracker, and none asked failed or was held back.
 fn answered_in_full(steps: &[NewStepResult]) -> bool {
     let mut asked = (steps.iter())
@@ -1660,8 +1685,7 @@ fn take_from(
 ) -> Result<Vec<Release>, StoreError> {
     let mut record = read(transaction, other)?;
     // A pick replaces a Shadow choice: it fetched nothing, so there is nothing to let go of.
-    let shadow_picked =
-        by.picked_by.is_some() && record.stage == Stage::Fetch && record.shadowed_at.is_some();
+    let shadow_picked = by.picked_by.is_some() && record.is_shadow_choice();
     // Otherwise unreachable: every caller checks `claim_moved` first. Kept so a stale claim
     // never takes a Part from a Job that chose.
     if !matches!(record.stage, Stage::Search | Stage::Decide) && !shadow_picked {
@@ -3039,8 +3063,8 @@ pub(crate) fn forget_picks(connection: &Connection, title_id: &TitleId) -> Resul
         if row.job.title_id != *title_id || !row.job.picked {
             continue;
         }
-        if row.job.stage == Stage::Fetch && row.job.shadowed_at.is_some() {
-            let mut record = read(connection, &row.job.id)?;
+        let mut record = read(connection, &row.job.id)?;
+        if record.is_shadow_choice() {
             record.picked = false;
             write(connection, &record)?;
         } else {

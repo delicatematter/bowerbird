@@ -397,6 +397,105 @@ async fn a_better_release_replaces_a_pick_in_shadow_only_once_asked_for() {
     }
 }
 
+/// BEHAVIORS.md 5.10: Search now asks the Trackers while a choice waits, picked or not. Only a
+/// better answer takes the choice's place, which waits until then, a spent quota included.
+#[tokio::test(start_paused = true)]
+async fn search_now_asks_the_trackers_while_a_shadow_choice_waits() {
+    const WORSE: &str = "Dune.2021.720p.WEB-DL-GROUP";
+    for picked in [false, true] {
+        let h = Harness::shadow(false);
+        let start = now();
+        let (want, _) = h
+            .matched_film("Dune", 2021, "uhd", PartState::Missing, None)
+            .await;
+        h.run(start).await;
+        if picked {
+            h.publish(&[HD]);
+            let pick = json!({ "want_id": want.id, "release_name": HD });
+            h.call("want_search", pick).await;
+            h.run(start + MINUTE).await;
+        } else {
+            h.feed(&[HD], start + MINUTE).await;
+        }
+        let find = |name: &str| h.tracker.find(vec![release_from("tracker", name)]);
+        let ask = async |spent: Option<i64>| {
+            *h.tracker.quota_spent_until.lock().unwrap() = spent;
+            let before = h.tracker.searches();
+            let search = json!({ "want_id": want.id });
+            if spent.is_none() {
+                let plan = json!({ "want_id": want.id, "plan": true });
+                let plan = h.call("want_search", plan).await;
+                let asked = h.call("want_search", search).await;
+                assert_eq!(plan["part_ids"], asked["part_ids"], "{asked}");
+                assert_eq!(asked["part_ids"].as_array().unwrap().len(), 1, "{asked}");
+            } else {
+                h.call("want_search", search).await;
+            }
+            h.work(30).await;
+            h.tracker.searches() - before
+        };
+        let chosen = async || -> Vec<String> {
+            (h.shadowed().await.iter())
+                .map(|choice| choice["release_name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(chosen().await, [HD], "picked {picked}");
+
+        find(WORSE);
+        assert_eq!(ask(None).await, 1, "picked {picked}: asked");
+        assert_eq!(chosen().await, [HD], "picked {picked}: a worse one");
+        let job = h.newest_job().await;
+        assert_eq!(job["job"]["release_name"], HD, "{job}");
+        assert_eq!(job["job"]["state"], "running", "{job}");
+
+        find(CHOSEN);
+        assert_eq!(ask(Some(now() + HOUR)).await, 0, "a spent quota");
+        assert_eq!(chosen().await, [HD], "picked {picked}: still waits");
+        *h.tracker.quota_spent_until.lock().unwrap() = None;
+        h.work(2 * 3600).await;
+        assert_eq!(
+            h.tracker.searches(),
+            3 + usize::from(picked),
+            "asked once it resets"
+        );
+        assert_eq!(
+            chosen().await,
+            [HD, CHOSEN],
+            "picked {picked}: a better one"
+        );
+        assert_eq!(h.taken(), NOTHING);
+    }
+}
+
+/// BEHAVIORS.md 5.10: the episodes with a waiting choice are searched beside those with none.
+#[tokio::test(start_paused = true)]
+async fn search_now_on_a_show_in_shadow_covers_the_episodes_with_a_choice() {
+    let h = Harness::shadow(false);
+    let start = now();
+    let want = h
+        .matched_show("Quiet Harbour", 2025, "uhd", &[(1, 1), (2, 1)], Some(60))
+        .await;
+    h.run(start).await;
+    let name =
+        |season: u32, height: &str| format!("Quiet.Harbour.S{season:02}E01.{height}.WEB-DL-GROUP");
+    h.feed(&[&name(1, "1080p")], start + 15 * MINUTE).await;
+    let better: Vec<String> = [1, 2].map(|season| name(season, "2160p")).into();
+    let found = better.iter().map(|name| release_from("tracker", name));
+    h.tracker.find(found.collect());
+    let before = h.tracker.searches();
+    let asked = h.call("want_search", json!({ "want_id": want.id })).await;
+    assert_eq!(asked["part_ids"].as_array().unwrap().len(), 2, "{asked}");
+    h.work(30).await;
+    assert!(h.tracker.searches() > before + 1, "each season is searched");
+    let input = json!({ "title_id": want.title.id, "state": "running" });
+    let jobs = h.call("job_list", input).await;
+    let mut running: Vec<&str> = (jobs["items"].as_array().unwrap().iter())
+        .filter_map(|job| job["release_name"].as_str())
+        .collect();
+    running.sort_unstable();
+    assert_eq!(running, better, "{jobs}");
+}
+
 /// BEHAVIORS.md 4.9: a pick holds its own episodes alone. The rest of the season still gives
 /// way to better Releases.
 #[tokio::test(start_paused = true)]
