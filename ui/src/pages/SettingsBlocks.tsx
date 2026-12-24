@@ -24,7 +24,9 @@ import { DraftDialog, DraftPage } from "../form";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
+import { Segment, Segmented } from "../segmented";
 import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
+import { API_KEY, PASSWORD, USERNAME, signInWith, signInWrites, type SignInWith } from "../sign-in-with";
 import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { askRow, reachedAsked, useReachTest } from "../reach";
@@ -146,10 +148,58 @@ export function SettingRows({ page, only, together, given }: { page: SettingsPag
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const access = { ...settingsAccess(loaded.value, draft, page), given };
   if (together) access.given = (key) => [draft.secrets[key], access.read(key).value].some((value) => value != null && value !== "");
-  return only.flatMap((key) => {
-    const field = fieldAt(loaded.value.fields, key);
-    return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
+  return rows(only.flatMap((key) => fieldAt(loaded.value.fields, key) ?? []), access);
+}
+
+/** A row for each of `fields`; the download client's sign-in is one choice with the fields of what is chosen. */
+const rows = (fields: Field[], access: Access) =>
+  fields.flatMap((field) => {
+    if (field.key === USERNAME) return [<ClientSignIn key={field.key} fields={fields} access={access} />];
+    return field.key === PASSWORD || field.key === API_KEY ? [] : [<FieldEditor key={field.key} field={field} access={access} />];
   });
+
+const SIGN_IN_WITH = "Sign in with";
+
+function ClientSignIn({ fields, access }: { fields: Field[]; access: Access }) {
+  const draft = useDraft();
+  const [picked, setPicked] = useState<SignInWith>();
+  const [username, setUsername] = useState<unknown>();
+  const value = (key: string) => access.read(key).value;
+  const saved = (key: string) => access.read(key).original;
+  const shown = signInWith(value, picked, access.given?.(API_KEY) !== undefined);
+  // Emptying its last field keeps the one shown.
+  if (picked !== shown) setPicked(shown);
+  const pick = (next: SignInWith) => {
+    if (next === shown) return;
+    if (next === "api_key") setUsername(value(USERNAME));
+    for (const key of [PASSWORD, API_KEY]) draft.setSecret(String(value(key) ?? key), undefined);
+    for (const [key, to] of signInWrites(next, saved, username)) access.write(key, to);
+    setPicked(next);
+  };
+  const keyed: Access = { ...access, given: (key) => (key === API_KEY ? !!value(API_KEY) : access.given?.(key)) };
+  const drawn = shown === "api_key" ? [API_KEY] : [USERNAME, PASSWORD];
+  const pinned = fields.some((field) => field.key === USERNAME && field.pinned != null);
+  // The fields not drawn cannot carry the mark of their own change.
+  const changed = [USERNAME, PASSWORD, API_KEY].some((key) => !drawn.includes(key) && (value(key) ?? null) !== (saved(key) ?? null));
+  return (
+    <>
+      <PlainRow name={SIGN_IN_WITH} changed={changed}>
+        <Segmented label={SIGN_IN_WITH} radio>
+          <Segment on={shown === "password"} disabled={pinned} onClick={() => pick("password")}>
+            Username and password
+          </Segment>
+          <Segment on={shown === "api_key"} disabled={pinned} onClick={() => pick("api_key")}>
+            API key
+          </Segment>
+        </Segmented>
+      </PlainRow>
+      {fields
+        .filter((field) => drawn.includes(field.key))
+        .map((field) => (
+          <FieldEditor key={field.key} field={field} access={shown === "api_key" ? keyed : access} />
+        ))}
+    </>
+  );
 }
 
 /** `?key=server.mode` lands on that field once the page is `ready`. */
@@ -191,7 +241,7 @@ function Values({ page, only, title, add, after, given, under }: Parameters<type
         <Fragment key={section.key}>
           <SettingsGroup title={title ?? groupWords(section.key)} add={first && index === 0 && draft.bar} data-section={section.key}>
             {first && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
-            {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
+            {rows(section.fields.filter((field) => !APART.includes(field.key)), access)}
           </SettingsGroup>
           {under?.[section.key]}
         </Fragment>

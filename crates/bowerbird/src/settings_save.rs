@@ -2716,6 +2716,7 @@ async fn a_live_key_saved_restarts_nothing() {
             "qbittorrent.path_mappings",
             json!([{"client": "/downloads", "local": "/data"}]),
         ),
+        ("qbittorrent.api_key", json!("qbittorrent.api_key")),
         ("storage.delete_files_of_removed_titles", json!(false)),
         ("storage.allow_unchecked_files", json!(true)),
         (
@@ -2820,6 +2821,11 @@ async fn a_live_key_saved_restarts_nothing() {
         if key.starts_with("compare.") {
             input["secrets"] =
                 json!({"compare.sonarr.api_key": "x", "compare.radarr.api_key": "x"});
+        }
+        if key == "qbittorrent.api_key" {
+            input["values"]["qbittorrent.username"] = Value::Null;
+            input["values"]["qbittorrent.password"] = Value::Null;
+            input["secrets"] = json!({"qbittorrent.api_key": "x"});
         }
         if key.starts_with("prowlarr.") {
             input["secrets"] = json!({"prowlarr.api_key": "x", "prowlarr.other_key": "x"});
@@ -3378,6 +3384,35 @@ async fn a_user_name_without_a_password_or_the_reverse_is_refused_on_the_empty_f
     )
     .await;
     assert_eq!(field, Value::Null, "{answer}");
+}
+
+/// qBittorrent takes a user name and password or an API key; changing to the key drops the password.
+#[tokio::test]
+async fn an_api_key_is_saved_in_place_of_a_user_name_and_password() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let save = |input: Value| call(&app, "settings_save", input);
+    let password = json!({
+        "values": {"qbittorrent.username": "admin", "qbittorrent.password": "qbittorrent.password"},
+        "secrets": {"qbittorrent.password": "made-up"},
+    });
+    assert_eq!(save(password).await["errors"], json!([]));
+
+    let mut key = json!({
+        "values": {"qbittorrent.api_key": "qbittorrent.api_key"},
+        "secrets": {"qbittorrent.api_key": "made-up-key"},
+    });
+    let both = save(key.clone()).await;
+    assert_eq!(both["errors"][0]["field"], "qbittorrent.api_key", "{both}");
+    assert_eq!(both["errors"].as_array().map(Vec::len), Some(1), "{both}");
+
+    key["values"]["qbittorrent.username"] = Value::Null;
+    key["values"]["qbittorrent.password"] = Value::Null;
+    let saved = save(key).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    assert_eq!(saved["secrets_removed"], json!(["qbittorrent.password"]));
+    let view = call(&app, "settings_get", json!({})).await;
+    assert!(!view.to_string().contains("made-up-key"), "{view}");
 }
 
 /// A Tracker the running process leaves out as Invalid is still switched on by its file.

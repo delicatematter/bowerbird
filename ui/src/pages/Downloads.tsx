@@ -52,7 +52,7 @@ const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qb
 /** Under the client's fields: saves what is typed and asks the client. Its mark and the reason are the one place the client's state shows. Needs a DraftProvider. */
 export function ClientConnect({ shown }: { shown: ReturnType<typeof useClientState> }) {
   const draft = useDraft();
-  // Any Secret: the password is the only one on either page, and a custom name is keyed by that name.
+  // Any Secret: the password or the API key is the only one on either page, and a custom name is keyed by that name.
   const edited = Object.keys(draft.settings).some(isClientKey) || Object.keys(draft.secrets).length > 0;
   const asking = useRef(false);
   // What Connect heard, until the page has read the client again.

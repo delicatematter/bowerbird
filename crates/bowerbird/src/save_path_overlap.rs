@@ -96,7 +96,9 @@ impl Asking {
             });
             return Ok((was.local_save_path(), after));
         }
-        let typed = (next.password.as_ref()).and_then(|name| save.secrets.get(name));
+        let typed = next
+            .sign_in_secret()
+            .and_then(|name| save.secrets.get(name));
         let client_changed = save.before.get(QbittorrentSettings::KEY)
             != save.after.get(QbittorrentSettings::KEY)
             || typed.is_some();

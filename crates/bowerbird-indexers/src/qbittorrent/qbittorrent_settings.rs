@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["url", "username", "password", "category", "save_path", "path_mappings"]))]
+#[schemars(extend("x-order" = ["url", "username", "password", "api_key", "category", "save_path", "path_mappings"]))]
 pub struct QbittorrentSettings {
     /// qBittorrent's Web UI address, like `http://qbittorrent:8080`.
     ///
@@ -22,6 +22,10 @@ pub struct QbittorrentSettings {
     pub username: Option<String>,
     /// qBittorrent's Web UI password.
     pub password: Option<SecretName>,
+    /// An API key from qBittorrent's Web UI settings.
+    ///
+    /// It takes the place of `username` and `password`, and needs qBittorrent 5.2 or later.
+    pub api_key: Option<SecretName>,
     /// The qBittorrent category its downloads go in.
     ///
     /// Only torrents in this category are seen or removed, so your other torrents are left alone.
@@ -48,6 +52,7 @@ impl Default for QbittorrentSettings {
             url: None,
             username: None,
             password: None,
+            api_key: None,
             category: "bowerbird".to_owned(),
             save_path: None,
             path_mappings: Vec::new(),
@@ -55,10 +60,34 @@ impl Default for QbittorrentSettings {
     }
 }
 
+/// How Bowerbird signs in, with the Secret it takes.
+#[derive(Clone, Copy)]
+pub(crate) enum SignInWith<'a> {
+    Password {
+        username: &'a str,
+        password: &'a SecretName,
+    },
+    ApiKey(&'a SecretName),
+}
+
 impl QbittorrentSettings {
-    /// The user name and the Secret to sign in with; `None` when qBittorrent asks for none.
-    pub fn login(&self) -> Option<(&str, &SecretName)> {
-        Some((self.username()?, self.password.as_ref()?))
+    /// `None` when qBittorrent asks for no sign-in.
+    pub(crate) fn sign_in_with(&self) -> Option<SignInWith<'_>> {
+        if let Some(key) = &self.api_key {
+            return Some(SignInWith::ApiKey(key));
+        }
+        Some(SignInWith::Password {
+            username: self.username()?,
+            password: self.password.as_ref()?,
+        })
+    }
+
+    /// The Secret it signs in with.
+    pub fn sign_in_secret(&self) -> Option<&SecretName> {
+        self.sign_in_with().map(|with| match with {
+            SignInWith::Password { password, .. } => password,
+            SignInWith::ApiKey(key) => key,
+        })
     }
 
     fn username(&self) -> Option<&str> {
@@ -91,6 +120,13 @@ impl SettingsSection for QbittorrentSettings {
             .and_then(|url| url_field::check("qbittorrent.url", url, Some("qbittorrent.password")))
             .into_iter()
             .collect();
+        if self.api_key.is_some() && (self.username().is_some() || self.password.is_some()) {
+            errors.push(ValidationError::new(
+                "qbittorrent.api_key",
+                "Enter an API key or a user name and password, not both.",
+            ));
+            return errors;
+        }
         match (self.username(), &self.password) {
             (Some(_), None) => errors.push(ValidationError::new(
                 "qbittorrent.password",
@@ -145,6 +181,7 @@ mod tests {
                 "url",
                 "username",
                 "password",
+                "api_key",
                 "category",
                 "save_path",
                 "path_mappings"

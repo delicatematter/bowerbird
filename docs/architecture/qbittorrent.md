@@ -45,6 +45,9 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 | `auth/login`, right | 200 `Ok.`, `SID` cookie | 204, `SID` cookie | signed in |
 | `auth/login`, wrong | 200 `Fails.`, no cookie | 401 | refused, not tried again for 15 min |
 | `auth/login`, banned | 403 | 403 | refused, with qBittorrent's text in the message |
+| any call, with a right API key | 403, the key is not read | 200, no cookie | signed in |
+| any call, with a wrong API key | 403 | 403, or 401 from Web API 2.17 | refused, tried again at the next call |
+| `/`, with an API key | 200, the Web UI's page | 404, or 401 from Web API 2.17 | asked only after a refused key: 200 is a version too old for one |
 | `torrents/add` | 200 `Ok.` or `Fails.` | 200 or 202, JSON with counts; 409 when nothing was added | added if anything was added or pending, else the lookup above |
 | `torrents/add`, unreadable file | 415 | 415 | Release refused |
 | `torrents/info`, `eta` | 8640000, or negative past a ratio limit | same | no estimate |
@@ -112,8 +115,14 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 **Because:** when a host starts, the network or qBittorrent comes up a moment after Bowerbird. Each such start showed a Warning that the next round closed. Holding it back during rounds would need a second state, for one minute of a start. The cost: the first round's searches, and anything a person asks for, may wait up to 75 seconds.
 **Revisit if:** work that needs no client, such as a search, must start the moment Bowerbird does.
 
+### An API key goes with every call and makes no session
+**Chose:** with `qbittorrent.api_key` set, every request carries `Authorization: Bearer <key>`, and Bowerbird never calls `auth/login`. A user name or password beside the key is refused. A refused key is not remembered.
+**Over:** the `X-API-Key` header; the key first and the password after it.
+**Because:** 5.2.0, the first version with API keys, reads only `Bearer`, and every later one does too. The key works for every endpoint but `auth/*`. Seen on 5.3.1: seven wrong keys in a row ban nobody, so a key corrected in qBittorrent works at the next call.
+**Revisit if:** qBittorrent counts wrong keys toward its ban.
+
 ### A refused login is `unavailable`, marked `refused`
-**Chose:** a wrong password or a ban is `ErrorKind::Unavailable` with `OperationError.client_state` set to `refused`. A password Secret that is not set is the same, marked `off`. Pages read the Client state, never the message.
+**Chose:** a wrong password or API key, or a ban, is `ErrorKind::Unavailable` with `OperationError.client_state` set to `refused`. A password or key Secret that is not set is the same, marked `off`. Pages read the Client state, never the message.
 **Over:** `unauthenticated` or `forbidden`.
 **Because:** the kind decides what the engine does. `unavailable` keeps a Job waiting; other kinds fail its Step. `unauthenticated` would also tell a browser that its own Session ended.
 **Revisit if:** a second plugin needs to say more than its kind.

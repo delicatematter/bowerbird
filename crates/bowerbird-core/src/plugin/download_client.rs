@@ -252,7 +252,7 @@ text_enum! {
         /// Any other `unavailable`: no answer, an error status, or an answer Bowerbird
         /// cannot read.
         Down = "down",
-        /// It refused the login: a wrong username or password, or a ban.
+        /// It refused the login: a wrong username, password or API key, or a ban.
         Refused = "refused",
         /// It answers but fails at its own work: it would not add a Release, or stopped a
         /// Download on its own error, such as a full disk.
