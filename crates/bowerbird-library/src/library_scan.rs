@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, btree_map, hash_map};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -113,7 +113,7 @@ pub struct Unmatched {
 pub struct LibraryScanStarted {
     /// RFC 3339, UTC.
     pub started_at: String,
-    /// The Media paths it scans, one at a time, in this order.
+    /// The Media paths it scans.
     pub media_paths: Vec<MediaPathId>,
 }
 
@@ -137,18 +137,66 @@ type BetweenChunks =
     Arc<dyn Fn() -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 /// The Media paths a scan is in now, as `media_path_list` serves them: a page opened mid-scan
-/// missed the start Nudge. Counted, since the Schedule's scan and a call's may overlap.
+/// missed the start Nudge. Counted, since a scan for moved files may overlap a scan Task; the
+/// first one's progress is served.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Scanning(Arc<Mutex<BTreeMap<MediaPathId, usize>>>);
+pub(crate) struct Scanning(Arc<Mutex<BTreeMap<MediaPathId, (usize, Progress)>>>);
 
 impl Scanning {
-    pub(crate) fn contains(&self, media_path_id: &MediaPathId) -> bool {
-        self.lock().contains_key(media_path_id)
+    /// How far the scan of it is; `None` while none runs.
+    pub(crate) fn progress(&self, media_path_id: &MediaPathId) -> Option<ScanProgress> {
+        (self.lock().get(media_path_id)).map(|(_, progress)| progress.get())
     }
 
-    fn lock(&self) -> MutexGuard<'_, BTreeMap<MediaPathId, usize>> {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<MediaPathId, (usize, Progress)>> {
         // A panic while held leaves the map itself whole.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// How far a running scan is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct ScanProgress {
+    /// The video files found so far; all of them once `done` is there.
+    pub files: u32,
+    /// How many of `files` it is done with. Absent until every folder is listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done: Option<u32>,
+}
+
+/// One scan's [`ScanProgress`], sent to open pages at most once a [`Progress::EVERY`].
+#[derive(Debug, Clone, Default)]
+struct Progress {
+    at: Arc<Mutex<(ScanProgress, Option<Instant>)>>,
+    /// `None` for a scan no page shows.
+    shown: Option<(EventBus, MediaPathId)>,
+}
+
+impl Progress {
+    const EVERY: Duration = Duration::from_millis(500);
+
+    fn get(&self) -> ScanProgress {
+        self.at.lock().unwrap_or_else(PoisonError::into_inner).0
+    }
+
+    fn set(&self, files: usize, done: Option<usize>) {
+        let now = ScanProgress {
+            files: count(files),
+            done: done.map(count),
+        };
+        let mut at = self.at.lock().unwrap_or_else(PoisonError::into_inner);
+        at.0 = now;
+        let Some((bus, media_path_id)) = &self.shown else {
+            return;
+        };
+        if at.1.is_none_or(|sent| sent.elapsed() >= Self::EVERY) {
+            at.1 = Some(Instant::now());
+            bus.nudge(Nudge::ScanProgress {
+                media_path_id: media_path_id.clone(),
+                files: now.files,
+                done: now.done,
+            });
+        }
     }
 }
 
@@ -350,7 +398,9 @@ impl LibraryScan {
                 Some(why) => Err(Stopped::Refused(ScanRefusal::overlap(why.clone()))),
                 None => {
                     let awaiting = awaiting_confirm.remove(&media_path_id).unwrap_or_default();
-                    self.scan_media_path(media_path, options, awaiting).await
+                    let progress = in_scan.progress.clone();
+                    self.scan_media_path(media_path, options, awaiting, progress)
+                        .await
                 }
             };
             let scanned_media_path = match stopped {
@@ -445,11 +495,22 @@ struct InScan<'a> {
     bus: &'a EventBus,
     scanning: &'a Scanning,
     media_path_id: &'a MediaPathId,
+    progress: Progress,
 }
 
 impl<'a> InScan<'a> {
     fn start(bus: &'a EventBus, scanning: &'a Scanning, media_path_id: &'a MediaPathId) -> Self {
-        *scanning.lock().entry(media_path_id.clone()).or_default() += 1;
+        let progress = match scanning.lock().entry(media_path_id.clone()) {
+            btree_map::Entry::Vacant(first) => {
+                let shown = Some((bus.clone(), media_path_id.clone()));
+                let at = Arc::default();
+                first.insert((1, Progress { at, shown })).1.clone()
+            }
+            btree_map::Entry::Occupied(mut other) => {
+                other.get_mut().0 += 1;
+                Progress::default()
+            }
+        };
         bus.nudge(Nudge::Scan {
             media_path_id: media_path_id.clone(),
             running: true,
@@ -458,6 +519,7 @@ impl<'a> InScan<'a> {
             bus,
             scanning,
             media_path_id,
+            progress,
         }
     }
 }
@@ -466,7 +528,7 @@ impl Drop for InScan<'_> {
     fn drop(&mut self) {
         {
             let mut scanning = self.scanning.lock();
-            if let Some(count) = scanning.get_mut(self.media_path_id) {
+            if let Some((count, _)) = scanning.get_mut(self.media_path_id) {
                 *count -= 1;
                 if *count == 0 {
                     scanning.remove(self.media_path_id);
@@ -495,6 +557,7 @@ impl LibraryScan {
         media_path_config: &MediaPath,
         options: ScanOptions,
         awaiting: HashSet<LibraryPath>,
+        progress: Progress,
     ) -> Result<MediaPathScan, Stopped> {
         let media_path_id = &media_path_config.id;
         let media_path = media_path_config.path.clone();
@@ -522,7 +585,7 @@ impl LibraryScan {
                 return Err(absent::none_found(&walk_media_path, recorded.len()));
             }
             let recorded_count = recorded.len();
-            let mut walked = walk(&walk_media_path, top, &reads);
+            let mut walked = walk(&walk_media_path, top, &reads, progress);
             let on_disk = on_disk(&walk_media_path, recorded);
             walked.none_found =
                 (recorded_count > 0 && on_disk.found.is_none()).then_some(recorded_count);
@@ -685,8 +748,22 @@ impl LibraryScan {
                 walked.no_show_folder(&film.path, film.pieces.as_deref());
             }
         }
+        let files_of = |pieces: Option<&[Piece]>| 1 + pieces.map_or(0, <[Piece]>::len);
+        let left = (walked.films.iter().map(|film| film.pieces.as_deref()))
+            .chain(walked.unplaced.iter().map(|film| film.pieces.as_deref()))
+            .map(files_of)
+            .chain(walked.shows.iter().map(|show| show.episodes.len()))
+            .sum::<usize>();
+        // The files the walk settled by name alone are done.
+        let (files, progress) = (walked.files, walked.progress.clone());
+        let mut done = files.saturating_sub(left);
+        let mut begin = |files_begun: usize| {
+            progress.set(files, Some(done));
+            done += files_begun;
+        };
         let mut looked = Looked::default();
         for film in &mut walked.films {
+            begin(files_of(film.pieces.as_deref()));
             let named = film.film.parsed.quality.resolution;
             if known.contains(&film.path) {
                 for path in film_paths(&film.path, film.pieces.as_deref()) {
@@ -711,6 +788,7 @@ impl LibraryScan {
             }
         }
         for unplaced in std::mem::take(&mut walked.unplaced) {
+            begin(files_of(unplaced.pieces.as_deref()));
             // A file adopted on its tags or .nfo stays known even if those can no longer
             // be read.
             if known.contains(&unplaced.path) {
@@ -764,6 +842,7 @@ impl LibraryScan {
         }
         for show in &mut walked.shows {
             for episode in &mut show.episodes {
+                begin(1);
                 let named = episode.quality.resolution;
                 if !known.contains(&episode.path) {
                     episode.quality.resolution = self
@@ -777,6 +856,7 @@ impl LibraryScan {
                 }
             }
         }
+        progress.set(files, Some(files));
         walked.resolutions_found = looked.resolutions;
         walked.reads = looked.reads;
         Ok(())
@@ -1848,6 +1928,7 @@ struct Walked {
     none_found: Option<usize>,
     /// Its films' and episodes' files, taken in or not. No extra, no disc.
     files: usize,
+    progress: Progress,
     /// For `settle_sets`, once their lengths are read.
     sets: Vec<NumberedSet>,
     /// Sets found not to be one film, largest first: any earlier join of them is split.
@@ -2227,12 +2308,14 @@ pub(crate) fn season_folder(name: &str) -> Option<u32> {
 /// folder holding a season folder or a file named like an episode is a show's. A film
 /// folder's subfolders hold extras, as do a show folder's other than its season folders,
 /// so they are not entered.
-fn walk(media_path: &Path, top: Vec<Entry>, reads: &ReadCount) -> Walked {
+fn walk(media_path: &Path, top: Vec<Entry>, reads: &ReadCount, progress: Progress) -> Walked {
     let mut walked = Walked {
         empty: top.is_empty(),
+        progress,
         ..Walked::default()
     };
     for entry in top {
+        walked.progress.set(walked.files, None);
         let Some(name) = entry.name.to_str() else {
             walked.unmatched(entry.name.to_string_lossy(), Unmatchable::NotUtf8);
             continue;
@@ -2832,7 +2915,7 @@ mod tests {
     fn walk_all(media_path: &Path) -> Walked {
         let reads = ReadCount::default();
         let top = entries(media_path, media_path, &reads).unwrap();
-        walk(media_path, top, &reads)
+        walk(media_path, top, &reads, Progress::default())
     }
 
     async fn scan(store: &Store, bus: &EventBus, media_path: &Path) -> (Adoption, Vec<Unmatched>) {
@@ -7583,7 +7666,7 @@ mod tests {
         assert_eq!(first, follows);
     }
 
-    /// Holds every read until the test lets it go.
+    /// Holds each read until the test lets one go.
     #[derive(Clone)]
     struct Gated {
         reading: Arc<tokio::sync::Notify>,
@@ -7599,7 +7682,7 @@ mod tests {
         > {
             Box::pin(async move {
                 self.reading.notify_one();
-                let _open = self.gate.acquire().await;
+                self.gate.acquire().await.unwrap().forget();
                 Ok(None)
             })
         }
@@ -7654,6 +7737,52 @@ mod tests {
         let after = listed().await;
         assert!(!after.status("media").scanning, "{after:?}");
         assert!(after.status("media").last_scan.is_some());
+    }
+
+    /// The total comes once every folder is listed, then each file the scan is done with counts.
+    #[tokio::test(start_paused = true)]
+    async fn a_scan_counts_the_files_it_is_done_with_against_all_it_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        for name in ["Paper Lanterns", "Salt Meridian", "Tin Harbor"] {
+            touch(
+                &media_path,
+                &format!("{name} (2019)/{name} (2019).mkv"),
+                2000,
+            );
+        }
+        let store = store_in(dir.path());
+        let gated = Gated {
+            reading: Arc::default(),
+            gate: Arc::new(tokio::sync::Semaphore::new(0)),
+        };
+        let scan = scanner(&store, &[("media", media_path)], gated.clone());
+        let mut nudges = scan.bus.subscribe_nudges();
+        let (progress, id) = (scan.scanning(), MediaPathId::new("media"));
+        assert_eq!(progress.progress(&id), None, "no scan yet");
+
+        let scans = scan.clone();
+        let running = tokio::spawn(async move { scans.scan(LibraryScanInput::default()).await });
+        for done in 0..3 {
+            gated.reading.notified().await;
+            let now = progress.progress(&id);
+            let expected = ScanProgress {
+                files: 3,
+                done: Some(done),
+            };
+            assert_eq!(now, Some(expected));
+            gated.gate.add_permits(1);
+        }
+        running.await.unwrap().unwrap();
+        assert_eq!(progress.progress(&id), None, "the scan ended");
+
+        let mut sent = Vec::new();
+        while let Ok(nudge) = nudges.try_recv() {
+            if let Nudge::ScanProgress { files, done, .. } = nudge {
+                sent.push((files, done));
+            }
+        }
+        assert_eq!(sent.first(), Some(&(0, None)), "no total while it lists");
     }
 
     /// A path a scan passed while it was ignored is listed again, with that scan's

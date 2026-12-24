@@ -23,6 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::library_config::LibraryConfig;
+use crate::library_scan::ScanProgress;
 use crate::media_file::{self, MediaPathHeld};
 use crate::media_path_choice::{self, MediaPathChoice, MediaPathReason};
 use crate::scan_refusal::{self, ScanRefusal};
@@ -452,6 +453,9 @@ pub struct MediaPathStatus {
     pub effective_methods: Vec<PlacementMethod>,
     /// A scan of it runs now; `last_scan` is the one before.
     pub scanning: bool,
+    /// How far that scan is; absent while none runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<ScanProgress>,
     /// The last scan of the path. Absent until scanned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_scan: Option<LastScan>,
@@ -544,7 +548,7 @@ impl Operation for MediaPathList {
         let mut media_paths = Vec::new();
         for (probe, id) in probes {
             let last_scan = scans.remove(&id).map(LastScan::from);
-            let scanning = self.scanning.contains(&id);
+            let progress = self.scanning.progress(&id);
             let held = by_media_path.remove(&id).unwrap_or_default();
             let refused = match overlaps.remove(&id) {
                 Some(why) => Some(ScanRefusal::overlap(why)),
@@ -570,7 +574,8 @@ impl Operation for MediaPathList {
                     media_path.storage.methods().to_vec()
                 },
                 probe,
-                scanning,
+                scanning: progress.is_some(),
+                progress,
                 last_scan,
                 refused,
                 held,

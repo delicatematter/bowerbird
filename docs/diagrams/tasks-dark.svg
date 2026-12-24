@@ -40,7 +40,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="472" y="69" class="n">may it start?</text>
 <rect x="474" y="82" width="172" height="40" rx="2" class="b"/>
 <text x="560" y="97.5" class="n" text-anchor="middle">a place is free</text>
-<text x="560" y="113.5" class="t" text-anchor="middle">4 in all</text>
+<text x="560" y="113.5" class="t" text-anchor="middle">4, and 8 for scans</text>
 <rect x="474" y="132" width="172" height="40" rx="2" class="b"/>
 <text x="560" y="147.5" class="n" text-anchor="middle">Title is free</text>
 <text x="560" y="163.5" class="t" text-anchor="middle">one at a time</text>

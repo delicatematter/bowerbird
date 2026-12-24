@@ -6,7 +6,7 @@ A Task is one change to one Title or Media path, from a list. A Job is an attemp
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/tasks-dark.svg">
-  <img src="../diagrams/tasks-light.svg" alt="Changes are planned first: a refused one is never queued, the rest become Tasks. The queue takes moves and removals first, then changes that search, then bulk work. A Task starts only when one of four places is free, no Task of its Title runs, no other Task works on files when it does, and fewer than three search when it searches. Otherwise it waits. A running Task ends done or failed by its handler's own rule, and a restart runs it again.">
+  <img src="../diagrams/tasks-light.svg" alt="Changes are planned first: a refused one is never queued, the rest become Tasks. The queue takes moves and removals first, then changes that search, then bulk work. A Task starts only when one of four places is free, or one of eight for a scan, no Task of its Title runs, no other Task works on files when it changes them, and fewer than three search when it searches. Otherwise it waits. A running Task ends done or failed by its handler's own rule, and a restart runs it again.">
 </picture>
 
 The queue itself is simple. It knows the order, the limits and whether a Task is alive. Everything about one kind sits in its handler (`TaskHandler` in `task_handlers.rs`): how it is planned, how it runs, and when it gives up.
@@ -17,7 +17,7 @@ The queue itself is simple. It knows the order, the limits and whether a Task is
 | `title.remove` | first | yes | 10 minutes |
 | `file.keep`, `file.ignore` | first | `file.keep` only | no rule of their own |
 | `title.set_profile`, `title.set_locked`, `file.replace` | second, they search | no | an hour |
-| `media_path.scan` | last, bulk | yes | 10 minutes with no folder or file header read |
+| `media_path.scan` | last, bulk | reads them | 10 minutes with no folder or file header read |
 | `title.refresh` | last, bulk | no | 30 seconds per call to the source |
 | `title.search`, `title.search_missing`, `title.preview` | last, bulk | no | an hour |
 
@@ -44,20 +44,22 @@ Task times come from `TaskClock`: the wall clock at start, moved on by the runti
 A copy stuck in the kernel cannot be stopped from user space. The move stops waiting and removes its copy folder, and the stuck thread writes on into removed files. `TaskClock` lets a test's paused clock drive the marks. A wall-clock jump while running is not followed, which only shifts marks.
 **Revisit if:** a kind needs a restart rule other than queuing again.
 
-### Up to four Tasks at once, one on files and three searching
+### Up to four Tasks at once, one on files and three searching, with scans beside them
 **Chose:** `take_next` starts a queued Task while these hold:
 
-- fewer than 4 run (`PLACES`)
+- fewer than 4 run, scans aside (`PLACES`)
 - its `not_before`, if it has one, is past
 - no Task of its Title runs, and none of its Title comes before it in the order (`waits_behind`)
-- it works on files (`TaskHandler::files`) and no other such Task runs
+- it changes files (`OnFiles::Changes`) and no other such Task and no scan runs
+- it is a scan (`OnFiles::Scans`), fewer than 8 run (`SCANS`), and no Task that changes files runs. While a scan runs or no place is free, a queued change that waits for nothing else holds back every new scan
 - it searches and fewer than 3 such Tasks run (`SEARCHING_PLACES`)
 
 A Task whose stored plan counted no search does not count as searching. One stored with no count does. While three search, `next_queued` reads only Tasks planned with none, through index `task_searches`, so a long list of searching Tasks is never walked.
-**Over:** one at a time; one searching Task at a time; a lane per Tracker; ending a Task at its change and leaving its search to run apart; searching Tasks in every place.
+**Over:** one at a time; one scan at a time; scans in the four places; one searching Task at a time; a lane per Tracker; ending a Task at its change and leaving its search to run apart; searching Tasks in every place.
 **Because:** with one at a time, one Title waiting on a Tracker held up every other Title.
 
-- One Task on files keeps two copies off one disk, and a scan off a half-moved folder.
+- One change of files at a time keeps two copies off one disk. No scan beside it keeps a scan off a half-moved folder.
+- Scans only read, and different Media paths are often different disks, so together they end sooner. In places of their own they never hold up a change of a Title. A change of files waits for the scans that run, not for those queued.
 - The place that searching Tasks leave free lets a move or removal go ahead of many new Profiles.
 - A Task does not know its Trackers before its Jobs start, so lanes per Tracker belong to [the searches](searching.md#searches-wait-per-tracker-off-the-round).
 - One Title's Tasks in order keep a lock and a Profile change, or a move and a removal, from crossing.
@@ -121,7 +123,7 @@ The Library scan is one `media_path.scan` Task per Media path, queued through `E
 
 These stay out of the queue: `title_refresh` of one Title, since it answers with what changed, and the paced lookups of found Titles and of the `title_refresh` Schedule.
 **Over:** one Task for a whole scan; one per folder; a time limit for the whole queue.
-**Because:** a Task per Media path lets a refused path fail alone and a restart resume by path, without storing walk progress per folder. Each one walks every root to follow moved files, so a scan of N paths walks N times. With a few paths that is cheap next to reading headers. A move queued during a scan waits for that scan to end, but not for the scans after it.
+**Because:** a Task per Media path lets a refused path fail alone and a restart resume by path, without storing walk progress per folder. Each one walks every root to follow moved files, so a scan of N paths walks N times. With a few paths that is cheap next to reading headers. A move queued during scans waits for those that run, but not for the scans after them.
 
 A scan's quit rule counts that scan's own reads (`ReadCount`), as a scan called directly can run beside a Task's. A refresh has a limit per call and none on the whole lookup, which may make several calls and wait on the Rate limit. A paused test clock does not move while a blocking thread runs, so tests check these quit rules, not a stuck store.
 **Revisit if:** one Media path's scan often holds up work a person queued. That would need a scan split per folder.

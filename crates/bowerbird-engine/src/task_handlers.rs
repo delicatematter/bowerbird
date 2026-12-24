@@ -47,6 +47,16 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &MediaPathScanTask,
 ];
 
+/// What a kind's Tasks do with the Library's files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OnFiles {
+    Nothing,
+    /// Only reads them: scans of different Media paths run together, in places of their own.
+    Scans,
+    /// Moves or deletes them: one such Task runs at a time, and beside no scan.
+    Changes,
+}
+
 /// Everything about one kind of Task.
 pub(crate) trait TaskHandler: Send + Sync {
     /// `entity.action`, lower case, one dot.
@@ -77,9 +87,9 @@ pub(crate) trait TaskHandler: Send + Sync {
         false
     }
 
-    /// It moves, deletes or scans the Library's files: one such Task runs at a time.
-    fn files(&self) -> bool {
-        false
+    /// What it does with the Library's files.
+    fn files(&self) -> OnFiles {
+        OnFiles::Nothing
     }
 
     /// When added by `task_add`: refused, or its Tasks, each keeping what the plan read. A
@@ -190,8 +200,8 @@ impl TaskHandler for FileMove {
         FILE_MOVE
     }
 
-    fn files(&self) -> bool {
-        true
+    fn files(&self) -> OnFiles {
+        OnFiles::Changes
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
@@ -450,8 +460,8 @@ impl TaskHandler for TitleRemove {
         "title.remove"
     }
 
-    fn files(&self) -> bool {
-        true
+    fn files(&self) -> OnFiles {
+        OnFiles::Changes
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
@@ -762,8 +772,8 @@ impl TaskHandler for FileKeep {
         "file.keep"
     }
 
-    fn files(&self) -> bool {
-        true
+    fn files(&self) -> OnFiles {
+        OnFiles::Changes
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
@@ -1032,8 +1042,8 @@ impl TaskHandler for MediaPathScanTask {
         MEDIA_PATH_SCAN
     }
 
-    fn files(&self) -> bool {
-        true
+    fn files(&self) -> OnFiles {
+        OnFiles::Scans
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {

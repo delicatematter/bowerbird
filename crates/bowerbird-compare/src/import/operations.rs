@@ -19,10 +19,10 @@ use tokio::sync::Mutex;
 
 use crate::import::arr::{ApiKey, Arr, ArrAccess, Listed};
 use crate::import::import_item::{
-    ImportCounts, MediaPaths, SkippedItem, find_files, import_item, want_scope,
+    ImportCounts, MediaPaths, SkipReason, SkippedItem, find_files, import_item, want_scope,
 };
 use crate::import::import_source::ImportSource;
-use crate::import::library_compared::{LibraryCompared, library_compared};
+use crate::import::library_compared::{BroughtIn, LibraryCompared, brought, library_compared};
 use crate::import::monitored::{SourceFile, SourceItem};
 use crate::import::root_folder::{self, RootFolderFound, RootFolders};
 use crate::import::source_profile::{self, Confirmed, ProfileMapped, SourceProfile};
@@ -254,6 +254,8 @@ pub struct ImportState {
     pub running: bool,
     /// So far while running; zero before the first run.
     pub counts: ImportCounts,
+    /// What came from Radarr and Sonarr and is in the Library, so far while running.
+    pub brought: BroughtIn,
     /// The first files under no Media path, as their source gave them.
     pub outside: Vec<String>,
     /// The first films and shows left out, and why; `counts.skipped_by` has the totals.
@@ -265,7 +267,7 @@ pub struct ImportState {
     pub finished_at: Option<String>,
     /// Why the run stopped short, its message led by the input field to fix.
     pub error: Option<OperationError>,
-    /// `import_get` alone: what each Media path misses, beside what Radarr and Sonarr hold.
+    /// `import_get` alone: what each Media path misses, and what is found of Radarr's and Sonarr's.
     /// Null while one runs.
     pub compared: Option<LibraryCompared>,
 }
@@ -852,6 +854,7 @@ impl Shared {
             let mut state = self.state.lock().await;
             for (source, listed) in sources {
                 state.counts.list(source.arr.source(), listed.len());
+                state.brought.of(source.arr.source()).get_or_insert(0);
             }
         }
         self.bus.nudge(Nudge::Import { running: true });
@@ -980,6 +983,11 @@ impl Shared {
             let mut state = self.state.lock().await;
             state.counts.add(&counts);
             state.counts.done += 1;
+            // A Locked one is skipped for its Want alone.
+            if matches!(brought.skipped, None | Some(SkipReason::Locked)) {
+                let source = ImportSource::for_kind(kind);
+                *state.brought.of(source).get_or_insert(0) += 1;
+            }
             let room = LISTED.saturating_sub(state.outside.len());
             state.outside.extend(paths.into_iter().take(room));
             if let Some(reason) = brought.skipped
@@ -1202,15 +1210,17 @@ pub struct ImportGet(Arc<Shared>);
 impl Operation for ImportGet {
     const NAME: &'static str = "import_get";
     const DESCRIPTION: &'static str = "The import running, or the last one since Bowerbird \
-        started: its counts, what it did and why it stopped, if it did. `compared`: what is \
-        missing here, and how much of it Radarr and Sonarr have files for; look at it before the first \
-        Tracker, which starts a search for all of it.";
+        started: its counts, what it did and why it stopped, if it did. `brought`: films and \
+        shows in the Library from Radarr and Sonarr. `compared`: what is missing here; look at it \
+        before the first Tracker, which starts a search for all of it.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ImportState;
 
     async fn call(&self, _: CallContext, _: NoInput) -> Result<ImportState, OperationError> {
         let mut state = self.0.state.lock().await.clone();
+        let kept = self.0.store.call(|connection| brought(connection)).await?;
+        state.brought = state.brought.or_more(kept);
         if let Some(library) = self.0.library_config.library()
             && !state.running
         {

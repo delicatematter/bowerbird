@@ -530,6 +530,15 @@ export type BowerbirdNothing = {
 };
 
 /**
+ * How many of the films Radarr holds, and of the shows Sonarr holds, are in the Library; null for
+ * one no import read.
+ */
+export type BroughtIn = {
+  films: number | null;
+  shows: number | null;
+};
+
+/**
  * Where a new Title goes by its placement rules alone, its files and pick set aside: [`choose`]
  * for it step by step, as Move to's By rules reads it.
  */
@@ -2710,12 +2719,6 @@ export type MediaPathCompared = {
   media_path_id: MediaPathId | null;
   /** Wanted with no file here: what a search for the missing takes. */
   missing: number;
-  /** Of `missing`, those missing in Radarr or Sonarr too. */
-  missing_there: number;
-  /** The first of them, most missing first. */
-  only_here: TitleOnlyHere[];
-  /** How many Titles the rest of `missing` is of. */
-  only_here_titles: number;
   /** Those Radarr or Sonarr has a file for. */
   theirs: number;
 };
@@ -2793,6 +2796,8 @@ export type MediaPathStatus = {
    * has probed this path.
    */
   probe?: MediaPathProbe | null;
+  /** How far that scan is; absent while none runs. */
+  progress?: ScanProgress | null;
   /**
    * Why scans refuse the path: the latest scan's refusal, kept until a scan of it
    * succeeds; or, as the disk is now, an overlap with another Media path or one of
@@ -2942,9 +2947,6 @@ export type OidcButton = "absent" | "disabled" | "enabled";
 
 /** A step of Onboarding, before Complete, which ends it. */
 export type OnboardingStep = "import" | "paths" | "scan" | "client_and_trackers";
-
-/** Why a film or an episode is missing here and not in Radarr or Sonarr. */
-export type OnlyHere = "not_found" | "not_theirs";
 
 /** The one error every surface renders. `hint` is the suggested fix, for agents. */
 export type OperationError = {
@@ -3652,6 +3654,14 @@ export type SaveSearch = {
   seasons: number[];
   /** The Trackers it waits for first; null when it starts at once. */
   waits: NotSearched | null;
+};
+
+/** How far a running scan is. */
+export type ScanProgress = {
+  /** How many of `files` it is done with. Absent until every folder is listed. */
+  done?: number | null;
+  /** The video files found so far; all of them once `done` is there. */
+  files: number;
 };
 
 /** Why a scan refused a Media path, changing nothing in it. */
@@ -4649,19 +4659,6 @@ export type TitleNotSearched = {
   title_id: TitleId;
 };
 
-/** A Title with something missing here that is not missing in Radarr or Sonarr. */
-export type TitleOnlyHere = {
-  cause: OnlyHere;
-  kind: Kind;
-  name: string;
-  /** One for a film, else its episodes. */
-  parts: number;
-  /** The folder or file its files lie at, as Radarr or Sonarr sees it. */
-  path: string | null;
-  title_id: TitleId;
-  year: number | null;
-};
-
 /** One season as `title_get` serves it: its counts and bytes, and its Parts when asked. */
 export type TitleSeason = {
   /** Still airing: taking it out of the Want also stops new episodes. */
@@ -5547,8 +5544,10 @@ export type ImportFolderCheckOutput = {
 };
 
 export type ImportGetOutput = {
+  /** What came from Radarr and Sonarr and is in the Library, so far while running. */
+  brought: BroughtIn;
   /**
-   * `import_get` alone: what each Media path misses, beside what Radarr and Sonarr hold.
+   * `import_get` alone: what each Media path misses, and what is found of Radarr's and Sonarr's.
    * Null while one runs.
    */
   compared: LibraryCompared | null;
@@ -5571,8 +5570,10 @@ export type ImportGetOutput = {
 };
 
 export type ImportRescanOutput = {
+  /** What came from Radarr and Sonarr and is in the Library, so far while running. */
+  brought: BroughtIn;
   /**
-   * `import_get` alone: what each Media path misses, beside what Radarr and Sonarr hold.
+   * `import_get` alone: what each Media path misses, and what is found of Radarr's and Sonarr's.
    * Null while one runs.
    */
   compared: LibraryCompared | null;
@@ -5595,8 +5596,10 @@ export type ImportRescanOutput = {
 };
 
 export type ImportRunOutput = {
+  /** What came from Radarr and Sonarr and is in the Library, so far while running. */
+  brought: BroughtIn;
   /**
-   * `import_get` alone: what each Media path misses, beside what Radarr and Sonarr hold.
+   * `import_get` alone: what each Media path misses, and what is found of Radarr's and Sonarr's.
    * Null while one runs.
    */
   compared: LibraryCompared | null;
@@ -5690,7 +5693,7 @@ export type LibraryIgnoreOutput = {
 };
 
 export type LibraryScanOutput = {
-  /** The Media paths it scans, one at a time, in this order. */
+  /** The Media paths it scans. */
   media_paths: MediaPathId[];
   /** RFC 3339, UTC. */
   started_at: string;
@@ -7937,6 +7940,11 @@ export type Nudge = {
   media_path_id: MediaPathId;
   name: "scan";
   running: boolean;
+} | {
+  done: number | null;
+  files: number;
+  media_path_id: MediaPathId;
+  name: "scan_progress";
 } | {
   name: "import";
   running: boolean;

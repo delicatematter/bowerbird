@@ -730,6 +730,16 @@ export function Bar({ held, fetching }: { held: number; fetching: number }) {
   );
 }
 
+/** How far a counted piece of work is: a short bar, then its numbers in words. Cream while it runs, white once done. */
+export function CountedBar({ share, running = false, words }: { share: number; running?: boolean; words: string }) {
+  return (
+    <span className="counted-bar">
+      <Bar held={running ? 0 : share} fetching={running ? share : 0} />
+      <span className="figure">{words}</span>
+    </span>
+  );
+}
+
 /** One cell per frame; `done` is how far the fetching frames are filled, when known. */
 export function Frames({ frames, done }: { frames: Frame[]; done?: number }) {
   return (

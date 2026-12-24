@@ -1,7 +1,7 @@
 //! Tasks: bulk work, stored and run in the order queued, a bulk kind's after every
-//! other kind's, up to [`PLACES`] at once. Work on files is one Task per file:
-//! a move of a Title is a Task for each of its files. A change runs through its
-//! single-title operation's rules, so it is refused, and behaves in Shadow, as that operation
+//! other kind's, up to [`PLACES`] at once, with up to [`SCANS`] scans beside them. Work on files
+//! is one Task per file: a move of a Title is a Task for each of its files. A change runs through
+//! its single-title operation's rules, so it is refused, and behaves in Shadow, as that operation
 //! does. Why tasks are not Jobs: docs/architecture/tasks.md.
 
 use std::borrow::Cow;
@@ -29,8 +29,8 @@ use crate::job;
 use crate::last_search;
 use crate::moving::MoveMethod;
 use crate::task_handlers::{
-    HANDLERS, TITLE_PREVIEW, TITLE_SEARCH, TITLE_SEARCH_MISSING, TaskHandler, missing_change,
-    search_change,
+    HANDLERS, OnFiles, TITLE_PREVIEW, TITLE_SEARCH, TITLE_SEARCH_MISSING, TaskHandler,
+    missing_change, search_change,
 };
 
 /// Titles marked by [`Engine::queuing`], until dropped.
@@ -62,6 +62,8 @@ const PLACES: usize = 4;
 /// Tasks that search take at most these places, so one is always free for a move, a removal
 /// or a lock.
 const SEARCHING_PLACES: usize = PLACES - 1;
+/// How many scans run at once. They take none of the [`PLACES`].
+const SCANS: usize = 8;
 
 /// A running Task whose alive mark is this old has failed, and its place is free.
 const SILENT_SECONDS: i64 = 30 * 60;
@@ -372,8 +374,10 @@ pub(crate) struct Kinds {
     bulk: Vec<&'static str>,
     /// Those whose run waits on a search of its Title; they run after the other `ahead`.
     searching: Vec<&'static str>,
-    /// Those that work on the Library's files.
-    files: Vec<&'static str>,
+    /// Those that move or delete the Library's files.
+    changing: Vec<&'static str>,
+    /// Those that scan them.
+    scanning: Vec<&'static str>,
 }
 
 impl Kinds {
@@ -393,8 +397,12 @@ impl Kinds {
         self.searching.contains(&task.change.kind.as_str()) && task.searches != Some(0)
     }
 
-    fn on_files(&self, task: &TaskRecord) -> bool {
-        self.files.contains(&task.change.kind.as_str())
+    fn is_changing(&self, task: &TaskRecord) -> bool {
+        self.changing.contains(&task.change.kind.as_str())
+    }
+
+    fn is_scan(&self, task: &TaskRecord) -> bool {
+        self.scanning.contains(&task.change.kind.as_str())
     }
 }
 
@@ -402,7 +410,12 @@ impl Kinds {
 /// place is taken.
 struct Busy {
     titles: BTreeSet<TitleId>,
-    files: bool,
+    /// Every one of [`PLACES`] is taken.
+    full: bool,
+    /// A Task moves or deletes files.
+    changing: bool,
+    /// How many scans run, each of another Media path (`kind_has_task`).
+    scans: usize,
     searching: bool,
 }
 
@@ -412,7 +425,9 @@ impl Busy {
             titles: (running.iter())
                 .filter_map(|task| task.change.title_id.clone())
                 .collect(),
-            files: running.iter().any(|task| kinds.on_files(task)),
+            full: running.iter().filter(|task| !kinds.is_scan(task)).count() >= PLACES,
+            changing: running.iter().any(|task| kinds.is_changing(task)),
+            scans: running.iter().filter(|task| kinds.is_scan(task)).count(),
             searching: (running
                 .iter()
                 .filter(|task| kinds.is_searching(task))
@@ -679,12 +694,14 @@ pub(crate) fn decoded(
 
 /// The run's oldest queued Task that may start, taking kinds that are not bulk and wait on
 /// no search first, then those that wait on one, then bulk kinds ([`Kinds::group`]); each
-/// group in the order queued, an index walk per kind. A file kind is not walked while a Task
-/// on files runs. While every searching place is taken, a searching kind's walk reads only Tasks
-/// planned with no search (index `task_searches`). A Task whose `not_before` is after `now` is
-/// not read, and holds nothing. A Task passed over holds its Title, and
-/// so does an earlier Task of the Title left unread, so a Title's Tasks start in the order
-/// taken.
+/// group in the order queued, an index walk per kind. A kind that changes files is not walked
+/// while a Task on files runs, a scan while one changes them or [`SCANS`] run. While a scan runs
+/// or every place is taken, a change that waits holds back every new scan, so scans never keep it
+/// waiting in turn. While every place
+/// is taken only scans are walked. While every searching place is taken, a searching kind's walk
+/// reads only Tasks planned with no search (index `task_searches`). A Task whose `not_before` is
+/// after `now` is not read, and holds nothing. A Task passed over holds its Title, and so does an
+/// earlier Task of the Title left unread, so a Title's Tasks start in the order taken.
 fn next_queued(
     connection: &Connection,
     kinds: &Kinds,
@@ -693,8 +710,18 @@ fn next_queued(
     now: i64,
 ) -> Result<Option<TaskRecord>, StoreError> {
     let now = date::timestamp(now);
+    let scans_run = busy.scans > 0;
+    let no_scan = busy.changing
+        || busy.scans >= SCANS
+        || ((scans_run || busy.full) && change_waits(connection, kinds, run, busy, &now)?);
     let (held, walking): (Vec<&str>, Vec<&str>) = (kinds.ahead.iter().chain(&kinds.bulk))
-        .partition(|kind| busy.files && kinds.files.contains(kind));
+        .partition(|kind| {
+            if kinds.scanning.contains(kind) {
+                no_scan
+            } else {
+                busy.full || (kinds.changing.contains(kind) && (busy.changing || scans_run))
+            }
+        });
     let unsearched = |kind: &str| busy.searching && kinds.searching.contains(&kind);
     let unread: Vec<&str> = (held.iter().copied())
         .chain(walking.iter().copied().filter(|kind| unsearched(kind)))
@@ -747,6 +774,28 @@ fn next_queued(
         }
     }
     Ok(None)
+}
+
+/// Whether a Task that changes files waits only for the scans that run or for a place: queued, and
+/// no Task of its Title runs.
+fn change_waits(
+    connection: &Connection,
+    kinds: &Kinds,
+    run: &TaskId,
+    busy: &Busy,
+    now: &str,
+) -> Result<bool, StoreError> {
+    let changing = serde_json::to_string(&kinds.changing)?;
+    let titles = serde_json::to_string(&busy.titles)?;
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM task WHERE run = ?1
+             AND json_extract(body, '$.state') = 'queued'
+             AND json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?2))
+             AND json_extract(body, '$.change.title_id') NOT IN (SELECT value FROM json_each(?3))
+             AND coalesce(json_extract(body, '$.not_before'), '') <= ?4)",
+        params![run.as_str(), changing, titles, now],
+        |row| row.get(0),
+    )?)
 }
 
 /// Whether a queued Task of `task`'s Title in an `unread` kind comes before it in the order
@@ -923,8 +972,8 @@ fn read(connection: &Connection, id: &TaskId) -> Result<(TaskId, TaskRecord), St
 }
 
 /// The next queued Task that may start, now running and marked alive at `now`; none while
-/// every place is taken. A running Task whose alive mark is [`SILENT_SECONDS`] old fails
-/// first and frees its place.
+/// every place is taken, scans aside. A running Task whose alive mark is [`SILENT_SECONDS`] old
+/// fails first and frees its place.
 fn take_next(
     connection: &mut Connection,
     kinds: &Kinds,
@@ -945,10 +994,6 @@ fn take_next(
         } else {
             running.push(task);
         }
-    }
-    if running.len() >= PLACES {
-        transaction.commit()?;
-        return Ok(None);
     }
     let mut busy = Busy::of(kinds, &running);
     let Some(mut task) = next_queued(&transaction, kinds, &run, &mut busy, now)? else {
@@ -1219,7 +1264,11 @@ impl Engine {
             searching: (handlers.clone().filter(|handler| handler.searches()))
                 .map(|handler| handler.kind())
                 .collect(),
-            files: (handlers.filter(|handler| handler.files()))
+            changing: (handlers.clone())
+                .filter(|handler| handler.files() == OnFiles::Changes)
+                .map(|handler| handler.kind())
+                .collect(),
+            scanning: (handlers.filter(|handler| handler.files() == OnFiles::Scans))
                 .map(|handler| handler.kind())
                 .collect(),
         }
@@ -1379,8 +1428,8 @@ impl Engine {
             .await?)
     }
 
-    /// Runs queued Tasks, up to [`PLACES`] at once, until none is left that may start and none
-    /// this call started runs.
+    /// Runs queued Tasks, up to [`PLACES`] and [`SCANS`] at once, until none is left that may
+    /// start and none this call started runs.
     pub async fn run_tasks(&self) {
         let mut working = tokio::task::JoinSet::new();
         loop {
@@ -1961,7 +2010,8 @@ mod tests {
                     ahead: vec!["title.remove"],
                     bulk: Vec::new(),
                     searching: Vec::new(),
-                    files: vec!["title.remove"],
+                    changing: vec!["title.remove"],
+                    scanning: Vec::new(),
                 };
                 queue(c, &kinds, &tasks)?;
                 let one = Limit::try_from(1).unwrap();
@@ -2029,7 +2079,8 @@ mod tests {
                     ahead: vec![SET],
                     bulk: Vec::new(),
                     searching: vec![SET],
-                    files: Vec::new(),
+                    changing: Vec::new(),
+                    scanning: Vec::new(),
                 };
                 queue(c, &kinds, &tasks)?;
                 for title_id in first {
@@ -2051,7 +2102,7 @@ mod tests {
     /// A kind made only for these tests: each Task waits for a permit, then ends done.
     struct Probe {
         kind: &'static str,
-        files: bool,
+        files: OnFiles,
         started: tokio::sync::Notify,
         permits: tokio::sync::Semaphore,
         /// Its Tasks running now, and the most that ever ran at once.
@@ -2064,8 +2115,11 @@ mod tests {
     /// A probe kind that works on files.
     const FILE_PROBE: &str = "probe.files";
 
+    /// A probe kind that scans a Media path.
+    const SCAN_PROBE: &str = "probe.scan";
+
     impl Probe {
-        fn leaked(kind: &'static str, files: bool) -> &'static Self {
+        fn leaked(kind: &'static str, files: OnFiles) -> &'static Self {
             Box::leak(Box::new(Self {
                 kind,
                 files,
@@ -2082,8 +2136,16 @@ mod tests {
             self.kind
         }
 
-        fn files(&self) -> bool {
+        fn files(&self) -> OnFiles {
             self.files
+        }
+
+        fn bulk(&self) -> bool {
+            self.files == OnFiles::Scans
+        }
+
+        fn added(&self) -> bool {
+            true
         }
 
         fn schema(&self, _: &mut SchemaGenerator) -> Schema {
@@ -2115,22 +2177,35 @@ mod tests {
         }
     }
 
+    fn scan_of(media_path_id: &str) -> TaskChange {
+        TaskChange {
+            kind: SCAN_PROBE.into(),
+            title_id: None,
+            fields: Map::from_iter([("media_path_id".into(), json!(media_path_id))]),
+        }
+    }
+
     struct Probed {
         held: crate::moving::testing::Held,
         probe: &'static Probe,
         file_probe: &'static Probe,
+        scan_probe: &'static Probe,
     }
 
     async fn probed() -> Probed {
         let mut held = crate::moving::testing::held().await;
-        let (probe, file_probe) = (Probe::leaked(PROBE, false), Probe::leaked(FILE_PROBE, true));
+        let probe = Probe::leaked(PROBE, OnFiles::Nothing);
+        let file_probe = Probe::leaked(FILE_PROBE, OnFiles::Changes);
+        let scan_probe = Probe::leaked(SCAN_PROBE, OnFiles::Scans);
         let handlers = &mut Arc::get_mut(&mut held.engine.inner).unwrap().task_handlers;
         handlers.push(probe);
         handlers.push(file_probe);
+        handlers.push(scan_probe);
         Probed {
             held,
             probe,
             file_probe,
+            scan_probe,
         }
     }
 
@@ -2190,6 +2265,22 @@ mod tests {
             assert!(added.iter().all(|a| a.task_ids.len() == 1), "{added:?}");
         }
 
+        /// Queues a scan of each Media path, in this order.
+        async fn add_scans(&self, media_path_ids: &[&str]) {
+            let changes = (media_path_ids.iter()).map(|id| scan_of(id)).collect();
+            let added = self
+                .engine()
+                .add_tasks(changes, "ada".into(), false, true)
+                .await;
+            assert!(added.unwrap().iter().all(|a| a.task_ids.len() == 1));
+        }
+
+        /// The listed Tasks' states, in the order queued, once every Task that can start has.
+        async fn settled_states(&self) -> Vec<TaskState> {
+            let settled = self.settled().await;
+            settled.into_iter().map(|(_, state)| state).collect()
+        }
+
         /// The listed Tasks' names and states, in the order queued, once every Task that
         /// can start has.
         async fn settled(&self) -> Vec<(String, TaskState)> {
@@ -2204,6 +2295,7 @@ mod tests {
         fn release(&self) {
             self.probe.permits.add_permits(100);
             self.file_probe.permits.add_permits(100);
+            self.scan_probe.permits.add_permits(100);
         }
 
         /// The listed Tasks in the order queued; the list puts running ones first.
@@ -2535,6 +2627,98 @@ mod tests {
                 .iter()
                 .all(|(state, _)| *state == Done)
         );
+    }
+
+    /// Nine scans and five other Tasks: eight scans run beside four others, so scans take no
+    /// place of theirs. A Media path that has a scan gets no second one.
+    #[tokio::test(start_paused = true)]
+    async fn scans_of_different_media_paths_run_together_in_places_of_their_own() {
+        let probed = probed().await;
+        let mut titles = Vec::new();
+        for name in ["Amber", "Birch", "Cedar", "Dune", "Elm"] {
+            titles.push(probed.title(name).await);
+        }
+        probed
+            .add_scans(&["a", "b", "c", "d", "e", "f", "g", "h", "i"])
+            .await;
+        let engine = probed.engine().clone();
+        let worker = tokio::spawn(async move { engine.run_tasks().await });
+        let states = probed.settled_states().await;
+        assert_eq!(states[..8], [Running; 8]);
+        assert_eq!(states[8], Queued, "the ninth Media path");
+        // Queued once the scans run, so a scan's place would be missed.
+        let tasks: Vec<(&str, &TitleId)> = titles.iter().map(|id| (PROBE, id)).collect();
+        probed.add_each(&tasks).await;
+        let states = probed.settled_states().await;
+        assert_eq!(states[9..], [Running, Running, Running, Running, Queued]);
+        let kinds = probed.engine().kinds();
+        let again = TaskRecord::new(scan_of("a"), "ada");
+        let queued = (probed.held.store)
+            .call(move |c| queue(c, &kinds, &[again]))
+            .await;
+        assert!(queued.unwrap().is_empty(), "a is scanned already");
+
+        probed.release();
+        worker.await.unwrap();
+        assert_eq!(probed.scan_probe.most.load(Ordering::SeqCst), 8);
+        assert_eq!(probed.probe.most.load(Ordering::SeqCst), 4);
+        assert!(probed.settled_states().await.iter().all(|s| *s == Done));
+    }
+
+    /// A change of files waits for the scan that runs and goes before the scan queued ahead of
+    /// it, which then waits for the change. It also does while every place is taken.
+    #[tokio::test(start_paused = true)]
+    async fn a_change_of_files_runs_beside_no_scan_and_before_the_next() {
+        let probed = probed().await;
+        let amber = probed.title("Amber").await;
+        probed.add_scans(&["a"]).await;
+        let engine = probed.engine().clone();
+        let worker = tokio::spawn(async move { engine.run_tasks().await });
+        assert_eq!(probed.settled_states().await, [Running]);
+
+        let kinds = probed.engine().kinds();
+        let scan = TaskRecord::new(scan_of("b"), "ada");
+        let mut change = TaskRecord::new(probed.change(FILE_PROBE), "ada");
+        change.change.title_id = Some(amber);
+        let next = [scan, change];
+        (probed.held.store)
+            .call(move |c| queue(c, &kinds, &next).map(|_| ()))
+            .await
+            .unwrap();
+        probed.engine().inner.tasks.notify_one();
+        assert_eq!(probed.settled_states().await, [Running, Queued, Queued]);
+
+        probed.scan_probe.permits.add_permits(1);
+        assert_eq!(probed.settled_states().await, [Done, Queued, Running]);
+        probed.file_probe.permits.add_permits(1);
+        assert_eq!(probed.settled_states().await, [Done, Running, Done]);
+
+        let mut titles = Vec::new();
+        for name in ["Birch", "Cedar", "Dogwood", "Elm", "Fir"] {
+            titles.push(probed.title(name).await);
+        }
+        let [others @ .., changed] = &titles[..] else {
+            unreachable!()
+        };
+        let tasks: Vec<(&str, &TitleId)> = others.iter().map(|id| (PROBE, id)).collect();
+        probed.add_each(&tasks).await;
+        assert_eq!(probed.settled_states().await[3..], [Running; 4]);
+        probed.add_each(&[(FILE_PROBE, changed)]).await;
+        probed.add_scans(&["c"]).await;
+        let states = probed.settled_states().await;
+        assert_eq!(
+            states[7..],
+            [Queued, Queued],
+            "beside a scan, no place free"
+        );
+        probed.scan_probe.permits.add_permits(1);
+        let states = probed.settled_states().await;
+        assert_eq!(states[7..], [Queued, Queued], "no scan runs, no place free");
+        probed.probe.permits.add_permits(1);
+        let states = probed.settled_states().await;
+        assert_eq!(states[7..], [Running, Queued], "a place is free");
+        probed.release();
+        worker.await.unwrap();
     }
 
     /// A Title's second Task waits for its first, and a Title whose Task waits on the

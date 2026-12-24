@@ -8519,54 +8519,56 @@ button.bin-button:active {
   }
 }
 
-/* Two or three lines, so nine columns fit a laptop. */
-.scan-table th {
-  white-space: normal;
-  vertical-align: bottom;
+/* Setup's Scan step: two Media paths to a line where both fit whole, an odd last one at the left. */
+.scan-paths {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 36rem), 1fr));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line-faint);
 }
-
-/* Setup's Scan table has nine columns: under 64rem each row is a line of labeled numbers under its name, until a phone's
- * stacked card. */
-@media (45rem < width < 64rem) {
-  .scan-table,
-  .scan-table > tbody {
-    display: block;
+.scan-paths > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  gap: var(--space-3) var(--space-6);
+  align-items: center;
+  min-height: 58px;
+  /* The panel cuts the line over its first row. */
+  margin-top: -1px;
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--line-faint);
+}
+.scan-paths > li:hover {
+  background: var(--row-hover);
+}
+.scan-refused {
+  display: grid;
+  gap: var(--space-5);
+  justify-items: start;
+}
+/* As tall as the Scan button it takes the place of. */
+.scan-refused > .counted-bar {
+  min-height: var(--control);
+}
+.counted-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+.counted-bar > .bar {
+  flex: 0 0 140px;
+  height: 8px;
+  padding: 0;
+}
+@media (max-width: 45rem) {
+  .scan-paths > li {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .scan-table > :is(colgroup, thead) {
-    display: none;
-  }
-  .scan-table > tbody > tr:not(.more) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-7);
-    padding: var(--space-4) var(--space-5);
-    border-top: 1px solid var(--line-faint);
-    background: var(--row-paint);
-  }
-  .scan-table > tbody > tr:not(.more) > td {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-3);
-    width: auto;
-    height: auto;
-    padding: 0;
-    border: 0;
-    background: none;
-    order: 2;
-  }
-  .scan-table > tbody > tr:not(.more) > td:first-child {
-    flex: 1 1 calc(100% - 4rem);
-    order: 0;
-  }
-  .scan-table > tbody > tr:not(.more) > td.row-actions {
-    order: 1;
-  }
-  .scan-table > tbody > tr:not(.more) > td:empty {
-    display: none;
-  }
-  .scan-table > tbody > tr:not(.more) > td[data-label]::before {
-    content: attr(data-label);
-    color: var(--faint);
-  }
+}
+.saved-paths {
+  margin-top: var(--space-7);
 }
