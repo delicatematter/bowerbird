@@ -3928,7 +3928,8 @@ span.nowrap {
   box-shadow: 0 0 0 1px var(--line-faint);
 }
 
-.media-tray {
+.media-tray,
+.media-copies {
   margin-bottom: var(--space-6);
 }
 

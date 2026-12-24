@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { folderAsked, lookedAsked } from "../src/folder-mark.ts";
+import { downloadsAsked, folderAsked, lookedAsked } from "../src/folder-mark.ts";
 
-const found = { folder: true };
+const found = { folder: true, copies: false };
 const probe = { filesystem: "ext4", methods: [], fell_back: [] };
 const ok = (check: Parameters<typeof folderAsked>[1], saved = false) => {
   const asked = folderAsked("/media", check, saved);
@@ -23,12 +23,12 @@ test("a folder has no mark until one is given, a spinner until its check answers
 
 test("a folder that is missing, read-only or not checked has a cross with its reason", () => {
   for (const check of [
-    { folder: false },
-    { folder: false, error: "no folder there" },
-    { folder: false, failed: true, error: "no answer" },
-    { folder: true, error: "disk fault" },
-    { folder: true, found: { ...probe, read_only: true } },
-    { folder: true, save_path_unknown: "no answer" },
+    { folder: false, copies: false },
+    { folder: false, copies: false, error: "no folder there" },
+    { folder: false, copies: false, failed: true, error: "no answer" },
+    { folder: true, copies: false, error: "disk fault" },
+    { folder: true, copies: false, found: { ...probe, read_only: true } },
+    { folder: true, copies: false, save_path_unknown: "no answer" },
   ]) {
     assert.equal(ok(check), false, JSON.stringify(check));
     assert.ok(reasoned(check), JSON.stringify(check));
@@ -36,9 +36,9 @@ test("a folder that is missing, read-only or not checked has a cross with its re
 });
 
 test("an overlap is a cross whose reason the field says, and a saved folder is not held against itself", () => {
-  assert.deepEqual(folderAsked("/media", { folder: true, overlaps: "overlaps films" }, false), { ok: false });
-  assert.equal(ok({ folder: true, overlaps: "overlaps films" }, true), true);
-  assert.equal(ok({ folder: true, save_path_unknown: "no answer" }, true), true);
+  assert.deepEqual(folderAsked("/media", { folder: true, copies: false, overlaps: "overlaps films" }, false), { ok: false });
+  assert.equal(ok({ folder: true, copies: false, overlaps: "overlaps films" }, true), true);
+  assert.equal(ok({ folder: true, copies: false, save_path_unknown: "no answer" }, true), true);
 });
 
 test("a folder said to be one of Radarr's has a check only once it is looked at and nothing refused it", () => {
@@ -47,4 +47,18 @@ test("a folder said to be one of Radarr's has a check only once it is looked at 
   assert.deepEqual(lookedAsked("/media", { refused: null }, false), { ok: true });
   assert.deepEqual(lookedAsked("/media", { refused: "holds none of its files" }, false), { ok: false });
   assert.deepEqual(lookedAsked("/media", { refused: null }, true), { ok: false }, "Next refused it");
+});
+
+test("a download folder has a check only once its own check and the copy check both passed", () => {
+  assert.equal(downloadsAsked("", undefined, true), undefined);
+  assert.equal(downloadsAsked("/downloads", undefined, false), "asking");
+  assert.equal(downloadsAsked("/downloads", found, undefined), "asking");
+  assert.deepEqual(downloadsAsked("/downloads", found, false), { ok: true });
+});
+
+test("a download folder has a cross with a reason when files would be copied, and keeps its own check's cross", () => {
+  const copied = downloadsAsked("/downloads", found, true);
+  assert.ok(typeof copied === "object" && !copied.ok && copied.reason);
+  const missing = { folder: false, copies: false };
+  assert.deepEqual(downloadsAsked("/downloads", missing, undefined), folderAsked("/downloads", missing, false));
 });

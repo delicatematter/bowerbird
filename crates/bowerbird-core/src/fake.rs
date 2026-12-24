@@ -16,9 +16,9 @@ use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
     DownloadFigures, DownloadFile, DownloadFiles, DownloadState, FeedPage, FetchedLink,
-    IndexerProtocol, MetadataSource, PageToken, Placed, PlacementMethod, Placer, Processed,
-    Processor, ReadFailure, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery,
-    TorrentFile,
+    IndexerProtocol, MetadataSource, PageToken, Placed, PlacedAs, PlacementMethod, Placer,
+    Processed, Processor, ReadFailure, RemoveFiles, SearchQuery, SourcePath, TitleMetadata,
+    TitleQuery, TorrentFile,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -697,8 +697,12 @@ impl DownloadClient for FakeDownloadClient {
         &'a self,
         folder: Option<&'a Path>,
     ) -> BoxFuture<'a, Result<Option<PathBuf>, OperationError>> {
-        let own = folder.map(Path::to_owned);
-        future::ready(Ok(own.or_else(|| lock(&self.downloads).save_path.clone()))).boxed()
+        if let Some(folder) = folder {
+            return future::ready(Ok(Some(folder.to_owned()))).boxed();
+        }
+        let downloads = lock(&self.downloads);
+        let answer = (downloads.down.clone()).map_or(Ok(downloads.save_path.clone()), Err);
+        future::ready(answer).boxed()
     }
 
     fn why_stuck<'a>(
@@ -797,6 +801,8 @@ pub struct FakePlacer {
     probed: Mutex<Vec<std::path::PathBuf>>,
     held: Mutex<Option<(std::path::PathBuf, HeldProbe)>>,
     bytes: Mutex<u64>,
+    copies: Mutex<HashMap<std::path::PathBuf, PlacedAs>>,
+    checked: Mutex<Vec<(std::path::PathBuf, std::path::PathBuf)>>,
 }
 
 /// One folder's probe, held by [`FakePlacer::hold_probe`].
@@ -823,6 +829,16 @@ impl FakePlacer {
     /// The folders probed so far, in order.
     pub fn probed(&self) -> Vec<std::path::PathBuf> {
         lock(&self.probed).clone()
+    }
+
+    /// What each later copy check into `dir` finds; a hard link until set.
+    pub fn place_as(&self, dir: std::path::PathBuf, placed: PlacedAs) {
+        lock(&self.copies).insert(dir, placed);
+    }
+
+    /// The copy checks since the last call, each the two folders, in order.
+    pub fn take_checked(&self) -> Vec<(std::path::PathBuf, std::path::PathBuf)> {
+        std::mem::take(&mut lock(&self.checked))
     }
 
     /// The size each later placement reports.
@@ -861,10 +877,21 @@ impl Placer for FakePlacer {
         lock(&self.destinations).push(destination);
         future::ready(Ok(Placed {
             method: PlacementMethod::Copy,
+            placed_as: PlacedAs::Copy,
             bytes: *lock(&self.bytes),
             fell_back: Vec::new(),
         }))
         .boxed()
+    }
+
+    fn check_copy(
+        &self,
+        from: std::path::PathBuf,
+        into: std::path::PathBuf,
+    ) -> BoxFuture<'_, Result<PlacedAs, OperationError>> {
+        let placed = (lock(&self.copies).get(&into).copied()).unwrap_or(PlacedAs::HardLink);
+        lock(&self.checked).push((from, into));
+        future::ready(Ok(placed)).boxed()
     }
 
     fn probe(

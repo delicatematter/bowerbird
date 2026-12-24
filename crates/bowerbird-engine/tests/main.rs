@@ -12,6 +12,7 @@ mod choice_readers;
 mod choosing;
 mod client;
 mod common;
+mod copy_checks;
 mod double_episodes;
 mod download_faults;
 mod download_folders;

@@ -118,7 +118,7 @@ const mediaPath = (id: string, placement: PlacementRule[]): MediaPathStatus => (
   default_for: id === "movies" ? ["film"] : id === "series" ? ["show"] : [],
   held: id === "series" ? { bytes: 0, files: 412, titles: 44, films: 0, shows: 44 } : { bytes: 0, files: 90, titles: 90, films: 90, shows: 0 },
   read_only: false,
-  remove_refused: [],
+  remove_refused: [], copies: false,
   scanning: false,
 });
 

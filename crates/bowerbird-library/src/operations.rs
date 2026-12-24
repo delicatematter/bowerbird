@@ -39,6 +39,7 @@ pub fn register(
             statting: statting.clone(),
             remove_refused_of: remove_refused_of.clone(),
             scanning: scan.scanning(),
+            copy_checks: scan.copy_checks().clone(),
         })?
         .register(FolderList)?
         .register(scan.unmatched(facts_of))?

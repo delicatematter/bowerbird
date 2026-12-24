@@ -450,6 +450,9 @@ pub struct MediaPathStatus {
     pub probe: Option<MediaPathProbe>,
     /// The probe found it read-only: nothing can be placed there.
     pub read_only: bool,
+    /// Files are copied here from its download folder, so each takes its space twice. False also
+    /// until the copy check has an answer.
+    pub copies: bool,
     /// A scan of it runs now; `last_scan` is the one before.
     pub scanning: bool,
     /// How far that scan is; absent while none runs.
@@ -480,6 +483,7 @@ pub struct MediaPathList {
     pub(crate) statting: crate::gauges::Statting,
     pub(crate) remove_refused_of: bowerbird_core::RemoveRefusedOf<MediaPathId>,
     pub(crate) scanning: crate::library_scan::Scanning,
+    pub(crate) copy_checks: crate::copy_checks::CopyChecks,
 }
 
 impl Operation for MediaPathList {
@@ -569,6 +573,7 @@ impl Operation for MediaPathList {
                 remove_refused: remove_refused.remove(&media_path.id).unwrap_or_default(),
                 read_only,
                 probe,
+                copies: self.copy_checks.copies(&media_path.id),
                 scanning: progress.is_some(),
                 progress,
                 last_scan,

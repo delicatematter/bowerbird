@@ -3,6 +3,7 @@
 //! Title and Tag operations.
 
 mod absent;
+pub mod copy_checks;
 pub mod doctor;
 mod episode_matcher;
 pub mod file_longer;

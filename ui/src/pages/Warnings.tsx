@@ -23,6 +23,7 @@ import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
 import { AskDelete } from "../delete";
 import type { LiveMessage } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
+import { Help } from "../help";
 import { useFocusBack } from "../panel";
 import { ProfileSelect } from "../profile-select";
 import { pickAtParts } from "../release-pick";
@@ -253,6 +254,13 @@ function Found({ warning }: { warning: WarningDetail }) {
         <ReasonValue warning={warning} />
       </>
     );
+  if (warning.kind === "files_copied")
+    return (
+      <>
+        {FILES_COPIED}
+        <Help tip="storage.copies" about={FILES_COPIED} />
+      </>
+    );
   if (warning.titles && warning.titles.length > 0)
     return (
       <>
@@ -299,6 +307,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
     );
   }
   if (warning.kind === "oidc_allows_no_one") return <Link to={`/settings/account?key=${ALLOWED_EMAILS}`}>{OIDC_SIGN_IN}</Link>;
+  if (warning.kind === "files_copied") return <Link to="/settings/storage">{warning.paths.join(", ")}</Link>;
   if (warning.kind === "not_imported") return <Link to={IMPORT_TAB}>{notImportedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
@@ -313,6 +322,9 @@ const PASSWORD_SIGN_IN = "Password sign-in";
 const PATHS_SHOWN = 20;
 
 const IMPORT_TAB = "/?unmatched";
+
+/** What a `files_copied` found in the Media paths it names. */
+const FILES_COPIED = "Files take their space twice";
 
 /** A `not_imported`'s subject: how many paths wait. */
 const notImportedWords = (warning: Warning) => countOf(warning.paths.length, "path");
@@ -648,6 +660,7 @@ function aboutWords(warning: Warning, names: Names): string {
   if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;
+  if (warning.kind === "files_copied") return warning.paths.join(", ");
   if (warning.kind === "not_imported") return notImportedWords(warning);
   if (warning.kind === "password_sign_in") return PASSWORD_SIGN_IN;
   if (warning.kind === "oidc_allows_no_one") return OIDC_SIGN_IN;

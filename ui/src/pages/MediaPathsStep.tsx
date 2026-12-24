@@ -56,7 +56,8 @@ function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved
   const next = useStepNext(onNext);
   const paths = entriesOf(edited ?? filledIn);
   const ids = paths.map((one) => one.id);
-  const { checks, recheck } = useFolderCheck(paths.map((one) => one.path), (folder) => paths.find((one) => one.path === folder)?.id);
+  const at = (folder: string) => paths.find((one) => one.path === folder);
+  const { checks, recheck, copiesInto } = useFolderCheck(paths.map((one) => one.path), (folder) => at(folder)?.id, false, (folder) => at(folder)?.downloads ?? "");
   const item = edited ?? filledIn;
   const held = edited || filled ? { item, from: filledIn, onChange: (now: Record<string, unknown>) => (setRefused([]), setEdited(now)) } : undefined;
   const changed = libraryChanges(filledIn, item).count;
@@ -69,6 +70,7 @@ function Paths({ arr, saved, onSaved, onNext, onRemoved, skip }: Props & { saved
     const overlap = overlapOf(checks[path], false);
     const errors = [...new Set([...(overlap ? [overlap] : []), ...errorsOf(id).map((error) => error.message)])];
     return {
+      copies: copiesInto(path),
       state: <FolderMark folder={path} check={checks[path]} saved={false} />,
       theirs: theirs.length > 0 ? theirs.map((root) => <Theirs key={`${root.source} ${root.path}`} root={root} folder={path} />) : undefined,
       refused: errors.length > 0 ? errors.map((error) => <FieldError key={error}>{error}</FieldError>) : undefined,

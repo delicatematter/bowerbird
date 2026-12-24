@@ -14,9 +14,9 @@ use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
     DownloadClient, DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress, DownloadState,
     EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol, NameChecks,
-    Picture, Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath,
-    StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread, cannot_read, past_the_cache,
-    unchecked,
+    Picture, Placed, PlacedAs, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery,
+    SourcePath, StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread, cannot_read,
+    past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -29,6 +29,7 @@ use bowerbird_core::{
     Percent, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken,
     Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
+use bowerbird_library::copy_checks::CopyCheck;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::{Header, PartOnDisk};
 use bowerbird_library::{
@@ -356,7 +357,7 @@ pub struct FolderCheck {
     /// A folder is there.
     pub folder: bool,
     /// What placing a file there can do, as `media_path_list` shows a Media path's probe.
-    /// Absent with no folder, and in Shadow, which writes nothing there.
+    /// Absent with no folder, and in Shadow, which does not probe.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub found: Option<bowerbird_core::plugin::StorageProbe>,
     /// Why there is no folder, or why the probe could not write there.
@@ -371,6 +372,8 @@ pub struct FolderCheck {
     /// is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub save_path_unknown: Option<String>,
+    /// Files would be copied here from `download_folder`, so each takes its space twice.
+    pub copies: bool,
 }
 
 async fn folder_exists(path: &Path) -> bool {
@@ -746,7 +749,13 @@ impl Engine {
 
     /// Whether `path` is a folder and, outside Shadow, what placing a file there can do: the
     /// probe `media_path_list` serves, recorded nowhere. Its files are removed after it.
-    pub async fn check_folder(&self, path: PathBuf, moving: Option<MediaPathId>) -> FolderCheck {
+    /// `own`: its `download_folder`, when it has one.
+    pub async fn check_folder(
+        &self,
+        path: PathBuf,
+        moving: Option<MediaPathId>,
+        own: Option<PathBuf>,
+    ) -> FolderCheck {
         if !path.is_absolute() {
             return FolderCheck {
                 error: Some(format!(
@@ -776,20 +785,110 @@ impl Engine {
             };
         }
         let (found, error) = if self.probes() {
-            match self.inner.plugins.placer.probe(path).await {
+            match self.inner.plugins.placer.probe(path.clone()).await {
                 Ok(found) => (Some(found), None),
                 Err(error) => (None, Some(error.message)),
             }
         } else {
             (None, None)
         };
+        let writable = error.is_none() && found.as_ref().is_none_or(|found| !found.read_only);
+        let own = own.filter(|own| !own.as_os_str().is_empty());
+        let copies = writable
+            && match self.saved_in(own.as_deref()).await {
+                Ok(Some(folder)) => self.check_copy(&folder, &path).await == Some(PlacedAs::Copy),
+                Ok(None) | Err(_) => false,
+            };
         FolderCheck {
             folder: true,
             found,
             error,
             overlaps: None,
             save_path_unknown,
+            copies,
         }
+    }
+
+    /// The local folder downloads with this `download_folder` are saved in, the client's own
+    /// without one; `None` with no client.
+    async fn saved_in(&self, own: Option<&Path>) -> Result<Option<PathBuf>, OperationError> {
+        match (self.inner.plugins.download_client)() {
+            Some(client) => client.save_path(own).await,
+            None => Ok(None),
+        }
+    }
+
+    /// `None` when a folder cannot be written.
+    async fn check_copy(&self, folder: &Path, path: &Path) -> Option<PlacedAs> {
+        let placer = &self.inner.plugins.placer;
+        match placer.check_copy(folder.to_owned(), path.to_owned()).await {
+            Ok(placed) => Some(placed),
+            Err(error) => {
+                tracing::info!(download_folder = %folder.display(), path = %path.display(), %error,
+                    "a copy check could not place its file");
+                None
+            }
+        }
+    }
+
+    /// Checks each Media path whose folder and download folder were not checked yet, in Shadow
+    /// too, and keeps the `files_copied` Warning in step. `raise`: a start's, which may open it.
+    /// Whether the client answered for each: false is asked again.
+    pub async fn check_copies(&self, raise: bool) -> Result<bool, StoreError> {
+        let Some(library) = self.inner.library_config.library() else {
+            return Ok(true);
+        };
+        let checks = self.inner.scan.copy_checks();
+        let mut answered = true;
+        let mut changed = checks.retain(&library);
+        for media_path in &library.media_paths {
+            let (id, path) = (&media_path.id, &media_path.path);
+            let folder = match self.saved_in(media_path.own_download_folder()).await {
+                Ok(Some(folder)) => folder,
+                Ok(None) => {
+                    changed |= checks.remove(id);
+                    continue;
+                }
+                // It is only away: what was found stands.
+                Err(_) => {
+                    answered = false;
+                    continue;
+                }
+            };
+            if checks.has(id, path, &folder) {
+                continue;
+            }
+            changed |= checks.remove(id);
+            if !folder_exists(path).await || !self.probe_writes(&library, media_path).await? {
+                continue;
+            }
+            let found = CopyCheck {
+                path: path.clone(),
+                placed: self.check_copy(&folder, path).await,
+                download_folder: folder,
+            };
+            checks.set(id.clone(), found);
+            changed = true;
+        }
+        if changed {
+            self.inner.bus.nudge(Nudge::CopyCheck);
+        }
+        if changed || raise {
+            let copying = checks.copying();
+            let raise = raise && answered;
+            let logged = (self.inner.store)
+                .call(move |c| {
+                    let transaction = c.transaction()?;
+                    let logged = warning::files_copied(&transaction, &copying, raise)?;
+                    transaction.commit()?;
+                    Ok(logged)
+                })
+                .await?;
+            if let Some(event) = logged {
+                self.inner.bus.publish(event);
+            }
+        }
+        Ok(answered)
     }
 
     /// Whether `folder`, a Media path's `download_folder` as the client sees it, is a folder here
@@ -888,12 +987,17 @@ impl Engine {
             ..MediaPathProbes::default()
         };
         tokio::spawn(async move {
+            let mut starting = true;
             if let Err(error) = library.scan_not_loaded().await {
                 tracing::error!(%error, "scanning the Media paths not loaded");
             }
             library.forget_removed_media_paths().await;
             loop {
                 library.probe_media_paths(&mut probes, probing).await;
+                match library.check_copies(starting).await {
+                    Ok(answered) => starting &= !answered,
+                    Err(error) => tracing::error!(%error, "checking whether files are copied"),
+                }
                 if let Err(error) = library.close_media_paths_with_room().await {
                     tracing::error!(%error, "closing the Warnings of full Media paths");
                 }
@@ -8271,7 +8375,7 @@ impl Engine {
                 Stage::Place,
                 "placer",
                 StepOutcome::Ok,
-                format!("{placed_path} in {media_path_id}, by {}", placed.method),
+                format!("{placed_path} in {media_path_id}: {}", placed.placed_as),
             ));
             for part in parts {
                 media_files.push(NewMediaFile {
@@ -9036,6 +9140,7 @@ impl Engine {
             destination = %placed_path,
             replacing,
             method = placed.as_ref().ok().map(|placed| placed.method.as_str()),
+            placed_as = placed.as_ref().ok().map(|placed| placed.placed_as.as_str()),
             fell_back = placed.as_ref().ok().map(|placed| placed.fell_back.len()),
             "exception.type" = placed.as_ref().err().map(|error| error.kind.as_str()),
             "placed a file"

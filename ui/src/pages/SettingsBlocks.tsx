@@ -11,7 +11,7 @@ import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, announceChan
 import { SWITCH_PATH } from "../compare";
 import { NotFound } from "../not-found";
 import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
-import { folderReason, overlapOf } from "../folder-mark";
+import { downloadsAsked, folderReason, overlapOf } from "../folder-mark";
 import { BrowseFolder } from "../folder-pick";
 import { Link, redirect, useLocation } from "../router";
 import { RULE_KINDS, defaultKey, kindSwitched, kindsWord, libraryChanges, libraryWithout, movedPast, put, tagsOf, tagsText, takes, withRulesOf, type RuleKind } from "../placement-rules";
@@ -53,6 +53,7 @@ import type {
 import {
   CERTIFICATE_WORDS,
   EXPLAIN_LABEL,
+  copiedInto,
   FOLDER_REASON,
   SWITCH_TO_ACTIVE,
   UNSORTED_LABEL,
@@ -852,6 +853,8 @@ type Placed = {
   rules: PlacementRule[];
   /** Absent for one not saved yet. */
   status?: MediaPathStatus;
+  /** Its own `download_folder`. */
+  downloads?: string;
   /** In the Library item, so Edit and Remove change it. */
   editable: boolean;
   said?: SaidOfPath;
@@ -859,8 +862,8 @@ type Placed = {
   changed?: boolean;
 };
 
-/** What setup says of a Media path: its folder's state now, what Radarr and Sonarr have there, and what refused it. */
-export type SaidOfPath = { state?: ReactNode; theirs?: ReactNode; refused?: ReactNode };
+/** What setup says of a Media path: its folder's state now, whether files are copied into it, what Radarr and Sonarr have there, and what refused it. */
+export type SaidOfPath = { state?: ReactNode; theirs?: ReactNode; refused?: ReactNode; copies?: boolean };
 
 /** One Kind's column: the Media paths with a rule for it, in Config's order, then its Default. */
 type Column = { kind: string; cards: Placed[]; defaultId?: string; fallback?: Placed };
@@ -946,6 +949,7 @@ export function MediaPaths(props: {
       return {
         id,
         path: typeof path === "string" ? path : status?.path,
+        downloads: folderOf(String(at(entry, DOWNLOAD_FOLDER) ?? "")),
         rules: entry ? rulesIn(entry) : (status?.placement ?? []),
         status,
         editable: entry !== undefined && mediaPathField !== undefined,
@@ -998,6 +1002,7 @@ export function MediaPaths(props: {
     const suffix = (id: string, place: string, words: string) => (first.get(id) === place ? "" : ` in ${words}`);
     const sits = (id: string) =>
       columns.filter((column) => column.cards.some((card) => card.id === id) || column.defaultId === id).map((column) => column.kind);
+    const copying = placed.filter(({ said, status }) => (said ? said.copies : status?.copies));
     const tray = placed.filter((entry) => entry.rules.length === 0 && !columns.some((column) => column.defaultId === entry.id));
     const removal = (entry: Placed, named: string) => ({
       id: entry.id,
@@ -1083,6 +1088,12 @@ export function MediaPaths(props: {
             </ul>
           </section>
         )}
+        {copying.length > 0 && (
+          <p className="media-copies">
+            <span className="trouble">{copiedInto(copying.map((entry) => entry.id))}</span>
+            <Help tip="storage.copies" about="Copied, taking space twice" />
+          </p>
+        )}
         {open && mediaPathField && (
           <MediaPathDialog
             id={open.id}
@@ -1137,6 +1148,15 @@ function troubleOf(status?: MediaPathStatus): { word: string; reason: string } |
   const error = status?.probe?.error ?? undefined;
   if (status?.read_only) return { word: FOLDER_REASON.read_only, reason: folderReason("read_only", error) };
   return error ? { word: FOLDER_REASON.failed, reason: folderReason("failed", error) } : undefined;
+}
+
+/** Its own download folder, on a line of its card. */
+function DownloadsTo({ entry: { downloads }, card }: { entry: Placed; card?: boolean }) {
+  return downloads ? (
+    <span className={`media-card-line type-small muted${card ? " media-card-sub" : ""}`}>
+      Downloads to <PathName path={downloads} />
+    </span>
+  ) : null;
 }
 
 /** Its scan's refusal, as the Library head reads it, then `troubleOf`. In setup, its folder's state now. */
@@ -1308,6 +1328,7 @@ function MediaPathCard(props: {
         <PathState entry={entry} suffix={suffix} />
         {props.also.length > 0 && <span className="muted">· also {props.also.map(kindsWord).join(", ")}</span>}
       </span>
+      <DownloadsTo entry={entry} card />
       {entry.said?.refused && <span className="media-card-sub">{entry.said.refused}</span>}
     </li>
   );
@@ -1378,6 +1399,7 @@ function DefaultCard(props: {
           <PathState entry={entry} suffix={suffix} />
         </span>
       )}
+      {!changing && entry && <DownloadsTo entry={entry} />}
       {entry?.said?.refused}
       {props.error && <FieldError>{props.error}</FieldError>}
     </div>
@@ -1454,6 +1476,7 @@ function TrayCard(props: {
           </>
         )}
       </span>
+      <DownloadsTo entry={entry} card />
       {entry.said?.refused && <span className="media-card-sub">{entry.said.refused}</span>}
     </li>
   );
@@ -1539,7 +1562,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
       ) : input.field.key === DOWNLOAD_FOLDER ? (
         <>
           <Input field={input.field} value={input.value} disabled={input.disabled} label={input.field.key} describedBy={input.describedBy} errors={input.errors} onChange={input.onChange} />
-          <FolderMark folder={downloads} check={downloadCheck.checks[downloads]} saved={false} />
+          <CheckedMark asked={downloadsAsked(downloads, downloadCheck.checks[downloads], copied)} />
         </>
       ) : undefined,
   };
@@ -1589,13 +1612,15 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const nameError = nameRefused ?? lookup.errorOf("id");
   const typedFolder = at(value, "path");
   const folder = folderOf(typeof typedFolder === "string" ? typedFolder : "");
-  const { checks, check } = useFolderCheck([folder], () => (adding ? undefined : id));
   const typedDownloads = at(value, DOWNLOAD_FOLDER);
   const downloads = folderOf(typeof typedDownloads === "string" ? typedDownloads : "");
+  const { checks, check, copiesInto } = useFolderCheck([folder], () => (adding ? undefined : id), false, () => downloads);
   const downloadCheck = useFolderCheck([downloads], () => undefined, true);
   const downloadOverlaps = overlapOf(downloadCheck.checks[downloads], false);
   const savedHere = folder !== "" && folder === props.folder;
   const overlaps = overlapOf(checks[folder], savedHere);
+  // A path that is no folder is its own field's to say.
+  const copied = folder === "" || overlaps || checks[folder]?.folder === false ? false : copiesInto(folder);
   // As onboarding's step: a folder is added or moved only once it is found and overlaps nothing (BEHAVIORS 8.10).
   const folderReady = folder !== "" && (savedHere || (checks[folder]?.folder === true && !overlaps));
   return (
@@ -1644,7 +1669,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
                 <FieldEditor field={child} access={access} />
               </div>
             ) : child.key === DOWNLOAD_FOLDER ? (
-              <div key={child.key} onBlur={() => downloadCheck.check(downloads)}>
+              <div key={child.key} onBlur={() => (downloadCheck.check(downloads), check(folder))}>
                 <FieldEditor field={child} access={access} />
               </div>
             ) : (

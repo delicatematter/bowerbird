@@ -2193,6 +2193,9 @@ pub struct MediaPathCheckInput {
     /// The Media path being moved to `path`.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
+    /// The Media path's own `download_folder`, as qBittorrent sees it.
+    #[serde(default)]
+    pub download_folder: Option<std::path::PathBuf>,
     /// `path` is a `download_folder`, as qBittorrent sees it.
     #[serde(default)]
     pub downloads: bool,
@@ -2219,7 +2222,7 @@ impl Operation for MediaPathCheck {
             return Ok(self.engine.check_download_folder(input.path).await);
         }
         Ok((self.engine)
-            .check_folder(input.path, input.media_path_id)
+            .check_folder(input.path, input.media_path_id, input.download_folder)
             .await)
     }
 }

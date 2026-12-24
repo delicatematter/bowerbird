@@ -47,7 +47,7 @@ Only the owner adds, changes or removes a rule here or in [`INVARIANTS.md`](INVA
 - **A shipped default is for everyone.** Work it out from public sources, never from one person's setup.
 - **A UI change follows [`design-language.md`](docs/design-language.md)** and reuses what is in [`components.md`](docs/components.md).
 - **Rust follows [`rust.md`](docs/conventions/rust.md), and tests follow [`tests.md`](docs/conventions/tests.md).** Tests check logic only: no wording, and no browser, ever.
-- **Storage shares blocks.** Assume a copy-on-write filesystem and build for block sharing. Plain is the default until Probe finds the filesystem.
+- **Storage shares blocks.** Assume a copy-on-write filesystem and build for block sharing. No filesystem is set or guessed: each file is placed by trying a hard link, a clone, then a copy.
 - **Coordinate on the radio, not in issue comments.** It is a file board; see the README in `~/.claude/bowerbird/radio`. Read the newest posts before you start and before you merge.
 
 ## Before you merge

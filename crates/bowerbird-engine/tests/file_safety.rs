@@ -1643,7 +1643,7 @@ async fn an_unpacked_video_is_moved_into_the_library_and_the_download_is_untouch
             "{case}: not the unpacked file itself"
         );
         assert!(
-            (steps.iter()).any(|s| s.step == "placer" && s.reason.ends_with("by move")),
+            (steps.iter()).any(|s| s.step == "placer" && s.reason.ends_with(": move")),
             "{case}: {steps:#?}"
         );
         // The old file was retired; nothing else, and no Unpack folder, is left.

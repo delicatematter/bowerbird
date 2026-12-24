@@ -25,6 +25,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::absent::{self, Absent};
+use crate::copy_checks::CopyChecks;
 use crate::doctor::{self, FactsOf, FileAt, FileCopy};
 use crate::file_longer;
 use crate::files_name::{self, FilesName};
@@ -131,6 +132,7 @@ pub struct LibraryScan {
     reader: Arc<dyn ContainerReader>,
     reads: ReadCount,
     scanning: Scanning,
+    copy_checks: CopyChecks,
     /// Awaited after each chunk of [`adopt_chunk`] commits.
     #[cfg(test)]
     between_chunks: Option<BetweenChunks>,
@@ -251,6 +253,7 @@ impl LibraryScan {
             reader,
             reads: ReadCount::default(),
             scanning: Scanning::default(),
+            copy_checks: CopyChecks::default(),
             #[cfg(test)]
             between_chunks: None,
         }
@@ -264,6 +267,11 @@ impl LibraryScan {
             reads: reads.clone(),
             ..self.clone()
         }
+    }
+
+    /// What the last copy checks found; every clone of this scan shares it.
+    pub fn copy_checks(&self) -> &CopyChecks {
+        &self.copy_checks
     }
 
     /// What `media_path_list` reads; every clone of this scan shares it.
@@ -5701,6 +5709,7 @@ mod tests {
                 statting: Default::default(),
                 remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
                 scanning: Default::default(),
+                copy_checks: Default::default(),
             }
             .call(
                 CallContext {
@@ -5914,6 +5923,7 @@ mod tests {
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
             scanning: Default::default(),
+            copy_checks: Default::default(),
         }
         .call(
             CallContext {
@@ -5958,6 +5968,7 @@ mod tests {
                     statting: Default::default(),
                     remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
                     scanning: Default::default(),
+                    copy_checks: Default::default(),
                 };
                 let caller = CallContext {
                     caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -6036,6 +6047,7 @@ mod tests {
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
             scanning: Default::default(),
+            copy_checks: Default::default(),
         };
         let last = || async {
             let listed = list
@@ -6160,6 +6172,7 @@ mod tests {
                     statting: Default::default(),
                     remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
                     scanning: Default::default(),
+                    copy_checks: Default::default(),
                 }
                 .call(
                     CallContext {
@@ -6239,6 +6252,7 @@ mod tests {
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
             scanning: Default::default(),
+            copy_checks: Default::default(),
         }
         .call(
             CallContext {
@@ -6275,6 +6289,7 @@ mod tests {
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
             scanning: Default::default(),
+            copy_checks: Default::default(),
         }
         .call(
             CallContext {
@@ -7982,6 +7997,7 @@ mod tests {
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
             scanning: scan.scanning(),
+            copy_checks: scan.copy_checks().clone(),
         };
         let listed = || async {
             let context = CallContext {

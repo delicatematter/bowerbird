@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::confined;
 use crate::id::JobId;
-use crate::operation::OperationError;
+use crate::operation::{ErrorKind, OperationError};
 use crate::text_enum;
 
 /// Puts files in the Library. The destination is chosen before: naming belongs to the
@@ -30,6 +30,17 @@ pub trait Placer: Send + Sync {
     /// Tries each method once with a small file it writes and removes inside `dir`: what
     /// placing a file there can do. An error when `dir` cannot be written at all.
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>>;
+
+    /// Places a file it writes in `from` into `into`, both there already, as a Download's is
+    /// placed, and removes both: what that one was placed as.
+    fn check_copy(
+        &self,
+        _from: PathBuf,
+        _into: PathBuf,
+    ) -> BoxFuture<'_, Result<PlacedAs, OperationError>> {
+        let error = OperationError::new(ErrorKind::Unavailable, "no copy check");
+        Box::pin(std::future::ready(Err(error)))
+    }
 
     /// Whether `a` and `b` are on one filesystem, so a rename moves a folder between them:
     /// the same device. Two ZFS datasets of one pool are two. Blocks: call it off the runtime.
@@ -75,11 +86,25 @@ pub struct StorageProbe {
 }
 
 text_enum! {
+    /// What a placed file is on disk beside the Download's.
+    pub enum PlacedAs ("placed as") {
+        /// One file under two names.
+        HardLink = "hard link",
+        /// Two files over the same blocks.
+        Shared = "shared",
+        /// Its space is taken twice.
+        Copy = "copy",
+        /// The one file, renamed out of the Unpack folder.
+        Move = "move",
+    }
+}
+
+text_enum! {
     /// How a file reaches its destination.
     pub enum PlacementMethod ("placement method") {
         /// `copy_file_range` in record-aligned rounds. Whether blocks were actually shared is
-        /// the filesystem's call: ext4 copies in the kernel, ZFS shares only with block
-        /// cloning enabled. Only the pool's clone counters or the elapsed time tell.
+        /// the filesystem's call, which `PlacedAs` says: ext4 copies in the kernel, ZFS shares
+        /// only with block cloning enabled.
         BlockShare = "block_share",
         /// `FICLONE`: shares every block or fails. How btrfs and XFS share; fails between
         /// ZFS datasets with `EXDEV`.
@@ -190,7 +215,9 @@ pub struct Fallback {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Placed {
+    /// What the placer called; `placed_as` says what came of it.
     pub method: PlacementMethod,
+    pub placed_as: PlacedAs,
     pub bytes: u64,
     pub fell_back: Vec<Fallback>,
 }
