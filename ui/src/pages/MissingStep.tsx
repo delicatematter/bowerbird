@@ -1,6 +1,5 @@
 // Setup's Missing step: what a Tracker added next is searched for, beside what Radarr and Sonarr miss. It holds nothing up.
 import { Fragment, useState } from "react";
-import { MetadataLine } from "../attribution";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
 import { ErrorBox, Loading, useLoad, useMediaPaths } from "../common";
@@ -145,7 +144,6 @@ export function MissingStep({ onNext, onStep }: { onNext: () => void; onStep: (s
         <ButtonSecondary onClick={() => onStep("paths")}>Media paths</ButtonSecondary>
         {read && <ButtonSecondary onClick={() => onStep("arr")}>Shadow Mode</ButtonSecondary>}
       </p>
-      {compared?.media_paths.some((row) => row.only_here.length > 0) && <MetadataLine />}
     </>
   );
 }

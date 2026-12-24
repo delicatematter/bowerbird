@@ -3,7 +3,6 @@ import { type ReactNode, useEffect, useState } from "react";
 import { type OperationError, call } from "../api";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { PageHead } from "../page-head";
-import { MetadataLine } from "../attribution";
 import {
   When,
   Empty,
@@ -200,7 +199,6 @@ export function Warnings() {
           </ColumnTable>
         ))}
       {shown.length > 0 && <MoreOnScroll list={list.scroll} />}
-      {shown.some((one) => one.title) && <MetadataLine />}
     </section>
   );
 }
@@ -627,7 +625,6 @@ export function WarningPage({ warningId }: { warningId: string }) {
           <WarningItem warning={loaded.value} />
         </ul>
       )}
-      {loaded.status === "ready" && loaded.value.title && <MetadataLine />}
     </section>
   );
 }

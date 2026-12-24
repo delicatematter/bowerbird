@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, type OperationError, call } from "../api";
 import { PageHead } from "../page-head";
-import { MetadataLine } from "../attribution";
 import { Segment, Segmented } from "../segmented";
 import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName, StatePill, Waiting } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
@@ -292,7 +291,6 @@ export function Activity() {
           {jobsAll}
           {jobsError && <ErrorBox error={jobsError} />}
           <MoreOnScroll list={moreJobs} />
-          {jobList.length > 0 && <MetadataLine />}
         </>
       )}
       {tab === "events" && (
@@ -300,7 +298,6 @@ export function Activity() {
           <FilterBar>{pick}</FilterBar>
           {eventList}
           <MoreOnScroll list={moreEvents} />
-          {events.length > 0 && <MetadataLine />}
         </>
       )}
       {tab === "feeds" && <Feeds />}

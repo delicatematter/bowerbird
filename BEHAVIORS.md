@@ -1603,14 +1603,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A relay that does not serve TMDB or TheTVDB counts as refusing. Its refusal never makes a film or show read as not found.
   - No key of yours and no sign-in goes to a relay.
   - With the address empty, the relay cannot be used. Set your own keys and pick TMDB or TheTVDB instead.
-  - A page that names a film or show ends with a credit for each source in use. The search results and Settings > Metadata end with the same credits. A film's or show's own page credits only the source of its kind. A relayed source gets the credit the relay gives for it.
+  - Settings > Metadata ends with a credit and the logo of each source in use. No other page or dialog shows a credit. A relayed source gets the credit the relay gives for it.
   - Settings > Metadata has one Relay switch, on by default. It is on when films or shows use the relay.
   - Turned on, both use the relay, and the page shows its address and not the key boxes.
   - Turned off, films use TMDB and shows use TheTVDB. The page then shows a box for each key, saved as Secrets, and not the relay's address.
   - The TMDB box reads required while no TMDB key is set. The TheTVDB box reads required while shows use TheTVDB with no key.
   - Every `tmdb` and `tvdb` setting is on that page, TMDB's rate limit and TheTVDB's PIN included.
   - Tests: `a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_it`, `a_refusing_relay_waits_its_retry_after_then_the_own_key`, `each_refusal_of_the_relays_own_goes_on_to_the_own_key`, `a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found`; `a_fresh_instance_uses_the_project_relay_address`, `reset_sets_the_relay_address_back_to_the_project_one`, `an_own_relay_address_is_asked_like_the_project_one`, `a_refused_relay_falls_back_to_the_own_key_not_to_another_address`, `an_empty_relay_address_asks_no_relay` (`crates/bowerbird/src/relay_source.rs`); `the_project_relay_address_is_spelled_once` (`crates/bowerbird/tests/source_rules.rs`)
-  - Code: `Relay` (`bowerbird-metadata/src/relay.rs`), `PROJECT_RELAY`, `MetadataSettings` (`bowerbird-metadata/src/metadata_settings.rs`), `MetadataClient::relayed` (`bowerbird-http/src/metadata_client.rs`), `Tmdb::relayed`, `Tvdb::relayed`; `MetadataLine`, `RelayNotices` (`ui/src/attribution.tsx`)
+  - Code: `Relay` (`bowerbird-metadata/src/relay.rs`), `PROJECT_RELAY`, `MetadataSettings` (`bowerbird-metadata/src/metadata_settings.rs`), `MetadataClient::relayed` (`bowerbird-http/src/metadata_client.rs`), `Tmdb::relayed`, `Tvdb::relayed`; `MetadataCredits`, `RelayNotices` (`ui/src/attribution.tsx`)
 - **6.15** Bowerbird looks each matched film and show up again once its stored data is five months old, because TMDB's terms let its data be kept six months.
   - These look-ups start at the first `title_refresh` run after a start. They go one at a time, spaced so a whole library is done within a month. For 500 films and 150 shows that is at most 22 a day.
   - A first start over an old library sends one look-up, then waits the spacing.
