@@ -70,7 +70,7 @@ pub struct Schedule {
     pub id: ScheduleId,
     pub name: ScheduleName,
     pub description: String,
-    pub on: bool,
+    pub enabled: bool,
     /// On exactly while its feature is set up: `schedule_set` cannot switch it.
     pub follows: bool,
     pub when: Span,
@@ -151,7 +151,8 @@ pub struct ScheduleRun {
 struct ScheduleRecord {
     id: ScheduleId,
     name: ScheduleName,
-    on: bool,
+    #[serde(alias = "on")]
+    enabled: bool,
     #[serde(deserialize_with = "schedule::read_when")]
     when: Span,
     /// Unix seconds.
@@ -277,7 +278,7 @@ impl Schedules {
         let mut next = None::<i64>;
         for (record, (_, work)) in rows {
             let feed = new_feed && record.name == ScheduleName::NewReleases;
-            let Some(at) = record.next_run_at.filter(|_| record.on) else {
+            let Some(at) = record.next_run_at.filter(|_| record.enabled) else {
                 if feed {
                     self.new_feed_ran();
                 }
@@ -357,7 +358,7 @@ impl Schedules {
         let claim = self.claim(schedule.name, now)?;
         let asked = by.is_some();
         let next = schedule
-            .on
+            .enabled
             .then(|| schedule::next_after(schedule.when, now));
         let run = ScheduleRun {
             id: ScheduleRunId::generate(),
@@ -382,7 +383,7 @@ impl Schedules {
                 let mut moved_on = false;
                 if let Some(next) = next
                     && let Some(mut stored) = read_schedule(&transaction, &schedule_id)?
-                    && stored.on
+                    && stored.enabled
                     && stored.when == when
                 {
                     stored.next_run_at = Some(next);
@@ -579,16 +580,16 @@ impl Schedules {
         }
         let (mut schedule, (default, _)) = self.record(id).await?;
         if let (Some(on), Some(feature)) = (on, default.follows)
-            && on != schedule.on
+            && on != schedule.enabled
         {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
                 format!("on: {} is on exactly while {feature}", schedule.name),
             ));
         }
-        let on = on.filter(|on| *on != schedule.on);
+        let on = on.filter(|on| *on != schedule.enabled);
         let when = when.filter(|when| *when != schedule.when);
-        if on.is_none() && when.is_none() && (!schedule.on || schedule.next_run_at.is_some()) {
+        if on.is_none() && when.is_none() && (!schedule.enabled || schedule.next_run_at.is_some()) {
             return Ok((self.schedule(schedule, default).await?, None));
         }
         let mut change: Vec<String> = Vec::new();
@@ -604,12 +605,12 @@ impl Schedules {
         let now = date::now_seconds();
         let turned_on = on == Some(true);
         if let Some(on) = on {
-            schedule.on = on;
+            schedule.enabled = on;
         }
         if let Some(when) = when {
             schedule.when = when;
         }
-        if !schedule.on {
+        if !schedule.enabled {
             schedule.next_run_at = None;
         } else if turned_on || when.is_some() || schedule.next_run_at.is_none() {
             schedule.next_run_at = Some(schedule::next_after(schedule.when, now));
@@ -618,7 +619,7 @@ impl Schedules {
             schedule_id: schedule.id.clone(),
             schedule: schedule.name,
             by,
-            on: schedule.on,
+            enabled: schedule.enabled,
             when: schedule.when,
             next_run_at: schedule.next_run_at.map(date::timestamp),
         };
@@ -715,12 +716,12 @@ impl Schedules {
             id: schedule.id,
             description: default.description.to_owned(),
             name: schedule.name,
-            on: schedule.on,
+            enabled: schedule.enabled,
             follows: default.follows.is_some(),
             when: schedule.when,
             next_run_at: schedule
                 .next_run_at
-                .filter(|_| schedule.on)
+                .filter(|_| schedule.enabled)
                 .map(date::timestamp),
             running_since,
             runs,
@@ -763,8 +764,8 @@ impl Schedules {
                         None => seed(c, default, *feature, now)?,
                     };
                     // A feature switched on or off since the last look moves the Schedule with it.
-                    if let Some(on) = feature.filter(|on| *on != schedule.on) {
-                        schedule.on = on;
+                    if let Some(on) = feature.filter(|on| *on != schedule.enabled) {
+                        schedule.enabled = on;
                         schedule.next_run_at = on.then(|| schedule::next_after(schedule.when, now));
                         write_schedule(c, &schedule)?;
                     }
@@ -799,11 +800,11 @@ fn seed(
     feature: Option<bool>,
     now: i64,
 ) -> Result<ScheduleRecord, StoreError> {
-    let on = feature.unwrap_or(default.on);
+    let on = feature.unwrap_or(default.enabled);
     let schedule = ScheduleRecord {
         id: ScheduleId::generate(),
         name: default.name,
-        on,
+        enabled: on,
         when: default.when,
         next_run_at: on.then_some(now),
     };
@@ -854,10 +855,12 @@ fn read_schedule_named(
 /// How often `new_releases` runs; `None` while it is off.
 pub(crate) fn new_releases_every(c: &Connection) -> Result<Option<Span>, StoreError> {
     let (on, when) = match read_schedule_named(c, ScheduleName::NewReleases)? {
-        Some(schedule) => (schedule.on, schedule.when),
+        Some(schedule) => (schedule.enabled, schedule.when),
         None => (SCHEDULE_DEFAULTS.iter())
             .find(|default| default.name == ScheduleName::NewReleases)
-            .map_or((false, Span::ZERO), |default| (default.on, default.when)),
+            .map_or((false, Span::ZERO), |default| {
+                (default.enabled, default.when)
+            }),
     };
     Ok(on.then_some(when))
 }

@@ -101,7 +101,7 @@ It is one line per decision, round or call, with counts. It is never one per Rel
 **Because:** nobody is anonymous ([invariant 3](../../INVARIANTS.md)), and the numbers name Trackers, Media paths and what is asked for.
 
 ### One switch for `/metrics`, applied at the next scrape
-**Chose:** `server.metrics`, on by default. While it is off, `/metrics` answers 404 to a signed-in caller and reads no gauges. A save needs no restart.
+**Chose:** `server.metrics.enabled`, on by default. While it is off, `/metrics` answers 404 to a signed-in caller and reads no gauges. A save needs no restart.
 **Over:** not mounting the route, which would let the UI's fallback answer it with the app and a 200.
 **Because:** a scraper reads a 404 as off.
 

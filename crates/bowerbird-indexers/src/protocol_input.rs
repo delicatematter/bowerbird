@@ -38,7 +38,7 @@ pub struct SearchInput {
     pub site_categories: Vec<String>,
     /// `null` for the first page, else the last page's `next` unchanged.
     pub next: Option<Value>,
-    /// As `feed_request` gets it.
+    /// As `feed_request` gets it, with what the site told of each `found` one.
     pub variables: Variables,
 }
 

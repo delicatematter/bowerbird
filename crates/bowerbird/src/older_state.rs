@@ -115,6 +115,7 @@ mod tests {
             json!({"enabled": true, "ratio": 2, "seed_time": "5d"}),
             "{listed}"
         );
+        assert_eq!(item["hit_and_run_threshold"], "10%", "{listed}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), tracker);
     }
 }

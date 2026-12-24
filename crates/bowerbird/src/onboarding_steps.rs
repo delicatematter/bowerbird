@@ -138,7 +138,7 @@ async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
         let probed = checked.get("found").is_some();
         assert_eq!(probed, mode == "active", "only Active probes: {checked}");
         save_media_paths(registry, &[("media", &media)]).await;
-        let set = json!({"schedule_id": "library_scan", "on": true, "when": "2h"});
+        let set = json!({"schedule_id": "library_scan", "enabled": true, "when": "2h"});
         call(registry, "schedule_set", set).await;
         app.schedules
             .run_due_at(date::now_seconds() + 7_200 + 60)
@@ -171,7 +171,7 @@ async fn the_library_is_scanned_when_onboarding_timed_it() {
     let state = call(registry, "onboarding_get", json!({})).await;
     assert_eq!(state["unfinished"], false, "{state}");
 
-    let set = json!({"schedule_id": "library_scan", "on": true,
+    let set = json!({"schedule_id": "library_scan", "enabled": true,
         "when": "2h"});
     call(registry, "schedule_set", set).await;
     let now = date::now_seconds();
@@ -308,7 +308,7 @@ async fn onboarding_says_whether_a_tracker_is_set() {
         "settings_save",
         json!({
             "config": [{"kind": "tracker", "id": "ok", "item": {
-                "adapter": "example-form", "url": "http://127.0.0.1:9/", "username": access["username"], "password": access["password"],
+                "name": "Site", "adapter": "example-form", "url": "http://127.0.0.1:9/", "username": access["username"], "password": access["password"],
             }}],
             "secrets": {"tracker.ok.username": "x", "tracker.ok.password": "x"},
         }),

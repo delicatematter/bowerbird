@@ -12,7 +12,7 @@ pub const LAUNCH_WAIT: Span = Span::hours(1);
 pub struct ScheduleDefault {
     pub name: ScheduleName,
     pub description: &'static str,
-    pub on: bool,
+    pub enabled: bool,
     pub when: Span,
     /// Set for a Schedule that is on exactly while its feature is, in words: `on` is then
     /// read from the feature, not stored, and `schedule_set` cannot change it.
@@ -27,7 +27,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     ScheduleDefault {
         name: ScheduleName::NewReleases,
         description: "Reads each Tracker's newest Releases for what is wanted.",
-        on: true,
+        enabled: true,
         when: Span::minutes(15),
         follows: None,
         waits_at_launch: false,
@@ -35,7 +35,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     ScheduleDefault {
         name: ScheduleName::SearchAgain,
         description: "Searches for what had to wait, an hour or more after start.",
-        on: true,
+        enabled: true,
         when: Span::days(1),
         follows: None,
         waits_at_launch: true,
@@ -43,7 +43,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     ScheduleDefault {
         name: ScheduleName::StuckDownloads,
         description: "Cancels a stuck download and tries another Release.",
-        on: true,
+        enabled: true,
         when: Span::hours(1),
         follows: None,
         waits_at_launch: true,
@@ -51,7 +51,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     ScheduleDefault {
         name: ScheduleName::LibraryScan,
         description: "Finds files added or removed outside Bowerbird.",
-        on: true,
+        enabled: true,
         when: Span::hours(6),
         follows: None,
         waits_at_launch: false,
@@ -59,7 +59,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     ScheduleDefault {
         name: ScheduleName::TitleRefresh,
         description: "Looks up wanted shows again, and each Title by age.",
-        on: true,
+        enabled: true,
         when: Span::days(1),
         follows: None,
         waits_at_launch: false,
@@ -67,7 +67,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     ScheduleDefault {
         name: ScheduleName::Pruning,
         description: "Deletes old Activity and finished Jobs.",
-        on: true,
+        enabled: true,
         when: Span::days(1),
         follows: None,
         waits_at_launch: false,
@@ -75,7 +75,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     ScheduleDefault {
         name: ScheduleName::WatchSync,
         description: "Reads what was watched from each syncing Jellyfin and Plex.",
-        on: false,
+        enabled: false,
         when: Span::hours(6),
         follows: Some("a Jellyfin or Plex syncs watch data"),
         waits_at_launch: false,
@@ -83,7 +83,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     ScheduleDefault {
         name: ScheduleName::Certificate,
         description: "Gets and renews the Let's Encrypt certificate.",
-        on: false,
+        enabled: false,
         when: Span::days(1),
         follows: Some("Let's Encrypt is configured"),
         waits_at_launch: false,
@@ -91,7 +91,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     ScheduleDefault {
         name: ScheduleName::ProwlarrSync,
         description: "Adds and removes Trackers as Prowlarr has them.",
-        on: false,
+        enabled: false,
         when: Span::hours(1),
         follows: Some("Prowlarr is connected"),
         waits_at_launch: false,

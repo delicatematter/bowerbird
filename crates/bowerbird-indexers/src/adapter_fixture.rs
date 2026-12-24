@@ -149,7 +149,7 @@ const SHIPPED_FIXTURES: FixtureFiles = shipped_fixtures! {
         "feed", "feed-described", "feed-empty", "feed-no-size", "feed-short-lived-links", "feed-torrent-tags", "links-to-pages", "sign-in-page", "wrong-key", "wrong-key-item", "wrong-key-links",
     ],
     "rss-search": ["feed", "links-to-pages", "search", "search-nothing", "sign-in-page", "wrong-key"],
-    "torznab": ["feed", "search-cdata", "search-nothing", "wrong-key"],
+    "torznab": ["caps", "caps-names", "caps-tmdb", "feed", "search-cdata", "search-nothing", "wrong-key"],
     "unit3d": ["feed", "search-nothing", "wrong-key"],
 };
 

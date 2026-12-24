@@ -48,7 +48,7 @@ export const HINTS: Record<string, string> = {
   "metadata.films": "Where to look up films.",
   "metadata.relay": "Films and shows come through the relay; off, your own keys.",
   "metadata.shows": "Where to look up shows.",
-  "server.metrics": "Serves `/metrics`, which a Prometheus scraper reads.",
+  "server.metrics.enabled": "Serves `/metrics`, which a Prometheus scraper reads.",
   "qbittorrent.category": "The qBittorrent category Bowerbird's downloads go in.",
   "qbittorrent.path_mappings": "For when qBittorrent sees a download folder under another path than Bowerbird, as in its own container. Each entry says: this path in qBittorrent is this path in Bowerbird.",
   "qbittorrent.path_mappings.client": "The folder as qBittorrent sees it, like `/downloads`.",
@@ -81,8 +81,7 @@ export const HINTS: Record<string, string> = {
 
   // A Tracker
   "tracker.adapter": "The site's kind. Your agent can add one that is not here.",
-  "tracker.must_finish_at": "From this share on, a better Release no longer cancels it.",
-  "tracker.name": "What pages call this Tracker. Empty: its Adapter's name.",
+  "tracker.hit_and_run_threshold": "At `10%` done, stopping a download counts as a hit and run.",
   "tracker.rate_limit": "Limit on how often we can call this site.",
   "tracker.rate_limit.at_once": "How many calls may go out at once after a quiet spell.",
   "tracker.rate_limit.calls": "The most calls on average.",
@@ -111,7 +110,7 @@ export const HINTS: Record<string, string> = {
   "adapter.categories": "The site's own categories, each for films or shows.",
   "adapter.hosts": "The only other hosts the Adapter may reach.",
   "adapter.link_access": "Secrets the site puts in its download links, like a passkey.",
-  "adapter.must_finish_at": "From this share on, a better Release no longer cancels it.",
+  "adapter.hit_and_run_threshold": "At `10%` done, stopping a download counts as a hit and run.",
   "adapter.plain_params": "Plain values in links and pages, like `id`.",
   "adapter.rate_limit": "Limit on how often its Trackers can call the site.",
   "adapter.rate_limit.at_once": "How many calls may go out at once after a quiet spell.",

@@ -38,7 +38,7 @@ export const schedulesChanged = (change: LiveMessage) =>
 export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");
 
 /** Fixed, so a Run now's new times move no column (rule 34); each as narrow as its content, as Last run holds the most. */
-const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["10.5rem", "3.5rem", "10.25rem", null, "9.75rem", "6.75rem"] };
+const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["10.5rem", "5.25rem", "10.25rem", null, "9.75rem", "6.75rem"] };
 
 /** Each row edits in place; the page's Save sends what changed. */
 export function Schedules() {
@@ -55,7 +55,7 @@ export function Schedules() {
           <thead>
             <TableRow rowStyle="head">
               <th>Name</th>
-              <th>On</th>
+              <th>Enabled</th>
               <th>Every</th>
               <th>Last run</th>
               <th>Next run</th>
@@ -76,7 +76,7 @@ export function Schedules() {
 function Row({ schedule }: { schedule: Schedule }) {
   const run = useAction();
   const draft = useDraft();
-  const original = { on: schedule.on, when: schedule.when };
+  const original = { enabled: schedule.enabled, when: schedule.when };
   const edit = draft.schedules[schedule.id] ?? original;
   const changed = edit !== original;
   const failed = draft.scheduleErrors[schedule.id];
@@ -101,14 +101,14 @@ function Row({ schedule }: { schedule: Schedule }) {
         <Help tip={`schedule.${name}`} about={name} />
         {changed && <span className="visually-hidden"> changed</span>}
       </td>
-      <td data-label="On">
+      <td data-label="Enabled">
         {/* One that follows a setting is switched there, as its `?` says (rule 14). */}
         <Checkbox
           type="inside-table-row"
-          on={schedule.follows ? schedule.on : edit.on}
-          label={`${name} on`}
+          on={schedule.follows ? schedule.enabled : edit.enabled}
+          label={`${name} enabled`}
           disabled={schedule.follows}
-          onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)}
+          onChange={(enabled) => draft.setSchedule(schedule.id, { ...edit, enabled }, original)}
         />
       </td>
       <td className={`nowrap${wrong ? " invalid" : ""}`} data-label="Every" onBlur={leave}>

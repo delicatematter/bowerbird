@@ -42,7 +42,7 @@ type Section = "site" | "rate_limit" | "seeding" | "sign_in" | "searches";
 const SECTIONS: Record<Section, { title: string; keys: string[] }> = {
   site: { title: "Site", keys: ["name", "url", "hosts"] },
   rate_limit: { title: "Rate limit", keys: ["rate_limit"] },
-  seeding: { title: "Seeding", keys: ["must_finish_at"] },
+  seeding: { title: "Seeding", keys: ["hit_and_run_threshold"] },
   sign_in: { title: "Sign-in", keys: ["sign_in", "session_cookie", "variables", "link_access", "plain_params"] },
   searches: { title: "Searches", keys: ["search", "categories", "added_dub"] },
 };

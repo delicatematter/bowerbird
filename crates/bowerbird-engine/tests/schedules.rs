@@ -284,7 +284,7 @@ async fn an_off_schedule_never_runs_but_run_now_still_does() {
     let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     let off = h.set(&scan.id, Some(false), None).await;
-    assert!(!off.on);
+    assert!(!off.enabled);
     assert_eq!(off.next_run_at, None);
     let now = date::now_seconds();
     for day in 0..10 {
@@ -298,7 +298,7 @@ async fn an_off_schedule_never_runs_but_run_now_still_does() {
     );
     assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1);
     assert!(
-        !h.schedule(ScheduleName::LibraryScan).await.on,
+        !h.schedule(ScheduleName::LibraryScan).await.enabled,
         "run now leaves it off"
     );
 
@@ -448,7 +448,7 @@ async fn an_unknown_key_in_a_stored_schedule_is_ignored_and_gone_after_its_next_
         .await
         .unwrap();
     assert!(
-        h.schedule(ScheduleName::LibraryScan).await.on,
+        h.schedule(ScheduleName::LibraryScan).await.enabled,
         "read past it"
     );
 
@@ -529,26 +529,32 @@ async fn certificate_and_watch_sync_are_on_exactly_while_their_feature_is() {
         ScheduleName::ProwlarrSync,
     ] {
         let off = h.schedule(name).await;
-        assert!(!off.on && off.next_run_at.is_none(), "{name} without it");
+        assert!(
+            !off.enabled && off.next_run_at.is_none(),
+            "{name} without it"
+        );
         h.feature(name, true);
         let on = h.schedule(name).await;
-        assert!(on.on, "{name} with it");
+        assert!(on.enabled, "{name} with it");
         assert!(on.next_run_at.is_some());
         // A stored switch an older build wrote decides nothing.
         let id = on.id.clone();
         h.store
             .call(move |c| {
                 c.execute(
-                    "UPDATE schedule SET body = json_set(body, '$.on', json('false')) WHERE id = ?1",
+                    "UPDATE schedule SET body = json_set(body, '$.enabled', json('false')) WHERE id = ?1",
                     [id.as_str()],
                 )?;
                 Ok(())
             })
             .await
             .unwrap();
-        assert!(h.schedule(name).await.on, "{name} read past a stored off");
+        assert!(
+            h.schedule(name).await.enabled,
+            "{name} read past a stored off"
+        );
         h.feature(name, false);
-        assert!(!h.schedule(name).await.on, "{name} off again");
+        assert!(!h.schedule(name).await.enabled, "{name} off again");
     }
     h.feature(ScheduleName::Certificate, true);
     let certificate = h.schedule(ScheduleName::Certificate).await;
@@ -578,14 +584,14 @@ async fn schedule_set_refuses_to_switch_a_followed_schedule_either_way() {
                 .unwrap_err();
             assert_eq!(refused.kind, ErrorKind::InvalidInput);
             assert!(refused.message.starts_with("on: "), "{}", refused.message);
-            assert_eq!(h.schedule(name).await.on, feature);
+            assert_eq!(h.schedule(name).await.enabled, feature);
             // Its cadence stays editable, and the state it has is no change.
             let (set, _) = h
                 .schedules
                 .set(&id, Some(feature), Some(Span::hours(2)), "test".into())
                 .await
                 .unwrap();
-            assert_eq!((set.on, set.when), (feature, Span::hours(2)));
+            assert_eq!((set.enabled, set.when), (feature, Span::hours(2)));
         }
     }
 }
@@ -614,7 +620,7 @@ async fn a_stored_retention_row_is_left_alone_and_pruning_runs_at_its_default() 
         .unwrap();
     h.schedules.start().await;
     let pruning = h.schedule(ScheduleName::Pruning).await;
-    assert!(pruning.on);
+    assert!(pruning.enabled);
     assert_eq!(pruning.when, Span::days(1));
     assert!(
         h.schedules
@@ -650,7 +656,7 @@ async fn a_stored_needs_upgrading_row_is_search_again() {
     h.schedules.start().await;
     let search = h.schedule(ScheduleName::SearchAgain).await;
     assert_eq!(
-        (search.id, search.on, search.when),
+        (search.id, search.enabled, search.when),
         (id, false, Span::days(3))
     );
 }

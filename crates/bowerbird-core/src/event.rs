@@ -496,7 +496,8 @@ pub enum Event {
         schedule_id: ScheduleId,
         schedule: ScheduleName,
         by: String,
-        on: bool,
+        #[serde(alias = "on")]
+        enabled: bool,
         #[serde(deserialize_with = "crate::schedule::read_when")]
         when: Span,
         /// RFC 3339, UTC; absent while off.
@@ -751,6 +752,24 @@ mod tests {
         let mut written = serde_json::json!(file);
         written.as_object_mut().unwrap().remove("media_path_id");
         assert_eq!(written, stored);
+    }
+
+    /// A `schedule_changed` logged while the switch was `on` still decodes.
+    #[test]
+    fn an_older_schedule_changed_decodes() {
+        let stored = serde_json::json!({
+            "name": "schedule_changed",
+            "schedule_id": ScheduleId::generate(),
+            "schedule": "library_scan",
+            "by": "user_a",
+            "on": false,
+            "when": "7h",
+            "next_run_at": null,
+        });
+        let Event::ScheduleChanged { enabled, .. } = serde_json::from_value(stored).unwrap() else {
+            panic!("another Event");
+        };
+        assert!(!enabled);
     }
 
     /// A `library_scanned` stored by an older build has no `replaced`: the store is frozen at

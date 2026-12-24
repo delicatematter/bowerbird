@@ -12,6 +12,7 @@ use bowerbird_secrets::Secrets;
 use reqwest::header::{HeaderMap, SET_COOKIE};
 use serde::{Deserialize, Serialize};
 
+use crate::capabilities::Capabilities;
 use crate::days_sign_ins::{self, DaysSignIns};
 use crate::link_access::LinkAccess;
 use crate::sign_in_hold::{self, Hold, HoldWhy, SignInHold, SignInHoldRecord};
@@ -38,6 +39,7 @@ pub struct SiteSessions {
     /// Apart from the sessions: a sign-in holds its session's lock across Site requests,
     /// each of which learns Link Access.
     links: LinkAccess,
+    capabilities: Capabilities,
     keys: Arc<Mutex<HashMap<IndexerId, (Access, KeyAnswer)>>>,
     /// Bowerbird is stopping: a sign-in cut off now is no failure.
     stopping: Arc<AtomicBool>,
@@ -52,6 +54,7 @@ impl SiteSessions {
         Self {
             sessions: Arc::default(),
             links: LinkAccess::default(),
+            capabilities: Capabilities::default(),
             keys: Arc::default(),
             stopping: Arc::default(),
             store,
@@ -72,6 +75,10 @@ impl SiteSessions {
 
     pub(crate) fn links(&self) -> &LinkAccess {
         &self.links
+    }
+
+    pub(crate) fn capabilities(&self) -> &Capabilities {
+        &self.capabilities
     }
 
     pub(crate) fn stop(&self) {

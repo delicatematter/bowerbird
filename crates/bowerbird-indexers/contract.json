@@ -6,6 +6,95 @@
     "challenge(message: string) -> map"
   ],
   "functions": {
+    "capabilities_request": {
+      "input": {
+        "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "next": {},
+          "url": {
+            "type": "string"
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "url",
+          "next",
+          "categories",
+          "variables"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "form": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "json": {},
+          "method": {
+            "enum": [
+              "GET",
+              "POST"
+            ],
+            "type": "string"
+          },
+          "query": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "state": {},
+          "terms": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "required": "when one of the header's `variables` is `found`"
+    },
     "feed_request": {
       "input": {
         "properties": {
@@ -278,6 +367,12 @@
       "output": {
         "additionalProperties": false,
         "properties": {
+          "found": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "listings": {
             "items": {
               "additionalProperties": false,
@@ -761,20 +856,7 @@
         "default": {},
         "type": "object"
       },
-      "hosts": {
-        "default": [],
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "link_access": {
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "must_finish_at": {
+      "hit_and_run_threshold": {
         "anyOf": [
           {
             "pattern": "^[0-9]+(\\.[0-9]+)?%$",
@@ -787,6 +869,19 @@
         "examples": [
           "10%"
         ]
+      },
+      "hosts": {
+        "default": [],
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "link_access": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
       },
       "name": {
         "type": [
@@ -914,6 +1009,9 @@
                 "null"
               ]
             },
+            "found": {
+              "type": "boolean"
+            },
             "help": {
               "examples": [
                 "The header the site reads its key from."
@@ -953,6 +1051,7 @@
             "help",
             "secret",
             "optional",
+            "found",
             "choices",
             "default",
             "example"
@@ -969,7 +1068,7 @@
       "name",
       "url",
       "rate_limit",
-      "must_finish_at",
+      "hit_and_run_threshold",
       "hosts",
       "variables",
       "link_access",

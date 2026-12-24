@@ -1204,7 +1204,7 @@ async fn schedules_settled(bowerbird: &Bowerbird) {
             .all(|schedule| {
                 let next = schedule["next_run_at"].as_str().and_then(date::seconds);
                 schedule["running_since"].is_null()
-                    && (schedule["on"] != true || next.is_none_or(|at| at > now))
+                    && (schedule["enabled"] != true || next.is_none_or(|at| at > now))
             });
         if settled {
             return;

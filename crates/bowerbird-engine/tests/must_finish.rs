@@ -66,7 +66,7 @@ impl Downloading {
                 vec![("tracker", tracker.clone())];
             trackers.extend(second.map(|second| ("second", second as _)));
             plugins.indexers = common::indexers(trackers);
-            plugins.must_finish_at = Arc::new(move |_| {
+            plugins.hit_and_run_threshold = Arc::new(move |_| {
                 Some(MustFinish {
                     at: share?.parse().unwrap(),
                     tracker: "Tracker One".to_owned(),

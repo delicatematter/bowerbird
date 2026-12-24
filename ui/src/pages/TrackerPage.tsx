@@ -121,13 +121,13 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     ),
   };
   const shown = {
-    site: siteRows(fields, adapter, item).filter(({ field }) => !prowlarrs || isPersons(field.key)),
+    site: siteRows(fields, adapter, item, at(file?.item, "name") != null).filter(({ field }) => !prowlarrs || isPersons(field.key)),
     searching: sectionFields(fields, "searching"),
   };
   const ready = (id !== "" || connecting) && draft.changes > 0;
-  // An unsaved Tracker is not listed yet: its typed name or its picked Adapter names it.
+  // An unsaved Tracker is not listed yet: its typed name names it.
   const typed = at(item, "name");
-  const drafted = (typeof typed === "string" && typed.trim()) || adapter?.name;
+  const drafted = (typeof typed === "string" && typed.trim()) || undefined;
   const title = connecting ? PROWLARR : adding ? (drafted ?? "Add Tracker") : (tracker?.name ?? id);
   const state = trackerState(tracker, feed, switchedOn(file?.item));
   // One that works says nothing.
@@ -217,12 +217,19 @@ const IN_TUNER = ["film_points", "show_points"];
 const sectionFields = (fields: Field[], section: Section) =>
   SECTIONS[section].filter((key) => !IN_TUNER.includes(key)).flatMap((key) => fields.filter((field) => field.key === key));
 
-/** The Site's own rows, then what its Adapter asks for. */
-const siteRows = (fields: Field[], adapter: ListedAdapter | undefined, item: unknown): VariableRow[] => [
+/** The Site's own rows, then what its Adapter asks for. `named`: a name must be given; an old Tracker without one goes by its Adapter's. */
+const siteRows = (fields: Field[], adapter: ListedAdapter | undefined, item: unknown, named: boolean): VariableRow[] => [
   ...sectionFields(fields, "site")
     .filter((field) => field.key !== "variables" && field.key !== "prowlarr")
-    // Left empty, these two are its Adapter's.
-    .map((field) => ({ field: field.key === "name" || field.key === "must_finish_at" ? { ...field, example: adapter?.[field.key] ?? null } : field })),
+    .map((field) => ({
+      field:
+        field.key === "name" && named
+          ? { ...field, required: true, nullable: false, example: null }
+          : // Left empty, these two are its Adapter's.
+            field.key === "name" || field.key === "hit_and_run_threshold"
+            ? { ...field, example: adapter?.[field.key] ?? null }
+            : field,
+    })),
   ...variableRows(fields, adapter?.variables ?? [], item),
 ];
 
@@ -306,7 +313,8 @@ export function NewSite({ picked, onPick, keyed, onAdapter }: { picked?: string;
   const fields = schema.value.fields.tracker ?? [];
   return (
     <>
-      <SiteRows rows={siteRows(fields, adapter, item).filter(({ field }) => (picked && !connecting) || field.key === "adapter")} access={access} />
+      {/* A new Tracker is on, so its switch is on its page alone. */}
+      <SiteRows rows={siteRows(fields, adapter, item, true).filter(({ field }) => (picked && !connecting ? field.key !== "enabled" : field.key === "adapter"))} access={access} />
       {connecting && <ProwlarrFields />}
     </>
   );

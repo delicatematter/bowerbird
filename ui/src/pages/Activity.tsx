@@ -961,7 +961,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "schedule_changed":
       return (
         <>
-          {who(event.by)} set <code>{event.schedule}</code> {event.on ? whenLabel(event.when) : "off"}
+          {who(event.by)} set <code>{event.schedule}</code> {event.enabled ? whenLabel(event.when) : "off"}
         </>
       );
     case "onboarding_skipped":

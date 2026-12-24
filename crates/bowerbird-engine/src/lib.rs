@@ -58,8 +58,8 @@ pub use operations::register;
 pub use pacing::PastJob;
 pub use pick::{ListedRelease, ReleaseListInput, ReleaseListOutput, decide_of};
 pub use plugins::{
-    DownloadClientNow, Indexers, MustFinish, MustFinishAt, Plugins, SeedingRules, has_indexer,
-    is_searched,
+    DownloadClientNow, HitAndRunThreshold, Indexers, MustFinish, Plugins, SeedingRules,
+    has_indexer, is_searched,
 };
 pub use refusal::Refusal;
 pub use release_rank::RankedRelease;

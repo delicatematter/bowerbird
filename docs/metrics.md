@@ -4,10 +4,10 @@ What Bowerbird's `/metrics` serves, how to scrape it, and alerts to start from. 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/metrics-dark.svg">
-  <img src="diagrams/metrics-light.svg" alt="A scrape without a valid sign-in gets 401, and with server.metrics off 404. Otherwise the gauges are read from the store when the last read is over ten seconds old, and the answer joins them with the counters kept in memory.">
+  <img src="diagrams/metrics-light.svg" alt="A scrape without a valid sign-in gets 401, and with server.metrics.enabled off 404. Otherwise the gauges are read from the store when the last read is over ten seconds old, and the answer joins them with the counters kept in memory.">
 </picture>
 
-`/metrics` serves Prometheus text while `server.metrics` is on (the default). Gauges read from the store are at most ten seconds old. No label names a Title, Release or torrent. The `indexer` label holds a Tracker's id. Why it works this way is in [observability.md](architecture/observability.md#metrics).
+`/metrics` serves Prometheus text while `server.metrics.enabled` is on (the default). Gauges read from the store are at most ten seconds old. No label names a Title, Release or torrent. The `indexer` label holds a Tracker's id. Why it works this way is in [observability.md](architecture/observability.md#metrics).
 
 ## Set up a scraper
 

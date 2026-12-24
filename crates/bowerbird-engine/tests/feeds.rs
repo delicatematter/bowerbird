@@ -770,7 +770,7 @@ async fn a_job_waiting_on_another_titles_stuck_download_gives_it_up_too() {
     ] {
         let what = format!("elsewhere {}, share {share:?}", elsewhere.is_some());
         let h = harness_with(FakeFeed::new(true), |plugins| {
-            plugins.must_finish_at = Arc::new(move |_| {
+            plugins.hit_and_run_threshold = Arc::new(move |_| {
                 Some(bowerbird_engine::MustFinish {
                     at: share?.parse().unwrap(),
                     tracker: "Tracker One".to_owned(),

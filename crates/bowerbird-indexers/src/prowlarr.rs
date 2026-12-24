@@ -655,7 +655,7 @@ mod tests {
         let mut held = follow(AT, json!([indexer(1, "Harbor")]), Held::new());
         let item = held.get_mut(&id("harbor")).unwrap().as_mut().unwrap();
         for (key, value) in [
-            ("on", json!(false)),
+            ("enabled", json!(false)),
             ("film_points", json!(40)),
             ("seeding", json!({"enabled": true, "ratio": 2})),
         ] {
@@ -671,7 +671,7 @@ mod tests {
         assert_eq!(ids(&held), ["harbor"]);
         assert_eq!(at(&held, "harbor", "name"), "Lantern");
         assert_eq!(at(&held, "harbor", "variables")["show_by"], "TVDB id");
-        assert_eq!(at(&held, "harbor", "on"), false);
+        assert_eq!(at(&held, "harbor", "enabled"), false);
         assert_eq!(at(&held, "harbor", "film_points"), 40);
         assert_eq!(at(&held, "harbor", "seeding")["ratio"], 2);
         assert_eq!(at(&held, "harbor", "search_for"), &Value::Null);

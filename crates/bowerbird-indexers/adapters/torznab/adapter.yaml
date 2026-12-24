@@ -6,21 +6,26 @@
 #     in `apikey` or a header, and q, season, ep, imdbid, tmdbid or tvdbid
 #   -> RSS 2.0, an <item> each, its extras as <torznab:attr name= value=>; or
 #      <error code= description=>, often with HTTP 200: 100 to 109 are the account's
-#   What a server takes is in its `t=caps`, which no function here can ask, so `film_by` and
-#   `show_by` say it.
+#   <url><path>?t=caps -> <caps>, whose <searching> says what `t=movie` and `t=tvsearch` take:
+#      <movie-search available="yes" supportedParams="q,imdbid"/>. `film_by` and `show_by` are read
+#      from it. A server that does not say is searched by name, which each one takes.
 name: Torznab
 variables:
   - {name: api_key, label: API Key, secret: true, optional: true}
   - {name: path, label: API Path, help: What follows the URL in the site's Torznab address., default: api}
   - {name: key_header, label: Key Header Name, help: "The header the site reads its key from. If empty, the key goes in the address.", optional: true, example: X-Api-Key}
-  - {name: film_by, label: Search Films By, help: What the site can find a film by., choices: [IMDb id, TMDB id, Name], default: IMDb id}
-  - {name: show_by, label: Search Shows By, help: What the site can find a show by., choices: [Name, TVDB id], default: Name}
+  - {name: film_by, label: Search Films By, help: What the site can find a film by., found: true, choices: [IMDb id, TMDB id, Name], default: Name}
+  - {name: show_by, label: Search Shows By, help: What the site can find a show by., found: true, choices: [Name, TVDB id], default: Name}
 link_access: [apikey, jackett_apikey, passkey, torrent_pass, authkey, rsskey, token]
 plain_params: [id, torrentid, action, t, link, path, file]
 search: [film, show]
 source: |
   fn feed_request(feed) {
       ask(feed, #{ t: "search", cat: "2000,5000" }, ())
+  }
+
+  fn capabilities_request(feed) {
+      ask(feed, #{ t: "caps" }, ())
   }
 
   fn search_request(query) {
@@ -64,9 +69,11 @@ source: |
 
   fn ask(input, params, terms) {
       let offset = input.next ?? 0;
-      params.extended = 1;
-      params.limit = 100;
-      params.offset = offset;
+      if params.t != "caps" {
+          params.extended = 1;
+          params.limit = 100;
+          params.offset = offset;
+      }
       let headers = #{};
       let key = input.variables.api_key;
       let header = input.variables.key_header;
@@ -100,6 +107,9 @@ source: |
           }
           throw site_said(said);
       }
+      if page.first("caps") != () {
+          return #{ listings: [], found: found(page) };
+      }
       if page.first("channel") == () {
           throw changed("not a Torznab feed");
       }
@@ -109,6 +119,24 @@ source: |
       listings.sort(|a, b| if a.published_at > b.published_at { -1 } else if a.published_at < b.published_at { 1 } else { 0 });
       // A server that caps a page under the 100 asked for caps it at 50.
       #{ listings: listings, next: if read > 0 && read % 50 == 0 { response.state + read } }
+  }
+
+  fn found(caps) {
+      let film = takes(caps, "movie-search");
+      let show = takes(caps, "tv-search");
+      #{
+          film_by: if "imdbid" in film { "IMDb id" } else if "tmdbid" in film { "TMDB id" } else { "Name" },
+          show_by: if "tvdbid" in show { "TVDB id" } else { "Name" },
+      }
+  }
+
+  // The parameters a search takes, none where the server has no such search.
+  fn takes(caps, search) {
+      let search = caps.first(search);
+      if search == () || (search.attr("available") ?? "").to_lower() != "yes" {
+          return [];
+      }
+      (search.attr("supportedparams") ?? "").to_lower().split(",").map(|param| { param.trim(); param })
   }
 
   // The feed as HTML that reads the same: CDATA as escaped text, no colon in a name, no

@@ -290,7 +290,7 @@ fn invalid_items(files: &[KindItems]) -> impl Iterator<Item = HardError> {
 
 /// As the Trackers page's `switchedOn` reads it: absent is on.
 fn switched_on(item: &Item) -> bool {
-    let on = item.item.as_ref().and_then(|item| item.get("on"));
+    let on = item.item.as_ref().and_then(|item| item.get("enabled"));
     on.and_then(serde_json::Value::as_bool) != Some(false)
 }
 

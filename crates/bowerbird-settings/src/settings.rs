@@ -28,10 +28,11 @@ const ENV_PREFIX: &str = "BOWERBIRD_";
 const ENV_SEPARATOR: &str = "__";
 
 /// Names a deploy already sets, kept when their setting moved to another section.
-const KEPT_ENV: [(&str, &str); 3] = [
+const KEPT_ENV: [(&str, &str); 4] = [
     ("BOWERBIRD_SERVE__LISTEN", "server.listen"),
     ("BOWERBIRD_SERVE__MODE", "server.mode"),
     ("BOWERBIRD_AUTH__PUBLIC_URL", "server.public_url"),
+    ("BOWERBIRD_SERVER__METRICS", "server.metrics.enabled"),
 ];
 
 /// The dotted key's parts that `name` sets.
@@ -61,7 +62,7 @@ fn env_name(key: &str) -> String {
 pub trait SettingsSection:
     Serialize + DeserializeOwned + JsonSchema + Default + Send + Sync + 'static
 {
-    /// snake_case; the environment form is its upper case, e.g. `BOWERBIRD_SERVER__METRICS`.
+    /// snake_case; the environment form is its upper case, e.g. `BOWERBIRD_SERVER__LISTEN`.
     const KEY: &'static str;
 
     /// Keys under this section that no operation may change, each with why: the file and

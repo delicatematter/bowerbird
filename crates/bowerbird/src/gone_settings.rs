@@ -2,7 +2,7 @@
 //! before settings load, which refuses a key it does not know. Nothing reads what a dropped one
 //! held.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::folders::Folders;
 
@@ -35,6 +35,12 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<bool> {
                 Some(Value::Object(held))
             })?;
     }
+    rewrote |= bowerbird_settings::rewrite_section_before_load(&folders.state, "server", |held| {
+        let mut held = held.clone();
+        let metrics = held.get_mut("metrics")?;
+        *metrics = json!({ "enabled": metrics.as_bool()? });
+        Some(held)
+    })?;
     for (section, key) in GONE {
         rewrote |= bowerbird_settings::remove_keys_before_load(&folders.state, section, &[key])?;
     }
@@ -56,7 +62,7 @@ mod tests {
         std::fs::create_dir_all(&folders.state).unwrap();
         std::fs::write(
             folders.state.join(SETTINGS_FILE),
-            "compare:\n  lock_never_upgraded: true\nschedules:\n  search_every: 1h\n  ask_if_still_wanted_after: 7d\ndownloads:\n  replace_not_started_after: 2d\n  replace_stalled_after: 5d\nmatching:\n  skip_names_in_other_languages: false\n",
+            "compare:\n  lock_never_upgraded: true\nschedules:\n  search_every: 1h\n  ask_if_still_wanted_after: 7d\ndownloads:\n  replace_not_started_after: 2d\n  replace_stalled_after: 5d\nmatching:\n  skip_names_in_other_languages: false\nserver:\n  metrics: false\n",
         )
         .unwrap();
         assert!(run(&folders).unwrap());
@@ -73,6 +79,8 @@ mod tests {
         assert_eq!(downloads.stuck_after, bowerbird_core::Span::days(5));
         let matching = settings.section::<MatchingSettings>().unwrap().get();
         assert!(!matching.refuse_names_in_other_languages);
+        let server = settings.section::<crate::ServerSettings>().unwrap().get();
+        assert!(!server.metrics.enabled);
         settings.finish().unwrap();
     }
 }

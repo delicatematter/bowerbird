@@ -20,7 +20,7 @@ fn start(dir: &Path) -> crate::App {
 /// An Indexer on the shipped `example-form` Adapter, and the Secrets it names, to save with it.
 fn form_tracker() -> (Value, Value) {
     let access = json!({"username": "tracker.ok.username", "password": "tracker.ok.password"});
-    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"adapter": "example-form", "url": "http://127.0.0.1:1/", "username": access["username"], "password": access["password"]}});
+    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"name": "Site", "adapter": "example-form", "url": "http://127.0.0.1:1/", "username": access["username"], "password": access["password"]}});
     let secrets = json!({"tracker.ok.username": "x", "tracker.ok.password": "x"});
     (indexer, secrets)
 }
@@ -793,7 +793,9 @@ fn needs_name_file(named: bool, on: &str) -> String {
     } else {
         String::new()
     };
-    format!("server:\n{name}{lets_encrypt}  metrics: true\nauth:\n  token_lifetime: 90d\n{oidc}")
+    format!(
+        "server:\n{name}{lets_encrypt}  metrics:\n    enabled: true\nauth:\n  token_lifetime: 90d\n{oidc}"
+    )
 }
 
 const OIDC_ON: &str = "  oidc:\n    issuer: 'https://id.example.com'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n";
@@ -901,7 +903,7 @@ async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let indexer = json!({"kind": "tracker", "id": "alpha", "item": {
-        "adapter": "example-key", "variables": {"key_header": "X-Api-Key"},
+        "name": "Site", "adapter": "example-key", "variables": {"key_header": "X-Api-Key"},
         "url": "http://127.0.0.1:1/", "api_key": VALUE,
     }});
     let typed = json!({"config": [indexer], "values": {"tmdb.api_key": VALUE}});
@@ -1344,7 +1346,7 @@ async fn an_adapter_and_its_tracker_save_in_one_call() {
     needs_key["variables"] = json!([{"name": "api_key", "label": "API Key", "secret": true}]);
     let adapter = |item: &Value| json!({"kind": "adapter", "id": "example", "item": item});
     let indexer = json!({"kind": "tracker", "id": "example", "item": {
-        "adapter": "example", "url": "http://127.0.0.1:1/",
+        "name": "Site", "adapter": "example", "url": "http://127.0.0.1:1/",
     }});
     // No Secrets: setting one reloads every kind, which would hide the order they load in.
     let saved = async |changes: Value| {
@@ -1395,7 +1397,7 @@ async fn two_trackers_share_an_adapter_each_with_its_own_name_and_values() {
         {"name": "path", "label": "API Path", "example": "api"},
     ]);
     let tracker = |id: &str, more: Value| {
-        let mut item = json!({"adapter": "shared", "url": "http://127.0.0.1:1/"});
+        let mut item = json!({"name": "Site", "adapter": "shared", "url": "http://127.0.0.1:1/"});
         let more = more.as_object().expect("an object").clone();
         item.as_object_mut().expect("an object").extend(more);
         json!({"kind": "tracker", "id": id, "item": item})
@@ -1404,7 +1406,7 @@ async fn two_trackers_share_an_adapter_each_with_its_own_name_and_values() {
     let changes = json!([
         {"kind": "adapter", "id": "shared", "item": shared},
         tracker("first", first),
-        tracker("second", json!({"variables": {"path": "v2", "zone": "Asia/Shanghai"}})),
+        tracker("second", json!({"name": "Second", "variables": {"path": "v2", "zone": "Asia/Shanghai"}})),
     ]);
     let answer = call(&app, "settings_save", json!({"config": changes})).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
@@ -1412,7 +1414,7 @@ async fn two_trackers_share_an_adapter_each_with_its_own_name_and_values() {
     let names: Vec<_> = (listed["trackers"].as_array().expect("trackers").iter())
         .map(|tracker| tracker["name"].as_str())
         .collect();
-    assert_eq!(names, [Some("First"), Some("Example")], "{listed}");
+    assert_eq!(names, [Some("First"), Some("Second")], "{listed}");
 
     let wrong = json!([tracker("third", json!({"variables": {"zon": "UTC"}}))]);
     let answer = call(&app, "settings_save", json!({"config": wrong})).await;
@@ -1435,7 +1437,7 @@ async fn an_adapter_change_is_checked_against_its_saved_trackers() {
     needs_key["variables"] = json!([{"name": "api_key", "label": "API Key", "secret": true}]);
     let adapter = |id: &str, item: &Value| json!({"kind": "adapter", "id": id, "item": item});
     let indexer = |item: Value| json!({"kind": "tracker", "id": "mine", "item": item});
-    let using = |id: &str| json!({"adapter": id, "url": "http://127.0.0.1:1/"});
+    let using = |id: &str| json!({"name": "Site", "adapter": id, "url": "http://127.0.0.1:1/"});
     // Saves the Adapter `id` and the Indexer `mine` using it, then sends `save`; answers each
     // refusal as "kind id field".
     let errors_after = async |id: &str, save: Value| {
@@ -1491,7 +1493,7 @@ async fn a_used_adapter_cannot_be_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let tracker = json!({"kind": "tracker", "id": "quiet", "item": {
-        "adapter": "example", "url": "http://127.0.0.1:1/", "on": false,
+        "name": "Site", "adapter": "example", "url": "http://127.0.0.1:1/", "enabled": false,
     }});
     let saved = json!([{"kind": "adapter", "id": "example", "item": adapter("Example")}, tracker]);
     let answer = call(&app, "settings_save", json!({"config": saved})).await;
@@ -1531,7 +1533,7 @@ async fn a_failing_adapter_is_refused_over_one_an_on_tracker_uses_and_saved_when
     let adapter = |item: &Value| json!({"kind": "adapter", "id": "example", "item": item});
     let tracker = |on: bool| {
         json!({"kind": "tracker", "id": "mine", "item": {
-            "adapter": "example", "on": on, "url": "http://127.0.0.1:1/",
+            "name": "Site", "adapter": "example", "enabled": on, "url": "http://127.0.0.1:1/",
         }})
     };
     // Saves the Adapter with a fixture that wants a Listing, and `first`; answers the save of
@@ -1600,7 +1602,7 @@ async fn a_tracker_turned_on_or_switched_over_a_failing_adapter_is_refused() {
     let adapter = |id: &str, item: &Value| json!({"kind": "adapter", "id": id, "item": item});
     let tracker = |adapter: &str, on: bool| {
         json!({"kind": "tracker", "id": "mine", "item": {
-            "adapter": adapter, "on": on, "url": "http://127.0.0.1:1/",
+            "name": "Site", "adapter": adapter, "enabled": on, "url": "http://127.0.0.1:1/",
         }})
     };
     // A fixture on `failing`'s empty feed page that wants `at_least` Listings.
@@ -1740,7 +1742,7 @@ async fn a_token_that_lets_a_tracker_reach_a_new_host_gives_its_secrets_again() 
     };
     // Off, so no save is judged by what the Adapter gives.
     let tracker = |adapter: &str| {
-        json!({"kind": "tracker", "id": "mine", "item": {"adapter": adapter, "on": false,
+        json!({"kind": "tracker", "id": "mine", "item": {"name": "Site", "adapter": adapter, "enabled": false,
             "url": "http://127.0.0.1:1/", "api_key": "tracker.mine.api_key"}})
     };
     let wider = adapter("first", &["api.example", "new.example"]);
@@ -1965,7 +1967,7 @@ async fn adapter_list_names_the_trackers_that_use_each() {
     let (on, mut secrets) = form_tracker();
     let mut off = on.clone();
     off["id"] = json!("off");
-    off["item"]["on"] = json!(false);
+    off["item"]["enabled"] = json!(false);
     for name in ["username", "password"] {
         let secret = format!("tracker.off.{name}");
         off["item"][name] = json!(secret);
@@ -2763,7 +2765,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("tvdb.api_key", json!("tvdb.api_key")),
         ("tvdb.pin", json!("tvdb.pin")),
         ("server.log_level", json!("debug")),
-        ("server.metrics", json!(false)),
+        ("server.metrics.enabled", json!(false)),
         ("appearance.theme", json!("amber_terminal")),
         // Needs `server.public_url`, a restart key: the file sets it.
         ("server.lets_encrypt_email", json!("you@example.com")),
@@ -3116,7 +3118,7 @@ async fn a_plan_lists_what_its_save_changes_and_deletes() {
             "a Secret under another name",
             json!({
                 "config": [{"kind": "tracker", "id": "ok", "item": {
-                    "adapter": "example-form", "url": "http://127.0.0.1:1/", "show_points": 200,
+                    "name": "Site", "adapter": "example-form", "url": "http://127.0.0.1:1/", "show_points": 200,
                     "username": "tracker.ok.username", "password": "tracker.ok.other",
                 }}],
                 "secrets": {"tracker.ok.other": "hunter2"},
@@ -3191,7 +3193,7 @@ async fn a_plan_lists_what_its_save_changes_and_deletes() {
 async fn a_plan_hides_a_secret_value_typed_into_the_file() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let text = "adapter: example-form\nurl: http://127.0.0.1:1/\nusername: Hunter 2!\npasword: Hunter 2!\n";
+    let text = "name: Site\nadapter: example-form\nurl: http://127.0.0.1:1/\nusername: Hunter 2!\npasword: Hunter 2!\n";
     hand_written(dir.path(), "trackers", "ok", text);
     let (tracker, secrets) = form_tracker();
     let input = json!({"config": [tracker], "secrets": secrets, "plan": true});
@@ -3218,7 +3220,7 @@ async fn a_new_tracker_takes_the_secrets_set_under_its_own_names() {
     );
     let app = start(dir.path());
     let tracker = json!({"kind": "tracker", "id": "x", "item": {
-        "adapter": "example-form",
+        "name": "Site", "adapter": "example-form",
         "url": "http://127.0.0.1:1/", "username": "", "password": null,
     }});
     let answer = call(&app, "settings_save", json!({"config": [tracker]})).await;
@@ -3381,7 +3383,7 @@ async fn a_user_name_without_a_password_or_the_reverse_is_refused_on_the_empty_f
 /// A Tracker the running process leaves out as Invalid is still switched on by its file.
 #[tokio::test]
 async fn an_invalid_tracker_counts_as_on_unless_its_file_says_off() {
-    for (on, cause) in [("", "none_working"), ("on: false\n", "none_on")] {
+    for (on, cause) in [("", "none_working"), ("enabled: false\n", "none_on")] {
         let dir = tempfile::tempdir().expect("temp dir");
         let folder = dir.path().join("films");
         std::fs::create_dir_all(&folder).expect("folder");

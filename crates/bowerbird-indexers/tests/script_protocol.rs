@@ -54,6 +54,7 @@ async fn site() -> (String, Asked, Arrived) {
         .route("/torrents", get(torrents))
         .route("/api/latest", get(torrents))
         .route("/keyed", get(keyed))
+        .route("/api", get(torznab))
         .route("/hop/{to}", get(hop))
         .route("/file", get(file))
         .route("/linked", get(linked))
@@ -168,6 +169,16 @@ async fn echo() -> ([(&'static str, &'static str); 1], String) {
         [("set-cookie", "sid=made-up-session; Path=/")],
         format!("⟦access:username⟧ {}", "words ".repeat(1_000)),
     )
+}
+
+/// A Torznab server that finds films and shows by id, with nothing to list.
+async fn torznab(asking: Asking) -> &'static str {
+    if record("api", asking)["t"] == "caps" {
+        r#"<caps><searching><movie-search available="yes" supportedParams="q,imdbid"/>
+            <tv-search available="yes" supportedParams="q,season,ep,tvdbid"/></searching></caps>"#
+    } else {
+        r#"<rss version="2.0"><channel></channel></rss>"#
+    }
 }
 
 async fn busy() -> (StatusCode, [(&'static str, &'static str); 1]) {
@@ -428,6 +439,84 @@ async fn an_adapter_that_asks_for_more_is_not_given_more() {
     assert_eq!(run.asked().len(), 2, "{:?}", run.asked());
     public.feed_page(None).await.unwrap();
     assert_eq!(run.asked().len(), 3);
+}
+
+/// What a site finds by is asked of it once, before the first search, and wins over what the
+/// Tracker has saved.
+#[tokio::test]
+async fn a_torznab_site_is_searched_by_what_it_says_it_finds_by() {
+    let yaml = include_str!("../adapters/torznab/adapter.yaml");
+    let run = Run::new(&[("keyed", yaml)]).await;
+    let mut tracker = run.indexers.get(&IndexerId::new("keyed")).unwrap();
+    (tracker.variables).insert("film_by".to_owned(), "Name".to_owned());
+    let film = SearchQuery {
+        kind: Kind::Film,
+        ids: ExternalIds {
+            imdb_id: Some("tt0000003".to_owned()),
+            ..ExternalIds::default()
+        },
+        season: None,
+        number: None,
+        ..mecanajje()
+    };
+    let show = SearchQuery {
+        ids: ExternalIds {
+            tvdb_id: Some(900_010),
+            ..ExternalIds::default()
+        },
+        ..mecanajje()
+    };
+    for query in [film, show] {
+        // Built anew, as each save does.
+        let indexer = (run.indexers).adapter_indexer(&IndexerId::new("keyed"), &tracker);
+        indexer.unwrap().search(&query).await.unwrap();
+    }
+    let asked = run.asked.lock().unwrap().clone();
+    let by: Vec<[Option<&str>; 3]> = (asked.iter())
+        .map(|(_, query, _)| {
+            ["t", "imdbid", "tvdbid"].map(|key| query.get(key).map(String::as_str))
+        })
+        .collect();
+    assert_eq!(
+        by,
+        [
+            [Some("caps"), None, None],
+            [Some("movie"), Some("tt0000003"), None],
+            [Some("tvsearch"), None, Some("900010")],
+        ]
+    );
+}
+
+/// A site that does not say is searched as the Tracker has it, else by the default. It is asked
+/// again only after an answer that says nothing of what it finds by, such as an error.
+#[tokio::test]
+async fn a_site_that_does_not_say_what_it_finds_by_is_still_searched() {
+    for (code, asked_again) in [(404, false), (500, true), (401, true)] {
+        let yaml = format!(
+            r#"
+variables:
+  - {{name: api_key, label: Key, secret: true}}
+  - {{name: by, label: By, found: true, default: name}}
+search: [show]
+source: |
+  fn feed_request(feed) {{ #{{ url: url(feed.url, "torrents") }} }}
+  fn capabilities_request(feed) {{ #{{ url: url(feed.url, "status/{code}") }} }}
+  fn search_request(query) {{ #{{ url: url(query.url, "torrents", #{{ by: query.variables.by }}) }} }}
+  fn parse(response) {{
+      if response.status != 200 {{ throw site_said("HTTP " + response.status); }}
+      #{{ listings: [] }}
+  }}
+"#
+        );
+        let run = Run::new(&[("keyed", &yaml)]).await;
+        for _ in 0..2 {
+            run.indexer("keyed").search(&mecanajje()).await.unwrap();
+        }
+        let searches = run.asked();
+        assert_eq!(searches, [r#"torrents {"by": "name"}"#; 2], "{code}");
+        let caps = run.arrived.load(Ordering::SeqCst) - searches.len();
+        assert_eq!(caps, if asked_again { 2 } else { 1 }, "{code}");
+    }
 }
 
 /// Lists shows only, and searches by name and `episode_tag`.

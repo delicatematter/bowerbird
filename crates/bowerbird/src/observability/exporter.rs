@@ -106,7 +106,7 @@ impl Observability {
         Ok(Self { metrics, settings })
     }
 
-    /// `GET /metrics` in the Prometheus text format, or 404 while `server.metrics` is
+    /// `GET /metrics` in the Prometheus text format, or 404 while `server.metrics.enabled` is
     /// off. A scrape runs `set_gauges` first, at most once every `GAUGES_EVERY`.
     pub fn router(&self, set_gauges: SetGauges) -> Router {
         metrics_router(
@@ -155,7 +155,7 @@ fn metrics_router(
         "/metrics",
         // A 404 of its own: the UI's fallback would answer an unrouted path with the app.
         get(move || async move {
-            if !settings.get().metrics {
+            if !settings.get().metrics.enabled {
                 return StatusCode::NOT_FOUND.into_response();
             }
             let rendered = {
@@ -308,7 +308,7 @@ mod tests {
         (status, String::from_utf8(body.to_vec()).unwrap())
     }
 
-    /// `server.metrics` off answers 404 and reads no gauges; on again, it
+    /// `server.metrics.enabled` off answers 404 and reads no gauges; on again, it
     /// serves at the next scrape, with no restart.
     #[tokio::test]
     async fn the_metrics_switch_turns_the_endpoint_off_and_on() {
@@ -334,14 +334,20 @@ mod tests {
         );
         assert!(scrape(&router).await.contains("bowerbird_live_streams 2"));
 
-        bowerbird_settings::testing::save(&saved, serde_json::json!({"server.metrics": false}));
+        bowerbird_settings::testing::save(
+            &saved,
+            serde_json::json!({"server.metrics.enabled": false}),
+        );
         assert_eq!(
             answer(&router).await,
             (StatusCode::NOT_FOUND, String::new())
         );
         assert_eq!(*reads.lock().unwrap(), 1);
 
-        bowerbird_settings::testing::save(&saved, serde_json::json!({"server.metrics": true}));
+        bowerbird_settings::testing::save(
+            &saved,
+            serde_json::json!({"server.metrics.enabled": true}),
+        );
         assert!(scrape(&router).await.contains("bowerbird_live_streams 2"));
     }
 

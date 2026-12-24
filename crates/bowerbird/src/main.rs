@@ -87,7 +87,7 @@ use bowerbird_core::store::{Store, Tables};
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{
-    DownloadClientNow, Engine, Indexers, MustFinish, MustFinishAt, Plugins, SeedingRules,
+    DownloadClientNow, Engine, HitAndRunThreshold, Indexers, MustFinish, Plugins, SeedingRules,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::ScriptHost;
@@ -306,8 +306,9 @@ fn app(
             item,
         )
     });
-    let indexers = config.kind_validated::<bowerbird_indexers::Tracker>(
+    let indexers = config.kind_checked::<bowerbird_indexers::Tracker>(
         bowerbird_indexers::validate_indexer(adapters.clone()),
+        bowerbird_indexers::needs_name,
     )?;
     let trackers_on_disk = config.clone();
     let trackers_saved = indexers.clone();
@@ -341,8 +342,8 @@ fn app(
         })
     });
     let shares_of = Arc::clone(&built);
-    let must_finish_at: Arc<MustFinishAt> = Arc::new(move |id| {
-        let (at, tracker) = shares_of.must_finish_at(id)?;
+    let hit_and_run_threshold: Arc<HitAndRunThreshold> = Arc::new(move |id| {
+        let (at, tracker) = shares_of.hit_and_run_threshold(id)?;
         Some(MustFinish { at, tracker })
     });
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
@@ -400,7 +401,7 @@ fn app(
             profiles.clone(),
             download_client,
             seeding_rules,
-            must_finish_at,
+            hit_and_run_threshold,
         ),
         library_config.clone(),
         statting.clone(),
@@ -797,7 +798,7 @@ fn plugins(
     profiles: Profiles,
     download_client: Arc<DownloadClientNow>,
     seeding_rules: Arc<SeedingRules>,
-    must_finish_at: Arc<MustFinishAt>,
+    hit_and_run_threshold: Arc<HitAndRunThreshold>,
 ) -> Plugins {
     Plugins {
         metadata_source,
@@ -808,7 +809,7 @@ fn plugins(
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(bowerbird_files::placer::FilePlacer),
         seeding_rules,
-        must_finish_at,
+        hit_and_run_threshold,
     }
 }
 

@@ -574,7 +574,7 @@ mod tests {
             watch
                 .clone()
                 .find(|s| s["name"] == name)
-                .map(|s| s["on"].clone())
+                .map(|s| s["enabled"].clone())
         };
         assert_eq!(on("watch_sync"), Some(json!(true)));
         assert_eq!(on("certificate"), Some(json!(false)));

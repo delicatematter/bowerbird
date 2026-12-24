@@ -513,8 +513,8 @@ impl Indexers {
                 continue;
             };
             let was_on =
-                (before.get(&id)).is_some_and(|old| old.on && old.adapter == tracker.adapter);
-            if tracker.on && !was_on && !written.contains(&tracker.adapter) {
+                (before.get(&id)).is_some_and(|old| old.enabled && old.adapter == tracker.adapter);
+            if tracker.enabled && !was_on && !written.contains(&tracker.adapter) {
                 (to_check.entry(tracker.adapter.clone()).or_default()).push(id.clone());
             }
             after.insert(id, tracker);
@@ -527,7 +527,7 @@ impl Indexers {
                 .cloned()
                 .collect();
             let found = self.check_kept(&id, adapter).await?;
-            let used_on = (after.values()).any(|tracker| tracker.adapter == id && tracker.on);
+            let used_on = (after.values()).any(|tracker| tracker.adapter == id && tracker.enabled);
             let refused = !found.problems.is_empty() && (!found.ran || used_on);
             let AdapterCheckOutput {
                 problems, total, ..

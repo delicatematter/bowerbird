@@ -31,7 +31,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 - `server.lets_encrypt.enabled` and `server.lets_encrypt_email`
 
 **Over:** refusing the OIDC and password keys alone.
-**Because:** `token_lifetime` decides how long an agent stays let in. The address and its certificate decide where people type their password and where the OIDC provider sends them. `server.metrics`, `server.mode` and `server.log_level` let nobody in, so agents may change them. No save at all changes `server.listen`.
+**Because:** `token_lifetime` decides how long an agent stays let in. The address and its certificate decide where people type their password and where the OIDC provider sends them. `server.metrics.enabled`, `server.mode` and `server.log_level` let nobody in, so agents may change them. No save at all changes `server.listen`.
 
 ### Nothing over HTTP without a sign-in
 **Chose:** REST and the Live stream refuse a request without a valid Session or Token. MCP refuses one without a Token. This holds before setup ("set up first") and after it ("sign in first"). There is no anonymous Caller and no setting for one.

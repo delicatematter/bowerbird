@@ -24,7 +24,7 @@ pub struct Plugins {
     pub container_reader: Arc<dyn ContainerReader>,
     pub placer: Arc<dyn Placer>,
     pub seeding_rules: Arc<SeedingRules>,
-    pub must_finish_at: Arc<MustFinishAt>,
+    pub hit_and_run_threshold: Arc<HitAndRunThreshold>,
 }
 
 /// Where a Tracker's downloads must finish.
@@ -38,7 +38,7 @@ pub struct MustFinish {
 
 /// A Tracker's [`MustFinish`]; `None` when its downloads may always be canceled. Asked at every
 /// round, as [`SeedingRules`] is.
-pub type MustFinishAt = dyn Fn(&IndexerId) -> Option<MustFinish> + Send + Sync;
+pub type HitAndRunThreshold = dyn Fn(&IndexerId) -> Option<MustFinish> + Send + Sync;
 
 /// The seeding rule a Tracker in Config states now, Unmanaged for an id it lacks. Asked at
 /// every round, so a saved rule applies to its downloads from the next one.

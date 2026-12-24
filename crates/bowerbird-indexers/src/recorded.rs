@@ -2,6 +2,8 @@
 //! runs each fixture and response through, and what `tests/fixtures.rs` holds each fixture
 //! to.
 
+use std::collections::BTreeMap;
+
 use crate::script::{Script, ScriptError, ScriptErrorKind, ScriptHost};
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{Dropped, SearchQuery};
@@ -26,6 +28,7 @@ bowerbird_core::text_enum! {
     pub enum RequestFunction ("function") {
         FeedRequest = "feed_request",
         SearchRequest = "search_request",
+        CapabilitiesRequest = "capabilities_request",
         Login = "login",
     }
 }
@@ -58,6 +61,9 @@ pub enum Yield {
         listings: Vec<Listing>,
         next: Option<Value>,
         dropped: Dropped,
+        /// What the site told of its `found` variables.
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        found: BTreeMap<String, String>,
     },
     /// The typed failure thrown: `signed_out`, `site_said`, `changed` or `challenge`.
     Failure { failure: String },
@@ -169,6 +175,7 @@ pub fn run_recorded(
             listings: page.listings,
             next: page.next,
             dropped: checked.dropped,
+            found: page.found,
         },
         message: None,
         listings: checked.listings,

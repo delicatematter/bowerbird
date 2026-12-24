@@ -206,6 +206,7 @@ impl AdapterIndexer {
             return Ok(searched);
         }
         let mut input = self.search_input(query, every_category);
+        input.variables = self.variables_found().await?;
         let mut seen = HashSet::new();
         for _ in 0..self.indexer.pages_per_search {
             let (checked, page_next) = self
@@ -224,6 +225,51 @@ impl AdapterIndexer {
             }
         }
         Ok(searched)
+    }
+
+    /// Its variables with what the site tells of the `found` ones, asked before the first search of
+    /// a day. A refused key, a busy site or a site error is no answer: the search says it better,
+    /// and the next one asks again.
+    async fn variables_found(&self) -> Result<Variables, OperationError> {
+        let own = self.variables.clone();
+        if !self.adapter.finds_variables() {
+            return Ok(own);
+        }
+        let with = |found| variable::with_found(&self.adapter.variables, own.clone(), found);
+        let sites = self.sessions.capabilities();
+        if let Some(found) = sites.of(&self.indexer_id, &self.indexer.url, &own, &self.adapter) {
+            return Ok(with(&found));
+        }
+        const FUNCTION: &str = "capabilities_request";
+        let request: SiteRequest = self.call(FUNCTION, self.feed_input(None)?).await?;
+        let (response, _) = self.ask(FUNCTION, &request, For::Search).await?;
+        let status = response.status;
+        let challenge = challenged_page(&response);
+        let input = ParseInput {
+            response,
+            variables: own.clone(),
+        };
+        let parsed = self.call_raw::<Value>("parse", to_input(&input)?).await?;
+        if status == 429 || status >= 500 || challenge || signed_out(status, challenge, &parsed) {
+            return Ok(own);
+        }
+        let found = match parsed {
+            Ok(page) => self.listing_page(page)?.found,
+            Err(error) => {
+                tracing::info!(indexer_id = %self.indexer_id, %error,
+                    "the site does not say what it can be searched by");
+                BTreeMap::new()
+            }
+        };
+        let values = with(&found);
+        sites.keep(
+            &self.indexer_id,
+            &self.indexer.url,
+            own,
+            &self.adapter,
+            found,
+        );
+        Ok(values)
     }
 
     fn search_input(&self, query: &SearchQuery, every_category: bool) -> SearchInput {

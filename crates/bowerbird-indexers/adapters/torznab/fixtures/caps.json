@@ -1,0 +1,21 @@
+{
+  "function": "capabilities_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<caps>\n  <server title=\"Example &amp; Friends\" />\n  <limits default=\"100\" max=\"100\" />\n  <searching>\n    <search available=\"yes\" supportedParams=\"q\" />\n    <tv-search available=\"yes\" supportedParams=\"q,season,ep,tvdbid\" />\n    <movie-search available=\"yes\" supportedParams=\"q, imdbId,tmdbid\" />\n  </searching>\n  <categories>\n    <category id=\"2000\" name=\"Movies\"><subcat id=\"2040\" name=\"Movies/HD\" /></category>\n    <category id=\"5000\" name=\"TV\" />\n  </categories>\n</caps>",
+    "headers": {
+      "content-type": "application/rss+xml; charset=utf-8"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://tracker.example/api?t=caps"
+  },
+  "yields": {
+    "dropped": {},
+    "found": {
+      "film_by": "IMDb id",
+      "show_by": "TVDB id"
+    },
+    "listings": [],
+    "next": null
+  }
+}

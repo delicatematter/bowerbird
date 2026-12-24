@@ -6310,7 +6310,7 @@ li.skipped .setup-step-word {
   }
 
   /* A Switch and a box have no text baseline to share with their label. */
-  .schedules td[data-label="On"],
+  .schedules td[data-label="Enabled"],
   .schedules td[data-label="Every"] {
     align-items: center;
   }
@@ -6408,7 +6408,7 @@ td.row-actions {
 
   .schedules tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 3.5rem 10.25rem 9.75rem 6.75rem;
+    grid-template-columns: minmax(0, 1fr) 5.25rem 10.25rem 9.75rem 6.75rem;
   }
 
   .schedules th:nth-child(4) {
