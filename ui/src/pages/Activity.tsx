@@ -64,7 +64,7 @@ import {
   whenLabel,
   reasonWords,
   shownError,
-  levelName,
+  priorityWords,
 } from "../words";
 
 const RECENT = 40;
@@ -731,7 +731,7 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           Shadow chose <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}
-          {event.level_name && <> · {levelName(event.level_name)}</>}
+          {event.level_name && <> · {priorityWords(event.level_name)}</>}
         </>
       );
     case "release_grabbed":

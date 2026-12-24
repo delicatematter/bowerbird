@@ -348,6 +348,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - optionally, a compression: lossless releases alone, or compressed ones alone
   - optionally, Prefer HDR
 
+  A Level's number reads "Priority 2" on every page, never "Level 2". Where no number is shown, the word is Level. The API, the MCP and the setting keys keep `level`.
+
   A remux and a full disc are lossless. Everything else is compressed: web, TV, every encode, and a name that states no source. An x265 encode named `UHD BluRay` is compressed too. Only the name decides this, never the size, because many 1080p remuxes are no larger than an encode.
 
   A cinema recording fits no level, whatever the profile. That is a camera copy, a telesync, a telecine or a workprint. Bowerbird never takes such a release by itself.
@@ -1151,7 +1153,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Shows: Episodes with the same reason and the same held facts share one line, and their held sizes read as one range. A page shows one comparison per season. It averages sizes and scores over the episodes, each episode weighing the same. Every other fact, and the reason, is what most episodes have. A file shared with other episodes keeps its own line.
   - A job shows each comparison once, on its Found row.
   - The chosen release: A download's line and Activity's chose row show why the release was chosen, beside its name. For example, "higher Level, best of 2 that passed" means the level decided, among two acceptable releases. A release you picked shows its name alone, and so does a row logged before Bowerbird stored the reason. A canceled download keeps the reason it was chosen for.
-  - An incomplete held file is compared too, as `held_incomplete`. Its level reads Incomplete, such as `Level 2, 1080p, Incomplete`. The release fills it whatever the other facts say.
+  - An incomplete held file is compared too, as `held_incomplete`. Its level reads Incomplete, such as "Priority 2, 1080p, Incomplete". The release fills it whatever the other facts say.
   - Tests: `each_reason_serves_its_constant_and_the_deciding_fact` (`crates/bowerbird-profiles/src/compiled_profile.rs`); `three_parts_of_a_pack_with_one_verdict_read_as_one_line`, `a_picked_file_reads_picked` (`crates/bowerbird-engine/src/decide.rs`); `a_comparison_reads_the_same_on_a_page` (`crates/bowerbird-core/src/words.rs`); `every_reader_gives_one_verdict_and_reason_for_the_band` (`crates/bowerbird-engine/tests/readers_agree.rs`); `a_not_seen_grab_carries_bowerbirds_verdict` (`crates/bowerbird-compare/tests/compare_list.rs`); `the_release_chosen_event_carries_the_chosen_steps_reason` (`crates/bowerbird-engine/tests/release_rules.rs`); `a_release_chosen_stored_without_why_still_reads` (`crates/bowerbird-core/src/event.rs`); `an_incomplete_held_file_is_compared_as_incomplete_and_still_filled` (`crates/bowerbird-engine/tests/too_short.rs`), `an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_missing` (`crates/bowerbird-compare/tests/compare_list.rs`); `each_side_reads_against_its_own_levels_target`, `an_incomplete_held_file_has_no_target_and_the_release_keeps_its_own` (`crates/bowerbird-profiles/src/compiled_profile.rs`), `a_comparison_stored_with_one_target_reads_it_as_the_held_sides` (`crates/bowerbird-core/src/comparison.rs`); `without_a_target_the_score_and_the_minimum_increase_decide` (`crates/bowerbird-profiles/src/compiled_profile.rs`), `ui/scripts/words.test.ts`
   - Code: `CompiledProfile::upgrade` (`bowerbird-profiles/src/compiled_profile.rs`); `decide::grouped` (`bowerbird-engine/src/decide.rs`); `words::comparison_line` (`bowerbird-core/src/words.rs`); `Comparisons` (`ui/src/comparison.tsx`); `comparisonWords`, `reasonWords`, `chosenWords` (`ui/src/words.ts`)
 
@@ -1521,7 +1523,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The job and the request's Refused list show the same.
 
-  A `below_claim` refusal shows only its line, such as "Lower Level: claimed Level 1, 2160p, measured Level 2, 1080p". The level the release claimed decided it, and neither file shows that. A refusal stored before the table existed also shows only its line.
+  A `below_claim` refusal shows only its line, such as "Lower Level: claimed Priority 1, 2160p, measured Priority 2, 1080p". The level the release claimed decided it, and neither file shows that. A refusal stored before the table existed also shows only its line.
   - Tests: `paper_harbor_replaced_by_a_95_minute_film_is_refused_and_the_next_tried`, `a_file_with_no_audio_but_commentary_is_refused`, `a_film_in_another_language_is_decided_by_its_audio` (`crates/bowerbird-engine/tests/replace_checks.rs`); `an_avi_sample_is_refused_like_a_matroska_one` (`crates/bowerbird-engine/tests/flow.rs`); `a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_again` (`crates/bowerbird-engine/tests/choosing.rs`)
   - Code: `FileComparison`, `FileFacts` (`bowerbird-core/src/comparison.rs`); `file_compared`, `held_file_facts` (`bowerbird-engine/src/engine.rs`); `StepDetail::FileCompared`; `FileCompared` (`ui/src/comparison.tsx`)
 - **5.45** Bowerbird keeps where each placed file came from for good, even after its job is deleted:

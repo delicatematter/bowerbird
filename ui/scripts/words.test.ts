@@ -29,7 +29,7 @@ import {
   isFrequency,
   JOB_OUTCOME_LABEL,
   jobWord,
-  levelName,
+  priorityWords,
   missedLead,
   momentLabel,
   nameAndYear,
@@ -639,7 +639,7 @@ test("a Quality reads as the server writes it, an interlaced height with i", () 
   }
 });
 
-test("a comparison's cells read as the server writes them", () => {
+test("a comparison's cells read as the server writes them, a Level by its Priority", () => {
   const cases: { comparison: Comparison; line: string; cells: Record<Fact, [string, string]> }[] = JSON.parse(
     readFileSync(new URL("../../crates/bowerbird-core/src/comparison-line.cases.json", import.meta.url), "utf8"),
   );
@@ -648,8 +648,8 @@ test("a comparison's cells read as the server writes them", () => {
     assert.equal(comparisonWords(c.comparison), reasonWords(read(c.line)));
     assert.notEqual(reasonWords(c.line), c.line);
     for (const [fact, [held, release]] of Object.entries(c.cells) as [Fact, [string, string]][]) {
-      assert.equal(factCell(fact, c.comparison.held), read(held), `${c.line} ${fact}`);
-      assert.equal(factCell(fact, c.comparison.release), read(release), `${c.line} ${fact}`);
+      assert.equal(factCell(fact, c.comparison.held), priorityWords(read(held)), `${c.line} ${fact}`);
+      assert.equal(factCell(fact, c.comparison.release), priorityWords(read(release)), `${c.line} ${fact}`);
     }
   }
 });
@@ -826,9 +826,11 @@ test("a Sign-in hold reads as its why and what the site did, past the message's 
   assert.equal(holdWords({ why: "unanswered", message: "" }), HOLD_WHY_WORDS.unanswered);
 });
 
-test("a Level stored by an older build reads capitalized; a Feed's error drops its Tracker lead", () => {
-  assert.equal(levelName("level 2, 1080p"), "Level 2, 1080p");
-  assert.equal(levelName("Level 1, 2160p"), "Level 1, 2160p");
+test("a Level's number reads as its Priority, in a stored name or a reason, and a name with those words is kept; a Feed's error drops its Tracker lead", () => {
+  assert.equal(priorityWords("level 2, 1080p"), "Priority 2, 1080p");
+  assert.equal(priorityWords("Level 1, 2160p"), "Priority 1, 2160p");
+  assert.equal(reasonWords("Level 2, 720p, revision 2"), "Priority 2, 720p, revision 2");
+  assert.equal(reasonWords("fits another film: Level 1 Harbor"), "fits another film: Level 1 Harbor");
   assert.equal(feedError("example", "Tracker example: daily quota of 100 spent"), "daily quota of 100 spent");
 });
 
