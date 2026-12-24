@@ -62,6 +62,16 @@ impl Guard {
         })
     }
 
+    /// Whether the file may be on disk: one in a Media path not loaded may.
+    pub fn there(&self, file: &MediaFile) -> bool {
+        let Some(media_path) = self.library.media_path(&file.media_path_id) else {
+            return false;
+        };
+        let at = media_path.path.join(file.path.as_str());
+        self.absent.contains_key(&file.media_path_id)
+            || !fs::symlink_metadata(at).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    }
+
     /// Whether the Media path is loaded now, whatever the last answer was: asked right before a
     /// file takes its name there. Blocks on file I/O.
     pub fn still_loaded(&self, media_path_id: &MediaPathId) -> bool {

@@ -653,6 +653,7 @@ impl LibraryScan {
         let walk_ms = started.elapsed().as_millis();
         // With a file missing, the commit adopts in its one transaction: a file moved within the
         // Media path keeps its Part available. With none found, a refused scan adopts nothing.
+        walked.titles = self.store.call(|connection| titles(connection)).await?;
         if missing.is_empty() && walked.none_found.is_none() {
             for chunk in walked.chunks() {
                 let (id, path) = (media_path_id.clone(), media_path.clone());
@@ -1438,6 +1439,29 @@ fn record_scan(
                 "split files no longer certainly one film");
         }
     }
+    // An import may have made a film's or show's Title since its chunk looked for it.
+    if walked.titles != titles(&transaction)? {
+        for (path, stored) in std::mem::take(&mut walked.adopted.found) {
+            let (films, shows) = stored.into_found(&path);
+            walked.films.extend(films);
+            walked.shows.extend(shows);
+        }
+    }
+    let copies = media_file::split_second_copies(&transaction, media_path_id)?;
+    if !copies.is_empty() {
+        tracing::info!(media_path = %media_path_id, ?copies,
+            "second copies taken off the films and episodes they were recorded for");
+        // Walked as known files. One no name joins again is listed: `still_beside` says what
+        // it lies beside.
+        let named: HashSet<LibraryPath> = walked.sizes().map(|(path, _)| path).collect();
+        walked.known_unplaced.retain(|path| !copies.contains(path));
+        walked.resized.retain(|path, _| !copies.contains(path));
+        let unnamed = copies.into_iter().filter(|path| !named.contains(path));
+        walked.unmatched.extend(unnamed.map(|path| Unmatched {
+            path,
+            reason: Unmatchable::NoTitle,
+        }));
+    }
     leave_out_settled(&transaction, media_path_id, &mut walked)?;
     let (in_place, replaced) =
         record_resized(&transaction, media_path_id, media_path, &mut walked)?;
@@ -1475,6 +1499,9 @@ fn record_scan(
         !matches!(u.reason, Unmatchable::NoVideo | Unmatchable::TitlesBelow)
             || !live.iter().any(|p| p.as_str().starts_with(&folder))
     });
+    for (path, held_parts) in unmatched::still_beside(&transaction, media_path_id)? {
+        adoption.beside_still(path, held_parts);
+    }
     for path in adoption.found.keys().cloned() {
         adoption.unmatched.push(Unmatched {
             path,
@@ -1940,6 +1967,8 @@ struct Walked {
     reads: Vec<(LibraryPath, Result<Option<Container>, ReadFailure>)>,
     /// Recorded paths whose file is now another size, and that size: each is a new file.
     resized: HashMap<LibraryPath, u64>,
+    /// How many Titles there were before [`adopt_chunk`].
+    titles: i64,
     /// What [`adopt_chunk`] adopted ahead of the commit.
     adopted: Adoption,
 }
@@ -2056,6 +2085,10 @@ impl Chunk {
             chunks.push(std::mem::take(self));
         }
     }
+}
+
+fn titles(connection: &Connection) -> Result<i64, StoreError> {
+    Ok(connection.query_row("SELECT count(*) FROM title", [], |row| row.get(0))?)
 }
 
 /// Adopts `chunk` in a transaction of its own, and records what reading its files found.
@@ -4010,9 +4043,13 @@ mod tests {
         assert_eq!((show.name.as_str(), show.year), ("Severance", Some(2022)));
         assert_eq!((show.files, show.bytes), (3, 2700));
         let seasons: Vec<_> = (show.seasons.iter())
-            .map(|(season, on_disk)| (*season, on_disk.episodes, on_disk.bytes))
+            .map(|(season, on_disk)| (*season, on_disk.numbers.clone(), on_disk.bytes))
             .collect();
-        assert_eq!(seasons, [(1, 2, 1800), (3, 1, 900)]);
+        let first_two = BTreeSet::from([1, 2]);
+        assert_eq!(
+            seasons,
+            [(1, first_two, 1800), (3, BTreeSet::from([1]), 900)]
+        );
     }
 
     /// Removing is final for a scan: the gone file is not revived, a new file for the Title is
@@ -4200,6 +4237,134 @@ mod tests {
             .unwrap();
         assert_eq!(*seen.lock().unwrap(), [5, 8, 10, 12]);
         assert_eq!(last_logged(&store).await, Some((10, 2, 2)));
+    }
+
+    /// The Title an import makes, holding a file elsewhere for episode 1 or the film.
+    async fn imported(store: &Store, kind: Kind, name: &'static str) {
+        let make = move |connection: &mut Connection| {
+            let title =
+                want::title_for(connection, kind, name, Some(2021), &ExternalIds::default())?;
+            let (title_id, _) = title.unwrap();
+            let part_id = if kind.is_show() {
+                let first = FileNumbering::Numbered(PartNumber {
+                    season: 1,
+                    number: 1,
+                });
+                want::show_part(connection, &title_id, &first)?
+            } else {
+                want::film_part(connection, &title_id)?
+            };
+            let path = LibraryPath::new(format!("{name}/held.mkv"));
+            let file = crate::media_file::NewMediaFile::new(
+                part_id,
+                MediaPathId::new("other"),
+                path,
+                2000,
+            );
+            media_file::record(connection, &file)?;
+            Ok(())
+        };
+        store.call(make).await.unwrap();
+    }
+
+    /// An import makes the Titles of what a scan listed: once it ends a second copy is listed as
+    /// one, a new episode joins its show, and what still has no Title stays. A folder that names
+    /// an id is not the Title that only shares its name.
+    #[tokio::test]
+    async fn what_a_scan_listed_is_judged_again_once_an_import_made_its_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        for path in [
+            "Dune (2021)/Dune (2021).mkv",
+            "Fargo (2021)/Season 01/Fargo.S01E01.720p.mkv",
+            "Fargo (2021)/Season 01/Fargo.S01E02.720p.mkv",
+            "Heat (1995)/Heat (1995).mkv",
+            "Pig (2021) [tmdbid-7]/Pig (2021).mkv",
+        ] {
+            touch(&media_path, path, 2000);
+        }
+        let store = store_in(dir.path());
+        let scanner = scanner(&store, &[("media", media_path)], Tagged(BTreeMap::new()));
+        scanner.scan(LibraryScanInput::default()).await.unwrap();
+        imported(&store, Kind::Film, "Dune").await;
+        imported(&store, Kind::Show, "Fargo").await;
+        imported(&store, Kind::Film, "Pig").await;
+
+        unmatched::judge_again(&store, &EventBus::default(), &scanner.library_config)
+            .await
+            .unwrap();
+        let page = store
+            .call(|c| unmatched_page(c, &LibraryUnmatchedInput::default()))
+            .await
+            .unwrap();
+        let listed: BTreeSet<_> = (page.page.items.iter())
+            .map(|row| (row.path.as_str(), row.reason.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            BTreeSet::from([
+                ("Dune (2021)/Dune (2021).mkv", "extra_video"),
+                (
+                    "Fargo (2021)/Season 01/Fargo.S01E01.720p.mkv",
+                    "extra_video"
+                ),
+                ("Heat (1995)/Heat (1995).mkv", "not_imported"),
+                ("Pig (2021) [tmdbid-7]/Pig (2021).mkv", "not_imported"),
+            ])
+        );
+        let id = MediaPathId::new("media");
+        let live = (store.call(move |c| media_file::live_paths(c, &id)).await).unwrap();
+        assert_eq!(
+            live,
+            [LibraryPath::new(
+                "Fargo (2021)/Season 01/Fargo.S01E02.720p.mkv"
+            )]
+        );
+
+        // A scan of the same files names what each lies beside too, to keep one of the two.
+        scanner.scan(LibraryScanInput::default()).await.unwrap();
+        let page = store
+            .call(|c| unmatched_page(c, &LibraryUnmatchedInput::default()))
+            .await
+            .unwrap();
+        let beside: Vec<_> = (page.page.items.iter())
+            .filter(|row| row.reason == Unmatchable::ExtraVideo)
+            .map(|row| row.held_parts.len())
+            .collect();
+        assert_eq!(beside, [1, 1]);
+    }
+
+    /// An import that makes a show's Title after the scan looked for it, and before the scan
+    /// writes its list: the list has the second copy, and the show is not on it as new.
+    #[tokio::test]
+    async fn a_scan_lists_no_show_as_new_that_an_import_made_while_it_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("shows");
+        let first = "Fargo (2021)/Season 01/Fargo.S01E01.720p.mkv";
+        touch(&media_path, first, 900);
+        touch(
+            &media_path,
+            "Fargo (2021)/Season 01/Fargo.S01E02.720p.mkv",
+            900,
+        );
+        let store = store_in(dir.path());
+        let importing = store.clone();
+        let gate: BetweenChunks = Arc::new(move || {
+            let store = importing.clone();
+            Box::pin(async move {
+                imported(&store, Kind::Show, "Fargo").await;
+            })
+        });
+        let scanned = gated(&store, &media_path, gate)
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        let shows = &scanned.media_paths[&MediaPathId::new("shows")];
+        assert_eq!(shows.adopted, 1, "{shows:#?}");
+        let listed: Vec<_> = (shows.unmatched_list.iter())
+            .map(|u| (u.path.as_str(), u.reason))
+            .collect();
+        assert_eq!(listed, [(first, Unmatchable::ExtraVideo)]);
     }
 
     /// A scan stopped between chunks keeps what it adopted, and the next scan adopts the

@@ -431,8 +431,8 @@ fn film_folder_title(
 /// Whether the Part holds a live file this scan did not find missing, so a new file at
 /// `path` would be its second. An upgrade retires every live file of its Part, and a video
 /// a person put beside the film may be another film. `path` where an upgrade retired the Part's own file is
-/// not second: that is the old file put back, which the next upgrade may delete.
-fn holds(
+/// not second: that is the old file put back.
+pub(crate) fn holds(
     connection: &Connection,
     media_path_id: &MediaPathId,
     part_id: &PartId,
@@ -516,6 +516,7 @@ impl Adoption {
         self.adopted.extend(later.adopted);
         self.known += later.known;
         self.unmatched.extend(later.unmatched);
+        self.held_parts.extend(later.held_parts);
         for (path, found) in later.found {
             match self.found.entry(path) {
                 Entry::Vacant(entry) => {
@@ -606,6 +607,26 @@ impl Adoption {
             });
         }
         Ok(())
+    }
+
+    /// Lists the video at `path`, found again and in no Title, as the second copy it is known as.
+    pub(crate) fn beside_still(&mut self, path: LibraryPath, held_parts: Vec<PartId>) {
+        use Unmatchable::{NoEpisode, NoShowFolder, NoTitle, NoYear};
+        let listed = self.unmatched.len();
+        self.unmatched.retain(|u| {
+            u.path != path || !matches!(u.reason, NoTitle | NoYear | NoEpisode | NoShowFolder)
+        });
+        let mut there = self.unmatched.len() < listed;
+        self.found.retain(|_, stored| {
+            if !stored.paths().any(|file| *file == path) {
+                return true;
+            }
+            there = true;
+            !stored.take_out(&path)
+        });
+        if there {
+            self.leave_extra(path, held_parts);
+        }
     }
 
     /// A file marked gone that is back: its rows are live again and each Part it holds
@@ -2585,6 +2606,67 @@ pub fn retiring(
     Ok(going)
 }
 
+/// Of the Part's live files that are `there`, those recorded while it held another and not placed
+/// by Bowerbird: second copies of the film or episode, which only a person drops.
+pub fn second_copies(
+    connection: &Connection,
+    part_id: &PartId,
+    there: impl Fn(&MediaFile) -> bool,
+) -> Result<Vec<MediaFile>, StoreError> {
+    let mut files = live(connection, part_id)?;
+    files.retain(there);
+    // Newest first: the last is the Part's first file.
+    files.pop();
+    files.retain(|file| file.piece.is_none() && file.release_name.is_none());
+    Ok(files)
+}
+
+/// Takes the second copy `file` off its Part and lists it `extra_video` beside what the Part
+/// holds. The file stays on disk.
+pub fn let_go(connection: &Connection, file: &MediaFile) -> Result<(), StoreError> {
+    drop_row(connection, file)?;
+    if live_at(connection, &file.media_path_id, &file.path)?.is_empty() {
+        unmatched::list_beside(
+            connection,
+            &file.media_path_id,
+            &file.path,
+            vec![file.part_id.clone()],
+        )?;
+    }
+    Ok(())
+}
+
+fn drop_row(connection: &Connection, file: &MediaFile) -> Result<(), StoreError> {
+    want::keep_first_file(connection, &file.part_id)?;
+    connection.execute("DELETE FROM media_file WHERE id = ?1", [&file.id])?;
+    Ok(())
+}
+
+/// [`let_go`] for each second copy in the Media path that an older build recorded when a person
+/// said which film or episode it is.
+pub(crate) fn split_second_copies(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<Vec<LibraryPath>, StoreError> {
+    let by_hand = read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE media_path_id = ?1 AND json_extract(body, '$.by_hand')
+             AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL",
+        [media_path_id.as_str()],
+    )?;
+    let mut split = Vec::new();
+    for file in by_hand {
+        let copies = second_copies(connection, &file.part_id, |_| true)?;
+        if copies.iter().any(|copy| copy.id == file.id) {
+            let_go(connection, &file)?;
+            split.push(file.path);
+        }
+    }
+    Ok(split)
+}
+
 /// `by` is read in the same transaction: no foreign key covers a field inside the body.
 pub fn replace(
     connection: &Connection,
@@ -2637,8 +2719,7 @@ pub fn split(
         )?;
         for mut file in pieces {
             if kept.contains(&file.part_id) {
-                want::keep_first_file(connection, &file.part_id)?;
-                connection.execute("DELETE FROM media_file WHERE id = ?1", [&file.id])?;
+                drop_row(connection, &file)?;
                 split.push(path.clone());
             } else {
                 file.piece = None;
@@ -2842,6 +2923,39 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(order, ["Later", "First"]);
+    }
+
+    /// Only a video that joined a held film by itself is its second copy: not the first file, one
+    /// Bowerbird placed, or one gone from the disk.
+    #[tokio::test]
+    async fn a_second_copy_is_neither_placed_nor_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        store
+            .call(|c| {
+                let title = want::title_for(c, Kind::Film, "Dune", None, &ExternalIds::default())?;
+                let part = want::film_part(c, &title.unwrap().0)?;
+                let add = |path: &str| {
+                    let (media, path) = (MediaPathId::new("media"), LibraryPath::new(path));
+                    record(c, &NewMediaFile::new(part.clone(), media, path, 9))
+                };
+                add("first.mkv")?;
+                let placed = add("placed.mkv")?;
+                c.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.release_name', 'Dune') WHERE id = ?1",
+                    [&placed],
+                )?;
+                add("gone.mkv")?;
+                add("copy.mkv")?;
+                let there = |file: &MediaFile| file.path.as_str() != "gone.mkv";
+                let copies: Vec<_> = (second_copies(c, &part, there)?.into_iter())
+                    .map(|file| file.path)
+                    .collect();
+                assert_eq!(copies, [LibraryPath::new("copy.mkv")]);
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

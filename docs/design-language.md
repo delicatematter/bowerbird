@@ -85,10 +85,10 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **40. A kind (film, show) is told by a glyph or a shape,** never by color.
   Code: `KindTag`, `KindMark` (`common.tsx`).
 - **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. There is one spinner, a film reel in `--beam` that turns. Two kinds of work have a drawing of their own, the same wherever that work shows. Neither moves for a person who asked for less motion.
-  - A running import shows two film reels beside its count: the full one winds onto the empty one. It is on setup's Import and Scan steps and over the Import list.
+  - A scan and a running import show two film reels beside their count: the full one winds onto the empty one. They are on setup's Import and Scan steps and over the Import list.
   - A dialog that is working out what a change will do (rule 67) shows a strip of film whose frames fill one by one, beside Calculating…. It stays for 1 second at the least, so it never flashes. It is in the Tuner's and a Title page's Preview, Organize's Apply and Search, and Go Active.
 
-  Code: `Loading`, `Spinner`, `CountedBar` (`common.tsx`); `ImportReels`, `Calculating` (`film.tsx`); `leastWait` (`least-wait.ts`).
+  Code: `Loading`, `Spinner` (`common.tsx`); `CountedReels`, `ImportReels`, `Calculating` (`film.tsx`); `leastWait` (`least-wait.ts`).
 - **16. An explainer uses a fixed example that ships with the binary,** never the Library.
   Code: `ExplainPanel` (`explain-placement.tsx`), drawn from `placement-example.json`.
 - **24. A decision (a pick, a refusal, a replacement) shows its reason in fixed words,** one short line for each reason, over a table of held against chosen. The same reason reads the same on every page. It has no generated sentence, and only the API and MCP show the constant (`score_up`).
@@ -403,7 +403,7 @@ A custom property set outside the theme block.
 
 Two steps of setup break a first rule by design, and nothing else may cite them:
 
-- **Scan** (first rules 3 and 8, rules 10, 25 and 32) holds how far each Media path's scan is and, under them, what is on disk, because that list is what the scans found. Its Import bar stays at the window's bottom. The Media paths stand two to a line, with an odd last one alone at the left, since each has only a bar and one fact. The bar stands for the spinner of a running row. While files wait there, Import stands in the place of Next. After an import from Radarr or Sonarr, one sentence on the page says why the disk is scanned too.
+- **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. After an import from Radarr or Sonarr, one sentence on the page says why the disk is scanned too. Once every scan ended, the paths fold into one line of what the Library holds, over one line of posters. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its one button finishes setup, so it has no Next and no Skip (rule 72).
 
 What `design-check` lets through, each with its reason:
@@ -413,7 +413,7 @@ What `design-check` lets through, each with its reason:
 | `fold` | `src/action-list.tsx` | What an action will do: totals first, each opening to its lines |
 | `fold` | `src/comparison.tsx (3)` | A comparison, open until closed |
 | `fold` | `src/job-story.tsx (2)` | A long list of Release names inside an opened Job |
-| `fold` | `src/pages/ScanStep.tsx` | The paths an import left out, under their count |
+| `fold` | `src/pages/ScanStep.tsx` | The paths an import left out |
 | `fold` | `src/pages/TitleHistory.tsx` | A Title's old Jobs, as the agreed Title page has them |
 | `save` | `src/pages/Organizer.tsx` `src/preview-dialog.tsx` | The button opens or answers a dialog; the request is sent by a SaveButton |
 | `button` | `src/pages/SignIn.tsx` | Never held: a password manager's fill may reach the page only at the press |

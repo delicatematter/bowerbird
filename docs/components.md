@@ -121,8 +121,7 @@ Paths are under `ui/src/`.
 | Kind | Film or show by shape | `KindTag`, `KindMark` from `common.tsx` | `--kind` `--dim` |
 | Names | Never an id on a page | `TrackerName` from `tracker-names.tsx`; `ReleaseName`, `PathName` from `common.tsx` | `--mono` |
 | Progress | Frames held and fetching | `Frames`, `Bar`, `DownloadBar` from `common.tsx` | `--film-frame` `--selected` `--beam` `--line-faint` |
-| Counted work | How far a scan is: a short bar, then its numbers | `CountedBar` from `common.tsx` | as Progress |
-| Running import | How far an import is, wherever it shows: two film reels, then its count | `ImportReels` from `film.tsx` | `--beam` `--black` `--faint` `--stack-plate` `--selected` `--success` |
+| Counted work | How far a scan or an import is, wherever it shows: two film reels, then its count | `CountedReels`, for an import `ImportReels`, from `film.tsx` | `--beam` `--black` `--faint` `--stack-plate` `--selected` `--success` |
 
 ## Dialogs
 

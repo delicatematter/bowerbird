@@ -942,6 +942,9 @@ export function spanLabel(span: Span): string {
   return seconds == null ? span : durationLabel(seconds);
 }
 
+/** An import row the Library has every film or episode of. */
+export const HELD_ALREADY = "Already in the Library";
+
 /** Organize's duplicate and the Import tab's extra video: one case, one wording. */
 export const DUPLICATE_FILE = "Duplicate file";
 

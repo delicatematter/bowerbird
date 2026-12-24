@@ -1,4 +1,4 @@
-// The two film drawings that move while work goes on: the reels of an import and the strip of a Preview.
+// The two film drawings that move while work goes on: the reels of a scan or an import and the strip of a Preview.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { PREVIEW_WORDS, wholeCountOf, wholeNumber } from "./words";
 
@@ -163,16 +163,19 @@ function Reels({ share }: { share: number }) {
   );
 }
 
-/** How far a running import is: the reels, then its count. Near the middle both reels look alike, so the count always stands there. */
-export function ImportReels({ done, of, unit }: { done: number; of: number; /** What is counted, where its place does not say it. */ unit?: "Title" }) {
+/** How far counted work is: the reels, then its count. Near the middle both reels look alike, so the count always stands there. */
+export function CountedReels({ share, words }: { share: number; words: string }) {
   return (
     <span className="import-reels">
-      <Reels share={Math.min(1, done / Math.max(1, of))} />
-      <span className="figure">
-        {wholeNumber(done)} of {unit ? wholeCountOf(of, unit) : wholeNumber(of)}
-      </span>
+      <Reels share={share} />
+      <span className="figure">{words}</span>
     </span>
   );
+}
+
+/** How far a running import is. */
+export function ImportReels({ done, of, unit }: { done: number; of: number; /** What is counted, where its place does not say it. */ unit?: "Title" }) {
+  return <CountedReels share={Math.min(1, done / Math.max(1, of))} words={`${wholeNumber(done)} of ${unit ? wholeCountOf(of, unit) : wholeNumber(of)}`} />;
 }
 
 const FRAMES = 10;

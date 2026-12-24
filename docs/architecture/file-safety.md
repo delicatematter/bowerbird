@@ -34,7 +34,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 **Retire on upgrade:** `job::apply` → `guard::clear`, then `guard::delete` after the commit
 - **Starts from:** Place of a Job whose Title has a Profile.
-- **Can touch:** the Part's other live media files. Never a video a scan listed beside a held one, nor old pieces put back beside new ones.
+- **Can touch:** the file the Part held first, with its pieces, and what Bowerbird placed for it. Never a second copy an older build recorded, a video listed beside a held one, nor old pieces put back beside new ones.
 - **Held by:** the Guard, in `apply`'s transaction, before the row is marked. `delete` checks the inode and folder again.
 - **Tests:**
   - `an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it`
@@ -43,6 +43,8 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - `a_folder_renamed_since_the_scan_loses_nothing`
   - `a_name_differing_only_by_case_keeps_the_new_file`
   - `a_video_dropped_beside_a_held_film_survives_its_upgrade`
+  - `a_second_copy_a_person_names_is_listed_and_survives_the_upgrade`
+  - `a_second_copy_recorded_by_an_older_build_is_never_deleted_by_an_upgrade`
   - `a_video_dropped_beside_a_held_episode_survives_its_upgrade`
   - `old_pieces_put_back_beside_new_pieces_survive_an_upgrade`
   - `flow.rs`: `an_upgrade_beside_a_second_film_leaves_it_and_warns`

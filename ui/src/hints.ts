@@ -127,12 +127,12 @@ export const HINTS: Record<string, string> = {
   // The Import screen
   "import.match": "The film or show the files are taken as.",
   "import.missing": "Searched for once a Tracker is on.",
-  "import.to_import": "On disk, and no film or show in the Library yet.",
+  "import.issues": "Files on disk that wait for you to import or ignore them.",
+  "import.held": "Import deletes nothing, and you choose which file to keep.",
   "import.locked": "Not monitored there: the file is never upgraded.",
   "setup.trackers": "The sites Bowerbird finds Releases on.",
   "import.leave_out": "The import goes on without these files.",
   "setup.unseen": "Radarr and Sonarr keep these at another path than here.",
-  "import.ignored": "Asked about again only once renamed or restored.",
 
   // The Library and its Media paths
   "library.default_for_films": "Where a film goes when no rule takes it.",

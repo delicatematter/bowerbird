@@ -3,16 +3,22 @@ import type {
   ExternalIds,
   Fit,
   Kind,
+  Known,
   LibraryAdoptInput,
   LibraryUnmatchedOutput,
   MediaPathUnmatched,
   PartNumber,
   SeasonOnDisk,
+  TitleGetOutput,
   TitleMetadata,
   TitleSearchOutput,
+  TitleId,
   Unmatchable,
 } from "./types";
 import { isShow } from "./words.ts";
+
+/** What waits on a person: all but a removed Title's files. */
+export const isIssue = (row: Pick<Listed, "reason">) => row.reason !== "removed";
 
 /** A film or show, or a video a person can say is one. The rest cannot be imported as it lies. */
 export const IMPORTABLE: Unmatchable[] = ["not_imported", "no_title", "no_year", "no_episode", "no_show_folder", "auto_adopt_off", "unscanned"];
@@ -20,7 +26,16 @@ export const IMPORTABLE: Unmatchable[] = ["not_imported", "no_title", "no_year",
 export type Listed = Pick<MediaPathUnmatched, "media_path_id" | "path" | "reason" | "found">;
 
 /** What a row is taken as. `sure`: the source's own answer, or `picked` once a person chose; absent until it answered. */
-export type Match = { sure?: Fit["sure"] | "picked"; title?: TitleMetadata; several?: number; episode?: PartNumber };
+export type Match = {
+  sure?: Fit["sure"] | "picked";
+  title?: TitleMetadata;
+  several?: number;
+  episode?: PartNumber;
+  /** The film or show in the Library it is, when that holds a file. */
+  titleId?: TitleId;
+  /** The files there that hold all the row does: importing it makes no second one. */
+  held?: string[];
+};
 
 export const rowId = (row: Pick<Listed, "media_path_id" | "path">) => `${row.media_path_id}/${row.path}`;
 
@@ -56,15 +71,46 @@ export function shortPaths(rows: Pick<Listed, "media_path_id" | "path">[]): (row
 export function matchOf({ titles, fit }: Pick<TitleSearchOutput, "titles" | "fit">): Match {
   if (!fit || fit.sure === "none") return { sure: "none" };
   if (fit.sure === "several") return { sure: "several", several: fit.ids.length };
-  const title = titles.find((one) => fit.ids.some((ids) => sameIds(ids, one.title.ids)))?.title;
-  return title ? { sure: fit.sure, title } : { sure: "none" };
+  const found = titles.find((one) => fit.ids.some((ids) => sameIds(ids, one.title.ids)));
+  return found ? { sure: fit.sure, title: found.title, ...inLibrary(found.known) } : { sure: "none" };
+}
+
+export const inLibrary = (known?: Pick<Known, "held" | "title_id"> | null): Pick<Match, "titleId"> => (known?.held ? { titleId: known.title_id } : {});
+
+/** `Match.held`: each film or episode of the row, by the Title's files as `title_get` serves them. Undefined while one of them has none, or the names do not say which it is. */
+export function heldFiles(row: Listed, episode: PartNumber | undefined, { seasons, media_files }: Pick<TitleGetOutput, "seasons" | "media_files">): string[] | undefined {
+  const parts = seasons.flatMap((season) => season.parts ?? []);
+  const show = parts.some(({ season }) => season !== null);
+  const wanted = show ? episodesOf(row, episode)?.map((at) => parts.find(({ season, number }) => season === at.season && number === at.number)) : parts;
+  if (!wanted?.length) return undefined;
+  const files = wanted.map((part) => media_files.filter(({ part_id }) => part_id === part?.id));
+  if (files.some((of) => of.length === 0)) return undefined;
+  return [...new Set(files.flat().map(({ media_path_id, path }) => `${media_path_id}/${path}`))];
+}
+
+/** Undefined where a name says an episode by its air date or Absolute number, which only the server places. */
+function episodesOf({ found, path }: Listed, episode?: PartNumber): PartNumber[] | undefined {
+  if (found) {
+    if (found.aired.length > 0 || found.absolute.length > 0) return undefined;
+    return Object.entries(found.seasons).flatMap(([season, { numbers }]) => numbers.map((number) => ({ season: Number(season), number })));
+  }
+  const at = episode ?? episodeNamed(path);
+  return at && [at];
+}
+
+/** The one file, or the folder all of them are in. */
+export function heldAt([first = "", ...rest]: string[]): string {
+  if (rest.length === 0) return first;
+  const folders = first.split("/").slice(0, -1);
+  const shared = folders.findIndex((_, at) => rest.some((path) => !path.startsWith(`${folders.slice(0, at + 1).join("/")}/`)));
+  return (shared < 0 ? folders : folders.slice(0, shared)).join("/");
 }
 
 /** It waits on a person: nothing to take it as, or not surely. */
 export const needsMatch = (match: Match) => match.sure === "no" || match.sure === "several" || match.sure === "none";
 
-/** A row with a match is ticked, the suggested one or one a person gave, unless a person ticked it otherwise by hand. */
-export const isTicked = (match: Match, byHand?: boolean) => !!match.title && (byHand ?? true);
+/** A row with a match is ticked, the suggested one or one a person gave, but for one the Library holds already. A person's own tick stands. */
+export const isTicked = (match: Match, byHand?: boolean) => !!match.title && (byHand ?? !match.held);
 
 /** None passes over a row with no match, so it still ticks once a person gives it one. It holds for one not answered yet. */
 export const noneUnticks = (match: Match) => !!match.title || match.sure === undefined;
@@ -106,7 +152,7 @@ export function adoptInput(row: Listed, match: Match, profile: string, ask: Ask 
 export const ignoredPaths = (listed: Pick<LibraryUnmatchedOutput, "ignored">): { media_path_id: string; path: string }[] =>
   Object.entries(listed.ignored).flatMap(([media_path_id, paths]) => paths.map((path) => ({ media_path_id, path })));
 
-type Known = { title: Pick<TitleMetadata, "parts" | "status">; out: boolean[] };
+type LookedUp = { title: Pick<TitleMetadata, "parts" | "status">; out: boolean[] };
 
 export type SeasonAsk = {
   season: number;
@@ -122,7 +168,7 @@ export type SeasonAsk = {
 };
 
 /** Each season on disk, and once the show is looked up each season it has, newest first. */
-export function seasonAsks(row: Listed, match: Match, known?: Known): SeasonAsk[] {
+export function seasonAsks(row: Listed, match: Match, known?: LookedUp): SeasonAsk[] {
   const parts = known?.title.parts ?? [];
   const held = new Map<number, number>(Object.entries(row.found?.seasons ?? {}).map(([season, { episodes }]) => [Number(season), episodes]));
   const add = (season: number | null | undefined) => season != null && held.set(season, (held.get(season) ?? 0) + 1);
@@ -132,7 +178,7 @@ export function seasonAsks(row: Listed, match: Match, known?: Known): SeasonAsk[
     const seasons = absoluteSeasons(parts);
     absolute.forEach((number) => add(seasons.get(number)));
   }
-  if (!row.found) add(match.episode?.season ?? seasonNamed(row.path));
+  if (!row.found) add(match.episode?.season ?? episodeNamed(row.path)?.season);
   const listed = parts.map((part) => part.season).filter((season) => season !== null);
   const last = Math.max(...listed);
   return [...new Set([...held.keys(), ...listed])]
@@ -159,14 +205,15 @@ function absoluteSeasons(parts: TitleMetadata["parts"]): Map<number, number> {
   return new Map(counted.map(({ season }, at) => [at + 1, season]));
 }
 
-function seasonNamed(path: string): number | undefined {
-  const named = /\bS(\d{1,2})E\d|\b(\d{1,2})x\d{2}\b/i.exec(path);
-  return named ? Number(named[1] ?? named[2]) : undefined;
+/** The episode a lone video's name gives; the first of several. */
+function episodeNamed(path: string): PartNumber | undefined {
+  const named = /\bS(\d{1,2})E(\d+)|\b(\d{1,2})x(\d{2})\b/i.exec(path);
+  return named ? { season: Number(named[1] ?? named[3]), number: Number(named[2] ?? named[4]) } : undefined;
 }
 
 /** Whether what is on disk says its seasons: without that, no tick could be trusted. */
 export const saysSeasons = (row: Listed, match: Match) =>
-  row.found ? isShow(row.found.kind) : !!match.title && isShow(match.title.kind) && (match.episode?.season ?? seasonNamed(row.path)) !== undefined;
+  row.found ? isShow(row.found.kind) : !!match.title && isShow(match.title.kind) && (match.episode?.season ?? episodeNamed(row.path)?.season) !== undefined;
 
 /** Wanted whole: what a person chose, else each season with a file, the specials like any other. */
 export const seasonAsked = (ask: Ask, { season, held }: SeasonAsk) => ask.seasons?.includes(season) ?? held > 0;
@@ -199,9 +246,9 @@ export const importFilterOf = (query: URLSearchParams): ImportFilter => ({
   name: query.get("path") ?? "",
 });
 
-/** The tab that is open: the one asked for, or in the Library with nothing to import and none asked for, the first with rows. */
+/** The tab that is open: the one asked for, or with nothing to import and none asked for, the first with rows. */
 export function openTab(query: URLSearchParams, counts: { all: number; match: number; left: number }): ImportFilter["tab"] {
-  const opensItself = query.get("unmatched") === "" && counts.all === 0;
+  const opensItself = !query.get("unmatched") && counts.all === 0;
   return (opensItself && (["match", "left"] as const).find((tab) => counts[tab] > 0)) || importFilterOf(query).tab;
 }
 

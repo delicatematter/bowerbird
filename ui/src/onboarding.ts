@@ -102,13 +102,14 @@ export const imported = (run: Run): boolean => !importWaits(run) && !run.waits_f
 export const importDone = (run: Run, given: boolean): boolean => given || run.running || importWaits(run) || run.waits_for_path || imported(run);
 
 /**
- * What the import makes of the Scan step's own answer. While it runs, waits, or is still to come (`given`), what is
- * left on disk is not known. One still to come leaves a step gone on from (`passed`) undone.
+ * Whether Scan is done: every scan succeeded, the import is in, and nothing waits or a person went on (`passed`). While
+ * the import runs, waits, or is still to come (`given`), what is left on disk is not known. One still to come leaves a
+ * step gone on from undone.
  */
-export function scanDone(run: Run, given: boolean, nothingLeft: boolean | undefined, passed: boolean): boolean | undefined {
+export function scanDone(run: Run, given: boolean, scanned: boolean | undefined, nothingLeft: boolean | undefined, passed: boolean): boolean | undefined {
   if (run.running || importWaits(run)) return undefined;
   if ((given || run.waits_for_path) && !imported(run)) return passed ? false : undefined;
-  return nothingLeft;
+  return scanned && (passed || nothingLeft);
 }
 
 /** How far a running import is with one app: Radarr's films are read first, then Sonarr's shows. None of one not in it, or not listed yet. */

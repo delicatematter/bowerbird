@@ -1,5 +1,5 @@
 // The one Import screen: under setup's Scan step, and the Library's Import tab.
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call, MAX_PAGE } from "./api";
 import { ButtonPrimary, ButtonSecondary } from "./button";
 import { Checkbox } from "./checkbox";
@@ -11,8 +11,8 @@ import { keepChange } from "./file-keep";
 import { ImportReels } from "./film";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
-import { useMatches } from "./import-matches";
-import { adoptInput, IMPORTABLE, ignoredPaths, importFilterOf, isTicked, needsMatch, noneUnticks, openTab, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type ImportFilter, type Match } from "./import-rows";
+import { forgetMatches, useMatches, withHeld } from "./import-matches";
+import { adoptInput, heldAt, IMPORTABLE, ignoredPaths, importFilterOf, isTicked, needsMatch, noneUnticks, openTab, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type ImportFilter, type Match } from "./import-rows";
 import type { LiveMessage } from "./live";
 import { MoreOnScroll, TextFilter } from "./paged-list";
 import { Link, redirect, useLocation } from "./router";
@@ -21,7 +21,7 @@ import { Segment, Segmented } from "./segmented";
 import { SettingLine } from "./setting-line";
 import { TableRow } from "./table-row";
 import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, TaskAddOutput, TitleLookupOutput, Unmatchable } from "./types";
-import { countOf, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
+import { countOf, HELD_ALREADY, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
 
 const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "35%", "210px"], narrow: ["44px", null, "52px", "82px", "66px", "26%", "148px"] };
 const PATH_COLUMNS: Columns = { name: "import-paths", widths: [null, "160px", "110px"] };
@@ -49,10 +49,17 @@ export async function everyListed(): Promise<{ rows: MediaPathUnmatched[]; ignor
 }
 
 /**
- * `setup`: `onTaking` says while the ticked rows are brought in, `skip` stands at the right end of Import's line. `also`: what waits for a match besides files, under the Needs a match tab, and how many.
+ * `setup`: `onTaking` says while the ticked rows are brought in, `onTaken` that all of them are, `goOn` is Continue's, at the right end of Import's line. `also`: what waits for a match besides files, under the Needs a match tab, and how many.
  */
-export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolean) => void; skip: ReactNode }; also?: { count: number; list: ReactNode } }) {
+export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolean) => void; onTaken: () => void; goOn: () => void }; also?: { count: number; list: ReactNode } }) {
   const running = useRef(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const listed = useLoad("library_unmatched:every", everyListed, (change) => !running.current && importChanged(change));
   const choices = useChoices();
   const profiles = choices.status === "ready" ? choices.value.profiles.map((one) => one.id) : [];
@@ -93,6 +100,7 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
   const taking = rows.filter(ticked);
   const ignored = ignoredPaths(listed.value);
   const busy = run !== undefined;
+  const imports = rows.length > 0 && (!!setup || (tab !== "ignored" && tab !== "left"));
   const setAll = <T,>(map: ReadonlyMap<string, T>, of: MediaPathUnmatched[], value: T) => new Map([...map, ...of.map((row) => [rowId(row), value] as const)]);
 
   const start = async () => {
@@ -119,8 +127,12 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
     setup?.onTaking(false);
     setRun(undefined);
     setRefused(failed);
-    filter({ tab: "all" });
+    forgetMatches();
     announceChange();
+    // Left meanwhile: the page a person is on now stays.
+    if (!here.current) return;
+    if (setup && failed.size === 0) setup.onTaken();
+    else filter({ tab: "all" });
   };
 
   const tabs: [ImportFilter["tab"], string, number][] = [
@@ -164,7 +176,7 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
                 ) : (
                   <>
                     <span className="organizer-count">
-                      <b>{taking.length}</b>/{rows.length}
+                      <b>{taking.length}</b> of {rows.length} ticked
                     </span>
                     <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => match(row).title), true))}>All</ButtonSecondary>
                     <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => noneUnticks(match(row))), false))}>None</ButtonSecondary>
@@ -232,17 +244,18 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
           {tab === "match" && also?.list}
         </>
       )}
-      {rows.length > 0 && (setup || (tab !== "ignored" && tab !== "left")) && (
+      {(imports || setup) && (
         <div className="actions import-actions">
-          <ButtonPrimary disabled={busy || suggested.left > 0} onClick={() => void start()}>
-            {busy ? "Importing…" : taking.length === 0 ? "Import none" : `Import ${taking.length}`}
-          </ButtonPrimary>
-          {!busy && rows.length > taking.length && (
-            <span className="tone-info">
-              {rows.length - taking.length} to ignore <Help tip="import.ignored" about="ignored" />
-            </span>
+          {imports && (
+            <ButtonPrimary disabled={busy || suggested.left > 0} onClick={() => void start()}>
+              {busy ? "Importing…" : taking.length === 0 ? "Import none" : `Import ${taking.length}`}
+            </ButtonPrimary>
           )}
-          {setup && <span className="step-skip">{setup.skip}</span>}
+          {setup && <span className="step-skip">
+              <ButtonSecondary disabled={busy} onClick={setup.goOn}>
+                Continue
+              </ButtonSecondary>
+            </span>}
         </div>
       )}
       {changing && (
@@ -250,9 +263,14 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
           row={changing}
           now={match(changing)}
           onClose={() => setChanging(undefined)}
-          onChoose={(title, episode) => {
+          onChoose={(match) => {
             const id = rowId(changing);
-            setChosen(new Map(chosen).set(id, { sure: "picked", title, episode }));
+            setChosen(new Map(chosen).set(id, match));
+            // A row whose held files cannot be read stays ticked: Import lists a second copy all the same.
+            void withHeld(changing, match).then(
+              (held) => setChosen((now) => (now.get(id) === match ? new Map(now).set(id, held) : now)),
+              () => undefined,
+            );
             // Another show has other seasons.
             setAsks(new Map(asks).set(id, {}));
             if (refused.has(id)) setRefused(new Map(refused).set(id, undefined));
@@ -380,6 +398,12 @@ function Matched({ row, match }: { row: MediaPathUnmatched; match: Match }) {
       {match.sure === "no" && (
         <span className="cell-note">
           <span className="tone-attention">Unsure</span> · {unsureWords(row, match.title)}
+        </span>
+      )}
+      {match.held && (
+        <span className="cell-note">
+          {HELD_ALREADY} <Help tip="import.held" about={HELD_ALREADY} />
+          <code className="import-held">{heldAt(match.held)}</code>
         </span>
       )}
     </span>
