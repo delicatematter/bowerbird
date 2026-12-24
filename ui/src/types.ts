@@ -665,6 +665,13 @@ export type ChosenWhy = {
 /** The client's own id for a Download, e.g. a torrent's info hash. */
 export type ClientDownloadId = string;
 
+export type ClientOffer = {
+  from: ImportSource[];
+  /** For `qbittorrent.url`, as the source reaches it. */
+  url: string;
+  username: string | null;
+};
+
 /** Where the download client stands. */
 export type ClientState = "off" | "ready" | "down" | "refused" | "error";
 
@@ -1497,6 +1504,19 @@ export type ImportCounts = {
 export type ImportFound = {
   radarr: SourceFound | null;
   sonarr: SourceFound | null;
+};
+
+/**
+ * The download client and Trackers Radarr and Sonarr use. Nothing is saved, and none of them
+ * asked, until a person saves them. Their password and key fields are not here.
+ */
+export type ImportOffers = {
+  /** The Prowlarr their indexers come through: once it is connected, each is a Tracker. */
+  prowlarr: ProwlarrOffer | null;
+  /** Radarr's where the two differ. */
+  qbittorrent: ClientOffer | null;
+  /** Their other Torznab indexers. */
+  trackers: TrackerOffer[];
 };
 
 /** A service an Import reads. */
@@ -3222,6 +3242,12 @@ export type ProfileSummary = {
   tolerance: Percent;
 };
 
+export type ProwlarrOffer = {
+  from: ImportSource[];
+  /** For `prowlarr.url`. */
+  url: string;
+};
+
 /**
  * What a Release or a media file has, as a Profile's Levels read it. `None` where the name
  * or the file does not say.
@@ -4888,6 +4914,16 @@ export type Tracker = {
   variables?: Record<string, string>;
 };
 
+export type TrackerOffer = {
+  from: ImportSource[];
+  /** The source has a key for it, which it never gives. */
+  has_key: boolean;
+  name: string;
+  path: string;
+  /** For a Tracker on the `torznab` Adapter, with `path` its variable of that name. */
+  url: string;
+};
+
 export type TrackerPoints = {
   film_points?: number;
   show_points?: number;
@@ -5561,6 +5597,11 @@ export type ImportGetOutput = {
   finished_at: string | null;
   /** `import_get` alone: what setup's last run read of each, with the Profiles kept since. */
   found: ImportFound | null;
+  /**
+   * `import_get` in setup alone: the download client and Trackers Radarr and Sonarr use, to
+   * offer to the person.
+   */
+  offers: ImportOffers | null;
   /** The first files under no Media path, as their source gave them. */
   outside: string[];
   running: boolean;
@@ -5594,6 +5635,11 @@ export type ImportRescanOutput = {
   finished_at: string | null;
   /** `import_get` alone: what setup's last run read of each, with the Profiles kept since. */
   found: ImportFound | null;
+  /**
+   * `import_get` in setup alone: the download client and Trackers Radarr and Sonarr use, to
+   * offer to the person.
+   */
+  offers: ImportOffers | null;
   /** The first files under no Media path, as their source gave them. */
   outside: string[];
   running: boolean;
@@ -5627,6 +5673,11 @@ export type ImportRunOutput = {
   finished_at: string | null;
   /** `import_get` alone: what setup's last run read of each, with the Profiles kept since. */
   found: ImportFound | null;
+  /**
+   * `import_get` in setup alone: the download client and Trackers Radarr and Sonarr use, to
+   * offer to the person.
+   */
+  offers: ImportOffers | null;
   /** The first files under no Media path, as their source gave them. */
   outside: string[];
   running: boolean;

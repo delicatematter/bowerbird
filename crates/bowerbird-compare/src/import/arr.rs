@@ -23,6 +23,7 @@ use crate::import::import_source::ImportSource;
 use crate::import::monitored::{
     EpisodeMonitoring, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
 };
+use crate::import::offered::Offered;
 use crate::import::source_profile::{ProfileMapped, SourceProfile};
 
 /// Shows read at once: a real Sonarr answers each call in tens of milliseconds.
@@ -186,6 +187,13 @@ impl Arr {
             tags,
             profiles,
         })
+    }
+
+    /// The download client and Trackers it uses: two calls.
+    pub(crate) async fn offered(&self) -> Result<Offered, OperationError> {
+        let clients: Vec<_> = self.get("/api/v3/downloadclient", &[]).await?;
+        let indexers: Vec<_> = self.get("/api/v3/indexer", &[]).await?;
+        Ok(Offered::of(&clients, &indexers))
     }
 
     /// Each listed film or show with its files, in order: a film costs nothing more, a show

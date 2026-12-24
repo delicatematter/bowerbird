@@ -20,6 +20,7 @@ import { readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from 
 import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { ruleWords } from "../placement-rule-list";
+import { TORZNAB, askingForKey } from "../import-offers";
 import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
 import { isPersons, PICKED_PROWLARR, PROWLARR, PROWLARR_KEYS, prowlarrUrl, throughProwlarr } from "../prowlarr";
 import SECTIONS from "../tracker-sections.json";
@@ -229,15 +230,19 @@ function SiteRows({ rows, access }: { rows: VariableRow[]; access: Access }) {
   return rows.map(({ field, label, help }) => <FieldEditor key={field.key} field={field} access={access} label={label} plain={label !== undefined} reason={help} />);
 }
 
-/** A new Tracker's Site: its Adapter, then its name, its address and what the Adapter asks for. `picked`: the id it will have. */
-export function NewSite({ picked, onPick }: { picked?: string; onPick: (id: string) => void }) {
+/**
+ * A new Tracker's Site: its Adapter, then its name, its address and what the Adapter asks for. `picked`: the id it
+ * will have. `keyed`: the Torznab site in it has a key. `onAdapter`: a person picks another Adapter.
+ */
+export function NewSite({ picked, onPick, keyed, onAdapter }: { picked?: string; onPick: (id: string) => void; keyed?: boolean; onAdapter?: () => void }) {
   const listed = useAdapterList();
   const configured = useConfigList("tracker");
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const secrets = useSecretList();
   const settings = useSettings();
   const draft = useDraft();
-  const adapters = listed.status === "ready" ? listed.value.adapters : [];
+  const all = listed.status === "ready" ? listed.value.adapters : [];
+  const adapters = keyed ? all.map((adapter) => (adapter.id === TORZNAB ? askingForKey(adapter) : adapter)) : all;
   const connecting = picked === PICKED_PROWLARR;
   const own = useItemAccess({ kind: "tracker", id: connecting ? "" : (picked ?? ""), base: BASE });
   const { item } = own;
@@ -291,6 +296,7 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (id: stri
       ),
     write: (key, value) => {
       const next = key === "adapter" && adapters.find((a) => a.id === value);
+      if (key === "adapter") onAdapter?.();
       if (key === "adapter" && value === PICKED_PROWLARR) pickProwlarr();
       else if (next) pick(next);
       else if (key === "name" && adapter) put(withAt(item, "name", value), adapter.id, draft.secrets);

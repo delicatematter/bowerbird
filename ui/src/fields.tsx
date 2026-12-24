@@ -12,7 +12,7 @@ import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
 import { refusedFields, saveSettings } from "./settings-save";
 import { Checkbox } from "./checkbox";
 import { restarted } from "./live";
-import { setLeaveGuard } from "./router";
+import { addLeaveGuard } from "./router";
 import { Help, HintScope, tipText } from "./help";
 import { AskDelete } from "./delete";
 import { Modal } from "./modal";
@@ -114,13 +114,13 @@ export function useLeaveGuard(held: boolean): ReactNode {
     if (!held) return;
     const unload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", unload);
-    const before = setLeaveGuard((go) => {
+    const release = addLeaveGuard((go) => {
       setLeave(() => go);
       return false;
     });
     return () => {
       window.removeEventListener("beforeunload", unload);
-      setLeaveGuard(before);
+      release();
     };
   }, [held]);
   if (!leave) return null;
@@ -162,8 +162,9 @@ export function stopAt(): boolean {
  * edits instead: the form draws its own Save (`DraftDialog`, `DraftPage`), and `onSaved` follows a save nothing refused.
  * With `inHead`, its one Save bar stands on the heading line of the first group it saves (`Draft.bar`).
  */
-export function DraftProvider({ children, onSaved, inHead, edits }: { children: ReactNode; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits }) {
-  const [settings, setSettings] = useState<Record<string, unknown>>({});
+/** `suggested`: settings filled in at the start for a person to save or change, lost without asking while untouched. */
+export function DraftProvider({ children, onSaved, inHead, edits, suggested }: { children: ReactNode; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits; suggested?: Record<string, unknown> }) {
+  const [settings, setSettings] = useState<Record<string, unknown>>(suggested ?? {});
   const [items, setItems] = useState<ItemsDraft>({});
   const [schedules, setSchedules] = useState<SchedulesDraft>({});
   const [scheduleErrors, setScheduleErrors] = useState<Record<string, OperationError>>({});
@@ -181,7 +182,15 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
   const settingsChanges = settingChanges(settings, secrets) + Object.values(items).reduce((n, entry) => n + itemChanges(entry), 0);
   const changes = settingsChanges + Object.keys(schedules).length + Object.keys(own).length + (edits?.changes ?? 0);
 
-  const leaving = useLeaveGuard(changes > 0);
+  const untouched = suggested !== undefined && same(settings, suggested) && changes === settingChanges(suggested, {});
+  const leaving = useLeaveGuard(changes > 0 && !untouched);
+  // One read late, or that no longer stands, replaces the last while nothing was typed.
+  const last = useRef(suggested);
+  useEffect(() => {
+    const before = last.current ?? {};
+    last.current = suggested;
+    if (!same(before, suggested) && same(settings, before) && changes === settingChanges(before, {})) setSettings(suggested ?? {});
+  }, [suggested]);
   const hold = useFormHold();
 
   // After the guard above is gone, so leaving a saved form does not ask.

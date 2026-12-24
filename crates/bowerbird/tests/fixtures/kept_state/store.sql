@@ -410,6 +410,11 @@ CREATE TABLE import_found (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 INSERT INTO import_found VALUES('radarr','{"titles":2,"files":2,"wanted":2,"locked":0,"root_folders":[{"path":"/data/old","titles":2,"media_path_id":null}],"profiles":[{"name":"Kept As It Is","titles":2,"profile_id":"any"}]}');
+CREATE TABLE import_offered (
+    source TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO import_offered VALUES('radarr','{"client":{"url":"http://127.0.0.1:9","username":"kept"},"trackers":[{"name":"Tin Harbour","url":"http://127.0.0.1:9/torznab","path":"api","has_key":true}]}');
 CREATE TABLE import_waiting (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     body TEXT NOT NULL CHECK (json_valid(body))
