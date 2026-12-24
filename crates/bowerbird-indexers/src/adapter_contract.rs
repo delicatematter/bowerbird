@@ -474,6 +474,7 @@ mod tests {
                 "example-token",
                 "nexusphp",
                 "rss",
+                "rss-search",
                 "torznab",
                 "unit3d"
             ]

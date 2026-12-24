@@ -355,7 +355,7 @@ mod tests {
         let mut failures = Vec::new();
         // An Adapter recorded from a real tracker has rules; these, and the made-up
         // `example-*`, hold only answers written by hand.
-        let by_hand = ["nexusphp", "rss", "torznab", "unit3d"];
+        let by_hand = ["nexusphp", "rss", "rss-search", "torznab", "unit3d"];
         let adapters = std::fs::read_dir(root.join("crates/bowerbird-indexers/adapters")).unwrap();
         for adapter in adapters {
             let name = adapter.unwrap().file_name();

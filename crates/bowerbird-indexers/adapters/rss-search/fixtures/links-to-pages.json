@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\"><channel><title>Example Tracker</title><link>https://tracker.example</link><description>Latest torrents</description><item>\n\t<title><![CDATA[Salt & Harbor S02E05.1080p.WEB.H264-NOONE]]></title>\n\t<link>https://tracker.example/details.php?id=912</link>\n<author>someone@tracker.example (someone)</author><category domain=\"https://tracker.example/torrents.php?cat=402\">Shows</category>\n\t<guid isPermaLink=\"false\">made-up-912</guid>\n\t<pubDate>Tue, 22 Dec 2026 02:04:05 +0800</pubDate>\n</item>\n<item>\n\t<title><![CDATA[The.Paper.Lantern.2026.2160p.WEB-DL.DDP5.1.H.265-NOONE]]></title>\n\t<link>https://tracker.example/details.php?id=911</link>\n<author>someone@tracker.example (someone)</author><category domain=\"https://tracker.example/torrents.php?cat=401\">Films</category>\n\t<guid isPermaLink=\"false\">made-up-911</guid>\n\t<pubDate>Tue, 22 Dec 2026 01:00:00 +0800</pubDate>\n</item>\n</channel></rss>",
+    "headers": {
+      "content-type": "application/xml; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://tracker.example/⟦access:feed⟧"
+  },
+  "yields": {
+    "failure": "changed"
+  }
+}

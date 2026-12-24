@@ -1,0 +1,79 @@
+# A site's personal RSS feed that also takes words to search for: NexusPHP up to 1.9.6. Source:
+#   https://github.com/xiaomlove/nexusphp/blob/v1.9.6/public/torrentrss.php
+#
+#   GET <url><feed>&rows=200&search=<words>. `rows` is 10 when left out and 200 at most.
+#   Each of the first ten words must be in the name, and a dot counts as a space.
+#   1.9.7 and later leaves `search` out and answers its newest torrents.
+#   -> RSS 2.0, an <item> each, with the torrent and its content's size in <enclosure>. A refused
+#   key is a line of text at HTTP 200.
+name: RSS Feed with Search
+variables:
+  - {name: feed, label: Feed Address, secret: true, help: "What follows the URL in the feed's address with download links, up to NexusPHP 1.9.6; later, use RSS Feed."}
+  - {name: key, label: Key, secret: true, help: "The key in that address, by itself."}
+link_access: [passkey]
+plain_params: [id]
+search: [film, show]
+source: |
+  fn feed_request(feed) {
+      #{ url: url(feed.url, access("feed")) }
+  }
+
+  // Not a parameter of `url`: the address's own `?` is in the Secret.
+  fn search_request(query) {
+      let words = query.name;
+      let last = if query.kind == "film" { query.year } else { episode_tag(query) };
+      if last != () { words += " " + last; }
+      #{
+          url: url(query.url, access("feed")) + "&rows=200&search=" + url_encode(words),
+          terms: words,
+      }
+  }
+
+  fn parse(response) {
+      if [301, 302, 303, 307, 401, 403].contains(response.status) { throw signed_out("the site refused the key"); }
+      if response.status != 200 { throw site_said("HTTP " + response.status); }
+      let base = response.url.split("⟦")[0];
+      response.body = as_html(response.body);
+      let page = response.html();
+      if page.first("channel") == () {
+          if page.first("input[type=password]") != () { throw signed_out("the site sent its sign-in page"); }
+          let said = page.text() ?? "";
+          if said.len() <= 200 && regex_match(said, "(?i)\\b(passkey|account)\\b") { throw signed_out(said); }
+          throw changed("not an RSS feed");
+      }
+      #{ listings: page.select("item").map(|item| listing(item, base)) }
+  }
+
+  // As HTML: CDATA escaped, and no `<link>`, which is empty there. An `<enclosure/>` stays open
+  // and holds the tags after it, which `text` still finds.
+  fn as_html(xml) {
+      let html = "";
+      for (part, at) in xml.split("<![CDATA[") {
+          if at == 0 { html += part; continue; }
+          let end = part.index_of("]]>");
+          if end < 0 { throw changed("a CDATA section with no end"); }
+          let text = part.sub_string(0, end);
+          text.replace("&", "&amp;");
+          text.replace("<", "&lt;");
+          html += text + part.sub_string(end + 3);
+      }
+      html.replace("<link>", "<page>");
+      html.replace("</link>", "</page>");
+      html
+  }
+
+  // The link is made again from the id: the feed's own can end after an hour, or have no key.
+  fn listing(item, base) {
+      let page = item.text("page");
+      let id = regex_captures(page ?? "", "[?&]id=(\\d+)(?:&|$)");
+      if id == () || item.attr("enclosure", "url") == () { throw changed("the feed links to pages, not downloads"); }
+      #{
+          name: item.text("title"),
+          link: url(base, "download.php", #{ id: id[1], passkey: access("key") }),
+          info_url: page,
+          site_id: id[1],
+          bytes: number(item.attr("enclosure", "length")),
+          published_at: date(item.text("pubdate") ?? "", "%a, %d %b %Y %H:%M:%S %z"),
+          category: item.text("category"),
+      }
+  }

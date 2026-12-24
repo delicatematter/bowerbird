@@ -1,0 +1,46 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\"><channel><title>Example Tracker</title><link>https://tracker.example</link><description>Latest torrents</description><item>\n\t<title><![CDATA[The.Paper.Lantern.2026.2160p.WEB-DL.DDP5.1.H.265-NOONE]]></title>\n\t<link>https://tracker.example/details.php?id=911</link>\n<author>someone@tracker.example (someone)</author><category domain=\"https://tracker.example/torrents.php?cat=401\">Films</category>\n\t<enclosure url=\"https://tracker.example/download.php?id=911&amp;passkey=⟦access:key⟧\" length=\"18253611008\" type=\"application/x-bittorrent\" />\n\t<guid isPermaLink=\"false\">made-up-911</guid>\n\t<pubDate>Tue, 22 Dec 2026 01:00:00 +0800</pubDate>\n</item>\n<item>\n\t<title><![CDATA[The.Paper.Lantern.2026.1080p.BluRay.x264-NOONE]]></title>\n\t<link>https://tracker.example/details.php?id=640</link>\n<author>someone@tracker.example (someone)</author><category domain=\"https://tracker.example/torrents.php?cat=401\">Films</category>\n\t<enclosure url=\"https://tracker.example/download.php?id=640&amp;passkey=⟦access:key⟧\" length=\"9663676416\" type=\"application/x-bittorrent\" />\n\t<guid isPermaLink=\"false\">made-up-640</guid>\n\t<pubDate>Sun, 01 Nov 2026 09:30:00 +0800</pubDate>\n</item>\n</channel></rss>",
+    "headers": {
+      "content-type": "application/xml; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://tracker.example/⟦access:feed⟧&rows=200&search=The%20Paper%20Lantern%202026"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 18253611008,
+        "category": "Films",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://tracker.example/details.php?id=911",
+        "language": null,
+        "leechers": null,
+        "link": "https://tracker.example/download.php?id=911&passkey=⟦access:key:pct⟧",
+        "name": "The.Paper.Lantern.2026.2160p.WEB-DL.DDP5.1.H.265-NOONE",
+        "published_at": "2026-12-21T17:00:00Z",
+        "seeders": null,
+        "site_id": "911"
+      },
+      {
+        "bytes": 9663676416,
+        "category": "Films",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://tracker.example/details.php?id=640",
+        "language": null,
+        "leechers": null,
+        "link": "https://tracker.example/download.php?id=640&passkey=⟦access:key:pct⟧",
+        "name": "The.Paper.Lantern.2026.1080p.BluRay.x264-NOONE",
+        "published_at": "2026-11-01T01:30:00Z",
+        "seeders": null,
+        "site_id": "640"
+      }
+    ],
+    "next": null
+  }
+}

@@ -139,3 +139,37 @@ async fn an_rss_feed_keeps_its_key_and_drops_only_its_bad_items() {
     ];
     assert_eq!(*asked.lock().unwrap(), sent);
 }
+
+/// The words go after the Secret address, and the key stays out of what is kept.
+#[tokio::test]
+async fn an_rss_feed_with_search_asks_by_name_with_the_year_or_tag() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&asked);
+    let app = Router::new().fallback(move |uri: Uri| async move {
+        seen.lock().unwrap().push(uri.to_string());
+        "<rss version=\"2.0\"><channel></channel></rss>"
+    });
+    let url = common::serve(app).await;
+    let address = format!("torrentrss.php?linktype=dl&passkey={KEY}");
+    let (dir, _) = bowerbird_secrets::testing::secrets_with(&[
+        ("username", common::USERNAME),
+        ("password", common::PASSWORD),
+        ("feed", &address),
+        ("key", KEY),
+    ]);
+    let id = IndexerId::new("site");
+    let tracker = json!({"url": url, "feed": "feed", "key": "key"});
+    let trackers = [(id.clone(), tracker)];
+    let (indexers, _) = common::open_trackers("rss-search", &trackers, dir.path());
+    let site = (indexers.adapter_indexer(&id, &indexers.get(&id).unwrap())).unwrap();
+    for query in [
+        json!({"kind": "film", "name": "Good Film", "year": 2026, "ids": {}}),
+        json!({"kind": "show", "name": "Good Show", "year": 2026, "season": 1, "number": 7, "ids": {}}),
+    ] {
+        let query = serde_json::from_value(query).unwrap();
+        site.search_releases(&query, false).await.unwrap();
+    }
+    let sent = ["Good%20Film%202026", "Good%20Show%20S01E07"]
+        .map(|words| format!("/{address}&rows=200&search={words}"));
+    assert_eq!(*asked.lock().unwrap(), sent);
+}
