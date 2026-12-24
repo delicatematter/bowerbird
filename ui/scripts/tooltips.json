@@ -57,7 +57,7 @@
   "schedule: new_releases": "Reads each Tracker's newest Releases for what is wanted.",
   "schedule: prowlarr_sync": "Adds and removes Trackers as Prowlarr has them.",
   "schedule: pruning": "Deletes old Activity and finished Jobs.",
-  "schedule: search_again": "Searches again once a download ends or a disk is back.",
+  "schedule: search_again": "Searches for what had to wait, an hour or more after start.",
   "schedule: stuck_downloads": "Cancels a stuck download and tries another Release.",
   "schedule: title_refresh": "Looks up wanted shows again, and each Title by age.",
   "schedule: watch_sync": "Reads what was watched from each syncing Jellyfin and Plex.",

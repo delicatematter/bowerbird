@@ -159,7 +159,7 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <tr><th scope="row">1</th><td>The Media path is scanned: when Bowerbird starts, when <code>library_scan</code> is due (every 6 hours by default), or when a person presses Scan on the Warning. Nothing else looks at it again</td></tr>
 <tr><th scope="row">2</th><td>The scan finds a recorded file: the Media path is loaded, and the Warning closes</td></tr>
 <tr><th scope="row">3</th><td>Each download that waited is placed</td></tr>
-<tr><th scope="row">4</th><td>The next <code>search_again</code> run, once a day by default, searches for each film or show marked. The mark goes once every tracker asked has answered</td></tr>
+<tr><th scope="row">4</th><td>The next <code>search_again</code> run, once a day by default and no sooner than an hour after Bowerbird starts, searches for each film or show marked. The mark goes once every tracker asked has answered</td></tr>
 </tbody>
 </table>
 </section>

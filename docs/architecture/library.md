@@ -299,7 +299,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Revisit if:** a union filesystem with many branches loses one branch unnoticed.
 
 ### Only a scan looks again at a Media path that is not loaded
-**Chose:** the refusal and its Warning are the one record that a Media path is not loaded. Nothing looks at it again but a scan: one queued at each start (`Engine::scan_not_loaded`), the `library_scan` Schedule's, or one a person asks for. A scan that succeeds closes the Warning, and the Jobs waiting at Place run. Each Title passed over is flagged `search_again` and left to the Schedule of that name.
+**Chose:** the refusal and its Warning are the one record that a Media path is not loaded. Nothing looks at it again but a scan: one queued at each start (`Engine::scan_not_loaded`), the `library_scan` Schedule's, or one a person asks for. A scan that succeeds closes the Warning, and the Jobs waiting at Place run. Each Title passed over is flagged `search_again` and left to the Schedule of that name, which starts no sooner than an hour after a launch, once that scan has looked.
 **Over:** a timer that looks again every few minutes; a search at the moment the disk is back.
 **Because:** a disk that failed to mount seldom comes back without a restart. The scans run anyway, so a timer and a second way to search are code for a rare case.
 **Revisit if:** disks often come back while Bowerbird runs, and waiting for the next scan costs a person something.
