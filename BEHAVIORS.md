@@ -705,7 +705,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `adapter_contract` (`bowerbird-indexers/src/adapter_contract.rs`); `adapter_check`, `Indexers::check_save` and `run_recorded` (`adapter_check.rs`, `recorded.rs`); `indexer_test`, `Indexers::unsaved`; `script_failure`; `adapter_list`'s `used_by`, `check` and `differs_from_shipped`; `hostsAdded` (`ui/src/pages/Activity.tsx`)
 - **3.7** The Schedules page lists what runs on a schedule: following feeds, the search for better copies that had to wait (5.47), the check for stuck downloads (5.2), library scans, looking up films and shows again, pruning old history, watch sync, the certificate and Prowlarr's trackers.
 
-  A schedule that could cancel or delete something only because a tracker, the download client or Bowerbird was down starts no sooner than an hour after Bowerbird starts. That is the check for stuck downloads. Every other schedule that came due while Bowerbird was down runs at once. The time since the last run counts through a restart.
+  Two schedules start no sooner than an hour after Bowerbird starts: the check for stuck downloads and `search_again` (5.47). By then the download client has had time to go on, and the scan at the start has had time to look at each media path that was not loaded (8.4). Every other schedule that came due while Bowerbird was down runs at once. The time since the last run counts through a restart.
 
   You can switch a schedule off, or give it any length from one minute to 365 days (`15m`, `6h`, `1d`). You change both in its row, and Save keeps the change with no restart. A wrong length is refused when you leave its box or save. Zero or less reads At least 1m, and over a year reads At most 365d.
 
@@ -1570,7 +1570,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A film or show also gets this mark when something for it is passed over because its media path is not loaded (8.4).
 
-  Once a day, the schedule `search_again` searches for each marked film and show whose download has ended and whose media path is loaded. The others keep the mark. The mark goes once every tracker asked has answered. When a tracker does not answer, fails or cannot be searched, the mark stays and the next run searches again. A pick, a cancel and a download that fails also remove the mark.
+  Once a day, and no sooner than an hour after Bowerbird starts, the schedule `search_again` searches for each marked film and show whose download has ended and whose media path is loaded. The others keep the mark. The mark goes once every tracker asked has answered. When a tracker does not answer, fails or cannot be searched, the mark stays and the next run searches again. A pick, a cancel and a download that fails also remove the mark.
 
   You and your agents can always stop a download that is not finished (5.15). From the share on, the dialog or the agent's plan first says "This will likely trigger a Hit&Run on" and the tracker's name. It says so when you:
   - cancel the download

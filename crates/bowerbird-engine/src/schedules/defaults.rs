@@ -18,8 +18,8 @@ pub struct ScheduleDefault {
     /// read from the feature, not stored, and `schedule_set` cannot change it.
     pub follows: Option<&'static str>,
     /// It starts no sooner than [`LAUNCH_WAIT`] after a launch: set for one whose run could
-    /// cancel or delete something only because a Tracker, the download client or Bowerbird was
-    /// down (docs/architecture/schedules.md).
+    /// cancel, delete or pass over something only because a Tracker, the download client, a
+    /// disk or Bowerbird was down (docs/architecture/schedules.md).
     pub waits_at_launch: bool,
 }
 
@@ -34,11 +34,11 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
     },
     ScheduleDefault {
         name: ScheduleName::SearchAgain,
-        description: "Searches again once a download ends or a disk is back.",
+        description: "Searches for what had to wait, an hour or more after start.",
         on: true,
         when: Span::days(1),
         follows: None,
-        waits_at_launch: false,
+        waits_at_launch: true,
     },
     ScheduleDefault {
         name: ScheduleName::StuckDownloads,

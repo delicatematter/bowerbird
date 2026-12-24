@@ -67,21 +67,20 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Chose:**
 
 - A Schedule that runs is not started again. `schedule_run` answers Conflict, and an on-time run waits.
-- A Schedule that could cancel or delete something only because a Tracker, the download client or Bowerbird was down starts no sooner than an hour after a launch (`ScheduleDefault::waits_at_launch`, `LAUNCH_WAIT`). That is `stuck_downloads`. The hour is fixed, whatever its `when`.
+- A Schedule that could cancel, delete or pass over something only because a Tracker, the download client, a disk or Bowerbird was down starts no sooner than an hour after a launch (`ScheduleDefault::waits_at_launch`, `LAUNCH_WAIT`). That is `stuck_downloads` and `search_again`. The hour is fixed, whatever its `when`.
 - Any other Schedule due while Bowerbird was down, or new, runs once at start.
 - An off Schedule never runs by itself. `schedule_run` runs it and leaves it off.
 
 **Over:** queuing a second run; running every missed slot; waiting at launch for every Schedule; waiting one `when`, where a scan put off 6 hours at each restart might never run.
-**Because:** each run covers everything due, so a second one does the same work twice. A download client that started with Bowerbird has an hour to go on before a Download is judged stuck. The others cancel no Download and delete no media file at a launch:
+**Because:** each run covers everything due, so a second one does the same work twice. A download client that started with Bowerbird has an hour to go on before a Download is judged stuck. The scan queued at the start has the hour to find a disk that is back; `search_again` run before it would pass over that disk's Titles for another day. The others cancel no Download and delete no media file at a launch:
 
 - `library_scan` finds what was added or removed while Bowerbird was down. It changes nothing on a Media path that is not loaded ([library.md](library.md#the-unmounted-disk-guard-refuses-one-media-path-not-the-scan)), as a disk not mounted yet is.
 - `watch_sync` keeps the plays it has when a Jellyfin or Plex does not answer.
 - `prowlarr_sync` changes nothing unless Prowlarr gives its whole list.
 - `title_refresh` keeps what is stored when a lookup fails.
 - `pruning` goes by age, and keeps the Events a Sink has not read.
-- `search_again` keeps its flag until every Tracker asked has answered ([downloads.md](downloads.md)).
 
-**Revisit if:** restarts come more often than every hour, so stuck Downloads are never canceled.
+**Revisit if:** restarts come more often than every hour, so stuck Downloads are never canceled and flagged Titles never searched.
 
 ### A new Feed starts `new_releases` at once
 **Chose:** each look compares the Trackers whose Feed is on with the last look. One more starts `new_releases` at once. The first look after a start counts every Feed as new.

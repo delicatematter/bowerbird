@@ -205,45 +205,53 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
 /// Bowerbird was down. A run due later than that keeps its time.
 #[tokio::test]
 async fn a_schedule_that_waits_at_launch_starts_an_hour_after_it_at_the_soonest() {
-    let name = ScheduleName::StuckDownloads;
     let waits = SCHEDULE_DEFAULTS.iter().filter(|s| s.waits_at_launch);
-    assert_eq!(waits.map(|s| s.name).collect::<Vec<_>>(), [name]);
+    let waits: Vec<_> = waits.map(|s| (s.name, s.when.as_i64())).collect();
+    let names: Vec<_> = waits.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        names,
+        [ScheduleName::SearchAgain, ScheduleName::StuckDownloads]
+    );
 
-    // How long ago it last ran, then the length it was given.
-    for (case, ran_ago, when) in [
-        ("new", None, None),
-        ("a week down", Some(7 * 86_400), None),
-        ("ten minutes since its run", Some(600), None),
-        ("a short length", None, Some(Span::minutes(15))),
-    ] {
-        let h = harness();
-        if let Some(ago) = ran_ago {
-            let ran = date::now_seconds() - ago;
-            h.schedules.run_due_at(ran).await.unwrap();
+    for (name, length) in waits {
+        // How long ago it last ran, then the length it was given.
+        for (case, ran_ago, when) in [
+            ("new", None, None),
+            ("a week down", Some(7 * 86_400), None),
+            ("due in 50 minutes", Some(length - 3000), None),
+            ("a short length", None, Some(Span::minutes(15))),
+        ] {
+            let case = format!("{name:?}, {case}");
+            let h = harness();
+            if let Some(ago) = ran_ago {
+                let ran = date::now_seconds() - ago;
+                h.schedules.run_due_at(ran).await.unwrap();
+                assert_eq!(h.runs_of(name), 1, "{case}");
+            }
+            if when.is_some() {
+                let id = h.schedule(name).await.id;
+                h.set(&id, None, when).await;
+            }
+            let h = h.restarted();
+            let launched = date::now_seconds();
+            h.schedules.start().await;
+            let next = h.next_run(name).await.unwrap();
+            let after = next - launched - 3600;
+            assert!((0..60).contains(&after), "{case}: {after}");
+            h.schedules.run_due_at(next - 1).await.unwrap();
+            assert_eq!(h.runs_of(name), 0, "{case}: a second early");
+            h.schedules.run_due_at(next).await.unwrap();
             assert_eq!(h.runs_of(name), 1, "{case}");
         }
-        if when.is_some() {
-            let id = h.schedule(name).await.id;
-            h.set(&id, None, when).await;
-        }
-        let h = h.restarted();
-        let launched = date::now_seconds();
-        h.schedules.start().await;
-        let next = h.next_run(name).await.unwrap();
-        let after = next - launched - 3600;
-        assert!((0..60).contains(&after), "{case}: {after}");
-        h.schedules.run_due_at(next - 1).await.unwrap();
-        assert_eq!(h.runs_of(name), 0, "{case}: a second early");
-        h.schedules.run_due_at(next).await.unwrap();
-        assert_eq!(h.runs_of(name), 1, "{case}");
-    }
 
-    let h = harness();
-    let id = h.schedule(name).await.id;
-    let set = h.set(&id, None, Some(Span::days(1))).await;
-    let h = h.restarted();
-    h.schedules.start().await;
-    assert_eq!(h.schedule(name).await.next_run_at, set.next_run_at, "later");
+        let h = harness();
+        let id = h.schedule(name).await.id;
+        let set = h.set(&id, None, Some(Span::days(2))).await;
+        let h = h.restarted();
+        h.schedules.start().await;
+        let next = h.schedule(name).await.next_run_at;
+        assert_eq!(next, set.next_run_at, "{name:?}, later");
+    }
 }
 
 /// Any other Schedule that came due while Bowerbird was down runs at the launch; one not due
