@@ -4,7 +4,8 @@ import { useState } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
 import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
-import { Empty, ErrorBox, Loading, NotFound, When, toOperationError, useAction, useLoad, type Loaded } from "../common";
+import { Empty, ErrorBox, Loading, When, toOperationError, useAction, useLoad, type Loaded } from "../common";
+import { NotFound } from "../not-found";
 import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
 import { FormPage, Refusals } from "../form";
@@ -81,10 +82,10 @@ function AdapterForm({ id }: { id: string }) {
 
   const failed = [listed, configured, schema, contract].find((load) => load.status === "failed");
   if (failed?.status === "failed") {
-    return failed === contract && failed.error.kind === "not_found" ? <NotFound back={{ to: ADAPTERS_LIST, label: "Adapters" }} /> : <ErrorBox error={failed.error} />;
+    return failed === contract && failed.error.kind === "not_found" ? <NotFound /> : <ErrorBox error={failed.error} />;
   }
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || contract.status !== "ready" || !saved) return <Loading />;
-  if (!adapter || !file || item === undefined) return <NotFound back={{ to: ADAPTERS_LIST, label: "Adapters" }} />;
+  if (!adapter || !file || item === undefined) return <NotFound />;
 
   const fields = schema.value.fields[KIND] ?? [];
   const access: Access = own.access;

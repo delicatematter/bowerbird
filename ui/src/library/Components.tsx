@@ -15,6 +15,7 @@ import { atOf } from "../file-keep";
 import { GoActiveDialog } from "../go-active";
 import { Help, tipText } from "../help";
 import { ResetIconButton } from "../icons";
+import { NotFound } from "../not-found";
 import { PageHead } from "../page-head";
 import type { Plan } from "../preview";
 import { PreviewDialog } from "../preview-dialog";
@@ -352,6 +353,9 @@ export function Components() {
         </Part>
         <Part name="SetupSteps" from="setup-steps.tsx">
           <SetupSteps current="#import" steps={STEPS.map(({ step, title }) => ({ title, to: `#${step}`, mark: STEP_MARKS[step], word: CLIENT_STATE_WORDS.down, closed: step === "complete" }))} />
+        </Part>
+        <Part name="NotFound" from="not-found.tsx" wide>
+          <NotFound />
         </Part>
         <Part name="FilterBar" from="paged-list.tsx">
           <FilterBar

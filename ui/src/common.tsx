@@ -2,7 +2,6 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNo
 import { ApiError, call, type OperationError } from "./api";
 import { AskDelete } from "./delete";
 import type { Frame } from "./frames";
-import { PageHead } from "./page-head";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
 import { Link } from "./router";
 import { STATES, type Said, type State } from "./states";
@@ -454,18 +453,6 @@ export function useWatchSync(): boolean {
   const plex = useLoad("config_list:plex_server", () => call<ConfigListOutput>("config_list", { kind: "plex_server" }), applied);
   const syncs = (item: Item) => item.errors.length === 0 && (item.item as { sync_watch_data?: boolean } | undefined)?.sync_watch_data === true;
   return [jellyfin, plex].some((loaded) => loaded.status === "ready" && loaded.value.kinds.some((kind) => kind.items.some(syncs)));
-}
-
-/** An unknown path, or an item address whose id is malformed or names nothing; `back` is the list it would be in. */
-export function NotFound({ back = { to: "/", label: "Library" } }: { back?: { to: string; label: string } }) {
-  return (
-    <section>
-      <p className="form-page-back">
-        <Link to={back.to}>← {back.label}</Link>
-      </p>
-      <PageHead title="Not found" />
-    </section>
-  );
 }
 
 /**

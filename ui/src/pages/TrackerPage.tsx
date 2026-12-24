@@ -1,7 +1,8 @@
 // A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new`.
 import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, Loading, When, announceChange, toOperationError, useLoad, useMediaPaths } from "../common";
+import { NotFound } from "../not-found";
 import { BinButton } from "../bin";
 import { type Access, DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, Input, type InputProps, PlainRow, SecretNamesUnder, useDraft, useSecretList } from "../fields";
 import { RateLimitRows } from "../rate-limit-rows";
@@ -99,7 +100,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const failed = [listed, adapterList, configured, schema].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
-  if (!adding && !file) return id === picked ? <Loading /> : <NotFound back={{ to: TRACKERS, label: "Trackers" }} />;
+  if (!adding && !file) return id === picked ? <Loading /> : <NotFound />;
   const fields = schema.value.fields.tracker ?? [];
   const seedingField = fields.find((field) => field.key === "seeding");
   const limitField = fields.find((field) => field.key === "rate_limit");

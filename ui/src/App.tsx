@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { SESSION_KEY, SIGNED_OUT, call } from "./api";
 import { session, signOut } from "./auth";
-import { ErrorBox, Loading, NotFound, forgetLoaded, toOperationError, useLoad } from "./common";
+import { ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } from "./common";
+import { NotFound } from "./not-found";
 import { startLive, useRestartLine } from "./live";
 import { Activity } from "./pages/Activity";
 import { Compare } from "./pages/Compare";
@@ -12,7 +13,7 @@ import { Library } from "./pages/Library";
 import { TrackerPage } from "./pages/TrackerPage";
 import { ADAPTERS, AdapterPage } from "./pages/AdapterPage";
 import { AdaptersAddress } from "./pages/Adapters";
-import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, Setup, SignIn } from "./pages/SignIn";
+import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, SIGN_IN_PAGE, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { Wants } from "./pages/Wants";
 import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage } from "./pages/Settings";
@@ -54,7 +55,7 @@ export function App() {
     };
   }, []);
   const signedIn = () => {
-    if (location.pathname === "/sign-in") navigate("/");
+    if (location.pathname === SIGN_IN_PAGE) navigate("/");
     recheck();
   };
   const { path } = useLocation();
@@ -68,6 +69,13 @@ export function App() {
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const state = loaded.value;
   if (state.setup) return <Setup state={state} onDone={recheck} />;
+  if (!state.user && !pageAt(movedTo(path) ?? path) && path !== SIGN_IN_PAGE && path !== AUTHORIZE_PAGE) {
+    return (
+      <main>
+        <NotFound />
+      </main>
+    );
+  }
   if (!state.user) return <SignIn state={state} onDone={signedIn} />;
   if (!state.user.display_name) return <ChooseName user={state.user} onDone={recheck} />;
   if (path === AUTHORIZE_PAGE) return <Consent user={state.user} />;
@@ -86,10 +94,8 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const shut = closed(path);
   useEffect(() => {
     if (shut) return redirect(ONBOARDING_PATH);
-    if (path === "/settings") redirect(FIRST_SETTINGS + location.search);
-    // Warnings lived at /warnings before they moved under Settings.
-    const old = /^\/warnings(\/.*)?$/.exec(path);
-    if (old) redirect(WARNINGS_PATH + (old[1] ?? "") + location.search);
+    const moved = movedTo(path);
+    if (moved) redirect(moved + location.search);
   }, [path, shut]);
   const mode = useMode();
   const [titleTab, setTitleTab] = useState<LitTab>();
@@ -242,36 +248,50 @@ function useMode(): Mode | undefined {
   return info.status === "ready" ? info.value.mode : undefined;
 }
 
-/** The page at `path`; the component library draws the Settings ones too. */
-export function Page(props: {
+/** Where an address that is no page of its own leads. */
+function movedTo(path: string): string | undefined {
+  if (path === "/settings") return FIRST_SETTINGS;
+  // Warnings lived at /warnings before they moved under Settings.
+  const old = /^\/warnings(\/.*)?$/.exec(path);
+  return old ? WARNINGS_PATH + (old[1] ?? "") : undefined;
+}
+
+type PageProps = {
   path: string;
   mode: Mode | undefined;
   user: User;
   onChanged: () => void;
   onTitleTab: (lit: LitTab) => void;
-}) {
-  const { path, mode, user, onChanged, onTitleTab } = props;
-  if (path === "/") return <Library />;
-  if (path === ONBOARDING_PATH) return <Onboarding mode={mode} />;
-  if (path === "/wants") return <Wants />;
-  if (path === DOWNLOADS_PATH) return <Downloads />;
-  if (path === "/activity") return <Activity />;
-  if (path === COMPARE_PATH) return !mode ? <Loading /> : inShadow(mode) ? <Compare /> : <NotFound />;
-  if (path === ADAPTERS) return <AdaptersAddress />;
-  if (path === LIBRARY_SEARCH_PATH) return <LibrarySearch />;
+};
+
+/** The page at `path`; the component library draws the Settings ones too. */
+export function Page(props: PageProps) {
+  return pageAt(props.path)?.(props) ?? <NotFound />;
+}
+
+/** What draws the page at `path`; nothing for an address that leads nowhere. */
+function pageAt(path: string): ((props: PageProps) => ReactNode) | undefined {
+  if (path === "/") return () => <Library />;
+  if (path === ONBOARDING_PATH) return ({ mode }) => <Onboarding mode={mode} />;
+  if (path === "/wants") return () => <Wants />;
+  if (path === DOWNLOADS_PATH) return () => <Downloads />;
+  if (path === "/activity") return () => <Activity />;
+  if (path === COMPARE_PATH) return ({ mode }) => (!mode ? <Loading /> : inShadow(mode) ? <Compare /> : <NotFound />);
+  if (path === ADAPTERS) return () => <AdaptersAddress />;
+  if (path === LIBRARY_SEARCH_PATH) return () => <LibrarySearch />;
   const settings = /^\/settings\/([a-z]+)$/.exec(path)?.[1];
-  if (settings && isSettingsPage(settings)) return <SettingsSubpage page={settings} user={user} onChanged={onChanged} />;
+  if (settings && isSettingsPage(settings)) return ({ user, onChanged }) => <SettingsSubpage page={settings} user={user} onChanged={onChanged} />;
   const warning = itemId(path, WARNINGS_PATH, "warning");
-  if (warning) return <WarningPage key={warning} warningId={warning} />;
+  if (warning) return () => <WarningPage key={warning} warningId={warning} />;
   const adapter = /^\/settings\/adapters\/([^/]+)$/.exec(path)?.[1];
-  if (adapter) return <AdapterPage id={decodeURIComponent(adapter)} />;
+  if (adapter) return () => <AdapterPage id={decodeURIComponent(adapter)} />;
   const tracker = /^\/settings\/trackers\/([^/]+)$/.exec(path)?.[1];
-  if (tracker) return <TrackerPage id={decodeURIComponent(tracker)} />;
+  if (tracker) return () => <TrackerPage id={decodeURIComponent(tracker)} />;
   const title = itemId(path, "/titles", "title");
-  if (title) return <TitlePage key={title} titleId={title} onTab={onTitleTab} />;
+  if (title) return ({ onTitleTab }) => <TitlePage key={title} titleId={title} onTab={onTitleTab} />;
   const want = itemId(path, "/wants", "want");
-  if (want) return <WantAddress key={want} wantId={want} />;
-  return <NotFound />;
+  if (want) return () => <WantAddress key={want} wantId={want} />;
+  return undefined;
 }
 
 /** A Want has no page of its own: its address opens its Title's. */
@@ -283,7 +303,7 @@ function WantAddress({ wantId }: { wantId: string }) {
     if (title) redirect(`/titles/${title}${query.size > 0 ? `?${query}` : ""}`);
   }, [title]);
   if (loaded.status !== "failed") return <Loading />;
-  return loaded.error.kind === "not_found" ? <NotFound back={{ to: "/wants", label: "Wants" }} /> : <ErrorBox error={loaded.error} />;
+  return loaded.error.kind === "not_found" ? <NotFound /> : <ErrorBox error={loaded.error} />;
 }
 
 /** The id after `base`, shaped as the server makes them (`BODY_LENGTH` in `id.rs`): any other shape names nothing, so it is never asked for. */

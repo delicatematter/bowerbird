@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
-import { Empty, ErrorBox, Loading, NotFound, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, type Loaded } from "../common";
+import { Empty, ErrorBox, Loading, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, type Loaded } from "../common";
+import { NotFound } from "../not-found";
 import { DraftProvider } from "../fields";
 import { FileCopies } from "../file-copies";
 import { keepChange } from "../file-keep";
