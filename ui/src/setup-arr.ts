@@ -1,7 +1,7 @@
 // What setup read from Radarr and Sonarr, kept while the page is open, and the Media paths it fills in.
 import type { Given, Source } from "./compare-connection";
 import { defaultKey } from "./placement-rules.ts";
-import type { BroughtIn, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, UnseenFolder } from "./types";
+import type { FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, UnseenFolder } from "./types";
 import { SCANNED_LABEL, typedName, wholeCountOf, wholeNumber } from "./words.ts";
 
 /** The addresses and keys as typed, what Connect found, and what a person confirmed: a source's root folder to a Media path, its quality profile to a Profile. */
@@ -190,14 +190,6 @@ export function foldersPlaced(folders: Arr["folders"], placed: { source: Source;
 
 /** How many files Radarr and Sonarr have that are not found here. */
 export const filesNotFound = ({ media_paths }: LibraryCompared): number => media_paths.reduce((total, row) => total + row.theirs - row.found, 0);
-
-/** What came from Radarr and Sonarr, and why the disk is scanned as well; nothing when nothing did. One that brought nothing in is left out: it may still be coming. */
-export function broughtWords({ films, shows }: BroughtIn): string | undefined {
-  const from = [films && `${wholeCountOf(films, "film")} from Radarr`, shows && `${wholeCountOf(shows, "show")} from Sonarr`].filter(Boolean);
-  if (from.length === 0) return undefined;
-  const [unknown, known] = from.length > 1 ? ["they do not know", "they know"] : ["it does not know", "it knows"];
-  return `Imported ${from.join(" and ")}. The disk is scanned too, to find files ${unknown} and check that the ones ${known} are there.`;
-}
 
 /** Up to `most` posters, films and shows in turn as each list has them. One kind makes up what the other lacks. */
 export function posterMix<T>(films: T[], shows: T[], most: number): T[] {

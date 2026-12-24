@@ -8,7 +8,7 @@ import { DraftProvider, PlainRow } from "../fields";
 import { Link } from "../router";
 import type { InstallRotateOutput, SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
-import { ClientHead } from "./Downloads";
+import { ClientConnect, ClientPill, useClientState } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
 import { ConfigItems, LetsEncrypt, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
@@ -111,6 +111,17 @@ function Subpage(props: { page: SettingsPage; head: ReactNode; children?: ReactN
   );
 }
 
+function DownloadSettings() {
+  const client = useClientState();
+  return (
+    <section>
+      <PageHead title="Downloads" summary={<ClientPill client={client} told />} />
+      <ConfigItems page="downloads" />
+      <SettingValues page="downloads" under={{ qbittorrent: <ClientConnect shown={client} /> }} />
+    </section>
+  );
+}
+
 /** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. Storage's Media paths save themselves. */
 export function SettingsSubpage(props: { page: SettingsPage; user: User; onChanged: () => void }) {
   // No setting lives on Warnings: no Save beside Dismiss all. The Tuner saves by its own Apply (rule 38).
@@ -135,7 +146,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
     case "trackers":
       return <TrackersAndAdapters />;
     case "downloads":
-      return <Subpage page={page} head={<ClientHead title="Downloads" />} />;
+      return <DownloadSettings />;
     case "metadata":
       return (
         <section>

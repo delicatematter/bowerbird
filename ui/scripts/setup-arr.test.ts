@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, broughtWords, connected, carriesArr, filesNotFound, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, libraryWith, onlyOf, posterMix, scanShown, scansToStart, shownFound, toConnect, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, carriesArr, filesNotFound, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, libraryWith, onlyOf, posterMix, scanShown, scansToStart, shownFound, toConnect, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -80,18 +80,6 @@ test("a folder two rows name is one Media path, and what the Library has stays",
 test("the files Radarr and Sonarr have and Bowerbird does not find are summed over the Media paths", () => {
   const row = (theirs: number, found: number) => ({ media_path_id: null, theirs, found, missing: 0 });
   assert.equal(filesNotFound({ media_paths: [row(6, 0), row(5, 4)], not_matched: 2, read: true }), 7);
-});
-
-test("what came from Radarr and Sonarr is said only when something did, one that brought nothing left out", () => {
-  const cases: [string, number | null, number | null, string[] | undefined][] = [
-    ["neither read", null, null, undefined],
-    ["both empty", 0, 0, undefined],
-    ["both", 1346, 44, ["1,346", "44"]],
-    ["one read", 1, null, ["1"]],
-    ["no show yet", 969, 0, ["969"]],
-    ["no film", 0, 2, ["2"]],
-  ];
-  for (const [name, films, shows, numbers] of cases) assert.deepEqual(broughtWords({ films, shows })?.match(/[\d,]*\d/g)?.map(String), numbers, name);
 });
 
 test("the row of posters takes films and shows in turn, and one kind makes up for the other", () => {

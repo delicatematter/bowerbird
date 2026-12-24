@@ -1,9 +1,9 @@
 // What setup's last step but one offers from Radarr and Sonarr. Kept apart from the page so node --test can import it.
 import { SOURCES } from "./compare-connection.ts";
-import { PROWLARR, prowlarrUrl } from "./prowlarr.ts";
+import { PROWLARR, PROWLARR_KEYS, prowlarrUrl } from "./prowlarr.ts";
 import { newTracker } from "./tracker-add.ts";
 import { at } from "./tree.ts";
-import type { ImportOffers, ImportSource, ListedAdapter, TrackerOffer } from "./types";
+import type { ImportOffers, ImportSource, ListedAdapter, SettingsSaveInput, TrackerOffer } from "./types";
 
 /** The Adapter an offered Tracker takes. */
 export const TORZNAB = "torznab";
@@ -35,15 +35,23 @@ export function offerRows(offers: ImportOffers | null | undefined, settings: unk
   return rows.filter(({ key }) => !dismissed.includes(key));
 }
 
-/** `adapter` asking for the key its Tracker has in Radarr or Sonarr, which many Torznab sites do without. */
-export const askingForKey = (adapter: ListedAdapter): ListedAdapter => ({
-  ...adapter,
-  variables: adapter.variables.map((variable) => (variable.name === "api_key" ? { ...variable, optional: false } : variable)),
-});
+/** What a person typed in a row: its address is the offer's until then. */
+export type OfferTyped = { url?: string; api_key?: string };
 
-/** An offered Tracker as a new one, its key left to fill in. */
-export const offeredTracker = ({ name, url, path, has_key }: TrackerOffer, adapter: ListedAdapter): unknown => ({
-  ...(newTracker(has_key ? askingForKey(adapter) : adapter, name) as object),
-  url,
-  variables: { path },
-});
+/** Many Torznab sites do without a key. */
+export const needsKey = ({ tracker }: OfferRow) => tracker?.has_key ?? true;
+
+const urlOf = (row: OfferRow, typed: OfferTyped | undefined) => (typed?.url ?? row.url).trim();
+
+/** Whether Next saves the row: one that lacks its key is left out. */
+export const isComplete = (row: OfferRow, typed: OfferTyped | undefined) => urlOf(row, typed) !== "" && (!needsKey(row) || !!typed?.api_key);
+
+/** The save of a complete row; an offered site becomes the Tracker `id`. */
+export function offerSave(row: OfferRow, typed: OfferTyped | undefined, id: string, torznab: ListedAdapter): SettingsSaveInput {
+  const url = urlOf(row, typed);
+  const secret = row.tracker ? `tracker.${id}.api_key` : PROWLARR_KEYS[1];
+  const secrets = needsKey(row) ? { [secret]: typed?.api_key ?? "" } : {};
+  if (!row.tracker) return { values: { [PROWLARR_KEYS[0]]: url, [PROWLARR_KEYS[1]]: secret }, secrets };
+  const item = { ...(newTracker(torznab, row.name) as object), url, variables: { path: row.tracker.path }, ...(needsKey(row) && { api_key: secret }) };
+  return { config: [{ kind: "tracker", id, item }], secrets };
+}

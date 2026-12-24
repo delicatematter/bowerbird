@@ -35,6 +35,9 @@ type Run = { done: number; total: number; path: string };
 export const importChanged = (change: LiveMessage) =>
   change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored", "library_unignored", "file_kept", "import_finished"].includes(change.event.name);
 
+/** What its list is remembered under. */
+export const LISTED = "library_unmatched:every";
+
 /** Every path the last scans listed, and those ignored. */
 export async function everyListed(): Promise<{ rows: MediaPathUnmatched[]; ignored: LibraryUnmatchedOutput["ignored"] }> {
   const rows = new Map<string, MediaPathUnmatched>();
@@ -60,7 +63,7 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
       here.current = false;
     };
   }, []);
-  const listed = useLoad("library_unmatched:every", everyListed, (change) => !running.current && importChanged(change));
+  const listed = useLoad(LISTED, everyListed, (change) => !running.current && importChanged(change));
   const choices = useChoices();
   const profiles = choices.status === "ready" ? choices.value.profiles.map((one) => one.id) : [];
   const usual = choices.status === "ready" ? choices.value.new_want_profile_id : "";

@@ -1,9 +1,9 @@
 // The header's Downloads: what Bowerbird holds in the download client, under the client's name and state.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
-import { ListHead, PageHead } from "../page-head";
+import { PageHead } from "../page-head";
 import { useCancelDownload } from "../cancel-download";
-import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, sameRelease, When, toOperationError } from "../common";
+import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, announceChange, sameRelease, When, toOperationError } from "../common";
 import { useDraft } from "../fields";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
@@ -48,77 +48,44 @@ export function useClientState(): Pick<DownloadListOutput, "client" | "error"> |
   return useDownloads().last;
 }
 
-// Not `draft.changes`: Settings > Downloads' Draft also holds `downloads.*` keys, which the Test does not read.
 const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qbittorrent.");
 
-const clientAsked = ({ client, error }: Pick<DownloadListOutput, "client" | "error">): Asked =>
-  client === "ready" ? { ok: true } : { ok: false, reason: shownError(error) ?? CLIENT_STATE_WORDS[client] };
-
-type ClientHeadProps = { title: ReactNode; /** A section's head, in setup, whose Next tests the client. */ section?: boolean };
-
-/** The client's state and a Test of the saved client settings, off while one is edited. Needs a DraftProvider. */
-export function ClientHead(props: ClientHeadProps) {
-  return <ClientHeadOf {...props} shown={useClientState()} />;
-}
-
-/** `ClientHead` for a page that already reads the client's state, so it asks the client once. */
-export function ClientHeadOf({ title, shown, section, aside }: ClientHeadProps & { shown: ReturnType<typeof useClientState>; aside?: ReactNode }) {
+/** Under the client's fields: saves what is typed and asks the client, whose answer the heading's state follows. Needs a DraftProvider. */
+export function ClientConnect({ shown }: { shown: ReturnType<typeof useClientState> }) {
   const draft = useDraft();
   // Any Secret: the password is the only one on either page, and a custom name is keyed by that name.
   const edited = Object.keys(draft.settings).some(isClientKey) || Object.keys(draft.secrets).length > 0;
-  const [tested, setTested] = useState<Pick<DownloadListOutput, "client" | "error">>();
-  const [failed, setFailed] = useState<OperationError>();
-  // Only the newest answer shows: a test started before a save would show the old state.
-  const latest = useRef(0);
-  // A re-read after a save is newer than any test.
+  const asking = useRef(false);
+  // A mark is about what was asked: an edit since takes it away.
+  const [round, setRound] = useState(0);
   useEffect(() => {
-    latest.current++;
-    setTested(undefined);
+    if (edited && !asking.current) setRound((n) => n + 1);
+  }, [edited, draft.settings, draft.secrets]);
+  const [failed, setFailed] = useState<OperationError>();
+  const connect = async (): Promise<Asked> => {
+    asking.current = true;
     setFailed(undefined);
-  }, [shown]);
-  const test = async (): Promise<Asked> => {
-    const run = ++latest.current;
-    setFailed(undefined);
-    return call<DownloadListOutput>("download_list", { limit: 1 }).then(
-      (answer) => {
-        if (run === latest.current) setTested(answer);
-        return clientAsked(answer);
-      },
-      (error: unknown) => {
-        const refused = toOperationError(error);
-        if (run === latest.current) setFailed(refused);
-        return { ok: false, reason: shownError(refused.message) };
-      },
-    );
+    try {
+      if (draft.changes > 0 && !(await draft.save(true))) return { ok: false };
+      // Why not stands beside the button.
+      const { client } = await call<DownloadListOutput>("download_list", { limit: 1 });
+      return { ok: client === "ready" };
+    } catch (error: unknown) {
+      setFailed(toOperationError(error));
+      return { ok: false };
+    } finally {
+      asking.current = false;
+      announceChange();
+    }
   };
-  const client = tested ?? shown;
-  const pill = <ClientPill client={client} told />;
-  const button = (
-    <ButtonSecondary disabled={edited} ask={test} latest={failed || !client ? undefined : clientAsked(client)}>
-      Test
-    </ButtonSecondary>
-  );
+  const why = failed?.message ?? shown?.error;
   return (
-    <>
-      {section ? (
-        <ListHead
-          title={
-            <>
-              {title} <span className="type-body tone-info">{pill}</span>
-            </>
-          }
-          add={aside}
-        />
-      ) : (
-        <PageHead title={title} summary={pill} actions={button} />
-      )}
-      {failed && <ErrorBox error={failed} />}
-      {client?.error && (
-        <ErrorBox>
-          <p>{capitalized(shownError(client.error))}</p>
-        </ErrorBox>
-      )}
-    </>
+    <div className="actions">
+      <ButtonSecondary key={round} disabled={draft.saving || !shown || (shown.client === "off" && !edited)} ask={connect}>
+        Connect
+      </ButtonSecondary>
+      {why && <span className="tone-error">{capitalized(shownError(why))}</span>}
+    </div>
   );
 }
 

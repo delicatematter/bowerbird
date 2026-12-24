@@ -327,8 +327,8 @@ fn miss(
     Ok(())
 }
 
-/// Setup's Scan step says what came from Radarr and Sonarr (8.12); `compared` counts what is found
-/// and missing by Media path: a file gone from its Media path, and a film they do not hold.
+/// `compared` counts what is found and missing by Media path: a file gone from its Media path, and
+/// a film they do not hold.
 #[tokio::test]
 async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing() {
     let dir = tempfile::tempdir().unwrap();
@@ -353,7 +353,6 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     let before = call(registry, "import_get", json!({})).await;
     let nothing = json!({"media_paths": [], "not_matched": 0, "read": false});
     assert_eq!(before["compared"], nothing, "nothing imported yet");
-    assert_eq!(before["brought"], json!({"films": null, "shows": null}));
 
     let input = json!({
         "radarr_url": format!("{url}/radarr"), "radarr_api_key": KEY,
@@ -383,17 +382,6 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
         ],
         "the null row holds what lies under no Media path"
     );
-    let brought = &state["brought"];
-    assert_eq!(
-        brought,
-        &json!({"films": 8, "shows": 6}),
-        "a skipped one is left out"
-    );
-    // What a restart forgets is counted from the store.
-    let again: App = crate::app_in(dir.path());
-    let after = call(&again.registry, "import_get", json!({})).await;
-    assert_eq!(after["finished_at"], Value::Null);
-    assert_eq!(&after["brought"], brought);
 
     // As their match leaves them: Metropolis (1927), whose file is gone, Charade (1963), which
     // Radarr misses too, and one Radarr does not hold.

@@ -2,7 +2,7 @@
 // BEHAVIORS.md 8.12: setup's last step but one starts with what Radarr and Sonarr use.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askingForKey, clientFilled, offerRows, offeredTracker } from "../src/import-offers.ts";
+import { clientFilled, isComplete, offerRows, offerSave, type OfferTyped } from "../src/import-offers.ts";
 import type { ImportOffers, ListedAdapter } from "../src/types.ts";
 
 const OFFERS: ImportOffers = {
@@ -34,10 +34,28 @@ test("an offer goes once it is added or dismissed", () => {
   assert.deepEqual(offerRows(null, {}, [], []), []);
 });
 
-test("an offered Tracker asks for its key only where Radarr or Sonarr has one", () => {
-  const [keyed, open] = OFFERS.trackers;
+test("Next saves a found line once it has the key it needs, with its address as typed", () => {
+  const [prowlarr, quay, lantern] = offerRows(OFFERS, {}, [], []);
+  const cases: [string, typeof quay, OfferTyped | undefined, boolean][] = [
+    ["nothing typed", quay, undefined, false],
+    ["only an address", quay, { url: "https://other.example" }, false],
+    ["a key", quay, { api_key: "k" }, true],
+    ["a key and no address", quay, { url: " ", api_key: "k" }, false],
+    ["Prowlarr without its key", prowlarr, undefined, false],
+    ["a site that has none", lantern, undefined, true],
+  ];
+  for (const [name, row, typed, saved] of cases) assert.equal(isComplete(row, typed), saved, name);
+  assert.deepEqual(offerSave(prowlarr, { url: "http://other:9696 ", api_key: "k" }, "", TORZNAB), {
+    values: { "prowlarr.url": "http://other:9696", "prowlarr.api_key": "prowlarr.api_key" },
+    secrets: { "prowlarr.api_key": "k" },
+  });
   const common = { adapter: "torznab", name: "Quay", url: "https://quay.example/torznab", variables: { path: "api" } };
-  assert.deepEqual(offeredTracker(keyed, TORZNAB), { ...common, api_key: "" });
-  assert.deepEqual(offeredTracker(open, TORZNAB), { ...common, name: "Lantern", url: "https://lantern.example", variables: { path: "feed" } });
-  assert.equal(askingForKey(TORZNAB).variables[0].optional, false);
+  assert.deepEqual(offerSave(quay, { api_key: "k" }, "quay", TORZNAB), {
+    config: [{ kind: "tracker", id: "quay", item: { ...common, api_key: "tracker.quay.api_key" } }],
+    secrets: { "tracker.quay.api_key": "k" },
+  });
+  assert.deepEqual(offerSave(lantern, undefined, "lantern", TORZNAB), {
+    config: [{ kind: "tracker", id: "lantern", item: { ...common, name: "Lantern", url: "https://lantern.example", variables: { path: "feed" } } }],
+    secrets: {},
+  });
 });
