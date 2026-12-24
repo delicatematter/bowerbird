@@ -13,17 +13,22 @@ const DRAWN_EVERY_MS = 250;
 const searches = new Map<string, Promise<Match>>();
 /** By the row and what is on disk there: of two folders of one show, the Library may hold one. */
 const answers = new Map<string, Match>();
+/** Those whose held files are read again: the last answer stands until then. */
+const stale = new Set<string>();
 const keyOf = (row: Listed) => `${rowId(row)}\n${JSON.stringify(row.found ?? null)}`;
 
 /** An import changed what the Library holds, so every row still listed is asked again. */
 export function forgetMatches() {
   searches.clear();
   answers.clear();
+  stale.clear();
 }
+
+const isAnswered = (key: string) => answers.has(key) && !stale.has(key);
 
 /** The held files are read again each time the list opens. */
 function forgetHeld() {
-  for (const [key, match] of answers) if (match.titleId) answers.delete(key);
+  for (const [key, match] of answers) if (match.titleId) stale.add(key);
 }
 
 /** `match` with the files the Library holds of it already. */
@@ -71,7 +76,7 @@ export function useMatches(rows: Listed[]): { of: (row: Listed) => Match; left: 
   const [tries, setTries] = useState(0);
   const latest = useRef(rows);
   latest.current = rows;
-  const waiting = rows.filter((row) => !answers.has(keyOf(row))).length;
+  const waiting = rows.filter((row) => !isAnswered(keyOf(row))).length;
 
   useEffect(() => {
     if (waiting === 0) return;
@@ -80,7 +85,7 @@ export function useMatches(rows: Listed[]): { of: (row: Listed) => Match; left: 
     const next = () =>
       latest.current.find((row) => {
         const key = keyOf(row);
-        return !answers.has(key) && !taken.has(key);
+        return !isAnswered(key) && !taken.has(key);
       });
     const work = async () => {
       for (let row = next(); row && !stopped; row = next()) {
@@ -88,6 +93,7 @@ export function useMatches(rows: Listed[]): { of: (row: Listed) => Match; left: 
         taken.add(key);
         try {
           answers.set(key, await suggest(row));
+          stale.delete(key);
         } catch (failed) {
           if (stopped) return;
           stopped = true;

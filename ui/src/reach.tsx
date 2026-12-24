@@ -6,10 +6,7 @@ import type { Asked } from "./button";
 import { toOperationError } from "./common";
 import { tipText } from "./help";
 import type { Reached } from "./types";
-import { ASKING_LABEL, CLIENT_STATE_WORDS, REACHED_WORDS, TEST_FAILED, pillClass, shownError } from "./words";
-
-/** Null: no key is set. */
-export const reachedWord = (reached: Reached | null) => (reached === null ? CLIENT_STATE_WORDS.off : REACHED_WORDS[reached]);
+import { shownError } from "./words";
 
 /** `operation`'s answer, asked once on mount and again by `test`. */
 export function useReachTest<T>(operation: string) {
@@ -41,18 +38,10 @@ export function useReachTest<T>(operation: string) {
   return { answer, testing, failed, test };
 }
 
-/** The row's state word. The last answer stays while a Test asks again. `failed`: the test itself was refused. */
-export function ReachedState(props: { reached?: Reached | null; testing: boolean; failed?: OperationError }) {
-  const { reached } = props;
-  if (props.failed) return <span className={pillClass("trouble")}>{TEST_FAILED}</span>;
-  if (reached === undefined) return props.testing ? <span className="pill pill-off">{ASKING_LABEL.Test}</span> : null;
-  return <span className={pillClass(reached === null ? "off" : reached === "ready" ? undefined : "trouble")}>{reachedWord(reached)}</span>;
-}
-
-/** What the mark beside a row's Test shows; undefined before the first answer. */
-export function reachedAsked(reached: Reached | null | undefined, failed?: OperationError): Asked | undefined {
+/** A row's state, drawn at its Test. `reached` is null with no key set, and undefined before the first answer. */
+export function reachedAsked(reached: Reached | null | undefined, failed?: OperationError, testing = false): Asked | "asking" | undefined {
   if (failed) return { ok: false, reason: shownError(failed.message) };
-  if (reached === undefined) return undefined;
+  if (reached === undefined) return testing ? "asking" : undefined;
   return reached === "ready" ? { ok: true } : { ok: false, reason: tipText(`reached.${reached ?? "off"}`) };
 }
 
@@ -60,4 +49,7 @@ export function reachedAsked(reached: Reached | null | undefined, failed?: Opera
 export const askRow =
   <T,>(test: () => Promise<{ answer?: T; failed?: OperationError }>, of: (answer: T) => Reached | null | undefined) =>
   () =>
-    test().then(({ answer, failed }) => reachedAsked(answer && of(answer), failed) ?? { ok: false });
+    test().then(({ answer, failed }): Asked => {
+      const asked = reachedAsked(answer && of(answer), failed);
+      return typeof asked === "object" ? asked : { ok: false };
+    });

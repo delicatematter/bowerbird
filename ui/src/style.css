@@ -8686,6 +8686,9 @@ button.bin-button:active {
 .import-band > .organizer-count {
   min-width: 4ch;
 }
+.import-counted {
+  display: inline-block;
+}
 .import-name {
   display: inline-flex;
   align-items: center;

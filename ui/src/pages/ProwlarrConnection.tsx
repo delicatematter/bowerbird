@@ -10,7 +10,7 @@ import { DraftDialog } from "../form";
 import { Help, HintScope } from "../help";
 import { ListHead } from "../page-head";
 import { PROWLARR, PROWLARR_KEYS, PROWLARR_REMOVED, prowlarrUrl } from "../prowlarr";
-import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
+import { askRow, reachedAsked, useReachTest } from "../reach";
 import { saveSettings } from "../settings-save";
 import { TableRow } from "../table-row";
 import type { ProwlarrTestOutput } from "../types";
@@ -55,7 +55,6 @@ function Connection({ url, pinned }: { url: string; pinned?: string }) {
           <TableRow rowStyle="head">
             <th>Name</th>
             <th>Address</th>
-            <th>State</th>
             <th />
           </TableRow>
         </thead>
@@ -63,11 +62,8 @@ function Connection({ url, pinned }: { url: string; pinned?: string }) {
           <TableRow rowStyle="plain" data-connection="prowlarr" opens={pinned ? undefined : edit}>
             <td className="row-name">{PROWLARR}</td>
             <AddressCell url={url} />
-            <td className="nowrap" data-label="State">
-              <ReachedState reached={answer?.prowlarr} testing={testing} failed={failed} />
-            </td>
             <td className="row-actions">
-              <ButtonSecondary label={`Test ${PROWLARR}`} ask={askRow(test, (answer) => answer.prowlarr)} latest={reachedAsked(answer?.prowlarr, failed)}>Test</ButtonSecondary>
+              <ButtonSecondary label={`Test ${PROWLARR}`} ask={askRow(test, (answer) => answer.prowlarr)} latest={reachedAsked(answer?.prowlarr, failed, testing)}>Test</ButtonSecondary>
               {pinned ? (
                 <span>
                   Pinned <Help text={pinned} about={`${PROWLARR} pinned`} />

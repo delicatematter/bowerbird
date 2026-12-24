@@ -40,7 +40,7 @@ import {
 import { ProwlarrFields } from "./ProwlarrConnection";
 import { ItemErrors, RemovePageItem, Rules, useItemAccess, useSettings } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
-import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
+import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, stateAsked, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
 const BASE = "tracker";
 
@@ -129,8 +129,9 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const drafted = (typeof typed === "string" && typed.trim()) || undefined;
   const title = connecting ? PROWLARR : adding ? (drafted ?? "Add Tracker") : (tracker?.name ?? id);
   const state = trackerState(tracker, feed, switchedOn(file?.item));
-  // One that works says nothing.
-  const summary = file && state !== "working" && (
+  const known = stateAsked(state, feed);
+  // The rest its Test's mark says.
+  const summary = file && !known && (
     <>
       <StateWord file={file} listed={tracker} feed={feed} />
       {tracker?.refused_until && (
@@ -141,7 +142,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       )}
     </>
   );
-  const side = !adding && <TrackerTest id={id} name={title} disabled={draft.changes > 0 || !trackerOn(state)} />;
+  const side = !adding && <TrackerTest id={id} name={title} disabled={draft.changes > 0 || !trackerOn(state)} known={known} />;
   return (
     <DraftPage
       title={title}
@@ -525,9 +526,10 @@ function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
 
 /**
  * Reads the saved Tracker's first Feed page under its Rate limit and quota; it calls the site, so only a click runs
- * it. The state word beside it gives the answer's word once the re-read after it lands.
+ * it. `known`: what its mark says before that.
  */
-export function TrackerTest({ id, name, disabled }: { id: string; name: string; disabled: boolean }) {
+export function TrackerTest({ id, name, disabled, known }: { id: string; name: string; disabled: boolean; known?: Asked }) {
+  const [last, setLast] = useState<Asked>();
   const [read, setRead] = useState<number>();
   const test = (): Promise<Asked> =>
     call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true })
@@ -541,11 +543,15 @@ export function TrackerTest({ id, name, disabled }: { id: string; name: string; 
           return { ok: false, reason: shownError(toOperationError(error).message) };
         },
       )
+      .then((answer) => {
+        setLast(answer);
+        return answer;
+      })
       .finally(announceChange);
   return (
     <span className="tracker-test">
       {read !== undefined && countOf(read, "Release")}
-      <ButtonSecondary label={`Test ${name}`} disabled={disabled} ask={test}>Test</ButtonSecondary>
+      <ButtonSecondary label={`Test ${name}`} disabled={disabled} latest={last ?? known} ask={test}>Test</ButtonSecondary>
     </span>
   );
 }

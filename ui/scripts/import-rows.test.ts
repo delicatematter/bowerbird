@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adoptInput, asked, heldAt, heldFiles, importFilterOf, isTicked, matchOf, needsMatch, noneUnticks, openTab, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type Listed, type Match, type SeasonAsk } from "../src/import-rows.ts";
+import { adoptInput, asked, heldAt, heldFiles, importFilterOf, inOrder, isTicked, keptOrder, matchOf, needsMatch, noneUnticks, openTab, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, withImportFilter, withSeason, type Ask, type Listed, type Match, type Order, type SeasonAsk } from "../src/import-rows.ts";
 import type { TitleMetadata, TitleSearchOutput } from "../src/types.ts";
 
 const title = (kind: TitleMetadata["kind"], name: string, year: number, tmdb_id: number) => ({ kind, name, year, ids: { tmdb_id }, parts: [] }) as unknown as TitleMetadata;
@@ -36,12 +36,21 @@ test("a match a person gives ticks the row, unless they unticked it by hand", ()
   assert.deepEqual([given, {}].map(noneUnticks), [true, true], "None holds for one not answered yet");
 });
 
-test("rows that wait on a person come first, each part in its order", () => {
-  const suggested: Record<string, Match> = { A: { sure: "yes" }, B: { sure: "none" }, C: { sure: "yes" }, D: { sure: "several" }, E: { sure: "no" }, F: {} };
-  const rows = Object.keys(suggested).map((name) => row(name));
-  const order = (failed: string[]) => waitingFirst(rows, (one) => suggested[one.path[0] ?? ""] ?? {}, (one) => failed.includes(one.path[0] ?? "")).map((one) => one.path[0]).join("");
-  assert.equal(order([]), "BDEFAC", "one never answered waits too");
-  assert.equal(order(["C"]), "BCDEFA", "a sure one whose import failed");
+test("no row moves as matches arrive, a new one goes to the end, and another view puts those that wait first", () => {
+  const rows = ["A", "B", "C", "D", "E"].map((name) => row(name));
+  let suggested: Record<string, Match> = {};
+  let kept: Order | undefined;
+  const names = (view: string, listed = rows) => {
+    kept = keptOrder(kept, view, listed, (one) => suggested[one.path[0] ?? ""] ?? {});
+    return inOrder(kept, listed).map((one) => one.path[0]).join("");
+  };
+  assert.equal(names("all"), "ABCDE", "none answered yet");
+  suggested = { A: { sure: "yes" }, B: { sure: "none" }, C: { sure: "yes" }, D: { sure: "several" }, E: { sure: "no" } };
+  assert.equal(names("all"), "ABCDE");
+  assert.equal(names("all", [row("0"), ...rows.slice(1)]), "BCDE0", "one gone, one a later scan found");
+  assert.equal(names("match", [rows[3]!]), "D");
+  assert.equal(names("match", [rows[1]!, rows[3]!]), "DB", "answered later, though it lies before");
+  assert.equal(names("all"), "BDEAC");
 });
 
 test("an unsure match says what differs from disk", () => {

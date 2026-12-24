@@ -8,7 +8,7 @@ import { DraftProvider, PlainRow } from "../fields";
 import { Link } from "../router";
 import type { InstallRotateOutput, SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
-import { ClientConnect, ClientPill, useClientState } from "./Downloads";
+import { ClientConnect, useClientState } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
 import { ConfigItems, LetsEncrypt, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
@@ -115,7 +115,7 @@ function DownloadSettings() {
   const client = useClientState();
   return (
     <section>
-      <PageHead title="Downloads" summary={<ClientPill client={client} told />} />
+      <PageHead title="Downloads" />
       <ConfigItems page="downloads" />
       <SettingValues page="downloads" under={{ qbittorrent: <ClientConnect shown={client} /> }} />
     </section>

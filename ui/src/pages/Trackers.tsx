@@ -6,7 +6,7 @@ import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
 import { When, Empty, ErrorBox, ItemTrouble, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
-import { ButtonPrimary } from "../button";
+import { ButtonPrimary, type Asked } from "../button";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
@@ -112,7 +112,6 @@ export function Trackers() {
 function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; names: Names }) {
   const { file, listed, feed, names } = props;
   const to = trackerPage(file.id);
-  const adapterId = at(file.item, "adapter");
   const feedOn = at(file.item, "check_new_releases") !== false;
   // Not running, its switch is faded: on in its file, but nothing to call.
   const runs = listed !== undefined && trackerTroubleWord(file) === null;
@@ -127,7 +126,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
         <StateWord file={file} listed={listed} feed={feed} held />
       </td>
       <td data-label="Adapter">
-        {throughProwlarr(file.item) ? PROWLARR : typeof adapterId === "string" && <Named id={adapterId} name={names.adapter(adapterId)} />}
+        <AdapterOf item={file.item} names={names} />
       </td>
       <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
       {/* Its last poll, not on or off: beside the Enabled tick, a plain "on" read as a second one. */}
@@ -139,6 +138,12 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
       </td>
     </TableRow>
   );
+}
+
+/** What a Tracker is added with: its Adapter, or the Prowlarr it comes through. */
+export function AdapterOf({ item, names }: { item: unknown; names: Names }) {
+  const id = at(item, "adapter");
+  return throughProwlarr(item) ? PROWLARR : typeof id === "string" && <Named id={id} name={names.adapter(id)} />;
 }
 
 /** Saves the item at once with `enabled` switched. */
@@ -156,6 +161,13 @@ function OnTick({ file, name, disabled }: { file: Item; name: string; disabled: 
 }
 
 const TONE: Partial<Record<TrackerState, Tone>> = { unset: "off", ignored: "trouble", off: "off", sign_in_held: "trouble", refused: "trouble", failing: "trouble" };
+
+/** A state its Test's mark can say, for a row with a Test; undefined for one only a word says, such as Off. */
+export function stateAsked(state: TrackerState, feed: Feed | undefined): Asked | undefined {
+  if (state === "working") return { ok: true };
+  if (state !== "refused" && state !== "failing" && state !== "down") return undefined;
+  return { ok: false, reason: shownError(state === "failing" ? feed?.failing : feed?.error) ?? TRACKER_STATE_WORDS[state] };
+}
 
 /** The state word, and why behind a question mark; with `held`, a Sign-in hold's why and since when as text, and Retry sign-in. */
 export function StateWord({ file, listed, feed, held }: { file: Pick<Item, "item" | "errors">; listed: ListedTracker | undefined; feed: Feed | undefined; held?: boolean }) {

@@ -185,7 +185,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** an Adapter can serve several sites, so a used one is still a valid pick.
 
 ### A Tracker is tested only on a click
-**Chose:** Test on a Tracker's page reads the saved Tracker's first Feed page (`indexer_test` with `feed: true`) and shows how many Releases it found. The state word beside it follows from the re-read. Test is disabled with unsaved edits, and while Bowerbird does not call the Tracker.
+**Chose:** Test on a Tracker's page reads the saved Tracker's first Feed page (`indexer_test` with `feed: true`) and shows how many Releases it found. Its mark says a state a call found, from the page's opening; the rest, such as Off, is a word. Test is disabled with unsaved edits, and while Bowerbird does not call the Tracker.
 **Over:** testing as the page opens; a result word beside the state word.
 **Because:** a Test is a real call to someone's site. It uses the quota and can sign in. A result word only repeated the state.
 **Revisit if:** `tracker_list` stops showing how the last call went.
@@ -204,15 +204,15 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ## Connections
 
 ### A Test answers for the values in view
-**Chose:** the download client's Test never answers for a saved value while an edit of it waits. On Settings > Downloads an unsaved `qbittorrent` edit disables Test. In setup's client step, Test saves the step's edit first and stays on the step.
+**Chose:** the download client's Connect saves what is typed on its page, then asks the client, on Settings > Downloads and in setup. An edit clears its mark.
 **Over:** one rule for both; a test of unsaved values, which needs an operation that takes an address.
-**Because:** "Not set up" beside a typed address read as an answer about that address. In setup Next is the only Save, so a disabled Test could never run.
+**Because:** a state beside a typed address reads as an answer about that address. In setup Next is the only Save, so a disabled Connect could never run.
 **Revisit if:** an operation tests unsaved client settings.
 
 ### Compare connections are rows, tested when the page opens
 **Chose:** Settings > Connections has one row per stored Sonarr or Radarr and calls `compare_test` as it opens. Add and Edit open one dialog for the address and the key together. Jellyfin and Plex rows do the same with `jellyfin_test` and `plex_test`. `ui/src/reach.tsx` holds the test for all of them, and runs it again after each save. A Prowlarr has the same row under Settings > Trackers once it is connected. It is added from the add form's Adapter field, because a person looks there for new Trackers.
 **Over:** the section's Fields under the page's Save; a test only on a click; the state from `sink_list`'s last send, which says nothing until a file is placed.
-**Because:** an address and its key only work together, so apart they read as broken. The test only reads, one status call to each program, so showing the state unasked costs little.
+**Because:** an address and its key only work together, so apart they read as broken. The test only reads, one status call to each program, so showing the state unasked costs little. It is the mark beside Test.
 **Revisit if:** Compare holds more than one Sonarr or Radarr.
 
 ## The Tuner

@@ -13,7 +13,7 @@ import { ListHead } from "../page-head";
 import { SecretBox } from "../secret-box";
 import { refusedFields, saveSettings } from "../settings-save";
 import { AddressCell } from "../address-cell";
-import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
+import { askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { TableRow } from "../table-row";
 import { REQUIRED } from "../words";
@@ -66,7 +66,6 @@ export function CompareConnections() {
             <TableRow rowStyle="head">
               <th>Name</th>
               <th>Address</th>
-              <th>State</th>
               <th />
             </TableRow>
           </thead>
@@ -122,11 +121,8 @@ function ConnectionRow(props: {
     <TableRow rowStyle="plain" data-connection={source} opens={connection.pinned ? undefined : props.onEdit}>
       <td className="row-name">{name}</td>
       <AddressCell url={connection.url} />
-      <td className="nowrap" data-label="State">
-        <ReachedState reached={reached} testing={props.testing} failed={props.failed} />
-      </td>
       <td className="row-actions">
-        <ButtonSecondary label={`Test ${name}`} ask={askRow(props.onTest, (answer) => answer[source])} latest={reachedAsked(reached, props.failed)}>Test</ButtonSecondary>
+        <ButtonSecondary label={`Test ${name}`} ask={askRow(props.onTest, (answer) => answer[source])} latest={reachedAsked(reached, props.failed, props.testing)}>Test</ButtonSecondary>
         {connection.pinned ? (
           <span>
             Pinned <Help text={connection.pinned} about={`${name} pinned`} />

@@ -38,7 +38,6 @@ import type {
   RecordKind,
   TheirNothing,
   ClientState,
-  Reached,
   ConfigAction,
   DatedPart,
   TitleGetOutput,
@@ -2172,17 +2171,6 @@ export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
   refused: "Refused",
   error: "Error",
   ready: WORKING,
-};
-
-/** A Test or Check button while it waits for its answer. */
-export const ASKING_LABEL = { Test: "Testing", Check: "Checking" } as const;
-
-/** A Compare test of a stored Sonarr or Radarr. */
-export const REACHED_WORDS: Record<Reached, string> = {
-  ready: CLIENT_STATE_WORDS.ready,
-  down: CLIENT_STATE_WORDS.down,
-  refused: CLIENT_STATE_WORDS.refused,
-  wrong_app: "Wrong app",
 };
 
 /** "Not started for 5 hrs", "Stalled for 3 days 2 hrs": how long a running Download has had no byte, no new one, or too few. */
