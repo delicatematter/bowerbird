@@ -216,6 +216,14 @@ pub fn save_path_overlaps(library: &Library, folder: &Path) -> BTreeMap<MediaPat
         .collect()
 }
 
+/// The client's own save path, as a reason names it.
+pub const CLIENT_SAVE_PATH: &str = "qBittorrent's save path";
+
+/// A Media path's `download_folder`, as a reason names it.
+pub fn download_folder_of(id: &MediaPathId) -> String {
+    format!("the download folder of Media path {id}")
+}
+
 /// What to do when the client's save path and a Media path overlap.
 const DOWNLOADS_APART: &str = "Give downloads their own folder.";
 
@@ -237,16 +245,21 @@ pub fn save_path_warning(media_path: &str, overlap: Overlap, save_path: &str) ->
     )
 }
 
-/// The refusal a Media path at `path` gets for the client's save path (`folder`), before it is
-/// one. Blocks on file I/O.
-pub fn save_path_in_the_way(path: &Path, folder: &Path) -> Option<String> {
+/// The refusal a Media path at `path` gets for `folder`, where downloads are saved, before it is
+/// one. `name`: whose folder it is. Blocks on file I/O.
+pub fn save_path_in_the_way(path: &Path, folder: &Path, name: &str) -> Option<String> {
     let folder = Resolved::new(folder);
-    Overlap::of(&Resolved::new(path), &folder, false).map(|overlap| {
-        save_path_refusal(
-            overlap,
-            &format!("qBittorrent's save path ({})", folder.path.display()),
-        )
-    })
+    Overlap::of(&Resolved::new(path), &folder, false)
+        .map(|overlap| save_path_refusal(overlap, &format!("{name} ({})", folder.path.display())))
+}
+
+/// The refusal a download folder (`folder`, as Bowerbird sees it) gets for the first Media path
+/// it overlaps. Blocks on file I/O.
+pub fn media_path_in_the_way(library: &Library, folder: &Path) -> Option<String> {
+    let (id, overlap) = save_path_overlaps(library, folder).pop_first()?;
+    let path = &library.media_path(&id)?.path;
+    let media_path = format!("Media path {id} ({})", path.display());
+    Some(save_path_refusal(overlap.turned(), &media_path))
 }
 
 fn resolved(library: &Library) -> Vec<(&MediaPathId, Resolved)> {
@@ -347,6 +360,7 @@ mod tests {
                 .map(|(id, path)| MediaPath {
                     id: MediaPathId::new(*id),
                     path: path.clone(),
+                    download_folder: None,
                     storage: Storage::default(),
                     placement: Vec::new(),
                 })

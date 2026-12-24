@@ -5251,6 +5251,8 @@ table.account-list td[data-label="User"] {
 
 .dialog-scroll {
   display: grid;
+  /* A field has a min-height, so an auto row would shrink to it instead of scrolling. */
+  grid-auto-rows: max-content;
   gap: var(--space-6);
   /* Room for a field's mark in the gutter, which the scroll box would clip. */
   margin-inline: -12px;
@@ -6507,6 +6509,8 @@ td.row-actions {
 
 /* The folder check under a Media path's path, in its value column. */
 .dialog .folder-state {
+  /* One line, kept while there is no state to say. */
+  min-height: 1lh;
   margin: -4px 0 var(--space-4) calc(var(--key-col, 11rem) + 16px);
 }
 

@@ -805,6 +805,7 @@ mod tests {
                 .map(|(id, path)| MediaPath {
                     id: MediaPathId::new(*id),
                     path: path.clone(),
+                    download_folder: None,
                     storage: Storage::default(),
                     placement: Vec::new(),
                 })

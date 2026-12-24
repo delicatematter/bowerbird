@@ -377,6 +377,8 @@ struct FakeDownloads {
     /// The client's own names, where they are not the Release's.
     names: HashMap<ClientDownloadId, String>,
     save_path: Option<PathBuf>,
+    /// The folder each `add` named, in order.
+    added_to: Vec<Option<PathBuf>>,
 }
 
 #[derive(Debug, Clone)]
@@ -391,6 +393,11 @@ impl FakeDownloadClient {
     /// The folder it saves new Downloads in; unknown until set.
     pub fn set_save_path(&self, folder: PathBuf) {
         lock(&self.downloads).save_path = Some(folder);
+    }
+
+    /// The folder each `add` named, in order.
+    pub fn added_to(&self) -> Vec<Option<PathBuf>> {
+        lock(&self.downloads).added_to.clone()
     }
 
     /// Every `add` from now on fails with `error`, or works again with `None`.
@@ -569,6 +576,7 @@ impl DownloadClient for FakeDownloadClient {
         &'a self,
         release: &'a Release,
         _: FetchedLink,
+        folder: Option<&'a Path>,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         let mut downloads = lock(&self.downloads);
         if let Some(down) = &downloads.down {
@@ -585,6 +593,7 @@ impl DownloadClient for FakeDownloadClient {
             release.name
         );
         downloads.added.push(release.clone());
+        downloads.added_to.push(folder.map(Path::to_owned));
         let error = downloads
             .add_error
             .as_ref()
@@ -684,8 +693,12 @@ impl DownloadClient for FakeDownloadClient {
         future::ready(Ok(listed)).boxed()
     }
 
-    fn save_path(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
-        future::ready(Ok(lock(&self.downloads).save_path.clone())).boxed()
+    fn save_path<'a>(
+        &'a self,
+        folder: Option<&'a Path>,
+    ) -> BoxFuture<'a, Result<Option<PathBuf>, OperationError>> {
+        let own = folder.map(Path::to_owned);
+        future::ready(Ok(own.or_else(|| lock(&self.downloads).save_path.clone()))).boxed()
     }
 
     fn finished_files(&self) -> BoxFuture<'_, Result<Vec<PathBuf>, OperationError>> {
@@ -946,7 +959,7 @@ mod tests {
         };
         let found = indexer.search(&query).await.unwrap();
         let fetched = indexer.fetch_link(&found[0]).await.unwrap();
-        let id = download_client.add(&found[0], fetched).await.unwrap();
+        let id = download_client.add(&found[0], fetched, None).await.unwrap();
         let ids = [id.clone()];
         assert_eq!(
             download_client.downloads(&ids).await.unwrap()[0].state,

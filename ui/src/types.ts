@@ -2801,6 +2801,8 @@ export type MediaPathStatus = {
    * default is missing.
    */
   default_for: Kind[];
+  /** Where qBittorrent saves its downloads, as Config gives it; absent when none is its own. */
+  download_folder?: string | null;
   /**
    * What a placement here tries, in order: the saved filesystem's, else Plain's.
    * Empty while the probe found the Media path read-only: nothing can be placed there.
@@ -5876,7 +5878,8 @@ export type MediaPathCheckOutput = {
   hardlink?: HardlinkCheck | null;
   /**
    * What a Media path there would overlap, as its field takes it: another Media path, one of
-   * Bowerbird's own folders or qBittorrent's save path. Nothing is probed there.
+   * Bowerbird's own folders or a folder downloads are saved in. Nothing is probed there. Of a
+   * download folder, the Media path it would overlap.
    */
   overlaps?: string | null;
   /**
@@ -7356,12 +7359,11 @@ export type MatchAttemptListInput = {
 };
 
 export type MediaPathCheckInput = {
-  /**
-   * Also try to hard link into it: a trial file from the folder the download client saves
-   * in, and a finished download. In Shadow only during setup.
-   */
+  /** `path` is a `download_folder`, as qBittorrent sees it. */
+  downloads?: boolean;
+  /** Also try a hard link from its downloads. In Shadow only during setup. */
   hardlink?: boolean;
-  /** The Media path being moved to `path`, so not one to overlap. */
+  /** The Media path being moved to `path`. */
   media_path_id?: MediaPathId | null;
   /** As Bowerbird sees it. */
   path: string;

@@ -1,5 +1,5 @@
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
@@ -22,10 +22,12 @@ pub trait DownloadClient: Send + Sync {
     /// name: leave the name out.
     /// Adding one the client already holds answers its id: a restart between the add and
     /// saving the id adds again.
+    /// `folder` is where to save it, as the client sees it; `None`: where the client's settings say.
     fn add<'a>(
         &'a self,
         release: &'a Release,
         fetched: FetchedLink,
+        folder: Option<&'a Path>,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>>;
 
     /// Those of `ids` the client still has, in one call: one it no longer has is left out.
@@ -63,9 +65,13 @@ pub trait DownloadClient: Send + Sync {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<Option<String>, OperationError>>;
 
-    /// The folder a new Download is saved in, as Bowerbird sees it: the settings' own, else
-    /// what the client answers. `None` when it cannot be compared, as a relative one.
-    fn save_path(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
+    /// The folder a Download added with `folder` is saved in, as Bowerbird sees it: `folder`,
+    /// else the settings' own, else what the client answers. `None` when it cannot be compared,
+    /// as a relative one.
+    fn save_path<'a>(
+        &'a self,
+        _folder: Option<&'a Path>,
+    ) -> BoxFuture<'a, Result<Option<PathBuf>, OperationError>> {
         Box::pin(std::future::ready(Ok(None)))
     }
 }

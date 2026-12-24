@@ -293,7 +293,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 | A Media path that holds the state folder | refused | it holds most of the above |
 | A Media path inside the state folder, beside those folders | allowed | nothing removes anything in the state folder itself, only in the folders above |
 | A Media path inside or equal to another Media path | refused | the outer one's scan adopts the inner's files a second time, under another path |
-| `qbittorrent.save_path`, through `path_mappings`, and a Media path, either inside the other | refused at `settings_save` | a person learns at the save, not when a download fails |
+| `qbittorrent.save_path` or a Media path's `download_folder`, through `path_mappings`, and a Media path, either inside the other | refused at `settings_save` | a person learns at the save, not when a download fails |
 
 - **The save path before and after the save:** `media_path_check` says it before the save. One already in the files raises a `save_path_overlap` Warning. Each Download is still refused at Process. With no save path set, qBittorrent is asked for its own; while it does not answer, the form says so, and the files the client names stay the last check.
 - **How paths are compared:** after resolving symlinks, by device and inode where the outer folder exists, so another spelling on a case-insensitive filesystem or a bind mount counts. A folder not created yet is compared by name, ignoring ASCII case.

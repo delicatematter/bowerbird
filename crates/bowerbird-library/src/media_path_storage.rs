@@ -432,6 +432,9 @@ impl From<crate::gauges::Scanned> for LastScan {
 pub struct MediaPathStatus {
     pub media_path_id: MediaPathId,
     pub path: PathBuf,
+    /// Where qBittorrent saves its downloads, as Config gives it; absent when none is its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_folder: Option<PathBuf>,
     /// Which Titles go here, as Config gives them.
     pub placement: Vec<PlacementRule>,
     /// The Kinds it is the default for: where a Title no rule takes goes. Empty while either
@@ -564,6 +567,7 @@ impl Operation for MediaPathList {
             media_paths.push(MediaPathStatus {
                 media_path_id: id,
                 path: media_path.path.clone(),
+                download_folder: media_path.own_download_folder().map(Into::into),
                 placement: media_path.placement.clone(),
                 default_for: library.defaults_of(&media_path.id),
                 remove_refused: remove_refused.remove(&media_path.id).unwrap_or_default(),

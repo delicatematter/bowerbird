@@ -19,8 +19,9 @@ export const folderOf = (typed: string) => typed.trim().replace(/(?<=.)\/+$/, ""
 /** What a Media path at the folder would overlap, as its field takes it. A saved folder overlaps nothing it is already beside. */
 export const overlapOf = (check: Check | undefined, saved: boolean) => (saved ? undefined : (check?.overlaps ?? undefined));
 
-/** Each of `folders` checked once typing rests; `check` asks at once, as leaving the field does. `idAt`: the Media path a folder is of, which it does not overlap. */
-export function useFolderCheck(folders: string[], idAt: (folder: string) => string | undefined) {
+/** Each of `folders` checked once typing rests; `check` asks at once, as leaving the field does. `idAt`: the Media path a folder is of, which it does not overlap. `downloads`: they are download folders, as qBittorrent sees them. */
+export function useFolderCheck(folders: string[], idAt: (folder: string) => string | undefined, downloads = false) {
+  const inputOf = (folder: string) => (downloads ? { path: folder, downloads } : { path: folder, media_path_id: idAt(folder) });
   const [checks, setChecks] = useState<Record<string, Check>>({});
   // Folders in flight or found, so the pause and leaving the field ask once. A folder not found
   // is dropped: made on the host after "No folder", the next pause or blur finds it. So is one
@@ -33,7 +34,7 @@ export function useFolderCheck(folders: string[], idAt: (folder: string) => stri
       if (!answer.folder || answer.save_path_unknown) asked.current.delete(folder);
       afterPress(() => setChecks((was) => ({ ...was, [folder]: answer })));
     };
-    void call<MediaPathCheckOutput>("media_path_check", { path: folder, media_path_id: idAt(folder) }).then(answered, (error: unknown) =>
+    void call<MediaPathCheckOutput>("media_path_check", inputOf(folder)).then(answered, (error: unknown) =>
       answered({ folder: false, failed: true, error: shownError(toOperationError(error).message) }),
     );
   };
@@ -46,7 +47,7 @@ export function useFolderCheck(folders: string[], idAt: (folder: string) => stri
     const answers = await Promise.all(
       all.map(async (folder): Promise<[string, Check]> => [
         folder,
-        await call<MediaPathCheckOutput>("media_path_check", { path: folder, media_path_id: idAt(folder) }).catch((error: unknown) => ({ folder: false, failed: true, error: shownError(toOperationError(error).message) })),
+        await call<MediaPathCheckOutput>("media_path_check", inputOf(folder)).catch((error: unknown) => ({ folder: false, failed: true, error: shownError(toOperationError(error).message) })),
       ]),
     );
     const found = Object.fromEntries(answers);

@@ -900,7 +900,7 @@ async fn a_download_inside_the_library_or_out_of_sight_keeps_its_files() {
     lib.write(incoming, NEW);
     let (job, steps) = lib.upgrade(&title, "Dune.2021", &[incoming]).await;
     assert_eq!(job.state, JobState::Failed, "placing: {steps:#?}");
-    let said = "set its save path outside every Media path";
+    let said = "give downloads their own folder";
     assert!(
         steps.iter().any(|s| s.reason.contains(said)),
         "placing: {steps:#?}"

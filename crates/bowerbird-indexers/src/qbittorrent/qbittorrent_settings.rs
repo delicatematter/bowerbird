@@ -102,13 +102,17 @@ impl QbittorrentSettings {
         (self.save_path.as_deref()).is_some_and(|path| !path.as_os_str().is_empty())
     }
 
+    /// `folder`, one of qBittorrent's, as Bowerbird sees it; `None` when relative.
+    pub fn local(&self, folder: &Path) -> Option<PathBuf> {
+        Some(map_path(&self.path_mappings, folder)).filter(|path| path.is_absolute())
+    }
+
     /// `save_path` as Bowerbird sees it; `None` when unset, and when relative, which would resolve against Bowerbird's
     /// working folder.
     pub fn local_save_path(&self) -> Option<PathBuf> {
         (self.save_path.as_deref())
             .filter(|path| !path.as_os_str().is_empty())
-            .map(|path| map_path(&self.path_mappings, path))
-            .filter(|path| path.is_absolute())
+            .and_then(|path| self.local(path))
     }
 }
 

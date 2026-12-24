@@ -2196,13 +2196,15 @@ impl Operation for TitleMove {
 pub struct MediaPathCheckInput {
     /// As Bowerbird sees it.
     pub path: std::path::PathBuf,
-    /// The Media path being moved to `path`, so not one to overlap.
+    /// The Media path being moved to `path`.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Also try to hard link into it: a trial file from the folder the download client saves
-    /// in, and a finished download. In Shadow only during setup.
+    /// Also try a hard link from its downloads. In Shadow only during setup.
     #[serde(default)]
     pub hardlink: bool,
+    /// `path` is a `download_folder`, as qBittorrent sees it.
+    #[serde(default)]
+    pub downloads: bool,
 }
 
 pub struct MediaPathCheck {
@@ -2211,8 +2213,8 @@ pub struct MediaPathCheck {
 
 impl Operation for MediaPathCheck {
     const NAME: &'static str = "media_path_check";
-    const DESCRIPTION: &'static str = "Say whether a folder is at a path and what placing a file \
-        there can do, before it is a Media path. Records nothing; the probe's files are removed.";
+    const DESCRIPTION: &'static str = "Say whether a folder is there and what placing a file in it \
+        can do, before it is a Media path. Records nothing.";
     const READ_ONLY: bool = true;
     type Input = MediaPathCheckInput;
     type Output = FolderCheck;
@@ -2222,6 +2224,9 @@ impl Operation for MediaPathCheck {
         _: CallContext,
         input: MediaPathCheckInput,
     ) -> Result<FolderCheck, OperationError> {
+        if input.downloads {
+            return Ok(self.engine.check_download_folder(input.path).await);
+        }
         let path = input.path.clone();
         let mut checked = (self.engine)
             .check_folder(input.path, input.media_path_id)
@@ -3222,6 +3227,7 @@ mod tests {
             media_paths: vec![bowerbird_core::MediaPath {
                 id: MediaPathId::new("films"),
                 path: "/films".into(),
+                download_folder: None,
                 storage: bowerbird_core::Storage::default(),
                 placement: vec![bowerbird_core::PlacementRule {
                     kind: Kind::Film,
@@ -3381,6 +3387,7 @@ mod tests {
                 media_paths: vec![bowerbird_core::MediaPath {
                     id: MediaPathId::new("tv"),
                     path: "/tv".into(),
+                    download_folder: None,
                     storage: bowerbird_core::Storage::default(),
                     placement: vec![bowerbird_core::PlacementRule {
                         kind: Kind::Show,

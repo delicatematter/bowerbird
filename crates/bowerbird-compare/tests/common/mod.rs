@@ -429,6 +429,7 @@ fn library(media_path: Option<PathBuf>) -> Arc<BTreeMap<LibraryId, Library>> {
         media_paths: vec![MediaPath {
             id: MediaPathId::new("films"),
             path,
+            download_folder: None,
             storage: Storage::default(),
             placement: vec![every(Kind::Film), every(Kind::Show)],
         }],

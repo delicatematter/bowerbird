@@ -4463,6 +4463,7 @@ mod tests {
                 .map(|(id, path, placement)| MediaPath {
                     id: MediaPathId::new(*id),
                     path: path.clone(),
+                    download_folder: None,
                     storage: Default::default(),
                     placement: placement.clone(),
                 })
@@ -4620,6 +4621,7 @@ mod tests {
             media_paths: vec![MediaPath {
                 id: id.clone(),
                 path,
+                download_folder: None,
                 storage: Default::default(),
                 placement: vec![PlacementRule {
                     kind: Kind::Show,
@@ -6218,6 +6220,7 @@ mod tests {
             media_paths.push(MediaPath {
                 id: MediaPathId::new(id),
                 path,
+                download_folder: None,
                 storage: Default::default(),
                 placement: vec![anime_rule()],
             });

@@ -596,6 +596,7 @@ pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Libra
             .map(|(at, (id, path))| MediaPath {
                 id: MediaPathId::new(*id),
                 path: path.clone(),
+                download_folder: None,
                 storage: Storage::default(),
                 placement: if at == 0 {
                     vec![every(Kind::Film), every(Kind::Show)]
