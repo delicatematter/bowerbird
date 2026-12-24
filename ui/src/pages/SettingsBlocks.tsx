@@ -162,7 +162,6 @@ function useLanding(ready: boolean) {
 function Values({ page, only, needs, title, add, after, under }: Parameters<typeof SettingValues>[0]) {
   const loaded = useSettings();
   const draft = useDraft();
-  const library = useLibraryConfig();
   useLanding(loaded.status === "ready" && !only);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
@@ -179,14 +178,12 @@ function Values({ page, only, needs, title, add, after, under }: Parameters<type
   const sections = fields.filter(
     (section) => !APART.includes(section.key) && homedOn(section, page) && section.fields.some((field) => !APART.includes(field.key) && homedOn(field, page)),
   );
-  // A Library item, once there is one, stands above these and has the Save bar.
-  const first = draft.bar && library.status === "ready" && !library.value.kinds[0]?.items.some((item) => item.id === LIBRARY);
   return (
     <>
       {sections.map((section, index) => (
         <Fragment key={section.key}>
-          <SettingsGroup title={title ?? groupWords(section.key)} add={first && index === 0 && draft.bar} data-section={section.key}>
-            {first && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
+          <SettingsGroup title={title ?? groupWords(section.key)} add={index === 0 && draft.bar} data-section={section.key}>
+            {draft.bar && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
             {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
           </SettingsGroup>
           {under?.[section.key]}
@@ -478,11 +475,11 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
   );
 }
 
-/** The Config items of `page`'s kinds: the one Library item as its fields, every other kind as rows. */
+/** The Config items of `page`'s kinds as rows. The one Library is edited on its Media paths, so only its trouble is drawn. */
 export function ConfigItems({ page }: { page: SettingsPage }) {
   return (
     <>
-      {HOMES[page].config.map((kind) => (kind === LIBRARY ? <LibraryItem key={kind} /> : <ConfigList key={kind} kind={kind} />))}
+      {HOMES[page].config.map((kind) => (kind === LIBRARY ? <LibraryTrouble key={kind} /> : <ConfigList key={kind} kind={kind} />))}
     </>
   );
 }
@@ -510,22 +507,15 @@ function blank(fields: Field[]): Record<string, unknown> {
   return Object.fromEntries(fields.filter((field) => field.required).map((field) => [field.key, defaults(field)]));
 }
 
-/** The one Library item's fields; never removed whole. */
-function LibraryItem() {
-  const kind = LIBRARY;
-  const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
-  const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
-  const draft = useDraft();
-  if (list.status === "failed") return <ErrorBox error={list.error} />;
-  if (schema.status === "failed") return <ErrorBox error={schema.error} />;
-  if (list.status !== "ready" || schema.status !== "ready") return <Loading />;
-  const file = list.value.kinds[0]?.items.find((item) => item.id === LIBRARY);
-  if (!file && !draft.items[`${kind}/${LIBRARY}`]) return null;
+/** What is wrong with the Library's file that no Media path card shows. */
+function LibraryTrouble() {
+  const list = useLibraryConfig();
+  // `MediaPaths` above says that it loads or failed to.
+  const file = list.status === "ready" ? list.value.kinds[0]?.items.find((item) => item.id === LIBRARY) : undefined;
+  if (!file || file.errors.every((error) => DEFAULT_KEYS.includes(error.field))) return null;
   return (
-    <SettingsGroup title={groupWords(LIBRARY)} add={draft.bar} className="config-item" data-item={`${kind}/${LIBRARY}`} data-section={LIBRARY}>
-      {draft.bar && draft.failed && <ErrorBox error={draft.failed} />}
-      {/* The keys are stored bare; the page shows them under their base, as every other key. */}
-      <ItemFields kind={kind} id={LIBRARY} fields={schema.value.fields[kind] ?? []} file={file} base={LIBRARY} />
+    <SettingsGroup title="">
+      <ItemErrors file={file} errors={[]} fields={[]} elsewhere={DEFAULT_KEYS} />
     </SettingsGroup>
   );
 }
@@ -559,10 +549,7 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; in
       }),
     ]),
     fresh: original === undefined,
-    // Each Media path is edited in its own dialog, and the Defaults on their cards (`MediaPaths`).
-    shows: (field) => !(kind === LIBRARY && (field.key === "media_paths" || DEFAULT_KEYS.includes(field.key))),
     input,
-    media_paths: kind === LIBRARY ? (mediaPathList(at(item, "media_paths")) ?? []).map(idOf) : undefined,
   };
   return { access, item, original, drafted, errors, replace };
 }
@@ -583,12 +570,12 @@ export function ItemErrors({ file, errors, fields, elsewhere = [], base = "" }: 
 }
 
 /** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
-function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item; base?: string }) {
+function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item }) {
   const { kind, id, file, fields } = props;
   const { access, drafted, errors } = useItemAccess(props);
   return (
     <>
-      <ItemErrors file={file} errors={errors} fields={fields.filter((field) => access.shows?.(field) ?? true)} elsewhere={kind === LIBRARY ? DEFAULT_KEYS : []} />
+      <ItemErrors file={file} errors={errors} fields={fields} />
       {(file?.item !== null || drafted) && (
         <SecretNamesUnder value={`${kind}.${id}.`}>
           <HintScope value={`${kind}.`}>
