@@ -1,0 +1,19 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "invalid API key or user banned",
+    "headers": {
+      "content-type": "text/plain; charset=utf-8"
+    },
+    "state": {
+      "feed": true,
+      "older": [],
+      "page": 1
+    },
+    "status": 401,
+    "url": "https://tracker.example/api/search/torrents/lite?order_by_column=torrent_created_at&order_by_direction=desc&page=1&page_size=50&title_group_include_empty_groups=false&title_group_content_type[]=movie&title_group_content_type[]=tv_show"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

@@ -127,6 +127,10 @@ macro_rules! shipped_fixtures {
 type FixtureFiles = &'static [(&'static str, &'static [(&'static str, &'static str)])];
 
 const SHIPPED_FIXTURES: FixtureFiles = shipped_fixtures! {
+    "arcadia": [
+        "feed", "feed-last-page", "rate-limit", "reshaped", "search", "search-no-names",
+        "search-nothing", "wrong-key",
+    ],
     #[cfg(any(test, feature = "testing"))]
     "example-form": [
         "feed", "feed-empty", "feed-no-seeders", "feed-signed-out", "login-not-signed-in",

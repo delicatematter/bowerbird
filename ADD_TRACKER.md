@@ -59,7 +59,7 @@ A tool that fails answers `kind`, `message` and often `hint`. Read the hint firs
 
 ## Step 1. Does an Adapter already fit?
 
-Call `adapter_list`. Look at each Adapter's `name`, `url` and `variables`. A fresh Bowerbird has five general ones, Torznab, UNIT3D, NexusPHP, RSS Feed and RSS Feed with Search, and each serves every site of its kind. If one for this very site is there, use it and go to [step 4](#step-4-save-it).
+Call `adapter_list`. Look at each Adapter's `name`, `url` and `variables`. A fresh Bowerbird has six general ones, Torznab, UNIT3D, NexusPHP, Arcadia, RSS Feed and RSS Feed with Search, and each serves every site of its kind. If one for this very site is there, use it and go to [step 4](#step-4-save-it).
 
 ### Recognize the kind
 
@@ -70,6 +70,7 @@ Look at the site from the outside. The person can also tell you what they see.
 | Torznab | The site's help or profile page says "Torznab", "Newznab" or "Prowlarr / Sonarr / Radarr". It gives an address that ends in `/api` or `/torznab`, and an API key. `<address>?t=caps` answers XML with `<caps>` |
 | UNIT3D | The page footer names UNIT3D. A torrent's page is `/torrents/<number>`. The profile's settings have an "API key" and an "RSS key". `/api/torrents` exists |
 | NexusPHP | The footer says "Powered by NexusPHP". Pages are named `torrents.php`, `details.php?id=<number>`, `usercp.php`, `mybonus.php`. The control panel shows a passkey |
+| Arcadia | The footer links to Arcadia's repository. A torrent's page is `/torrent/<number>`. The user settings have "Manage API keys" |
 | RSS Feed | None of the above fits, or its API is closed, and the site has an RSS page or icon that makes an address with a key in it |
 
 A site with none of these signs most likely runs its own software. If it has an RSS feed, try [RSS Feed](#rss-feed). If not, you can go to step 2 without trying the others. If you are not sure, trying one costs one call.
@@ -105,6 +106,10 @@ A site with none of these signs most likely runs its own software. If it has an 
 `"adapter": "nexusphp"`, with `api_key` and `passkey` in the same way. The API key is a token from the control panel that has the `torrent:list` ability. It needs NexusPHP 1.9 or later with its API open. Many sites run an older one. For those, use [RSS Feed with Search](#rss-feed-with-search).
 
 UNIT3D and NexusPHP number their categories per site. If a test finds films but no shows, or the wrong things, look at the numbers in the site's own category links and set `film_categories` and `show_categories` under `variables`.
+
+#### Arcadia
+
+`"adapter": "arcadia"`, with `api_key` in the same way. The person makes the key in their user settings on the site, with the Torrents scope. `url` is the site's address, without `/api`.
 
 #### RSS Feed
 
@@ -144,7 +149,7 @@ A feed brings only the newest Releases. The site is never searched, so something
 | `signed out: the site sent its sign-in page: ...` | The site refused the key, or has no such API and sends every stranger to its sign-in page. Without the signs above, it is the second |
 | `the site said: HTTP 404` | Not this kind, or the wrong `path` |
 | `the site changed: the feed links to pages, not downloads` | The address must be made again, with download links |
-| `the site changed: not a Torznab feed`, `not an RSS feed`, `no data list`, `no data.data list`, or `not JSON` | Not this kind |
+| `the site changed: not a Torznab feed`, `not an RSS feed`, `no data list`, `no data.data list`, `no results list`, or `not JSON` | Not this kind |
 | `errors` | Nothing was sent. Each entry names the field to fix |
 
 If none fits, go on.

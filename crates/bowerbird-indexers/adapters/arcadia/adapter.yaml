@@ -1,0 +1,174 @@
+# Arcadia's API, 1.0.0 not yet released. Sources, at Arcadia-Solutions/arcadia@5707ce2, under
+# backend/:
+#   api/src/handlers/search/search_torrents.rs; api/src/handlers/torrents/download_dottorrent_file.rs;
+#   api/src/middlewares/auth_middleware.rs, api_key_scopes.rs, page_size_cap.rs, rate_limit.rs;
+#   storage/src/models/torrent.rs, title_group.rs, edition_group.rs
+#
+#   GET <url>api/search/torrents/lite?order_by_column=torrent_created_at&order_by_direction=desc
+#     &title_group_include_empty_groups=false&page_size=50&page=1, the key in `api-key`, with
+#     title_group_name and title_group_content_type[]
+#   -> {"results": [{"name": "", "edition_groups": [{"torrents": [{...}]}]}], "page": 1,
+#       "page_size": 50, "total_items": 1}
+#   A page counts titles, and each comes with every torrent it has.
+#   title_group_name is one run of text in the title's name, another name of it or its series, so
+#   a tag or a year beside it finds nothing.
+#   GET <url>api/torrents?id=1 is the torrent file, with the same header.
+name: Arcadia
+# Its example configuration allows 60 searches a minute.
+rate_limit: {calls: 30/m, at_once: 5}
+variables:
+  - {name: api_key, label: API Key, secret: true, help: "On the site, under your settings. It needs the Torrents scope."}
+plain_params: [id]
+search: [film, show]
+source: |
+  fn feed_request(feed) {
+      ask(feed, (), ["movie", "tv_show"], true)
+  }
+
+  fn search_request(query) {
+      ask(query, query.name, [if query.kind == "film" { "movie" } else { "tv_show" }], false)
+  }
+
+  fn ask(input, words, types, feed) {
+      let next = input.next ?? #{ page: 1, older: [] };
+      let address = url(input.url, "api/search/torrents/lite", #{
+          title_group_name: words,
+          title_group_include_empty_groups: false,
+          order_by_column: "torrent_created_at",
+          order_by_direction: "desc",
+          page_size: 50,
+          page: next.page,
+      });
+      // The site reads a list only with its brackets as they are, and `url` encodes them.
+      for content in types {
+          address += "&title_group_content_type[]=" + content;
+      }
+      #{
+          url: address,
+          headers: #{ "api-key": access("api_key"), Accept: "application/json" },
+          state: #{ page: next.page, feed: feed, older: next.older },
+          terms: words,
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 || response.status == 403 {
+          throw signed_out("the key was refused, or lacks the Torrents scope");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      let page = response.json();
+      if type_of(page) != "map" || type_of(page.results) != "array" {
+          throw changed("no results list");
+      }
+      let base = response.url.split("api/search/")[0];
+      let state = response.state;
+      let listings = state.older;
+      // The newest torrent of the page's last title: no later page has a newer one.
+      let reached = ();
+      for title in page.results {
+          let ids = title_ids(title);
+          let newest = ();
+          for edition in title.edition_groups {
+              for row in edition.torrents {
+                  if !("release_name" in row) {
+                      throw changed("a torrent without release_name");
+                  }
+                  let at = date(row.created_at, "%Y-%m-%dT%H:%M:%S%.f%:z");
+                  if newest == () || at > newest {
+                      newest = at;
+                  }
+                  let name = release_name(title, edition, row);
+                  if name == () {
+                      continue;
+                  }
+                  listings.push(#{
+                      name: name,
+                      link: url(base, "api/torrents", #{ id: row.id }),
+                      info_url: url(base, "torrent/" + row.id),
+                      site_id: row.id,
+                      bytes: number(row.size),
+                      seeders: number(row.seeders),
+                      leechers: number(row.leechers),
+                      published_at: at,
+                      category: title.content_type,
+                      ids: ids,
+                  });
+              }
+          }
+          if newest != () && (reached == () || newest < reached) {
+              reached = newest;
+          }
+      }
+      let more = page.page * page.page_size < page.total_items;
+      let older = [];
+      if state.feed {
+          listings.sort(|a, b| if a.published_at > b.published_at { -1 } else if a.published_at < b.published_at { 1 } else { 0 });
+          // A title brings its old torrents along. A poll that met one would take it for the last
+          // Release seen and miss the pages below, so they wait for the page they belong to.
+          if more && reached != () {
+              older = listings.filter(|it| it.published_at < reached);
+              listings = listings.filter(|it| it.published_at >= reached);
+          }
+      }
+      #{ listings: listings, next: if more { #{ page: state.page + 1, older: older } } }
+  }
+
+  // An uploader may leave the Release name empty. A film's is then put together from the fields
+  // that say the same. A show's cannot be: no field says which season or episode it is.
+  fn release_name(title, edition, row) {
+      let given = row.release_name ?? "";
+      given.trim();
+      if given != "" {
+          return given;
+      }
+      let media = row.media;
+      let source = switch edition.source {
+          "Web" => "WEB",
+          "Blu-Ray" => "BluRay",
+          "HD-DVD" => "HDDVD",
+          "HDTV" | "PDTV" | "DVD" => edition.source,
+          _ => (),
+      };
+      if title.content_type != "movie" || title.original_release_date == () || source == ()
+          || !regex_match(media.video_resolution ?? "", "^[0-9]+[pi]$") {
+          return ();
+      }
+      let words = [title.name, title.original_release_date.sub_string(0, 4), edition.name];
+      words += media.languages;
+      for feature in row.features {
+          switch feature {
+              "HDR 10" => words.push("HDR10"),
+              "HDR 10+" => words.push("HDR10+"),
+              "HDR" | "DV" | "3D" | "Remux" => words.push(feature),
+              _ => (),
+          }
+      }
+      words += [media.audio_codec, media.video_codec, media.video_resolution, source];
+      let name = "";
+      for word in words {
+          if word != () && word != "" {
+              name += if name == "" { word } else { " " + word };
+          }
+      }
+      let group = row.release_group ?? "";
+      if group == "" { name } else { name + "-" + group }
+  }
+
+  // The answer leaves out a title's own links. It has only those the site holds a rating for.
+  fn title_ids(title) {
+      let ids = #{};
+      let kind = if title.content_type == "movie" { "movie" } else { "tv" };
+      for rating in title.public_ratings {
+          let imdb = regex_captures(rating.external_link, "imdb[.]com/title/(tt[0-9]+)");
+          let tmdb = regex_captures(rating.external_link, "themoviedb[.]org/" + kind + "/([0-9]+)");
+          if imdb != () {
+              ids.imdb_id = imdb[1];
+          }
+          if tmdb != () {
+              ids.tmdb_id = number(tmdb[1]);
+          }
+      }
+      ids
+  }

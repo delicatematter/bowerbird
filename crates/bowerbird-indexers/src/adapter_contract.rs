@@ -479,6 +479,7 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "arcadia",
                 "example-form",
                 "example-key",
                 "example-token",

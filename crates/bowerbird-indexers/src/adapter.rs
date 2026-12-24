@@ -361,6 +361,7 @@ pub fn validate_adapter(
 /// Starting content, each `adapters/<id>/adapter.yaml`, for software and protocols many sites
 /// run. A start places each once as a Config item, and from then on it is one like any other.
 pub const SHIPPED: &[(&str, &str)] = &[
+    ("arcadia", include_str!("../adapters/arcadia/adapter.yaml")),
     // Made-up sites, in no shipped build: they hold what every shipped one is held to.
     #[cfg(any(test, feature = "testing"))]
     (
