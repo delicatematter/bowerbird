@@ -8422,19 +8422,27 @@ button.bin-button:active {
   border-bottom: 0;
   padding-bottom: 0;
 }
+/* With under 9rem left for the name, the button goes below it. */
 .import-match {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-5);
+  gap: var(--space-3) var(--space-5);
 }
-.import-actions {
+.import-match > :first-child {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+/* At the window's bottom, however long what stands over it. */
+.import-actions,
+.import-step .actions {
   position: sticky;
   bottom: 0;
   z-index: var(--layer-raised);
   align-items: center;
-  margin-top: 0;
-  padding: var(--space-6) 0;
+  /* A card's edge is drawn 1px outside it. */
+  margin: 0 -1px;
+  padding: var(--space-6) 1px;
   background: var(--page);
 }
 .import-table td .cell-note code {
