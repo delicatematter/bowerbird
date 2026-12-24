@@ -58,7 +58,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **32. No dead space, and nothing floats, is cut off or sits crooked.** A row, a field or a section leaves no empty room beside it: tighten the layout. A thing lines up with its neighbors and covers none of them. The gap between two groups (first rule 7) stays. A name that wraps on a card moves the lines under it down, since a second line kept free on every card would be dead space.
   Code: every box on a Settings page spans the page, and its settings columns fill the box (`.settings-form`, `style.css`).
 - **34. Pressing a control never moves, resizes or restyles another element.**
-  Code: the Settings Save bar stays, idle, beside head actions (`DraftProvider`, `fields.tsx`); a Title page's, under its lines, holds its room, and on a phone stands at the bottom of the window (`style.css`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`.
+  Code: the Settings Save bar stays, idle, beside head actions (`DraftProvider`, `fields.tsx`); a Title page's, under its lines, holds its room, and on a phone stands at the bottom of the window (`style.css`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`. What leaving a field changes waits for the end of the press (`afterPress`, `press.ts`).
 - **58. No page is busy or squeezed.** Rows, controls and lines of text keep room between them. Count:
   - A settings group has at most 10 setting rows. More is two groups.
   - A table row has at most 5 fields to edit, its order arrows and bin not counted.

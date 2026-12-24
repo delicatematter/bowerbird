@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { toOperationError } from "./common";
 import { Help } from "./help";
+import { afterPress } from "./press";
 import type { MediaPathCheckOutput } from "./types";
 import { FOLDER_STATE_LABEL, HARDLINK_LABEL, shownError } from "./words";
 
@@ -30,7 +31,7 @@ export function useFolderCheck(folders: string[], moving?: string) {
     asked.current.add(folder);
     const answered = (answer: Check) => {
       if (!answer.folder || answer.save_path_unknown) asked.current.delete(folder);
-      setChecks((was) => ({ ...was, [folder]: answer }));
+      afterPress(() => setChecks((was) => ({ ...was, [folder]: answer })));
     };
     void call<MediaPathCheckOutput>("media_path_check", { path: folder, media_path_id: moving }).then(answered, (error: unknown) =>
       answered({ folder: false, failed: true, error: shownError(toOperationError(error).message) }),

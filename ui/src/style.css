@@ -5596,6 +5596,20 @@ li.skipped .setup-step-word {
   }
 }
 
+/* The search stands in the middle of the row here, so its panel lines up with the page's right edge instead. The key
+ * cap, placed by the search, is gone once something is typed. */
+@media (40rem < width <= 900px) {
+  .search:has(.search-panel) {
+    position: static;
+  }
+
+  .search-panel {
+    top: auto;
+    right: var(--gutter);
+    margin-top: 8px;
+  }
+}
+
 /* ---- Narrow windows: usable, nothing more. */
 
 @media (max-width: 900px) {
