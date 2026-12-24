@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, carriesArr, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scansToStart, shownFound, titlesNotFound, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, connectionLacks, carriesArr, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scannedSince, scansToStart, shownFound, titlesNotFound, typedOver, unseenAnswered, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -219,4 +219,47 @@ test("a card shows what was read before a reload, until its address or key is ty
   assert.equal(shownFound({ ...fresh, edited: { "radarr.url": true } }, read, "radarr"), null);
   const again = source([]);
   assert.equal(shownFound({ found: { radarr: again, sonarr: null }, edited: { "radarr.url": true } }, read, "radarr"), again, "connected again");
+});
+
+test("an app's address asks for its key and its key for the address, and a kept address is never emptied", () => {
+  const rows: [string, { url?: string; api_key?: string; edited?: boolean; kept?: boolean }, { url: boolean; api_key: boolean }, boolean][] = [
+    ["nothing typed", {}, { url: false, api_key: false }, false],
+    ["the address alone", { url: "http://radarr", edited: true }, { url: false, api_key: true }, true],
+    ["the key alone", { api_key: "k", edited: true }, { url: true, api_key: false }, true],
+    ["both", { url: "http://radarr", api_key: "k", edited: true }, { url: false, api_key: false }, true],
+    ["both emptied again", { edited: true }, { url: false, api_key: false }, false],
+    ["kept and not touched", { kept: true }, { url: false, api_key: false }, false],
+    ["a kept address emptied", { edited: true, kept: true }, { url: true, api_key: false }, true],
+  ];
+  for (const [name, { url = "", api_key = "", edited = false, kept = false }, lacks, typed] of rows) {
+    const now = { given: { ...NO_ARR.given, radarr: { url, api_key } }, edited: { "radarr.url": edited } };
+    assert.deepEqual(connectionLacks(now, "radarr", kept), lacks, name);
+    assert.equal(typedOver(now, "radarr", kept), typed, name);
+  }
+});
+
+test("a folder to confirm is answered by a folder or by leaving its files out", () => {
+  const one = { source: "radarr" as const, folder: "/standup", titles: 81, files: 81, suggested: null, typed: null, left_out: false };
+  const suggested = { ...one, suggested: { path: "/media/standup", files_found: 81, files_differ: 0, refused: null } };
+  const key = unseenKey(one);
+  const rows: [string, typeof one | typeof suggested, Parameters<typeof unseenAnswered>[1], boolean][] = [
+    ["neither", one, {}, false],
+    ["only spaces", one, { [key]: { path: " " } }, false],
+    ["a folder", one, { [key]: { path: "/media/standup" } }, true],
+    ["left out", one, { [key]: { path: "", out: true } }, true],
+    ["left out no more", one, { [key]: { out: false } }, false],
+    ["a suggestion", suggested, {}, true],
+    ["a suggestion emptied", suggested, { [key]: { path: "" } }, false],
+  ];
+  for (const [name, row, typed, answered] of rows) assert.equal(unseenAnswered(row, typed), answered, name);
+});
+
+test("a refused scan asked again is waited for until it answers anew, also while it only waits in line", () => {
+  const refused = (at: string) => ({ at, cause: "missing" as const, reason: "", hint: "" });
+  const one = { media_path_id: "standup", scanning: false, last_scan: null };
+  const since = "2026-12-24T21:17:00Z";
+  assert.equal(scannedSince([{ ...one, refused: refused("2026-12-24T21:16:55Z") }], since), false, "queued");
+  assert.equal(scannedSince([{ ...one, scanning: true, refused: null }], since), false, "running");
+  assert.equal(scannedSince([{ ...one, refused: refused("2026-12-24T21:17:02Z") }], since), true, "refused again");
+  assert.equal(scannedSince([{ ...one, refused: null }], since), true, "worked");
 });

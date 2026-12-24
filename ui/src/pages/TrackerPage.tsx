@@ -177,7 +177,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
         {(Object.keys(SECTIONS) as Section[]).map((section) =>
           section === "site" && adding ? (
             <Panel key={section} section={section}>
-              <NewSite picked={picked} onPick={setPicked} />
+              <NewSite focus picked={picked} onPick={setPicked} />
             </Panel>
           ) : id === "" ? null : section === "seeding" ? (
             seedingField && (
@@ -273,7 +273,7 @@ function KeyRow({ row: { field, label, help }, access }: { row: VariableRow; acc
 }
 
 /** A new Tracker's Site: its Adapter, then its name, its address and what the Adapter asks for. `picked`: the id it will have. */
-export function NewSite({ picked, onPick }: { picked?: string; onPick: (id: string) => void }) {
+export function NewSite({ picked, focus = false, onPick }: { picked?: string; /** It is the first field of its page. */ focus?: boolean; onPick: (id: string) => void }) {
   const listed = useAdapterList();
   const configured = useConfigList("tracker");
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
@@ -331,7 +331,7 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (id: stri
     fresh: adapter !== undefined && own.access.fresh,
     input: (props) =>
       props.field.key === "adapter" ? (
-        <SitePick adapters={offeredAdapters(adapters)} prowlarr={offersProwlarr || connecting} picked={connecting ? PICKED_PROWLARR : adapter?.id} describedBy={props.describedBy} onPick={(id) => props.onChange(id)} />
+        <SitePick focus={focus} adapters={offeredAdapters(adapters)} prowlarr={offersProwlarr || connecting} picked={connecting ? PICKED_PROWLARR : adapter?.id} describedBy={props.describedBy} onPick={(id) => props.onChange(id)} />
       ) : (
         trackerInputs(adapters, adapter)?.(props)
       ),
@@ -541,9 +541,9 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
 }
 
 /** A new Tracker's first pick: a named Adapter, or a Prowlarr while none is connected. */
-function SitePick({ adapters, prowlarr, picked, describedBy, onPick }: { adapters: ListedAdapter[]; prowlarr: boolean; picked?: string; describedBy?: string; onPick: (id: string) => void }) {
+function SitePick({ focus, adapters, prowlarr, picked, describedBy, onPick }: { focus: boolean; adapters: ListedAdapter[]; prowlarr: boolean; picked?: string; describedBy?: string; onPick: (id: string) => void }) {
   return (
-    <select aria-label="tracker.adapter" aria-describedby={describedBy} autoFocus value={picked ?? ""} onChange={(event) => onPick(event.target.value)}>
+    <select aria-label="tracker.adapter" aria-describedby={describedBy} autoFocus={focus} value={picked ?? ""} onChange={(event) => onPick(event.target.value)}>
       <option value="" disabled>
         Pick an Adapter
       </option>

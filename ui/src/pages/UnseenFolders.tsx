@@ -4,14 +4,15 @@ import { call } from "../api";
 import { Checkbox } from "../checkbox";
 import { ColumnTable, Th, type Columns } from "../columns";
 import { ErrorBox, Spinner, toOperationError, useAction } from "../common";
-import { FieldError } from "../fields";
+import { FieldError, RequiredMark } from "../fields";
 import { BrowseFolder } from "../folder-pick";
+import { useRefusal } from "../form-hold";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
-import { answerRefused, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type UnseenTyped } from "../setup-arr";
+import { answerRefused, unseenAnswered, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type UnseenTyped } from "../setup-arr";
 import { TableRow } from "../table-row";
 import type { FolderLooked, ImportFolderCheckOutput, ImportRescanOutput, UnseenFolder } from "../types";
-import { FOLDERS_TO_CONFIRM, countOf, shownError } from "../words";
+import { FOLDERS_TO_CONFIRM, REQUIRED, countOf, shownError } from "../words";
 import { ARR_SOURCES } from "./ImportStep";
 
 const COLUMNS: Columns = { name: "setup-unseen", widths: ["32%", null, "200px", "170px"], narrow: ["24%", null, "130px", "130px"] };
@@ -115,56 +116,89 @@ export function UnseenFolders(props: {
         <thead>
           <TableRow rowStyle="head">
             <th>In Radarr and Sonarr</th>
-            <Th tip="library.media_paths.path">Folder</Th>
+            <th>
+              Folder
+              <RequiredMark when /> <Help tip="library.media_paths.path" about="Folder" />
+            </th>
             <th>Files found</th>
             <Th tip="import.leave_out">Leave files out</Th>
           </TableRow>
         </thead>
         <tbody>
           {unseen.map((one) => {
-            const out = typed[unseenKey(one)]?.out ?? false;
             const path = pathOf(one);
-            const found = path.trim() === "" ? undefined : looked(one, path.trim());
-            const held = out || ((edited || rescan.pending) && !found?.refused);
-            const why = found?.refused ?? (refused?.key === unseenKey(one) ? refused.why : undefined);
             return (
-              <TableRow key={unseenKey(one)} rowStyle={out || path !== (one.suggested?.path ?? "") ? "changed" : "plain"}>
-                <td>
-                  <span>
-                    <code>{one.folder}</code>
-                    <span className="cell-note">{ARR_SOURCES.find(({ source }) => source === one.source)?.name}</span>
-                  </span>
-                </td>
-                <td data-label="Folder">
-                  <span className="folder-field">
-                    <input type="text" className="text-long" aria-label={`Folder for ${one.folder}`} spellCheck={false} disabled={out} value={path} onChange={(event) => change(one, { path: event.target.value })} />
-                    <BrowseFolder folder={path.trim()} label={`Folder for ${one.folder}`} disabled={out} onPick={(picked) => change(one, { path: picked })} />
-                  </span>
-                  {why && (
-                    <FieldError aside={held} held={held}>
-                      {why}
-                    </FieldError>
-                  )}
-                </td>
-                <td data-label="Files found">
-                  {path.trim() !== "" && !found ? (
-                    <Spinner />
-                  ) : (
-                    <span>
-                      {(found?.files_found ?? 0).toLocaleString("en-US")} of {one.files.toLocaleString("en-US")}
-                      {found !== undefined && found.files_differ > 0 && <span className="cell-note">{countOf(found.files_differ, "file")} of another size</span>}
-                    </span>
-                  )}
-                </td>
-                <td data-label="Leave files out">
-                  <Checkbox type="inside-table-row" on={out} label={`Leave out files in ${one.folder}`} onChange={(on) => change(one, { out: on })} />
-                </td>
-              </TableRow>
+              <UnseenRow
+                key={unseenKey(one)}
+                one={one}
+                path={path}
+                out={typed[unseenKey(one)]?.out ?? false}
+                found={path.trim() === "" ? undefined : looked(one, path.trim())}
+                missing={!unseenAnswered(one, typed)}
+                refused={refused?.key === unseenKey(one) ? refused.why : undefined}
+                settling={edited || rescan.pending}
+                onChange={(to) => change(one, to)}
+              />
             );
           })}
         </tbody>
       </ColumnTable>
       {rescan.error && !refused && <ErrorBox error={rescan.error} />}
     </section>
+  );
+}
+
+function UnseenRow(props: {
+  one: UnseenFolder;
+  path: string;
+  out: boolean;
+  /** What the folder holds of the row's files, once looked at. */
+  found?: FolderLooked;
+  /** No answer yet: neither a folder nor the tick. */
+  missing: boolean;
+  /** Why the last answer was refused. */
+  refused?: string;
+  /** The last refusal may no longer stand. */
+  settling: boolean;
+  onChange: (to: UnseenTyped[string]) => void;
+}) {
+  const { one, path, out, found, onChange } = props;
+  const [required, leave] = useRefusal(props.missing ? REQUIRED : undefined, path);
+  const own = required ?? found?.refused;
+  const said = own ?? props.refused;
+  // The room of a refusal stays, so neither it nor a press moves the row.
+  const why = said ?? REQUIRED;
+  const held = out || !said || (props.settling && !own);
+  return (
+    <TableRow rowStyle={out || path !== (one.suggested?.path ?? "") ? "changed" : "plain"}>
+      <td>
+        <span>
+          <code>{one.folder}</code>
+          <span className="cell-note">{ARR_SOURCES.find(({ source }) => source === one.source)?.name}</span>
+        </span>
+      </td>
+      <td data-label="Folder *" onBlur={leave}>
+        <span className="folder-field">
+          <input type="text" className="text-long" aria-label={`Folder for ${one.folder}`} spellCheck={false} disabled={out} value={path} onChange={(event) => onChange({ path: event.target.value })} />
+          <BrowseFolder folder={path.trim()} label={`Folder for ${one.folder}`} disabled={out} onPick={(picked) => onChange({ path: picked })} />
+        </span>
+        <FieldError aside={held} held={held}>
+          {why}
+        </FieldError>
+      </td>
+      <td data-label="Files found">
+        {path.trim() !== "" && !found ? (
+          <Spinner />
+        ) : (
+          <span>
+            {(found?.files_found ?? 0).toLocaleString("en-US")} of {one.files.toLocaleString("en-US")}
+            {found !== undefined && found.files_differ > 0 && <span className="cell-note">{countOf(found.files_differ, "file")} of another size</span>}
+          </span>
+        )}
+      </td>
+      <td data-label="Leave files out">
+        <Checkbox type="inside-table-row" on={out} label={`Leave out files in ${one.folder}`} onChange={(on) => onChange({ out: on })} />
+      </td>
+    </TableRow>
   );
 }

@@ -133,19 +133,19 @@ const APART = ["server", "matching"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. */
 /** `after`: rows that are no setting, drawn after `only`'s in its group. `under`: what acts on a section, below its fields. */
-export function SettingValues({ page, only, title, add, after, under }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode; under?: Record<string, ReactNode> }) {
+export function SettingValues({ page, only, needs, title, add, after, under }: { page: SettingsPage; only?: string[]; needs?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode; under?: Record<string, ReactNode> }) {
   if (HOMES[page].settings.length === 0) return null;
-  return <Values page={page} only={only} title={title} add={add} after={after} under={under} />;
+  return <Values page={page} only={only} needs={needs} title={title} add={add} after={after} under={under} />;
 }
 
-/** Just the settings `only`, as rows of a panel around them. `together`: each has to be given, as they are saved whole. */
-export function SettingRows({ page, only, together }: { page: SettingsPage; only: string[]; together?: boolean }) {
+/** Just the settings `only`, as rows of a panel around them. `needs`: those that have to be given here, though the setting is optional. */
+export function SettingRows({ page, only, needs }: { page: SettingsPage; only: string[]; needs?: string[] }) {
   const loaded = useSettings();
   const draft = useDraft();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const access = settingsAccess(loaded.value, draft, page);
-  if (together) access.given = (key) => [draft.secrets[key], access.read(key).value].some((value) => value != null && value !== "");
+  if (needs) access.given = (key) => (needs.includes(key) ? [draft.secrets[key], access.read(key).value].some((value) => value != null && value !== "") : undefined);
   return only.flatMap((key) => {
     const field = fieldAt(loaded.value.fields, key);
     return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
@@ -163,7 +163,7 @@ function useLanding(ready: boolean) {
   }, [ready, landing]);
 }
 
-function Values({ page, only, title, add, after, under }: Parameters<typeof SettingValues>[0]) {
+function Values({ page, only, needs, title, add, after, under }: Parameters<typeof SettingValues>[0]) {
   const loaded = useSettings();
   const draft = useDraft();
   const library = useLibraryConfig();
@@ -175,7 +175,7 @@ function Values({ page, only, title, add, after, under }: Parameters<typeof Sett
   if (only) {
     return (
       <SettingsGroup title={title} add={add}>
-        <SettingRows page={page} only={only} />
+        <SettingRows page={page} only={only} needs={needs} />
         {after}
       </SettingsGroup>
     );

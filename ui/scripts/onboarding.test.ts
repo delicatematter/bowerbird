@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKED, STEPS, awaitSaved, closedBySetup, importDone, imported, importShare, isPast, isStepChange, markOf, modeAfterImport, nextStep, pressNext, reachable, readUntil, scanDone, skipped, stepAt, stepFailed, stepMark, toolsDone, type Step } from "../src/onboarding.ts";
+import { ASKED, STEPS, awaitSaved, canGoOn, closedBySetup, importDone, importGiven, imported, importShare, isPast, isStepChange, markOf, modeAfterImport, nextStep, pathsNow, pressNext, reachable, readUntil, scanDone, skipped, stepAt, stepFailed, stepMark, toolsDone, trackersGiven, type Step } from "../src/onboarding.ts";
 
 const unseen = [{ source: "radarr" as const, folder: "/data/movies", titles: 2, files: 2, suggested: null, typed: null, left_out: false }];
 
@@ -186,4 +186,48 @@ test("each app shows its own share of the import, films first", () => {
   assert.deepEqual(at(3), [{ done: 3, of: 10 }, { done: 0, of: 4 }]);
   assert.deepEqual(at(12), [{ done: 10, of: 10 }, { done: 2, of: 4 }]);
   assert.equal(importShare("sonarr", { films: 10, shows: 0, done: 3 }), undefined, "not in it");
+});
+
+test("Next can go on with a step only once it holds something, all of it is read, and nothing in it is refused", () => {
+  const rows: [string, Parameters<typeof canGoOn>[0], boolean][] = [
+    ["ready", { given: true, refused: false }, true],
+    ["nothing in it", { given: false, refused: false }, false],
+    ["an answer is out", { given: true, asking: true, refused: false }, false],
+    ["a field is empty or refused", { given: true, refused: true }, false],
+  ];
+  for (const [name, now, on] of rows) assert.equal(canGoOn(now), on, name);
+});
+
+test("Import has something to confirm once an app is connected, or one is kept and not typed over", () => {
+  const rows: [string, Parameters<typeof importGiven>[0], boolean][] = [
+    ["an empty install", { connected: false, kept: false, typed: false }, false],
+    ["typed, not connected", { connected: false, kept: false, typed: true }, false],
+    ["one connected, the other typed or refused", { connected: true, kept: false, typed: true }, true],
+    ["back after the import", { connected: false, kept: true, typed: false }, true],
+    ["a kept one typed over", { connected: false, kept: true, typed: true }, false],
+  ];
+  for (const [name, now, given] of rows) assert.equal(importGiven(now), given, name);
+});
+
+test("Media paths can go on once there is one and every folder can be one", () => {
+  const good = { folder: true };
+  const rows: [string, Parameters<typeof pathsNow>[0], boolean][] = [
+    ["none, or the last one removed", [], false],
+    ["all found", [good, good], true],
+    ["one still looked at", [good, undefined], false],
+    ["one not there", [good, { folder: false }], false],
+    ["one inside another", [good, { folder: true, overlaps: "Inside movies" }], false],
+    ["one whose check got no answer, which Next asks again", [good, { folder: false, failed: true }], true],
+  ];
+  for (const [name, checks, on] of rows) assert.equal(canGoOn(pathsNow(checks)), on, name);
+});
+
+test("there is a Tracker to test once one that is on is saved, or one is found or picked", () => {
+  const rows: [string, Parameters<typeof trackersGiven>[0], boolean][] = [
+    ["none, or the last one removed or off", { on: 0, found: 0, picked: false }, false],
+    ["one saved", { on: 1, found: 0, picked: false }, true],
+    ["one found in Radarr", { on: 0, found: 1, picked: false }, true],
+    ["one picked", { on: 0, found: 0, picked: true }, true],
+  ];
+  for (const [name, now, given] of rows) assert.equal(trackersGiven(now), given, name);
 });

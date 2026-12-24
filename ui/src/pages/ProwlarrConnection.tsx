@@ -21,7 +21,7 @@ export function ProwlarrFields() {
   return (
     <HintScope value="">
       <SecretNamesUnder value="">
-        <SettingRows page="trackers" only={PROWLARR_KEYS} together />
+        <SettingRows page="trackers" only={PROWLARR_KEYS} needs={PROWLARR_KEYS} />
       </SecretNamesUnder>
     </HintScope>
   );

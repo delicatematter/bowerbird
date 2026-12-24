@@ -1,9 +1,10 @@
 // The one line of buttons under every setup step: what applies it at the left, Skip alone at the right.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorBox, Spinner, toOperationError } from "./common";
-import { SubmitButton } from "./form-hold";
+import { ButtonPrimary } from "./button";
+import { useStepHeld } from "./form-hold";
 import { CheckIcon } from "./icons";
-import { pressNext, type NextMark } from "./onboarding";
+import { canGoOn, pressNext, type NextMark, type StepNow } from "./onboarding";
 import type { OperationError } from "./types";
 import { STEP_MARK_WORDS } from "./words";
 
@@ -41,8 +42,8 @@ export function useStepNext(go: () => void): StepNext {
 
 export function StepButtons(props: {
   next: StepNext;
-  /** Nothing to confirm yet. */
-  disabled?: boolean;
+  /** What the step holds; what its fields refuse is known by itself (`StepHold`). */
+  now: Omit<StepNow, "refused"> & { refused?: boolean };
   /** Work the step started by itself. */
   busy?: boolean;
   onNext: () => void;
@@ -50,15 +51,16 @@ export function StepButtons(props: {
   note?: ReactNode;
   skip: ReactNode;
 }) {
-  const { next, busy } = props;
+  const { next, busy, now } = props;
+  const held = useStepHeld();
   const working = next.mark === "working" || busy;
   return (
     <>
       {next.error && <ErrorBox error={next.error} />}
       <div className="actions step-buttons">
-        <SubmitButton disabled={props.disabled || busy || !!next.mark} onClick={props.onNext}>
+        <ButtonPrimary disabled={busy || !!next.mark || !canGoOn({ ...now, refused: held || !!now.refused })} onClick={props.onNext}>
           Next
-        </SubmitButton>
+        </ButtonPrimary>
         {props.note}
         <span className="step-mark" role="status">
           {working ? (

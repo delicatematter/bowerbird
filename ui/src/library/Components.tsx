@@ -508,7 +508,7 @@ export function Components() {
         </Part>
         <Part name="StepButtons" from="step-buttons.tsx" wide>
           {([undefined, "working", "confirmed"] as const).map((mark) => (
-            <StepButtons key={mark ?? "rest"} next={{ mark, stands: () => true, press: () => undefined }} onNext={() => undefined} skip={<ButtonSecondary>Skip</ButtonSecondary>} />
+            <StepButtons key={mark ?? "rest"} next={{ mark, stands: () => true, press: () => undefined }} now={{ given: true }} onNext={() => undefined} skip={<ButtonSecondary>Skip</ButtonSecondary>} />
           ))}
         </Part>
       </Section>

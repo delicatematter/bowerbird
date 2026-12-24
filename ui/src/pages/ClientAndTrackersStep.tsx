@@ -7,14 +7,15 @@ import { Checkbox } from "../checkbox";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, Loading, announceChange, toOperationError, useLoad } from "../common";
 import { ConnectButton } from "../connect-button";
-import { DraftProvider, FieldError, RequiredMark, SecretNamesUnder, stopAt, useDraft, useLeaveGuard, useSecretList } from "../fields";
+import { DraftProvider, FieldError, RequiredMark, SecretNamesUnder, useDraft, useLeaveGuard, useSecretList } from "../fields";
 import { Refusals } from "../form";
-import { FormHold, useFormHold, useRefusal } from "../form-hold";
+import { FormHold, useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
 import { hardlinkRefusals } from "../hardlink-check";
 import { TORZNAB, clientFilled, hasNoKey, isComplete, offerRows, offerSave, sourcesWords, urlOf, type OfferRow, type OfferTyped } from "../import-offers";
 import { useKeyColumn } from "../key-column";
 import { enterStays } from "../modal";
+import { trackersGiven } from "../onboarding";
 import { ListHead } from "../page-head";
 import { PICKED_PROWLARR, PROWLARR, throughProwlarr } from "../prowlarr";
 import { askRow } from "../reach";
@@ -37,8 +38,8 @@ import { AdapterOf, StateWord, stateAsked, switchedOn, useConfigList, useFeeds }
 
 /** What Next does with one half: `typed` holds a value not saved yet, `save` is false where it was refused. */
 type Half = { typed: boolean; save: () => Promise<boolean> };
-/** `complete`: every found line can be saved. `prowlarr`: one was saved here, whose Trackers may not be listed yet. */
-type TrackersHalf = Half & { complete: () => boolean; prowlarr?: boolean };
+/** `prowlarr`: one was saved here, whose Trackers may not be listed yet. */
+type TrackersHalf = Half & { prowlarr?: boolean };
 /** What each Tracker answered on this page, by its id; a Prowlarr's is under `PICKED_PROWLARR`. */
 type Answers = Record<string, Asked | "asking">;
 
@@ -54,15 +55,11 @@ const prowlarrAsked = askRow(
 const EMPTY: Half = { typed: false, save: async () => true };
 
 export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnType<typeof useClientState>; onNext: () => void; skip: ReactNode }) {
-  const configured = useConfigList("tracker");
-  const trackers = configured.status === "ready" ? (configured.value.kinds[0]?.items.length ?? 0) : 0;
   const hardlinks = useHardlinks();
   const next = useStepNext(onNext);
   const client = useRef<Half>(EMPTY);
-  const tracker = useRef<TrackersHalf>({ ...EMPTY, complete: () => true });
-  // What is typed and not saved yet, in either half.
-  const [typed, setTyped] = useState({ client: false, tracker: false });
-  const [held, setHeld] = useState(false);
+  const tracker = useRef<TrackersHalf>(EMPTY);
+  const [given, setGiven] = useState(false);
   const [answers, setAnswers] = useState<Answers>({});
   /** The half left out, or why neither could be asked. */
   const [lacks, setLacks] = useState<string>();
@@ -73,10 +70,7 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
     if (asks) void hardlinks.run().catch(() => undefined);
   }, [asks]);
   // An edit is about to change what was left out.
-  const edited = (now: Partial<typeof typed>) => {
-    setTyped((was) => ({ ...was, ...now }));
-    setLacks(undefined);
-  };
+  const edited = () => setLacks(undefined);
   /** Asks a saved Tracker, or the Prowlarr, whether it answers; its line says so. */
   const ask = async (id: string): Promise<Asked> => {
     setAnswers((was) => ({ ...was, [id]: "asking" }));
@@ -116,8 +110,6 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
   };
   const apply = async () => {
     setLacks(undefined);
-    // Before the client is saved: nothing is, while a line lacks its key.
-    if (!tracker.current.complete()) return false;
     const works = (await clientWorks()) && (await trackersWork());
     // The first line that says why, once drawn: the list may be longer than the window.
     if (!works) setTimeout(() => document.querySelector(".connect-why")?.scrollIntoView({ block: "center" }));
@@ -127,18 +119,17 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
   const imported = useLoad("import_get", loadImport, importRunChanged);
   const offers = imported.status === "ready" ? imported.value.offers : undefined;
   const filled = settings.status === "ready" ? clientFilled(offers, settings.value.values) : undefined;
-  const set = (shown !== undefined && shown.client !== "off") || trackers > 0 || typed.client || typed.tracker;
   return (
     <>
       {settings.status === "loading" || imported.status === "loading" ? (
         <Loading />
       ) : (
         <DraftProvider inHead onSaved={() => undefined} suggested={filled}>
-          <Client shown={shown} half={client} onTyped={(client) => edited({ client })} />
+          <Client shown={shown} half={client} onTyped={edited} />
         </DraftProvider>
       )}
       <DraftProvider inHead onSaved={() => undefined}>
-        <Trackers answers={answers} ask={ask} half={tracker} onTyped={(tracker) => edited({ tracker })} onHeld={setHeld} offers={offers} loading={imported.status === "loading"} />
+        <Trackers answers={answers} ask={ask} half={tracker} onTyped={edited} onGiven={setGiven} offers={offers} loading={imported.status === "loading"} />
       </DraftProvider>
       {/* After both forms: it comes with Next, and moves neither (rule 34). */}
       <HardlinkChecks refusals={ready ? hardlinks.refusals : []} />
@@ -147,7 +138,7 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
           <p>{lacks}</p>
         </ErrorBox>
       )}
-      <StepButtons next={next} busy={hardlinks.running} disabled={!set || held} onNext={() => next.press(apply)} skip={skip} />
+      <StepButtons next={next} busy={hardlinks.running} now={{ given, asking: settings.status === "loading" || imported.status === "loading" }} onNext={() => next.press(apply)} skip={skip} />
     </>
   );
 }
@@ -157,7 +148,7 @@ const SAVE_PATH = "qbittorrent.save_path";
 const SIGN_IN = ["qbittorrent.url", "qbittorrent.username", "qbittorrent.password", "qbittorrent.api_key"];
 
 /** Settings > Downloads' address and sign-in fields. */
-function Client({ shown, half, onTyped }: { shown: ReturnType<typeof useClientState>; half: RefObject<Half>; onTyped: (typed: boolean) => void }) {
+function Client({ shown, half, onTyped }: { shown: ReturnType<typeof useClientState>; half: RefObject<Half>; onTyped: () => void }) {
   const draft = useDraft();
   const form = useRef<HTMLFormElement>(null);
   // The fields are Settings > Downloads' own, drawn once settings load.
@@ -168,7 +159,7 @@ function Client({ shown, half, onTyped }: { shown: ReturnType<typeof useClientSt
   }, [drawn]);
   const typed = draft.changes > 0;
   half.current = { typed, save: draft.save };
-  useEffect(() => onTyped(typed), [typed]);
+  useEffect(onTyped, [typed]);
   // Drawn once refused, and kept while it is answered: with none set, qBittorrent's own may be in a Media path.
   const refused = draft.errors.some((error) => error.field === SAVE_PATH);
   const [asksFolder, setAsksFolder] = useState(false);
@@ -182,7 +173,7 @@ function Client({ shown, half, onTyped }: { shown: ReturnType<typeof useClientSt
           </>
         }
       />
-      <SettingValues page="downloads" only={[...SIGN_IN, ...(asksFolder ? [SAVE_PATH] : [])]} />
+      <SettingValues page="downloads" only={[...SIGN_IN, ...(asksFolder ? [SAVE_PATH] : [])]} needs={SIGN_IN.slice(0, 1)} />
       <ClientConnect shown={shown} />
       {/* A client that does not answer says so above already. */}
       {!(shown?.error && draft.failed?.kind === "unavailable") && <Refusals />}
@@ -205,7 +196,6 @@ function useFound(offers: ImportOffers | null | undefined, saved: ConfigListOutp
   const settings = useSettings();
   const secrets = useSecretList();
   const adapters = useAdapterList();
-  const hold = useFormHold();
   const [removed, setRemoved] = useState(removedOffers);
   const [typed, setTyped] = useState<Record<string, OfferTyped>>({});
   // By line: the id it was saved under, and what was typed then.
@@ -265,21 +255,9 @@ function useFound(offers: ImportOffers | null | undefined, saved: ConfigListOutp
     announceChange();
     return Object.fromEntries(sent.map(({ row, id }) => [row.key, id]));
   };
-  /** Whether Next can save every line, or it stops at the first that lacks something. */
-  const complete = () => {
-    if (unsaved.every((row) => isComplete(row, typed[row.key]))) return true;
-    hold.attempt(true);
-    setTimeout(stopAt); // Once React has drawn the refusals.
-    return false;
-  };
-  const saveAll = async () => {
-    if (unsaved.length > 0 && !(await save(unsaved))) return false;
-    hold.attempt(false);
-    return true;
-  };
+  const saveAll = async () => unsaved.length === 0 || !!(await save(unsaved));
   const keyLabel = torznab?.variables.find((one) => one.name === "api_key")?.label ?? "";
-  const held = (hold.tried && hold.held) || all.some((row) => refused[row.key]?.length);
-  return { rows: all, adapter: torznab?.name, hold, typed, kept, edited, held, keyLabel, refused, saving, unsaved, type, drop, save, complete, saveAll, guard };
+  return { rows: all, adapter: torznab?.name, typed, kept, edited, keyLabel, refused, saving, unsaved, type, drop, save, saveAll, guard };
 }
 
 type Found = ReturnType<typeof useFound>;
@@ -287,13 +265,16 @@ type Asking = { answers: Answers; ask: (id: string) => Promise<Asked> };
 
 function FoundTrackers({ found, ...asking }: { found: Found } & Asking) {
   return (
-    <FormHold hold={found.hold}>
+    <FormHold>
       <ColumnTable columns={FOUND_COLUMNS} className="stack found-trackers">
         <thead>
           <TableRow rowStyle="head">
             <th>Name</th>
             <th>Adapter</th>
-            <th>Address</th>
+            <th>
+              Address
+              <RequiredMark when />
+            </th>
             <th>
               {found.keyLabel}
               <RequiredMark when />
@@ -337,7 +318,7 @@ function FoundLine({ row, found, answers, ask }: { row: OfferRow; found: Found }
     <TableRow rowStyle={edited || found.saving.includes(row.key) ? "changed" : "plain"}>
       <td className="row-name">{row.name}</td>
       <td data-label="Adapter">{row.tracker ? found.adapter : PROWLARR}</td>
-      <td data-label="Address" onBlur={leaveUrl}>
+      <td data-label="Address *" onBlur={leaveUrl}>
         <input type="text" className="text-long" inputMode="url" spellCheck={false} aria-label={`${row.name} address`} value={url} onChange={(event) => found.type(row, { url: event.target.value })} />
         {said(noUrl, atUrl)}
       </td>
@@ -374,7 +355,7 @@ function FoundLine({ row, found, answers, ask }: { row: OfferRow; found: Found }
 }
 
 /** Each Tracker saved, those Radarr and Sonarr use, then Settings > Trackers' Site form for one more: Connect saves it, and one that answers joins the list. */
-function Trackers({ half, onTyped, onHeld, offers, loading, answers, ask }: { half: RefObject<TrackersHalf>; onTyped: (typed: boolean) => void; /** A found line shows a refusal. */ onHeld: (held: boolean) => void; offers?: ImportOffers | null; loading: boolean } & Asking) {
+function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask }: { half: RefObject<TrackersHalf>; onTyped: () => void; /** Whether there is a Tracker to test. */ onGiven: (given: boolean) => void; offers?: ImportOffers | null; loading: boolean } & Asking) {
   const listed = useTrackerList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
@@ -390,8 +371,9 @@ function Trackers({ half, onTyped, onHeld, offers, loading, answers, ask }: { ha
   const saved = (stored ?? []).filter((file) => !elsewhere.includes(file.id));
   const edited = draft.changes > 0;
   const typed = edited || found.unsaved.length > 0;
-  useEffect(() => onTyped(typed), [typed]);
-  useEffect(() => onHeld(found.held), [found.held]);
+  useEffect(onTyped, [typed]);
+  const given = trackersGiven({ on: (stored ?? []).filter((file) => switchedOn(file.item)).length, found: found.rows.length, picked: picked !== undefined });
+  useEffect(() => onGiven(given), [given]);
   const answered = picked === undefined ? undefined : answers[picked];
   const works = !edited && typeof answered === "object" && answered.ok;
   // It is in the list above now, and the form is free for one more.
@@ -401,7 +383,6 @@ function Trackers({ half, onTyped, onHeld, offers, loading, answers, ask }: { ha
   }, [works]);
   half.current = {
     typed,
-    complete: found.complete,
     save: async () => (await found.saveAll()) && (!edited || (await draft.save(true))),
     prowlarr: elsewhere.includes(PICKED_PROWLARR),
   };

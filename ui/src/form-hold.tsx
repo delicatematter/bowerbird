@@ -1,5 +1,6 @@
 // What a form's fields refuse holds its Save: a refusal drawn or known anywhere in a `FormHold` disables every
-// SaveButton and SubmitButton in it, so no page keeps count (design language rule 60).
+// SaveButton and SubmitButton in it, so no page keeps count (design language rule 60). One anywhere in a step of setup
+// holds its Next too (rule 72).
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { afterPress } from "./press";
 import { refusalShows } from "./refusals";
@@ -17,6 +18,8 @@ type Hold = {
 
 const AddContext = createContext<Hold["add"] | undefined>(undefined);
 const HeldContext = createContext(false);
+const StepAddContext = createContext<Hold["add"] | undefined>(undefined);
+const StepHeldContext = createContext(false);
 const TriedContext = createContext(false);
 
 /** One form's hold, for the component that owns the form: `held` while any field in its `FormHold` is refused. */
@@ -43,14 +46,29 @@ export function FormHold({ hold, children }: { hold?: Hold; children: ReactNode 
   );
 }
 
+/** One step of setup, around every form in it. */
+export function StepHold({ children }: { children: ReactNode }) {
+  const { held, add } = useFormHold();
+  return (
+    <StepAddContext.Provider value={add}>
+      <StepHeldContext.Provider value={held}>{children}</StepHeldContext.Provider>
+    </StepAddContext.Provider>
+  );
+}
+
+/** Whether anything in the step around is refused. */
+export const useStepHeld = () => useContext(StepHeldContext);
+
 /** Whether a field of the form around is refused. */
 export const useHeld = () => useContext(HeldContext);
 
-/** Holds the form around while `refused`. */
+/** Holds the form around, and the step, while `refused`. */
 export function useHold(refused: boolean) {
   const add = useContext(AddContext);
+  const addToStep = useContext(StepAddContext);
   // Before the paint, so no Save shows ready beside a refusal.
   useLayoutEffect(() => (refused && add ? add() : undefined), [refused, add]);
+  useLayoutEffect(() => (refused && addToStep ? addToStep() : undefined), [refused, addToStep]);
 }
 
 /**
@@ -76,7 +94,7 @@ export function useRefusal(refusal: string | undefined, typed: unknown): [string
   return [refusalShows(refusal, { left, paused, tried }) ? refusal : undefined, leave];
 }
 
-/** A form's one button where it has no Save beside a Cancel, as onboarding's Next. */
+/** A form's one button where it has no Save beside a Cancel, as sign-in's. */
 export function SubmitButton({ disabled, onClick, children }: { disabled?: boolean; onClick?: () => void; children: ReactNode }) {
   const held = useHeld();
   return (
