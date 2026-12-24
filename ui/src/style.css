@@ -4387,6 +4387,11 @@ td .download {
   margin-top: var(--space-7);
 }
 
+/* Another group follows it. `:where`, so a phone's bar at the window's edge keeps no margin. */
+:where(.draft:not(:last-child)) > .save-bar.bottom {
+  margin-bottom: var(--space-9);
+}
+
 /* The last thing on its page, but on a Title's: there it holds its room. */
 .save-bar.bottom.idle {
   display: none;
