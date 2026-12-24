@@ -137,6 +137,7 @@ export const HINTS: Record<string, string> = {
   "library.default_for_shows": "Where a show goes when no rule takes it.",
   "library.media_paths": "Where the Library lives on disk, top first.",
   "library.media_paths.path": "As Bowerbird sees it, apart from qBittorrent's downloads.",
+  "library.media_paths.download_folder": "As qBittorrent sees it, outside every Media path.",
   "library.media_paths.placement": "Which new films and shows go here, by kind and Tags.",
   "library.media_paths.placement.tags": "Takes only films and shows with all these Tags.",
   "library.media_paths.storage": "How files are put in this folder.",

@@ -1487,6 +1487,7 @@ function TrayCard(props: {
 const BLANK_MEDIA_PATH = { id: "", path: "" };
 
 const FILESYSTEM = "storage.filesystem";
+const DOWNLOAD_FOLDER = "download_folder";
 
 function ProbeMark({ probed }: { probed?: Probed }) {
   switch (probed?.state) {
@@ -1661,6 +1662,10 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const { checks, check, recheck } = useFolderCheck([folder], () => (adding ? undefined : id));
   const probed = probeOf(folder, checks[folder], settled);
   const unanswered = checks[folder]?.failed === true;
+  const typedDownloads = at(value, DOWNLOAD_FOLDER);
+  const downloads = folderOf(typeof typedDownloads === "string" ? typedDownloads : "");
+  const downloadCheck = useFolderCheck([downloads], () => undefined, true);
+  const downloadOverlaps = overlapOf(downloadCheck.checks[downloads], false);
   const found = foundFor(folder, checks[folder], settled);
   useEffect(() => {
     if (!found) return;
@@ -1720,6 +1725,16 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
                   <FolderState folder={folder} check={checks[folder]} saved={savedHere} />
                   {overlaps && <FieldError>{overlaps}</FieldError>}
                 </p>
+              </div>
+            ) : child.key === DOWNLOAD_FOLDER ? (
+              <div key={child.key} onBlur={() => downloadCheck.check(downloads)}>
+                <FieldEditor field={child} access={access} />
+                {downloads !== "" && (
+                  <p className="folder-state">
+                    <FolderState folder={downloads} check={downloadCheck.checks[downloads]} saved={false} />
+                    {downloadOverlaps && !lookup.errorOf(DOWNLOAD_FOLDER) && <FieldError>{downloadOverlaps}</FieldError>}
+                  </p>
+                )}
               </div>
             ) : (
               <FieldEditor key={child.key} field={child} access={access} />

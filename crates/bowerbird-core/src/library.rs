@@ -72,9 +72,9 @@ pub struct MediaPath {
     /// Starts with `/`.
     #[schemars(example = MediaPath::EXAMPLE)]
     pub path: PathBuf,
-    /// Where qBittorrent saves downloads for this Media path, as qBittorrent sees it.
+    /// Where qBittorrent saves this Media path's downloads.
     ///
-    /// If empty, they go where `qbittorrent.save_path` says. On the same filesystem as `path`, a
+    /// As qBittorrent sees it. If empty, they go where `qbittorrent.save_path` says. On the same filesystem as `path`, a
     /// placed file can share its space with the download.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "/downloads/films")]
