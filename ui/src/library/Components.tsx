@@ -9,6 +9,7 @@ import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
 import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
 import { FieldError, UnitInput } from "../fields";
+import { BrowseFolder } from "../folder-pick";
 import { FormHold, SubmitButton } from "../form-hold";
 import { FileCopies } from "../file-copies";
 import { atOf } from "../file-keep";
@@ -261,6 +262,9 @@ export function Components() {
               Edit
             </button>
           </div>
+        </Part>
+        <Part name="BrowseFolder" from="folder-pick.tsx">
+          <BrowseFolder folder="/media" label="path" onPick={() => undefined} />
         </Part>
         <Part name="BinButton" from="bin.tsx">
           <BinButton what="Profile Example" onDelete={() => undefined} />

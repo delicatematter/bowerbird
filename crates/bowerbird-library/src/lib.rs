@@ -9,6 +9,7 @@ pub mod file_longer;
 mod files_name;
 mod film_matcher;
 pub mod folder_id;
+mod folder_list;
 mod found;
 pub mod gauges;
 pub mod guard;

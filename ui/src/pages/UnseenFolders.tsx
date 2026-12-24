@@ -5,6 +5,7 @@ import { Checkbox } from "../checkbox";
 import { ColumnTable, Th, type Columns } from "../columns";
 import { ErrorBox, Spinner, toOperationError, useAction } from "../common";
 import { FieldError } from "../fields";
+import { BrowseFolder } from "../folder-pick";
 import { FormHold, SubmitButton } from "../form-hold";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
@@ -126,7 +127,10 @@ export function UnseenFolders({ unseen, onPlaced }: { unseen: UnseenFolder[]; on
                     </span>
                   </td>
                   <td data-label="Folder">
-                    <input type="text" className="text-long" aria-label={`Folder for ${one.folder}`} spellCheck={false} disabled={out} value={path} onChange={(event) => change(one, { path: event.target.value })} />
+                    <span className="folder-field">
+                      <input type="text" className="text-long" aria-label={`Folder for ${one.folder}`} spellCheck={false} disabled={out} value={path} onChange={(event) => change(one, { path: event.target.value })} />
+                      <BrowseFolder folder={path.trim()} label={`Folder for ${one.folder}`} disabled={out} onPick={(picked) => change(one, { path: picked })} />
+                    </span>
                     {why && (
                       <FieldError aside={held} held={held}>
                         {why}
