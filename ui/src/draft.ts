@@ -113,6 +113,18 @@ export function draftSetting(settings: SettingsDraft, key: string, value: unknow
   return next;
 }
 
+/**
+ * `read` as [`draftSetting`] drafts `key`: what each drafted key read when its edits began, which the save names, so one
+ * saved elsewhere since is refused.
+ */
+export function draftRead(read: SettingsDraft, key: string, value: unknown, original: unknown): SettingsDraft {
+  if (Object.keys(read).some((k) => key.startsWith(`${k}.`))) return read;
+  const next = Object.fromEntries(Object.entries(read).filter(([k]) => !k.startsWith(`${key}.`)));
+  if (value === undefined ? original === undefined : same(value, original)) delete next[key];
+  else next[key] ??= original ?? null;
+  return next;
+}
+
 /** Keys one control writes together: the Relay switch sets both. */
 const ONE_ROW: Record<string, string> = { "metadata.shows": "metadata.films" };
 
@@ -166,11 +178,12 @@ export function draftSchedule(schedules: SchedulesDraft, id: string, edit: Sched
   return next;
 }
 
-/** The one settings_save a Save sends. */
-export function saveInput(settings: SettingsDraft, items: ItemsDraft, secrets: Record<string, string>): Required<Omit<SettingsSaveInput, "plan" | "search">> {
+/** The one settings_save a Save sends. `read`: from [`draftRead`]. */
+export function saveInput(settings: SettingsDraft, items: ItemsDraft, secrets: Record<string, string>, read: SettingsDraft = {}): Required<Omit<SettingsSaveInput, "plan" | "search">> {
   return {
     values: Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)),
     reset: Object.keys(settings).filter((key) => settings[key] === undefined),
+    was: read,
     config: Object.values(items).map(({ kind, id, item, original }) => ({ kind, id, item, ...(original != null && { was: original }) })),
     secrets,
   };

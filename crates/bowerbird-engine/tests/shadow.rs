@@ -351,6 +351,81 @@ async fn a_better_release_is_a_new_choice_and_a_file_on_disk_ends_the_wait() {
     assert_eq!(h.taken(), NOTHING, "a later upgrade");
 }
 
+/// BEHAVIORS.md 4.9: a recorded pick is the person's. A better Release a Feed brings waits
+/// beside it until they search now or change the Profile, and then takes its place.
+#[tokio::test(start_paused = true)]
+async fn a_better_release_replaces_a_pick_in_shadow_only_once_asked_for() {
+    for asked in ["search now", "a Profile change"] {
+        let h = Harness::shadow(false);
+        let start = now();
+        let (want, _) = h
+            .matched_film("Dune", 2021, "uhd", PartState::Missing, None)
+            .await;
+        h.run(start).await;
+        h.publish(&[HD]);
+        let pick = json!({ "want_id": want.id, "release_name": HD });
+        h.call("want_search", pick).await;
+        h.run(start + MINUTE).await;
+        let chosen = async || -> Vec<String> {
+            (h.shadowed().await.iter())
+                .map(|choice| choice["release_name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(chosen().await, [HD], "picked");
+
+        h.feed(&[CHOSEN], start + 15 * MINUTE).await;
+        for round in 0..3 {
+            h.run(start + DAY + round * HOUR).await;
+        }
+        assert_eq!(chosen().await, [HD], "{asked}: not yet");
+        let job = h.newest_job().await;
+        assert_eq!(job["job"]["picked"], true, "{asked}: {job}");
+
+        if asked == "search now" {
+            h.call("want_search", json!({ "want_id": want.id })).await;
+        } else {
+            let set = json!({ "title_id": want.title.id, "profile_id": "hd" });
+            h.call("title_set", set).await;
+            let back = json!({ "title_id": want.title.id, "profile_id": "uhd" });
+            h.call("title_set", back).await;
+        }
+        for round in 0..3 {
+            h.run(start + 2 * DAY + round * MINUTE).await;
+        }
+        assert_eq!(chosen().await, [HD, CHOSEN], "{asked}");
+        assert_eq!(h.taken(), NOTHING, "{asked}");
+    }
+}
+
+/// BEHAVIORS.md 4.9: a pick holds its own episodes alone. The rest of the season still gives
+/// way to better Releases.
+#[tokio::test(start_paused = true)]
+async fn an_episode_picked_in_shadow_leaves_the_others_to_better_releases() {
+    let name =
+        |number: u32, height: &str| format!("Quiet.Harbour.S01E{number:02}.{height}.WEB-DL-GROUP");
+    let h = Harness::shadow(false);
+    let start = now();
+    let want = h
+        .matched_show("Quiet Harbour", 2025, "uhd", &[(1, 1), (1, 2)], Some(60))
+        .await;
+    h.run(start).await;
+    let (one, two) = (name(1, "1080p"), name(2, "1080p"));
+    h.feed(&[&one, &two], start + 15 * MINUTE).await;
+    let pick = json!({ "title_id": want.title.id, "release_name": one });
+    h.call("want_search", pick).await;
+    h.run(start + 20 * MINUTE).await;
+    let (better_one, better_two) = (name(1, "2160p"), name(2, "2160p"));
+    h.feed(&[&better_one, &better_two], start + 30 * MINUTE)
+        .await;
+    let input = json!({ "title_id": want.title.id, "state": "running" });
+    let jobs = h.call("job_list", input).await;
+    let mut running: Vec<&str> = (jobs["items"].as_array().unwrap().iter())
+        .filter_map(|job| job["release_name"].as_str())
+        .collect();
+    running.sort_unstable();
+    assert_eq!(running, [one.as_str(), better_two.as_str()], "{jobs}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_season_choice_waits_for_the_episodes_still_without_a_file() {
     let h = Harness::shadow(false);

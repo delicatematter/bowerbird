@@ -244,6 +244,10 @@ pub struct SettingsSaveInput {
     /// Dotted keys to return to their default.
     #[serde(default)]
     pub reset: Vec<String>,
+    /// Dotted key of `values` or `reset` to its value as you read it, before your edits. One
+    /// changed since is refused. Without it, the save replaces what is there.
+    #[serde(default)]
+    pub was: BTreeMap<String, Value>,
     /// Config items to create, replace or delete.
     #[serde(default)]
     pub config: Vec<Change>,
@@ -465,10 +469,11 @@ impl Operation for SettingsSave {
             None
         } else {
             let settings = Arc::clone(settings);
-            let checked =
-                tokio::task::spawn_blocking(move || settings.prepare(input.values, input.reset))
-                    .await
-                    .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+            let checked = tokio::task::spawn_blocking(move || {
+                settings.prepare_onto(&input.was, input.values, input.reset)
+            })
+            .await
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
             match checked {
                 Ok(prepared) => {
                     let mut next =
@@ -920,6 +925,39 @@ mod tests {
         let late = (fixture.config).save(changes, None, BTreeMap::new(), BTreeSet::new(), &caller);
         assert!(matches!(late.await, Err(ConfigError::Invalid(_))));
         assert_eq!(held(), Some(both));
+    }
+
+    /// The same for a setting: another's save of the same key since it was read refuses this one
+    /// at that key, set or reset. An agent that does not say what it read replaces it.
+    #[tokio::test]
+    async fn a_save_of_a_setting_changed_since_it_was_read_is_refused_at_its_key() {
+        const URL: &str = "qbittorrent.url";
+        let fixture = fixture();
+        let [caller, _] = callers();
+        let held = || fixture.save.0.settings.view().unwrap().values["qbittorrent"].clone();
+        let read = held()["url"].clone();
+        let set = |url: &str| json!({"values": {URL: url}, "was": {URL: read}});
+        let saved = call(&fixture, &caller, set("http://a/")).await;
+        assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+
+        for input in [
+            set("http://b/"),
+            json!({"reset": [URL], "was": {URL: read}}),
+        ] {
+            let saved = call(&fixture, &caller, input).await;
+            let errors: Vec<_> = (saved.errors.iter())
+                .map(|error| (error.field.as_str(), error.message.as_str()))
+                .collect();
+            assert_eq!(errors, [(URL, CHANGED_SINCE)]);
+        }
+        assert_eq!(held()["url"], "http://a/");
+
+        // The same value again and a save that names no `was` go through.
+        for input in [set("http://a/"), json!({"values": {URL: "http://c/"}})] {
+            let saved = call(&fixture, &caller, input).await;
+            assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        }
+        assert_eq!(held()["url"], "http://c/");
     }
 
     #[tokio::test]

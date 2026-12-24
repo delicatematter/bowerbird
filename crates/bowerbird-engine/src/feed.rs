@@ -342,6 +342,16 @@ pub(crate) fn removed(connection: &Connection, indexer_id: &IndexerId) -> Result
     clear_failing(connection, stored)
 }
 
+/// Deletes the feed's row, so a Tracker added again under its name is a new one: the first read
+/// of its feed starts the search of everything missing (BEHAVIORS.md 3.2).
+pub fn forget_feed(connection: &Connection, indexer_id: &IndexerId) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM feed WHERE indexer_id = ?1",
+        [indexer_id.as_str()],
+    )?;
+    Ok(())
+}
+
 fn clear_failing(connection: &Connection, mut stored: FeedRecord) -> Result<(), StoreError> {
     stored.failing = None;
     stored.failed_at = None;

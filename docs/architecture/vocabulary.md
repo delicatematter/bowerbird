@@ -203,7 +203,7 @@ Rust `WantState`, field `state` of a Want, and `want_state` on a Title and on a 
 | Searching | `searching` | A Part is searching. |
 | Missing | `missing` | A Part is missing. |
 | Not out yet | `unreleased` | Everything out is held, and a Part is not out yet or the show lists no episode yet. |
-| May return | `may_return` | Everything is held, and the Scope is not Closed. |
+| Ongoing | `may_return` | Everything is held, and the Scope is not Closed. |
 | In Library | `off_target` | Fulfilled, and a held file that counts is off its Level's target (`WantProgress::off_target`, `Judged::OffTarget`). Still searched for. Called Off target where the two must be told apart. |
 | In Library | `available` | Fulfilled, and no held file is off target. A running upgrade shows its own word, and the Want stays done (`WantState::done`). |
 | Canceled | `canceled` | The Scope is empty. |

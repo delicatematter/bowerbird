@@ -30,6 +30,7 @@ import {
   draftItem,
   itemChanges,
   itemsLeft,
+  draftRead,
   draftSchedule,
   draftSetting,
   lastKey,
@@ -165,6 +166,7 @@ export function stopAt(): boolean {
 /** `suggested`: settings filled in at the start for a person to save or change, lost without asking while untouched. */
 export function DraftProvider({ children, onSaved, inHead, edits, suggested }: { children: ReactNode; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits; suggested?: Record<string, unknown> }) {
   const [settings, setSettings] = useState<Record<string, unknown>>(suggested ?? {});
+  const [read, setRead] = useState<SettingsDraft>({});
   const [items, setItems] = useState<ItemsDraft>({});
   const [schedules, setSchedules] = useState<SchedulesDraft>({});
   const [scheduleErrors, setScheduleErrors] = useState<Record<string, OperationError>>({});
@@ -203,6 +205,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested }: {
   const setSetting = (key: string, value: unknown, original: unknown) => {
     setErrors((old) => old.filter((error) => error.kind != null || !near(error.field, key)));
     setSettings((draft) => draftSetting(draft, key, value, original));
+    setRead((draft) => draftRead(draft, key, value, original));
   };
 
   // A save judges an item whole. A refused value as saved was refused for how it relates to an edit, such as a Media
@@ -292,7 +295,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested }: {
     if (settingsChanges === 0) return true;
     let saved: SettingsSaveOutput;
     try {
-      saved = await saveSettings({ ...saveInput(settings, items, secrets), plan });
+      saved = await saveSettings({ ...saveInput(settings, items, secrets, read), plan });
     } catch (thrown) {
       const refused = refusedFields(thrown);
       if (refused.length === 0) throw thrown;
@@ -310,6 +313,8 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested }: {
     // One edited again while its save was out keeps the newer edit.
     const newer = <T,>(sent: Record<string, T>) => (now: Record<string, T>) => Object.fromEntries(Object.entries(now).filter(([key, edit]) => !(key in sent) || edit !== sent[key]));
     setSettings(newer(settings));
+    // One edited again meanwhile names nothing: the server may have written what was sent its own way.
+    setRead({});
     setItems((now) => itemsLeft(now, items));
     setSecrets(newer(secrets));
     if (saved.restarting) {
@@ -359,6 +364,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested }: {
 
   const cancel = () => {
     setSettings({});
+    setRead({});
     setItems({});
     setSecrets({});
     setSchedules({});

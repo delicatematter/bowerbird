@@ -183,7 +183,7 @@ export const HINTS: Record<string, string> = {
   "want.client_down": "The download client is not answering.",
   "want.downloading": "It is downloading in the download client.",
   "want.error": "The download client stopped a download with an error.",
-  "want.may_return": "Everything is here, and the show may get more episodes.",
+  "want.may_return": "The show has not ended, so more episodes may come.",
   "want.missing": "It is out and still has no file or download.",
   "want.needs_pick": "Several films or shows match this name, so pick one.",
   "want.no_place": "No Media path takes it.",

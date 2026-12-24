@@ -189,6 +189,43 @@ async fn each_burned_in_word_is_refused() {
     }
 }
 
+/// A title may hold a burned-in word: only one after the title refuses.
+#[tokio::test]
+async fn a_burned_in_word_of_the_title_is_not_refused() {
+    for (kind, title, refused) in [
+        (
+            "film",
+            "The.Subbed.Meadow.2021.1080p",
+            "The.Subbed.Meadow.2021.HC.1080p",
+        ),
+        (
+            "film",
+            "HC.Meadow.2021.1080p",
+            "HC.Meadow.2021.SUBBED.1080p",
+        ),
+        (
+            "show",
+            "The.Subbed.Meadow.S01E02.1080p",
+            "The.Subbed.Meadow.S01E02.HC.1080p",
+        ),
+    ] {
+        let name = |start: &str| format!("{start}.WEB-DL.H.264-GRP");
+        let releases = json!([
+            { "name": name(title), "bytes": 4 * GB },
+            { "name": name(refused), "bytes": 4 * GB },
+        ]);
+        let explained = explain(kind, &["english"], releases).await;
+        for (start, verdict_is) in [(title, "accept"), (refused, "reject")] {
+            let release = by_name(&explained, &name(start));
+            assert_eq!(
+                verdict(release, "reject_hardcoded_subs"),
+                verdict_is,
+                "{start}"
+            );
+        }
+    }
+}
+
 /// Nothing stated holds no language, and the `languages` Rule reads it as the original, for
 /// a film and a show alike, whatever their own language.
 #[tokio::test]

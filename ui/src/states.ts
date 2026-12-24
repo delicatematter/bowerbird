@@ -35,7 +35,7 @@ const WANT: Record<WantState, Said> = {
   searching: { word: "Searching" },
   missing: { word: "Missing" },
   unreleased: { word: "Not out yet" },
-  may_return: { word: "May return" },
+  may_return: { word: "Ongoing" },
   off_target: { word: "In Library" },
   available: { word: "In Library" },
   canceled: { word: "Canceled", tone: "off" },

@@ -583,7 +583,11 @@ async fn schedule_set_refuses_to_switch_a_followed_schedule_either_way() {
                 .await
                 .unwrap_err();
             assert_eq!(refused.kind, ErrorKind::InvalidInput);
-            assert!(refused.message.starts_with("on: "), "{}", refused.message);
+            assert!(
+                refused.message.starts_with("enabled: "),
+                "{}",
+                refused.message
+            );
             assert_eq!(h.schedule(name).await.enabled, feature);
             // Its cadence stays editable, and the state it has is no change.
             let (set, _) = h

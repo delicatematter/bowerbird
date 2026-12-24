@@ -1823,7 +1823,7 @@ export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
 
 /**
  * Invalid when `tracker_list` lacks it because Config leaves its item out, Not set up when it lacks it otherwise; else the first that holds: switched
- * off (its item's `on`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
+ * off (its item's `enabled`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
  * cause, its polls and searches unanswered, a Site session, a key the site answered, no answer yet. Working says a
  * call worked, so a Tracker never answered is not Working.
  */
@@ -2097,6 +2097,10 @@ export function saveRefusalWords({ cause, reason }: { cause: string; reason: str
   return { word: MOVE_REFUSED_LABEL[known], says: reason && reason !== cause ? reason : MOVE_REFUSED_WHY[known] };
 }
 
+/** A Want's state as its Title reads it: a show that waits only for later episodes reads In Library (BEHAVIORS.md 1.6). */
+export const titleWantState = (state: WantState, holds: boolean): WantState =>
+  state === "may_return" || (state === "unreleased" && holds) ? "available" : state;
+
 /**
  * A Title's one state, on its card and a show's page: trouble first, then a Download, then the
  * Want's state or what is held. A show that holds everything out reads In Library (BEHAVIORS.md 1.6).
@@ -2125,9 +2129,7 @@ export function titleState(
     const worded = summary.downloads.find((d) => !d.stopping && downloadWord(d) === downloading);
     return { word: downloading, tone: worded && STATES[downloadState(worded)].tone };
   }
-  const waits = summary.want_state === "may_return" || (summary.want_state === "unreleased" && available > 0);
-  if (waits) return STATES.available;
-  if (summary.want_state) return STATES[summary.want_state];
+  if (summary.want_state) return STATES[titleWantState(summary.want_state, available > 0)];
   if (out === 0) return STATES.unreleased;
   if (available >= out) {
     if (summary.upgrading) return { word: UPGRADING };

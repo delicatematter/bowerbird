@@ -7539,6 +7539,11 @@ export type SettingsSaveInput = {
    * field takes its name. A key no field names is refused.
    */
   values?: Record<string, unknown>;
+  /**
+   * Dotted key of `values` or `reset` to its value as you read it, before your edits. One
+   * changed since is refused. Without it, the save replaces what is there.
+   */
+  was?: Record<string, unknown>;
 };
 
 export type ShadowPlanInput = Record<string, never>;

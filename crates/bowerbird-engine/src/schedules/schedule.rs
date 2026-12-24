@@ -565,8 +565,8 @@ impl Schedules {
     }
 
     /// Switches a Schedule on or off, or retimes it. Turned on or retimed, it next runs one
-    /// `when` from now. Answers what changed in words, e.g. `on · every 2h`: the `on`
-    /// and `when` it already has change nothing, answer `None` and log nothing.
+    /// `when` from now. Answers what changed in words, e.g. `on · every 2h`: the
+    /// `enabled` and `when` it already has change nothing, answer `None` and log nothing.
     pub async fn set(
         &self,
         id: &ScheduleRef,
@@ -584,7 +584,7 @@ impl Schedules {
         {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("on: {} is on exactly while {feature}", schedule.name),
+                format!("enabled: {} is on exactly while {feature}", schedule.name),
             ));
         }
         let on = on.filter(|on| *on != schedule.enabled);

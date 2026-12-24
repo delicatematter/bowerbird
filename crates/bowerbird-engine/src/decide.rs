@@ -3314,6 +3314,49 @@ mod tests {
         }
     }
 
+    /// A Tracker may list a new encode under the name of the old one: only its size tells.
+    #[test]
+    fn one_name_on_one_tracker_is_the_same_file_only_near_its_size() {
+        const NAME: &str = "Dune.2021.1080p.WEB.H.264-GRP";
+        const MB: u64 = 1_000_000;
+        let bytes = 6_000 * MB;
+        let held = placed_file("other", NAME, bytes);
+        for (listed_bytes, same) in [
+            (bytes, true),
+            (bytes + 29 * MB, true),
+            (bytes - 29 * MB, true),
+            (bytes + 31 * MB, false),
+            (bytes - 31 * MB, false),
+        ] {
+            let one = listed("other", NAME, listed_bytes);
+            let (_, reason, held_as) = against(&held, &FileLists::new(), one);
+            assert_eq!(held_as == Some(HeldAs::Kept), same, "{listed_bytes}");
+            assert_eq!(
+                reason == Some(ComparisonReason::SameFile),
+                same,
+                "{listed_bytes}"
+            );
+        }
+        let mut unlisted = listed("other", NAME, bytes);
+        unlisted.bytes = None;
+        let (_, _, held_as) = against(&held, &FileLists::new(), unlisted);
+        assert_eq!(held_as, Some(HeldAs::Kept), "no size: its name decides");
+    }
+
+    /// A new encode under the held file's name, on its own Tracker, is judged as any other.
+    #[test]
+    fn a_new_encode_under_the_same_name_on_the_same_tracker_can_replace() {
+        const NAME: &str = "Dune.2021.1080p.WEB.H.264-GRP";
+        let held = placed_file("other", NAME, 6 * GB);
+        let one = listed("other", NAME, 10 * GB);
+        let (judged, best) = run_film(&four_k(), &held, &HashMap::new(), vec![one]);
+        assert_eq!(
+            (best, judged[0].same.whole()),
+            (Some(0), None),
+            "{judged:?}"
+        );
+    }
+
     /// A preferred Tracker's points count toward replacing a file.
     #[test]
     fn another_release_on_a_preferred_tracker_still_replaces() {

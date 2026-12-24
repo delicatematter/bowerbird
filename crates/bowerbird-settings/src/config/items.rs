@@ -230,7 +230,8 @@ pub struct Config {
 type InUse =
     Arc<dyn Fn(&Connection, &ConfigItemId) -> Result<Option<String>, StoreError> + Send + Sync>;
 
-type DeleteOwned = Arc<dyn Fn(&Connection, &ConfigItemId) -> Result<(), StoreError> + Send + Sync>;
+type DeleteOwned =
+    Arc<dyn Fn(&Connection, &ConfigItemId, &str) -> Result<(), StoreError> + Send + Sync>;
 
 type SaveOwned =
     Arc<dyn Fn(&Connection, &ConfigItemId, &Value) -> Result<(), StoreError> + Send + Sync>;
@@ -278,10 +279,10 @@ impl Config {
     }
 
     /// Deletes the store rows a `K` item owns, such as an Adapter's fixtures, in the
-    /// transaction of the save that deletes it.
+    /// transaction of the save that deletes it. It is told who the save is logged as.
     pub fn delete_with<K: ConfigKind>(
         &mut self,
-        delete_owned: impl Fn(&Connection, &ConfigItemId) -> Result<(), StoreError>
+        delete_owned: impl Fn(&Connection, &ConfigItemId, &str) -> Result<(), StoreError>
         + Send
         + Sync
         + 'static,
@@ -1118,7 +1119,7 @@ impl Config {
         }
         let transaction = connection.transaction().map_err(StoreError::from)?;
         let event = Event::ConfigApplied {
-            by,
+            by: by.clone(),
             changes: writes
                 .iter()
                 .map(|write| ConfigChange {
@@ -1134,7 +1135,7 @@ impl Config {
         let logged = event_log::append(&transaction, &event)?;
         for write in writes.iter().filter(|write| write.item.is_none()) {
             if let Some(delete_owned) = self.delete_owned.get(write.kind.as_str()) {
-                delete_owned(&transaction, &write.id)?;
+                delete_owned(&transaction, &write.id, &by)?;
             }
         }
         for write in writes {

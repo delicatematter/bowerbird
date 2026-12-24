@@ -23,10 +23,9 @@ export function inScope(scope: Scope, episode: PartNumber): boolean {
   return selection.seasons.includes(episode.season);
 }
 
-/** Episodes not held, split by whether the Scope wants them. */
-export function scopeSplit<E extends PartNumber & { held?: boolean }>(scope: Scope, episodes: E[]): { wanted: E[]; skipped: E[] } {
-  const open = episodes.filter((episode) => !episode.held);
-  return { wanted: open.filter((episode) => inScope(scope, episode)), skipped: open.filter((episode) => !inScope(scope, episode)) };
+/** The episodes, split by whether the Scope wants them. */
+export function scopeSplit(scope: Scope, episodes: PartNumber[]): { wanted: PartNumber[]; skipped: PartNumber[] } {
+  return { wanted: episodes.filter((episode) => inScope(scope, episode)), skipped: episodes.filter((episode) => !inScope(scope, episode)) };
 }
 
 /** The Scope choosing these seasons; a chosen Selection keeps its `seasonless`. */
@@ -36,11 +35,11 @@ export function chosenAs(scope: Scope, seasons: number[]): Scope {
 }
 
 /**
- * The Scope "Choose seasons" starts from: every season with an episode not held, but the
- * specials unless `specials` brought them into every episode.
+ * The Scope "Choose seasons" starts from: every season but the specials, unless `specials` brought them into every
+ * episode.
  */
-export function chosenStart(scope: Scope, episodes: (PartNumber & { held?: boolean })[]): Scope {
-  const seasons = new Set(episodes.filter((e) => !e.held && (e.season !== 0 || !!scope.specials)).map((e) => e.season));
+export function chosenStart(scope: Scope, episodes: PartNumber[]): Scope {
+  const seasons = new Set(episodes.filter((e) => e.season !== 0 || !!scope.specials).map((e) => e.season));
   return chosenAs(scope, [...seasons].sort((a, b) => a - b));
 }
 

@@ -7,33 +7,25 @@ import { STATES } from "./states";
 import type { Part, PartNumber, Scope, ShowStatus } from "./types";
 import { countOf, dotJoined, episodeCount, newestFirst, seasonLabel } from "./words";
 
-/** `held`: in the Library. */
-export type Episode = PartNumber & { held?: boolean };
-
 /** The Parts the picker lists: those with a season and number. */
-export function episodesOf(parts: Pick<Part, "season" | "number">[], held: PartNumber[] = []): Episode[] {
-  return parts.flatMap(({ season, number }) =>
-    season != null && number != null ? [{ season, number, held: held.some((p) => p.season === season && p.number === number) }] : [],
-  );
+export function episodesOf(parts: Pick<Part, "season" | "number">[]): PartNumber[] {
+  return parts.flatMap(({ season, number }) => (season != null && number != null ? [{ season, number }] : []));
 }
 
-type Season = { season: number; episodes: number; held: number };
+type Season = { season: number; episodes: number };
 
 /** Nothing offers new episodes of an ended show. A saved `future` stays: a show that returns takes them (BEHAVIORS 1.6). */
 export const offersNewEpisodes = (status: ShowStatus | null | undefined) => status !== "ended";
 
 /** Newest first, as the Title page lists them. */
-function bySeason(episodes: Episode[]): Season[] {
+function bySeason(episodes: PartNumber[]): Season[] {
   const seasons = new Map<number, Season>();
-  for (const { season, held } of episodes) {
-    const row = seasons.get(season) ?? { season, episodes: 0, held: 0 };
-    seasons.set(season, { season, episodes: row.episodes + 1, held: row.held + (held ? 1 : 0) });
-  }
+  for (const { season } of episodes) seasons.set(season, { season, episodes: (seasons.get(season)?.episodes ?? 0) + 1 });
   return newestFirst([...seasons.values()]);
 }
 
 export function ScopePicker(props: {
-  episodes: Episode[];
+  episodes: PartNumber[];
   scope: Scope;
   onChange: (scope: Scope) => void;
   /** The show's; required so no picker forgets `offersNewEpisodes`. */
@@ -74,9 +66,7 @@ export function ScopePicker(props: {
                   <Checkbox type="switch" on={on} label={label} onChange={(on) => onChange(seasonToggled(scope, row.season, on))} />
                   <span>
                     {label}{" "}
-                    <span className="muted">
-                      {dotJoined([countOf(row.episodes, "episode"), row.held > 0 && `${row.held} ${STATES.available.word.toLowerCase()}`])}
-                    </span>
+                    <span className="muted">{countOf(row.episodes, "episode")}</span>
                     {on && (
                       <>
                         {" "}

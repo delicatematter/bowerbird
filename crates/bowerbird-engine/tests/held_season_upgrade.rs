@@ -30,6 +30,9 @@ const PACK: &str = "Copper.Fen.S01-S02.2160p.WEB-DL-GRP";
 /// Both seasons, as the pack holds them.
 const EPISODES: [(u32, u32); 7] = [(1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6), (2, 1)];
 
+/// A third season, in neither pack.
+const LAST: (u32, u32) = (3, 1);
+
 /// Season 1 alone.
 const SEASON_PACK: &str = "Copper.Fen.S01.2160p.WEB-DL-GRP";
 
@@ -52,8 +55,8 @@ impl std::ops::Deref for Harness {
 }
 
 impl Harness {
-    /// Copper Fen, an ended show of six episodes and a second season of one. A scan finds
-    /// 1 to 3 at 1080p and 4 to 6 at 2160p; season 2 was never downloaded. The worker matches
+    /// Copper Fen, an ended show of six episodes and a second and a third season of one. A scan finds
+    /// 1 to 3 at 1080p and 4 to 6 at 2160p; the others were never downloaded. The worker matches
     /// it. No Profile yet: `uhd`'s best Level is 2160p, `hd` has 1080p alone. The Tracker finds
     /// `found` for every search.
     async fn new(found: &[String]) -> Self {
@@ -61,7 +64,7 @@ impl Harness {
             .map(|name| common::release_from("tracker", name))
             .collect();
         let tracker = FakeFeed::finding(releases);
-        let episodes: Vec<(u32, u32, String)> = (EPISODES.iter())
+        let episodes: Vec<(u32, u32, String)> = (EPISODES.iter().chain([&LAST]))
             .map(|&(season, number)| (season, number, format!("2024-0{season}-{:02}", number * 3)))
             .collect();
         let episodes: Vec<(u32, u32, &str)> = (episodes.iter())
@@ -304,6 +307,37 @@ async fn the_same_season_with_the_other_left_out_by_hand_refuses_the_pack() {
         for reason in judged {
             assert_eq!(reason, "also holds S02E01, left out by hand", "{case}");
         }
+    }
+}
+
+/// 4.4: a season asked for on the show's page leaves out no other, so the pack that also holds
+/// season 2 still upgrades season 1. One taken out there is left out by hand.
+#[tokio::test(start_paused = true)]
+async fn a_season_added_on_the_page_leaves_out_no_other() {
+    for (saves, expected) in [
+        (
+            vec![json!({ "seasons_wanted": [3] })],
+            vec![PACK.to_owned()],
+        ),
+        (
+            vec![
+                json!({ "seasons_wanted": [2, 3] }),
+                json!({ "seasons_unwanted": [2] }),
+            ],
+            vec![single(1), single(2)],
+        ),
+    ] {
+        let h = Harness::new(&[PACK.to_owned(), single(1), single(2)]).await;
+        h.give_profile("uhd").await;
+        for seasons in &saves {
+            let mut input = seasons.clone();
+            input["title_id"] = json!(h.title_id);
+            h.call("title_save", input).await;
+        }
+        h.run_a_day(now()).await;
+        let mut taken = h.taken();
+        taken.sort();
+        assert_eq!(taken, expected, "{saves:?}");
     }
 }
 
