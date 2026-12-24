@@ -7,7 +7,7 @@ How GitHub Actions checks, builds and publishes Bowerbird. Read it before you ch
   <img src="../diagrams/ci-light.svg" alt="An agent's and Renovate's pull requests go through ci.yml; green lets one merge to main, red blocks it. A fork's pull request starts nothing. Main starts image.yml, which builds amd64 and arm64, joins them in one image, signs it, checks a hardened restart and moves :main forward.">
 </picture>
 
-Opening a pull request runs ci.yml, and so does each push to it. An agent merges once it is green. Each push to main then builds and publishes the image. ci.yml also tests main each hour.
+Opening a pull request runs ci.yml, and so does each push to it. An agent sets its own to merge by itself, and GitHub merges it once the required checks are green. Each push to main then builds and publishes the image. ci.yml also tests main each hour.
 
 ## What runs when
 
@@ -40,8 +40,10 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 ### Main takes only a commit that passed
 **Chose:** the ruleset for main requires the checks `fmt, deny, clippy, UI` and `test`. A new push cancels the older run of the same pull request.
 **Over:** the agent's word that CI was green; requiring a branch to be up to date with main, which would start every open pull request again after each merge.
-**Because:** both jobs run on every pull request, for a change to only the docs too, so neither can leave it waiting.
+**Because:** both jobs run on every pull request, for a change to only the docs too, so neither can leave it waiting. GitHub's auto-merge waits for these two and nothing else.
 **Watch for:**
+- Auto-merge stays on through a later push. To hold a pull request back, turn it off: `gh pr merge <number> --disable-auto`.
+- A pull request that conflicts with main waits until someone rebases it.
 - A job that is renamed needs the ruleset changed with it, or nothing merges.
 - A run started by hand does not count, even when it is green on the same commit.
 
@@ -206,6 +208,6 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 - When a run is red, ci.yml's `retry` job adds the `rebase` label. Renovate's next run then rebuilds the branch on current main.
 - `retry` labels only a branch whose newest commit is Renovate's, because a rebase drops other people's commits. It never labels the CI image's.
 
-**Over:** Dependabot, which cannot group the CI image's inputs or read install.sh; GitHub's auto-merge, which without required checks merges before CI ends; an agent merging every pull request; a weekly window; running a failed run again, which tests the old commit without main's fixes.
+**Over:** Dependabot, which cannot group the CI image's inputs or read install.sh; GitHub's auto-merge (`platformAutomerge`), which waits only for the two required checks, while Renovate waits for every check on the commit; an agent merging every pull request; a weekly window; running a failed run again, which tests the old commit without main's fixes.
 **Because:** groups keep the queue short, and the tests catch an update that breaks the build. A hijacked release is usually found within days, so most updates wait 7. Renovate cannot hold back what a lock file refresh brings in, so an agent reads that one. Renovate counts every check on a commit, so only a new commit clears a failure. Its default of two pull requests an hour would hold some back for days, so that limit is off.
 **Revisit if:** an update that passed CI breaks the running product.
