@@ -1,20 +1,18 @@
 //! A Media path that is not loaded, its disk maybe not mounted (BEHAVIORS.md 8.4): the Engine
-//! looks before it starts a download or places a file, holds back what goes there, and goes on by
-//! itself once the Media path is loaded.
+//! looks before it starts a download or places a file, and holds back what goes there until a scan
+//! finds the Media path loaded.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{Library, LoggedEvent, MediaPath, Nudge, TitleFlag};
+use bowerbird_core::{Library, MediaPath, Nudge, TitleFlag};
 use bowerbird_library::{
-    Absent, LOOK_AGAIN, LibraryScanInput, Looks, STANDS_TO_START, absent_by_refusal, media_file,
+    Absent, LibraryScanInput, Looks, STANDS_TO_START, absent_by_refusal, media_file,
     media_path_storage,
 };
 use bowerbird_wants::want::{self, Unplaceable};
-use tokio::time::Instant;
 
 use crate::engine::Engine;
 use crate::task::OWN;
@@ -51,36 +49,34 @@ impl Engine {
         media_path: &MediaPath,
         stands: Duration,
     ) -> Result<(), StoreError> {
+        // One kept as not loaded waits for a scan.
+        if self.not_loaded(library).await?.contains(&media_path.id) {
+            return Ok(());
+        }
         let looks = self.inner.library_config.looks().clone();
-        let known = looks.known(media_path, stands);
-        let kept = self.not_loaded(library).await?.contains(&media_path.id);
-        let absent = match known {
+        // An older answer that it is not loaded may be out of date: look before keeping it so.
+        if looks.known(media_path, stands) == Some(None) {
+            return Ok(());
+        }
+        let there = self
+            .answer(&looks, media_path, |looks, media_path| {
+                (looks.last_is_there(media_path)).then_some(None)
+            })
+            .await;
+        let absent = match there {
             Some(absent) => absent,
-            // Looked at again every ten minutes, not at each ask.
-            None if kept => return Ok(()),
             None => {
-                let there = self
-                    .answer(&looks, media_path, |looks, media_path| {
-                        (looks.last_is_there(media_path)).then_some(None)
-                    })
-                    .await;
-                match there {
-                    Some(absent) => absent,
-                    None => {
-                        let recorded = self.recorded(&media_path.id).await?;
-                        self.answer(&looks, media_path, move |looks, media_path| {
-                            Some(looks.look(media_path, recorded))
-                        })
-                        .await
-                        .flatten()
-                    }
-                }
+                let recorded = self.recorded(&media_path.id).await?;
+                self.answer(&looks, media_path, move |looks, media_path| {
+                    Some(looks.look(media_path, recorded))
+                })
+                .await
+                .flatten()
             }
         };
         match absent {
-            Some(absent) if !kept => self.keep_not_loaded(media_path, absent).await,
-            None if kept => self.is_loaded(library, media_path).await,
-            _ => Ok(()),
+            Some(absent) => self.keep_not_loaded(media_path, absent).await,
+            None => Ok(()),
         }
     }
 
@@ -144,9 +140,9 @@ impl Engine {
         if logged.is_empty() {
             return Ok(());
         }
-        self.looked_again()
-            .insert(media_path.id.clone(), Instant::now());
-        self.publish(logged);
+        for event in logged {
+            self.inner.bus.publish(event);
+        }
         if reads {
             self.scan_one(&media_path.id).await;
         } else {
@@ -159,28 +155,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Closes its Warning, scans it, and goes on with what waited for it.
-    async fn is_loaded(&self, library: &Library, media_path: &MediaPath) -> Result<(), StoreError> {
-        let (id, config) = (media_path.id.clone(), library.clone());
-        let closed = (self.inner.store)
-            .call(move |c| bowerbird_library::loaded_again(c, &config, &id))
-            .await?;
-        let Some(logged) = closed else {
-            return Ok(());
-        };
-        tracing::info!(media_path = %media_path.id, "a Media path is loaded again");
-        self.looked_again().remove(&media_path.id);
-        self.publish(logged);
-        self.scan_one(&media_path.id).await;
-        self.go_on().await
-    }
-
-    fn publish(&self, logged: Vec<LoggedEvent>) {
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
-    }
-
     async fn scan_one(&self, media_path_id: &MediaPathId) {
         let input = LibraryScanInput {
             media_path_id: Some(media_path_id.clone()),
@@ -189,40 +163,6 @@ impl Engine {
         if let Err(error) = self.queue_scans(input, OWN).await {
             tracing::warn!(media_path = %media_path_id, %error, "queuing a Media path's scan");
         }
-    }
-
-    /// Searches once for each Title passed over whose Media path is loaded now, and wakes the
-    /// worker for the downloads that wait to be placed.
-    pub(crate) async fn go_on(&self) -> Result<(), StoreError> {
-        self.inner.wake.notify_one();
-        let flagged = (self.inner.store)
-            .read(|c| want::flagged(c, TitleFlag::SearchWhenLoaded))
-            .await?;
-        if flagged.is_empty() {
-            return Ok(());
-        }
-        let waiting = self
-            .unplaceable(flagged.iter().map(|(id, _)| id.clone()).collect())
-            .await?;
-        let back: Vec<(TitleId, Vec<PartId>)> = (flagged.into_iter())
-            .filter(|(id, _)| !matches!(waiting.get(id), Some(Unplaceable::NotLoaded(_))))
-            .map(|(id, parts)| (id, parts.into_iter().collect()))
-            .collect();
-        let titles = back.iter().map(|(id, _)| id.clone()).collect();
-        if let Err(error) = self.queue_searches(titles, OWN).await {
-            tracing::error!(%error, "searching for the Titles passed over");
-            return Ok(());
-        }
-        (self.inner.store)
-            .call(move |c| {
-                let transaction = c.transaction()?;
-                for (id, parts) in &back {
-                    want::clear_flag(&transaction, id, TitleFlag::SearchWhenLoaded, parts)?;
-                }
-                transaction.commit()?;
-                Ok(())
-            })
-            .await
     }
 
     /// Notes that something was passed over for these Parts while their Media path was not
@@ -238,7 +178,7 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 for (id, parts) in &passed {
-                    want::set_flag(&transaction, id, TitleFlag::SearchWhenLoaded, parts)?;
+                    want::set_flag(&transaction, id, TitleFlag::SearchAgain, parts)?;
                 }
                 transaction.commit()?;
                 Ok(())
@@ -246,47 +186,14 @@ impl Engine {
             .await
     }
 
-    /// Looks again at each Media path that is not loaded, ten minutes after the last look, and
-    /// at once after a start. With every one loaded, no disk is touched.
-    pub async fn look_again(&self) -> Result<(), StoreError> {
-        let Some(library) = self.inner.library_config.library() else {
-            return Ok(());
-        };
-        let looks = self.inner.library_config.looks().clone();
-        let kept = self.not_loaded(&library).await?;
-        for (id, absent) in looks.all_absent() {
-            // Found by a check that keeps nothing itself, such as a delete's.
-            if let Some(media_path) = library.media_path(&id).filter(|_| !kept.contains(&id)) {
-                self.keep_not_loaded(media_path, absent).await?;
-            }
-        }
-        for media_path in &library.media_paths {
-            let id = &media_path.id;
-            if !kept.contains(id) {
-                continue;
-            }
-            let rests =
-                (self.looked_again().get(id)).is_some_and(|looked| looked.elapsed() < LOOK_AGAIN);
-            if rests {
-                continue;
-            }
-            self.looked_again().insert(id.clone(), Instant::now());
-            let recorded = self.recorded(id).await?;
-            let looked = self
-                .answer(&looks, media_path, move |looks, media_path| {
-                    looks.look_again(media_path, &recorded)
-                })
-                .await;
-            match looked {
-                None => {}
-                Some(Some(absent)) => self.keep_not_loaded(media_path, absent).await?,
-                Some(None) => self.is_loaded(&library, media_path).await?,
+    /// At a start: a scan of each Media path kept as not loaded, which closes its Warning if it
+    /// is loaded now.
+    pub async fn scan_not_loaded(&self) -> Result<(), StoreError> {
+        if let Some(library) = self.inner.library_config.library() {
+            for id in self.not_loaded(&library).await? {
+                self.scan_one(&id).await;
             }
         }
         Ok(())
-    }
-
-    fn looked_again(&self) -> MutexGuard<'_, BTreeMap<MediaPathId, Instant>> {
-        (self.inner.looked_again.lock()).unwrap_or_else(PoisonError::into_inner)
     }
 }

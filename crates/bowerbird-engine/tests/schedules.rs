@@ -619,3 +619,30 @@ async fn a_stored_retention_row_is_left_alone_and_pruning_runs_at_its_default() 
     h.schedules.run_due_at(date::now_seconds()).await.unwrap();
     assert_eq!(h.runs_of(ScheduleName::Pruning), 1);
 }
+
+/// A Schedule stored as `needs_upgrading` is `search_again`: its id, switch and time are kept.
+#[tokio::test]
+async fn a_stored_needs_upgrading_row_is_search_again() {
+    let h = harness();
+    let id = ScheduleId::generate();
+    let body = format!(
+        r#"{{"id":"{id}","name":"needs_upgrading","on":false,"when":"3d","next_run_at":null}}"#
+    );
+    let stored = id.clone();
+    h.store
+        .call(move |c| {
+            c.execute(
+                "INSERT INTO schedule (id, name, body) VALUES (?1, 'needs_upgrading', ?2)",
+                rusqlite::params![stored.as_str(), body],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    h.schedules.start().await;
+    let search = h.schedule(ScheduleName::SearchAgain).await;
+    assert_eq!(
+        (search.id, search.on, search.when),
+        (id, false, Span::days(3))
+    );
+}

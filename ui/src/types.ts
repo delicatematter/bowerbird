@@ -3706,7 +3706,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of Bowerbird's timed jobs. */
-export type ScheduleName = "new_releases" | "needs_upgrading" | "stuck_downloads" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "missing_search";
+export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "missing_search";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -4623,7 +4623,7 @@ export type TitleFile = {
 };
 
 /** What Bowerbird keeps in mind about a Title for later. */
-export type TitleFlag = "needs_upgrading" | "search_when_loaded";
+export type TitleFlag = "search_again";
 
 /** A `title_` id. */
 export type TitleId = string;
@@ -4818,7 +4818,7 @@ export type Tracker = {
    * How much of a download may be done before it must finish.
    * 
    * A share of the whole torrent. From there on Bowerbird never cancels it for a better
-   * Release: it marks the Title `needs_upgrading` and searches once it is done. If empty, what
+   * Release: it marks the Title `search_again` and searches once it is done. If empty, what
    * its Adapter sets, or else a download may always be canceled.
    */
   must_finish_at?: Percent | null;
@@ -6356,10 +6356,8 @@ export type TitleGetOutput = {
   /** Its open `file_longer` Warnings: the films that run half again their listed time. */
   file_longer?: Warning[];
   /**
-   * `needs_upgrading`: a better Release came while a download had to finish, or its Profile
-   * rules the running one out. It is searched for once that is done, by the Schedule of
-   * that name. `passed_over`: something it wants was passed over while its Media path was
-   * not loaded. It is searched for once the Media path is.
+   * `search_again`: what it wants had to wait for a download to finish or for its Media path
+   * to be loaded. The Schedule of that name searches for it once it can be.
    */
   flags?: TitleFlag[];
   /**

@@ -114,6 +114,8 @@ The error lists every one, with its file or variable and the known key it resemb
 | `downloads.replace_stalled_after` | `downloads.stuck_after` | rewritten at start |
 | A Profile's `min_gb_per_hour`, `max_gb_per_hour`, `target_gb_per_hour`, `tolerance_percent` | `min`, `max`, `target`, `tolerance` | rewritten at start |
 | A stored Schedule named `feed_poll`, or with `when: {every, unit}` | `new_releases`, a Span | when read |
+| A stored Schedule named `needs_upgrading` | `search_again` | when read |
+| A Title's stored flags `needs_upgrading` and `search_when_loaded` | `search_again`, about the Parts of both | when read |
 | A stored scan refusal's `max_gone_percent` | `max_gone` | when read |
 
 A Profile's old number becomes the Rate nearest to it in bytes, which reads back as the same number, so the Profile judges every file as before.

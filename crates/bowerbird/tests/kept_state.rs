@@ -753,6 +753,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     // A due run the first process had not begun is owed to the second, which logs its
     // `schedule_ran`.
     schedules_settled(&bowerbird).await;
+    tasks_settled(&bowerbird).await;
     drop(bowerbird);
     let events: i64 = store
         .query_row("SELECT count(*) FROM event", [], |row| row.get(0))
@@ -972,10 +973,12 @@ async fn a_newer_build_reads_every_kept_row() {
         .call("job_list", json!({"state": "running"}))
         .await;
 
+    // One goes: the start scans the Media path kept as not loaded, and finds it loaded.
+    tasks_settled(&bowerbird).await;
     let warnings = bowerbird.call("warning_list", json!({})).await;
     let warnings = warnings["items"].as_array().unwrap();
     assert_eq!(
-        warnings.len(),
+        warnings.len() + 1,
         count(&store, "warning"),
         "every Warning: {warnings:?}"
     );
@@ -1043,11 +1046,11 @@ async fn a_newer_build_reads_every_kept_row() {
         "{fixtures}"
     );
     assert!(fixture["by"]["name"].is_string(), "its keeper: {fixtures}");
-    // Its one Task's kind word, `move`, has no handler: it is ignored.
+    // Its one Task's kind word, `move`, has no handler: only the start's scan is listed.
     let tasks = bowerbird.call("task_list", json!({})).await;
     assert_eq!(
-        (&tasks["total"], &tasks["items"]),
-        (&json!(0), &json!([])),
+        (&tasks["total"], &tasks["items"][0]["change"]["kind"]),
+        (&json!(1), &json!("media_path.scan")),
         "{tasks}"
     );
     let profile = config["kinds"]
@@ -1208,6 +1211,19 @@ async fn schedules_settled(bowerbird: &Bowerbird) {
         }
     }
     panic!("a Schedule still running or due after 30 s");
+}
+
+/// Waits until no Task is queued or running.
+async fn tasks_settled(bowerbird: &Bowerbird) {
+    let mut every = tokio::time::interval(std::time::Duration::from_millis(100));
+    for _ in 0..300 {
+        every.tick().await;
+        let tasks = bowerbird.call("task_list", json!({})).await;
+        if tasks["queued"] == 0 && tasks["running"] == json!([]) {
+            return;
+        }
+    }
+    panic!("a Task still queued or running after 30 s");
 }
 
 /// Each `release_shadowed` as (Release, the pick it replaces), and each running Job as
@@ -1827,10 +1843,14 @@ async fn tasks_stored_under_an_old_kind_word_are_ignored_and_a_move_still_plans(
     let log = Arc::new(Mutex::new(Vec::new()));
     let bowerbird = started(dir.path(), &log).await;
 
+    // The start's own scan of the Media path kept as not loaded may be listed.
     let tasks = bowerbird.call("task_list", json!({"titles": true})).await;
+    let items = tasks["items"].as_array().unwrap();
+    let scans = |task: &Value| task["change"]["kind"] == "media_path.scan";
+    assert!(items.iter().all(scans), "{tasks}");
     assert_eq!(
-        (&tasks["total"], &tasks["items"], &tasks["titles"]),
-        (&json!(0), &json!([]), &json!([])),
+        (&tasks["total"], &tasks["titles"]),
+        (&json!(items.len()), &json!([])),
         "{tasks}"
     );
     let plan = json!({"title_id": "title_0VdiXxKILCbPcajs5", "media_path_id": "standup",

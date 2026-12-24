@@ -66,7 +66,7 @@ pub struct Tracker {
     /// How much of a download may be done before it must finish.
     ///
     /// A share of the whole torrent. From there on Bowerbird never cancels it for a better
-    /// Release: it marks the Title `needs_upgrading` and searches once it is done. If empty, what
+    /// Release: it marks the Title `search_again` and searches once it is done. If empty, what
     /// its Adapter sets, or else a download may always be canceled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = Percent::whole(10))]

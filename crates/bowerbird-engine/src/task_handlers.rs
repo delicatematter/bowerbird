@@ -1073,7 +1073,8 @@ impl TaskHandler for MediaPathScanTask {
             let scan = engine.library_scan().counting(&reads);
             match unless_quiet(&reads, scan.scan_by(input, by)).await {
                 Some(Ok(_)) => {
-                    engine.go_on().await.map_err(|e| e.to_string())?;
+                    // Downloads may wait for this Media path to be loaded.
+                    engine.inner.wake.notify_one();
                     Ok(None)
                 }
                 Some(Err(error)) => Err(error.message),

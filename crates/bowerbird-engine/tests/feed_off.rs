@@ -12,8 +12,9 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::WantId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{PartState, Release};
+use bowerbird_core::{PartState, Release, TitleFlag};
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_wants::want;
 use common::{World, now};
 use serde_json::json;
 
@@ -137,4 +138,24 @@ async fn a_feeds_release_refused_is_looked_for_where_feeds_are_on() {
         h.engine.tick().await.unwrap();
     }
     assert_eq!(h.asked(), (2, 1));
+}
+
+/// A film flagged `search_again` before its first search, as one passed over while its Media
+/// path was not loaded, is left to that search: the one that asks a Tracker with its Feed off.
+#[tokio::test]
+async fn a_flagged_film_never_searched_is_left_to_its_first_search() {
+    let h = Harness::new();
+    let missing = PartState::Missing;
+    let (want, part) = (h.world.matched_film("Dune", 2021, "hd", missing, None)).await;
+    let flag = TitleFlag::SearchAgain;
+    (h.world.store)
+        .call(move |c| want::set_flag(c, &want.title.id, flag, &[part]))
+        .await
+        .unwrap();
+
+    assert_eq!(h.engine.search_again().await.unwrap(), 0);
+    h.run(now(), HOUR).await;
+    assert_eq!(h.asked(), (1, 1));
+    let flagged = h.world.store.call(move |c| want::flagged(c, flag)).await;
+    assert_eq!(flagged.unwrap(), [], "both answered");
 }

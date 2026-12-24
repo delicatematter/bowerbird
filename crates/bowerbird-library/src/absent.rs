@@ -18,12 +18,6 @@ pub const STANDS: Duration = Duration::from_secs(30);
 /// How long an answer stands for starting a download: a sleeping disk is not woken for it.
 pub const STANDS_TO_START: Duration = Duration::from_secs(60 * 60);
 
-/// How often a Media path that is not loaded is looked at again.
-pub const LOOK_AGAIN: Duration = Duration::from_secs(10 * 60);
-
-/// How many recorded files looking again tries.
-const FEW: usize = 10;
-
 /// Why a Media path is not loaded: its disk may not be mounted. The scan's refusal gives each
 /// variant as the [`ScanRefusalCause`](crate::ScanRefusalCause) of the same name. The UI knows a Warning by these
 /// words (`NOT_LOADED_REASON` in `ui/src/words.ts`).
@@ -209,28 +203,6 @@ impl Looks {
         there
     }
 
-    /// Looks again at a Media path that was not loaded, trying a few of the files `recorded`
-    /// there. `None` for one with nothing recorded that lists nothing, as an Import finds an
-    /// unmounted one: it says neither. Blocks on file I/O.
-    pub fn look_again(
-        &self,
-        media_path: &MediaPath,
-        recorded: &[LibraryPath],
-    ) -> Option<Option<Absent>> {
-        let path = &media_path.path;
-        if recorded.is_empty() && matches!(lists_something(path), Ok(false)) {
-            return None;
-        }
-        let last = self.last(media_path).and_then(|look| look.last);
-        let apart = recorded.len().div_ceil(FEW).max(1);
-        let few = recorded.iter().step_by(apart).cloned().collect();
-        let Ok(mut answer) = look(path, last.as_ref(), || Ok::<_, Infallible>(few), on_disk);
-        if let Err(Absent::NoneFound { recorded: said, .. }) = &mut answer {
-            *said = recorded.len();
-        }
-        Some(self.answered(media_path, last, answer))
-    }
-
     /// A scan of the Media path succeeded, and found the recorded file `found`: a fresh answer.
     pub(crate) fn scanned(&self, media_path: &MediaPath, found: Option<LibraryPath>) {
         match found {
@@ -239,13 +211,6 @@ impl Looks {
                 self.lock().remove(&media_path.id);
             }
         }
-    }
-
-    /// The Media paths the last look found not loaded, and why.
-    pub fn all_absent(&self) -> Vec<(MediaPathId, Absent)> {
-        (self.lock().iter())
-            .filter_map(|(id, look)| Some((id.clone(), look.absent.clone()?)))
-            .collect()
     }
 
     /// Makes every look `by` older.

@@ -12,7 +12,6 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{JobId, MediaPathId, PartId, TitleId};
@@ -21,13 +20,13 @@ use bowerbird_core::plugin::{
     SourcePath, StorageProbe,
 };
 use bowerbird_core::{ErrorKind, OperationError, PartState, Release, WarningKind};
-use bowerbird_engine::{Job, JobState};
+use bowerbird_engine::{Job, JobState, OWN};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{LibraryScanInput, STANDS_TO_START};
 use bowerbird_wants::want;
 use common::{Rig, World, levels, now, release_from};
 use futures::future::BoxFuture;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const HELD: &str = "films/Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
 const PLACED: &str = "films/Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
@@ -125,11 +124,17 @@ impl Disk {
         self.job(&self.engine, job).await.0.state
     }
 
-    /// Ten minutes go by, the worker looks again, and it works for half a minute.
-    async fn ten_minutes(&self) {
-        tokio::time::advance(Duration::from_secs(601)).await;
-        self.engine.look_again().await.unwrap();
+    /// Every Media path is scanned, as the `library_scan` Schedule does.
+    async fn scanned(&self) {
+        let every = LibraryScanInput::default();
+        self.engine.queue_scans(every, OWN).await.unwrap();
         self.work(30).await;
+    }
+
+    /// The Title's flags.
+    async fn flags(&self) -> Value {
+        let input = json!({ "title_id": self.title_id });
+        self.call("title_get", input).await["flags"].clone()
     }
 
     async fn not_loaded(&self) -> usize {
@@ -148,12 +153,12 @@ fn files(folder: &Path) -> Vec<PathBuf> {
 }
 
 /// A Download completes while the disk is away: nothing is written in the mount point, a stray
-/// entry in it or none, no delete is let through, and the Job waits under one Warning. Looked at
-/// again ten minutes after the disk is back, with no scan due, the Warning closes and the
-/// file is placed.
+/// entry in it or none, no delete is let through, and the Job waits under one Warning. Once the
+/// disk is back, nothing looks at it until a scan, at a start or on its Schedule: then the
+/// Warning closes and the file is placed.
 #[tokio::test(start_paused = true)]
 async fn a_finished_download_waits_for_the_disk_and_is_placed_once_it_is_back() {
-    for left in [None, Some("stray.txt")] {
+    for (left, at_a_start) in [(None, true), (Some("stray.txt"), false)] {
         let disk = Disk::new().await;
         let job = disk.downloading().await;
         disk.unmount(left);
@@ -168,16 +173,24 @@ async fn a_finished_download_waits_for_the_disk_and_is_placed_once_it_is_back() 
         let input = json!({ "title_id": disk.title_id });
         let refused = disk.try_call("title_remove", input).await.unwrap_err();
         assert_eq!(refused.kind, ErrorKind::Conflict, "{left:?}: {refused:?}");
-        disk.ten_minutes().await;
+        disk.scanned().await;
         disk.tick().await;
         let (now_is, steps) = disk.job(&disk.engine, &job).await;
         assert_eq!(now_is.state, JobState::Running, "{left:?}: {steps:#?}");
         assert_eq!(disk.not_loaded().await, 1, "{left:?}: still away");
 
         disk.mount();
-        disk.engine.look_again().await.unwrap();
-        assert_eq!(disk.not_loaded().await, 1, "{left:?}: looked just now");
-        disk.ten_minutes().await;
+        disk.age_looks(STANDS_TO_START.as_secs() + 1);
+        disk.work(30).await;
+        let search = disk.engine.search_title(disk.title_id.clone()).await;
+        assert_eq!(search.unwrap_err().kind, ErrorKind::Conflict, "{left:?}");
+        assert_eq!(disk.not_loaded().await, 1, "{left:?}: not scanned yet");
+        if at_a_start {
+            disk.engine.scan_not_loaded().await.unwrap();
+            disk.work(30).await;
+        } else {
+            disk.scanned().await;
+        }
         assert_eq!(disk.not_loaded().await, 0, "{left:?}: back");
         disk.tick().await;
         assert_eq!(disk.job_state(&job).await, JobState::Succeeded, "{left:?}");
@@ -249,7 +262,7 @@ async fn a_disk_that_goes_while_a_file_is_placed_gives_it_no_final_name() {
 
         disk.mount();
         assert!(disk.path(HELD).exists() && !disk.path(PLACED).exists());
-        disk.ten_minutes().await;
+        disk.scanned().await;
         disk.tick().await;
         assert_eq!(
             disk.job_state(&job).await,
@@ -260,10 +273,11 @@ async fn a_disk_that_goes_while_a_file_is_placed_gives_it_no_final_name() {
 }
 
 /// With `films` not loaded, a Feed's Release for a Title there is passed over and noted, and a
-/// search asked for is refused, while a Title in `more` gets its Release. Once the disk is back
-/// the Title passed over is searched for once, and not again.
+/// search asked for is refused, while a Title in `more` gets its Release. The `search_again`
+/// Schedule leaves the Title passed over alone until a scan finds the disk back, which starts no
+/// search itself. It then searches for it until its Tracker has answered, and not again.
 #[tokio::test(start_paused = true)]
-async fn a_title_passed_over_is_searched_once_when_its_disk_is_back() {
+async fn a_title_passed_over_is_searched_again_once_its_disk_is_back() {
     let disk = Disk::new().await;
     let start = now();
     disk.engine.follow(start).await;
@@ -281,22 +295,31 @@ async fn a_title_passed_over_is_searched_once_when_its_disk_is_back() {
     disk.tick().await;
     assert_eq!(disk.taken(), ["Heat.1995.1080p.WEB-DL-GROUP"]);
     let search = json!({ "title_id": disk.title_id });
-    let title = disk.call("title_get", search.clone()).await;
-    assert_eq!(title["flags"], json!(["search_when_loaded"]), "{title:#}");
+    let flagged = json!(["search_again"]);
+    assert_eq!(disk.flags().await, flagged);
     let noted = "SELECT count(*) FROM feed_reject WHERE json_extract(body, '$.not_loaded')";
     assert_eq!(disk.count(noted).await, 1, "the Release passed over");
     let asked = disk.call("want_search", search.clone()).await;
     assert_eq!(asked["not_searched"], "not_loaded", "{asked}");
-    assert_eq!(disk.feed.searches(), 0);
+    assert_eq!(disk.engine.search_again().await.unwrap(), 0, "not loaded");
+    assert_eq!(disk.flags().await, flagged, "not loaded");
 
     disk.mount();
     disk.feed.find(releases);
-    disk.ten_minutes().await;
-    assert_eq!(disk.feed.searches(), 1, "searched once");
+    disk.scanned().await;
+    assert_eq!(disk.feed.searches(), 0, "a scan searches nothing");
+    *disk.feed.down.lock().unwrap() = true;
+    for run in 1..=2 {
+        assert_eq!(disk.engine.search_again().await.unwrap(), 1, "down: {run}");
+        disk.tick().await;
+        assert_eq!(disk.flags().await, flagged, "down: {run}");
+    }
+    *disk.feed.down.lock().unwrap() = false;
+    assert_eq!(disk.engine.search_again().await.unwrap(), 1, "answers");
     disk.tick().await;
     assert!(disk.taken().contains(&RELEASE.to_owned()));
-    disk.ten_minutes().await;
-    assert_eq!(disk.feed.searches(), 1, "not again");
+    assert_eq!(disk.flags().await, Value::Null, "answered");
+    assert_eq!(disk.engine.search_again().await.unwrap(), 0, "not again");
 }
 
 /// The Want `want_add` made, matched and missing.
@@ -328,7 +351,7 @@ async fn a_disk_is_looked_at_only_when_an_answer_is_needed() {
 
     disk.unmount(None);
     disk.age_looks(STANDS_TO_START.as_secs() - 60);
-    disk.ten_minutes().await;
+    disk.work(30).await;
     assert_eq!(disk.not_loaded().await, 0, "nobody asked");
     let (heat, _) = disk.wanted_heat().await;
     let search = || disk.engine.search_title(heat.clone());

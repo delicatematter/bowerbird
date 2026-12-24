@@ -30,7 +30,8 @@ use bowerbird_profiles::{Fit, Profiles, Rank, TrackerOrder};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Params, ToSql, params};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::tag;
 use crate::warning;
@@ -7379,8 +7380,25 @@ pub(crate) struct TitleRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_file_id: Option<MediaFileId>,
     /// Each flag set, with the Parts it is about: never none.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "read_flags",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub flags: BTreeMap<TitleFlag, BTreeSet<PartId>>,
+}
+
+/// An older build stored two flags that are one now: it is about the Parts of both.
+fn read_flags<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<TitleFlag, BTreeSet<PartId>>, D::Error> {
+    let stored = BTreeMap::<String, BTreeSet<PartId>>::deserialize(deserializer)?;
+    let mut flags = BTreeMap::<TitleFlag, BTreeSet<PartId>>::new();
+    for (flag, parts) in stored {
+        let flag = flag.parse().map_err(D::Error::custom)?;
+        flags.entry(flag).or_default().extend(parts);
+    }
+    Ok(flags)
 }
 
 impl TitleRecord {
@@ -7485,8 +7503,8 @@ pub fn flagged(
 ) -> Result<Vec<(TitleId, BTreeSet<PartId>)>, StoreError> {
     let titles = title_records_where(
         connection,
-        "json_extract(body, '$.flags.' || ?1) IS NOT NULL ORDER BY id",
-        [flag.as_str()],
+        "json_extract(body, '$.flags') IS NOT NULL ORDER BY id",
+        [],
     )?;
     Ok((titles.into_iter())
         .filter_map(|mut title| Some((title.id, title.flags.remove(&flag)?)))

@@ -1549,7 +1549,7 @@ async fn a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_bring
             assert_eq!(offered.feed.searches(), 2, "{case}: searched at once");
             offered.round().await;
             assert_eq!(offered.feed.searches(), 2, "{case}: once");
-            let flags = json!(["needs_upgrading"]);
+            let flags = json!(["search_again"]);
             assert_eq!(offered.flags().await, flags, "{case}: flagged");
             assert_eq!(offered.replaced(), [], "{case}: nothing else");
             assert_eq!(offered.client.removed(), [], "{case}: nothing else");
