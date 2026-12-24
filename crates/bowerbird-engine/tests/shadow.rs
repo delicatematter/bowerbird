@@ -496,6 +496,48 @@ async fn search_now_on_a_show_in_shadow_covers_the_episodes_with_a_choice() {
     assert_eq!(running, better, "{jobs}");
 }
 
+/// BEHAVIORS.md 5.10: Search in Organize Library asks the Trackers for a choice too, in the Task it
+/// queues, and leaves a pick alone.
+#[tokio::test(start_paused = true)]
+async fn a_search_of_many_titles_covers_a_waiting_shadow_choice_but_no_pick() {
+    for picked in [false, true] {
+        let h = Harness::shadow(false);
+        let start = now();
+        let (want, _) = h
+            .matched_film("Dune", 2021, "uhd", PartState::Missing, None)
+            .await;
+        h.run(start).await;
+        if picked {
+            h.publish(&[HD]);
+            let pick = json!({ "want_id": want.id, "release_name": HD });
+            h.call("want_search", pick).await;
+            h.run(start + MINUTE).await;
+        } else {
+            h.feed(&[HD], start + MINUTE).await;
+        }
+        h.tracker.find(vec![release_from("tracker", CHOSEN)]);
+        let before = h.tracker.searches();
+        let title_ids = vec![want.title.id.clone()];
+        let searching = h.engine.searching_titles(title_ids.clone()).await.unwrap();
+        let covered = if picked { Vec::new() } else { title_ids };
+        assert_eq!(searching, covered, "picked {picked}: listed");
+
+        // As one queued before the pick would run.
+        let queued = vec![want.title.id.clone()];
+        let queued = h.engine.queue_searches(queued, bowerbird_engine::OWN);
+        assert_eq!(queued.await.unwrap(), 1);
+        h.work(30).await;
+        assert_eq!(h.tracker.searches() - before, covered.len());
+        let tasks = h.call("task_list", json!({})).await;
+        assert_eq!(tasks["total"], 1, "one Task a Title: {tasks}");
+        assert_eq!(tasks["items"][0]["state"], "done", "{tasks}");
+        let job = h.newest_job().await;
+        let holds = if picked { HD } else { CHOSEN };
+        assert_eq!(job["job"]["release_name"], holds, "{job}");
+        assert_eq!(h.taken(), NOTHING);
+    }
+}
+
 /// BEHAVIORS.md 4.9: a pick holds its own episodes alone. The rest of the season still gives
 /// way to better Releases.
 #[tokio::test(start_paused = true)]
