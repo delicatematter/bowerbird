@@ -16,8 +16,9 @@ use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, IndexerProtocol,
 };
-use bowerbird_core::{Event, PartState, RefusalCause};
+use bowerbird_core::{Event, PartState, RefusalCause, TitleFlag};
 use bowerbird_engine::MustFinish;
+use bowerbird_wants::want;
 use common::{GB, Rig, World, levels, now, release_gb};
 use serde_json::{Value, json};
 
@@ -110,7 +111,7 @@ impl Downloading {
         let part = self.part.clone();
         self.store
             .call(move |c| {
-                bowerbird_wants::want::set_part_state(c, &part, PartState::Available)?;
+                want::set_part_state(c, &part, PartState::Available)?;
                 let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
                 common::hold(c, &part, "films", path, 4 * GB, quality)?;
                 Ok(())
@@ -172,7 +173,7 @@ async fn a_feeds_better_release_replaces_only_a_download_its_tracker_lets_go() {
         } else {
             assert_eq!(d.taken(), [FIRST], "{case}");
             assert_eq!(d.client.removed(), [], "{case}");
-            assert_eq!(d.flags().await, json!(["needs_upgrading"]), "{case}");
+            assert_eq!(d.flags().await, json!(["search_again"]), "{case}");
         }
     }
 }
@@ -186,8 +187,8 @@ async fn a_flagged_title_is_searched_once_its_download_is_placed() {
     d.tracker.find(vec![release_gb(BETTER, 8)]);
 
     let searches = d.tracker.searches();
-    assert_eq!(d.engine.search_flagged().await.unwrap(), 0, "running");
-    assert_eq!(d.flags().await, json!(["needs_upgrading"]), "running");
+    assert_eq!(d.engine.search_again().await.unwrap(), 0, "running");
+    assert_eq!(d.flags().await, json!(["search_again"]), "running");
 
     let path = PathBuf::from(format!("/downloads/{FIRST}.mkv"));
     let bytes = 8 * GB;
@@ -198,11 +199,11 @@ async fn a_flagged_title_is_searched_once_its_download_is_placed() {
     assert_eq!(d.taken(), [FIRST], "placed: nothing before the Schedule");
     assert_eq!(d.tracker.searches(), searches, "placed: not searched");
 
-    assert_eq!(d.engine.search_flagged().await.unwrap(), 1, "the Schedule");
+    assert_eq!(d.engine.search_again().await.unwrap(), 1, "the Schedule");
     d.tick().await;
     assert_eq!(d.taken(), [FIRST, BETTER], "the Schedule");
     assert_eq!(d.flags().await, Value::Null, "the Schedule");
-    assert_eq!(d.engine.search_flagged().await.unwrap(), 0, "a day later");
+    assert_eq!(d.engine.search_again().await.unwrap(), 0, "a day later");
 }
 
 /// The flag stays while any Tracker asked is down, so the next run searches again and takes the
@@ -223,18 +224,43 @@ async fn a_flag_stays_until_every_tracker_asked_has_answered() {
         lost.find(vec![release_gb(BETTER, 8)]);
         *lost.down.lock().unwrap() = true;
         for run in 1..=2 {
-            assert_eq!(d.engine.search_flagged().await.unwrap(), 1, "{case}: {run}");
+            assert_eq!(d.engine.search_again().await.unwrap(), 1, "{case}: {run}");
             d.tick().await;
             assert_eq!(d.taken(), [FIRST], "{case}: {run}");
-            assert_eq!(d.flags().await, json!(["needs_upgrading"]), "{case}: {run}");
+            assert_eq!(d.flags().await, json!(["search_again"]), "{case}: {run}");
         }
 
         *lost.down.lock().unwrap() = false;
-        assert_eq!(d.engine.search_flagged().await.unwrap(), 1, "{case}: back");
+        assert_eq!(d.engine.search_again().await.unwrap(), 1, "{case}: back");
         d.tick().await;
         assert_eq!(d.taken(), [FIRST, BETTER], "{case}: back");
         assert_eq!(d.flags().await, Value::Null, "{case}: back");
     }
+}
+
+/// An older build stored two flags: each reads as the one there is now, about the Parts of both.
+#[tokio::test]
+async fn the_flags_an_older_build_stored_are_searched_again() {
+    let d = Downloading::new(None, 8, 0.0, false).await;
+    let part = d.part.clone();
+    let stored = json!({ "needs_upgrading": [part], "search_when_loaded": [PartId::generate()] });
+    let title_id = d.title_id.clone();
+    (d.store)
+        .call(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.flags', json(?2)) WHERE id = ?1",
+                (&title_id, stored.to_string()),
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(d.flags().await, json!(["search_again"]));
+    let flagged = (d.store).call(|c| want::flagged(c, TitleFlag::SearchAgain));
+    let [(_, parts)] = &flagged.await.unwrap()[..] else {
+        panic!("one Title is flagged");
+    };
+    assert!(parts.len() == 2 && parts.contains(&d.part), "{parts:?}");
 }
 
 /// One with a Feed alone is not asked, so the flag does not wait for it, and it starts no search.
@@ -253,9 +279,9 @@ async fn a_flag_waits_for_no_tracker_without_a_search() {
     (d.client).complete(&id(1), vec![DownloadFile { path, bytes }]);
     d.tick().await;
     d.tick().await;
-    assert_eq!(d.flags().await, json!(["needs_upgrading"]));
+    assert_eq!(d.flags().await, json!(["search_again"]));
 
-    assert_eq!(d.engine.search_flagged().await.unwrap(), 1);
+    assert_eq!(d.engine.search_again().await.unwrap(), 1);
     d.tick().await;
     assert_eq!(d.flags().await, Value::Null);
     assert_eq!(feed_only.searches(), 0);
@@ -273,7 +299,7 @@ async fn a_ruled_out_download_past_the_share_finishes() {
             d.tick().await;
         }
         assert_eq!(d.taken(), taken, "{done_gb} GB down");
-        let kept = d.flags().await == json!(["needs_upgrading"]);
+        let kept = d.flags().await == json!(["search_again"]);
         assert_eq!(kept, taken.len() == 1, "{done_gb} GB down");
     }
 }

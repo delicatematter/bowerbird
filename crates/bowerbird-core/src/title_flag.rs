@@ -4,12 +4,8 @@ text_enum! {
     /// What Bowerbird keeps in mind about a Title for later.
     #[derive(PartialOrd, Ord)]
     pub enum TitleFlag ("title flag") {
-        /// A better Release came while a download had to finish, or the Profile rules out the
-        /// running one and nothing else fits: the `needs_upgrading` Schedule searches again once
-        /// it is done.
-        NeedsUpgrading = "needs_upgrading",
-        /// Something it wants was passed over while its Media path was not loaded: it is
-        /// searched for once the Media path is.
-        SearchWhenLoaded = "search_when_loaded",
+        /// What is wanted had to wait for a download to finish or for a Media path to be loaded:
+        /// the `search_again` Schedule searches for it once it can be.
+        SearchAgain = "search_again" (was "needs_upgrading", "search_when_loaded"),
     }
 }

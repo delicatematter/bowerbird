@@ -33,8 +33,8 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
         waits_at_launch: false,
     },
     ScheduleDefault {
-        name: ScheduleName::NeedsUpgrading,
-        description: "Searches again once a download to be replaced is done.",
+        name: ScheduleName::SearchAgain,
+        description: "Searches again once a download ends or a disk is back.",
         on: true,
         when: Span::days(1),
         follows: None,

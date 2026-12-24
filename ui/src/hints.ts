@@ -72,7 +72,7 @@ export const HINTS: Record<string, string> = {
   "schedule.certificate": "Renews the certificate. On while Let's Encrypt is on.",
   "schedule.new_releases": "Checks each Tracker's newest Releases for what you want.",
   "schedule.library_scan": "Finds files added or removed outside Bowerbird.",
-  "schedule.needs_upgrading": "Searches again once a download to be replaced is done.",
+  "schedule.search_again": "Searches again once a download ends or a disk is back.",
   "schedule.stuck_downloads": "Cancels a stuck download and tries another Release.",
   "schedule.prowlarr_sync": "On while Prowlarr is connected.",
   "schedule.pruning": "Deletes old Activity and finished Jobs.",

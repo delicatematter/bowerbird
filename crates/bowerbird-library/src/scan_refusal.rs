@@ -225,21 +225,6 @@ const CHECK_PATH: &str = "check the Media path's path exists and Bowerbird may r
 /// The start of the hint on every refusal of a Media path that is not loaded.
 pub const CHECK_MOUNTED: &str = "check the Media path is mounted";
 
-/// The Media path is loaded: [`close`], if it was kept as not loaded. `None` if it was not.
-pub fn loaded_again(
-    connection: &mut Connection,
-    library: &Library,
-    media_path_id: &MediaPathId,
-) -> Result<Option<Vec<LoggedEvent>>, StoreError> {
-    let transaction = connection.transaction()?;
-    if !absent_by_refusal(&transaction, library)?.contains(media_path_id) {
-        return Ok(None);
-    }
-    let logged = close(&transaction, media_path_id)?;
-    transaction.commit()?;
-    Ok(Some(logged))
-}
-
 /// A scan of the Media path succeeded: closes its `scan_refused` Warning and drops its kept
 /// refusal, in the scan's transaction.
 pub(crate) fn close(

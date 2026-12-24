@@ -12,7 +12,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 | Schedule | Default | What it does |
 |---|---|---|
 | `new_releases` | 15m | reads every Tracker's Feed |
-| `needs_upgrading` | 1d | searches again for each Title flagged `needs_upgrading` whose Download is done |
+| `search_again` | 1d | searches again for each Title flagged `search_again` whose Download is done and whose Media path is loaded |
 | `stuck_downloads` | 1h | cancels each [stuck](downloads.md#a-stuck-download-is-canceled-by-a-schedule) Download |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
 | `title_refresh` | 1d | looks Titles up again |
@@ -79,7 +79,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 - `prowlarr_sync` changes nothing unless Prowlarr gives its whole list.
 - `title_refresh` keeps what is stored when a lookup fails.
 - `pruning` goes by age, and keeps the Events a Sink has not read.
-- `needs_upgrading` keeps its flag until every Tracker asked has answered ([downloads.md](downloads.md)).
+- `search_again` keeps its flag until every Tracker asked has answered ([downloads.md](downloads.md)).
 
 **Revisit if:** restarts come more often than every hour, so stuck Downloads are never canceled.
 

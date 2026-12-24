@@ -13,7 +13,7 @@ text_enum! {
         NewReleases = "new_releases" (was "feed_poll"),
         /// Only in what an older build stored: it is no Schedule now.
         MissingSearch = "missing_search",
-        NeedsUpgrading = "needs_upgrading",
+        SearchAgain = "search_again" (was "needs_upgrading"),
         StuckDownloads = "stuck_downloads",
         LibraryScan = "library_scan",
         TitleRefresh = "title_refresh",

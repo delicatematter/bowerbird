@@ -32,7 +32,7 @@ mod scan_refusal;
 pub mod testing;
 mod unmatched;
 
-pub use absent::{Absent, LOOK_AGAIN, Looks, STANDS, STANDS_TO_START, absent};
+pub use absent::{Absent, Looks, STANDS, STANDS_TO_START, absent};
 pub use bowerbird_wants::want::TitleSummary;
 pub use episode_matcher::file_numbers;
 pub use files_name::{FilesName, files_name};
@@ -57,7 +57,7 @@ pub use own_folders::{
     save_path_warning,
 };
 pub use scan_refusal::{
-    CHECK_MOUNTED, ScanRefusal, ScanRefusalCause, absent_by_refusal, loaded_again, refuse_absent,
+    CHECK_MOUNTED, ScanRefusal, ScanRefusalCause, absent_by_refusal, refuse_absent,
 };
 pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,

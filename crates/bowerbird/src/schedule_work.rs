@@ -27,7 +27,7 @@ pub fn works(
         ScheduleName::MissingSearch => {
             work(|_: Run| async { Err("no longer a Schedule".to_owned()) })
         }
-        ScheduleName::NeedsUpgrading => needs_upgrading(engine.clone()),
+        ScheduleName::SearchAgain => search_again(engine.clone()),
         ScheduleName::StuckDownloads => stuck_downloads(engine.clone()),
         ScheduleName::LibraryScan => library_scan(engine.clone()),
         ScheduleName::TitleRefresh => title_refresh(engine.clone()),
@@ -178,11 +178,11 @@ fn new_releases(e: Engine) -> Work {
     })
 }
 
-fn needs_upgrading(e: Engine) -> Work {
+fn search_again(e: Engine) -> Work {
     work(move |_: Run| {
         let engine = e.clone();
         async move {
-            let titles = engine.search_flagged().await.map_err(|e| e.to_string())?;
+            let titles = engine.search_again().await.map_err(|e| e.to_string())?;
             let said = format!("{} searched", count(titles, "Title"));
             Ok(Outcome::nothing_if(titles == 0, said))
         }

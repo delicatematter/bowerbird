@@ -298,11 +298,11 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Because:** Media paths sit on separate disks, so one lost mount must not stop the others. Deleting much of a library is a choice a person may make, and a file still there proves the disk is. Sonarr and Radarr upgrade by deleting the old file and importing one under a new name.
 **Revisit if:** a union filesystem with many branches loses one branch unnoticed.
 
-### Bowerbird goes on by itself once a Media path is loaded again
-**Chose:** the refusal and its Warning are the one record that a Media path is not loaded. The Engine looks again every 10 minutes, and at once after a start, at up to 10 recorded files (`Engine::look_again`). Once one is there, the Warning closes, a scan is queued, the Jobs waiting at Place run, and each Title flagged `search_when_loaded` is searched once.
-**Over:** waiting for the scan Schedule; a watch on the mount table.
-**Because:** no timer searches for what is missing, so a Release passed over would never come back by itself. A mount inside a container is not always announced to it. Looking only while one is not loaded lets idle disks sleep.
-**Revisit if:** a person needs a disk picked up faster than 10 minutes.
+### Only a scan looks again at a Media path that is not loaded
+**Chose:** the refusal and its Warning are the one record that a Media path is not loaded. Nothing looks at it again but a scan: one queued at each start (`Engine::scan_not_loaded`), the `library_scan` Schedule's, or one a person asks for. A scan that succeeds closes the Warning, and the Jobs waiting at Place run. Each Title passed over is flagged `search_again` and left to the Schedule of that name.
+**Over:** a timer that looks again every few minutes; a search at the moment the disk is back.
+**Because:** a disk that failed to mount seldom comes back without a restart. The scans run anyway, so a timer and a second way to search are code for a rare case.
+**Revisit if:** disks often come back while Bowerbird runs, and waiting for the next scan costs a person something.
 
 ### A file missing under a refusal is marked not found, and only counts read the mark
 **Chose:** a scan refused `missing` or `none_found` sets `not_found` on every live file; `unreadable` sets none. Any scan that is not refused clears every mark, and a file that follows elsewhere loses its own. `title_list` and `title_get` count a Title's marked files, and `media_path_list`'s `held` and the Library's bytes leave them out. No Part state, Want state, Warning or search reads the mark.
@@ -311,7 +311,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Revisit if:** something other than a scan finds files missing.
 
 ### A refused scan is a Warning about the Media path, kept until a scan succeeds
-**Chose:** a refusal raises one `scan_refused` Warning naming the Media path, with no answer. It is titled Media path not loaded, or Scan refused for an overlap or a failed scan. A scan that succeeds, or a look that finds the Media path loaded, closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and its path are kept in `library_scan_refusal` while the Warning is open, and `media_path_list` gives it beside the last good `last_scan`. The refusal is written under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
+**Chose:** a refusal raises one `scan_refused` Warning naming the Media path, with no answer. It is titled Media path not loaded, or Scan refused for an overlap or a failed scan. A scan that succeeds closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and its path are kept in `library_scan_refusal` while the Warning is open, and `media_path_list` gives it beside the last good `last_scan`. The refusal is written under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
 **Over:** a Warning per refused scan; an answer that closes it; a table of every refusal; the refusal in memory; its counts on the Warning itself.
 **Because:** a timed scan refuses an unmounted Media path at every interval, unseen until someone opens its Library tab. An answered Warning would come back at the next interval. After a restart the page still shows the refusal. Widening the Warning for one kind would change a type every page reads.
 

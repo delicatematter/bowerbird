@@ -351,12 +351,7 @@ pub(crate) fn give_to_pick(
             (&record.id, part_id),
         )?;
     }
-    want::clear_flag(
-        connection,
-        &record.title_id,
-        TitleFlag::NeedsUpgrading,
-        parts,
-    )?;
+    want::clear_flag(connection, &record.title_id, TitleFlag::SearchAgain, parts)?;
     Ok(())
 }
 
@@ -1290,7 +1285,7 @@ pub(crate) fn apply(
         && record.offered.is_empty()
         && answered_in_full(&transition.steps)
     {
-        let flag = TitleFlag::NeedsUpgrading;
+        let flag = TitleFlag::SearchAgain;
         want::clear_flag(transaction, &job.title_id, flag, &job.part_ids)?;
     }
     // Back in Search after a pick, it searches afresh rather than choose from nothing.
@@ -1377,7 +1372,7 @@ pub(crate) fn apply(
         want::clear_flag(
             transaction,
             &job.title_id,
-            TitleFlag::NeedsUpgrading,
+            TitleFlag::SearchAgain,
             &unplaced,
         )?;
     }
@@ -2908,7 +2903,7 @@ fn add_unknown(list: &mut Vec<Release>, releases: impl IntoIterator<Item = Relea
 
 /// Ended Jobs that placed and still hold `alternatives`: each is to be judged as a Feed's
 /// Release against what is now held, then forgotten ([`forget_alternatives`]). Those of one
-/// with a Part flagged [`TitleFlag::NeedsUpgrading`] are forgotten here: that search finds them.
+/// with a Part flagged [`TitleFlag::SearchAgain`] are forgotten here: that search finds them.
 pub(crate) fn left_alternatives(
     connection: &Connection,
 ) -> Result<Vec<(JobId, Vec<Release>)>, StoreError> {
@@ -2921,7 +2916,7 @@ pub(crate) fn left_alternatives(
     if left.is_empty() {
         return Ok(Vec::new());
     }
-    let flagged: HashSet<PartId> = (want::flagged(connection, TitleFlag::NeedsUpgrading)?)
+    let flagged: HashSet<PartId> = (want::flagged(connection, TitleFlag::SearchAgain)?)
         .into_iter()
         .flat_map(|(_, parts)| parts)
         .collect();

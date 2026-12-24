@@ -154,7 +154,6 @@ pub(crate) struct Inner {
     /// Media paths a placement found it may not write, for the probe loop to try again.
     probe_due: std::sync::Mutex<BTreeSet<MediaPathId>>,
     /// When each Media path that is not loaded was last looked at again.
-    pub(crate) looked_again: std::sync::Mutex<BTreeMap<MediaPathId, tokio::time::Instant>>,
     /// Held only for a moment, as `match_pacer`: every Want read waits for both. Only the
     /// worker's round takes from them, so one it found ready stays ready while it reads.
     search_pacer: Mutex<Pacer>,
@@ -781,7 +780,6 @@ impl Engine {
                 mode,
                 wake: Notify::new(),
                 probe_due: std::sync::Mutex::default(),
-                looked_again: std::sync::Mutex::default(),
                 tasks: Notify::new(),
                 task_handlers: crate::task_handlers::HANDLERS.to_vec(),
                 task_clock: crate::task::TaskClock::new(),
@@ -986,10 +984,10 @@ impl Engine {
             ..MediaPathProbes::default()
         };
         tokio::spawn(async move {
+            if let Err(error) = library.scan_not_loaded().await {
+                tracing::error!(%error, "scanning the Media paths not loaded");
+            }
             loop {
-                if let Err(error) = library.look_again().await {
-                    tracing::error!(%error, "looking again at Media paths not loaded");
-                }
                 library.probe_media_paths(&mut probes, probing).await;
                 if let Err(error) = library.close_media_paths_with_room().await {
                     tracing::error!(%error, "closing the Warnings of full Media paths");
@@ -1461,15 +1459,27 @@ impl Engine {
             .await
     }
 
-    /// Searches again for the Parts flagged [`TitleFlag::NeedsUpgrading`] whose Download is
-    /// done; [`job::apply`] takes the flag from them once every Tracker asked has answered. A
-    /// Title whose Trackers take no search now, or that no Media path takes, keeps it. Answers
+    /// Searches again for the Parts flagged [`TitleFlag::SearchAgain`] that no Download holds;
+    /// [`job::apply`] takes the flag from them once every Tracker asked has answered. A Title
+    /// whose Trackers take no search now, or whose Media path is not loaded, keeps it. Answers
     /// how many Titles it searches for.
-    pub async fn search_flagged(&self) -> Result<usize, StoreError> {
-        let flag = TitleFlag::NeedsUpgrading;
+    pub async fn search_again(&self) -> Result<usize, StoreError> {
+        let flag = TitleFlag::SearchAgain;
         let flagged = (self.inner.store).call(move |c| want::flagged(c, flag));
+        let flagged = flagged.await?;
+        if flagged.is_empty() {
+            return Ok(0);
+        }
+        // Left to `search_due`, which also asks the Trackers whose Feed is off.
+        let library = self.judged_library().await?;
+        let clock = self.search_clock(&library).await?;
+        let due: HashSet<PartId> = (library.missing.iter())
+            .filter(|w| clock.due(&w.part.id))
+            .map(|w| w.part.id.clone())
+            .collect();
         let mut searching = 0;
-        for (title_id, parts) in flagged.await? {
+        for (title_id, mut parts) in flagged {
+            parts.retain(|part| !due.contains(part));
             if self.not_searched(&title_id).await?.is_some() {
                 continue;
             }
@@ -5986,7 +5996,7 @@ impl Engine {
         // With the choice no longer taken, anything would hold all it holds.
         if judged.chosen.outcome != StepOutcome::Accepted {
             // Only a Download already found ruled out ([`Engine::replace_ruled_out`]).
-            if must_finish.is_some() || !self.needs_upgrading(job).await {
+            if must_finish.is_some() || !self.is_flagged(job).await {
                 return None;
             }
             let out = format!("{PROFILE_CHANGED}: {}", judged.chosen.reason);
@@ -6029,7 +6039,7 @@ impl Engine {
     }
 
     /// Keeps a Download past the share its Tracker makes it finish from, though `better`
-    /// would replace it, and flags its Title: the `needs_upgrading` Schedule searches again
+    /// would replace it, and flags its Title: the `search_again` Schedule searches
     /// once it is done. Said once per Download.
     async fn finish_first(
         &self,
@@ -6040,13 +6050,13 @@ impl Engine {
         why: &str,
     ) -> Option<Transition> {
         let (title_id, parts) = (job.title_id.clone(), unskipped(held.iter()));
-        let flag = TitleFlag::NeedsUpgrading;
+        let flag = TitleFlag::SearchAgain;
         let flagged = (self.inner.store).call(move |c| want::set_flag(c, &title_id, flag, &parts));
         match flagged.await {
             Ok(true) => {}
             Ok(false) => return None,
             Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "flagging a Title needs_upgrading");
+                tracing::warn!(job_id = %job.id, %error, "flagging a Title search_again");
                 return None;
             }
         }
@@ -6268,13 +6278,13 @@ impl Engine {
         let (title_id, flagged) = (title.id.clone(), wanted.clone());
         let written = (self.inner.store).call(move |c| {
             let transaction = c.transaction()?;
-            want::set_flag(&transaction, &title_id, TitleFlag::NeedsUpgrading, &flagged)?;
+            want::set_flag(&transaction, &title_id, TitleFlag::SearchAgain, &flagged)?;
             job::profile_checked(&transaction, &job_id, &release_id)?;
             transaction.commit()?;
             Ok(())
         });
         if let Err(error) = written.await {
-            tracing::warn!(job_id = %job.id, %error, "flagging a Title needs_upgrading");
+            tracing::warn!(job_id = %job.id, %error, "flagging a Title search_again");
         }
         let holding = (wanted.iter())
             .filter(|part| accepted.iter().any(|one| one.held.contains(part)))
@@ -6332,9 +6342,9 @@ impl Engine {
     }
 
     /// Whether one of the Job's Parts is flagged so.
-    async fn needs_upgrading(&self, job: &Job) -> bool {
+    async fn is_flagged(&self, job: &Job) -> bool {
         let (title_id, parts) = (job.title_id.clone(), job.part_ids.clone());
-        let flag = TitleFlag::NeedsUpgrading;
+        let flag = TitleFlag::SearchAgain;
         let flagged =
             (self.inner.store).call(move |c| want::is_flagged(c, &title_id, flag, &parts));
         flagged.await.unwrap_or_else(|error| {

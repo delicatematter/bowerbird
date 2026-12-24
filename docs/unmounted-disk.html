@@ -65,27 +65,27 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <h1>When a disk is not mounted</h1>
 <p>A Media path that is not loaded is a mistake, never a deletion. Until it is back, Bowerbird reads it, changes nothing there, and downloads nothing new for it.</p>
 <div class="day" tabindex="0" role="region" aria-label="One day with a disk gone">
-<svg viewBox="0 0 1080 356" role="img" aria-label="One day with a disk gone. Until the first check, all goes on. From then until the disk returns, scans mark nothing gone, no download starts, a finished download waits, deletes and replaces are refused, and one Warning is open. Within 10 minutes of its return, a scan runs, each film or show passed over is searched once, the download is placed and the Warning closes.">
+<svg viewBox="0 0 1080 356" role="img" aria-label="One day with a disk gone. Until the first check, all goes on. From then until the disk returns, scans mark nothing gone, no download starts, a finished download waits, deletes and replaces are refused, and one Warning is open. The first scan after its return finds the disk, the download is placed and the Warning closes. Each film or show passed over is searched by the next daily search_again run.">
 <path d="M160 30V356" class="tick"/><text x="160" y="20" class="when">Disk goes</text>
 <path d="M300 30V356" class="tick"/><text x="300" y="20" class="when">+15 min</text>
 <path d="M430 30V356" class="tick"/><text x="430" y="20" class="when">+1 h</text>
 <path d="M600 30V356" class="tick"/><text x="600" y="20" class="when">+6 h</text>
 <path d="M790 30V356" class="tick"/><text x="790" y="20" class="when">+24 h</text>
-<path d="M900 30V356" class="tick"/><text x="900" y="20" class="when">Within 10 min of its return</text>
+<path d="M900 30V356" class="tick"/><text x="900" y="20" class="when">First scan after its return</text>
 <text x="0" y="77" class="lane">Scan</text>
 <rect x="160" y="46" width="436" height="52" class="n"/>
 <text x="172" y="77" class="on-n main">Next one is due at +6 h</text>
 <rect x="600" y="46" width="296" height="52" class="h"/>
 <text x="612" y="68" class="on-h main">Runs every 6 hours</text><text x="612" y="85" class="on-h">Marks nothing gone</text>
 <rect x="900" y="46" width="176" height="52" class="g"/>
-<text x="912" y="77" class="on-g main">Runs at once</text>
+<text x="912" y="77" class="on-g main">Finds the disk</text>
 <text x="0" y="139" class="lane">Feeds, searches</text>
 <rect x="160" y="108" width="266" height="52" class="n"/>
 <text x="172" y="130" class="on-n main">Read as usual</text><text x="172" y="147" class="on-n">A download may start on the last answer</text>
 <rect x="430" y="108" width="466" height="52" class="h"/>
-<text x="442" y="130" class="on-h main">No download starts for this Media path</text><text x="442" y="147" class="on-h">Each film or show passed over is noted</text>
+<text x="442" y="130" class="on-h main">No download starts for this Media path</text><text x="442" y="147" class="on-h">Each film or show passed over is marked search_again</text>
 <rect x="900" y="108" width="176" height="52" class="g"/>
-<text x="912" y="130" class="on-g main">Each noted one</text><text x="912" y="147" class="on-g">is searched once</text>
+<text x="912" y="130" class="on-g main">Read as usual</text><text x="912" y="147" class="on-g">Marked: next daily search</text>
 <text x="0" y="201" class="lane">A download</text>
 <rect x="160" y="170" width="266" height="52" class="n"/>
 <text x="172" y="201" class="on-n main">Downloading</text>
@@ -102,7 +102,7 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <rect x="160" y="294" width="266" height="52" class="n"/>
 <text x="172" y="325" class="on-n main">None yet</text>
 <rect x="430" y="294" width="466" height="52" class="h"/>
-<text x="442" y="316" class="on-h main">One open Warning: Media path not loaded</text><text x="442" y="333" class="on-h">Raised by the first check that finds the disk gone</text>
+<text x="442" y="316" class="on-h main">One open Warning: Media path not loaded</text><text x="442" y="333" class="on-h">Raised by the first scan, placing or download start that finds the disk gone</text>
 <rect x="900" y="294" width="176" height="52" class="g"/>
 <text x="912" y="325" class="on-g main">Closed</text>
 </svg>
@@ -143,7 +143,7 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <tr><th scope="row">Files in the Media path</th><td>Never written, moved, replaced, deleted or marked gone</td></tr>
 <tr><th scope="row">Its films and shows</th><td>Still in the Library, their files read not found</td></tr>
 <tr><th scope="row">A request</th><td>Reads Not loaded</td></tr>
-<tr><th scope="row">A Release in a feed</th><td>Not taken; the film or show is noted</td></tr>
+<tr><th scope="row">A Release in a feed</th><td>Not taken; the film or show is marked <code>search_again</code></td></tr>
 <tr><th scope="row">A search a person or an agent asks for</th><td>Answers <code>not_loaded</code> and searches nothing</td></tr>
 <tr><th scope="row">A download already running</th><td>Finishes, then waits in the client</td></tr>
 <tr><th scope="row">Other Media paths</th><td>Work as usual</td></tr>
@@ -156,11 +156,10 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <table class="steps">
 <thead><tr><th scope="col">Step</th><th scope="col">What happens</th></tr></thead>
 <tbody>
-<tr><th scope="row">1</th><td>Within 10 minutes, a recorded file is found: the Media path is loaded</td></tr>
-<tr><th scope="row">2</th><td>The Warning closes</td></tr>
-<tr><th scope="row">3</th><td>The Media path is scanned</td></tr>
-<tr><th scope="row">4</th><td>Each download that waited is placed</td></tr>
-<tr><th scope="row">5</th><td>Each film or show noted is searched once</td></tr>
+<tr><th scope="row">1</th><td>The Media path is scanned: when Bowerbird starts, when <code>library_scan</code> is due (every 6 hours by default), or when a person presses Scan on the Warning. Nothing else looks at it again</td></tr>
+<tr><th scope="row">2</th><td>The scan finds a recorded file: the Media path is loaded, and the Warning closes</td></tr>
+<tr><th scope="row">3</th><td>Each download that waited is placed</td></tr>
+<tr><th scope="row">4</th><td>The next <code>search_again</code> run, once a day by default, searches for each film or show marked. The mark goes once every tracker asked has answered</td></tr>
 </tbody>
 </table>
 </section>
@@ -173,7 +172,7 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <tr><th scope="row">Loaded, and nothing asks</th><td>Nothing</td></tr>
 <tr><th scope="row">Loaded, and something asks</th><td>One file: the recorded file found last</td></tr>
 <tr><th scope="row">That file is not there</th><td>The other recorded files, until one is found</td></tr>
-<tr><th scope="row">Not loaded</th><td>The file found last and up to 10 others, every 10 minutes</td></tr>
+<tr><th scope="row">Not loaded</th><td>Nothing, until the next scan</td></tr>
 <tr><th scope="row">A scan</th><td>The whole Media path, every 6 hours by default</td></tr>
 </tbody>
 </table>
@@ -189,7 +188,7 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <tr><th scope="row">30 seconds, 1 hour, nothing while idle</th><td><code>a_disk_is_looked_at_only_when_an_answer_is_needed</code></td></tr>
 <tr><th scope="row">Right before the final name</th><td><code>a_disk_that_goes_during_the_copy_gives_the_file_no_final_name</code></td></tr>
 <tr><th scope="row">A finished download waits, then is placed</th><td><code>a_finished_download_waits_for_the_disk_and_is_placed_once_it_is_back</code></td></tr>
-<tr><th scope="row">No download starts; one search on return</th><td><code>a_title_passed_over_is_searched_once_when_its_disk_is_back</code></td></tr>
+<tr><th scope="row">No download starts; searched after the return</th><td><code>a_title_passed_over_is_searched_again_once_its_disk_is_back</code></td></tr>
 <tr><th scope="row">Deletes refused</th><td><code>an_absent_media_path_takes_no_removal_that_deletes</code></td></tr>
 <tr><th scope="row">Files read not found</th><td><code>a_missing_media_path_counts_its_files_not_found</code></td></tr>
 </tbody>
