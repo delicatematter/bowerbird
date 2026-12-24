@@ -30,7 +30,7 @@ pub struct Want {
     pub added_at: String,
 }
 
-/// A Want with what only `want_list` and `want_get` read: its last search and what its
+/// A Want with what only `title_list_wanted` and `title_read` read: its last search and what its
 /// Jobs saw.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct WantDetail {
@@ -851,7 +851,7 @@ impl PartActivity {
             },
             stuck,
             client: job.client.filter(|_| downloading && !in_queue),
-            // Only `want_list` and `want_get` judge the held file.
+            // Only `title_list_wanted` and `title_read` judge the held file.
             judged: Judged::GoodEnough,
             counts: true,
             gone: false,
@@ -1047,7 +1047,7 @@ impl WantState {
         Self::of(&without, progress) == Self::Available
     }
 
-    /// Its place in the order [`WantState::of`] reads them in, Canceled last: `want_list`
+    /// Its place in the order [`WantState::of`] reads them in, Canceled last: `title_list_wanted`
     /// sorts by it.
     pub fn rank(self) -> usize {
         self as usize

@@ -197,17 +197,23 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
         Screen {
             name: "Wants",
             // Matches Dune, so the per-Want reads run.
-            run: Run::Operation("want_list", json!({"name": "un"})),
+            run: Run::Operation("title_list_wanted", json!({"name": "un"})),
             walks: WANTS,
         },
         Screen {
             name: "Wants by release date",
-            run: Run::Operation("want_list", json!({"name": "un", "sort": "released"})),
+            run: Run::Operation(
+                "title_list_wanted",
+                json!({"name": "un", "sort": "released"}),
+            ),
             walks: WANTS,
         },
         Screen {
             name: "Wants by last search",
-            run: Run::Operation("want_list", json!({"name": "un", "sort": "attempted"})),
+            run: Run::Operation(
+                "title_list_wanted",
+                json!({"name": "un", "sort": "attempted"}),
+            ),
             walks: WANTS,
         },
         Screen {
@@ -267,14 +273,14 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
         Screen {
             name: "Title",
             run: Run::Operation(
-                "title_get",
+                "title_read",
                 json!({"title_id": title_id, "held_or_wanted": true}),
             ),
-            walks: &[],
+            walks: WANT,
         },
         Screen {
             name: "A Title's Want",
-            run: Run::Operation("want_get", json!({"want_id": want_id})),
+            run: Run::Operation("title_read", json!({"want_id": want_id})),
             walks: WANT,
         },
         Screen {

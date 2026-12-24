@@ -2,7 +2,7 @@
 import type { Title, TitleFile } from "./types";
 
 /**
- * want_add finds the Title by its ids; without them it is the Match panel's to settle.
+ * title_create finds the Title by its ids; without them it is the Match panel's to settle.
  * Here because Change match is the one tested gate; Want, Ask and Cancel share it.
  */
 export function isWantable(title: Title): boolean {

@@ -16,7 +16,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ### Titles, Parts, Wants and Warnings have their own crate
 **Chose:** `bowerbird-wants` holds their tables, reads, writes and operations, with Tags, the gauges and Retention. It sits above the store and below library, metadata, import and the engine. The store keeps the connection, the open checks and the event log.
 **Over:** keeping them in the store crate; putting them in the engine, which acts on them most.
-**Because:** library, metadata, import and the engine all write Wants, so the domain must sit below all of them. The cost: `want_add` cannot reach a Metadata source or the engine, so `AskAgainOf`, `MatchAtOf` and `Served` cross in as functions.
+**Because:** library, metadata, import and the engine all write Wants, so the domain must sit below all of them. The cost: `title_create` cannot reach a Metadata source or the engine, so `AskAgainOf`, `MatchAtOf` and `Served` cross in as functions.
 **Revisit if:** one area becomes the only writer of Wants.
 
 ### A served type with computed fields has a Record beside it
@@ -28,7 +28,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ## A Want's Scope over time
 
 ### Re-scoping reads the library's `media_file`
-**Chose:** `want::rescope` queries `media_file` to tell a skipped Part with a file (`available`) from one without.
+**Chose:** `want::apply_scope` queries `media_file` to tell a skipped Part with a file (`available`) from one without.
 **Over:** passing the answer in; a column on `part`.
 **Because:** one `EXISTS` is simpler, and the binary always creates the library area's tables.
 **Revisit if:** the wants area must run without the library area.
@@ -40,13 +40,13 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 **Revisit if:** a person can skip a single Part by hand; that needs a stored mark.
 
 ### A held Part outside the Scope is stored `skipped` and read `available`
-**Chose:** the stored state is the Want's: a held Part outside its Scope is `skipped`. The Library's reads (`title_get`, `title_list`'s counts, the episodes gauge) take a `skipped` Part with a live file as `available`.
+**Chose:** the stored state is the Want's: a held Part outside its Scope is `skipped`. The Library's reads (`title_read`, `title_list`'s counts, the episodes gauge) take a `skipped` Part with a live file as `available`.
 **Over:** storing it `available` and checking the Scope wherever a Want reads its Parts.
 **Because:** every Want reader already ignores `skipped` ([model.md](model.md#scope-is-stored-as-part-states)). The Library reads Part state in only three places: two through `held_state`, and the gauge, which repeats it in SQL. A cancel (`let_go`) stores a held Part `available`; that difference is intended.
 **Revisit if:** another Library read of Part state appears.
 
 ### A canceled Want keeps the Scope it had on its record
-**Chose:** a cancel writes the Scope before it to `WantRecord::canceled_scope`, which `want_get` serves as `ask_again`.
+**Chose:** a cancel writes the Scope before it to `WantRecord::canceled_scope`, which `title_read` serves as `ask_again`.
 **Over:** reading the newest `want_added` or `want_rescoped` Event with a Scope.
 **Because:** Retention prunes the Event log, so the way back would depend on the Want's age.
 **Revisit if:** a Want needs more of its past Scopes than the last one.
@@ -69,13 +69,13 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ## The state word
 
 ### No Tracker, Read-only, No place and file quality are served, never logged
-**Chose:** every Want read fills the facts the store holds: stuck Downloads and the client Warning. The reads for a page add what `want::Served` brings in from Config, the Probes and the engine's file judging, through `want::with_state`. Those reads are `want_list`, `want_get`, `want_add`, `title_list`, `title_get`, `title_search`, `title_lookup`, and `warning_list` and `warning_get` for `title_want`. Events keep the stored word.
+**Chose:** every Want read fills the facts the store holds: stuck Downloads and the client Warning. The reads for a page add what `want::Served` brings in from Config, the Probes and the engine's file judging, through `want::with_state`. Those reads are `title_list_wanted`, `title_create`, `title_list`, `title_read`, `metadata_search`, `metadata_lookup`, and `warning_list` and `warning_get` for `title_want`. Events keep the stored word.
 **Over:** filling them in `want::get`, which every Event and the engine also read.
 **Because:** the wants crate cannot see Trackers, Media paths, Probes or measured files, and only pages need these words. None of them changes a Part, so a logged word would go stale when Config or a Probe changes. The cost: a Library page of 60 held Titles takes 83 ms, against 75 ms when the files are not judged. Each Profile is compiled once a call (`want::JudgedOf` takes every Title at once).
 **Revisit if:** a reader of the log needs the word to say why nothing happens.
 
 ### A running upgrade shows in the word, not in the counts
-**Chose:** a held file's running upgrade reaches `WantState::of` as `WantFacts::upgrades`, read from its Job's Stage. Its Part stays counted as held, so `fulfill` and `want_list`'s filter keep the Want done.
+**Chose:** a held file's running upgrade reaches `WantState::of` as `WantFacts::upgrades`, read from its Job's Stage. Its Part stays counted as held, so `fulfill` and `title_list_wanted`'s filter keep the Want done.
 **Over:** counting the Part as downloading in `WantProgress`.
 **Because:** a done Want shows the working word while its upgrade runs, then Done again. Counting the Part would reopen the Want and log `want_changed` and `want_fulfilled` for every upgrade. `WantProgress` is also stored in Events and served.
 **Revisit if:** a page needs the number of files being upgraded.
@@ -105,7 +105,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 **Revisit if:** a card's word does not fit its time.
 
 ### The next search is foreseen at each read
-**Chose:** `Engine::search_starts` runs the search pacer forward, and reads when the queued staggered searches start (`missing_starts`), from now on each `want_list` and `want_get`. A season of one state counts as one search. It judges the held files of open Wants, and of done ones for a file off target.
+**Chose:** `Engine::search_starts` runs the search pacer forward, and reads when the queued staggered searches start (`missing_starts`), from now on each `title_list_wanted` and `title_read`. A season of one state counts as one search. It judges the held files of open Wants, and of done ones for a file off target.
 **Over:** the time a Part becomes due; a stored schedule.
 **Because:** at one search a minute a queue of hundreds takes hours, so a due time alone reads "now" long before the search. A stored time goes stale with every search and setting.
 **Revisit if:** the Wants page gets slow, or a Tracker without a Feed is common.
@@ -142,7 +142,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 **Because:** at 5,000 Titles of 1.7 KB bodies the count takes 7.5 ms, once per `profile_list`. An index would be written on every Title change to save that.
 **Revisit if:** `profile_list` is read on a hot path or the count passes 50 ms.
 
-### `want_list` works out every listed Want's state before paging
+### `title_list_wanted` works out every listed Want's state before paging
 **Chose:** read every Want whose name matches, done and canceled ones too, work out each state in Rust, then filter, count, sort and page.
 **Over:** a coarse state rank in SQL with `LIMIT`; reading done Wants only when `states` names Done and counting them from `done_at`.
 **Because:** the state needs facts SQL cannot see: Trackers, Probes, file quality. A fulfilled Want is `off_target` or `available` by its files' sizes, so a count from `done_at` would disagree with the rows. The cost: every call judges the files of the whole Library, as the next search's forecast already does.

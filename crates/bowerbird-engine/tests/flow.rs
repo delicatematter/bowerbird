@@ -738,7 +738,7 @@ async fn a_pending_want_says_when_its_match_is_due() {
     let mut ids = Vec::new();
     for name in ["Dune", "Arrival", "Sicario"] {
         let input = json!({"kind": "film", "name": name, "profile_id": "hd"});
-        let added = rig.call("want_add", input).await;
+        let added = rig.call("title_create", input).await;
         ids.push(added["id"].clone());
         if name == "Dune" {
             assert!(at(&added) >= before, "{added}");
@@ -746,7 +746,7 @@ async fn a_pending_want_says_when_its_match_is_due() {
         }
     }
     let due = async || -> [i64; 3] {
-        let listed = rig.call("want_list", json!({})).await;
+        let listed = rig.call("title_list_wanted", json!({})).await;
         let items = listed["items"].as_array().unwrap();
         let due: Vec<i64> = (ids.iter())
             .map(|id| at(items.iter().find(|want| want["id"] == *id).unwrap()))
@@ -762,7 +762,7 @@ async fn a_pending_want_says_when_its_match_is_due() {
     let [dune, arrival, sicario] = due().await;
     assert_eq!((arrival, sicario), (now + 60, now + 120), "Dune tried");
     assert!(dune > sicario, "Dune waits out its backoff: {dune}");
-    let got = rig.call("want_get", json!({"want_id": ids[1]})).await;
+    let got = rig.call("title_read", json!({"want_id": ids[1]})).await;
     assert_eq!(at(&got["want"]), now + 60, "Dune tried");
 }
 
@@ -1505,7 +1505,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
     assert_eq!(state, WantState::MayReturn, "the show may get more");
 }
 
-/// `want_add` with the Tag `daily` gives the show that Tag as a person's, and its first search
+/// `title_create` with the Tag `daily` gives the show that Tag as a person's, and its first search
 /// asks for each episode by air date, never for the season. Each takes the Release dated
 /// that day, though the stand-in Tracker answers both dates to each search.
 #[tokio::test(start_paused = true)]
@@ -1525,7 +1525,7 @@ async fn a_show_added_tagged_daily_takes_the_release_dated_each_air_date() {
         "kind": "show", "name": "Night Desk Tonight", "year": 2019, "profile_id": "hd",
         "tags": ["daily"],
     });
-    let added = h.call("want_add", input).await;
+    let added = h.call("title_create", input).await;
     let title_id: TitleId = serde_json::from_value(added["title"]["id"].clone()).unwrap();
     let tags = (h.store).call(move |c| bowerbird_wants::tag::list(c, &title_id));
     let tags = tags.await.unwrap();
@@ -1728,10 +1728,10 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
     h.call("warning_dismiss", dismiss).await;
     assert_eq!(shown(&h).await, 0, "dismissed");
     h.finds(indexers(vec![sized(next, 7 * GB)]));
-    h.call("release_list", json!({ "title_id": title_id }))
+    h.call("title_list_releases", json!({ "title_id": title_id }))
         .await;
     let pick = json!({ "title_id": title_id, "release_name": next });
-    h.call("want_search", pick).await;
+    h.call("title_set_pick", pick).await;
     h.engine.tick().await.unwrap();
     h.complete(2, movie());
     h.engine.tick().await.unwrap();
@@ -1753,7 +1753,7 @@ fn three_trackers_down(down: usize) -> Arc<Indexers> {
     common::indexers(all)
 }
 
-/// A search that asked no Indexer says so, not that nothing was on offer, in `want_get`
+/// A search that asked no Indexer says so, not that nothing was on offer, in `title_read`
 /// and as the reason `job_list` gives for the failed Job. A Tracker that failed is
 /// not counted as asked.
 #[tokio::test]
@@ -1773,7 +1773,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
         let jobs = h.engine.search(want_id.clone()).await.unwrap();
         h.engine.tick().await.unwrap();
 
-        let answer = h.call("want_get", json!({ "want_id": want_id })).await;
+        let answer = h.call("title_read", json!({ "want_id": want_id })).await;
         let missed = &answer["want"]["missed"][0];
         assert_eq!(missed["releases"], 0, "{answer}");
         assert_eq!(missed["asked"], asked, "{answer}");
@@ -1790,7 +1790,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
     }
 }
 
-/// BEHAVIORS.md 7.3: a search that takes nothing leaves the film missing, and `want_get`
+/// BEHAVIORS.md 7.3: a search that takes nothing leaves the film missing, and `title_read`
 /// says how many Releases there were, why they were turned down, and what the best lacked.
 #[tokio::test]
 async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
@@ -1807,7 +1807,7 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
 
     let state = h.part_state(&want.id).await;
     assert_eq!(state, PartState::Missing, "still looked for");
-    let answer = h.call("want_get", json!({ "want_id": want.id })).await;
+    let answer = h.call("title_read", json!({ "want_id": want.id })).await;
     assert_eq!(answer["want"]["state"], "missing", "{answer}");
     let missed = &answer["want"]["missed"][0];
     assert_eq!(missed["releases"], 2, "{answer}");
@@ -1823,9 +1823,9 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
     );
 }
 
-/// With no Indexer, `want_search` starts no Job and says why, and `want_add`,
-/// `want_list` and `want_get` say it before any search; with one, none of them does once
-/// the Want is matched. Before, `want_add` says `not_matched`.
+/// With no Indexer, `title_search` starts no Job and says why, and `title_create`,
+/// `title_list_wanted` and `title_read` say it before any search; with one, none of them does once
+/// the Want is matched. Before, `title_create` says `not_matched`.
 #[tokio::test]
 async fn with_no_tracker_operations_say_why_nothing_is_searched() {
     for (indexers, why) in [
@@ -1855,7 +1855,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
         .unwrap();
         let call = async |name: &str, input: Value| common::call(&registry, name, input).await;
         let input = json!({"kind": "film", "name": "Arrival", "profile_id": "hd"});
-        let added = call("want_add", input).await;
+        let added = call("title_create", input).await;
         let before_match = if why.is_null() {
             json!("not_matched")
         } else {
@@ -1864,16 +1864,16 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
         assert_eq!(added["not_searched"], before_match, "{added}");
 
         let want_id = h.matched_want().await;
-        let got = call("want_get", json!({ "want_id": want_id })).await;
+        let got = call("title_read", json!({ "want_id": want_id })).await;
         assert_eq!(got["want"]["not_searched"], why, "{got}");
-        let listed = call("want_list", json!({})).await;
+        let listed = call("title_list_wanted", json!({})).await;
         let mut matched = (listed["items"].as_array().unwrap().iter())
             .filter(|want| want["matched"] == true)
             .peekable();
         assert!(matched.peek().is_some(), "{listed}");
         assert!(matched.all(|want| want["not_searched"] == why), "{listed}");
 
-        let searched = call("want_search", json!({ "want_id": want_id })).await;
+        let searched = call("title_search", json!({ "title_id": got["title"]["id"] })).await;
         assert_eq!(searched["not_searched"], why, "{searched}");
         let jobs = call("job_list", json!({})).await;
         assert_eq!(

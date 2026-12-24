@@ -1,4 +1,4 @@
-//! Ten episodes of one season. A search you ask for (`want_search`) or a new Profile asks for
+//! Ten episodes of one season. A search you ask for (`title_search`) or a new Profile asks for
 //! the season once, and what it leaves waits for a Feed (BEHAVIORS.md 3.4).
 #![allow(
     clippy::unwrap_used,
@@ -141,7 +141,7 @@ async fn ten_held_episodes_wanting_better_are_one_season_search_once_asked_for()
     h.search_for(start, 6).await;
     assert_eq!(h.asked(), [], "not asked for");
 
-    h.call("want_search", json!({ "title_id": h.title_id }))
+    h.call("title_search", json!({ "title_id": h.title_id }))
         .await;
     h.search_for(start + 6 * HOUR, 6).await;
     assert_eq!(h.asked(), [(Some(1), None)]);
@@ -159,11 +159,11 @@ async fn episodes_a_season_search_leaves_wait_for_a_feed() {
         let h = if held {
             let h = Harness::new(MOST, "hd").await;
             let input = json!({ "title_id": h.title_id, "profile_id": "uhd" });
-            h.call("title_set", input).await;
+            h.call("title_set_profile", input).await;
             h
         } else {
             let h = Harness::missing(MOST).await;
-            h.call("want_search", json!({ "title_id": h.title_id }))
+            h.call("title_search", json!({ "title_id": h.title_id }))
                 .await;
             h
         };

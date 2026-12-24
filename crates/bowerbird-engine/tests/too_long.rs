@@ -153,7 +153,7 @@ const PAPER_HARBOR: &str = "Nora Quill - Paper Harbor (2018)/Nora Quill - Paper 
 
 /// Quill and Lantern (95 min) placed as Nora Quill: Paper Harbor (60 min listed). The Warning
 /// says both times; the file still holds its Part at its Level, Done, and no search starts.
-/// `title_get` serves it as `file_longer`. Dismissed, it stays so while its file stays as it
+/// `title_read` serves it as `file_longer`. Dismissed, it stays so while its file stays as it
 /// is. A file whose headers an older build stored, with no Warning then, warns at the next
 /// scan by the stored running time, without a second read.
 #[tokio::test(start_paused = true)]
@@ -171,7 +171,7 @@ async fn paper_harbor_holding_a_95_minute_film_warns_once_and_keeps_it() {
     );
     assert!(library.taken().is_empty(), "scanned: nothing searched");
     let input = json!({ "title_id": library.want.title.id });
-    let got = library.call("title_get", input).await;
+    let got = library.call("title_read", input).await;
     let served = &got["file_longer"][0];
     assert_eq!(served["paths"], json!([PAPER_HARBOR]), "served: {got:#}");
     assert_eq!(served["answers"], json!([]), "served");

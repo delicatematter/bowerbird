@@ -210,8 +210,10 @@ impl Library {
 
     /// Cancels the Want the answer made, as a person does on its page.
     async fn cancel(&self, answered: &Value) {
-        let input = json!({ "want_id": answered["want_id"] });
-        self.call("want_cancel", input).await;
+        let want = json!({ "want_id": answered["want_id"] });
+        let title = self.call("title_read", want).await["title"]["id"].clone();
+        self.call("title_cancel", json!({ "title_id": title }))
+            .await;
     }
 
     /// The open `file_incomplete`'s answers, its own Want and its Title's Want's state.
@@ -270,10 +272,10 @@ impl Library {
         self.tick().await;
     }
 
-    /// Its Locked and Profile, as `title_get` serves them.
+    /// Its Locked and Profile, as `title_read` serves them.
     async fn title(&self, title_id: &TitleId) -> (bool, Value) {
         let got = self
-            .call("title_get", json!({ "title_id": title_id }))
+            .call("title_read", json!({ "title_id": title_id }))
             .await;
         (
             got["title"]["locked"].as_bool().unwrap(),

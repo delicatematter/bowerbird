@@ -59,24 +59,24 @@ async fn the_relays_own_answers_read_as_the_own_keys_read_the_same_fixture() {
         json!({"kind": "show", "imdb_id": "tt9000001"}),
     ];
     for lookup in std::iter::once(&film).chain(&shows) {
-        let own = ok(&direct, "title_lookup", lookup.clone()).await;
-        let through = ok(&relayed, "title_lookup", lookup.clone()).await;
+        let own = ok(&direct, "metadata_lookup", lookup.clone()).await;
+        let through = ok(&relayed, "metadata_lookup", lookup.clone()).await;
         assert_eq!(through["title"], own["title"], "{lookup}");
     }
     let by_imdb = json!({"kind": "film", "imdb_id": "tt99300001"});
-    let by_imdb = ok(&relayed, "title_lookup", by_imdb).await;
-    let by_tmdb = ok(&relayed, "title_lookup", film).await;
+    let by_imdb = ok(&relayed, "metadata_lookup", by_imdb).await;
+    let by_tmdb = ok(&relayed, "metadata_lookup", film).await;
     assert_eq!(by_imdb["title"], by_tmdb["title"], "one film by either id");
 
     let search = |name| json!({"kind": "show", "name": name});
-    let own = ok(&direct, "title_search", search("Harbor Lights")).await;
+    let own = ok(&direct, "metadata_search", search("Harbor Lights")).await;
     assert!(!names_and_ids(&own).is_empty(), "{own}");
     for name in ["Harbor Lights", "  harbor   LIGHTS "] {
-        let through = ok(&relayed, "title_search", search(name)).await;
+        let through = ok(&relayed, "metadata_search", search(name)).await;
         assert_eq!(names_and_ids(&through), names_and_ids(&own), "{name}");
     }
     let films = json!({"kind": "film", "name": "Velvet Quarry", "year": 2021});
-    let found = ok(&relayed, "title_search", films).await;
+    let found = ok(&relayed, "metadata_search", films).await;
     let ids: Vec<Value> = (names_and_ids(&found).into_iter())
         .map(|(_, ids)| ids["tmdb_id"].clone())
         .collect();
@@ -112,7 +112,7 @@ async fn a_blank_search_asks_nothing_and_a_year_not_of_4_digits_is_left_off() {
 
     let blank = json!({"name": " \t "});
     for app in [&direct, &relayed] {
-        let found = ok(app, "title_search", blank.clone()).await;
+        let found = ok(app, "metadata_search", blank.clone()).await;
         assert_eq!(found["titles"], json!([]), "{found}");
     }
     assert!(
@@ -125,15 +125,15 @@ async fn a_blank_search_asks_nothing_and_a_year_not_of_4_digits_is_left_off() {
     );
 
     let show = |year: Option<u16>| json!({"kind": "show", "name": "Harbor Lights", "year": year});
-    let own = ok(&direct, "title_search", show(None)).await;
+    let own = ok(&direct, "metadata_search", show(None)).await;
     assert!(!names_and_ids(&own).is_empty(), "{own}");
     for year in [0, 999, 12345] {
         for app in [&direct, &relayed] {
-            let found = ok(app, "title_search", show(Some(year))).await;
+            let found = ok(app, "metadata_search", show(Some(year))).await;
             assert_eq!(names_and_ids(&found), names_and_ids(&own), "{year}");
         }
         let film = json!({"kind": "film", "name": "Velvet Quarry", "year": year});
-        ok(&relayed, "title_search", film).await;
+        ok(&relayed, "metadata_search", film).await;
     }
     // Each search with its year left off is one URL, so the cache answers the repeats.
     let searched: Vec<String> = (relay.seen().into_iter())
@@ -167,21 +167,20 @@ async fn one_show_refresh_is_one_relay_call_where_the_relay_serves_its_own_paths
 
     let looked = ok(
         &app,
-        "title_lookup",
+        "metadata_lookup",
         json!({"kind": "show", "tvdb_id": 900001}),
     )
     .await;
     let added = json!({"kind": "show", "name": looked["title"]["name"],
         "ids": looked["title"]["ids"], "profile_id": "2160p-compressed"});
-    let added = ok(&app, "want_add", added).await;
-    let matched = json!({"want_id": added["id"], "tvdb_id": 900001});
-    let matched = ok(&app, "want_match", matched).await;
-    let title_id = matched["want"]["title"]["id"].clone();
+    let added = ok(&app, "title_create", added).await;
+    let title_id = added["title"]["id"].clone();
+    ok(&app, "title_refresh", json!({"title_id": title_id})).await;
     let before = relay.seen().len();
     ok(&app, "title_refresh", json!({"title_id": title_id})).await;
     let refresh = relay.seen().split_off(before);
     assert_eq!(refresh.len(), 1, "{refresh:#?}");
-    let held = ok(&app, "title_get", json!({"title_id": title_id})).await;
+    let held = ok(&app, "title_read", json!({"title_id": title_id})).await;
     assert_eq!(held["title"]["name"], looked["title"]["name"], "{held}");
 }
 
@@ -202,14 +201,14 @@ async fn an_unknown_id_is_not_found_and_an_answer_that_does_not_read_is_never_ke
         json!({"kind": "film", "tmdb_id": 900002}),
         json!({"kind": "show", "tvdb_id": 900002}),
     ] {
-        let missing = call(&app, "title_lookup", unknown.clone())
+        let missing = call(&app, "metadata_lookup", unknown.clone())
             .await
             .expect_err("the relay has no such Title");
         assert!(missing.contains("NotFound"), "{unknown}: {missing}");
     }
     let unreadable = json!({"kind": "film", "tmdb_id": UNREADABLE.parse::<u64>().expect("an id")});
     for asked in 1..=2 {
-        let failed = call(&app, "title_lookup", unreadable.clone())
+        let failed = call(&app, "metadata_lookup", unreadable.clone())
             .await
             .expect_err("no answer reads");
         assert!(failed.contains("Unavailable"), "{failed}");

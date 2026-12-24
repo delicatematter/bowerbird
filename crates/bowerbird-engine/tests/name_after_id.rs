@@ -60,7 +60,7 @@ async fn a_film_not_found_by_id_is_found_by_name() {
     let rig = Rig::new(hd(), &tracker);
     let title_id = wanted(&rig).await;
     let listed = rig
-        .call("release_list", json!({"title_id": title_id}))
+        .call("title_list_releases", json!({"title_id": title_id}))
         .await;
     assert_eq!(
         listed["terms"],

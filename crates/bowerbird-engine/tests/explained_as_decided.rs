@@ -38,7 +38,7 @@ async fn agree(
     if let Some(season) = season {
         list["season"] = json!(season);
     }
-    let list = rig.call("release_list", list).await;
+    let list = rig.call("title_list_releases", list).await;
     rig.engine.tick_at(common::now()).await.unwrap();
     let jobs = rig.call("job_list", json!({})).await;
     let name = offered.name.as_str();

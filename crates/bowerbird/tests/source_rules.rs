@@ -280,7 +280,7 @@ fn rig_calls_are_found() {
     }
     for code in [
         "    async fn call_as(&self) {",
-        "    rig.call(\"title_get\", input).await;",
+        "    rig.call(\"title_read\", input).await;",
         "// fn call(",
         "    fn ticks() {",
     ] {
@@ -723,7 +723,7 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
         "Move to is refused in Shadow, at the plan and at each file's Task queued before a restart",
     ),
     (
-        "crates/bowerbird-engine/src/title_save.rs",
+        "crates/bowerbird-engine/src/title_update.rs",
         1,
         "deleting a season's files is refused, plan too",
     ),

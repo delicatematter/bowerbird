@@ -93,7 +93,7 @@ async fn searched(video: u64, feed: bool) -> (MediaFile, usize, usize) {
     let start = now();
     for at in (0..=2 * DAY).step_by(common::LOOK) {
         if !feed && at % DAY == 0 {
-            rig.call("want_search", ask.clone()).await;
+            rig.call("title_search", ask.clone()).await;
         }
         if feed && at == DAY {
             tracker.publish([release.clone()]);
@@ -171,7 +171,7 @@ async fn a_season_pack_names_each_adopted_episode_it_holds() {
         .await
         .unwrap();
     let ask = json!({ "title_id": show.title.id });
-    rig.call("want_search", ask).await;
+    rig.call("title_search", ask).await;
     let start = now();
     for at in (0..3_600).step_by(60) {
         rig.pace(start + at).await;
@@ -209,7 +209,7 @@ async fn the_tuner_judges_a_release_with_a_tracker_id_by_the_list_kept_for_it() 
     rig.engine.tick_at(now()).await.unwrap();
 
     let input = json!({ "title_id": title_id, "file_lists": true });
-    let got = rig.call("title_get", input).await;
+    let got = rig.call("title_read", input).await;
     assert_eq!(
         got["file_lists"],
         json!([{"release_id": release_id, "files": [{"path": "Film/film.nfo", "bytes": 5000}]}])
@@ -359,7 +359,7 @@ async fn a_release_chosen_by_its_size_is_not_taken_for_the_files_its_torrent_hol
             for at in (0..2 * DAY).step_by(common::LOOK) {
                 if at % DAY == 0 {
                     let ask = json!({ "title_id": show.title.id });
-                    rig.call("want_search", ask).await;
+                    rig.call("title_search", ask).await;
                 }
                 rig.pace(start + at).await;
             }

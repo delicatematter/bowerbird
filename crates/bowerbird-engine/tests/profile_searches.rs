@@ -352,16 +352,16 @@ async fn a_restart_mid_search_runs_the_task_again_and_loses_no_search() {
     }
 }
 
-/// `title_set` for one Title is no Task: it starts its search at once and answers
+/// `title_set_profile` for one Title is no Task: it starts its search at once and answers
 /// before it runs.
 #[tokio::test(start_paused = true)]
-async fn title_set_searches_at_once_outside_the_queue() {
+async fn title_set_profile_searches_at_once_outside_the_queue() {
     let lib = Lib::new();
     let title_id = lib.film("Amber Field", 0).await;
 
     let set = lib
         .call(
-            "title_set",
+            "title_set_profile",
             json!({"title_id": title_id, "profile_id": "uhd"}),
         )
         .await;
@@ -447,7 +447,7 @@ async fn a_change_of_many_titles_with_its_searches_off_searches_nothing() {
     let profiled = lib.held("Amber Field", 0).await;
     let unlocked = lib.held_at("Birch Lane", 1, "720p").await;
     let lock = json!({"title_id": unlocked, "locked": true});
-    lib.call("title_set", lock).await;
+    lib.call("title_update", lock).await;
     let changes = json!([
         {"kind": "title.set_profile", "title_id": profiled, "profile_id": "uhd"},
         {"kind": "title.set_locked", "title_id": unlocked, "locked": false},
@@ -461,7 +461,7 @@ async fn a_change_of_many_titles_with_its_searches_off_searches_nothing() {
     assert_eq!(lib.states().await, ["done"; 2]);
     let title = |title_id: TitleId| {
         let lib = &lib;
-        async move { lib.call("title_get", json!({"title_id": title_id})).await["title"].clone() }
+        async move { lib.call("title_read", json!({"title_id": title_id})).await["title"].clone() }
     };
     assert_eq!(title(profiled).await["profile_id"], "uhd");
     assert_eq!(title(unlocked).await["locked"], false);
@@ -503,10 +503,10 @@ async fn a_search_of_many_titles_searches_each_once_and_only_for_a_person() {
     let met = lib.held("Amber Field", 0).await;
     let below = lib.held_at("Birch Lane", 1, "720p").await;
     let locked = lib.held_at("Cedar Point", 2, "720p").await;
-    lib.call("title_set", json!({"title_id": locked, "locked": true}))
+    lib.call("title_update", json!({"title_id": locked, "locked": true}))
         .await;
     let missing = lib.film("Dune Road", 3).await;
-    lib.call("title_set", json!({"title_id": missing, "locked": true}))
+    lib.call("title_update", json!({"title_id": missing, "locked": true}))
         .await;
     let changes: Vec<Value> = [met, below, locked, missing]
         .map(|title_id| json!({"kind": "title.search", "title_id": title_id}))
@@ -546,12 +546,12 @@ async fn a_search_of_many_titles_searches_each_once_and_only_for_a_person() {
     assert_eq!(lib.tracker.calls_for("Cedar Point"), 0);
 }
 
-/// A Profile change `title_set` refuses, here for a Title with no Want and no file. The
+/// A Profile change `title_set_profile` refuses, here for a Title with no Want and no file. The
 /// plan refuses it in the same words and counts no search. An older build planned no search
 /// and queued a Task that failed at its run. Asked for, it is answered refused, no Task is
 /// stored and no search starts (BEHAVIORS 8.39).
 #[tokio::test(start_paused = true)]
-async fn the_plan_and_the_queue_refuse_what_title_set_refuses_in_its_words() {
+async fn the_plan_and_the_queue_refuse_what_title_set_profile_refuses_in_its_words() {
     let lib = Lib::new();
     let heat = lib.store.call(|c| {
         let heat = want::title_for(c, Kind::Film, "Heat", Some(1995), &ExternalIds::default());
@@ -559,9 +559,12 @@ async fn the_plan_and_the_queue_refuse_what_title_set_refuses_in_its_words() {
     });
     let title_id = heat.await.unwrap();
     let input = json!({"title_id": title_id, "profile_id": "uhd"});
-    let refusal = common::try_call(&lib.registry, "title_set", input).await;
+    let refusal = common::try_call(&lib.registry, "title_set_profile", input).await;
     let refusal = refusal.unwrap_err().message;
-    assert!(refusal.contains("want_add"), "title_set: {refusal}");
+    assert!(
+        refusal.contains("title_create"),
+        "title_set_profile: {refusal}"
+    );
 
     let changes = set_uhd(&[title_id]);
     let planned = (lib.call("task_add", json!({"changes": changes, "plan": true}))).await;
@@ -589,8 +592,11 @@ async fn unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned()
     let mut titles = Vec::new();
     for n in 0..3 {
         let title_id = lib.held_at(&format!("Film {n}"), n, "720p").await;
-        lib.call("title_set", json!({"title_id": title_id, "locked": true}))
-            .await;
+        lib.call(
+            "title_update",
+            json!({"title_id": title_id, "locked": true}),
+        )
+        .await;
         titles.push(title_id);
     }
     assert_eq!(lib.jobs_made().await, 0, "Locked searches nothing");
@@ -611,7 +617,7 @@ async fn unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned()
     assert_eq!(lib.jobs_made().await, 3, "the searches the plan counted");
     assert_eq!(lib.tracker.calls().len(), 6, "two calls a Title, all gone");
     for title_id in &titles {
-        let got = lib.call("title_get", json!({"title_id": title_id})).await;
+        let got = lib.call("title_read", json!({"title_id": title_id})).await;
         assert_eq!(got["title"]["locked"], false);
     }
 }
@@ -662,7 +668,7 @@ async fn title_searches_keep_a_trackers_hourly_cap() {
 async fn a_held_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_no_second() {
     let lib = Lib::new();
     let locked = lib.held("Amber Field", 0).await;
-    lib.call("title_set", json!({"title_id": locked, "locked": true}))
+    lib.call("title_update", json!({"title_id": locked, "locked": true}))
         .await;
     let picked = lib.held("Birch Lane", 1).await;
     let id = picked.clone();

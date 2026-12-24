@@ -20,7 +20,7 @@ import { offersNewEpisodes } from "./scope";
 import { Segment, Segmented } from "./segmented";
 import { SettingLine } from "./setting-line";
 import { TableRow } from "./table-row";
-import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, TaskAddOutput, TitleLookupOutput, Unmatchable } from "./types";
+import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, TaskAddOutput, MetadataLookupOutput, Unmatchable } from "./types";
 import { countOf, HELD_ALREADY, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
 
 const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "35%", "210px"], narrow: ["44px", null, "52px", "82px", "66px", "26%", "148px"] };
@@ -430,8 +430,8 @@ function Matched({ row, match }: { row: MediaPathUnmatched; match: Match }) {
 function Seasons({ row, match, ask, busy, onAsk }: { row: MediaPathUnmatched; match: Match; ask: Ask; busy: boolean; onAsk: (ask: Ask) => void }) {
   const ids = match.title?.ids;
   const whole = useLoad(
-    `title_lookup:import:${JSON.stringify(ids)}`,
-    () => (ids ? call<TitleLookupOutput>("title_lookup", { kind: "show", ids }) : Promise.resolve(undefined)),
+    `metadata_lookup:import:${JSON.stringify(ids)}`,
+    () => (ids ? call<MetadataLookupOutput>("metadata_lookup", { kind: "show", ids }) : Promise.resolve(undefined)),
     false,
   );
   const known = whole.status === "ready" ? whole.value : undefined;

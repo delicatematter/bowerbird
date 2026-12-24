@@ -142,7 +142,7 @@ impl Operation for LibraryAdopt {
     const DESCRIPTION: &'static str = "Import a film or show a scan found, or say which one a \
         video file it could not match is: the files become that Title's, creating the Title if \
         the Library has none with these ids (or name and year). Pass the kind, name, year and ids \
-        of a title_search result. The Title is then wanted: a film, or a show's \
+        of a metadata_search result. The Title is then wanted: a film, or a show's \
         `seasons` and `new_episodes`. Never moves or renames a file, and searches for nothing.";
     type Input = LibraryAdoptInput;
     type Output = LibraryAdoptOutput;
@@ -419,7 +419,7 @@ fn picked(
     let name = input.name.trim();
     want::picked_title(connection, input.kind, name, input.year, &input.ids)?.ok_or_else(|| {
         StoreError::Conflict(format!(
-            "{name} was removed from the Library; want_add brings it back"
+            "{name} was removed from the Library; title_create brings it back"
         ))
     })
 }
@@ -916,7 +916,7 @@ impl Operation for LibraryIgnore {
                     if !media_file::titles_at(&transaction, media_path_id, &input.path)?.is_empty()
                     {
                         return Err(StoreError::Conflict(format!(
-                            "{} is a media file; title_remove takes it out of the Library",
+                            "{} is a media file; title_delete takes it out of the Library",
                             input.path
                         )));
                     }

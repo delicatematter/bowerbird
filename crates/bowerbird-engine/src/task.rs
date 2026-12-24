@@ -1971,8 +1971,8 @@ pub struct TaskAdd {
 impl Operation for TaskAdd {
     const NAME: &'static str = "task_add";
     const DESCRIPTION: &'static str = "Queue changes to Titles as Tasks, run in order: \
-        title.set_profile or title.set_locked (as title_set), file.move (title_move; a Task per file), \
-        title.remove (title_remove), file.replace, file.ignore, file.keep, or title.search (a person only). Each is planned now and refused as its operation would \
+        title.set_profile (as title_set_profile), title.set_locked, file.move (title_move; a Task per file), \
+        title.remove (title_delete), file.replace, file.ignore, file.keep, or title.search (a person only). Each is planned now and refused as its operation would \
         refuse it.";
     type Input = TaskAddInput;
     type Output = TaskAddOutput;
@@ -1987,7 +1987,7 @@ impl Operation for TaskAdd {
                 ErrorKind::Forbidden,
                 "a change of many Titles by an agent starts no search",
             )
-            .with_hint("title_set and want_search each search one Title"));
+            .with_hint("title_update and title_search each search one Title"));
         }
         let items = self
             .engine

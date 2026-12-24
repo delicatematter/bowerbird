@@ -24,7 +24,12 @@ async fn ok(app: &crate::App, name: &str, input: Value) -> Value {
 }
 
 async fn first_show(app: &crate::App, name: &str) -> Value {
-    let found = ok(app, "title_search", json!({"kind": "show", "name": name})).await;
+    let found = ok(
+        app,
+        "metadata_search",
+        json!({"kind": "show", "name": name}),
+    )
+    .await;
     found["titles"][0]["title"].clone()
 }
 
@@ -55,15 +60,13 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
     );
     let input = json!({"kind": "show", "name": show["name"], "year": show["year"],
         "ids": show["ids"], "profile_id": "2160p-compressed"});
-    let added = ok(&app, "want_add", input).await;
-    let matched = json!({"want_id": added["id"], "tvdb_id": 900001});
-    let matched = ok(&app, "want_match", matched).await;
-    assert_eq!(matched["want"]["matched"], true, "{matched}");
-    let title_id = matched["want"]["title"]["id"].clone();
+    let added = ok(&app, "title_create", input).await;
+    let title_id = added["title"]["id"].clone();
+    ok(&app, "title_refresh", json!({"title_id": title_id})).await;
 
     let got = ok(
         &app,
-        "title_get",
+        "title_read",
         json!({"title_id": title_id, "seasons": [1, 2]}),
     )
     .await;
@@ -112,7 +115,7 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let refused = call(
         &app,
-        "title_search",
+        "metadata_search",
         json!({"kind": "show", "name": "Copper Hollow"}),
     )
     .await

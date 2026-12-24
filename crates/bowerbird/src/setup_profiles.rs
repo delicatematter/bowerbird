@@ -116,7 +116,7 @@ mod tests {
     async fn older(dir: &Path, profile_id: &str, saved: &[(&str, &str)]) -> TitleId {
         let app = crate::onboarding_steps::app_with_a_media_path(dir).await;
         let film = json!({"kind": "film", "name": "A Film", "year": 2001, "profile_id": "any"});
-        let title_id = call(&app, "want_add", film).await["title"]["id"].clone();
+        let title_id = call(&app, "title_create", film).await["title"]["id"].clone();
         let title_id: TitleId = serde_json::from_value(title_id).expect("title id");
         let (id, profile) = (title_id.clone(), profile_id.to_owned());
         (app.store)
@@ -145,7 +145,7 @@ mod tests {
     /// The film's Profile, and every Profile's id, after a start.
     async fn after_a_start(dir: &Path, title_id: &TitleId) -> (String, Vec<String>) {
         let app = crate::app_in(dir);
-        let title = call(&app, "title_get", json!({"title_id": title_id})).await;
+        let title = call(&app, "title_read", json!({"title_id": title_id})).await;
         let library = call(&app, "config_list", json!({"kind": "library"})).await;
         assert_eq!(
             library["kinds"][0]["items"][0]["errors"],

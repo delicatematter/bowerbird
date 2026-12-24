@@ -120,10 +120,10 @@ impl Harness {
         )
         .unwrap();
         let input = json!({ "name": "Ember Cove", "local": true });
-        common::call(&registry, "title_search", input).await
+        common::call(&registry, "metadata_search", input).await
     }
 
-    /// `want_add` for season 2, episode 4 alone, under `profile`.
+    /// `title_create` for season 2, episode 4 alone, under `profile`.
     async fn ask_season_2(&self, profile: &str) -> Value {
         let ask = json!({
             "kind": "show",
@@ -136,7 +136,7 @@ impl Harness {
             },
             "profile_id": profile,
         });
-        self.call("want_add", ask).await
+        self.call("title_create", ask).await
     }
 
     /// The worker for a day from `start`.
@@ -149,7 +149,7 @@ impl Harness {
 
     async fn title(&self, title_id: &TitleId) -> Value {
         let input = json!({ "title_id": title_id, "seasons": [1, 2] });
-        self.call("title_get", input).await
+        self.call("title_read", input).await
     }
 
     /// The episode numbers every Job of the Title covered.
@@ -172,7 +172,7 @@ impl Harness {
         numbers.dedup();
         numbers
     }
-    /// What the Library reads of the held show: each episode's state on `title_get`, its
+    /// What the Library reads of the held show: each episode's state on `title_read`, its
     /// first season's held count, and its `title_list` row's.
     async fn library(&self, title_id: &TitleId) -> (Vec<(u64, String)>, Value, Value) {
         let title = self.title(title_id).await;
@@ -219,7 +219,7 @@ fn only_episode_4(queries: &[SearchQuery]) {
 }
 
 /// Asking one season of a held show takes that season alone: the held ones are not counted,
-/// judged or searched, and stay in the Library, on `title_get`, in their season's count and on
+/// judged or searched, and stay in the Library, on `title_read`, in their season's count and on
 /// the `title_list` row, once asked, matched, scanned and canceled. A canceled one
 /// serves no `want_state`, though its Want reads canceled. The cancel leaves the held
 /// episodes `available`, and asking again still takes that season alone.
@@ -234,7 +234,7 @@ async fn asking_one_season_of_a_held_show_takes_that_season_alone() {
     h.run_a_day(now()).await;
     assert_eq!(h.library(&title_id).await, held("missing"), "matched");
     let season_2_alone = async |step: &str| {
-        let got = h.call("want_get", json!({ "want_id": want_id })).await;
+        let got = h.call("title_read", json!({ "want_id": want_id })).await;
         let want = &got["want"];
         assert_eq!(want["matched"], true, "{step}: {want:#}");
         assert_eq!(want["state"], "missing", "{step}: {want:#}");
@@ -255,7 +255,8 @@ async fn asking_one_season_of_a_held_show_takes_that_season_alone() {
     h.engine.scan_library().await.unwrap().unwrap();
     assert_eq!(h.library(&title_id).await, held("missing"), "scanned");
 
-    h.call("want_cancel", json!({ "want_id": want_id })).await;
+    h.call("title_cancel", json!({ "title_id": title_id }))
+        .await;
     assert_eq!(h.library(&title_id).await, held("skipped"), "canceled");
     let title = h.title(&title_id).await;
     let listed = h.call("title_list", json!({})).await;
@@ -296,13 +297,13 @@ async fn picking_one_held_episode_asks_for_its_season_alone() {
     let name = "Ember.Cove.S01E02.2160p.WEB-DL-GRP";
     h.tracker.find(vec![common::release_from("tracker", name)]);
     let input = json!({ "title_id": title_id, "season": 1, "episode": 2 });
-    let listed = h.call("release_list", input).await;
+    let listed = h.call("title_list_releases", input).await;
     let row = (listed["releases"].as_array().unwrap().iter())
         .find(|row| row["name"] == name)
         .unwrap();
     assert_eq!(row["pickable"], true, "{listed:#}");
     let pick = json!({ "title_id": title_id, "release_name": name });
-    h.call("want_search", pick).await;
+    h.call("title_set_pick", pick).await;
 
     let title = h.title(&title_id).await;
     let want = &title["want"];
@@ -316,7 +317,7 @@ async fn picking_one_held_episode_asks_for_its_season_alone() {
 async fn an_ask_changes_the_profile_only_when_it_names_another_and_keeps_locked() {
     let (h, title_id) = Harness::new().await;
     let set = json!({ "title_id": title_id, "locked": true });
-    h.call("title_set", set).await;
+    h.call("title_update", set).await;
     // The first ask makes the Want.
     h.ask_season_2("one").await;
     for (profile, change) in [("one", None), ("two", Some("profile one → two"))] {
@@ -398,7 +399,8 @@ async fn an_import_asking_one_season_leaves_the_held_ones_in_the_library() {
     h.run_a_day(now()).await;
     h.run_a_day(now() + DAY).await;
     assert_eq!(h.tracker.searches(), 0, "the Import starts none");
-    h.call("want_search", json!({ "title_id": title_id })).await;
+    h.call("title_search", json!({ "title_id": title_id }))
+        .await;
     h.run_a_day(now() + 2 * DAY).await;
 
     let title = h.title(&title_id).await;
@@ -420,7 +422,7 @@ async fn a_scan_that_finds_a_season_not_asked_for_leaves_it_out_of_the_want() {
         "scope": { "selection": { "seasons": [] }, "future": true },
         "profile_id": "two",
     });
-    h.call("want_add", ask).await;
+    h.call("title_create", ask).await;
     h.run_a_day(now()).await;
     h.scan_season_1().await;
     h.run_a_day(now() + DAY).await;

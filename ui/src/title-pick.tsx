@@ -9,7 +9,7 @@ import { Modal } from "./modal";
 import { openingSeason, type PickAt } from "./release-pick";
 import { ReleasePicker, headWords, useReleaseList } from "./release-picker";
 import type { Picked } from "./title-draft";
-import type { DatedPart, ListedRelease, NotSearched, Part, Title, TitleGetOutput, WantSearchOutput } from "./types";
+import type { DatedPart, ListedRelease, NotSearched, Part, Title, TitleReadOutput, TitleSetPickOutput } from "./types";
 import { ATTEMPT_OUTCOME_LABEL, WANTED_LABEL, dotJoined, episodeCode, episodesLabel, isShow, seasonLabel, sizeTextLabel, withoutYear } from "./words";
 
 /**
@@ -64,7 +64,7 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
     }
     setRefused(undefined);
     void action.run(
-      () => call<WantSearchOutput>("want_search", { title_id: title.id, release_name: picked.name }),
+      () => call<TitleSetPickOutput>("title_set_pick", { title_id: title.id, release_name: picked.name }),
       (answer) => {
         if (answer.not_searched) return setRefused(answer.not_searched);
         onTaken?.(dotJoined([ATTEMPT_OUTCOME_LABEL.taken, answer.widened.length > 0 && `${WANTED_LABEL} ${episodesLabel(answer.widened)}`]));
@@ -136,17 +136,17 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
   );
 }
 
-/** A season `title_get` served without its Parts, read alone; nothing while `season` is undefined.
+/** A season `title_read` served without its Parts, read alone; nothing while `season` is undefined.
  *  Lives here, not in TitlePage, so TitlePick needs no page import. */
-export function useSeasonRead(titleId: string, season: number | undefined): Loaded<TitleGetOutput | undefined> {
+export function useSeasonRead(titleId: string, season: number | undefined): Loaded<TitleReadOutput | undefined> {
   return useLoad(
-    season === undefined ? "title_get:season:off" : `title_get:${titleId}:season:${season}`,
-    async () => (season === undefined ? undefined : call<TitleGetOutput>("title_get", { title_id: titleId, seasons: [season] })),
+    season === undefined ? "title_read:season:off" : `title_read:${titleId}:season:${season}`,
+    async () => (season === undefined ? undefined : call<TitleReadOutput>("title_read", { title_id: titleId, seasons: [season] })),
     (change, got) => !!got && touchesTitle(change, got),
   );
 }
 
 /** The Parts of `season` in a season read; none before it is in. */
-export function partsOf(read: TitleGetOutput | undefined, season: number | undefined): DatedPart[] {
+export function partsOf(read: TitleReadOutput | undefined, season: number | undefined): DatedPart[] {
   return read?.seasons.find((group) => group.season === season)?.parts ?? [];
 }

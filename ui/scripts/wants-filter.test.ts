@@ -8,7 +8,7 @@ const every: WantState[] = ["missing", "available", "canceled"];
 const read = (address: string) => filterOf(new URL(address, "http://x").searchParams, every);
 const states = (address: string) => statesOf(read(address).shown, every);
 
-test("the default list leaves want_list's default, which hides Done and Canceled", () => {
+test("the default list leaves title_list_wanted's default, which hides Done and Canceled", () => {
   assert.equal(states("/wants"), undefined);
   assert.equal(states("/wants?state=nonsense"), undefined);
 });

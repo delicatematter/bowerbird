@@ -132,14 +132,14 @@ async fn lib(wanted: bool) -> Lib {
 }
 
 impl Lib {
-    /// `title_set` of `change` on the film.
+    /// `title_update` of `change` on the film.
     async fn set(&self, mut change: Value) -> Value {
         change["title_id"] = json!(self.title);
-        self.call("title_set", change).await
+        self.call("title_update", change).await
     }
 
     async fn title(&self) -> Value {
-        self.call("title_get", json!({ "title_id": self.title }))
+        self.call("title_read", json!({ "title_id": self.title }))
             .await
     }
 
@@ -148,7 +148,7 @@ impl Lib {
         let listed = self.list().await;
         assert_eq!(row(&listed, name)["pickable"], true, "{listed:#}");
         let input = json!({"title_id": self.title, "release_name": name});
-        self.call("want_search", input).await
+        self.call("title_set_pick", input).await
     }
 
     /// [`Self::pick`], and its Download is sent.
@@ -170,7 +170,7 @@ impl Lib {
 
     async fn list(&self) -> Value {
         let input = json!({ "title_id": self.title });
-        self.call("release_list", input).await
+        self.call("title_list_releases", input).await
     }
 
     /// The first Download completes with `bytes` as its one video.
@@ -195,7 +195,7 @@ impl Lib {
     async fn cancel_download(&self) {
         let jobs = self.call("job_list", json!({ "state": "running" })).await;
         let job_id = jobs["items"][0]["id"].clone();
-        self.call("download_cancel", json!({ "job_id": job_id }))
+        self.call("title_cancel_download", json!({ "job_id": job_id }))
             .await;
     }
 
@@ -259,7 +259,7 @@ async fn a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_aske
     assert_eq!(lib.taken(), [LOW], "nothing replaces a pick");
 
     let input = json!({ "title_id": lib.title });
-    lib.call("want_search", input).await;
+    lib.call("title_search", input).await;
     lib.run(start + DAY).await;
     assert_eq!(
         lib.taken(),
@@ -316,14 +316,14 @@ async fn a_pick_that_ends_unplaced_leaves_the_held_file_as_it_was() {
         assert_eq!(state, PartState::Available, "{ends:?}");
         assert_eq!(upgradable, 1, "{ends:?}: a Feed may upgrade it");
         let states = json!({ "states": ["available", "may_return"] });
-        let wants = lib.call("want_list", states).await;
+        let wants = lib.call("title_list_wanted", states).await;
         let want = &wants["items"][0];
         assert_eq!(want["state"], "available", "{ends:?}: {wants:#}");
     }
 }
 
 /// A pick on a Locked film with no Want places, makes a Want and leaves it Locked; an agent's
-/// `want_add` naming another Release then picks again on that Want.
+/// `title_create` naming another Release then picks again on that Want.
 #[tokio::test(start_paused = true)]
 async fn a_pick_on_a_locked_title_with_no_want_makes_one_an_agent_picks_on_again() {
     let lib = lib(false).await;
@@ -355,7 +355,7 @@ async fn a_pick_on_a_locked_title_with_no_want_makes_one_an_agent_picks_on_again
         "ids": { "tmdb_id": TMDB },
         "release_name": HELD,
     });
-    let added = lib.call("want_add", add).await;
+    let added = lib.call("title_create", add).await;
     assert_eq!(added["existed"], true, "picked again: {added:#}");
     assert_eq!(added["picked"], true, "picked again: {added:#}");
 }
@@ -422,7 +422,7 @@ async fn a_list_held_at_a_time_before_the_file_judges_as_none_was_held() {
         None,
         "nothing betters the 1080p held"
     );
-    let input = bowerbird_engine::ReleaseListInput {
+    let input = bowerbird_engine::TitleListReleasesInput {
         title_id: Some(lib.title.clone()),
         kind: None,
         ids: ExternalIds::default(),
@@ -431,7 +431,7 @@ async fn a_list_held_at_a_time_before_the_file_judges_as_none_was_held() {
         season: None,
         episode: None,
     };
-    let then = lib.engine.release_list_held_at(input, now() - DAY).await;
+    let then = lib.engine.list_releases_held_at(input, now() - DAY).await;
     let then = serde_json::to_value(then.unwrap()).unwrap();
     assert_eq!(best(&then), Some(json!(HELD)), "{then:#}");
 }
@@ -488,7 +488,7 @@ async fn a_pick_being_placed_cannot_be_canceled_and_stays_picked() {
     }
     let jobs = lib.call("job_list", json!({ "state": "running" })).await;
     let input = json!({ "job_id": jobs["items"][0]["id"] });
-    let refused = lib.try_call("download_cancel", input).await;
+    let refused = lib.try_call("title_cancel_download", input).await;
     assert_eq!(refused.unwrap_err().message, want::MOVING);
     lib.tick().await;
     assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);

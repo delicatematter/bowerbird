@@ -24,7 +24,7 @@ pub struct MediaPathChoice {
     /// The placement rule that chose it; null unless `reason` is `rule`.
     pub rule: Option<PlacementRule>,
     /// Every Media path with a rule the Title matches, in order. A person may pick any of them
-    /// at want_add.
+    /// at title_create.
     pub matches: Vec<MediaPathId>,
 }
 
@@ -32,7 +32,7 @@ bowerbird_core::text_enum! {
     pub enum MediaPathReason ("media path reason") {
         /// The Title's files are in this Media path, so the rest go there too.
         AlreadyThere = "already_there",
-        /// Picked at want_add.
+        /// Picked at title_create.
         Picked = "picked",
         /// The first Media path with a placement rule the Title matches.
         Rule = "rule",
@@ -321,7 +321,7 @@ pub fn listed_under(
     choose(library, title, placed).map(|choice| choice.media_path_id)
 }
 
-/// The Media paths a person may pick for `title` at want_add, in the order offered: `choice`'s,
+/// The Media paths a person may pick for `title` at title_create, in the order offered: `choice`'s,
 /// its other matches, the rest in order. One whose every rule names the other Kind is left out.
 /// Only `choice`'s when the files are already there.
 pub fn offered(

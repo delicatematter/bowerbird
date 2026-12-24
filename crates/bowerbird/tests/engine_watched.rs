@@ -1,6 +1,6 @@
 //! BEHAVIORS.md 8.44 and 8.46: a pass over a stand-in Jellyfin's and
 //! Plex's watch history, stored as `watch_sync` stores it, and what `title_list` and
-//! `title_get` serve of it. The stand-in answers from `fixtures/engine_watched/hand-written/jellyfin` and
+//! `title_read` serve of it. The stand-in answers from `fixtures/engine_watched/hand-written/jellyfin` and
 //! `fixtures/engine_watched/hand-written/plex`.
 #![allow(
     clippy::unwrap_used,
@@ -206,7 +206,7 @@ impl Synced {
     }
 
     async fn watched(&self, id: &TitleId) -> Value {
-        let got = self.call("title_get", json!({"title_id": id})).await;
+        let got = self.call("title_read", json!({"title_id": id})).await;
         got["watched"].clone()
     }
 
@@ -287,7 +287,7 @@ async fn with_the_switch_off_a_pass_reads_nothing() {
     assert_eq!(synced.pass().await, None);
     assert_eq!(synced.calls.lock().unwrap().len(), 0, "no call to Jellyfin");
     let got = synced
-        .call("title_get", json!({"title_id": ids["Glass Harbor"]}))
+        .call("title_read", json!({"title_id": ids["Glass Harbor"]}))
         .await;
     assert_eq!(got["watched"], Value::Null);
 }

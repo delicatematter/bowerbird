@@ -196,7 +196,7 @@ impl Harness {
     }
 
     async fn state(&self, want_id: &WantId) -> Value {
-        let got = self.call("want_get", json!({ "want_id": want_id })).await;
+        let got = self.call("title_read", json!({ "want_id": want_id })).await;
         got["want"]["state"].clone()
     }
 
@@ -349,7 +349,7 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
     }
     assert_eq!(h.taken(), tried, "nothing added in Shadow");
     assert_eq!(h.fetched(), fetched, "nothing fetched in Shadow");
-    let got = h.call("want_get", json!({ "want_id": dune })).await;
+    let got = h.call("title_read", json!({ "want_id": dune })).await;
     assert_eq!(
         got["want"]["progress"]["available"], 1,
         "Dune placed: {got}"

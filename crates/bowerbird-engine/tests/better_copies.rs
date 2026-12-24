@@ -161,11 +161,11 @@ impl Harness {
         self.engine.tick_at(now).await.unwrap();
     }
 
-    /// `title_get`'s `level` and `wants_better` of the Title's one file, and whether
+    /// `title_read`'s `level` and `wants_better` of the Title's one file, and whether
     /// `title_list`'s `wants_better` lists it.
     async fn judged(&self, title_id: &TitleId) -> (Value, Value, bool) {
         let got = self
-            .call("title_get", json!({ "title_id": title_id }))
+            .call("title_read", json!({ "title_id": title_id }))
             .await;
         let listed = self
             .call("title_list", json!({ "wants_better": true }))
@@ -178,9 +178,9 @@ impl Harness {
         )
     }
 
-    /// `want_search` for the Title, as its page's Search now asks.
+    /// `title_search` for the Title, as its page's Search now asks.
     async fn ask(&self, title_id: &TitleId) -> Value {
-        self.call("want_search", json!({ "title_id": title_id }))
+        self.call("title_search", json!({ "title_id": title_id }))
             .await
     }
 
@@ -202,13 +202,13 @@ impl Harness {
         upgrade
     }
 
-    /// The film's word from `want_get`, `want_list` asked for nothing, `title_get` and
+    /// The film's word from `title_read`, `title_list_wanted` asked for nothing, `title_read` and
     /// `title_list`, in that order.
     async fn words(&self, want_id: &WantId, title_id: &TitleId) -> Vec<Value> {
-        let got = self.call("want_get", json!({ "want_id": want_id })).await;
-        let listed = self.call("want_list", json!({})).await;
+        let got = self.call("title_read", json!({ "want_id": want_id })).await;
+        let listed = self.call("title_list_wanted", json!({})).await;
         let title = self
-            .call("title_get", json!({ "title_id": title_id }))
+            .call("title_read", json!({ "title_id": title_id }))
             .await;
         let titles = self.call("title_list", json!({ "held": null })).await;
         let listed = (listed["items"].as_array().unwrap().iter())
@@ -314,7 +314,7 @@ async fn a_canceled_wants_running_upgrade_stops_and_its_held_file_stays() {
     let (_, title_id) = h.done_film().await;
     let upgrade = h.upgrading(&title_id, start, HIGHER).await;
     let input = json!({ "title_id": title_id });
-    let got = h.call("title_get", input.clone()).await;
+    let got = h.call("title_read", input.clone()).await;
     assert_eq!(got["downloads"][0]["stopping"], false, "upgrading");
     let file = |got: &Value| {
         let files = got["media_files"].as_array().unwrap();
@@ -323,14 +323,13 @@ async fn a_canceled_wants_running_upgrade_stops_and_its_held_file_stays() {
     };
     let held = file(&got);
 
-    h.call("want_cancel", json!({ "want_id": got["want"]["id"] }))
-        .await;
-    let got = h.call("title_get", input.clone()).await;
+    h.call("title_cancel", input.clone()).await;
+    let got = h.call("title_read", input.clone()).await;
     assert_eq!(got["downloads"][0]["stopping"], true, "canceled");
 
     h.pace(start + 2 * MINUTE).await;
     assert_eq!(h.client.removed(), [upgrade], "its Job stopped");
-    let got = h.call("title_get", input).await;
+    let got = h.call("title_read", input).await;
     assert_eq!(got["downloads"], json!([]));
     assert_eq!(file(&got), held, "the held file stays");
     let on_disk = h.path("films").join(held.1.as_str().unwrap());
@@ -469,14 +468,13 @@ async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_f
     let higher = "Copper.Street.S01E01.2160p.WEB-DL-GROUP";
     let upgrade = h.upgrading(&want.title.id, start, higher).await;
     let input = json!({ "title_id": want.title.id });
-    let got = h.call("title_get", input.clone()).await;
+    let got = h.call("title_read", input.clone()).await;
     assert_eq!(got["downloads"][0]["stopping"], false, "upgrading");
     assert_eq!(got["parts_available"], 2, "both held");
 
-    let scope = json!({"selection": {"seasons": [2]}, "future": false});
-    let rescope = json!({ "want_id": want.id, "scope": scope });
-    h.call("want_rescope", rescope).await;
-    let got = h.call("title_get", input.clone()).await;
+    let narrowed = json!({ "title_id": want.title.id, "seasons_unwanted": [1] });
+    h.call("title_update", narrowed).await;
+    let got = h.call("title_read", input.clone()).await;
     assert_eq!(
         got["downloads"][0]["stopping"], true,
         "narrowed past: {got}"
@@ -484,7 +482,7 @@ async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_f
 
     h.pace(start + 2 * MINUTE).await;
     assert_eq!(h.client.removed(), [upgrade], "its Job stopped");
-    let got = h.call("title_get", input).await;
+    let got = h.call("title_read", input).await;
     assert_eq!(got["downloads"], json!([]));
     assert_eq!(got["parts_available"], 2, "both still held: {got}");
     assert!(h.path("films").join(STREET).exists());
@@ -499,7 +497,7 @@ async fn a_done_film_off_target_reads_off_target_and_takes_one_on_target() {
     h.engine.follow(start).await;
     let (want_id, title_id) = h.done_film().await;
     let off = json!("off_target");
-    // Fulfilled, so `want_list`'s default leaves it out.
+    // Fulfilled, so `title_list_wanted`'s default leaves it out.
     let words = [off.clone(), Value::Null, off.clone(), off];
     assert_eq!(h.words(&want_id, &title_id).await, words);
     assert_eq!(h.judged(&title_id).await, (json!(2), json!(true), true));
@@ -510,11 +508,11 @@ async fn a_done_film_off_target_reads_off_target_and_takes_one_on_target() {
 }
 
 /// Open is vocabulary's, `want::is_open`. An Off target Want is fulfilled, so
-/// `want_list` lists it only under its own state, and `open` does not count it. The default
+/// `title_list_wanted` lists it only under its own state, and `open` does not count it. The default
 /// list's `total` and `open` are the sum of `by_state` over every state but available, canceled
 /// and off_target (BEHAVIORS 1.12).
 #[tokio::test(start_paused = true)]
-async fn want_list_leaves_out_an_off_target_want_unless_named() {
+async fn title_list_wanted_leaves_out_an_off_target_want_unless_named() {
     let h = Harness::new();
     h.engine.follow(now()).await;
     let (want_id, _) = h.done_film().await;
@@ -525,7 +523,7 @@ async fn want_list_leaves_out_an_off_target_want_unless_named() {
             .collect()
     };
 
-    let open = h.call("want_list", json!({})).await;
+    let open = h.call("title_list_wanted", json!({})).await;
     assert_eq!(names(&open), ["Copper Street"], "{open}");
     assert_eq!(open["open"], 1, "{open}");
     let rows = open["by_state"].as_array().unwrap();
@@ -541,7 +539,9 @@ async fn want_list_leaves_out_an_off_target_want_unless_named() {
     assert_eq!(open["total"], counted, "{open}");
     assert_eq!(open["open"], counted, "{open}");
 
-    let off = h.call("want_list", json!({"states": ["off_target"]})).await;
+    let off = h
+        .call("title_list_wanted", json!({"states": ["off_target"]}))
+        .await;
     assert_eq!(names(&off), ["Arrow Lake"], "{off}");
     assert_eq!(off["items"][0]["id"], want_id.as_str());
     assert_eq!(off["open"], 1, "`open` does not depend on `states`");

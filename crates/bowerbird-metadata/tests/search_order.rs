@@ -1,4 +1,4 @@
-//! `title_search` ranks one answer, films and shows together, by one rule (BEHAVIORS 1.9):
+//! `metadata_search` ranks one answer, films and shows together, by one rule (BEHAVIORS 1.9):
 //! the better-known of one name first, the same every time.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
@@ -128,7 +128,7 @@ async fn a_name_and_year_reads_the_better_known_first_every_time() {
     let registry = registry(&dir, Arc::new(source));
 
     let asked = json!({"kind": "film", "name": "harbor lights", "year": 2016});
-    let found = call(&registry, "title_search", asked).await;
+    let found = call(&registry, "metadata_search", asked).await;
     assert_eq!(
         ids(&found),
         [FEATURE, SHORT, REMAKE],
@@ -138,7 +138,7 @@ async fn a_name_and_year_reads_the_better_known_first_every_time() {
     // What the search bar shows first, and Enter takes.
     let typed = json!({"local": true, "name": "harbor lights", "year": 2016});
     for _ in 0..3 {
-        let found = call(&registry, "title_search", typed.clone()).await;
+        let found = call(&registry, "metadata_search", typed.clone()).await;
         assert_eq!(ids(&found), [FEATURE, SHORT]);
     }
 }
@@ -167,7 +167,7 @@ async fn films_and_shows_of_one_name_rank_by_votes_not_by_turns() {
     });
     let registry = registry(&dir, Arc::clone(&source) as Arc<dyn MetadataSource>);
 
-    let found = call(&registry, "title_search", json!({"name": "paper moons"})).await;
+    let found = call(&registry, "metadata_search", json!({"name": "paper moons"})).await;
     assert_eq!(
         ids(&found),
         [CARTOON, ART_FILM, OLD_DRAMA, UNVOTED],
@@ -176,7 +176,7 @@ async fn films_and_shows_of_one_name_rank_by_votes_not_by_turns() {
     assert_eq!(source.searches.load(Ordering::Relaxed), 2, "one per Kind");
 
     let film_only = json!({"kind": "film", "name": "paper moons"});
-    let found = call(&registry, "title_search", film_only).await;
+    let found = call(&registry, "metadata_search", film_only).await;
     assert_eq!(
         ids(&found),
         [ART_FILM, UNVOTED],
@@ -204,7 +204,12 @@ async fn two_shows_of_one_name_rank_the_better_known_first() {
         ..Answers::default()
     };
     let registry = registry(&dir, Arc::new(source));
-    let found = call(&registry, "title_search", json!({"name": "glass harbor"})).await;
+    let found = call(
+        &registry,
+        "metadata_search",
+        json!({"name": "glass harbor"}),
+    )
+    .await;
     assert_eq!(ids(&found), [DRAMA, OLD_DRAMA, ART_FILM]);
 }
 
@@ -231,10 +236,15 @@ async fn a_two_word_query_lists_only_results_holding_it() {
         ..Answers::default()
     };
     let registry = registry(&dir, Arc::new(source));
-    let found = call(&registry, "title_search", json!({"name": "copper kettle"})).await;
+    let found = call(
+        &registry,
+        "metadata_search",
+        json!({"name": "copper kettle"}),
+    )
+    .await;
     assert_eq!(ids(&found), [ART_FILM, OLD_DRAMA]);
 
-    let found = call(&registry, "title_search", json!({"name": "brass pan"})).await;
+    let found = call(&registry, "metadata_search", json!({"name": "brass pan"})).await;
     assert_eq!(
         ids(&found),
         [DRAMA, CARTOON, ART_FILM, OLD_DRAMA],
@@ -270,13 +280,13 @@ async fn a_show_without_votes_ranks_by_the_languages_it_is_named_in() {
     let registry = registry(&dir, Arc::clone(&source) as Arc<dyn MetadataSource>);
     let ranked = [REMAKE, DRAMA, SHORT, OLD_DRAMA, ART_FILM];
 
-    let found = call(&registry, "title_search", json!({"name": "night ferry"})).await;
+    let found = call(&registry, "metadata_search", json!({"name": "night ferry"})).await;
     assert_eq!(ids(&found), ranked);
     assert_eq!(source.searches.load(Ordering::Relaxed), 2, "one per Kind");
 
     // Local search ranks the answers it kept by the same rule, with no call.
     let typed = json!({"local": true, "name": "night ferry"});
-    let found = call(&registry, "title_search", typed).await;
+    let found = call(&registry, "metadata_search", typed).await;
     assert_eq!(ids(&found), ranked);
     assert_eq!(source.searches.load(Ordering::Relaxed), 2);
 }

@@ -119,7 +119,7 @@ impl Harness {
             plugins.indexers = common::indexers(vec![("tracker", tracker)]);
         });
         let h = Self { rig, name };
-        let added = h.rig.call("want_add", input).await;
+        let added = h.rig.call("title_create", input).await;
         if !kept.is_empty() {
             let want_id = serde_json::from_value(added["id"].clone()).unwrap();
             h.rig.match_keeping(&want_id, listed, kept).await;
@@ -233,11 +233,11 @@ async fn a_film_release_named_as_extras_is_refused_and_the_next_is_taken() {
         assert_eq!(step["reason"], EXTRAS_REFUSED, "{step:#}");
     }
 
-    let wants = h.rig.call("want_list", json!({})).await;
+    let wants = h.rig.call("title_list_wanted", json!({})).await;
     let title_id = wants["items"][0]["title"]["id"].clone();
     let list = h
         .rig
-        .call("release_list", json!({ "title_id": title_id }))
+        .call("title_list_releases", json!({ "title_id": title_id }))
         .await;
     let row = (list["releases"].as_array().unwrap().iter())
         .find(|row| row["name"] == DUNE_EXTRAS)

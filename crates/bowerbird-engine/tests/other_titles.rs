@@ -40,13 +40,13 @@ async fn another_shows_releases_are_never_the_closest_and_never_pickable() {
         "profile_id": "hd",
         "scope": {"selection": {"seasons": [1]}, "future": false},
     });
-    let added = h.call("want_add", input).await;
+    let added = h.call("title_create", input).await;
     let start = now();
     for minute in 0..3 {
         h.run(start + minute * MINUTE).await;
     }
 
-    let got = h.call("want_get", json!({"want_id": added["id"]})).await;
+    let got = h.call("title_read", json!({"want_id": added["id"]})).await;
     let missed = &got["want"]["missed"][0];
     assert_eq!(
         missed["causes"],
@@ -61,7 +61,7 @@ async fn another_shows_releases_are_never_the_closest_and_never_pickable() {
     assert_eq!(got["want"]["best_seen"], json!([]), "searched: {got:#}");
 
     let input = json!({"title_id": got["want"]["title"]["id"], "season": 1});
-    let listed = h.call("release_list", input).await;
+    let listed = h.call("title_list_releases", input).await;
     let rows = listed["releases"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "listed: {rows:#?}");
     for row in rows {

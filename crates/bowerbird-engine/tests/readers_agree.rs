@@ -169,7 +169,7 @@ async fn every_reader_gives_one_verdict_and_reason() {
 
     // The pick list before the search, so no row reads Running.
     let list = rig
-        .call("release_list", json!({ "title_id": title_id }))
+        .call("title_list_releases", json!({ "title_id": title_id }))
         .await;
     let steps = search(&rig, &title_id).await;
     let (searches, metadata_calls) = (tracker.searches(), metadata.requests_sent());
@@ -259,7 +259,7 @@ async fn job_outcomes(rig: &Rig, want: &Want, job_id: &JobId) -> (Value, [Value;
     let job = listed["items"][0].clone();
     assert_eq!(job["id"], job_id.as_str(), "{listed:#}");
     let got = rig.call("job_get", json!({ "job_id": job_id })).await;
-    let detail = rig.call("want_get", json!({ "want_id": want.id })).await;
+    let detail = rig.call("title_read", json!({ "want_id": want.id })).await;
     let outcomes = [
         job["outcome"].clone(),
         got["outcome"].clone(),
@@ -336,7 +336,7 @@ async fn every_reader_gives_a_canceled_download_s_job_one_outcome() {
     let (rig, want, job_id) = lantern_field(vec![("tracker", found)], "hd").await;
     rig.tick().await;
     assert_eq!(rig.taken().len(), 1, "sent");
-    rig.call("download_cancel", json!({ "job_id": job_id }))
+    rig.call("title_cancel_download", json!({ "job_id": job_id }))
         .await;
     rig.tick().await;
     let (row, served) = job_outcomes(&rig, &want, &job_id).await;
@@ -392,7 +392,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
         .unwrap();
 
     let input = json!({ "title_id": title_id, "season": 1 });
-    let list = rig.call("release_list", input).await;
+    let list = rig.call("title_list_releases", input).await;
     let steps = search(&rig, &title_id).await;
 
     for (name, tenths, replaces) in BAND {
@@ -502,27 +502,29 @@ async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
         .await
         .unwrap();
 
-    let got = rig.call("want_get", json!({ "want_id": want_id })).await;
+    let got = rig.call("title_read", json!({ "want_id": want_id })).await;
     assert_eq!(got["want"]["state"], "off_target", "fulfilled");
-    assert_eq!(got["want"]["progress"]["wants_better"], 2, "want_get");
-    assert_eq!(got["want"]["progress"]["off_target"], 1, "want_get");
+    assert_eq!(got["want"]["progress"]["wants_better"], 2, "title_read");
+    assert_eq!(got["want"]["progress"]["off_target"], 1, "title_read");
     let listed = rig
-        .call("want_list", json!({ "states": ["off_target"] }))
+        .call("title_list_wanted", json!({ "states": ["off_target"] }))
         .await;
     let progress = &listed["items"][0]["progress"];
-    assert_eq!(progress["wants_better"], 2, "want_list");
-    assert_eq!(progress["off_target"], 1, "want_list");
+    assert_eq!(progress["wants_better"], 2, "title_list_wanted");
+    assert_eq!(progress["off_target"], 1, "title_list_wanted");
     let input = json!({ "title_id": title_id, "seasons": [1] });
-    let title = rig.call("title_get", input).await;
+    let title = rig.call("title_read", input).await;
     let flagged: Vec<&Value> = (title["media_files"].as_array().unwrap().iter())
         .filter(|file| file["wants_better"] == true)
         .map(|file| &file["part_id"])
         .collect();
-    assert_eq!(flagged, [&json!(lower[0]), &json!(lower[1])], "title_get");
+    assert_eq!(flagged, [&json!(lower[0]), &json!(lower[1])], "title_read");
     // A search takes in the one on target too: the points decide.
-    let searched = rig.call("want_search", json!({ "want_id": want_id })).await;
+    let searched = rig
+        .call("title_search", json!({ "title_id": title_id }))
+        .await;
     let searched = searched["part_ids"].as_array().unwrap().len();
-    assert_eq!(searched, 3, "want_search");
+    assert_eq!(searched, 3, "title_search");
 }
 
 /// Decide takes a film's Release through the Title's alternative title, or under a
@@ -624,7 +626,7 @@ async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() 
     let title_id = glass_orchard(&rig).await;
 
     let list = rig
-        .call("release_list", json!({ "title_id": title_id }))
+        .call("title_list_releases", json!({ "title_id": title_id }))
         .await;
     for (name, taken) in NAMES {
         let input = json!({

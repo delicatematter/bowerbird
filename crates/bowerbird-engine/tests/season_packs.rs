@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::fake::FakeMetadataSource;
-use bowerbird_core::id::{ProfileId, WantId};
+use bowerbird_core::id::{ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata,
 };
@@ -40,7 +40,7 @@ enum Step {
     FeedRunning(&'static str),
     /// Every running Download finishes and is placed.
     Finish,
-    /// `want_search` finds these; Downloads finish.
+    /// `title_search` finds these; Downloads finish.
     Search(&'static [&'static str]),
     /// A new Engine over the same store.
     Restart,
@@ -348,8 +348,8 @@ async fn the_only_release_a_full_season_is_said_and_a_pick_takes_it() {
 
     let jobs = run
         .call(
-            "want_search",
-            json!({"want_id": run.want_id, "release_name": name("S10.1080p")}),
+            "title_set_pick",
+            json!({"title_id": run.title_id, "release_name": name("S10.1080p")}),
         )
         .await;
     assert_eq!(jobs["jobs"].as_array().unwrap().len(), 1, "{jobs:#}");
@@ -419,21 +419,21 @@ async fn a_search_for_better_takes_the_pack_once() {
         run.play().await;
         run.indexer.find(vec![release(pack)]);
         let searches = run.indexer.searches();
-        let want = json!({ "want_id": run.want_id });
+        let title = json!({ "title_id": run.title_id });
         match case {
             "a new Profile" => {
-                let set = json!({ "want_id": run.want_id, "profile_id": "uhd" });
-                run.call("want_set", set).await;
+                let set = json!({ "title_id": run.title_id, "profile_id": "uhd" });
+                run.call("title_set_profile", set).await;
             }
             "a done Want asked again" => {
                 let state = run.library().await.state;
                 assert_eq!(state, Some(WantState::Available), "{case}");
                 let again = json!({"kind": "show", "name": "Severance", "year": 2022,
                                    "scope": {"selection": "all", "future": true}});
-                run.call("want_add", again).await;
+                run.call("title_create", again).await;
             }
             _ => {
-                run.call("want_search", want).await;
+                run.call("title_search", title).await;
             }
         }
         let expected = if case == "two missing" { 2 } else { 1 };
@@ -557,6 +557,7 @@ struct Run {
     engine: Engine,
     metadata: TitleMetadata,
     want_id: WantId,
+    title_id: TitleId,
     now: i64,
     /// Downloads finished so far, `fake-1` first.
     finished: usize,
@@ -676,6 +677,7 @@ impl Script {
             engine,
             metadata,
             want_id: want.id,
+            title_id: want.title.id,
             now: bowerbird_core::date::now_seconds(),
             finished: 0,
             before: 0,

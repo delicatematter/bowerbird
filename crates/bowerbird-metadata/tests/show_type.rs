@@ -6,17 +6,20 @@ use crate::replay;
 
 use std::sync::Arc;
 
+use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, Parser as _};
-use bowerbird_core::{CallContext, Caller, EventBus, Part, Registry, Title};
+use bowerbird_core::{CallContext, Caller, EventBus, Kind, Part, Registry, Title};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_library::naming::placed_path;
 use bowerbird_metadata::tmdb::{Tmdb, TmdbSettings};
 use bowerbird_settings::Live;
+use bowerbird_wants::want;
 use serde_json::{Value, json};
 
 struct Surface {
     registry: Registry,
+    store: bowerbird_core::store::Store,
     _dir: tempfile::TempDir,
     _secrets: tempfile::TempDir,
 }
@@ -43,7 +46,7 @@ async fn surface() -> Surface {
         &bowerbird_profiles::Profiles::shipped(),
         &libraries,
         &bowerbird_wants::want::Served {
-            // These tests place nothing, and want_add needs a Media path.
+            // These tests place nothing, and title_create needs a Media path.
             unplaceable_of: bowerbird_wants::want::all_placeable(),
             has_indexer: Arc::new(|_| true),
             is_searched: Arc::new(|_| true),
@@ -77,6 +80,7 @@ async fn surface() -> Surface {
     .unwrap();
     Surface {
         registry,
+        store,
         _dir: dir,
         _secrets: secrets_dir,
     }
@@ -94,17 +98,30 @@ impl Surface {
     }
 
     async fn lookup(&self, tmdb_id: u64) -> Value {
-        self.call("title_lookup", json!({"kind": "show", "tmdb_id": tmdb_id}))
-            .await
+        self.call(
+            "metadata_lookup",
+            json!({"kind": "show", "tmdb_id": tmdb_id}),
+        )
+        .await
     }
 
     /// Added with its TMDB id and Kind `show`, then matched.
-    async fn matched(&self, name: &str, tmdb_id: u64) -> Value {
+    async fn matched(&self, name: &str, tmdb_id: u64) -> (Title, Vec<Part>) {
         let add = json!({"kind": "show", "name": name, "ids": {"tmdb_id": tmdb_id},
                          "profile_id": "1080p-compressed"});
-        let want = self.call("want_add", add).await;
-        self.call("want_match", json!({"want_id": want["id"]}))
+        let want = self.call("title_create", add).await;
+        let title_id: TitleId = serde_json::from_value(want["title"]["id"].clone()).unwrap();
+        self.call("title_refresh", json!({"title_id": title_id}))
+            .await;
+        self.stored(title_id).await
+    }
+
+    /// The Title and its Parts, as stored.
+    async fn stored(&self, title_id: TitleId) -> (Title, Vec<Part>) {
+        self.store
+            .call(move |c| Ok((want::title(c, &title_id)?, want::parts(c, &title_id)?)))
             .await
+            .unwrap()
     }
 }
 
@@ -124,8 +141,8 @@ async fn a_talk_show_is_tagged_and_suggests_daily_without_taking_it() {
     assert_eq!(preview["suggested_tags"], json!(["daily"]));
     assert_eq!(preview["title"]["facts"]["show_type"], "talk_show");
 
-    let matched = bowerbird.matched("Nightly with Orla Penn", 9400004).await;
-    let title = &matched["want"]["title"];
+    let (title, _) = bowerbird.matched("Nightly with Orla Penn", 9400004).await;
+    let title = json!(title);
     assert_eq!(title["kind"], "show", "the Kind asked for wins");
     assert_eq!(title["show_type"], "talk_show");
     assert!(has_tag(&title["tags"], "talk-show"), "{}", title["tags"]);
@@ -138,13 +155,9 @@ async fn a_talk_show_is_tagged_and_suggests_daily_without_taking_it() {
         refreshed["refreshed"][0]["title_id"], title["id"],
         "{refreshed}"
     );
-    let again = bowerbird
-        .call("want_get", json!({"want_id": matched["want"]["id"]}))
-        .await;
-    assert_eq!(
-        again["want"]["title"]["kind"], "show",
-        "a refresh never changes it"
-    );
+    let title_id = serde_json::from_value(title["id"].clone()).unwrap();
+    let (again, _) = bowerbird.stored(title_id).await;
+    assert_eq!(again.kind, Kind::Show, "a refresh never changes it");
 }
 
 #[tokio::test]
@@ -158,17 +171,15 @@ async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
     );
     assert_eq!(preview["suggested_tags"], json!([]));
 
-    let matched = bowerbird.matched("Cold Reactor", 9400005).await;
-    let title: Title = serde_json::from_value(matched["want"]["title"].clone()).unwrap();
+    let (title, parts) = bowerbird.matched("Cold Reactor", 9400005).await;
     assert!(
         title.tags.iter().any(|tag| tag.as_str() == "miniseries"),
         "{:?}",
         title.tags
     );
-    let first: Part = serde_json::from_value(matched["parts"][0].clone()).unwrap();
     let parsed =
         bowerbird_profiles::parser::ShowParser.parse("Cold.Reactor.S01E01.1080p.WEB-DL-GROUP");
-    let path = placed_path(&title, &[&first], &parsed, "mkv", None).unwrap();
+    let path = placed_path(&title, &[&parts[0]], &parsed, "mkv", None).unwrap();
     assert!(
         path.as_str().starts_with("Cold Reactor (2018)/Season 01/"),
         "{path:?}"
@@ -194,14 +205,14 @@ async fn a_scripted_show_has_no_type_tag() {
     assert_eq!(compass["suggested_tags"], json!([]));
 }
 
-/// `title_lookup` takes title_search's ids as want_add does, as well as flat.
+/// `metadata_lookup` takes metadata_search's ids as title_create does, as well as flat.
 #[tokio::test]
-async fn title_lookup_takes_ids_as_want_add_does() {
+async fn metadata_lookup_takes_ids_as_title_create_does() {
     let bowerbird = surface().await;
     let flat = bowerbird.lookup(9400005).await;
     let nested = bowerbird
         .call(
-            "title_lookup",
+            "metadata_lookup",
             json!({"kind": "show", "ids": {"tmdb_id": 9400005}}),
         )
         .await;
@@ -211,40 +222,17 @@ async fn title_lookup_takes_ids_as_want_add_does() {
 
 /// A Title Bowerbird has shows its stored Tags, so the add dialog sees `daily` taken.
 #[tokio::test]
-async fn title_lookup_shows_a_known_titles_stored_tags() {
+async fn metadata_lookup_shows_a_known_titles_stored_tags() {
     let bowerbird = surface().await;
     let add = json!({"kind": "show", "name": "Nightly with Orla Penn",
                      "ids": {"tmdb_id": 9400004}, "profile_id": "1080p-compressed", "tags": ["daily"]});
-    let want = bowerbird.call("want_add", add).await;
+    let want = bowerbird.call("title_create", add).await;
     bowerbird
-        .call("want_match", json!({"want_id": want["id"]}))
+        .call("title_refresh", json!({"title_id": want["title"]["id"]}))
         .await;
     let preview = bowerbird.lookup(9400004).await;
     assert!(has_tag(&preview["tags"], "daily"), "{}", preview["tags"]);
     assert_eq!(preview["suggested_tags"], json!([]));
-}
-
-/// `title_refresh` reads nested ids as it reads flat ones; the entry a Title is already
-/// matched to is refused the same way for both.
-#[tokio::test]
-async fn title_refresh_takes_ids_as_want_add_does() {
-    let bowerbird = surface().await;
-    let matched = bowerbird.matched("Cold Reactor", 9400005).await;
-    let title_id = &matched["want"]["title"]["id"];
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    for args in [
-        json!({"title_id": title_id, "tmdb_id": 9400005}),
-        json!({"title_id": title_id, "ids": {"tmdb_id": 9400005}}),
-    ] {
-        let error = bowerbird
-            .registry
-            .call(context.clone(), "title_refresh", args)
-            .await
-            .unwrap_err();
-        assert!(error.message.contains("already"), "{error}");
-    }
 }
 
 /// Without a key, the hint names what to save, for an agent that cannot see the page.

@@ -33,8 +33,7 @@ pub struct MatchAttempt {
     /// The metadata source answered and nothing fits its name and year; otherwise the
     /// call failed, and the worker tries again soon.
     pub not_found: bool,
-    /// Best first. Pass one's `tmdb_id` to want_match, or for a Title with no Want to
-    /// title_refresh.
+    /// Best first. Pass one's id to title_update as match_ids.
     pub candidates: Vec<TitleMetadata>,
     /// The ids looked up one by one, as `tmdb:693423`, when all found nothing.
     pub ids_tried: Vec<String>,

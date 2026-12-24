@@ -1,4 +1,4 @@
-//! A held file's record holds every track its headers state, as `title_get` serves
+//! A held file's record holds every track its headers state, as `title_read` serves
 //! it. Videos are Matroska heads built by `bowerbird_files::process::testing`, read from disk by
 //! `HeaderReader`.
 #![allow(
@@ -67,9 +67,9 @@ fn film_tracks() -> Value {
     })
 }
 
-/// The first held file of `title` as `title_get` serves it.
+/// The first held file of `title` as `title_read` serves it.
 async fn served(rig: &Rig, title: &TitleId) -> Value {
-    let got = rig.call("title_get", json!({ "title_id": title })).await;
+    let got = rig.call("title_read", json!({ "title_id": title })).await;
     got["media_files"][0].clone()
 }
 
@@ -89,7 +89,7 @@ async fn scan(rig: &Rig) {
 
 /// A download Bowerbird places records its tracks as it is placed, before any scan.
 #[tokio::test(start_paused = true)]
-async fn an_imported_film_serves_its_tracks_through_title_get() {
+async fn an_imported_film_serves_its_tracks_through_title_read() {
     let release = release_gb("Paper.Lantern.2011.2160p.WEB-DL.H.265-GROUP", 20);
     let (rig, title) = film_wanted(vec![release]).await;
     rig.engine.search_title(title.clone()).await.unwrap();

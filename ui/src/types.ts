@@ -1359,7 +1359,7 @@ export type FolderLooked = {
 
 /** A metadata source's Title, and whether Bowerbird already has it. */
 export type Found = {
-  /** Set when it is a Title Bowerbird has; want_add would change that Title. */
+  /** Set when it is a Title Bowerbird has; title_create would change that Title. */
   known: Known | null;
   /**
    * A Search row unless the source searches whole: no Parts and no overview. A film found
@@ -1709,7 +1709,7 @@ export type KindItems = {
 };
 
 export type Known = {
-  /** A canceled Want's `ask_again`, as want_get serves it. */
+  /** A canceled Want's `ask_again`, as title_read serves it. */
   ask_again: Scope | null;
   /** Not held, and a file of it went from disk (Gone). */
   gone: boolean;
@@ -1717,7 +1717,7 @@ export type Known = {
   held: boolean;
   /** Files of a removed Title a scan found on disk. */
   kept: number;
-  /** Taken out of the Library; want_add brings it back with its kept files. */
+  /** Taken out of the Library; title_create brings it back with its kept files. */
   removed: boolean;
   title_id: TitleId;
   /** Its Want, while anything of it is still missing. */
@@ -2118,7 +2118,7 @@ export type ListedTracker = {
   standing: Standing;
 };
 
-/** A Want as `want_list` lists it. */
+/** A Want as `title_list_wanted` lists it. */
 export type ListedWant = {
   /** RFC 3339, UTC. */
   added_at: string;
@@ -2693,10 +2693,7 @@ export type MatchAttempt = {
    * refused does not count.
    */
   attempts: number;
-  /**
-   * Best first. Pass one's `tmdb_id` to want_match, or for a Title with no Want to
-   * title_refresh.
-   */
+  /** Best first. Pass one's id to title_update as match_ids. */
   candidates: TitleMetadata[];
   /** One of its files on disk; absent when it holds none. */
   file: AttemptFile | null;
@@ -2724,7 +2721,7 @@ export type MediaFileId = string;
 export type MediaPathChoice = {
   /**
    * Every Media path with a rule the Title matches, in order. A person may pick any of them
-   * at want_add.
+   * at title_create.
    */
   matches: MediaPathId[];
   media_path_id: MediaPathId;
@@ -2769,10 +2766,10 @@ export type MediaPathHeld = {
 /** A Media path's id, as the Library's Config item names it. */
 export type MediaPathId = string;
 
-/** A Media path a person may pick for a Title at want_add. */
+/** A Media path a person may pick for a Title at title_create. */
 export type MediaPathOffer = {
   media_path_id: MediaPathId;
-  /** Its last probe found it read-only: want_add refuses it. */
+  /** Its last probe found it read-only: title_create refuses it. */
   read_only: boolean;
 };
 
@@ -2893,7 +2890,7 @@ export type MissCause = {
 
 /**
  * What a Decide that took nothing saw: the failed `choose` step's detail, and what
- * `want_get` and `want_list` answer for a Want's missing Parts.
+ * `title_read` and `title_list_wanted` answer for a Want's missing Parts.
  */
 export type Missed = {
   /**
@@ -3057,31 +3054,6 @@ export type Part = {
 export type PartChange = {
   part: Part;
   to: PartState;
-};
-
-/** One season's Parts, counted as `title_list` counts a Title. */
-export type PartGroup = {
-  parts: DatedPart[];
-  /** Of `parts_out`, the ones `available`. */
-  parts_available: number;
-  /** Parts `missing`, and those a running Job holds with a Shadow choice. */
-  parts_missing: number;
-  /**
-   * Parts out and not `skipped`, whether a Want covers them or they are already in the
-   * Library.
-   */
-  parts_out: number;
-  /**
-   * What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
-   * [`counted_out`]. Every episode out, `skipped` ones too, and a Special only once wanted
-   * or held; a show's seasons add up to its Title's.
-   */
-  parts_out_all: number;
-  /** Parts `processing`: fetched, their files being put in place. */
-  parts_processing: number;
-  /** Parts not out yet and not `skipped`; not in `parts_out`. */
-  parts_unreleased: number;
-  season: number | null;
 };
 
 /** A `part_` id: one film or one episode. */
@@ -4677,7 +4649,7 @@ export type TitleNotSearched = {
   title_id: TitleId;
 };
 
-/** One season as `title_get` serves it: its counts and bytes, and its Parts when asked. */
+/** One season as `title_read` serves it: its counts and bytes, and its Parts when asked. */
 export type TitleSeason = {
   /** Still airing: taking it out of the Want also stops new episodes. */
   airing: boolean;
@@ -4714,7 +4686,7 @@ export type TitleSeason = {
   parts_wanted: number;
   season: number | null;
   /**
-   * Its Want covers it whole, chosen or joined as announced later: title_save's `seasons_wanted` and `seasons_unwanted` change it. A
+   * Its Want covers it whole, chosen or joined as announced later: title_update's `seasons_wanted` and `seasons_unwanted` change it. A
    * film's one is its Want being on.
    */
   wanted: boolean;
@@ -4723,7 +4695,7 @@ export type TitleSeason = {
 /** The order `title_list` gives Titles in. */
 export type TitleSort = "name" | "year" | "added" | "size" | "released" | "watched";
 
-/** A Title with counts of its Parts and Wants, as `title_list` and `title_get` give it. */
+/** A Title with counts of its Parts and Wants, as `title_list` and `title_read` give it. */
 export type TitleSummary = {
   /** Bytes of its files on disk, a multi-episode file once. */
   bytes: number;
@@ -5095,7 +5067,7 @@ export type Want = {
 };
 
 /**
- * A Want with what only `want_list` and `want_get` read: its last search and what its
+ * A Want with what only `title_list_wanted` and `title_read` read: its last search and what its
  * Jobs saw.
  */
 export type WantDetail = {
@@ -5207,7 +5179,7 @@ export type WantProgress = {
   wants_better_reason?: WantsBetterReason | null;
 };
 
-/** The order `want_list` gives Wants in. Ties go by `state`. */
+/** The order `title_list_wanted` gives Wants in. Ties go by `state`. */
 export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "next";
 
 /**
@@ -5525,14 +5497,6 @@ export type ConfigSchemaOutput = {
   fields: Record<string, Field[]>;
   /** JSON Schema (draft 2020-12) of one item, by kind. */
   kinds: Record<string, unknown>;
-};
-
-export type DownloadCancelOutput = {
-  /** `cancel asked`; null when it was asked already, and for a plan. */
-  change: string | null;
-  /** To tell the person first: its Tracker likely counts this a hit and run. */
-  hit_and_run: string | null;
-  job: Job;
 };
 
 export type DownloadListOutput = {
@@ -5898,6 +5862,54 @@ export type MediaPathListOutput = {
   tags: Tag[];
 };
 
+export type MetadataLookupOutput = {
+  known: Known | null;
+  /**
+   * Where its files would go, the placement rule that chose it, and every Media path with a
+   * rule it matches. Null without a Library, or when no Media path takes it.
+   */
+  media_path_choice: MediaPathChoice | null;
+  /**
+   * The Media paths title_create may be given for it, in the order offered, each read-only
+   * or not. Empty without a Library.
+   */
+  media_paths: MediaPathOffer[];
+  /**
+   * One per `title.parts`, in order: out today (`part::is_out`). Pick Release lists only
+   * what is out.
+   */
+  out: boolean[];
+  /**
+   * One per `title.parts`, in order: the day it is out (`part::out_day`), `YYYY-MM-DD`,
+   * UTC; null with no date known.
+   */
+  out_dates: Array<string | null>;
+  /**
+   * Tags it does not have that the source suggests: `daily` for a talk or news show,
+   * `anime` for a show the source calls anime. Only offered; pass them to title_create's
+   * `tags` or title_update's `tags_added` to take them.
+   */
+  suggested_tags: Tag[];
+  /** Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it. */
+  tags: Tag[];
+  title: TitleMetadata;
+};
+
+export type MetadataSearchOutput = {
+  /**
+   * Which of them a Title of this name and year on disk is. Null for a `local` search, an id,
+   * or no `kind`.
+   */
+  fit: Fit | null;
+  /**
+   * Best match first: the name's fit, then the asked year, then a Title Bowerbird has,
+   * then the better known (the source's vote count; none counts as zero). Results that
+   * do not fit the name are left out when any does. The same question gets the same
+   * order.
+   */
+  titles: Found[];
+};
+
 export type NewWantProfileSetOutput = {
   /** E.g. `New Want Profile 2160p-compressed → 1080p-compressed`; null when it already was. */
   change: string | null;
@@ -5933,17 +5945,6 @@ export type OnboardingSkipOutput = {
   trackers: number;
   /** Not ended with onboarding_skip: the web UI opens nothing else. */
   unfinished: boolean;
-};
-
-export type PlacementExplainOutput = {
-  /**
-   * Where a new Title of its Kind and Tags goes: each Media path with a rule for its Kind,
-   * top to bottom, then the default.
-   */
-  by_rules: ByRules;
-  /** Null when no Media path takes the Title. */
-  choice: MediaPathChoice | null;
-  title: Title;
 };
 
 export type PlexTestOutput = {
@@ -5983,7 +5984,7 @@ export type ProfileCheckOutput = {
 };
 
 export type ProfileListOutput = {
-  /** The caller's New Want Profile: what want_add uses when given none. */
+  /** The caller's New Want Profile: what title_create uses when given none. */
   new_want_profile_id: ProfileId;
   /** By id. */
   profiles: ProfileSummary[];
@@ -6000,23 +6001,6 @@ export type ProwlarrTestOutput = {
   prowlarr: Reached | null;
 };
 
-export type RefusalClearOutput = {
-  /**
-   * What changed, e.g. `2 refusals forgotten`; null when nothing did: nothing is
-   * logged.
-   */
-  change: string | null;
-  cleared: number;
-  part: Part;
-};
-
-export type RefusalListOutput = {
-  /** Newest first. */
-  refusals: Refusal[];
-  /** The `client_download_id`s of those still seeding out in the client. */
-  seeding: ClientDownloadId[];
-};
-
 export type RelayAboutOutput = {
   upstreams: ServedUpstream[];
 };
@@ -6025,35 +6009,6 @@ export type ReleaseExplainOutput = {
   profile_id: ProfileId;
   /** Best first: the takeable as Decide ranks them, with no Tracker's number, then the rest. */
   releases: ExplainedRelease[];
-};
-
-export type ReleaseListOutput = {
-  /**
-   * The held file as a row of its own, scored as the rest. Null when none is held, or a
-   * listed Release is the held one.
-   */
-  held_file: RankedRelease | null;
-  /**
-   * To tell the person before a pick replaces it: its Tracker likely counts that a hit and
-   * run.
-   */
-  hit_and_run: string | null;
-  /**
-   * False when nothing asked for is out yet: no Tracker was asked, and there is nothing
-   * to pick.
-   */
-  out: boolean;
-  /**
-   * One row per Release name, best first: the one Best Release would take, the rest it
-   * accepts, then those ruled out.
-   */
-  releases: ListedRelease[];
-  /** The Release a running Download holds everything asked for with: a pick replaces it. */
-  running_release: string | null;
-  /** What each search asked and how many Releases it brought. */
-  terms: SearchTerms[];
-  /** Trackers whose search failed: what they have is not listed. */
-  unsearched: IndexerId[];
 };
 
 export type ReleaseParseOutput = {
@@ -6286,124 +6241,6 @@ export type SystemInfoOutput = {
   version: string;
 };
 
-export type TagAddOutput = {
-  /**
-   * Other names the metadata source knows it by: the original title and alternative
-   * titles. A Release under any of them is the Title's.
-   */
-  aliases?: string[];
-  /**
-   * `tag stand-up added` or `tag stand-up removed`; null when the Title already showed it
-   * so: nothing is logged.
-   */
-  change: string | null;
-  /** The source's first genre, as it words it; as of the last match or refresh. */
-  genre?: string | null;
-  id: TitleId;
-  /** Empty until a metadata source matches the Title. */
-  ids: ExternalIds;
-  kind: Kind;
-  /**
-   * The Aliases and translations the source tags with a language or country; see
-   * [`Title::names_counted`]. A stored Title gains them at its next refresh.
-   */
-  language_names?: LanguageName[];
-  /**
-   * Locked: no upgrades. A held file is not replaced, and what is missing is still searched
-   * for. An Event stored before the rename holds it as `never_upgrade`.
-   */
-  locked: boolean;
-  name: string;
-  /** Set when a search placed it at its match; absent when it was only looked up by id. */
-  namesakes?: Namesakes | null;
-  /**
-   * Several of the metadata source's Titles fit its name and the source's first does not
-   * settle it: nothing matches it on its own until someone picks one.
-   */
-  needs_pick: boolean;
-  /** An image URL from the metadata source. */
-  poster?: string | null;
-  /**
-   * What it is looked for and upgraded with. A Want sets it and it stays after the Want
-   * is gone; `None` for a Title only adopted from disk, whose files nothing replaces.
-   */
-  profile_id: ProfileId | null;
-  /** As of the last match or refresh; absent when the source gives none. */
-  rating?: number | null;
-  /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
-  removed: boolean;
-  /** See ShowType; as of the last match or refresh. */
-  show_type?: ShowType | null;
-  /** A show's, as of the last match or refresh; absent when the source does not say. */
-  status?: ShowStatus | null;
-  /** The Classifier's, with what people added and without what they removed. */
-  tags: Tag[];
-  year: number | null;
-};
-
-export type TagListOutput = {
-  /**
-   * By Tag, removed ones too: `origin` says which came from the Classifier and which a
-   * person added or removed.
-   */
-  tags: TitleTag[];
-};
-
-export type TagRemoveOutput = {
-  /**
-   * Other names the metadata source knows it by: the original title and alternative
-   * titles. A Release under any of them is the Title's.
-   */
-  aliases?: string[];
-  /**
-   * `tag stand-up added` or `tag stand-up removed`; null when the Title already showed it
-   * so: nothing is logged.
-   */
-  change: string | null;
-  /** The source's first genre, as it words it; as of the last match or refresh. */
-  genre?: string | null;
-  id: TitleId;
-  /** Empty until a metadata source matches the Title. */
-  ids: ExternalIds;
-  kind: Kind;
-  /**
-   * The Aliases and translations the source tags with a language or country; see
-   * [`Title::names_counted`]. A stored Title gains them at its next refresh.
-   */
-  language_names?: LanguageName[];
-  /**
-   * Locked: no upgrades. A held file is not replaced, and what is missing is still searched
-   * for. An Event stored before the rename holds it as `never_upgrade`.
-   */
-  locked: boolean;
-  name: string;
-  /** Set when a search placed it at its match; absent when it was only looked up by id. */
-  namesakes?: Namesakes | null;
-  /**
-   * Several of the metadata source's Titles fit its name and the source's first does not
-   * settle it: nothing matches it on its own until someone picks one.
-   */
-  needs_pick: boolean;
-  /** An image URL from the metadata source. */
-  poster?: string | null;
-  /**
-   * What it is looked for and upgraded with. A Want sets it and it stays after the Want
-   * is gone; `None` for a Title only adopted from disk, whose files nothing replaces.
-   */
-  profile_id: ProfileId | null;
-  /** As of the last match or refresh; absent when the source gives none. */
-  rating?: number | null;
-  /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
-  removed: boolean;
-  /** See ShowType; as of the last match or refresh. */
-  show_type?: ShowType | null;
-  /** A show's, as of the last match or refresh; absent when the source does not say. */
-  status?: ShowStatus | null;
-  /** The Classifier's, with what people added and without what they removed. */
-  tags: Tag[];
-  year: number | null;
-};
-
 export type TaskAddOutput = {
   items: TaskAdded[];
 };
@@ -6430,7 +6267,223 @@ export type TaskListOutput = {
   total: number;
 };
 
-export type TitleGetOutput = {
+export type TitleCancelOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: WantId;
+  /** False until a metadata source matches the Title; the Parts come with the match. */
+  matched: boolean;
+  progress: WantProgress;
+  scope: Scope;
+  /** One word for where it stands, the same in every answer and on every page. */
+  state: WantState;
+  title: Title;
+};
+
+export type TitleCancelDownloadOutput = {
+  /** `cancel asked`; null when it was asked already, and for a plan. */
+  change: string | null;
+  /** To tell the person first: its Tracker likely counts this a hit and run. */
+  hit_and_run: string | null;
+  job: Job;
+};
+
+export type TitleClearRefusalsOutput = {
+  /**
+   * What changed, e.g. `2 refusals forgotten`; null when there was none: nothing is logged
+   * or searched.
+   */
+  change: string | null;
+  cleared: number;
+  /** The Jobs started. */
+  jobs: Job[];
+  /** Why it searched nothing. */
+  not_searched: NotSearched | null;
+};
+
+export type TitleCreateOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  /**
+   * For a Want it had, what changed as its Events say it, e.g. `profile hd → 2160p-compressed
+   * · searching`; null when nothing did, and then nothing is logged.
+   */
+  change: string | null;
+  /**
+   * The Title had this Want already: the call widened it and changed only what it named
+   * that differed.
+   */
+  existed: boolean;
+  id: WantId;
+  /** RFC 3339, UTC: when the worker's match is due, while it is not matched. */
+  match_at?: string | null;
+  /** False until a metadata source matches the Title; the Parts come with the match. */
+  matched: boolean;
+  /** Why no Job will search for it, as title_read says. */
+  not_searched: NotSearched | null;
+  /**
+   * With `release_name`: true when that Release is taken, false when there was nothing
+   * to pick and Bowerbird chooses (Best Release).
+   */
+  picked?: boolean | null;
+  progress: WantProgress;
+  scope: Scope;
+  /** One word for where it stands, the same in every answer and on every page. */
+  state: WantState;
+  title: Title;
+};
+
+export type TitleDeleteOutput = {
+  /** False for a plan. */
+  applied: boolean;
+  /**
+   * `removed`, with `n files deleted` when it deleted any; for a plan, what saving would
+   * log. Null for a Title removed already: nothing is logged.
+   */
+  change: string | null;
+  /**
+   * Whether removing deletes those files: unless `storage.delete_files_of_removed_titles` is off.
+   * Otherwise they stay on disk.
+   */
+  deletes_files: boolean;
+  /** Its files on disk. */
+  files: number;
+  /** With deleting, its files not on disk; with apply, after a scan looked for them. */
+  files_not_found: LibraryPath[];
+  /** To tell the person first: a Tracker likely counts a Download this stops a hit and run. */
+  hit_and_run: string[];
+  /**
+   * Files the Guard would not delete, each with why: shared with another Title, a
+   * symlink, outside its Media path. They stay on disk for a person to clear.
+   */
+  kept: string[];
+  title: Title;
+};
+
+export type TitleExplainPlacementOutput = {
+  /**
+   * Where a new Title of its Kind and Tags goes: each Media path with a rule for its Kind,
+   * top to bottom, then the default.
+   */
+  by_rules: ByRules;
+  /** Null when no Media path takes the Title. */
+  choice: MediaPathChoice | null;
+  title: Title;
+};
+
+export type TitleListOutput = {
+  /**
+   * What `total` is with `media_path_id` left out, Titles under no Media path included;
+   * first page only.
+   */
+  all: number | null;
+  items: ListedTitle[];
+  /**
+   * Every Media path in order, with how many Titles the filter lists under it with
+   * `media_path_id` left out.
+   */
+  media_paths: MediaPathTitles[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
+  total: number;
+};
+
+export type TitleListRefusalsOutput = {
+  /** Newest first. */
+  refusals: Refusal[];
+  /** The `client_download_id`s of those still seeding out in the client. */
+  seeding: ClientDownloadId[];
+};
+
+export type TitleListReleasesOutput = {
+  /**
+   * The held file as a row of its own, scored as the rest. Null when none is held, or a
+   * listed Release is the held one.
+   */
+  held_file: RankedRelease | null;
+  /**
+   * To tell the person before a pick replaces it: its Tracker likely counts that a hit and
+   * run.
+   */
+  hit_and_run: string | null;
+  /**
+   * False when nothing asked for is out yet: no Tracker was asked, and there is nothing
+   * to pick.
+   */
+  out: boolean;
+  /**
+   * One row per Release name, best first: the one Best Release would take, the rest it
+   * accepts, then those ruled out.
+   */
+  releases: ListedRelease[];
+  /** The Release a running Download holds everything asked for with: a pick replaces it. */
+  running_release: string | null;
+  /** What each search asked and how many Releases it brought. */
+  terms: SearchTerms[];
+  /** Trackers whose search failed: what they have is not listed. */
+  unsearched: IndexerId[];
+};
+
+export type TitleListTagsOutput = {
+  /**
+   * By Tag, removed ones too: `origin` says which came from the Classifier and which a
+   * person added or removed.
+   */
+  tags: TitleTag[];
+};
+
+export type TitleListWantedOutput = {
+  /**
+   * Every Want whose name contains `name`, whatever `states` keeps: one row per state
+   * some Want is in, in `state` order.
+   */
+  by_state: StateCount[];
+  items: ListedWant[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** How many of the Wants `by_state` counts are open, whatever `states` is. */
+  open: number;
+  /** Across every page. */
+  total: number;
+};
+
+export type TitleMoveOutput = {
+  /** False for a plan; true once its Tasks are queued, or with no file, once `to` is picked. */
+  applied: boolean;
+  /** The Media path the placement rules pick for it now; null when none does. */
+  by_rules: MediaPathId | null;
+  /** Another filesystem: each file is copied, checked, then deleted from `from`. */
+  copies: boolean;
+  /** The old folder, absolute, removed once its last file left; null when it has no file. */
+  deletes_folder: string | null;
+  /** Every file still in the folder at `from` with a UTF-8 name. */
+  files: MoveFile[];
+  /**
+   * The Title's folder, the same name in both. Null when it has no file: nothing moves, and
+   * its next file goes to `to`.
+   */
+  folder: LibraryPath | null;
+  /** `to`'s free space; null when it could not be read. */
+  free_bytes: number | null;
+  /** Where its files are, or with none, where its next would go. */
+  from: MediaPathId;
+  /** What a copy needs at `to`; 0 for a rename. */
+  needs_bytes: number;
+  /**
+   * The Media paths it may move to, in Config's order; `from` and those only for the other
+   * Kind are left out.
+   */
+  offered: MediaPathId[];
+  /** Empty when it may move. */
+  refused: MoveRefusal[];
+  /** One Task per file; empty for a plan. */
+  task_ids: TaskId[];
+  title: Title;
+  to: MediaPathId;
+};
+
+export type TitleReadOutput = {
   /** Bytes of its files on disk, a multi-episode file once. */
   bytes: number;
   /** Its running Downloads, one each, by the first episode each covers. */
@@ -6486,8 +6539,6 @@ export type TitleGetOutput = {
   parts_processing: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
-  /** The read-only Media path its Want waits on, while the Want's `state` is `read_only`. */
-  read_only_media_path?: MediaPathId | null;
   /**
    * The lowest resolution of its files on disk; null when one of them has none read,
    * or none is on disk.
@@ -6510,8 +6561,11 @@ export type TitleGetOutput = {
   upgrades: PartUpgrade[];
   /** A running Job holds one of its `available` Parts: an upgrade. */
   upgrading: boolean;
-  /** Its open Want: what is still missing or on its way. */
-  want: Want | null;
+  /**
+   * Its Want, done and canceled too: its Scope, progress, and in `missed` why the last search
+   * of a missing film or episode took nothing.
+   */
+  want: WantDetail | null;
   /** Its Want's `state`, by [`WantState::of_title`]. */
   want_state: WantState | null;
   /**
@@ -6521,92 +6575,6 @@ export type TitleGetOutput = {
   watched: WatchData | null;
 };
 
-export type TitleListOutput = {
-  /**
-   * What `total` is with `media_path_id` left out, Titles under no Media path included;
-   * first page only.
-   */
-  all: number | null;
-  items: ListedTitle[];
-  /**
-   * Every Media path in order, with how many Titles the filter lists under it with
-   * `media_path_id` left out.
-   */
-  media_paths: MediaPathTitles[];
-  /** The `offset` of the next page; null on the last. */
-  next_offset: number | null;
-  /** Across every page. */
-  total: number;
-};
-
-export type TitleLookupOutput = {
-  known: Known | null;
-  /**
-   * Where its files would go, the placement rule that chose it, and every Media path with a
-   * rule it matches. Null without a Library, or when no Media path takes it.
-   */
-  media_path_choice: MediaPathChoice | null;
-  /**
-   * The Media paths want_add may be given for it, in the order offered, each read-only
-   * or not. Empty without a Library.
-   */
-  media_paths: MediaPathOffer[];
-  /**
-   * One per `title.parts`, in order: out today (`part::is_out`). Pick Release lists only
-   * what is out.
-   */
-  out: boolean[];
-  /**
-   * One per `title.parts`, in order: the day it is out (`part::out_day`), `YYYY-MM-DD`,
-   * UTC; null with no date known.
-   */
-  out_dates: Array<string | null>;
-  /**
-   * Tags it does not have that the source suggests: `daily` for a talk or news show,
-   * `anime` for a show the source calls anime. Only offered; pass them to want_add's
-   * `tags` or tag_add to take them.
-   */
-  suggested_tags: Tag[];
-  /** Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it. */
-  tags: Tag[];
-  title: TitleMetadata;
-};
-
-export type TitleMoveOutput = {
-  /** False for a plan; true once its Tasks are queued, or with no file, once `to` is picked. */
-  applied: boolean;
-  /** The Media path the placement rules pick for it now; null when none does. */
-  by_rules: MediaPathId | null;
-  /** Another filesystem: each file is copied, checked, then deleted from `from`. */
-  copies: boolean;
-  /** The old folder, absolute, removed once its last file left; null when it has no file. */
-  deletes_folder: string | null;
-  /** Every file still in the folder at `from` with a UTF-8 name. */
-  files: MoveFile[];
-  /**
-   * The Title's folder, the same name in both. Null when it has no file: nothing moves, and
-   * its next file goes to `to`.
-   */
-  folder: LibraryPath | null;
-  /** `to`'s free space; null when it could not be read. */
-  free_bytes: number | null;
-  /** Where its files are, or with none, where its next would go. */
-  from: MediaPathId;
-  /** What a copy needs at `to`; 0 for a rename. */
-  needs_bytes: number;
-  /**
-   * The Media paths it may move to, in Config's order; `from` and those only for the other
-   * Kind are left out.
-   */
-  offered: MediaPathId[];
-  /** Empty when it may move. */
-  refused: MoveRefusal[];
-  /** One Task per file; empty for a plan. */
-  task_ids: TaskId[];
-  title: Title;
-  to: MediaPathId;
-};
-
 export type TitleRefreshOutput = {
   /** The Title asked for; empty without `title_id`. */
   refreshed: RefreshedTitle[];
@@ -6614,34 +6582,47 @@ export type TitleRefreshOutput = {
   refreshing: number;
 };
 
-export type TitleRemoveOutput = {
-  /** False for a plan. */
-  applied: boolean;
+export type TitleSearchOutput = {
+  /** The Jobs started; none for a plan. */
+  jobs: Job[];
+  /** Why it searched nothing, or for a plan would: no Job started. */
+  not_searched: NotSearched | null;
+  /** The Parts searched, or for a plan those it would search. */
+  part_ids: PartId[];
+};
+
+export type TitleSetPickOutput = {
+  /** The Job that takes it; none when `not_searched` says why. */
+  jobs: Job[];
+  /** Why it took nothing. */
+  not_searched: NotSearched | null;
+  /** The Parts it takes. */
+  part_ids: PartId[];
+  /** The episodes the pick widened the Title's Want by, in order. */
+  widened: PartNumber[];
+};
+
+export type TitleSetProfileOutput = {
   /**
-   * `removed`, with `n files deleted` when it deleted any; for a plan, what saving would
-   * log. Null for a Title removed already: nothing is logged.
+   * What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
+   * not searched: no Tracker`; null when the call changed nothing.
    */
   change: string | null;
   /**
-   * Whether removing deletes those files: unless `storage.delete_files_of_removed_titles` is off.
-   * Otherwise they stay on disk.
+   * The Jobs a new Profile judged again or started, for missing Parts and held files, as
+   * they stand after.
    */
-  deletes_files: boolean;
-  /** Its files on disk. */
-  files: number;
-  /** With deleting, its files not on disk; with apply, after a scan looked for them. */
-  files_not_found: LibraryPath[];
-  /** To tell the person first: a Tracker likely counts a Download this stops a hit and run. */
-  hit_and_run: string[];
-  /**
-   * Files the Guard would not delete, each with why: shared with another Title, a
-   * symlink, outside its Media path. They stay on disk for a person to clear.
-   */
-  kept: string[];
+  jobs: Job[];
+  /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
+  not_searched: NotSearched | null;
+  /** It started a search. A Job only judged again is not one. */
+  searching: boolean;
   title: Title;
+  /** The Want a Profile gave a Title that had none, over the Parts it holds. */
+  want_added: WantId | null;
 };
 
-export type TitleSaveOutput = {
+export type TitleUpdateOutput = {
   /** False for a plan. */
   applied: boolean;
   canceled: CanceledDownload[];
@@ -6652,11 +6633,13 @@ export type TitleSaveOutput = {
   jobs: Job[];
   /** Files of `seasons_deleted` that stay, each with why. */
   kept: string[];
-  /** A plan's; null once saved, when `title_get` says it. */
+  /** A plan's; null once saved, when `title_read` says it. */
   looks: SaveLooks | null;
   move: SaveMove | null;
   /** Whether new episodes are wanted once saved; null when that stays. */
   new_episodes: boolean | null;
+  /** Once saved: why what it asked for was not searched. */
+  not_searched: NotSearched | null;
   /** A plan's: any one refuses the whole save. */
   refused: SaveRefusal[];
   /** The Releases taken. */
@@ -6673,41 +6656,6 @@ export type TitleSaveOutput = {
    * that entry already: `id` is then that one's.
    */
   title: Title;
-};
-
-export type TitleSearchOutput = {
-  /**
-   * Which of them a Title of this name and year on disk is. Null for a `local` search, an id,
-   * or no `kind`.
-   */
-  fit: Fit | null;
-  /**
-   * Best match first: the name's fit, then the asked year, then a Title Bowerbird has,
-   * then the better known (the source's vote count; none counts as zero). Results that
-   * do not fit the name are left out when any does. The same question gets the same
-   * order.
-   */
-  titles: Found[];
-};
-
-export type TitleSetOutput = {
-  /**
-   * What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
-   * not searched: no Tracker`; null when the call changed nothing.
-   */
-  change: string | null;
-  /**
-   * The Jobs a new Profile judged again or started, for missing Parts and held files, as
-   * they stand after.
-   */
-  jobs: Job[];
-  /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
-  not_searched: NotSearched | null;
-  /** It started a search. A Job only judged again is not one. */
-  searching: boolean;
-  title: Title;
-  /** The Want a Profile gave a Title that had none. */
-  want_added: WantId | null;
 };
 
 export type TokenAddOutput = {
@@ -6786,129 +6734,6 @@ export type UserSetOutput = {
   id: UserId;
   /** Whether the user can sign in with a password. */
   password: boolean;
-};
-
-export type WantAddOutput = {
-  /** RFC 3339, UTC. */
-  added_at: string;
-  /**
-   * For a Want it had, what changed as its Events say it, e.g. `profile hd → 2160p-compressed
-   * · searching`; null when nothing did, and then nothing is logged.
-   */
-  change: string | null;
-  /**
-   * The Title had this Want already: the call widened it and changed only what it named
-   * that differed.
-   */
-  existed: boolean;
-  id: WantId;
-  /** RFC 3339, UTC: when the worker's match is due, while it is not matched. */
-  match_at?: string | null;
-  /** False until a metadata source matches the Title; the Parts come with the match. */
-  matched: boolean;
-  /** Why no Job will search for it, as want_get says. */
-  not_searched: NotSearched | null;
-  /**
-   * With `release_name`: true when that Release is taken, false when there was nothing
-   * to pick and Bowerbird chooses (Best Release).
-   */
-  picked?: boolean | null;
-  progress: WantProgress;
-  scope: Scope;
-  /** One word for where it stands, the same in every answer and on every page. */
-  state: WantState;
-  title: Title;
-};
-
-export type WantCancelOutput = {
-  /** RFC 3339, UTC. */
-  added_at: string;
-  id: WantId;
-  /** False until a metadata source matches the Title; the Parts come with the match. */
-  matched: boolean;
-  progress: WantProgress;
-  scope: Scope;
-  /** One word for where it stands, the same in every answer and on every page. */
-  state: WantState;
-  title: Title;
-};
-
-export type WantGetOutput = {
-  /**
-   * The Parts in its Scope by season, or with input `skipped` every Part of the Title.
-   * A film's one group has no season.
-   */
-  seasons: PartGroup[];
-  want: WantDetail;
-};
-
-export type WantListOutput = {
-  /**
-   * Every Want whose name contains `name`, whatever `states` keeps: one row per state
-   * some Want is in, in `state` order.
-   */
-  by_state: StateCount[];
-  items: ListedWant[];
-  /** The `offset` of the next page; null on the last. */
-  next_offset: number | null;
-  /** How many of the Wants `by_state` counts are open, whatever `states` is. */
-  open: number;
-  /** Across every page. */
-  total: number;
-};
-
-export type WantMatchOutput = {
-  /** `matched`; null when it was matched to that Title already: nothing is logged. */
-  change: string | null;
-  parts: Part[];
-  want: Want;
-};
-
-export type WantRescopeOutput = {
-  /** False for a plan. */
-  applied: boolean;
-  /**
-   * The Parts moved, e.g. `3 parts skipped · 1 back`, or `scope changed` when none did; null
-   * for the Scope it has. On a plan, what saving would log.
-   */
-  change: string | null;
-  /** Nothing in the new Scope is missing and it cannot grow, so the Want is done. */
-  fulfilled: boolean;
-  /** Parts becoming `skipped`, with the state each had. */
-  skipped: PartChange[];
-  /** Parts leaving `skipped`, with the state each takes. */
-  unskipped: PartChange[];
-  want: Want;
-};
-
-export type WantSearchOutput = {
-  /** The Jobs started; none for a plan. */
-  jobs: Job[];
-  /** Why it searched nothing, or for a plan would: no Job started. */
-  not_searched: NotSearched | null;
-  /** The Parts searched, or for a plan those it would search. */
-  part_ids: PartId[];
-  /** The episodes a pick widened the Title's Want by, in order. */
-  widened: PartNumber[];
-};
-
-export type WantSetOutput = {
-  /**
-   * What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
-   * not searched: no Tracker`; null when the call changed nothing.
-   */
-  change: string | null;
-  /**
-   * The Jobs a new Profile judged again or started, for missing Parts and held files, as
-   * they stand after.
-   */
-  jobs: Job[];
-  /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
-  not_searched: NotSearched | null;
-  /** It started a search. A Job only judged again is not one. */
-  searching: boolean;
-  /** As it is now. */
-  want: Want;
 };
 
 export type WarningAnswerOutput = {
@@ -7086,13 +6911,6 @@ export type ConfigListInput = {
 export type ConfigSchemaInput = {
   /** Omit for every kind. */
   kind?: string | null;
-};
-
-export type DownloadCancelInput = {
-  /** As download_list gives it. */
-  job_id: JobId;
-  /** Say what canceling would do, change nothing. */
-  plan?: boolean;
 };
 
 export type DownloadListInput = {
@@ -7371,6 +7189,40 @@ export type MediaPathCheckInput = {
 
 export type MediaPathListInput = Record<string, never>;
 
+export type MetadataLookupInput = {
+  /** The same three ids as one object; one also given on its own wins. */
+  ids?: ExternalIdsInput;
+  /** With the `tt` prefix. */
+  imdb_id?: string | null;
+  kind: Kind;
+  /** From metadata_search. */
+  tmdb_id?: number | null;
+  /** TheTVDB's. */
+  tvdb_id?: number | null;
+};
+
+export type MetadataSearchInput = {
+  /** Default: both, ranked together. */
+  kind?: Kind | null;
+  /**
+   * Ask only what Bowerbird already knows, at once: its Titles and the source's
+   * answers to recent searches.
+   */
+  local?: boolean;
+  /**
+   * All or part of it. Or one id, answered with that Title alone: `tt…`, `tmdb:…` (a
+   * film), `tvdb:…`, or an IMDb, TMDB or TheTVDB link.
+   */
+  name: string;
+  /**
+   * Look up the running time of each film in the first 8 results that lacks one: one
+   * lookup each.
+   */
+  running?: boolean;
+  /** Narrows the matches. */
+  year?: number | null;
+};
+
 export type NewWantProfileSetInput = {
   profile_id: ProfileId;
 };
@@ -7380,10 +7232,6 @@ export type OnboardingGetInput = Record<string, never>;
 export type OnboardingSkipInput = {
   /** Only record that this step was gone on from; Onboarding goes on. */
   step?: OnboardingStep | null;
-};
-
-export type PlacementExplainInput = {
-  title_id: TitleId;
 };
 
 export type PlexTestInput = Record<string, never>;
@@ -7425,18 +7273,6 @@ export type ProfileListInput = Record<string, never>;
 
 export type ProwlarrTestInput = Record<string, never>;
 
-export type RefusalClearInput = {
-  part_id: PartId;
-  /** Default: every Refusal of the Part. */
-  refusal_id?: RefusalId | null;
-};
-
-export type RefusalListInput = {
-  title_id?: TitleId | null;
-  /** One of `want_id` and `title_id`. */
-  want_id?: WantId | null;
-};
-
 export type RelayAboutInput = Record<string, never>;
 
 export type ReleaseExplainInput = {
@@ -7472,22 +7308,6 @@ export type ReleaseExplainInput = {
   year?: number | null;
 };
 
-export type ReleaseListInput = {
-  /** One episode of `season`. */
-  episode?: number | null;
-  ids?: ExternalIdsInput;
-  /** For one not added. */
-  kind?: Kind | null;
-  /** For one not added: the Profile it would be added with. */
-  profile_id?: ProfileId | null;
-  /** Required for a show: it is listed one season, or one episode, at a time. */
-  season?: number | null;
-  /** For one not added. `daily` searches by air date. */
-  tags?: Tag[];
-  /** A Title in the Library, with or without a Want. */
-  title_id?: TitleId | null;
-};
-
 export type ReleaseParseInput = {
   /**
    * `film` when absent. `show` reads seasons, numbers, absolute numbers and air
@@ -7509,7 +7329,7 @@ export type ReleaseRankInput = {
   /** As `engine`. */
   scoring?: Record<string, unknown>;
   /**
-   * Search every Tracker as release_list does, unless the Title has a search under
+   * Search every Tracker as title_list_releases does, unless the Title has a search under
    * 12 hours old. Starts no Job.
    */
   search?: boolean;
@@ -7587,22 +7407,6 @@ export type SinkListInput = Record<string, never>;
 
 export type SystemInfoInput = Record<string, never>;
 
-export type TagAddInput = {
-  /** Saved lowercase, words joined with `-`: `Stand Up` is `stand-up`. */
-  tag: Tag;
-  title_id: TitleId;
-};
-
-export type TagListInput = {
-  title_id: TitleId;
-};
-
-export type TagRemoveInput = {
-  /** Saved lowercase, words joined with `-`: `Stand Up` is `stand-up`. */
-  tag: Tag;
-  title_id: TitleId;
-};
-
 export type TaskAddInput = {
   /** Run in this order. */
   changes: AddedChange[];
@@ -7625,16 +7429,68 @@ export type TaskListInput = {
   titles?: boolean;
 };
 
-export type TitleGetInput = {
-  /** Serve `file_lists`. */
-  file_lists?: boolean;
+export type TitleCancelInput = {
+  title_id: TitleId;
+};
+
+export type TitleCancelDownloadInput = {
+  /** As download_list gives it. */
+  job_id: JobId;
+  /** Say what canceling would do, change nothing. */
+  plan?: boolean;
+};
+
+export type TitleClearRefusalsInput = {
+  /** As title_list_refusals gives them. Default: every one of the Title. */
+  refusal_ids?: RefusalId[];
+  title_id: TitleId;
+};
+
+export type TitleCreateInput = {
+  /** When known. A film already stored with the same id is reused whatever its name. */
+  ids?: ExternalIdsInput;
+  /** `film` or `show`. */
+  kind: Kind;
   /**
-   * Serve the Parts and media files of every season with a Part held or wanted: one
-   * not `skipped`.
+   * Usually one of metadata_lookup's `media_paths`. Default: the first with a placement
+   * rule the Title matches. Files already in a Media path stay there.
    */
-  held_or_wanted?: boolean;
-  /** Serve these seasons' Parts and media files. */
-  seasons?: number[];
+  media_path_id?: MediaPathId | null;
+  /** As you would search for it, e.g. "Dune". */
+  name: string;
+  /** Default: the caller's New Want Profile; a Want keeps its own. */
+  profile_id?: ProfileId | null;
+  /**
+   * The Release to take, by its name as title_list_releases lists it. Needs `ids`. It is
+   * taken even when the Profile rules it out, and its file is kept as your choice.
+   * Absent, or nothing to pick: Best Release.
+   */
+  release_name?: string | null;
+  /**
+   * Which Parts to get. Default: all, and Parts announced later too; a Title's Want
+   * keeps its own unless canceled. A film takes only "all". One that asks for
+   * nothing is refused.
+   */
+  scope?: ScopeInput | null;
+  /**
+   * Tags to add, each refused over 40 characters; none the Title has is removed. A
+   * show tagged `daily` is searched by air date, one tagged `anime` by its absolute
+   * number too.
+   */
+  tags?: Tag[];
+  /** Tells remakes apart. */
+  year?: number | null;
+};
+
+export type TitleDeleteInput = {
+  /** The plan's: refused when deleting changed since. */
+  deletes_files?: boolean | null;
+  /** Say what removing would do, change nothing. */
+  plan?: boolean;
+  title_id: TitleId;
+};
+
+export type TitleExplainPlacementInput = {
   title_id: TitleId;
 };
 
@@ -7660,7 +7516,7 @@ export type TitleListInput = {
   max_year?: number | null;
   /**
    * Only Titles under this Media path: the one their files are in, else the one picked at
-   * want_add, else the first with a placement rule they match.
+   * title_create, else the first with a placement rule they match.
    */
   media_path_id?: MediaPathId | null;
   /** One with no rating is left out. */
@@ -7692,16 +7548,43 @@ export type TitleListInput = {
   warned?: boolean;
 };
 
-export type TitleLookupInput = {
-  /** The same three ids as one object; one also given on its own wins. */
+export type TitleListRefusalsInput = {
+  title_id: TitleId;
+};
+
+export type TitleListReleasesInput = {
+  /** One episode of `season`. */
+  episode?: number | null;
   ids?: ExternalIdsInput;
-  /** With the `tt` prefix. */
-  imdb_id?: string | null;
-  kind: Kind;
-  /** From title_search. */
-  tmdb_id?: number | null;
-  /** TheTVDB's. */
-  tvdb_id?: number | null;
+  /** For one not added. */
+  kind?: Kind | null;
+  /** For one not added: the Profile it would be added with. */
+  profile_id?: ProfileId | null;
+  /** Required for a show: it is listed one season, or one episode, at a time. */
+  season?: number | null;
+  /** For one not added. `daily` searches by air date. */
+  tags?: Tag[];
+  /** A Title in the Library, with or without a Want. */
+  title_id?: TitleId | null;
+};
+
+export type TitleListTagsInput = {
+  title_id: TitleId;
+};
+
+export type TitleListWantedInput = {
+  /** The page's size. */
+  limit?: number;
+  /** Only Wants with a film or episode out and missing, whatever their state says first. */
+  missing?: boolean;
+  /** Only Wants whose Title's name contains this, case and punctuation aside. */
+  name?: string | null;
+  /** The previous page's `next_offset`. */
+  offset?: number;
+  /** Orders the whole list before paging; ties go by `state`. */
+  sort?: WantSort;
+  /** Default: the open ones, neither fulfilled (`off_target` too) nor canceled. */
+  states?: WantState[] | null;
 };
 
 export type TitleMoveInput = {
@@ -7714,35 +7597,58 @@ export type TitleMoveInput = {
   title_id: TitleId;
 };
 
-export type TitleRefreshInput = {
-  /** The same three ids as one object; one also given on its own wins. */
-  ids?: ExternalIdsInput;
-  /** Instead of tmdb_id, with the `tt` prefix. */
-  imdb_id?: string | null;
-  /** Default: every matched show whose Want may still grow. */
-  title_id?: TitleId | null;
+export type TitleReadInput = {
+  /** Serve `file_lists`. */
+  file_lists?: boolean;
   /**
-   * The entry to match the Title to, from match_attempt_list or title_search.
-   * Without it a Title a scan adopted is matched by its ids, else by the one result
-   * with its name and year.
+   * Serve the Parts and media files of every season with a Part held or wanted: one
+   * not `skipped`.
    */
-  tmdb_id?: number | null;
-  /** Instead of tmdb_id: the source may know a show only by it. */
-  tvdb_id?: number | null;
+  held_or_wanted?: boolean;
+  /** Serve these seasons' Parts and media files. */
+  seasons?: number[];
+  /** This or `want_id`. */
+  title_id?: TitleId | null;
+  /** The Title of a Want, as a Job, a Warning or an Event names it. */
+  want_id?: WantId | null;
 };
 
-export type TitleRemoveInput = {
-  /** The plan's: refused when deleting changed since. */
-  deletes_files?: boolean | null;
-  /** Say what removing would do, change nothing. */
+export type TitleRefreshInput = {
+  /** Default: every matched show whose Want may still grow. */
+  title_id?: TitleId | null;
+};
+
+export type TitleSearchInput = {
+  /** Say which Parts it would search, start nothing. */
   plan?: boolean;
+  /** With or without a Want. */
   title_id: TitleId;
 };
 
-export type TitleSaveInput = {
-  /** As title_set's. */
+export type TitleSetPickInput = {
+  /** The Release's name, as title_list_releases or a Job's steps list it. */
+  release_name: string;
+  /** With or without a Want. */
+  title_id: TitleId;
+};
+
+export type TitleSetProfileInput = {
+  profile_id: ProfileId;
+  title_id: TitleId;
+};
+
+export type TitleUpdateInput = {
+  /**
+   * True: no Release replaces a held file but by file.replace. Missing Parts are still
+   * fetched under its Profile, and no scan changes that Profile. False clears that, searches
+   * for better files, and an Import then leaves it as set.
+   */
   locked?: boolean | null;
-  /** Another entry to match it to, by one id from title_search. */
+  /**
+   * The entry to match it to, by one id from metadata_search or match_attempt_list. Its
+   * files stay on the Parts of the same season and number. The entry it has already changes
+   * nothing.
+   */
   match_ids?: ExternalIdsInput | null;
   /** Move its files there. With none, its next file goes there. */
   media_path_id?: MediaPathId | null;
@@ -7750,9 +7656,9 @@ export type TitleSaveInput = {
   new_episodes?: boolean | null;
   /** Say what saving would do, change nothing. Asks no Tracker. */
   plan?: boolean;
-  /** As title_set's. */
+  /** As title_set_profile's. */
   profile_id?: ProfileId | null;
-  /** Releases to take, as want_search's `release_name`: one each for different episodes. */
+  /** Releases to take, as title_set_pick does: one each for different episodes. */
   release_names?: string[];
   /** Of the seasons not wanted once saved: delete their files. */
   seasons_deleted?: number[];
@@ -7760,47 +7666,16 @@ export type TitleSaveInput = {
   seasons_unwanted?: number[];
   /** Seasons to want whole; those named in no list stay as they are. */
   seasons_wanted?: number[];
-  /** Tags to add, as tag_add does. */
+  /**
+   * They stay through every refresh, and can change which Media path new files go to.
+   * Refused over 40 characters.
+   */
   tags_added?: Tag[];
-  /** Tags to take off, as tag_remove does. */
+  /** The Classifier does not bring them back. */
   tags_removed?: Tag[];
   title_id: TitleId;
   /** A film's Want: on or off. */
   wanted?: boolean | null;
-};
-
-export type TitleSearchInput = {
-  /** Default: both, ranked together. */
-  kind?: Kind | null;
-  /**
-   * Ask only what Bowerbird already knows, at once: its Titles and the source's
-   * answers to recent searches.
-   */
-  local?: boolean;
-  /**
-   * All or part of it. Or one id, answered with that Title alone: `tt…`, `tmdb:…` (a
-   * film), `tvdb:…`, or an IMDb, TMDB or TheTVDB link.
-   */
-  name: string;
-  /**
-   * Look up the running time of each film in the first 8 results that lacks one: one
-   * lookup each.
-   */
-  running?: boolean;
-  /** Narrows the matches. */
-  year?: number | null;
-};
-
-export type TitleSetInput = {
-  /**
-   * True: no Release replaces a held file but by file.replace. Missing Parts are
-   * still fetched under its Profile, and no scan changes that Profile. False clears
-   * that, and an Import then leaves it as set.
-   */
-  locked?: boolean | null;
-  /** A Title with no Want gets one over the Parts it holds. */
-  profile_id?: ProfileId | null;
-  title_id: TitleId;
 };
 
 export type TokenAddInput = {
@@ -7837,109 +7712,6 @@ export type UserSetInput = {
   email?: Email | null;
   /** The caller's own. Ends their Sessions and revokes their Tokens. */
   password?: string | null;
-};
-
-export type WantAddInput = {
-  /** When known. A film already stored with the same id is reused whatever its name. */
-  ids?: ExternalIdsInput;
-  /** `film` or `show`. */
-  kind: Kind;
-  /**
-   * Usually one of title_lookup's `media_paths`. Default: the first with a placement
-   * rule the Title matches. Files already in a Media path stay there.
-   */
-  media_path_id?: MediaPathId | null;
-  /** As you would search for it, e.g. "Dune". */
-  name: string;
-  /** Default: the caller's New Want Profile; a Want keeps its own. */
-  profile_id?: ProfileId | null;
-  /**
-   * The Release to take, by its name as release_list lists it. Needs `ids`. It is
-   * taken even when the Profile rules it out, and its file is kept as your choice.
-   * Absent, or nothing to pick: Best Release.
-   */
-  release_name?: string | null;
-  /**
-   * Which Parts to get. Default: all, and Parts announced later too; a Title's Want
-   * keeps its own unless canceled. A film takes only "all". One that asks for
-   * nothing is refused.
-   */
-  scope?: ScopeInput | null;
-  /**
-   * Tags to add, each refused over 40 characters; none the Title has is removed. A
-   * show tagged `daily` is searched by air date, one tagged `anime` by its absolute
-   * number too.
-   */
-  tags?: Tag[];
-  /** Tells remakes apart. */
-  year?: number | null;
-};
-
-export type WantCancelInput = {
-  want_id: WantId;
-};
-
-export type WantGetInput = {
-  /** Serve the Parts outside its Scope too. */
-  skipped?: boolean;
-  want_id: WantId;
-};
-
-export type WantListInput = {
-  /** The page's size. */
-  limit?: number;
-  /** Only Wants with a film or episode out and missing, whatever their state says first. */
-  missing?: boolean;
-  /** Only Wants whose Title's name contains this, case and punctuation aside. */
-  name?: string | null;
-  /** The previous page's `next_offset`. */
-  offset?: number;
-  /** Orders the whole list before paging; ties go by `state`. */
-  sort?: WantSort;
-  /** Default: the open ones, neither fulfilled (`off_target` too) nor canceled. */
-  states?: WantState[] | null;
-};
-
-export type WantMatchInput = {
-  /** Instead of tmdb_id, with the `tt` prefix. */
-  imdb_id?: string | null;
-  /**
-   * From title_search. Without it the Title's own ids are looked up, else the one
-   * result with its name (case and punctuation aside) and year is taken. Several
-   * leave the Want needing a match.
-   */
-  tmdb_id?: number | null;
-  /** Instead of tmdb_id: the source may know a show only by it. */
-  tvdb_id?: number | null;
-  want_id: WantId;
-};
-
-export type WantRescopeInput = {
-  /** Report which Parts would move, change nothing. */
-  plan?: boolean;
-  scope: ScopeInput;
-  want_id: WantId;
-};
-
-export type WantSearchInput = {
-  /** Say which Parts it would search, start nothing. Not with `release_name`. */
-  plan?: boolean;
-  /**
-   * The Release's name, as release_list or a Job's steps list it. Its Job starts at
-   * once, even when the Profile rules it out, and its file replaces the held one and
-   * is kept as your choice.
-   */
-  release_name?: string | null;
-  /** With or without a Want. */
-  title_id?: TitleId | null;
-  /** Give this or `title_id`. */
-  want_id?: WantId | null;
-};
-
-export type WantSetInput = {
-  /** Its Title keeps it if the Want is canceled. */
-  profile_id: ProfileId;
-  want_id: WantId;
 };
 
 export type WarningAnswerInput = {
@@ -8148,16 +7920,15 @@ export const READ_OPERATIONS: readonly string[] = [
   "match_attempt_list",
   "media_path_check",
   "media_path_list",
+  "metadata_lookup",
+  "metadata_search",
   "onboarding_get",
-  "placement_explain",
   "plex_test",
   "profile_check",
   "profile_list",
   "prowlarr_test",
-  "refusal_list",
   "relay_about",
   "release_explain",
-  "release_list",
   "release_parse",
   "release_rank",
   "schedule_list",
@@ -8166,17 +7937,17 @@ export const READ_OPERATIONS: readonly string[] = [
   "shadow_plan",
   "sink_list",
   "system_info",
-  "tag_list",
   "task_list",
-  "title_get",
+  "title_explain_placement",
   "title_list",
-  "title_lookup",
-  "title_search",
+  "title_list_refusals",
+  "title_list_releases",
+  "title_list_tags",
+  "title_list_wanted",
+  "title_read",
   "token_list",
   "tracker_list",
   "user_list",
-  "want_get",
-  "want_list",
   "warning_get",
   "warning_list",
 ];

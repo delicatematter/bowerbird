@@ -35,7 +35,7 @@ async fn names(rig: &Rig, input: Value) -> Vec<String> {
         .collect()
 }
 
-/// A Title of `kind` with `tags`, its one file in `file_in`, `picked` at want_add.
+/// A Title of `kind` with `tags`, its one file in `file_in`, `picked` at title_create.
 struct Made {
     name: &'static str,
     kind: Kind,

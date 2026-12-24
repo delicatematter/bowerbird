@@ -101,9 +101,9 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Because:** a Job's steps are not in the Event, so Activity would need one more read per line.
 
 ### The Add dialog's match folds into the add
-**Chose:** `want_matched` keeps the Caller of `want_match`. Activity hides that line only when the Want's next older Event in the list is the same Caller's `want_added`. A later match, as from the Want page, keeps its line.
-**Over:** logging that match with no `by`; matching inside `want_add`.
-**Because:** the person asked for both, so the log stays true for agents, and the page shows one line for one click. Matching inside `want_add` would make the add wait for the metadata source.
+**Chose:** `want_matched` keeps the Caller of the `title_update` that matched it. Activity hides that line only when the Want's next older Event in the list is the same Caller's `want_added`. A later match, as from the Title's page, keeps its line.
+**Over:** logging that match with no `by`; matching inside `title_create`.
+**Because:** the person asked for both, so the log stays true for agents, and the page shows one line for one click. Matching inside `title_create` would make the add wait for the metadata source.
 
 ### A Config change names its fields, with each value before and after
 **Chose:** each `ConfigChange` lists the dotted fields an update changed (`changed`) and each one's value before and after (`values`), worked out at the save. `settings_saved` does the same with `keys` and `values`. A create or delete lists none. A Secret field has null for both values.

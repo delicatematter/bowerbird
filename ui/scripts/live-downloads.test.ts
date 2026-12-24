@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LiveMessage } from "../src/live-hub.ts";
 import { keepDownloads, liveDownload, liveSummary, rereadsDownloadList, rereadsLibrary, rereadsTitle } from "../src/live-downloads.ts";
-import type { DownloadProgress, DownloadSummary, Nudge, TitleGetOutput } from "../src/types.ts";
+import type { DownloadProgress, DownloadSummary, Nudge, TitleReadOutput } from "../src/types.ts";
 import { STATES } from "../src/states.ts";
 import { downloadWords, reportAgeLabel } from "../src/words.ts";
 import { numbersIn } from "./numbers-in.ts";
@@ -112,7 +112,7 @@ test("a Title page re-reads its State and Episodes once a stored Download of its
     title: { id: "title_1" },
     seasons: [{ season: 29, parts: [{ id: "part_1" }] }],
     downloads: [progress({ state: "queued", progress: 0 })],
-  } as unknown as TitleGetOutput;
+  } as unknown as TitleReadOutput;
   const stored = (download: DownloadProgress): Nudge => ({ name: "download", download });
   assert.equal(rereadsTitle(stored(progress({ state: "queued", progress: 0.01 })), page), false, "progress alone");
   assert.equal(rereadsTitle(stored(progress()), page), true, "queued to downloading");
@@ -129,7 +129,7 @@ test("a Title page re-reads once a stored Download of its Part turns stuck, so i
     title: { id: "title_1" },
     seasons: [{ season: 1, parts: [{ id: "part_1" }] }],
     downloads: [progress()],
-  } as unknown as TitleGetOutput;
+  } as unknown as TitleReadOutput;
   const stored = (download: DownloadProgress): Nudge => ({ name: "download", download });
   const since = "2026-12-13T09:00:00Z";
   assert.equal(rereadsTitle(stored(progress({ progress: 0.3 })), page), false, "progress alone");

@@ -149,7 +149,7 @@ async fn a_pack_taken_for_two_of_ten_episodes_gives_each_file_a_tenth() {
     rig.engine.tick_at(now()).await.unwrap();
 
     let input = json!({ "title_id": title_id, "held_or_wanted": true });
-    let got = rig.call("title_get", input).await;
+    let got = rig.call("title_read", input).await;
     for number in [9, 10] {
         let episode = format!("S01E{number:02}");
         let file = (got["media_files"].as_array().unwrap().iter())

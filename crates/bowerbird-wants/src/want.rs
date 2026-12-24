@@ -76,7 +76,7 @@ pub fn add(
     )
 }
 
-/// What a person picked at want_add besides the Title, its Scope and Profile.
+/// What a person picked at title_create besides the Title, its Scope and Profile.
 #[derive(Debug, Clone, Default)]
 pub struct Picked {
     /// The Media path its files go to.
@@ -176,7 +176,7 @@ impl NoMediaPath {
         };
         format!(
             "no Media path takes this {}{tags}: add a placement rule in Settings > Storage, or \
-             give want_add a media_path_id",
+             give title_create a media_path_id",
             self.kind
         )
     }
@@ -224,7 +224,10 @@ impl ReadOnlyMediaPath {
         if self.holds_files {
             format!("{} and holds its files: make it writable", self.fact())
         } else {
-            format!("{}: give want_add a writable media_path_id", self.fact())
+            format!(
+                "{}: give title_create a writable media_path_id",
+                self.fact()
+            )
         }
     }
 }
@@ -646,7 +649,7 @@ fn scope_listed(
     Ok((seasons.iter()).all(|season| stored.iter().any(|part| part.season == Some(*season))))
 }
 
-/// The Want of the Title named, if any: the one a repeated want_add widens.
+/// The Want of the Title named, if any: the one a repeated title_create widens.
 pub fn want_of_named(
     connection: &Connection,
     kind: Kind,
@@ -684,7 +687,7 @@ pub fn title_of_ids(
     find_title(connection, &named, None, SameBy::IdOnly)
 }
 
-/// What a repeated want_add names besides the Title's Profile and Scope.
+/// What a repeated title_create names besides the Title's Profile and Scope.
 #[derive(Debug, Clone)]
 pub struct AskAgain {
     pub kind: Kind,
@@ -775,9 +778,9 @@ pub fn ask_again(
     Ok((changed, Some(change)))
 }
 
-/// What a repeated want_add does that only the engine can: with a Profile, gives the Want
-/// that Profile as `want_set` does; with none, searches what the Want takes now, as
-/// `want_search` does. Answers the Want and what it did, as `want_changed` says it.
+/// What a repeated title_create does that only the engine can: with a Profile, gives the Want
+/// that Profile as `title_set_profile` does; with none, searches what the Want takes now, as
+/// `title_search` does. Answers the Want and what it did, as `want_changed` says it.
 pub type AskAgainOf = Arc<
     dyn Fn(
             WantId,
@@ -803,7 +806,7 @@ pub enum PickAnswer {
     BestRelease,
 }
 
-/// What want_add's `release_name` needs from the engine, which keeps the Trackers' answers.
+/// What title_create's `release_name` needs from the engine, which keeps the Trackers' answers.
 #[derive(Clone)]
 pub struct PickOf {
     /// Before the Want is written: refuses a name no Tracker lists now for the Title while
@@ -818,11 +821,11 @@ pub struct PickOf {
             + Sync,
     >,
     /// After: matches the Want if it is not yet, then takes the Release by its name, as
-    /// `want_search`'s `release_name` does.
+    /// `title_search`'s `release_name` does.
     pub take: Arc<dyn Fn(WantId, String, Caller) -> Picking + Send + Sync>,
 }
 
-/// The Title a `release_name` is checked for, as want_add would write it.
+/// The Title a `release_name` is checked for, as title_create would write it.
 pub struct PickCheck {
     pub kind: Kind,
     pub ids: ExternalIds,
@@ -1108,7 +1111,7 @@ pub fn with_picked(connection: &Connection, wants: &mut [WantDetail]) -> Result<
 }
 
 /// Fills a canceled Want's `ask_again`. One with no Scope kept asks for the whole Title,
-/// as a want_add naming no Scope does.
+/// as a title_create naming no Scope does.
 fn with_ask_again(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
     for want in wants
         .iter_mut()
@@ -1415,7 +1418,7 @@ pub type SearchAtOf = Arc<
     dyn Fn() -> futures::future::BoxFuture<'static, Result<SearchStarts, StoreError>> + Send + Sync,
 >;
 
-/// What `want_list` and `want_get` add to a Want beyond its state and when it is due.
+/// What `title_list_wanted` and `title_read` add to a Want beyond its state and when it is due.
 pub fn with_detail(
     connection: &Connection,
     profiles: &Profiles,
@@ -2188,7 +2191,7 @@ pub fn match_adopted_in(
 ) -> Result<(Result<MatchedAdopted, StoreError>, Vec<LoggedEvent>), StoreError> {
     if held_by(transaction, title_id, None)?.is_some() {
         return Err(StoreError::Conflict(format!(
-            "title {title_id} has a Want; want_match matches it"
+            "title {title_id} has a Want; title_update's match_ids matches it"
         )));
     }
     let mut record = read_title(transaction, title_id)?;
@@ -2295,24 +2298,8 @@ fn join(
 /// none is skipped. Its Want, Profile, Media path and folder stay; its Want's `matched_at`
 /// moves to now, and its Parts are searched again at once. Refused while a Part is
 /// searching, downloading or processing, since that Job was judged against the old entry.
-/// Publishes `title_changed`.
+/// Runs in the caller's transaction; the Events are to publish after commit.
 pub fn rematch(
-    connection: &mut Connection,
-    bus: &EventBus,
-    title_id: &TitleId,
-    metadata: &TitleMetadata,
-    today: &str,
-    by: Option<&str>,
-) -> Result<Refreshed, StoreError> {
-    let transaction = connection.transaction()?;
-    let (refreshed, logged) = rematch_in(&transaction, title_id, metadata, today, by)?;
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok(refreshed)
-}
-
-/// [`rematch`] in the caller's transaction, with the Events to publish after commit.
-pub fn rematch_in(
     transaction: &Connection,
     title_id: &TitleId,
     metadata: &TitleMetadata,
@@ -2323,7 +2310,7 @@ pub fn rematch_in(
     // An unmatched Want is refused by `refresh_in`, rolling this back.
     if record.ids.is_empty() {
         return Err(StoreError::Conflict(format!(
-            "title {title_id} is not matched yet; want_match matches a Want"
+            "title {title_id} is not matched yet; title_update's match_ids matches it"
         )));
     }
     // By ids alone: a namesake has the same name, and a show's year may be missing.
@@ -3241,46 +3228,7 @@ impl Rescoped {
     }
 }
 
-/// Sets the Want's Scope and moves its Parts into or out of `skipped`; media files, Jobs
-/// and history stay. Every Part counts as [`Announced::Before`] from now on. A Scope with
-/// nothing missing fulfills the Want once it cannot grow. Refused when it would stop a
-/// Download [`moving`].
-#[allow(
-    clippy::too_many_arguments,
-    reason = "what a Re-scope sets, whether it is kept, and what it must not stop"
-)]
-pub fn rescope(
-    connection: &mut Connection,
-    bus: &EventBus,
-    unplaceable_of: &UnplaceableOf,
-    id: &WantId,
-    scope: Scope,
-    today: &str,
-    commit: Commit,
-    by: &str,
-) -> Result<Rescoped, StoreError> {
-    let transaction = connection.transaction()?;
-    let (rescoped, logged) = change_scope_in(
-        &transaction,
-        id,
-        |_| scope,
-        today,
-        (Moves::Both, &[]),
-        Some(by),
-    )?;
-    if rescoped.changed {
-        refuse_to_stop_moving(&transaction, unplaceable_of, &rescoped.want.title.id)?;
-    }
-    if !rescoped.changed || commit == Commit::Plan {
-        // Dropping the transaction rolls it back.
-        return Ok(rescoped);
-    }
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok(rescoped)
-}
-
-/// [`rescope`] to the union of the Want's Scope and `asked`, which reopens it when done or
+/// Sets the Want's Scope to the union of what it has and `asked`, which reopens it when done or
 /// canceled. Parts only leave `skipped`, except on a canceled Want ([`set_scope`]).
 pub fn widen(
     connection: &mut Connection,
@@ -3848,8 +3796,8 @@ fn give_way(
     }
     let name = title(connection, title_id)?.name;
     Err(StoreError::Conflict(format!(
-        "{name} is already wanted by want {id}: change that one with want_rescope or \
-         want_set, or cancel it"
+        "{name} is already wanted by want {id}: change that one with title_update, \
+         or cancel it"
     )))
 }
 
@@ -4036,7 +3984,7 @@ pub fn set_title_in(
     let title = title(transaction, id)?;
     if title.removed {
         return Err(StoreError::Conflict(format!(
-            "{} is removed; want_add brings it back",
+            "{} is removed; title_create brings it back",
             title.name
         )));
     }
@@ -4155,7 +4103,7 @@ pub fn get(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
 
 /// A Want deleted when fulfilled or canceled, before Wants stayed, as its last
 /// `want_fulfilled` or `want_canceled` left it: Events, Jobs and Warnings still name it.
-pub fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
+fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
     let not_found = || StoreError::NotFound(format!("want {id}"));
     let payload: String = connection
         .query_row(
@@ -4173,8 +4121,16 @@ pub fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreEr
     }
 }
 
+/// The Title of a Want, one [`last_logged`] too.
+pub fn title_of_want(connection: &Connection, id: &WantId) -> Result<TitleId, StoreError> {
+    match read_want(connection, id) {
+        Err(StoreError::NotFound(_)) => Ok(last_logged(connection, id)?.title.id),
+        want => Ok(want?.title_id),
+    }
+}
+
 bowerbird_core::text_enum! {
-    /// The order `want_list` gives Wants in. Ties go by `state`.
+    /// The order `title_list_wanted` gives Wants in. Ties go by `state`.
     #[derive(Default)]
     pub enum WantSort ("want sort") {
         // Unlike `TitleSort` there is no `order_by`: a Want's state is worked out in Rust,
@@ -4236,7 +4192,7 @@ impl Due {
     }
 }
 
-/// Whether `want_list` shows a Want in `state`: one of `states`, or with none named, an
+/// Whether `title_list_wanted` shows a Want in `state`: one of `states`, or with none named, an
 /// [`open_want!`] one (an Off target Want is fulfilled, so not open).
 fn shown(states: Option<&[WantState]>, state: WantState, open: bool) -> bool {
     match states {
@@ -4280,7 +4236,7 @@ macro_rules! name_has {
 /// `offset`.
 #[expect(
     clippy::too_many_arguments,
-    reason = "want_list's input, with what other areas serve"
+    reason = "title_list_wanted's input, with what other areas serve"
 )]
 pub fn list(
     connection: &Connection,
@@ -4894,7 +4850,7 @@ const HELD_BYTES: &str = "(SELECT coalesce(sum(held_file.bytes), 0) FROM (
         AND json_extract(media_file.body, '$.replaced_by') IS NULL
         AND json_extract(media_file.body, '$.gone_at') IS NULL) AS held_file)";
 
-/// A Title's Parts counted by the one rule `title_list`, `title_get` and each season on
+/// A Title's Parts counted by the one rule `title_list`, `title_read` and each season on
 /// the Title page share. All of them read each Part by [`held_state`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PartCounts {
@@ -5016,7 +4972,7 @@ fn skipped_holding_files(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// A Title with counts of its Parts and Wants, as `title_list` and `title_get` give it.
+/// A Title with counts of its Parts and Wants, as `title_list` and `title_read` give it.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct TitleSummary {
     pub title: Title,
@@ -5344,7 +5300,7 @@ fn listed(
 pub struct TitleMediaPaths {
     /// The Media path its live files are in.
     pub current: Option<MediaPathId>,
-    /// The Media path a person picked at want_add, or a move's Tasks move it to.
+    /// The Media path a person picked at title_create, or a move's Tasks move it to.
     pub picked: Option<MediaPathId>,
 }
 
@@ -5580,7 +5536,7 @@ pub struct PartUpgrade {
     pub job_id: JobId,
 }
 
-/// Every [`UPGRADE`] of the Titles: the one rule behind `upgrading` and `title_get`'s
+/// Every [`UPGRADE`] of the Titles: the one rule behind `upgrading` and `title_read`'s
 /// `upgrades`. A done Want's working word counts only a [`WORKING_UPGRADE`].
 pub fn upgrades(
     connection: &Connection,
@@ -7374,12 +7330,12 @@ pub(crate) struct TitleRecord {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub locked_chosen: bool,
-    /// The Media path a person picked at want_add; files already in a Media path win over it.
+    /// The Media path a person picked at title_create; files already in a Media path win over it.
     pub picked_media_path_id: Option<MediaPathId>,
     /// Taken out of the Library; a scan does not take its files in again.
     pub removed_at: Option<String>,
     /// The name matched several Titles and nothing narrowed them: the worker stops trying
-    /// until want_match picks one or want_add asks again. On the Title, since one a scan
+    /// until title_update picks one or title_create asks again. On the Title, since one a scan
     /// adopted has no Want and can need one too.
     pub needs_pick: bool,
     /// When a metadata source last filled the Title in; `None` for one a scan adopted
@@ -8089,7 +8045,7 @@ mod tests {
         testing::store(&dir).call(f).await.unwrap()
     }
 
-    /// The default `want_list` page from `offset`, a hundred long.
+    /// The default `title_list_wanted` page from `offset`, a hundred long.
     fn listed(
         connection: &Connection,
         sort: WantSort,
@@ -8503,7 +8459,7 @@ mod tests {
     }
 
     /// A show with Parts in mixed states reads as the first that holds, a choosing
-    /// Job and a queued Download included, in `want_get` and `title_list` alike.
+    /// Job and a queued Download included, in `title_read` and `title_list` alike.
     #[tokio::test]
     async fn a_show_reads_as_the_first_state_its_parts_are_in() {
         with_store(|connection| {
@@ -8717,7 +8673,10 @@ mod tests {
             assert!(read_want(connection, &want.id)?.done_at.is_some());
             assert!(fulfill(connection, &title_id)?.is_empty(), "logged once");
             let listed = listed(connection, WantSort::State, 0)?;
-            assert!(listed.is_empty(), "want_list leaves a done Want out");
+            assert!(
+                listed.is_empty(),
+                "title_list_wanted leaves a done Want out"
+            );
             let title = title(connection, &title_id)?;
             assert_eq!(
                 title.profile_id,
@@ -9024,7 +8983,7 @@ mod tests {
             assert_eq!(orders(connection, &title_id)?, kept);
 
             metadata.ids.tmdb_id = Some(95_397);
-            rematch(connection, &bus, &title_id, &metadata, TODAY, None)?;
+            rematch(connection, &title_id, &metadata, TODAY, None)?;
             assert_eq!(orders(connection, &title_id)?, []);
             Ok(())
         })
@@ -10759,6 +10718,16 @@ mod tests {
         .await;
     }
 
+    /// The Want's Scope set to `scope`, whichever way its Parts move.
+    fn rescope(
+        connection: &mut Connection,
+        id: &WantId,
+        scope: Scope,
+    ) -> Result<Rescoped, StoreError> {
+        let both = (Moves::Both, &[][..]);
+        Ok(change_scope_in(connection, id, |_| scope, TODAY, both, Some("local"))?.0)
+    }
+
     #[tokio::test]
     async fn a_scope_narrows_and_widens_without_losing_files() {
         use PartState::{Available, Missing, Skipped, Unreleased};
@@ -10789,37 +10758,7 @@ mod tests {
             );
 
             let narrow = chosen(&[1, 2, 3], false);
-            let plan = rescope(
-                connection,
-                &bus,
-                &all_placeable(),
-                &want.id,
-                narrow.clone(),
-                TODAY,
-                Commit::Plan,
-                "local",
-            )?;
-            assert_eq!(plan.want.scope, narrow);
-            let moved: Vec<_> = plan.unskipped.iter().map(|c| c.to).collect();
-            assert_eq!(moved, [Missing, Missing, Unreleased]);
-            assert!(plan.skipped.is_empty());
-            assert_eq!(get(connection, &want.id)?.scope, chosen(&[2], false));
-            assert_eq!(
-                states(connection, &title)[1].2,
-                Skipped,
-                "a plan rolls back"
-            );
-
-            rescope(
-                connection,
-                &bus,
-                &all_placeable(),
-                &want.id,
-                narrow,
-                TODAY,
-                Commit::Apply,
-                "local",
-            )?;
+            rescope(connection, &want.id, narrow)?;
             assert_eq!(
                 states(connection, &title),
                 [
@@ -10832,16 +10771,7 @@ mod tests {
 
             let s2e1 = parts(connection, &title)?[2].id.clone();
             place(connection, &s2e1)?;
-            let elsewhere = rescope(
-                connection,
-                &bus,
-                &all_placeable(),
-                &want.id,
-                chosen(&[1], false),
-                TODAY,
-                Commit::Apply,
-                "local",
-            )?;
+            let elsewhere = rescope(connection, &want.id, chosen(&[1], false))?;
             assert_eq!(
                 states(connection, &title),
                 [
@@ -10854,16 +10784,7 @@ mod tests {
             );
             assert!(!elsewhere.fulfilled);
 
-            let nothing = rescope(
-                connection,
-                &bus,
-                &all_placeable(),
-                &want.id,
-                chosen(&[2], false),
-                TODAY,
-                Commit::Apply,
-                "local",
-            )?;
+            let nothing = rescope(connection, &want.id, chosen(&[2], false))?;
             assert!(nothing.fulfilled, "only the filed Part is in scope");
             let done = of_title(connection, &title)?.map(|want| want.state);
             assert_eq!(done, Some(WantState::Available));
@@ -11010,16 +10931,7 @@ mod tests {
                 future: false,
                 specials: false,
             };
-            rescope(
-                connection,
-                &bus,
-                &all_placeable(),
-                &want.id,
-                only,
-                TODAY,
-                Commit::Apply,
-                "local",
-            )?;
+            rescope(connection, &want.id, only)?;
             for part in parts(connection, &title)? {
                 let kept = part.season.is_none();
                 assert_eq!(part.state == PartState::Missing, kept, "{part:?}");

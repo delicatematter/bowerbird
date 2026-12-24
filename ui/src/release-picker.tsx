@@ -6,7 +6,7 @@ import { type Loaded, sameRelease, useLoad } from "./common";
 import { Comparisons } from "./comparison";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import { STATES } from "./states";
-import type { ExternalIds, Kind, ListedRelease, RankedRelease, ReleaseListOutput, Tag } from "./types";
+import type { ExternalIds, Kind, ListedRelease, RankedRelease, TitleListReleasesOutput, Tag } from "./types";
 import { JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, reasonWords, sizeLabel, sizeTextLabel } from "./words";
 import { listedOf, packsOnly, topRows, type Listed, type PickAt } from "./release-pick";
 import { ReleaseTable, type ReleaseRowView } from "./release-table";
@@ -16,16 +16,16 @@ export type ListFor =
   | { title_id: string }
   | { kind: Kind; ids: ExternalIds; profile_id: string; tags?: Tag[] };
 
-type Listing = ReleaseListOutput & { /** Releases of single episodes were left out of a whole season's list. */ singles: boolean };
+type Listing = TitleListReleasesOutput & { /** Releases of single episodes were left out of a whole season's list. */ singles: boolean };
 
-export type ReleaseList = { loaded: Loaded<Listing | undefined>; listed: Listed };
+export type TitleListReleases = { loaded: Loaded<Listing | undefined>; listed: Listed };
 
 /** The list for `at`, asked only while `on`. */
-export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean): ReleaseList {
+export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean): TitleListReleases {
   const asked = on && at !== undefined;
-  const key = asked ? `release_list:${JSON.stringify({ ...of, ...at })}` : "release_list:off";
+  const key = asked ? `title_list_releases:${JSON.stringify({ ...of, ...at })}` : "title_list_releases:off";
   // No live refresh: each load asks every Tracker, so it runs only when what is asked changes.
-  const loaded = useLoad(key, async () => (asked ? packsOnly(await call<ReleaseListOutput>("release_list", { ...of, ...at }), at) : undefined), false);
+  const loaded = useLoad(key, async () => (asked ? packsOnly(await call<TitleListReleasesOutput>("title_list_releases", { ...of, ...at }), at) : undefined), false);
   const listed = listedOf(
     loaded.status === "ready" ? { status: "ready", releases: loaded.value?.releases ?? [] } : loaded,
   );
@@ -38,7 +38,7 @@ const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_ou
 const isRefused = (release: ListedRelease) => isRuledOut(release) && !release.compared?.length;
 
 /** Pick Release's head in a word or two: nothing out, nothing found, or none that fits. */
-export function headWords(list: ReleaseList): string | null {
+export function headWords(list: TitleListReleases): string | null {
   if (list.loaded.status !== "ready" || !list.loaded.value) return null;
   const { out, releases, running_release, singles } = list.loaded.value;
   if (!out) return STATES.unreleased.word;
@@ -50,7 +50,7 @@ export function headWords(list: ReleaseList): string | null {
 }
 
 /** The Releases to pick from, by score, the held file among them. A click picks one and opens how it compares. */
-export function ReleasePicker({ list, picked, onPick }: { list: ReleaseListOutput; picked?: string; onPick: (release: ListedRelease) => void }) {
+export function ReleasePicker({ list, picked, onPick }: { list: TitleListReleasesOutput; picked?: string; onPick: (release: ListedRelease) => void }) {
   const { releases, unsearched, terms, held_file: held } = list;
   const [open, setOpen] = useState<string>();
   const [all, setAll] = useState(false);

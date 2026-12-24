@@ -37,7 +37,7 @@ A Tracker whose Feed is off is not monitored. Only an ask and a Part's first sea
 | open or done | yes | yes |
 | canceled, or none | no | no |
 
-An ask is a search by hand, a new Profile, Locked turned off, or a `want_add` that reopens the Want or brings a canceled one back already done.
+An ask is a search by hand, a new Profile, Locked turned off, or a `title_create` that reopens the Want or brings a canceled one back already done.
 
 A Feed and an ask may replace the same files, by the same points (`replaceable`, then `decide`). Wanting better is not asked, and neither is where the search started.
 
@@ -53,25 +53,25 @@ A Locked Title gets no upgrade (BEHAVIORS.md 2.10). An upgrade running when Lock
 **Revisit if:** people expect a small Import to search by itself.
 
 ### A change of many Titles asks before it searches
-**Chose:** `task_add` and a Tuner's `settings_save` take `search`, off when left out. The Organizer and the Tuner send their Preview's switch, on when it opens. Off, a Task is stored `unsearched`: it makes its change and starts nothing, and a Replace leaves its Part to the Feeds. A plan counts the searches either way. A call by a Token with `search` is refused. A call on one Title (`title_set`, `title_save`, `want_search`) still searches by itself.
+**Chose:** `task_add` and a Tuner's `settings_save` take `search`, off when left out. The Organizer and the Tuner send their Preview's switch, on when it opens. Off, a Task is stored `unsearched`: it makes its change and starts nothing, and a Replace leaves its Part to the Feeds. A plan counts the searches either way. A call by a Token with `search` is refused. A call on one Title (`title_update`, `title_set_profile`, `title_search`) still searches by itself.
 **Over:** always searching; a setting; hiding `task_add` from agents, which MCP has no way to do.
 **Because:** one press can replace terabytes, so a person accepts that churn each time.
 **Revisit if:** `tools/list` can leave an operation out.
 
 ### A new Profile searches at once; it is the Want's
-**Chose:** a new Profile comes from `title_set`, `want_set` or a repeated `want_add`. It does two things at once:
+**Chose:** a new Profile comes from `title_set_profile`, `title_update` or a repeated `title_create`. It does two things at once:
 
 - choosing Jobs are judged again and choose
 - missing Parts and held files are searched, every season of a show
 
-`title_set` refuses a Profile for a Title with no Want, and names `want_add`. Turning Locked off searches at once too, but only for held files: Locked never stopped the search for what is missing (BEHAVIORS.md 2.10).
-A season turned on searches that season alone. A repeated `want_add` that brings Parts into a done Want searches those, not the files it holds.
+`title_set_profile` refuses a Title with no Want, and names `title_create`. Turning Locked off searches at once too, but only for held files: Locked never stopped the search for what is missing (BEHAVIORS.md 2.10).
+A season turned on searches that season alone. A repeated `title_create` that brings Parts into a done Want searches those, not the files it holds.
 **Over:** leaving held files to the Feeds; a Profile on a Title nobody asked for.
-**Because:** changing the Profile is asking (BEHAVIORS.md 2.8). A Title has one Want for life, so its Profile is that Want's. One path judges and searches: a repeated `want_add` reaches `want_set` through `want::AskAgainOf`, which the Engine gives the store area at startup.
+**Because:** changing the Profile is asking (BEHAVIORS.md 2.8). A Title has one Want for life, so its Profile is that Want's. One path judges and searches: a repeated `title_create` reaches the Engine through `want::AskAgainOf`, which it gives the store area at startup.
 **Revisit if:** a Title nobody asked for should still be upgraded.
 
 ### An ask searches what it brings into the Scope at once
-**Chose:** a Part that an ask moves to `missing` is marked `PartRecord::asked`. The asks are `want_add` and `want_rescope`. The worker searches it at the start spacing, whatever its Jobs say. The next search Job to start for it clears the mark. Parts already in the Scope are left alone.
+**Chose:** a Part that an ask moves to `missing` is marked `PartRecord::asked`. The asks are `title_create` and `title_update`. The worker searches it at the start spacing, whatever its Jobs say. The next search Job to start for it clears the mark. Parts already in the Scope are left alone.
 **Over:** comparing the ask's time with the last Job's; a list of asked Parts in memory.
 **Because:** Jobs are stamped by the wall clock, so within one second a comparison either misses the ask or searches again and again. A list in memory is lost at a restart. The mark goes when a Job starts, not when it searches, so a Job that fails at once is still one try per ask. A Feed's Job does not clear it, since it judges only what the Feed offered.
 **Revisit if:** something other than an ask should search a Part at once.
@@ -207,7 +207,7 @@ The list holds the best 20 (`job::ALTERNATIVES_KEPT`). A Feed's Release that arr
 **Revisit if:** the rows of a large Library outgrow the rest of the store.
 
 ### An adopted file is told by its exact length, from the torrent's file list
-**Chose:** a Release listed within 0.1% of an adopted file, with nothing in its name against it, has its torrent file fetched once. Its File list is kept in `release_file_list`, by Release id, and `title_get` serves it with `file_lists`. The file is that Release when a video in the list has the same length, to the byte. A listed size equal to the file's also settles it (BEHAVIORS.md 2.21).
+**Chose:** a Release listed within 0.1% of an adopted file, with nothing in its name against it, has its torrent file fetched once. Its File list is kept in `release_file_list`, by Release id, and `title_read` serves it with `file_lists`. The file is that Release when a video in the list has the same length, to the byte. A listed size equal to the file's also settles it (BEHAVIORS.md 2.21).
 
 Any other Release chosen over a file, adopted or placed, is judged again by its list at Fetch, before the add (`Engine::judged_by_list`). Shadow reads the list before it records the choice. The file held goes back to Decide with no Refusal: the kept list rules it out from then on.
 **Over:** the listed size within 0.1% alone, since a listing counts the .nfo and pictures, and two encodes may be that near; the list inside `last_search_result`, which each search writes anew, so the list would be fetched again; reading the list of every Release that might hold a held file, one call for each on every search.
@@ -237,7 +237,7 @@ Once started, it runs one bulk `title.preview` Task per Title. That asks the Tra
 **Revisit if:** what a Feed brings during a long run often makes the page's rows wrong. Apply judges again, so only the row is out of date.
 
 ### A Tuner card's search is stored, not a Job
-**Chose:** `release_rank` with `search` asks the Trackers as `release_list` does and stores the answers in `last_search_result`. It searches only when no search under 12 hours old holds every used Tracker's answer. It answers at once with `searching`. The search runs in the background, one per Title, and a `tuner_search` Nudge tells the page when it ends. It is not a Task, since it keeps nothing across a restart. A failure is kept in memory only, so after a restart the next ask searches.
-**Over:** `want_search`, which starts a Job that decides and grabs; `release_list`'s half-hour Memory cache.
+**Chose:** `release_rank` with `search` asks the Trackers as `title_list_releases` does and stores the answers in `last_search_result`. It searches only when no search under 12 hours old holds every used Tracker's answer. It answers at once with `searching`. The search runs in the background, one per Title, and a `tuner_search` Nudge tells the page when it ends. It is not a Task, since it keeps nothing across a restart. A failure is kept in memory only, so after a restart the next ask searches.
+**Over:** `title_search`, which starts a Job that decides and grabs; `title_list_releases`'s half-hour Memory cache.
 **Because:** a card is for looking, so its search must change nothing. A Memory cache would search every card again after each restart. A search inside the request died with a closed tab or a client timeout, and at one call a minute five shows take minutes.
 **Revisit if:** a card should search a season other than its show's newest one out.

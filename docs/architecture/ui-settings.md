@@ -225,7 +225,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 
 ### The Tuner ranks through the engine, from stored searches
 **Chose:** each Title in Fitting calls `release_rank` with the whole draft, 400 ms after an edit settles. The engine reads the Title's last search and ranks it twice, under the draft and under what is saved. The page lists the ten best (`topRows`). When no search is kept, the engine reads the `Judged` steps of the Title's Job.
-**Over:** ranking in the page; `release_list`, which asks the Trackers and refuses while a download runs; a new table of raw answers.
+**Over:** ranking in the page; `title_list_releases`, which asks the Trackers and refuses while a download runs; a new table of raw answers.
 **Because:** a ranking in the page would be a second copy of Decide's rules. Opening the Tuner must cost no call to a Tracker. The cost: a step stored by an older build has no whole size, so its Releases rank as size unknown until the Title is searched again.
 **Revisit if:** a rule reads a fact of a Release that no step keeps.
 
@@ -246,7 +246,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** the side list and the key column take room even on a wide screen, and the number fields need the rest.
 
 ### The New Want Profile is on the user's row
-**Chose:** `new_want_profile_set` writes a column of `user`, and `want_add` reads it. The server resolves a deleted Profile to `Profiles::default_profile`. `profile_list` names it, which every Profile picker already loads.
+**Chose:** `new_want_profile_set` writes a column of `user`, and `title_create` reads it. The server resolves a deleted Profile to `Profiles::default_profile`. `profile_list` names it, which every Profile picker already loads.
 **Over:** a table keyed by user; a field on `/auth/session`; the browser's storage.
 **Because:** it is one value with one place that resolves it. A session's answer is read once at sign-in, so it would be old after a change, and auth cannot see Profiles. Browser storage is per browser, not per person. The cost: the store's SQL reads the auth area's table.
 **Revisit if:** a second preference per user appears; then auth should own them.

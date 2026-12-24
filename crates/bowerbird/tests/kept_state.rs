@@ -483,11 +483,14 @@ async fn old_kinds_start_as_show_with_the_tag() {
     let mut found = Vec::new();
     for (id, _, _, _) in old {
         let title = bowerbird
-            .call("title_get", json!({"title_id": id, "held_or_wanted": true}))
+            .call(
+                "title_read",
+                json!({"title_id": id, "held_or_wanted": true}),
+            )
             .await;
         let title: Title = serde_json::from_value(title["title"].clone()).unwrap();
         let placed = bowerbird
-            .call("placement_explain", json!({"title_id": id}))
+            .call("title_explain_placement", json!({"title_id": id}))
             .await;
         found.push((
             title.kind,
@@ -649,7 +652,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     let wants = stored_wants(&store);
     let mut found = Vec::new();
     for (name, id, body) in &wants {
-        let got = bowerbird.call("want_get", json!({"want_id": id})).await;
+        let got = bowerbird.call("title_read", json!({"want_id": id})).await;
         let want = &got["want"];
         found.push(json!([
             name,
@@ -823,7 +826,10 @@ async fn a_newer_build_reads_every_kept_row() {
     for item in titles["items"].as_array().unwrap() {
         let id = item["title"]["id"].as_str().unwrap();
         let title = bowerbird
-            .call("title_get", json!({"title_id": id, "held_or_wanted": true}))
+            .call(
+                "title_read",
+                json!({"title_id": id, "held_or_wanted": true}),
+            )
             .await;
         let files: Vec<String> = title["media_files"]
             .as_array()
@@ -836,7 +842,7 @@ async fn a_newer_build_reads_every_kept_row() {
             .collect();
         held.push(json!([item["title"]["name"], files]));
         let explained = bowerbird
-            .call("placement_explain", json!({"title_id": id}))
+            .call("title_explain_placement", json!({"title_id": id}))
             .await;
         let choice = &explained["choice"];
         placed.push(json!([
@@ -844,9 +850,11 @@ async fn a_newer_build_reads_every_kept_row() {
             choice["media_path_id"],
             choice["reason"]
         ]));
-        bowerbird.call("tag_list", json!({"title_id": id})).await;
         bowerbird
-            .call("refusal_list", json!({"title_id": id}))
+            .call("title_list_tags", json!({"title_id": id}))
+            .await;
+        bowerbird
+            .call("title_list_refusals", json!({"title_id": id}))
             .await;
         bowerbird
             .call("match_attempt_list", json!({"title_id": id}))
@@ -876,10 +884,13 @@ async fn a_newer_build_reads_every_kept_row() {
         .find(|item| item["title"]["name"] == "Salt Meridian")
         .map(|item| item["title"]["id"].clone())
         .unwrap();
-    let tag = json!({"title_id": salt_meridian, "tag": "standup"});
-    bowerbird.call("tag_add", tag).await;
+    let tag = json!({"title_id": salt_meridian, "tags_added": ["standup"]});
+    bowerbird.call("title_update", tag).await;
     let explained = bowerbird
-        .call("placement_explain", json!({"title_id": salt_meridian}))
+        .call(
+            "title_explain_placement",
+            json!({"title_id": salt_meridian}),
+        )
         .await;
     assert_eq!(
         explained["choice"]["media_path_id"], "standup",
@@ -926,11 +937,11 @@ async fn a_newer_build_reads_every_kept_row() {
     let mut wanted = Vec::new();
     // Off target is fulfilled, so not in the default.
     for input in [json!({}), json!({"states": ["off_target"]})] {
-        let wants = bowerbird.call("want_list", input).await;
+        let wants = bowerbird.call("title_list_wanted", input).await;
         for item in wants["items"].as_array().unwrap() {
             wanted.push(item["title"]["name"].as_str().unwrap().to_owned());
             bowerbird
-                .call("want_get", json!({"want_id": item["id"]}))
+                .call("title_read", json!({"want_id": item["id"]}))
                 .await;
         }
     }
@@ -1152,7 +1163,7 @@ async fn a_newer_build_reads_every_kept_row() {
 }
 
 /// `4k-preferred` became `4k-web` with no alias. A Title stored on the old id still
-/// reads with it, and `title_set` moves it to `4k-web`.
+/// reads with it, and `title_set_profile` moves it to `4k-web`.
 #[tokio::test]
 async fn a_title_on_4k_preferred_reads_and_moves_to_4k_web() {
     let dir = fixture_copy();
@@ -1164,11 +1175,11 @@ async fn a_title_on_4k_preferred_reads_and_moves_to_4k_web() {
         .map(|item| item["title"]["id"].clone())
         .unwrap();
     let read = json!({"title_id": id, "held_or_wanted": true});
-    let title = bowerbird.call("title_get", read.clone()).await;
+    let title = bowerbird.call("title_read", read.clone()).await;
     assert_eq!(title["title"]["profile_id"], "4k-preferred", "{title}");
     let moved = json!({"title_id": id, "profile_id": "4k-web"});
-    bowerbird.call("title_set", moved).await;
-    let title = bowerbird.call("title_get", read).await;
+    bowerbird.call("title_set_profile", moved).await;
+    let title = bowerbird.call("title_read", read).await;
     assert_eq!(title["title"]["profile_id"], "4k-web", "{title}");
 }
 

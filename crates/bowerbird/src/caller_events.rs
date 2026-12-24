@@ -45,35 +45,34 @@ async fn writes(app: &crate::App, caller: &Caller, show: &str) -> (Vec<(String, 
     let want = call(
         app,
         caller,
-        "want_add",
+        "title_create",
         json!({"kind": "show", "name": show, "profile_id": "1080p-compressed"}),
     )
     .await;
-    let (want_id, title_id) = (want["id"].clone(), want["title"]["id"].clone());
-    let scope = json!({"selection": {"seasons": [1]}, "future": false});
+    let title_id = want["title"]["id"].clone();
     call(
         app,
         caller,
-        "want_rescope",
-        json!({"want_id": want_id, "scope": scope}),
+        "title_update",
+        json!({"title_id": title_id, "new_episodes": false}),
     )
     .await;
     call(
         app,
         caller,
-        "want_set",
-        json!({"want_id": want_id, "profile_id": "any"}),
+        "title_set_profile",
+        json!({"title_id": title_id, "profile_id": "any"}),
     )
     .await;
-    call(app, caller, "want_cancel", json!({"want_id": want_id})).await;
+    call(app, caller, "title_cancel", json!({"title_id": title_id})).await;
     call(
         app,
         caller,
-        "title_set",
+        "title_set_profile",
         json!({"title_id": title_id, "profile_id": "1080p-compressed"}),
     )
     .await;
-    call(app, caller, "title_remove", json!({"title_id": title_id})).await;
+    call(app, caller, "title_delete", json!({"title_id": title_id})).await;
     let secret = format!("spare.{}", show.to_lowercase());
     call(
         app,

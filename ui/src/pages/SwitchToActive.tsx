@@ -15,7 +15,7 @@ import { SaveButton, useSaving } from "../save-cancel";
 import { saveSettings } from "../settings-save";
 import { choicesOf, leadWords, missingWords, qualityWords, rowsNow, type Judged } from "../switch-active";
 import { TableRow } from "../table-row";
-import type { LeaveUpgrades, OperationError, ShadowLeaveOutput, ShadowPlanInput, ShadowPlanOutput, TitleSaveOutput, UnmetTitle } from "../types";
+import type { LeaveUpgrades, OperationError, ShadowLeaveOutput, ShadowPlanInput, ShadowPlanOutput, TitleUpdateOutput, UnmetTitle } from "../types";
 import { CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCHING_TO_ACTIVE, SWITCH_TO_ACTIVE, shownError, sizeLabel, withoutYear } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
@@ -49,7 +49,7 @@ export function SwitchToActive() {
   const off = settings.status !== "ready" || fieldAt(settings.value.fields, "server.mode")?.pinned != null;
 
   const setProfile = async (row: UnmetTitle, profile_id: string) => {
-    await call<TitleSaveOutput>("title_save", { title_id: row.title_id, profile_id });
+    await call<TitleUpdateOutput>("title_update", { title_id: row.title_id, profile_id });
     const at = Date.now();
     const { unmet } = await askPlan({ title_id: row.title_id });
     setJudged((all) => new Map(all).set(row.title_id, { at, row: unmet[0] }));

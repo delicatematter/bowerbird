@@ -1,6 +1,6 @@
 //! One Want for a Title's whole life, on the paused clock: asked for, matched,
 //! searched, downloaded, placed by the real Placer into a temp Media path, Done, then
-//! reopened on the same id and Done again. Every word is the one `want_get` serves.
+//! reopened on the same id and Done again. Every word is the one `title_read` serves.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -81,13 +81,14 @@ impl MetadataSource for Source {
     }
 }
 
-/// A Title asked for through `want_add`, with the stand-in Tracker and download client and
+/// A Title asked for through `title_create`, with the stand-in Tracker and download client and
 /// the real Placer over a temp `media` folder.
 struct Life {
     rig: Rig,
     feed: Arc<FakeFeed>,
     source: Arc<Source>,
     want_id: Value,
+    title_id: Value,
     /// The worker's clock, Unix seconds.
     now: i64,
     /// Downloads completed so far, by client id.
@@ -128,10 +129,11 @@ impl Life {
             plugins.placer = Arc::new(FilePlacer);
             plugins.seeding_rules = common::fixed(rule);
         });
-        let added = rig.call("want_add", asked).await;
+        let added = rig.call("title_create", asked).await;
         assert_eq!(added["existed"], false, "{added}");
         Self {
             want_id: added["id"].clone(),
+            title_id: added["title"]["id"].clone(),
             rig,
             feed,
             source,
@@ -146,18 +148,18 @@ impl Life {
         Self::new(json!({"profile_id": "hd", "kind": "film", "name": name})).await
     }
 
-    /// The Want's word as `want_get` serves it. `want_list` serves the same, and lists it
+    /// The Want's word as `title_read` serves it. `title_list_wanted` serves the same, and lists it
     /// unasked while it is open (`want::is_open`).
     async fn word(&self) -> String {
         let got = self
-            .call("want_get", json!({"want_id": self.want_id}))
+            .call("title_read", json!({"want_id": self.want_id}))
             .await;
         assert_eq!(got["want"]["id"], self.want_id, "the same Want");
         let word = got["want"]["state"].as_str().unwrap().to_owned();
         let listed = |input: Value| {
             let word = word.clone();
             async move {
-                let listed = self.call("want_list", input).await;
+                let listed = self.call("title_list_wanted", input).await;
                 let mut items = listed["items"].as_array().unwrap().iter();
                 items.any(|item| item["id"] == self.want_id && item["state"] == word.as_str())
             }
@@ -389,7 +391,7 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     life.feed
         .find(vec![unsized_release(&web("S02E01", "1080p"))]);
     let click = json!({"kind": "show", "name": SHOW, "year": 2022, "scope": seasons(&[2])});
-    let clicked = life.call("want_add", click).await;
+    let clicked = life.call("title_create", click).await;
     assert_eq!(clicked["id"], life.want_id);
     assert_eq!(clicked["existed"], true);
     assert_eq!(clicked["scope"], seasons(&[1, 2]));
@@ -421,7 +423,7 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
 
     // A new Profile keeps it Done; a Feed may still move a file up a Level.
     let uhd = json!({"kind": "show", "name": SHOW, "year": 2022, "profile_id": "uhd"});
-    let changed = life.call("want_add", uhd).await;
+    let changed = life.call("title_create", uhd).await;
     assert_eq!(changed["id"], life.want_id);
     assert_eq!(changed["title"]["profile_id"], "uhd");
     life.feed(&[&web("S01E01", "2160p")]).await;
@@ -515,13 +517,13 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     assert_eq!(life.media(), [film("1080p")]);
     assert_eq!(life.word().await, "available");
 
-    let again = life.call("want_add", asked.clone()).await;
+    let again = life.call("title_create", asked.clone()).await;
     assert_eq!(again["id"], life.want_id);
     assert_eq!(again["change"], Value::Null, "nothing to change");
 
     let mut uhd = asked.clone();
     uhd["profile_id"] = json!("uhd");
-    life.call("want_add", uhd).await;
+    life.call("title_create", uhd).await;
     life.feed(&[&heron_at("2160p")]).await;
     assert_eq!(life.word().await, "queued", "the working word");
     for (state, word) in [
@@ -538,10 +540,10 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     assert_eq!(life.media(), [film("2160p")]);
     assert_eq!(life.word().await, "available");
 
-    life.call("want_cancel", json!({"want_id": life.want_id}))
+    life.call("title_cancel", json!({"title_id": life.title_id}))
         .await;
     assert_eq!(life.word().await, "canceled");
-    let back = life.call("want_add", asked).await;
+    let back = life.call("title_create", asked).await;
     assert_eq!(back["id"], life.want_id);
     assert_eq!(life.word().await, "available", "its file is still held");
     assert_eq!(life.media(), [film("2160p")], "canceling kept the file");

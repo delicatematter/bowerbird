@@ -17,9 +17,8 @@ import type {
   LoggedEvent,
   Part,
   Title,
-  TitleGetOutput,
+  TitleReadOutput,
   Want,
-  WantGetOutput,
 } from "../types";
 import { CancelDownload } from "../cancel-download";
 import { ChosenReason } from "../chosen-why";
@@ -109,7 +108,7 @@ export function Activity() {
     async () => {
       const [page, title] = await Promise.all([
         call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, names }),
-        titleId ? call<TitleGetOutput>("title_get", { title_id: titleId }).then((got) => got.title) : undefined,
+        titleId ? call<TitleReadOutput>("title_read", { title_id: titleId }).then((got) => got.title) : undefined,
       ]);
       return { ...page, title };
     },
@@ -632,7 +631,7 @@ function Steps({ job }: { job: JobSummary }) {
       const { steps, held } = await call<JobGetOutput>("job_get", { job_id: job.id });
       // An open Job choosing: its Releases as the Want page lists them.
       if (job.state !== "running" || !job.choose_at || !job.want_id) return { steps, held };
-      const { want } = await call<WantGetOutput>("want_get", { want_id: job.want_id }).catch(() => ({ want: undefined }));
+      const { want } = await call<TitleReadOutput>("title_read", { want_id: job.want_id, seasons: [] }).catch(() => ({ want: null }));
       const found = want?.choosing.find((one) => one.job_id === job.id);
       return { steps, held, choosing: found && want ? { ...found, profileId: want.title.profile_id } : undefined };
     },

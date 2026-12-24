@@ -121,13 +121,13 @@ async fn in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_unde
     };
     let (before, first_probe) = (snapshot(&h.path("films")), probed().await);
     let add = json!({"kind": "film", "name": "Copper Fields", "year": 2024});
-    h.call("want_add", add).await;
+    h.call("title_create", add).await;
 
     let (want, _) = h
         .matched_film("Quiet Harbour", 2024, "hd", PartState::Missing, None)
         .await;
     let get = json!({"want_id": want.id});
-    let got = h.call("want_get", get.clone()).await;
+    let got = h.call("title_read", get.clone()).await;
     assert_eq!(
         (&got["want"]["state"], &got["want"]["read_only_media_path"]),
         (&json!("missing"), &Value::Null),
@@ -151,7 +151,7 @@ async fn in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_unde
     tokio::time::advance(Duration::from_secs(601)).await;
     tokio::task::yield_now().await;
 
-    let got = h.call("want_get", get).await;
+    let got = h.call("title_read", get).await;
     assert_ne!(got["want"]["state"], json!("read_only"), "decided: {got:#}");
     assert_eq!(probed().await, first_probe, "decided: no new probe");
     assert_eq!(snapshot(&h.path("films")), before, "decided: written");
@@ -175,7 +175,7 @@ async fn in_shadow_only_a_removal_that_deletes_files_is_refused() {
     let kept = |h: &Rig| common::read(&h.path("films").join(HELD));
 
     let remove = json!({"title_id": held.title.id});
-    let refused = h.try_call("title_remove", remove.clone()).await;
+    let refused = h.try_call("title_delete", remove.clone()).await;
     let refused = refused.expect_err("deleting: not refused");
     assert_eq!(
         (refused.kind, refused.message.as_str()),
@@ -186,7 +186,7 @@ async fn in_shadow_only_a_removal_that_deletes_files_is_refused() {
     assert_eq!(kept(&h), b"video", "deleting");
 
     let removed = h
-        .call("title_remove", json!({"title_id": empty.title.id}))
+        .call("title_delete", json!({"title_id": empty.title.id}))
         .await;
     assert_eq!(
         (&removed["applied"], &removed["files"]),
@@ -196,7 +196,7 @@ async fn in_shadow_only_a_removal_that_deletes_files_is_refused() {
 
     h.world.storage.delete_files_of_removed_titles = false;
     h.restart();
-    let removed = h.call("title_remove", remove).await;
+    let removed = h.call("title_delete", remove).await;
     assert_eq!(
         (&removed["applied"], &removed["deletes_files"]),
         (&json!(true), &json!(false)),

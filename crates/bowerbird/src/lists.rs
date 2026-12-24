@@ -34,10 +34,10 @@ const UNPAGED: &[(&str, &str)] = &[
     ("job_get", "one Job"),
     ("profile_check", "one Profile"),
     ("profile_list", "Config, written by a person"),
-    ("refusal_list", "one Title or Want"),
+    ("title_list_refusals", "one Title"),
     ("relay_about", "one per source the relay passes through"),
     (
-        "release_list",
+        "title_list_releases",
         "one search of each Tracker, one row per Release name",
     ),
     ("release_explain", "the Releases given"),
@@ -63,16 +63,15 @@ const UNPAGED: &[(&str, &str)] = &[
     ("secret_list", "one per Secret, set by a person"),
     ("settings_get", "one Field per setting, a fixed set"),
     ("sink_list", "Config, written by a person"),
-    ("tag_list", "one Title"),
-    ("title_get", "one Title"),
-    ("title_lookup", "one Title"),
+    ("title_list_tags", "one Title"),
+    ("title_read", "one Title"),
+    ("metadata_lookup", "one Title"),
     (
-        "title_search",
+        "metadata_search",
         "the metadata source's first page, or the 8 best `local` answers",
     ),
     ("token_list", "a household's agents"),
     ("user_list", "a household"),
-    ("want_get", "one Want"),
     ("warning_get", "one Warning"),
 ];
 

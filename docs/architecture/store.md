@@ -86,7 +86,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 ### No UNIQUE index on a Title's external ids
 **Chose:** `find_title` and the insert run in one store call, so creating a Title never doubles an external id. When a match or refresh learns an id another Title holds, it takes that Title in or leaves the id off ([matching.md](matching.md)).
 **Over:** a UNIQUE index per id source on `title`.
-**Because:** there is one writing connection, so nothing runs between the find and the insert. [`one_title.rs`](../../crates/bowerbird-engine/tests/one_title.rs) races `want_add` against itself, a scan and an import.
+**Because:** there is one writing connection, so nothing runs between the find and the insert. [`one_title.rs`](../../crates/bowerbird-engine/tests/one_title.rs) races `title_create` against itself, a scan and an import.
 **Revisit if:** the store gains a second connection that writes.
 
 ## Opening and connections
@@ -104,7 +104,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 |---|---|---|
 | `Store::call` | the one that writes, behind a `std::sync::Mutex` | writes and short reads |
 | `Store::look_up` | one `query_only` one of its own | who a request signs in as |
-| `Store::read` | the first free of four `query_only` ones; each call sees one snapshot | what a page reads, like `title_list`, `title_get`, `want_get` and `release_rank` |
+| `Store::read` | the first free of four `query_only` ones; each call sees one snapshot | what a page reads, like `title_list`, `title_read` and `release_rank` |
 
 **Over:** one connection for everything; one reader; a pool (`r2d2`); `tokio-rusqlite`.
 **Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. The sign-in check has its own, or every small call waits for the slowest write. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side. Four, because a Title's page sends several reads at once. The cost: a fifth waits. A test that traces statements beside background reads traces every connection (`Store::on_each_connection`), as its read may take any reader.

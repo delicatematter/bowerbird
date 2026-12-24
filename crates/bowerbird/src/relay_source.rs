@@ -503,14 +503,14 @@ async fn a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_i
             "metadata.films": "tmdb", "metadata.shows": "tvdb"},
     });
     save(&app, own).await;
-    let direct_film = ok(&app, "title_lookup", FILM()).await;
-    let direct_show = ok(&app, "title_lookup", SHOW()).await;
+    let direct_film = ok(&app, "metadata_lookup", FILM()).await;
+    let direct_show = ok(&app, "metadata_lookup", SHOW()).await;
     assert!(relay.seen().is_empty(), "{:?}", relay.seen());
     let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
         "metadata.relay_url": relay.url}});
     save(&app, relayed).await;
-    let film = ok(&app, "title_lookup", FILM()).await;
-    let show = ok(&app, "title_lookup", SHOW()).await;
+    let film = ok(&app, "metadata_lookup", FILM()).await;
+    let show = ok(&app, "metadata_lookup", SHOW()).await;
     assert_eq!(film["title"], direct_film["title"]);
     assert_eq!(show["title"], direct_show["title"]);
     let about = ok(&app, "relay_about", json!({})).await;
@@ -560,22 +560,23 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_own_key() {
         json!({"values": {"metadata.films": "relay", "metadata.relay_url": ""}}),
     )
     .await;
-    let unset = call(&app, "title_lookup", FILM())
+    let unset = call(&app, "metadata_lookup", FILM())
         .await
         .expect_err("no address");
     assert!(unset.contains("metadata.relay_url"), "{unset}");
 
     save(&app, json!({"values": {"metadata.relay_url": serving.url}})).await;
-    let looked = ok(&app, "title_lookup", FILM()).await;
+    let looked = ok(&app, "metadata_lookup", FILM()).await;
     let added = ok(
         &app,
-        "want_add",
+        "title_create",
         json!({"kind": "film", "name": looked["title"]["name"],
         "ids": looked["title"]["ids"], "profile_id": "2160p-compressed"}),
     )
     .await;
-    let matched = json!({"want_id": added["id"], "tmdb_id": 9300001});
-    let matched = ok(&app, "want_match", matched).await;
+    let title_id = added["title"]["id"].clone();
+    ok(&app, "title_refresh", json!({"title_id": title_id})).await;
+    let matched = ok(&app, "title_read", json!({"title_id": title_id})).await;
     assert_eq!(matched["want"]["matched"], true, "{matched}");
 
     save(
@@ -583,15 +584,14 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_own_key() {
         json!({"values": {"metadata.relay_url": refusing.url}}),
     )
     .await;
-    let title_id = matched["want"]["title"]["id"].clone();
-    let name = matched["want"]["title"]["name"].clone();
+    let name = matched["title"]["name"].clone();
     for _ in 0..2 {
         let refresh = json!({"title_id": title_id});
         call(&app, "title_refresh", refresh)
             .await
             .expect_err("no relay answers");
     }
-    let held = ok(&app, "title_get", json!({"title_id": title_id})).await;
+    let held = ok(&app, "title_read", json!({"title_id": title_id})).await;
     assert_eq!(held["title"]["name"], name, "stored data stays: {held}");
     let warnings = metadata_unavailable(&ok(&app, "warning_list", json!({})).await);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
@@ -688,7 +688,7 @@ async fn each_refusal_of_the_relays_own_goes_on_to_the_own_key() {
             "metadata.relay_url": refusing.url, "tmdb.api_key": "tmdb.api_key"},
             "secrets": {"tmdb.api_key": OWN_TMDB_KEY}});
         save(&app, relayed).await;
-        let film = call(&app, "title_lookup", FILM())
+        let film = call(&app, "metadata_lookup", FILM())
             .await
             .unwrap_or_else(|error| panic!("{how:?}: {error}"));
         assert_eq!(film["title"]["ids"]["tmdb_id"], 9300001, "{how:?}");
@@ -715,7 +715,7 @@ async fn a_refused_relay_falls_back_to_the_own_key_not_to_another_address() {
         "secrets": {"tmdb.api_key": OWN_TMDB_KEY}});
     save(&app, relayed).await;
 
-    ok(&app, "title_lookup", FILM()).await;
+    ok(&app, "metadata_lookup", FILM()).await;
 
     assert_eq!(own.seen().len(), 1, "the own relay was asked");
     assert!(project.seen().is_empty(), "{:?}", project.seen());
@@ -734,7 +734,7 @@ async fn a_fresh_instance_uses_the_project_relay_address() {
     let app = app_with_project_relay(dir.path(), &tmdb, &tvdb, &project.url).await;
     save(&app, json!({"values": {"metadata.films": "relay"}})).await;
 
-    let film = ok(&app, "title_lookup", FILM()).await;
+    let film = ok(&app, "metadata_lookup", FILM()).await;
 
     assert_eq!(film["title"]["ids"]["tmdb_id"], 9300001);
     assert_eq!(project.seen().len(), 1, "{:?}", project.seen());
@@ -762,8 +762,8 @@ async fn a_fresh_install_looks_a_film_and_a_show_up_through_the_project_relay_al
     let app = crate::app_with_sources(dir.path(), sources);
 
     let info = ok(&app, "system_info", json!({})).await;
-    let film = ok(&app, "title_lookup", FILM()).await;
-    let show = ok(&app, "title_lookup", SHOW()).await;
+    let film = ok(&app, "metadata_lookup", FILM()).await;
+    let show = ok(&app, "metadata_lookup", SHOW()).await;
 
     assert_eq!(info["films_source"], "relay", "{info}");
     assert_eq!(info["shows_source"], "relay", "{info}");
@@ -789,8 +789,8 @@ async fn an_own_relay_address_is_asked_like_the_project_one() {
         "metadata.relay_url": own.url}});
     save(&app, relayed).await;
 
-    ok(&app, "title_lookup", FILM()).await;
-    ok(&app, "title_lookup", SHOW()).await;
+    ok(&app, "metadata_lookup", FILM()).await;
+    ok(&app, "metadata_lookup", SHOW()).await;
 
     assert_eq!(own.documents_asked(), 1);
     let seen = own.seen();
@@ -811,11 +811,11 @@ async fn the_install_id_is_the_same_on_every_relay_call_and_survives_a_restart()
         "metadata.relay_url": relay.url}});
     let first = app(dir.path(), &tmdb, &tvdb).await;
     save(&first, relayed).await;
-    ok(&first, "title_lookup", FILM()).await;
+    ok(&first, "metadata_lookup", FILM()).await;
     let shown = ok(&first, "system_info", json!({})).await["install_id"].clone();
     drop(first);
     let restarted = app(dir.path(), &tmdb, &tvdb).await;
-    ok(&restarted, "title_lookup", SHOW()).await;
+    ok(&restarted, "metadata_lookup", SHOW()).await;
 
     let id = shown.as_str().expect("an install id");
     assert!(id.len() >= 16, "{id}");
@@ -846,7 +846,7 @@ async fn rotate_gives_the_next_relay_call_a_new_install_id_and_a_restart_keeps_i
         "metadata.relay_url": relay.url}});
     let first = app(dir.path(), &tmdb, &tvdb).await;
     save(&first, relayed).await;
-    ok(&first, "title_lookup", FILM()).await;
+    ok(&first, "metadata_lookup", FILM()).await;
     let before = ok(&first, "system_info", json!({})).await["install_id"].clone();
 
     let rotated = ok(&first, "install_rotate", json!({})).await["install_id"].clone();
@@ -856,7 +856,7 @@ async fn rotate_gives_the_next_relay_call_a_new_install_id_and_a_restart_keeps_i
         rotated
     );
     relay.door.seen.lock().expect("seen").clear();
-    ok(&first, "title_lookup", SHOW()).await;
+    ok(&first, "metadata_lookup", SHOW()).await;
     let calls = relay.door.seen.lock().expect("seen").clone();
     assert!(!calls.is_empty(), "the lookup reached the relay");
     let new = format!(
@@ -891,10 +891,10 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     save(&app, relayed).await;
 
     let search = json!({"kind": "film", "name": "Made Up Film", "year": 2001});
-    let searched = call(&app, "title_search", search)
+    let searched = call(&app, "metadata_search", search)
         .await
         .expect_err("no source answers");
-    let looked = call(&app, "title_lookup", FILM())
+    let looked = call(&app, "metadata_lookup", FILM())
         .await
         .expect_err("no source answers");
     let host = refusing.url.trim_start_matches("http://");
@@ -915,14 +915,14 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     let own = json!({"secrets": {"tmdb.api_key": OWN_TMDB_KEY},
         "values": {"tmdb.api_key": "tmdb.api_key"}});
     save(&app, own).await;
-    ok(&app, "title_lookup", FILM()).await;
+    ok(&app, "metadata_lookup", FILM()).await;
     let last_key = || tmdb_keys.lock().expect("keys").last().cloned();
     assert_eq!(last_key().as_deref(), Some(OWN_TMDB_KEY), "the own key");
     let warnings = metadata_unavailable(&ok(&app, "warning_list", json!({})).await);
     assert!(warnings.is_empty(), "an answer closes it: {warnings:?}");
 
     save(&app, json!({"values": {"metadata.relay_url": serving.url}})).await;
-    ok(&app, "title_lookup", FILM()).await;
+    ok(&app, "metadata_lookup", FILM()).await;
     assert_eq!(
         last_key().as_deref(),
         Some(RELAY_TMDB_KEY),
@@ -930,7 +930,7 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     );
 
     let missing = json!({"kind": "film", "tmdb_id": 900002});
-    let missing = call(&app, "title_lookup", missing)
+    let missing = call(&app, "metadata_lookup", missing)
         .await
         .expect_err("TMDB has no such film");
     assert!(missing.contains("NotFound"), "TMDB's 404: {missing}");
@@ -980,7 +980,7 @@ async fn a_served_pace_is_the_addresss_rate_limit() {
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), false).await;
 
     for n in 0..4 {
-        call(&app, "title_lookup", unknown_film(n))
+        call(&app, "metadata_lookup", unknown_film(n))
             .await
             .expect_err("TMDB has no such film");
     }
@@ -1013,7 +1013,7 @@ async fn a_served_per_day_once_spent_sends_the_days_calls_to_the_own_key() {
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
 
     for n in 0..3 {
-        call(&app, "title_lookup", unknown_film(n))
+        call(&app, "metadata_lookup", unknown_film(n))
             .await
             .expect_err("TMDB has no such film");
     }
@@ -1038,19 +1038,19 @@ async fn the_document_is_fetched_again_after_keep_secs_and_its_new_pace_holds() 
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
 
     for n in 0..2 {
-        call(&app, "title_lookup", unknown_film(n))
+        call(&app, "metadata_lookup", unknown_film(n))
             .await
             .expect_err("none");
     }
     assert_eq!(relay.seen().len(), 1, "the day's one");
     relay.restart(per_day(50)).await;
     clock.fetch_add(599, Ordering::SeqCst);
-    call(&app, "title_lookup", unknown_film(2))
+    call(&app, "metadata_lookup", unknown_film(2))
         .await
         .expect_err("none");
     assert_eq!(relay.seen().len(), 1, "the kept document still holds");
     clock.fetch_add(1, Ordering::SeqCst);
-    call(&app, "title_lookup", unknown_film(3))
+    call(&app, "metadata_lookup", unknown_film(3))
         .await
         .expect_err("none");
     assert_eq!(
@@ -1070,7 +1070,7 @@ async fn a_document_kept_from_before_a_restart_holds_while_the_relay_is_down() {
     let relay = relay_with(&tmdb, &tvdb, without_tmdb).await;
     let clock = clock();
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, true).await;
-    ok(&app, "title_lookup", FILM()).await;
+    ok(&app, "metadata_lookup", FILM()).await;
     assert_eq!(relay.documents_asked(), 1);
     drop(app);
 
@@ -1078,7 +1078,7 @@ async fn a_document_kept_from_before_a_restart_holds_while_the_relay_is_down() {
     let app = app_at(dir.path(), &tmdb, &tvdb, &clock).await;
     let looked = call(
         &app,
-        "title_lookup",
+        "metadata_lookup",
         json!({"kind": "film", "tmdb_id": 900_001}),
     )
     .await
@@ -1106,7 +1106,7 @@ async fn with_no_document_the_built_in_defaults_hold() {
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
 
     for _ in 0..2 {
-        let looked = ok(&app, "title_lookup", FILM()).await;
+        let looked = ok(&app, "metadata_lookup", FILM()).await;
         assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
     }
     assert_eq!(
@@ -1127,7 +1127,7 @@ async fn a_path_the_document_does_not_serve_is_never_called() {
     let relay = relay_with(&tmdb, &tvdb, without_tmdb).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
 
-    let looked = ok(&app, "title_lookup", FILM()).await;
+    let looked = ok(&app, "metadata_lookup", FILM()).await;
     assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
     assert!(relay.seen().is_empty(), "{:?}", relay.seen());
     let keys = tmdb_keys.lock().expect("keys").clone();
@@ -1155,7 +1155,7 @@ async fn a_relay_that_says_bowerbird_is_too_old_is_not_asked_again_and_one_warni
     raise_min_version(&relay).await;
 
     for _ in 0..3 {
-        let looked = ok(&app, "title_lookup", FILM()).await;
+        let looked = ok(&app, "metadata_lookup", FILM()).await;
         assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
     }
     assert_eq!(relay.seen().len(), 1, "asked once");
@@ -1191,7 +1191,7 @@ async fn a_min_version_above_bowerbird_warns_with_no_call_and_a_lower_one_asks_a
     let clock = clock();
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
 
-    let refused = call(&app, "title_lookup", FILM())
+    let refused = call(&app, "metadata_lookup", FILM())
         .await
         .expect_err("no source answers");
     assert!(
@@ -1205,7 +1205,7 @@ async fn a_min_version_above_bowerbird_warns_with_no_call_and_a_lower_one_asks_a
 
     relay.restart(at("0.0.1")).await;
     clock.fetch_add(600, Ordering::SeqCst);
-    let looked = ok(&app, "title_lookup", FILM()).await;
+    let looked = ok(&app, "metadata_lookup", FILM()).await;
     assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
     assert_eq!(relay.seen().len(), 1, "asked again");
     let warnings = ok(&app, "warning_list", json!({})).await;
@@ -1221,16 +1221,16 @@ async fn an_answer_from_the_file_cache_leaves_too_old_open() {
     let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
-    ok(&app, "title_lookup", FILM()).await;
+    ok(&app, "metadata_lookup", FILM()).await;
 
     raise_min_version(&relay).await;
-    call(&app, "title_lookup", unknown_film(0))
+    call(&app, "metadata_lookup", unknown_film(0))
         .await
         .expect_err("TMDB has no such film");
     let warnings = ok(&app, "warning_list", json!({})).await;
     assert_eq!(too_old(&warnings).len(), 1, "{warnings}");
 
-    let looked = ok(&app, "title_lookup", FILM()).await;
+    let looked = ok(&app, "metadata_lookup", FILM()).await;
     assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
     assert_eq!(relay.seen().len(), 2, "the cached film asked nothing");
     let warnings = ok(&app, "warning_list", json!({})).await;
@@ -1251,7 +1251,7 @@ async fn a_refused_own_key_raises_its_own_warning_beside_too_old() {
     });
     save(&app, input).await;
 
-    call(&app, "title_lookup", FILM())
+    call(&app, "metadata_lookup", FILM())
         .await
         .expect_err("no source answers");
     let warnings = ok(&app, "warning_list", json!({})).await;
@@ -1282,7 +1282,7 @@ async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
     for asked in 0..2 {
         let refused = app
             .registry
-            .call(context.clone(), "title_lookup", FILM())
+            .call(context.clone(), "metadata_lookup", FILM())
             .await
             .expect_err("no source answers");
         let wait = refused.retry_after.expect("a Retry-After");
@@ -1312,7 +1312,7 @@ async fn an_edge_page_holds_the_address_for_a_day_and_the_own_key_answers() {
         let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, true).await;
 
         for n in 0..2 {
-            let looked = call(&app, "title_lookup", unknown_film(n))
+            let looked = call(&app, "metadata_lookup", unknown_film(n))
                 .await
                 .expect_err("TMDB has no such film");
             assert!(
@@ -1331,12 +1331,12 @@ async fn an_edge_page_holds_the_address_for_a_day_and_the_own_key_answers() {
 
         relay.answer();
         clock.fetch_add(DAY - 1, Ordering::SeqCst);
-        call(&app, "title_lookup", unknown_film(2))
+        call(&app, "metadata_lookup", unknown_film(2))
             .await
             .expect_err("TMDB has no such film");
         assert_eq!(relay.seen().len(), 1, "{edge:?}: held for the day");
         clock.fetch_add(1, Ordering::SeqCst);
-        let looked = ok(&app, "title_lookup", FILM()).await;
+        let looked = ok(&app, "metadata_lookup", FILM()).await;
         assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
         assert_eq!(relay.seen().len(), 2, "{edge:?}: asked after the day");
         let keys = tmdb_keys.lock().expect("keys").clone();
@@ -1358,7 +1358,7 @@ async fn an_edge_page_with_no_own_key_is_the_one_metadata_warning_and_is_never_s
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), false).await;
 
     for _ in 0..2 {
-        let refused = call(&app, "title_lookup", FILM())
+        let refused = call(&app, "metadata_lookup", FILM())
             .await
             .expect_err("no source answers");
         assert!(refused.contains("left alone for a day"), "{refused}");
@@ -1402,25 +1402,25 @@ async fn a_search_503_pauses_searches_alone_and_at_most_five_minutes() {
     let relay = searches_spent(&tmdb, &tvdb).await;
     let clock = clock();
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
-    ok(&app, "title_lookup", FILM()).await;
+    ok(&app, "metadata_lookup", FILM()).await;
 
     let search = || json!({"kind": "film", "name": "Made Up Film", "year": 2001});
     let five_minutes = Some(Duration::from_secs(300));
-    let paused = retry_after_of(&app, "title_search", search()).await;
+    let paused = retry_after_of(&app, "metadata_search", search()).await;
     assert_eq!(paused, five_minutes);
-    call(&app, "title_lookup", unknown_film(0))
+    call(&app, "metadata_lookup", unknown_film(0))
         .await
         .expect_err("TMDB has no such film");
     assert_eq!(relay.seen().len(), 3, "the lookup went");
 
-    let paused = retry_after_of(&app, "title_search", search()).await;
+    let paused = retry_after_of(&app, "metadata_search", search()).await;
     assert_eq!(paused, five_minutes);
     clock.fetch_add(299, Ordering::SeqCst);
-    let left = retry_after_of(&app, "title_search", search()).await;
+    let left = retry_after_of(&app, "metadata_search", search()).await;
     assert_eq!(left, Some(Duration::from_secs(1)));
     assert_eq!(relay.seen().len(), 3, "no search while paused");
     clock.fetch_add(1, Ordering::SeqCst);
-    let _ = call(&app, "title_search", search()).await;
+    let _ = call(&app, "metadata_search", search()).await;
     assert_eq!(relay.seen().len(), 4, "asked again after five minutes");
 }
 
@@ -1436,7 +1436,7 @@ async fn a_first_search_at_a_busy_relay_is_refused_at_once() {
 
     let search = json!({"kind": "film", "name": "Made Up Film", "year": 2001});
     let first_wait = bowerbird_core::start::START_WAITS[0];
-    let paused = tokio::time::timeout(first_wait, retry_after_of(&app, "title_search", search))
+    let paused = tokio::time::timeout(first_wait, retry_after_of(&app, "metadata_search", search))
         .await
         .expect("refused before the first start wait");
     assert_eq!(paused, Some(Duration::from_secs(300)));
@@ -1478,7 +1478,7 @@ async fn an_empty_relay_address_asks_no_relay() {
     )
     .await;
 
-    let refused = call(&app, "title_lookup", FILM())
+    let refused = call(&app, "metadata_lookup", FILM())
         .await
         .expect_err("no relay");
 

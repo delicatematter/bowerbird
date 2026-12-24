@@ -1,4 +1,4 @@
-//! A held file's HDR, as `title_get` serves it. A scan takes it from the file's
+//! A held file's HDR, as `title_read` serves it. A scan takes it from the file's
 //! headers where they say, else from its name; a placed file keeps its Release's, and its
 //! name says it. Videos are Matroska and MP4 heads built by `bowerbird_files::process::testing`
 //! and read from disk by `HeaderReader`.
@@ -35,10 +35,10 @@ fn rig(found: Vec<Release>) -> Rig {
     })
 }
 
-/// Each held file of `title` as `title_get` serves it.
+/// Each held file of `title` as `title_read` serves it.
 async fn held(rig: &Rig, title: &TitleId) -> Vec<Value> {
     let input = json!({ "title_id": title, "held_or_wanted": true });
-    let got = rig.call("title_get", input).await;
+    let got = rig.call("title_read", input).await;
     got["media_files"].as_array().unwrap().clone()
 }
 
@@ -269,7 +269,7 @@ async fn a_placed_dolby_vision_release_keeps_dolby_vision_in_its_name_and_record
     scan(&rig).await;
     assert_eq!(served(&rig, &want.title.id).await, placed, "scanned");
 }
-/// The one held episode `S01E01 {named}.mkv` of `bytes`, as `title_get` serves it after a
+/// The one held episode `S01E01 {named}.mkv` of `bytes`, as `title_read` serves it after a
 /// scan. With `stored_before`, that scan's record is then left as stored by an older build and
 /// scanned again.
 async fn scanned(named: &str, bytes: Vec<u8>, stored_before: bool) -> Value {

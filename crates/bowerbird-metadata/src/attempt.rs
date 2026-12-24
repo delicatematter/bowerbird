@@ -23,7 +23,7 @@ pub struct MatchAttemptRecord {
     /// so a first one reads 0.
     pub attempts: u32,
     pub reason: String,
-    /// Best first, for an agent to pick from with want_match.
+    /// Best first, for an agent to pick from with title_update.
     pub candidates: Vec<TitleMetadata>,
     /// The source answered and nothing fits; otherwise the call failed.
     pub not_found: bool,

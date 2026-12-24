@@ -20,10 +20,9 @@ pub use adopted::find_for_adopted;
 pub use attempt::{MatchAttemptRecord, clear_attempt, leave_adopted_unmatched, record_attempt};
 pub use metadata_settings::{FilmSource, MetadataSettings, PROJECT_RELAY, ShowSource};
 pub use operations::{
-    Found, Known, RefreshedTitle, RegisterError, TitleLookup, TitleLookupInput, TitleLookupOutput,
-    TitleRefresh, TitleRefreshInput, TitleRefreshOutput, TitleSearch, TitleSearchInput,
-    TitleSearchOutput, WantMatch, WantMatchInput, WantMatchOutput, refresh, refresh_cached,
-    register,
+    Found, Known, MetadataLookup, MetadataLookupInput, MetadataLookupOutput, MetadataSearch,
+    MetadataSearchInput, MetadataSearchOutput, RefreshedTitle, RegisterError, TitleRefresh,
+    TitleRefreshInput, TitleRefreshOutput, refresh, refresh_cached, register,
 };
 pub use pick::{Matched, NoMatch, Pick, find, find_for_want, pick, with_namesakes};
 pub use relay::{Relay, RelayAbout, RelayAboutInput, Through};

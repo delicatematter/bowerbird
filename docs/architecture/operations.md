@@ -90,6 +90,12 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Because:** an agent pays for `tools/list` in every session, and for each answer in its context. Clients give the model the text. `structuredContent` is for code that checks an output schema, and no tool declares one.
 **Revisit if:** a client that matters reads only `structuredContent`, or agents keep fetching output schemas: then serve them over MCP.
 
+### Operations on one Title are `title_*`
+**Chose:** what a caller does to one film or show is `title_<verb>` and takes a `title_id`, whether or not the Title has a Want. `title_read` also takes a `want_id`, which Jobs, Warnings and Events carry. One operation saves (`title_update`); a Profile and a pick have their own, `title_set_profile` and `title_set_pick`. What only asks the metadata source is `metadata_*`. An operation renamed leaves no alias.
+**Over:** `want_*`, `tag_*` and `refusal_*` beside `title_*`; an alias for each old name.
+**Because:** a Title has one Want for life, so a second set of names made an agent choose between two ways to do one thing. Tools are listed on every connect, so an agent never needs an old name.
+**Revisit if:** a Title can have more than one Want.
+
 ### A tool's description picks the tool; its schemas describe the fields
 **Chose:** `tools/list` stays under 100 KB and each description under 1,300 bytes.
 
@@ -105,7 +111,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 ## Names
 
 ### Search text is `name`, and only `name`
-**Chose:** `title_search` and `title_list` take the text to look for as `name`, as `want_add` does. `query` is refused as an unknown field.
+**Chose:** `metadata_search` and `title_list` take the text to look for as `name`, as `title_create` does. `query` is refused as an unknown field.
 **Over:** `query`; accepting both.
 **Because:** an agent that searches and then adds passes the same field along. With two spellings, the schema stops saying which is right.
 **Revisit if:** a search operation gains free text that is not a Title's name.
@@ -144,33 +150,33 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 ## Writes
 
 ### A write answers what it did
-**Chose:** a write answers the record and what followed from the call. `title_set`, `want_set` and `warning_answer` give the Event's `change` words, the Jobs started, or `not_searched`, the reason nothing was searched. A `file_gone` answer also gives the Want it made and the search it started.
+**Chose:** a write answers the record and what followed from the call. `title_update`, `title_set_profile` and `warning_answer` give the Event's `change` words, the Jobs started, or `not_searched`, the reason nothing was searched. A `file_gone` answer also gives the Want it made and the search it started.
 **Over:** the bare record, with the outcome only in the event log.
 **Because:** an agent had to read `event_list` to learn what its own call did. Using the Event's words keeps one text for the page and the agent.
 **Revisit if:** a write's outcome is more than its Event says.
 
 ### A repeat changes nothing and says so
-**Chose:** a write given what is already so writes nothing, logs no Event and answers `change` null. Otherwise `change` says what it did. `EXEMPT` in `repeats.rs` lists every write without a `change`, and why. A repeated `want_add` changes only the fields it names that differ; a field left out keeps its value.
+**Chose:** a write given what is already so writes nothing, logs no Event and answers `change` null. Otherwise `change` says what it did. `EXEMPT` in `repeats.rs` lists every write without a `change`, and why. A repeated `title_create` changes only the fields it names that differ; a field left out keeps its value.
 **Over:** applying the call's defaults over what a person set since; logging every call; a `changed` flag, which says less than the words.
 **Because:** an agent repeats a call when it is unsure the first went through, and a repeat once reset a Profile that way. The log is what changed, and a repeat changed nothing.
 **Revisit if:** a repeat must redo something, such as retrying a match: give that its own operation.
 
 ### A search that would search nothing says why
-**Chose:** `want_search` on a Title it cannot search starts nothing and answers `not_searched`, the reason word (`no_tracker`, `not_loaded`, `read_only`, `no_place`). It does so for a plan too. Each Want as served carries the same word from the same rule (`NotSearched::of`), and the pages read it.
+**Chose:** `title_search` on a Title it cannot search starts nothing and answers `not_searched`, the reason word (`no_tracker`, `not_loaded`, `read_only`, `no_place`). It does so for a plan too. Each Want as served carries the same word from the same rule (`NotSearched::of`), and the pages read it.
 **Over:** a 409; a Job started only to fail; a page that works it out from `tracker_list` or the Media path's state.
 **Because:** an agent that asked why nothing downloads had to piece it together from four other operations. A search that cannot run is a state with a name, not a failure.
 **Revisit if:** an answer must say which Parts it would search once the reason clears.
 
-### `want_add` answers before the match
-**Chose:** `want_add` stores the Want and answers with the Title as given. The worker's match then fills the year, ids and Parts (`want_matched`): at once for a Title given with an id, else one Want a minute. `match_at` on a pending Want says when its turn is due at the earliest. It can be later: show refreshes share the match pacer, and the worker acts on its next tick.
-**Over:** looking the Title up inside `want_add` when the caller gives an id.
-**Because:** the wants crate does not reach the metadata source, and a call that waits for the source fails when the source does. The pages follow `want_add` with `want_match` when they have an id.
+### `title_create` answers before the match
+**Chose:** `title_create` stores the Want and answers with the Title as given. The worker's match then fills the year, ids and Parts (`want_matched`): at once for a Title given with an id, else one Want a minute. `match_at` on a pending Want says when its turn is due at the earliest. It can be later: show refreshes share the match pacer, and the worker acts on its next tick.
+**Over:** looking the Title up inside `title_create` when the caller gives an id.
+**Because:** the wants crate does not reach the metadata source, and a call that waits for the source fails when the source does. The pages follow `title_create` with `title_update` when they have an id.
 **Revisit if:** agents keep reading the first answer as final.
 
-### `want_match` answers a Want matched meanwhile
-**Chose:** `want_match` on a Want already matched to the Title its ids name answers that Want, with `change` null. Ids that name another Title are a conflict.
-**Over:** a conflict for every matched Want; the page skipping `want_match` while the worker is due.
-**Because:** `want_add` wakes the worker, which usually matches before the page's `want_match` arrives. A conflict left the page saying Not matched beside a Matched Event, and the page cannot tell from its clock whether the worker took the Want.
+### `title_update` to the match a Title has changes nothing
+**Chose:** `match_ids` that name the entry the Title already has answer the Title, with `change` null.
+**Over:** a conflict for every matched Title; the page skipping the match while the worker is due.
+**Because:** `title_create` wakes the worker, which usually matches before the page's `title_update` arrives. A conflict left the page saying Not matched beside a Matched Event, and the page cannot tell from its clock whether the worker took the Want.
 **Revisit if:** the worker stops waking on `want_added`.
 
 ### Ignores are undone through `library_ignore`

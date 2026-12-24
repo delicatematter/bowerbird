@@ -141,7 +141,7 @@ impl Started {
 
     async fn want(&self, id: &WantId) -> Value {
         let input = json!({"want_id": id});
-        common::call(&self.registry, "want_get", input).await["want"].clone()
+        common::call(&self.registry, "title_read", input).await["want"].clone()
     }
 }
 
@@ -243,7 +243,7 @@ async fn the_want_list_and_the_feeds_answer_while_the_writer_is_busy() {
     let world = World::new();
     let started = start(&world, &site(Asked::default()).await, true);
     let answers = async || {
-        for name in ["want_list", "feed_list", "task_list"] {
+        for name in ["title_list_wanted", "feed_list", "task_list"] {
             common::call(&started.registry, name, json!({})).await;
         }
     };

@@ -1,4 +1,4 @@
-//! `title_save`: everything changed on a Title's page goes through one call that searches once,
+//! `title_update`: everything changed on a Title's page goes through one call that searches once,
 //! and its plan changes nothing (BEHAVIORS.md 1.40, 1.41).
 #![allow(
     clippy::unwrap_used,
@@ -157,13 +157,13 @@ impl Page {
 
     async fn save(&self, mut input: Value) -> Result<Value, OperationError> {
         input["title_id"] = json!(self.title);
-        self.try_call("title_save", input).await
+        self.try_call("title_update", input).await
     }
 
-    /// `title_get`'s answer.
+    /// `title_read`'s answer.
     async fn got(&self) -> Value {
         let input = json!({"title_id": self.title, "held_or_wanted": true});
-        self.call("title_get", input).await
+        self.call("title_read", input).await
     }
 
     async fn plan(&self, mut input: Value) -> Value {
@@ -214,7 +214,7 @@ impl Page {
     /// `(season, wanted, airing)`, by season.
     async fn seasons(&self) -> Vec<(u64, bool, bool)> {
         let got = self
-            .call("title_get", json!({"title_id": self.title}))
+            .call("title_read", json!({"title_id": self.title}))
             .await;
         let mut seasons: Vec<_> = (got["seasons"].as_array().unwrap().iter())
             .map(|season| {
@@ -228,6 +228,37 @@ impl Page {
         seasons.sort_unstable();
         seasons
     }
+}
+
+/// With no Tracker what was asked for is saved, and the answer says why nothing was searched.
+#[tokio::test(start_paused = true)]
+async fn a_season_turned_on_with_no_tracker_answers_not_searched() {
+    let page = Page::with(Mode::Active, &[]).await;
+    page.save(json!({"seasons_unwanted": [3]})).await.unwrap();
+    let saved = page.save(json!({"seasons_wanted": [3]})).await.unwrap();
+    assert_eq!(saved["not_searched"], "no_tracker", "{saved}");
+    assert_eq!(saved["jobs"], json!([]));
+    let tagged = page.save(json!({"tags_added": ["favorites"]})).await;
+    assert_eq!(tagged.unwrap()["not_searched"], Value::Null, "asks nothing");
+}
+
+/// A Tag's length is counted as it is saved.
+#[tokio::test(start_paused = true)]
+async fn a_tag_over_forty_characters_is_refused() {
+    let page = Page::new().await;
+    let typed = format!("{} Tag!", "x".repeat(36));
+    let saved = page.save(json!({"tags_added": [typed]})).await.unwrap();
+    assert_eq!(
+        saved["change"],
+        format!("tag {}-tag added", "x".repeat(36)),
+        "{saved}"
+    );
+    let before = page.stored().await;
+    let input = json!({"tags_added": ["a".repeat(41)]});
+    let refused = page.save(input).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::InvalidInput);
+    assert_eq!(refused.message, "a Tag holds at most 40 characters");
+    assert_eq!(page.stored().await, before);
 }
 
 #[tokio::test(start_paused = true)]
@@ -418,8 +449,7 @@ async fn deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_seaso
 #[tokio::test(start_paused = true)]
 async fn a_season_deleted_after_a_cancel_leaves_no_part_available_or_missing() {
     let page = Page::new().await;
-    let got = page.got().await;
-    page.call("want_cancel", json!({"want_id": got["want"]["id"]}))
+    page.call("title_cancel", json!({"title_id": page.title}))
         .await;
     page.save(json!({"seasons_deleted": [1, 2]})).await.unwrap();
     let title = page.title.clone();
@@ -448,7 +478,7 @@ async fn a_tag_whose_rule_matches_another_media_path_suggests_a_move_and_moves_n
     assert_eq!(saved["move"], Value::Null);
     assert!(page.path(ONE).exists());
     let got = page
-        .call("title_get", json!({"title_id": page.title}))
+        .call("title_read", json!({"title_id": page.title}))
         .await;
     assert_eq!(got[suggested], "archive");
 }
@@ -581,14 +611,11 @@ async fn a_download_is_canceled_with_its_season_until_it_moves_into_the_library(
     let job_id = downloading(&page, "process", 3, 1).await;
     let title_id = &page.title;
     let got = page.got().await;
-    let want_id = &got["want"]["id"];
-    let scope = json!({"selection": {"seasons": [1]}, "future": false, "specials": false});
     for (name, input) in [
-        ("download_cancel", json!({"job_id": job_id})),
-        ("want_cancel", json!({"want_id": want_id})),
-        ("want_rescope", json!({"want_id": want_id, "scope": scope})),
-        ("title_remove", json!({"title_id": title_id})),
-        ("title_remove", json!({"title_id": title_id, "plan": true})),
+        ("title_cancel_download", json!({"job_id": job_id})),
+        ("title_cancel", json!({"title_id": title_id})),
+        ("title_delete", json!({"title_id": title_id})),
+        ("title_delete", json!({"title_id": title_id, "plan": true})),
     ] {
         let refused = page.try_call(name, input).await.unwrap_err();
         assert_eq!(
@@ -700,9 +727,9 @@ async fn a_season_turned_on_is_searched_alone_and_a_new_profile_searches_every_s
     let mut ask = json!({"kind": "show", "name": "Marrow", "year": 2024});
     ask["ids"] = json!({"tmdb_id": SHOW});
     ask["scope"] = json!({"selection": {"seasons": [3]}, "future": false});
-    page.call("want_add", ask).await;
+    page.call("title_create", ask).await;
     page.pace(now()).await;
-    assert_eq!(seasons(before), [3], "season 3 asked for by want_add");
+    assert_eq!(seasons(before), [3], "season 3 asked for by title_create");
 }
 
 #[tokio::test(start_paused = true)]

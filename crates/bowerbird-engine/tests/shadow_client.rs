@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::WantId;
+use bowerbird_core::id::{TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, ShowStatus,
 };
@@ -45,6 +45,7 @@ struct Harness {
     rig: Rig,
     feed: Arc<FakeFeed>,
     want_id: WantId,
+    title_id: TitleId,
     /// The paused clock's start, in Unix seconds; `at` is how far it has gone.
     start: i64,
     at: i64,
@@ -77,6 +78,7 @@ impl Harness {
             rig,
             feed,
             want_id: want.id,
+            title_id: want.title.id,
             start: now(),
             at: 0,
         };
@@ -159,7 +161,7 @@ impl Harness {
 
     async fn state(&self) -> Value {
         let got = self
-            .call("want_get", json!({ "want_id": self.want_id }))
+            .call("title_read", json!({ "want_id": self.want_id }))
             .await;
         got["want"]["state"].clone()
     }
@@ -238,7 +240,8 @@ async fn a_cancel_in_shadow_removes_only_a_download_added_while_active() {
         (&mut downloading, vec![FIRST], vec![fake(1)]),
     ];
     for (h, added, removed) in cases {
-        h.call("want_cancel", json!({ "want_id": h.want_id })).await;
+        h.call("title_cancel", json!({ "title_id": h.title_id }))
+            .await;
         h.rounds(3).await;
         assert_eq!(h.state().await, "canceled");
         assert_eq!(h.world.client.removed(), removed);
@@ -280,10 +283,11 @@ async fn what_a_search_in_shadow_takes_is_recorded_not_added() {
         assert_eq!(h.choices().await, NOTHING, "{case}: nothing found at first");
         h.feed.find(releases(&[FIRST, SECOND]));
         if chosen == SECOND {
-            let input = json!({ "want_id": h.want_id, "release_name": SECOND });
-            h.call("want_search", input).await;
+            let input = json!({ "title_id": h.title_id, "release_name": SECOND });
+            h.call("title_set_pick", input).await;
         } else {
-            h.call("want_search", json!({ "want_id": h.want_id })).await;
+            h.call("title_search", json!({ "title_id": h.title_id }))
+                .await;
         }
         h.rounds(3).await;
         assert_eq!(h.choices().await, [chosen], "{case}");
@@ -305,12 +309,12 @@ async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
     )
     .await;
     assert_eq!(h.choices().await, [FIRST]);
-    let want = h.call("want_get", json!({ "want_id": h.want_id })).await;
+    let want = h.call("title_read", json!({ "want_id": h.want_id })).await;
     assert_eq!(want["want"]["last_attempt"]["outcome"], "shadowed");
     let title_id = want["want"]["title"]["id"].clone();
 
     let listed = h
-        .call("release_list", json!({ "title_id": title_id }))
+        .call("title_list_releases", json!({ "title_id": title_id }))
         .await;
     assert_eq!(
         listed["running_release"],
@@ -339,8 +343,8 @@ async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
         (FIRST, vec![FIRST, FIRST]),
         (SECOND, vec![FIRST, FIRST, SECOND]),
     ] {
-        let pick = json!({ "want_id": h.want_id, "release_name": name });
-        h.call("want_search", pick).await;
+        let pick = json!({ "title_id": h.title_id, "release_name": name });
+        h.call("title_set_pick", pick).await;
         h.rounds(3).await;
         assert_eq!(h.choices().await, choices, "{name}");
         assert_eq!(h.running().await, [name], "the old choice is gone");
@@ -381,7 +385,7 @@ async fn a_season_pack_is_picked_over_a_shadow_choice_for_each_episode() {
         names.sort();
         names
     };
-    rig.call("want_search", json!({ "title_id": title })).await;
+    rig.call("title_search", json!({ "title_id": title })).await;
     for minute in 1..=5 {
         tokio::time::advance(Duration::from_secs(60)).await;
         rig.engine.tick_at(now() + minute * MINUTE).await.unwrap();
@@ -390,7 +394,10 @@ async fn a_season_pack_is_picked_over_a_shadow_choice_for_each_episode() {
 
     feed.find(releases(&[PACK]));
     let listed = rig
-        .call("release_list", json!({ "title_id": title, "season": 1 }))
+        .call(
+            "title_list_releases",
+            json!({ "title_id": title, "season": 1 }),
+        )
         .await;
     let row = &listed["releases"][0];
     assert_eq!(
@@ -399,6 +406,6 @@ async fn a_season_pack_is_picked_over_a_shadow_choice_for_each_episode() {
         "{listed}"
     );
     let pick = json!({ "title_id": title, "release_name": PACK });
-    rig.call("want_search", pick).await;
+    rig.call("title_set_pick", pick).await;
     assert_eq!(running().await, [PACK]);
 }

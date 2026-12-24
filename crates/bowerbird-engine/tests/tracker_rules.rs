@@ -119,7 +119,7 @@ async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
     let (want, part_id) = rig
         .matched_film("Glass Orchard", 2019, "p", PartState::Missing, Some(120))
         .await;
-    // Out, or release_list asks no Tracker and never reaches the Used for check.
+    // Out, or title_list_releases asks no Tracker and never reaches the Used for check.
     rig.store
         .call(move |c| {
             c.execute(
@@ -132,7 +132,7 @@ async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
         .await
         .unwrap();
     let input = json!({ "title_id": want.title.id });
-    let refused = rig.try_call("release_list", input).await;
+    let refused = rig.try_call("title_list_releases", input).await;
     let error = refused.unwrap_err();
     assert!(error.message.contains("Used for"), "{}", error.message);
     assert_eq!((shows.searches(), feed_only.searches()), (0, 0));
@@ -251,9 +251,9 @@ async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() 
         .id;
     let read = async |op: &str, input: serde_json::Value| common::call(&registry, op, input).await;
 
-    let got = read("title_get", json!({ "title_id": film })).await;
+    let got = read("title_read", json!({ "title_id": film })).await;
     assert_eq!(got["want"]["state"], "no_tracker");
-    let plan = read("want_search", json!({ "title_id": film, "plan": true })).await;
+    let plan = read("title_search", json!({ "title_id": film, "plan": true })).await;
     assert_eq!(plan["not_searched"], "no_tracker");
     assert_eq!(plan["part_ids"], json!([]));
 
@@ -268,7 +268,7 @@ async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() 
     );
 
     widened.store(true, Ordering::SeqCst);
-    let got = read("title_get", json!({ "title_id": film })).await;
+    let got = read("title_read", json!({ "title_id": film })).await;
     assert_eq!(got["want"]["state"], "missing");
     engine.pace_at(start + 7200).await;
     assert_eq!(
@@ -291,10 +291,12 @@ async fn a_title_whose_only_tracker_has_no_search_is_followed_and_never_searched
     let start = now();
     rig.engine.follow(start).await;
     let title_id = film(&rig, "Glass Orchard").await;
-    let got = rig.call("title_get", json!({ "title_id": title_id })).await;
+    let got = rig
+        .call("title_read", json!({ "title_id": title_id }))
+        .await;
     assert_eq!(got["want"]["state"], "missing");
     let asked = rig
-        .call("want_search", json!({ "title_id": title_id }))
+        .call("title_search", json!({ "title_id": title_id }))
         .await;
     assert_eq!(asked["not_searched"], "no_tracker");
     rig.engine.pace_at(start).await;
@@ -402,7 +404,7 @@ async fn replacing(
         50,
     )]);
     let registry = world.registry_with(&profiles, &engine);
-    common::call(&registry, "want_search", asked).await;
+    common::call(&registry, "title_search", asked).await;
     for at in (0..3600).step_by(common::LOOK) {
         engine.tick_at(start + at).await.unwrap();
     }

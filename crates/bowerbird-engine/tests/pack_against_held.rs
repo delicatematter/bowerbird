@@ -197,7 +197,7 @@ impl Harness {
         // Held files that want better are searched for only once asked.
         if !files.contains(&File::Missing) {
             let ask = json!({ "title_id": h.title_id().await });
-            h.call("want_search", ask).await;
+            h.call("title_search", ask).await;
         }
         h
     }
@@ -488,7 +488,7 @@ async fn a_pack_under_another_order_betters_the_held_files_of_its_season_in_ever
     let h = Harness::alternate(true, [sdr, sdr, sdr, sdr, missing, missing]).await;
     let title_id = h.title_id().await;
     let input = json!({ "title_id": title_id, "season": 1 });
-    let list = h.call("release_list", input).await;
+    let list = h.call("title_list_releases", input).await;
     let listed = (list["releases"].as_array().unwrap().iter())
         .find(|row| row["name"] == ALTERNATE_PACK)
         .unwrap_or_else(|| panic!("not listed: {list:#}"));
@@ -543,10 +543,10 @@ impl Harness {
             .unwrap()
     }
 
-    /// Each episode, as `title_get` serves it: its label, its state and its live files' names.
+    /// Each episode, as `title_read` serves it: its label, its state and its live files' names.
     async fn episodes(&self) -> Vec<(String, String, Vec<String>)> {
         let input = json!({ "title_id": self.title_id().await, "held_or_wanted": true });
-        let title = self.call("title_get", input).await;
+        let title = self.call("title_read", input).await;
         let files = title["media_files"].as_array().unwrap();
         (title["seasons"][0]["parts"].as_array().unwrap().iter())
             .map(|part| {

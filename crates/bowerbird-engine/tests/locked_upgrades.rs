@@ -177,8 +177,11 @@ impl Harness {
 
     async fn lock(&self) {
         let title_id = self.title_id().await;
-        self.call("title_set", json!({ "title_id": title_id, "locked": true }))
-            .await;
+        self.call(
+            "title_update",
+            json!({ "title_id": title_id, "locked": true }),
+        )
+        .await;
     }
 
     /// The engine at a round a minute for `hours` from `start`.
@@ -257,21 +260,21 @@ impl Harness {
     }
 
     /// Matched first: a Want not matched is never searched.
-    async fn want_search(&self) {
+    async fn title_search(&self) {
         self.engine.pace_at(now()).await;
         let title_id = self.title_id().await;
-        self.call("want_search", json!({ "title_id": title_id }))
+        self.call("title_search", json!({ "title_id": title_id }))
             .await;
     }
 
-    /// `want_list`'s `progress.wants_better`, each file's `wants_better` in `title_get`, and
+    /// `title_list_wanted`'s `progress.wants_better`, each file's `wants_better` in `title_read`, and
     /// how many Titles `title_list`'s `wants_better` lists.
     async fn wanting_better(&self) -> (Value, Vec<Value>, Value) {
-        let listed = self.call("want_list", json!({})).await;
+        let listed = self.call("title_list_wanted", json!({})).await;
         let progress = listed["items"][0]["progress"]["wants_better"].clone();
         let title_id = self.title_id().await;
         let input = json!({ "title_id": title_id, "held_or_wanted": true });
-        let got = self.call("title_get", input).await;
+        let got = self.call("title_read", input).await;
         let files = got["media_files"].as_array().unwrap();
         let flags = files.iter().map(|file| file["wants_better"].clone());
         let titles = self
@@ -290,7 +293,7 @@ async fn a_show_set_locked_wants_nothing_better_and_is_never_searched() {
     h.import().await;
     let upgraded = (json!(3), vec![json!(true); 3], json!(1));
     assert_eq!(h.wanting_better().await, upgraded, "not Locked");
-    h.want_search().await;
+    h.title_search().await;
     assert_eq!(h.jobs().await.len(), 1, "an upgrade Job waits to search");
 
     h.lock().await;
@@ -300,7 +303,7 @@ async fn a_show_set_locked_wants_nothing_better_and_is_never_searched() {
     assert_eq!(h.jobs().await, [ended()], "Locked: the waiting Job");
     h.hours(now() + HOUR, 24).await;
     assert_eq!(h.jobs().await, [ended()], "Locked: the worker");
-    h.want_search().await;
+    h.title_search().await;
     assert_eq!(h.jobs().await, [ended()], "Locked: an ask");
     assert_eq!(h.tracker.searches(), 0, "never searched");
 }
@@ -313,7 +316,7 @@ async fn a_locked_show_held_whole_is_never_searched() {
     h.lock().await;
     h.hours(now(), 24).await;
     assert_eq!(h.jobs().await, [], "the worker");
-    h.want_search().await;
+    h.title_search().await;
     assert_eq!(h.jobs().await, [], "an ask");
 }
 
@@ -332,7 +335,7 @@ async fn an_upgrade_searching_when_its_show_is_locked_ends() {
         want::set_title_in(c, &title_id, &change)
     });
     *h.during.lock().unwrap() = Some(async move { drop(locking.await.unwrap()) }.boxed());
-    h.want_search().await;
+    h.title_search().await;
     h.hours(now(), 1).await;
     assert_eq!(h.tracker.searches(), 1, "Locked mid-search");
     assert_eq!(h.jobs().await, [ended()]);
@@ -347,7 +350,7 @@ async fn a_pack_is_taken_for_every_episode_unless_the_show_is_locked() {
         if locked {
             h.lock().await;
         }
-        h.want_search().await;
+        h.title_search().await;
         h.hours(now(), 6).await;
         assert_eq!(h.taken(), [PACK], "locked: {locked}");
         assert_eq!(h.held_by(PACK).await, taken_for, "locked: {locked}");
@@ -360,7 +363,7 @@ async fn a_pack_is_taken_for_every_episode_unless_the_show_is_locked() {
 async fn an_upgrade_running_when_its_show_is_locked_ends() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
     h.import().await;
-    h.want_search().await;
+    h.title_search().await;
     h.hours(now(), 6).await;
     assert_eq!(h.taken(), [SINGLE], "upgrading");
     assert_eq!(h.jobs().await[0].0, "running");
@@ -394,7 +397,7 @@ async fn unlocking_a_show_searches_only_for_better_files_and_keeps_a_pick() {
     h.engine.pace_at(now()).await;
 
     let unlock = json!({ "title_id": title_id, "locked": false });
-    h.call("title_set", unlock).await;
+    h.call("title_update", unlock).await;
     let (searched, picked) = (h.store)
         .call(move |c| {
             let mut statement = c.prepare("SELECT part_id FROM job_part")?;
@@ -412,11 +415,11 @@ async fn unlocking_a_show_searches_only_for_better_files_and_keeps_a_pick() {
     assert_eq!(picked, 1, "the pick stays");
 }
 
-/// One `title_set` with a Profile and Locked off is an ask, as a new Profile is: it
+/// One `title_update` with a Profile and Locked off is an ask, as a new Profile is: it
 /// searches a held show at once with one season search, whether it had that Profile and a Want
 /// or neither.
 /// Its answer says a search started and names the Want a Profile gave a Title with none;
-/// `want_get` and Activity say so alike. Called again it changes and searches nothing.
+/// `title_read` and Activity say so alike. Called again it changes and searches nothing.
 #[tokio::test(start_paused = true)]
 async fn upgrades_turned_on_with_a_profile_search_once_with_a_want_or_none() {
     for monitored in [true, false] {
@@ -437,14 +440,15 @@ async fn upgrades_turned_on_with_a_profile_search_once_with_a_want_or_none() {
 
         let title_id = h.title_id().await;
         let on = json!({ "title_id": title_id, "profile_id": "uhd", "locked": false });
-        let answer = h.call("title_set", on.clone()).await;
+        let answer = h.call("title_update", on.clone()).await;
         let jobs = answer["jobs"].as_array().unwrap().len();
         assert_eq!(jobs, 1, "{case}, turned on: {answer:#}");
-        assert_eq!(answer["searching"], true, "{case}, turned on: {answer:#}");
+        assert!(
+            answer["search"].is_object(),
+            "{case}, turned on: {answer:#}"
+        );
         let want_id = answer["jobs"][0]["want_id"].clone();
-        let added = if monitored { &Value::Null } else { &want_id };
-        assert_eq!(&answer["want_added"], added, "{case}, turned on");
-        let got = h.call("want_get", json!({ "want_id": want_id })).await;
+        let got = h.call("title_read", json!({ "want_id": want_id })).await;
         let attempt = &got["want"]["last_attempt"]["outcome"];
         assert_eq!(attempt, "searching", "{case}, turned on: {got:#}");
         let said = answer["change"].as_str().unwrap();
@@ -457,14 +461,13 @@ async fn upgrades_turned_on_with_a_profile_search_once_with_a_want_or_none() {
         assert_eq!(asked, (Some(1), None), "{case}, at once");
         h.hours(now(), 1).await;
         let searches = h.tracker.searches();
-        let got = h.call("want_get", json!({ "want_id": want_id })).await;
+        let got = h.call("title_read", json!({ "want_id": want_id })).await;
         // Every file is held, so no timer searches it.
         assert_eq!(got["want"]["search_at"], Value::Null, "{case}: {got:#}");
 
-        let again = h.call("title_set", on).await;
+        let again = h.call("title_update", on).await;
         assert_eq!(again["jobs"], json!([]), "{case}, again: {again:#}");
-        assert_eq!(again["searching"], false, "{case}, again: {again:#}");
-        assert_eq!(again["want_added"], Value::Null, "{case}, again");
+        assert_eq!(again["search"], Value::Null, "{case}, again: {again:#}");
         assert_eq!(again["change"], Value::Null, "{case}, again: {again:#}");
         h.hours(now() + HOUR, 1).await;
         assert_eq!(

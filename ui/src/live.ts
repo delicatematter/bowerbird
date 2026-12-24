@@ -6,7 +6,7 @@ import { SESSION_KEY, call, sessionEnded, sessionValue } from "./api";
 import { Hub, type HubMessage, type LiveMessage, type TabMessage } from "./live-hub";
 import { keepDownloads, rereadsTitle } from "./live-downloads";
 import { RestartWatch } from "./restart-line";
-import type { LoggedEvent, SystemInfoOutput, TitleGetOutput } from "./types";
+import type { LoggedEvent, SystemInfoOutput, TitleReadOutput } from "./types";
 
 export type { LiveMessage } from "./live-hub";
 export { liveDownload, liveSummary, wordChanged, rereadsDownloadList, rereadsLibrary, rereadsTitle } from "./live-downloads";
@@ -164,7 +164,7 @@ export function named(event: LoggedEvent): { titles: string[]; wants: string[]; 
 }
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
-export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
+export function touchesTitle(change: LiveMessage, got: TitleReadOutput): boolean {
   if (change.kind === "event") return named(change.event).titles.includes(got.title.id);
   return change.kind === "nudge" && rereadsTitle(change.nudge, got);
 }

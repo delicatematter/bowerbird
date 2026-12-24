@@ -1147,7 +1147,7 @@ fn read_for_move(
         });
     }
     if live.is_empty() {
-        // Nothing on disk is touched, so only what want_add refuses of a pick is refused.
+        // Nothing on disk is touched, so only what title_create refuses of a pick is refused.
         let picked = TitleMediaPaths {
             current: None,
             picked: Some(to.clone()),

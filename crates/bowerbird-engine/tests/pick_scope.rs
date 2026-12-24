@@ -72,29 +72,30 @@ impl Harness {
         }
     }
 
-    /// Fernhollow wanted under `hd`, matched and searched: its `want_get` answer.
+    /// Fernhollow wanted under `hd`, matched and searched: its `title_read` answer.
     async fn wanted(&self) -> Value {
         let input = json!({
             "kind": "show", "name": "Fernhollow", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "hd",
         });
-        let added = self.call("want_add", input).await;
+        let added = self.call("title_create", input).await;
         // Behind the wall clock, so a match stamped by the wall clock and not by the round's
         // `now` hides the round's own search.
         self.minutes(now() - 10 * MINUTE, 0..=2).await;
-        self.call("want_get", json!({"want_id": added["id"]})).await
+        self.call("title_read", json!({"want_id": added["id"]}))
+            .await
     }
 
     async fn pick(&self, title_id: &Value, name: &str) -> Value {
         let input = json!({"title_id": title_id, "release_name": name});
-        self.call("want_search", input).await
+        self.call("title_set_pick", input).await
     }
 
-    /// `release_list` for season 2, or its `episode`, and what the Tracker was asked for it.
+    /// `title_list_releases` for season 2, or its `episode`, and what the Tracker was asked for it.
     async fn list(&self, title_id: &Value, episode: Option<u32>) -> (Value, Vec<Asked>) {
         let before = self.asked().len();
         let input = json!({"title_id": title_id, "season": 2, "episode": episode});
-        let listed = self.call("release_list", input).await;
+        let listed = self.call("title_list_releases", input).await;
         (listed, self.asked().split_off(before))
     }
 
@@ -190,7 +191,7 @@ async fn a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart() {
         h.minutes(start, 1..=3).await;
         assert_eq!(h.taken(), [PACK, E1_OTHER], "{case}: one episode picked");
         assert_eq!(h.client.removed(), [], "{case}: the pack goes on");
-        let got = h.call("title_get", json!({"title_id": title_id})).await;
+        let got = h.call("title_read", json!({"title_id": title_id})).await;
         let jobs: Vec<(&str, usize)> = (got["jobs"].as_array().unwrap().iter())
             .map(|job| {
                 let parts = job["part_ids"].as_array().unwrap().len();
@@ -208,7 +209,7 @@ async fn a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart() {
         assert_eq!(h.client.removed(), [], "{case}: restarted");
         assert_eq!(h.taken(), [PACK, E1_OTHER], "{case}: restarted");
         let input = json!({"title_id": title_id});
-        let refusals = h.call("refusal_list", input).await;
+        let refusals = h.call("title_list_refusals", input).await;
         assert_eq!(refusals["refusals"], json!([]), "{case}: {refusals:#}");
     }
 }

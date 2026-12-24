@@ -262,7 +262,8 @@ async fn a_refused_download_shows_seeding_until_removed() {
         let cause = refusal_cause(&rig).await;
         assert_eq!(cause.as_deref(), Some("no_video"), "{served}: refused");
 
-        let refusals = || rig.call("refusal_list", json!({"want_id": want_id}));
+        let title_id = part(&rig, &want_id).await.title_id;
+        let refusals = || rig.call("title_list_refusals", json!({"title_id": title_id}));
         let shown = async |step: &str| {
             let listed = rig.call("download_list", json!({})).await;
             let download = &listed["items"][0];
@@ -682,7 +683,7 @@ async fn a_pick_refused_or_stalled_under_a_seed_time_of_0s_goes_at_once() {
             .await
             .unwrap();
         let input = json!({"title_id": want.title.id, "release_name": name});
-        rig.call("want_search", input).await;
+        rig.call("title_set_pick", input).await;
         let start = common::now();
         rig.engine.tick_at(start).await.unwrap();
         assert_eq!(rig.taken(), [name], "{cause}: the pick is added");

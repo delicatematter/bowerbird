@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use bowerbird_core::id::{JobId, PartId, RefusalId, ReleaseId};
+use bowerbird_core::id::{JobId, PartId, RefusalId, ReleaseId, TitleId};
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::{Event, FileComparison, LoggedEvent, Part, PartState, date};
+use bowerbird_core::{Event, FileComparison, LoggedEvent, PartState, date};
 use bowerbird_wants::want;
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
@@ -174,46 +174,44 @@ pub(crate) fn back_to_work(connection: &mut Connection) -> Result<usize, StoreEr
     Ok(left.len())
 }
 
-/// A logged Event and what it changed, in words.
-pub(crate) type ClearedLog = (LoggedEvent, String);
-
-/// Deletes one of the Part's Refusals, or all of them. Logs `refusal_cleared` with what
-/// changed in words unless nothing did; publish it after commit.
+/// Deletes the Title's Refusals named, or with none all of them. Answers how many, and a
+/// `refusal_cleared` for each Part that lost one, to publish after commit.
 pub(crate) fn clear(
     connection: &mut Connection,
-    part_id: &PartId,
-    id: Option<&RefusalId>,
-    by: String,
-) -> Result<(u32, Part, Option<ClearedLog>), StoreError> {
+    title_id: &TitleId,
+    ids: &[RefusalId],
+    by: &str,
+) -> Result<(u32, Vec<LoggedEvent>), StoreError> {
     let transaction = connection.transaction()?;
-    let part = want::part(&transaction, part_id)?;
-    let deleted = transaction.execute(
-        "DELETE FROM refusal WHERE part_id = ?1 AND (?2 IS NULL OR id = ?2)",
-        (part_id, id.map(RefusalId::as_str)),
-    )?;
-    if let Some(id) = id
-        && deleted == 0
-    {
-        return Err(StoreError::NotFound(format!(
-            "refusal {id} of part {part_id}"
-        )));
+    let title = want::title(&transaction, title_id)?;
+    let parts = want::parts(&transaction, title_id)?;
+    let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+    let refusals = list(&transaction, &part_ids)?;
+    if let Some(id) = (ids.iter()).find(|id| !refusals.iter().any(|one| one.id == **id)) {
+        return Err(StoreError::NotFound(format!("refusal {id} of {title_id}")));
     }
-    let cleared = u32::try_from(deleted).unwrap_or(u32::MAX);
-    let logged = if cleared > 0 {
-        let s = if cleared == 1 { "" } else { "s" };
-        let event = Event::RefusalCleared {
-            by,
-            title: want::title(&transaction, &part.title_id)?,
-            part: part.clone(),
-            cleared,
-        };
-        let change = format!("{cleared} refusal{s} forgotten");
-        Some((event_log::append(&transaction, &event)?, change))
-    } else {
-        None
-    };
+    let (mut total, mut logged) = (0, Vec::new());
+    for part in parts {
+        let mut cleared = 0;
+        for refusal in (refusals.iter())
+            .filter(|one| one.part_id == part.id && (ids.is_empty() || ids.contains(&one.id)))
+        {
+            transaction.execute("DELETE FROM refusal WHERE id = ?1", [&refusal.id])?;
+            cleared += 1;
+        }
+        if cleared > 0 {
+            total += cleared;
+            let event = Event::RefusalCleared {
+                by: by.to_owned(),
+                title: title.clone(),
+                part,
+                cleared,
+            };
+            logged.push(event_log::append(&transaction, &event)?);
+        }
+    }
     transaction.commit()?;
-    Ok((cleared, part, logged))
+    Ok((total, logged))
 }
 
 #[cfg(test)]

@@ -131,14 +131,14 @@ impl Harness {
     }
 
     /// The show wanted for these episodes of season 1, the rest left out by hand, with
-    /// `tags`; its `want_add` answer.
+    /// `tags`; its `title_create` answer.
     async fn add(&self, episodes: &[u32], tags: &[&str]) -> Value {
         let input = json!({
             "kind": "show", "name": "Amber Station", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "uhd", "tags": tags,
             "scope": {"selection": {"seasons": [1]}, "future": false},
         });
-        let added = self.call("want_add", input).await;
+        let added = self.call("title_create", input).await;
         let want_id = serde_json::from_value(added["id"].clone()).unwrap();
         let kept: Vec<_> = episodes.iter().map(|&number| (1, number)).collect();
         self.match_keeping(&want_id, metadata(), &kept).await;
@@ -153,10 +153,11 @@ impl Harness {
         }
     }
 
-    /// [`Harness::work`]; then the Want's `want_get` answer.
+    /// [`Harness::work`]; then the Want's `title_read` answer.
     async fn searched(&self, added: &Value) -> Value {
         self.work().await;
-        self.call("want_get", json!({"want_id": added["id"]})).await
+        self.call("title_read", json!({"want_id": added["id"]}))
+            .await
     }
 
     /// Episode `number` held at `resolution`, as a placement records it.
@@ -198,7 +199,7 @@ async fn an_episode_held_only_in_a_pack_reads_that_the_pack_holds_episodes_left_
     );
     let title_id = &got["want"]["title"]["id"];
     let input = json!({"title_id": title_id, "season": 1, "episode": 2});
-    let listed = h.call("release_list", input).await;
+    let listed = h.call("title_list_releases", input).await;
     let rows = listed["releases"].as_array().unwrap();
     let pack = rows.iter().find(|row| row["name"] == PACK);
     let pack = pack.unwrap_or_else(|| panic!("{listed:#}"));
@@ -261,13 +262,13 @@ async fn a_season_a_tracker_answered_is_not_asked_again_within_a_day() {
             assert_eq!(missed["lead"], "Nothing found", "{missed:#}");
         }
 
-        let ask = json!({"want_id": added["id"]});
-        h.call("want_search", ask.clone()).await;
+        let ask = json!({"title_id": added["title"]["id"]});
+        h.call("title_search", ask.clone()).await;
         h.work().await;
         asked.extend(again);
         assert_eq!(h.asked(), asked, "{failing}: the same day");
 
-        h.call("want_search", ask).await;
+        h.call("title_search", ask).await;
         h.run(now() + 26 * HOUR).await;
         asked.extend([episode, season]);
         assert_eq!(h.asked(), asked, "{failing}: a day later");

@@ -1,7 +1,7 @@
-// What a Title's page has changed and not saved: every edit, what `title_save` is asked, and what Preview says Save does.
+// What a Title's page has changed and not saved: every edit, what `title_update` is asked, and what Preview says Save does.
 import { asks } from "./scope-adding.ts";
 import { STATES } from "./states.ts";
-import type { SaveLooks, SavePart, Title, TitleGetOutput, TitleMetadata, TitleMoveOutput, TitleSaveInput, TitleSaveOutput, TitleSeason } from "./types.ts";
+import type { SaveLooks, SavePart, Title, TitleReadOutput, TitleMetadata, TitleMoveOutput, TitleUpdateInput, TitleUpdateOutput, TitleSeason } from "./types.ts";
 import { barredBy, countOf, dotJoined, isShow, nameAndYear, NOT_SET, seasonLabel, soughtWords } from "./words.ts";
 
 export type Picked = { name: string; sizeText: string };
@@ -28,7 +28,7 @@ export type TitleEdits = {
 /** One change: what is counted, and what a refusal stands under. */
 export type EditKey = Exclude<keyof TitleEdits, "seasons"> | `season.${number}`;
 
-type Got = Pick<TitleGetOutput, "title" | "want" | "seasons" | "media_files" | "downloads" | "parts_available" | "parts_out_all">;
+type Got = Pick<TitleReadOutput, "title" | "want" | "seasons" | "media_files" | "downloads" | "parts_available" | "parts_out_all">;
 
 const NO_TAGS: TagEdits = { added: [], removed: [] };
 
@@ -118,7 +118,7 @@ export function wantedAfter(got: Got, edits: TitleEdits): boolean {
   return newEpisodesOn(got, edits) || got.seasons.some(({ season, wanted }) => (season === null ? wanted : seasonWanted(got, edits, season)));
 }
 
-/** Whether an edit wants something while the Title has no Profile, which `title_save` refuses. */
+/** Whether an edit wants something while the Title has no Profile, which `title_update` refuses. */
 export function needsProfile(title: Pick<Title, "profile_id">, edits: TitleEdits): boolean {
   if (edits.profile ?? title.profile_id) return false;
   return Boolean(edits.wanted || edits.newEpisodes || edits.release) || Object.values(edits.seasons ?? {}).some(({ wanted, release }) => wanted || release);
@@ -146,8 +146,8 @@ export function seasonNote(group: TitleSeason, edit: SeasonEdit, profiled = true
 
 // ---- Save.
 
-/** `title_save`'s input: only what was edited. */
-export function saveInput(title: Pick<Title, "id">, edits: TitleEdits): TitleSaveInput {
+/** `title_update`'s input: only what was edited. */
+export function saveInput(title: Pick<Title, "id">, edits: TitleEdits): TitleUpdateInput {
   const seasons = Object.entries(edits.seasons ?? {}).map(([season, edit]) => ({ season: Number(season), ...edit }));
   const those = (takes: (edit: SeasonEdit) => boolean | undefined) => {
     const its = seasons.filter(takes).map(({ season }) => season);
@@ -187,8 +187,8 @@ export function refusedKeys(edits: TitleEdits, part: SavePart): EditKey[] {
   }
 }
 
-/** The edits that decide what is looked for, as `title_save` plans them; undefined when `edits` has none. */
-export function looksInput(title: Pick<Title, "id">, edits: TitleEdits): TitleSaveInput | undefined {
+/** The edits that decide what is looked for, as `title_update` plans them; undefined when `edits` has none. */
+export function looksInput(title: Pick<Title, "id">, edits: TitleEdits): TitleUpdateInput | undefined {
   const seasons = Object.entries(edits.seasons ?? {}).flatMap(([season, { wanted }]) => (wanted === undefined ? [] : [[season, { wanted }]]));
   const { profile, locked, wanted, newEpisodes } = edits;
   const deciding = defined({ profile, locked, wanted, newEpisodes, seasons: seasons.length > 0 ? Object.fromEntries(seasons) : undefined });
@@ -239,7 +239,7 @@ export function editName(edits: TitleEdits, key: EditKey): string {
   return edits.seasons?.[season]?.delete ? `Delete ${seasonLabel(season).toLowerCase()}` : seasonLabel(season);
 }
 
-// ---- Preview: only what Save will do, by `title_save`'s plan.
+// ---- Preview: only what Save will do, by `title_update`'s plan.
 
 export type SettingChange = { name: string; now: string; after: string };
 
@@ -255,7 +255,7 @@ function seasonsSaid(seasons: number[]): string {
 }
 
 /** "Will search for season 12": one line, no Tracker asked. */
-export function searchLine({ search, title }: Pick<TitleSaveOutput, "search"> & { title: Pick<Title, "name" | "year"> }): string | undefined {
+export function searchLine({ search, title }: Pick<TitleUpdateOutput, "search"> & { title: Pick<Title, "name" | "year"> }): string | undefined {
   if (!search) return undefined;
   return `Will search for ${search.seasons.length > 0 ? seasonsSaid(search.seasons) : nameAndYear(title.name, title.year)}`;
 }

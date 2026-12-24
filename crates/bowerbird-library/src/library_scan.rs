@@ -4167,7 +4167,7 @@ mod tests {
             .iter()
             .map(|a| a.title_id.clone())
             .collect();
-        // As `title_remove` leaves it when settings permit deleting: the row marked gone.
+        // As `title_delete` leaves it when settings permit deleting: the row marked gone.
         store
             .call(move |connection| {
                 for title_id in &titles {
@@ -6294,7 +6294,7 @@ mod tests {
     #[tokio::test]
     async fn a_default_behind_earlier_rules_takes_what_no_rule_takes() {
         use crate::media_path_choice::MediaPathReason;
-        use crate::operations::{PlacementExplain, PlacementExplainInput};
+        use crate::operations::{TitleExplainPlacement, TitleExplainPlacementInput};
         use bowerbird_core::{CallContext, Caller};
 
         let dir = tempfile::tempdir().unwrap();
@@ -6345,7 +6345,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let choice = PlacementExplain {
+        let choice = TitleExplainPlacement {
             store,
             library_config,
         }
@@ -6353,7 +6353,7 @@ mod tests {
             CallContext {
                 caller: Caller::User(bowerbird_core::id::UserId::generate()),
             },
-            PlacementExplainInput {
+            TitleExplainPlacementInput {
                 title_id: wanted.title.id,
             },
         )
@@ -8301,7 +8301,7 @@ mod tests {
     #[tokio::test]
     async fn a_folder_added_again_under_a_new_id_keeps_its_titles_picks() {
         use crate::media_path_choice::MediaPathReason;
-        use crate::operations::{PlacementExplain, PlacementExplainInput};
+        use crate::operations::{TitleExplainPlacement, TitleExplainPlacementInput};
         use bowerbird_core::{CallContext, Caller};
 
         let dir = tempfile::tempdir().unwrap();
@@ -8361,7 +8361,7 @@ mod tests {
             .await
             .unwrap();
         let explain = |scan: &LibraryScan| {
-            let explain = PlacementExplain {
+            let explain = TitleExplainPlacement {
                 store: store.clone(),
                 library_config: scan.library_config.clone(),
             };
@@ -8371,7 +8371,7 @@ mod tests {
                     caller: Caller::User(bowerbird_core::id::UserId::generate()),
                 };
                 let choice = explain
-                    .call(context, PlacementExplainInput { title_id })
+                    .call(context, TitleExplainPlacementInput { title_id })
                     .await
                     .unwrap()
                     .choice

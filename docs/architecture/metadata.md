@@ -242,7 +242,7 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Revisit if:** a source numbers only some regular episodes, so the rest cannot be found by number.
 
 ### Episode orders live on the Title's row, not on `Title`
-**Chose:** a show's other orders (`dvd`, `absolute`, `alternate`, `regional` and the API's `altdvd` and `alttwo`) are kept on its stored row, each episode by Episode id. `title_get` serves them. Only orders the show's seasons name are read, one call per 500 episodes. A match or refresh replaces them. A source that gives none keeps the last. A rematch clears them ([choosing.md](choosing.md#readings)). Each Part keeps its Episode id until the source stops giving one.
+**Chose:** a show's other orders (`dvd`, `absolute`, `alternate`, `regional` and the API's `altdvd` and `alttwo`) are kept on its stored row, each episode by Episode id. `title_read` serves them. Only orders the show's seasons name are read, one call per 500 episodes. A match or refresh replaces them. A source that gives none keeps the last. A rematch clears them ([choosing.md](choosing.md#readings)). Each Part keeps its Episode id until the source stops giving one.
 **Over:** a field on `Title`; a table; a column per order on each Part.
 **Because:** every Event that holds a Title would copy a long show's orders whole. A table needs a row in the kept-state fixture and its own delete.
 **Revisit if:** reading the row for search or matching gets slow.
@@ -256,9 +256,9 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Revisit if:** Trackers whose release names use another script are added.
 
 ### A show's type is Tags and a suggested Tag, nothing more
-**Chose:** TMDB's `type` becomes a Show type and one Classifier Tag. `title_lookup` suggests `daily` for talk and news shows, and `anime` when a genre or keyword says Anime. Nothing applies either one, and the Classifier never gives them. Tags a person gave survive a match, an adoption and a refresh.
-**Over:** tagging `daily` or `anime` on a match; a miniseries without season folders; suggesting the Tag in `title_search`.
-**Because:** these Tags change how a show is searched, and many shows a source calls Anime are released as `S01E01`. What a person chose is never changed behind them. TMDB's search answers carry no `type`, so `title_search` would need one more request per result.
+**Chose:** TMDB's `type` becomes a Show type and one Classifier Tag. `metadata_lookup` suggests `daily` for talk and news shows, and `anime` when a genre or keyword says Anime. Nothing applies either one, and the Classifier never gives them. Tags a person gave survive a match, an adoption and a refresh.
+**Over:** tagging `daily` or `anime` on a match; a miniseries without season folders; suggesting the Tag in `metadata_search`.
+**Because:** these Tags change how a show is searched, and many shows a source calls Anime are released as `S01E01`. What a person chose is never changed behind them. TMDB's search answers carry no `type`, so `metadata_search` would need one more request per result.
 **Revisit if:** talk shows without `daily` keep missing Releases named by air date. The worker could then raise a Warning that offers the Tag.
 
 ### TheTVDB's genres are taken as given
@@ -325,7 +325,7 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 ## Code and tests
 
 ### The metadata operations live in their own area crate
-**Chose:** `title_search`, `title_lookup`, `want_match` and `title_refresh` sit in `bowerbird-metadata`, over `Arc<dyn MetadataSource>`. Each source only implements the trait.
+**Chose:** `metadata_search`, `metadata_lookup` and `title_refresh` sit in `bowerbird-metadata`, over `Arc<dyn MetadataSource>`. Each source only implements the trait.
 **Over:** keeping them in the TMDB client; folding them into the engine.
 **Because:** they touch the store and the Media path choice, and each source would have copied them.
 **Revisit if:** a source needs an operation the others cannot answer.

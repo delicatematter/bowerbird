@@ -45,7 +45,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="455" y="298.5" class="t" text-anchor="middle">Move, Change match, Delete</text>
 <rect x="330" y="350" width="250" height="46" rx="2" class="b"/>
 <text x="455" y="368.5" class="n" text-anchor="middle">Preview</text>
-<text x="455" y="384.5" class="t" text-anchor="middle">asks title_save for its plan</text>
+<text x="455" y="384.5" class="t" text-anchor="middle">asks title_update for its plan</text>
 <path d="M455,310L455,348" class="l" marker-end="url(#a)"/>
 <rect x="330" y="440" width="250" height="60" rx="2" class="b"/>
 <text x="455" y="458.5" class="n" text-anchor="middle">plan stands?</text>

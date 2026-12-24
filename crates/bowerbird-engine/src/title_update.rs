@@ -1,4 +1,4 @@
-//! `title_save`: everything a person changed on a Title's page, saved in one call. The match goes
+//! `title_update`: everything a person changed on a Title's page, saved in one call. The match goes
 //! first, since it replaces the Title's Tags and Parts, and one search goes last. Its plan runs
 //! the same writes and rolls them back, so it answers what a save does. Why:
 //! docs/architecture/engine.md.
@@ -34,24 +34,29 @@ use crate::pick::ChosenPick;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TitleSaveInput {
+pub struct TitleUpdateInput {
     pub title_id: TitleId,
     /// Say what saving would do, change nothing. Asks no Tracker.
     #[serde(default)]
     pub plan: bool,
-    /// Another entry to match it to, by one id from title_search.
+    /// The entry to match it to, by one id from metadata_search or match_attempt_list. Its
+    /// files stay on the Parts of the same season and number. The entry it has already changes
+    /// nothing.
     #[serde(default)]
     pub match_ids: Option<ExternalIds>,
-    /// Tags to add, as tag_add does.
+    /// They stay through every refresh, and can change which Media path new files go to.
+    /// Refused over 40 characters.
     #[serde(default)]
     pub tags_added: Vec<Tag>,
-    /// Tags to take off, as tag_remove does.
+    /// The Classifier does not bring them back.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
-    /// As title_set's.
+    /// As title_set_profile's.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// As title_set's.
+    /// True: no Release replaces a held file but by file.replace. Missing Parts are still
+    /// fetched under its Profile, and no scan changes that Profile. False clears that, searches
+    /// for better files, and an Import then leaves it as set.
     #[serde(default)]
     pub locked: Option<bool>,
     /// A film's Want: on or off.
@@ -72,12 +77,12 @@ pub struct TitleSaveInput {
     /// Move its files there. With none, its next file goes there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Releases to take, as want_search's `release_name`: one each for different episodes.
+    /// Releases to take, as title_set_pick does: one each for different episodes.
     #[serde(default)]
     pub release_names: Vec<String>,
 }
 
-impl TitleSaveInput {
+impl TitleUpdateInput {
     fn check(&self) -> Result<(), OperationError> {
         let invalid = |message: &str| Err(OperationError::new(ErrorKind::InvalidInput, message));
         Tag::check_added(&self.tags_added)?;
@@ -233,13 +238,13 @@ pub struct CanceledDownload {
 
 /// Only what the save does: a part that does nothing is null or empty.
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct TitleSaveOutput {
+pub struct TitleUpdateOutput {
     /// As saved, or for a plan as it would be. A new match can join it into the Title that is
     /// that entry already: `id` is then that one's.
     pub title: Title,
     /// Null when nothing is searched for.
     pub search: Option<SaveSearch>,
-    /// A plan's; null once saved, when `title_get` says it.
+    /// A plan's; null once saved, when `title_read` says it.
     pub looks: Option<SaveLooks>,
     #[serde(rename = "move")]
     pub moves: Option<SaveMove>,
@@ -260,29 +265,33 @@ pub struct TitleSaveOutput {
     pub applied: bool,
     /// The Jobs started; empty for a plan.
     pub jobs: Vec<Job>,
+    /// Once saved: why what it asked for was not searched.
+    pub not_searched: Option<NotSearched>,
     /// What changed, in words; null for a plan, and when nothing did.
     pub change: Option<String>,
 }
 
-pub struct TitleSave {
+pub struct TitleUpdate {
     pub(crate) engine: Engine,
 }
 
-impl Operation for TitleSave {
-    const NAME: &'static str = "title_save";
-    const DESCRIPTION: &'static str = "Change several things of one Title at once, and search \
-        once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Media path, a \
-        picked Release, and files of seasons no longer wanted to delete. What is left out \
-        stays. Call with plan: true first to tell the person what it will do. One refused part \
-        refuses the whole save.";
-    type Input = TitleSaveInput;
-    type Output = TitleSaveOutput;
+impl Operation for TitleUpdate {
+    const NAME: &'static str = "title_update";
+    const DESCRIPTION: &'static str = "Change one Title, one thing or several at once, and search \
+        once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Media path, \
+        picked Releases, and files of seasons no longer wanted to delete. What is left out \
+        stays. A new Profile or match searches every season, a season turned on only that \
+        season, unlocking for better files; Tags, locking and a move search nothing. Call with \
+        plan: true first to tell the person what it will do. One refused part refuses the whole \
+        save. `change` is null when nothing changed.";
+    type Input = TitleUpdateInput;
+    type Output = TitleUpdateOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        input: TitleSaveInput,
-    ) -> Result<TitleSaveOutput, OperationError> {
+        input: TitleUpdateInput,
+    ) -> Result<TitleUpdateOutput, OperationError> {
         self.engine.save_title(input, &context.caller).await
     }
 }
@@ -292,6 +301,8 @@ impl Operation for TitleSave {
 struct Written {
     said: Vec<String>,
     logged: Vec<LoggedEvent>,
+    /// It took another match.
+    matched: bool,
     cleared: Vec<Cleared>,
     deleted: Vec<SeasonDeletion>,
     kept: Vec<String>,
@@ -310,9 +321,9 @@ struct Writing {
 impl Engine {
     pub(crate) async fn save_title(
         &self,
-        input: TitleSaveInput,
+        input: TitleUpdateInput,
         caller: &Caller,
-    ) -> Result<TitleSaveOutput, OperationError> {
+    ) -> Result<TitleUpdateOutput, OperationError> {
         input.check()?;
         let mut refused = Vec::new();
         let matched = match self.entry_of(&input).await {
@@ -364,7 +375,7 @@ impl Engine {
             });
             planned.moves = self.save_move(&output, &BTreeSet::new());
         }
-        let mut jobs = Vec::new();
+        let (mut jobs, mut not_searched) = (Vec::new(), None);
         // Before the Profile, whose search then leaves the picked Parts to it.
         for pick in picks {
             let (job, _) = self.take_pick(title_id.clone(), pick, caller).await?;
@@ -382,23 +393,28 @@ impl Engine {
                 .1;
             said.extend(changed.change);
             jobs.extend(changed.jobs);
+            not_searched = changed.not_searched;
         }
-        let matched = writing.matched.is_some();
+        let matched = written.matched;
         if matched || input.searches() {
-            jobs.extend(self.search_saved(&title_id, matched).await?);
+            match self.not_searched(&title_id).await? {
+                Some(why) => not_searched = Some(why),
+                None => jobs.extend(self.search_saved(&title_id, matched).await?),
+            }
         }
         let id = title_id.clone();
         let title = self.inner.store.call(move |c| want::title(c, &id)).await?;
         if planned.moves.is_some() || matched {
             self.inner.bus.nudge(Nudge::Title { title_id });
         }
-        Ok(TitleSaveOutput {
+        Ok(TitleUpdateOutput {
             title,
             deleted: written.deleted,
             kept: written.kept,
             looks: None,
             applied: true,
             jobs,
+            not_searched,
             change: (!said.is_empty()).then(|| said.join(" · ")),
             ..planned
         })
@@ -408,7 +424,7 @@ impl Engine {
     /// shown, so no Tracker is asked again unless one aged out.
     async fn choose_picks(
         &self,
-        input: &TitleSaveInput,
+        input: &TitleUpdateInput,
         caller: &Caller,
     ) -> Result<Vec<ChosenPick>, OperationError> {
         let mut picks: Vec<ChosenPick> = Vec::new();
@@ -430,7 +446,7 @@ impl Engine {
     /// the save.
     async fn stopped_by_picks(
         &self,
-        input: &TitleSaveInput,
+        input: &TitleUpdateInput,
     ) -> Result<Vec<CanceledDownload>, StoreError> {
         let mut canceled = Vec::new();
         for name in &input.release_names {
@@ -453,7 +469,7 @@ impl Engine {
     }
 
     /// The entry `match_ids` names, from the metadata source.
-    async fn entry_of(&self, input: &TitleSaveInput) -> Result<Option<Matched>, OperationError> {
+    async fn entry_of(&self, input: &TitleUpdateInput) -> Result<Option<Matched>, OperationError> {
         let Some(ids) = &input.match_ids else {
             return Ok(None);
         };
@@ -489,7 +505,7 @@ impl Engine {
 
     async fn write_save(
         &self,
-        input: &std::sync::Arc<TitleSaveInput>,
+        input: &std::sync::Arc<TitleUpdateInput>,
         writing: &Writing,
     ) -> Result<(TitleId, Written), OperationError> {
         let (input, writing) = (input.clone(), writing.clone());
@@ -519,10 +535,10 @@ impl Engine {
     /// The writes of a save, rolled back, and what they would start and stop.
     async fn plan_save(
         &self,
-        input: &std::sync::Arc<TitleSaveInput>,
+        input: &std::sync::Arc<TitleUpdateInput>,
         writing: &Writing,
         mut refused: Vec<SaveRefusal>,
-    ) -> Result<TitleSaveOutput, OperationError> {
+    ) -> Result<TitleUpdateOutput, OperationError> {
         let unsearched = self
             .not_searched(&input.title_id)
             .await?
@@ -572,8 +588,8 @@ impl Engine {
                     search_now(&transaction, &profiles, &title)?
                 } else {
                     let mut groups = Vec::new();
-                    if saving.matched.is_some() || asked.searches() {
-                        groups = search_asked_now(&transaction, &title, saving.matched.is_some())?;
+                    if written.matched || asked.searches() {
+                        groups = search_asked_now(&transaction, &title, written.matched)?;
                         // The Release taken is what a film would be searched for.
                         if !asked.release_names.is_empty() && !title.kind.is_show() {
                             groups.clear();
@@ -598,7 +614,7 @@ impl Engine {
                 let current = want::media_paths_of_title(&transaction, &title_id)?.current;
                 let suggested_media_path_id =
                     library.and_then(|library| suggested(&library, &title, current.as_ref()));
-                Ok(TitleSaveOutput {
+                Ok(TitleUpdateOutput {
                     title,
                     search,
                     looks: Some(SaveLooks {
@@ -615,6 +631,7 @@ impl Engine {
                     suggested_media_path_id,
                     applied: false,
                     jobs: Vec::new(),
+                    not_searched: None,
                     change: None,
                 })
             })
@@ -675,9 +692,6 @@ impl Engine {
         title_id: &TitleId,
         all: bool,
     ) -> Result<Vec<Job>, OperationError> {
-        if self.not_searched(title_id).await?.is_some() {
-            return Ok(Vec::new());
-        }
         let id = title_id.clone();
         let started = (self.inner.store)
             .call(move |c| {
@@ -697,7 +711,7 @@ impl Engine {
     }
 }
 
-/// What the Title's Want looks for, each held file judged as `title_get` judges it, and a better
+/// What the Title's Want looks for, each held file judged as `title_read` judges it, and a better
 /// file for each other one the save's `groups` search.
 fn looks(
     connection: &Connection,
@@ -793,7 +807,7 @@ fn part<T>(
 /// back in its place.
 fn write(
     transaction: &Connection,
-    input: &TitleSaveInput,
+    input: &TitleUpdateInput,
     writing: &Writing,
 ) -> Result<(TitleId, Written), StoreError> {
     let Writing {
@@ -807,7 +821,7 @@ fn write(
     let title = want::title(transaction, &title_id)?;
     if title.removed {
         return Err(StoreError::Conflict(format!(
-            "{} is removed; want_add brings it back",
+            "{} is removed; title_create brings it back",
             title.name
         )));
     }
@@ -816,9 +830,10 @@ fn write(
         let done = part(transaction, &mut written, SavePart::Match, |c| {
             change_match(c, &title_id, matched, library, today, by)
         })?;
-        if let Some((id, logged)) = done {
+        if let Some(Some((id, logged))) = done {
             title_id = id;
             written.logged.extend(logged);
+            written.matched = true;
             let title = want::title(transaction, &title_id)?;
             written.said.push(format!("matched to {}", title.name));
         }
@@ -872,7 +887,8 @@ fn write(
     Ok((title_id, written))
 }
 
-/// The match step title_refresh and want_match take, by where the Title stands.
+/// The match step, by where the Title stands; none when it is that entry already, as when the
+/// worker matched it meanwhile.
 fn change_match(
     transaction: &Connection,
     title_id: &TitleId,
@@ -880,7 +896,7 @@ fn change_match(
     library: bowerbird_library::LibraryConfig,
     today: &str,
     by: &str,
-) -> Result<(TitleId, Vec<LoggedEvent>), StoreError> {
+) -> Result<Option<(TitleId, Vec<LoggedEvent>)>, StoreError> {
     let Matched {
         metadata,
         namesakes,
@@ -898,16 +914,20 @@ fn change_match(
                 &media_file::adopt_kept_of(library),
                 by,
             )?;
-            Ok((want.title.id, logged))
+            Ok(Some((want.title.id, logged)))
         }
         None if want::is_adopted_unmatched(transaction, title_id)? => {
             let (joined, logged) =
                 want::match_adopted_in(transaction, title_id, metadata, *namesakes, today, by)?;
-            Ok((joined?.0.id, logged))
+            Ok(Some((joined?.0.id, logged)))
         }
         _ => {
-            let (_, logged) = want::rematch_in(transaction, title_id, metadata, today, by)?;
-            Ok((title_id.clone(), logged))
+            let ids = want::title(transaction, title_id)?.ids;
+            if metadata.ids.shares_any(&ids) && !metadata.ids.conflicts(&ids) {
+                return Ok(None);
+            }
+            let (_, logged) = want::rematch(transaction, title_id, metadata, today, by)?;
+            Ok(Some((title_id.clone(), logged)))
         }
     }
 }
@@ -935,7 +955,7 @@ fn files_of(
 /// episode of a season that stays is kept.
 fn delete_seasons(
     transaction: &Connection,
-    input: &TitleSaveInput,
+    input: &TitleUpdateInput,
     engine: &Engine,
     title_id: &TitleId,
     by: &str,
@@ -1076,7 +1096,7 @@ enum Wider {
 /// searches for.
 fn set_profile(
     transaction: &Connection,
-    input: &TitleSaveInput,
+    input: &TitleUpdateInput,
     title_id: &TitleId,
 ) -> Result<Wider, StoreError> {
     let before = want::title(transaction, title_id)?;

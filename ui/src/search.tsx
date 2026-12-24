@@ -1,5 +1,5 @@
 // The header's search bar. It never lists the Library: it answers from what Bowerbird
-// already knows at every key (`title_search` with `local`), then from the metadata source
+// already knows at every key (`metadata_search` with `local`), then from the metadata source
 // once typing pauses, in one list with each title once. A result Bowerbird holds or wants
 // shows its state and opens it; any other opens the add dialog. Every step is an operation
 // an agent calls the same way.
@@ -43,11 +43,12 @@ import type {
   Kind,
   Scope,
   Tag,
-  TitleLookupOutput,
+  MetadataLookupOutput,
   TitleMetadata,
-  TitleSearchOutput,
+  MetadataSearchOutput,
+  TitleReadOutput,
+  TitleUpdateOutput,
   Want,
-  WantMatchOutput,
 } from "./types";
 import {
   GONE_LABEL,
@@ -113,7 +114,7 @@ export async function addWant(
   tags?: Tag[],
   releaseName?: string,
 ): Promise<{ want: Want }> {
-  const want = await call<Want>("want_add", {
+  const want = await call<Want>("title_create", {
     kind: pick.kind,
     name: pick.name,
     year: pick.year,
@@ -128,8 +129,9 @@ export async function addWant(
   // Start_spacing_seconds spaces the worker's matches apart, so a second quick add would wait.
   if (ids == null || want.matched) return { want };
   try {
-    const matched = await call<WantMatchOutput>("want_match", { want_id: want.id, ...ids });
-    return { want: matched.want };
+    const { title } = await call<TitleUpdateOutput>("title_update", { title_id: want.title.id, match_ids: ids });
+    const read = await call<TitleReadOutput>("title_read", { title_id: title.id, seasons: [] });
+    return { want: read.want ?? want };
   } catch {
     return { want };
   }
@@ -341,7 +343,7 @@ function useLocal(name: string, year: number | undefined, added: Record<string, 
     }
     setState((now) => ({ ...now, settled: false }));
     const abort = new AbortController();
-    call<TitleSearchOutput>("title_search", { local: true, name, year }, abort.signal).then(
+    call<MetadataSearchOutput>("metadata_search", { local: true, name, year }, abort.signal).then(
       (found) => setState({ value: found.titles, settled: true }),
       (e: unknown) => !abort.signal.aborted && setState({ value: [], settled: true, error: toOperationError(e) }),
     );
@@ -366,7 +368,7 @@ function useFound(name: string, year?: number): FoundState {
     setState({ status: "loading" });
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      call<TitleSearchOutput>("title_search", { name, year }, abort.signal).then(
+      call<MetadataSearchOutput>("metadata_search", { name, year }, abort.signal).then(
         (found) =>
           !abort.signal.aborted && setState({ status: "ready", value: found.titles.slice(0, FOUND), name, year }),
         (e: unknown) => !abort.signal.aborted && setState({ status: "failed", error: toOperationError(e) }),
@@ -447,7 +449,7 @@ function ResultRow(props: {
           </button>
         )}
         {wanted && known?.want_id && known.ask_again && offers(wanted, "ask_again") && (
-          <AskAgain want={{ id: known.want_id }} scope={known.ask_again} onAsked={() => props.onAsked(`/titles/${known.title_id}`)} />
+          <AskAgain title={title} scope={known.ask_again} onAsked={() => props.onAsked(`/titles/${known.title_id}`)} />
         )}
       </div>
       {added?.status === "failed" && <ErrorBox error={added.error} />}
@@ -475,13 +477,13 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 /**
  * Adding a Want: the Title's own Profile, else this person's Default, for a show its
  * episodes (`scope` when opened from a season or episode), and the Media path when there is more
- * than one or it is read-only, and for a show its Numbering Tags, as `title_lookup` offers them.
+ * than one or it is read-only, and for a show its Numbering Tags, as `metadata_lookup` offers them.
  * Escape cancels; closing returns focus to what opened it.
  */
 export function AddDialog(props: {
   pick: Pick;
   scope?: Scope;
-  /** Opened from a Title already in the Library: its own Profile, which `want_add` would otherwise replace. */
+  /** Opened from a Title already in the Library: its own Profile, which `title_create` would otherwise replace. */
   profileId?: string;
   /** The Title holds files, so a pick of another Profile replaces `profileId` (BEHAVIORS 1.4). */
   holdsFiles?: boolean;
@@ -497,13 +499,13 @@ export function AddDialog(props: {
   const show = isShow(kind);
   const choices = useChoices();
   const mediaPaths = useMediaPaths();
-  // want_add refuses every Want then (BEHAVIORS 1.37).
+  // title_create refuses every Want then (BEHAVIORS 1.37).
   const noMediaPath = mediaPaths.status === "ready" && mediaPaths.value.media_paths.length === 0;
-  const lookup = useLoad<TitleLookupOutput | undefined>(
-    `title_lookup:${kind}:${keyOf(pick)}`,
+  const lookup = useLoad<MetadataLookupOutput | undefined>(
+    `metadata_lookup:${kind}:${keyOf(pick)}`,
     async () => {
       const ids = idsOf(pick);
-      return ids == null ? undefined : call<TitleLookupOutput>("title_lookup", { kind, ...ids });
+      return ids == null ? undefined : call<MetadataLookupOutput>("metadata_lookup", { kind, ...ids });
     },
     false,
   );
@@ -528,7 +530,7 @@ export function AddDialog(props: {
   const pickable = offered !== undefined && !offered.fixed && offered.offers.length > 1;
   const filmMinutes = show ? undefined : looked?.title.parts[0]?.running_minutes;
   const keptFiles = looked?.known?.kept ?? 0;
-  // Sent only when it differs from title_lookup's choice: left alone, the placement rules choose the Media path.
+  // Sent only when it differs from metadata_lookup's choice: left alone, the placement rules choose the Media path.
   const picked = media_path ?? offered?.preselected;
   const mediaPathId = picked !== choice?.media_path_id ? picked : undefined;
   const unwritable = !!offered && offered.preselected === undefined;

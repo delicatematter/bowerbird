@@ -195,7 +195,7 @@ impl Library {
     /// Picks the Release that ranks first.
     async fn pick(&self) {
         let input = json!({ "title_id": self.title, "release_name": WRONG });
-        self.call("want_search", input).await;
+        self.call("title_set_pick", input).await;
     }
 
     /// The `index`th Download the client was sent completes with `video`.
@@ -253,7 +253,7 @@ impl Library {
 
     /// The `compared` of the one Refusal, which the Job's refuse step repeats.
     async fn compared(&self) -> Value {
-        let listed = (self.call("refusal_list", json!({ "title_id": self.title }))).await;
+        let listed = (self.call("title_list_refusals", json!({ "title_id": self.title }))).await;
         let refusal = &listed["refusals"][0];
         let job_id = &refusal["job_id"];
         let job = self.call("job_get", json!({ "job_id": job_id })).await;

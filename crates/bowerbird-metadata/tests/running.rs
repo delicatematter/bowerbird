@@ -113,7 +113,10 @@ async fn search(registry: &Registry, running: bool) -> Vec<Option<u64>> {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
     let args = json!({"kind": "film", "name": "Harbor Lights", "running": running});
-    let found: Value = registry.call(context, "title_search", args).await.unwrap();
+    let found: Value = registry
+        .call(context, "metadata_search", args)
+        .await
+        .unwrap();
     (found["titles"].as_array().unwrap().iter())
         .map(|found| found["title"]["parts"][0]["running_minutes"].as_u64())
         .collect()

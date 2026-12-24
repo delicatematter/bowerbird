@@ -1,7 +1,7 @@
 // Type-only imports, so `node --test` runs its test without a bundler.
 import type { WantSort, WantState } from "./types";
 
-/** Which Wants the list shows: Open (want_list's default, vocabulary's Open), All, or one state. */
+/** Which Wants the list shows: Open (title_list_wanted's default, vocabulary's Open), All, or one state. */
 export type Shown = "open" | "all" | WantState;
 
 export const SORTS: { label: string; value: WantSort }[] = [
@@ -43,7 +43,7 @@ export function addressOf(filter: WantsFilter): string {
 /** A state that reads another's word lists under that one's tab: Off target reads In Library. */
 export const TAB_OF: Partial<Record<WantState, WantState>> = { off_target: "available" };
 
-/** want_list's `states`: none for Open, so the server's default holds. */
+/** title_list_wanted's `states`: none for Open, so the server's default holds. */
 export function statesOf(shown: Shown, every: readonly WantState[]): WantState[] | undefined {
   switch (shown) {
     case "open":

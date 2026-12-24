@@ -162,7 +162,7 @@ async fn a_saved_profile_that_rates_the_held_file_higher_ends_the_shadow_choice(
     let judged = h.judged(UHD).await;
     assert_eq!(judged.last().unwrap()["outcome"], "rejected", "{judged:?}");
     let want_id = job["job"]["want_id"].clone();
-    let got = h.call("want_get", json!({ "want_id": want_id })).await;
+    let got = h.call("title_read", json!({ "want_id": want_id })).await;
     assert_eq!(got["want"]["progress"]["missing"], 0, "{got}");
     assert_eq!(got["want"]["progress"]["available"], 1);
 

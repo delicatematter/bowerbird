@@ -295,7 +295,7 @@ fn episode(parts: &[Part], season: u32, number: u32) -> &Part {
 }
 
 /// One film fits by name and year; an id read from a file is looked up whatever its name. Each
-/// gets the source's ids, poster and Tags, and a genre and rating `title_get` and `title_list`
+/// gets the source's ids, poster and Tags, and a genre and rating `title_read` and `title_list`
 /// serve; a source with no score gives none.
 #[tokio::test]
 async fn an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it() {
@@ -330,7 +330,7 @@ async fn an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it() 
     let listed = h.attempts(json!({})).await;
     assert_eq!(listed["adopted_waiting"], 0, "{listed:#}");
 
-    let got = h.call("title_get", json!({"title_id": id})).await;
+    let got = h.call("title_read", json!({"title_id": id})).await;
     let listed = h.call("title_list", json!({})).await;
     let row = |id: &TitleId| {
         let mut items = listed["items"].as_array().unwrap().iter();
@@ -465,8 +465,8 @@ async fn a_film_with_no_year_waits_for_a_match_and_takes_one() {
     let listed = h.attempts(json!({})).await;
     assert_eq!(listed["items"][0]["attempts"], 1, "{listed:#}");
 
-    let picked = json!({"title_id": id, "tmdb_id": 841});
-    h.call("title_refresh", picked).await;
+    let picked = json!({"title_id": id, "match_ids": {"tmdb_id": 841}});
+    h.call("title_update", picked).await;
     let title = h.title(&id).await;
     assert_eq!((title.ids.tmdb_id, title.needs_pick), (Some(841), false));
 }
@@ -676,7 +676,7 @@ async fn wants_with_an_id_are_matched_by_the_budget_and_one_by_name_waits_its_tu
         .await;
     h.engine.match_named_at(now()).await.unwrap();
     let matched = async |want: &Want| {
-        let got = h.call("want_get", json!({"want_id": want.id})).await;
+        let got = h.call("title_read", json!({"want_id": want.id})).await;
         got["want"]["matched"].as_bool().unwrap()
     };
     assert!(matched(&dune).await && matched(&old).await);
@@ -820,12 +820,12 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
         .want(Kind::Show, "Copper Street", None, ExternalIds::default())
         .await;
     assert_eq!(wanted.title.id, id, "the adopted Title is reused");
-    let matched = json!({"want_id": wanted.id, "tmdb_id": 7_001});
-    h.call("want_match", matched).await;
+    let matched = json!({"title_id": id, "match_ids": {"tmdb_id": 7_001}});
+    h.call("title_update", matched).await;
     let mut events = h.bus.subscribe();
 
-    let again = json!({"title_id": id, "tmdb_id": 7_002});
-    let answer = h.call("title_refresh", again.clone()).await;
+    let again = json!({"title_id": id, "match_ids": {"tmdb_id": 7_002}});
+    h.call("title_update", again.clone()).await;
 
     let title = h.title(&id).await;
     assert_eq!(
@@ -846,7 +846,6 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
         "only the 1963 show has it"
     );
     assert_eq!(at(2, 1).state.as_str(), "missing", "the 2005 show's own");
-    assert_eq!(answer["refreshed"][0]["unlisted"], json!([parts[2]]));
     let unlisted = h.open_warnings(WarningKind::PartsUnlisted).await;
     assert_eq!(unlisted.len(), 1, "{unlisted:?}");
     assert!(
@@ -854,6 +853,9 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
         "{}",
         unlisted[0].message
     );
+    let same = h.call("title_update", again).await;
+    assert_eq!(same["change"], Value::Null, "the entry it has: {same}");
+    assert_eq!(same["search"], Value::Null, "the entry it has: {same}");
     let changes: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
         .filter_map(|logged| match logged.event {
             Event::TitleChanged { change, .. } => Some(change),
@@ -862,16 +864,13 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
         .collect();
     assert_eq!(changes, ["matched again, was Copper Street (1963)"]);
 
-    let refused = h.try_call("title_refresh", again).await.unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::Conflict, "the entry it has");
-
     let downloading = at(2, 1).id.clone();
     h.store
         .call(move |c| want::set_part_state(c, &downloading, PartState::Downloading))
         .await
         .unwrap();
-    let back = json!({"title_id": id, "tmdb_id": 7_001});
-    let refused = h.try_call("title_refresh", back).await.unwrap_err();
+    let back = json!({"title_id": id, "match_ids": {"tmdb_id": 7_001}});
+    let refused = h.try_call("title_update", back).await.unwrap_err();
     let message = refused.message;
     assert!(message.contains("download under way"), "{message}");
 }
@@ -1099,8 +1098,8 @@ async fn want_the_special(h: &Harness, file: Option<&'static str>) -> TitleId {
     let wanted = h
         .want(Kind::Film, name, Some(2020), ExternalIds::default())
         .await;
-    let matched = json!({"want_id": wanted.id, "tmdb_id": 3_001});
-    h.call("want_match", matched).await;
+    let matched = json!({"title_id": wanted.title.id, "match_ids": {"tmdb_id": 3_001}});
+    h.call("title_update", matched).await;
     let title_id = wanted.title.id;
     if let Some(file) = file {
         let id = title_id.clone();
@@ -1159,8 +1158,8 @@ async fn a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_
     let (h, source, adopted, last) = missed_six_times().await;
     let film_file = "Ada Vale Live Special (2020)/Ada Vale Live Special (2020).mkv";
     let wanted = want_the_special(&h, Some(film_file)).await;
-    let pick = json!({"title_id": adopted, "tmdb_id": 3_001});
-    let refused = h.try_call("title_refresh", pick).await.unwrap_err();
+    let pick = json!({"title_id": adopted, "match_ids": {"tmdb_id": 3_001}});
+    let refused = h.try_call("title_update", pick).await.unwrap_err();
     let message = refused.message;
     assert!(message.contains("both hold or fetch"), "{message}");
     source.learns();

@@ -119,7 +119,7 @@ async fn compared(
     if episode {
         list["season"] = json!(1);
     }
-    let list = rig.call("release_list", list).await;
+    let list = rig.call("title_list_releases", list).await;
     let jobs = rig.engine.search_title(title_id.clone()).await.unwrap();
     rig.engine.tick_at(common::now()).await.unwrap();
     let steps = rig.job_output(&rig.engine, &jobs[0]).await["steps"].clone();

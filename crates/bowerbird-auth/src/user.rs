@@ -307,7 +307,7 @@ pub fn set_password(connection: &Connection, id: &UserId, hash: &str) -> Result<
     credential::end_sessions(connection, id)
 }
 
-/// The Profile the user last set or named in want_add; `None` for a user no longer there.
+/// The Profile the user last set or named in title_create; `None` for a user no longer there.
 pub fn new_want_profile(
     connection: &Connection,
     id: &UserId,

@@ -4,7 +4,7 @@ import { ErrorBox, useAction } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { navigate } from "./router";
 import { TrackerName } from "./tracker-names";
-import type { DownloadCancelOutput, JobListOutput } from "./types";
+import type { TitleCancelDownloadOutput, JobListOutput } from "./types";
 import { CANCEL_AND_REMOVE_LABEL, SELECT_DIFFERENT_LABEL, type DownloadWordOf, isMoving, sizeLabel } from "./words";
 
 /** What came down so far: the confirm names it, since a Tracker counts it. */
@@ -54,7 +54,7 @@ export function useCancelDownload(props: CancelProps) {
       async () => {
         const listed = await call<JobListOutput>("job_list", { title_id: titleId, state: "running" });
         const job = listed.items.find((one) => one.id === jobId);
-        return job?.indexer_id ? { tracker: job.indexer_id, wantId: job.want_id, plan: await call<DownloadCancelOutput>("download_cancel", { job_id: jobId, plan: true }) } : undefined;
+        return job?.indexer_id ? { tracker: job.indexer_id, wantId: job.want_id, plan: await call<TitleCancelDownloadOutput>("title_cancel_download", { job_id: jobId, plan: true }) } : undefined;
       },
       (asked) => {
         if (asked) confirm.ask({ tracker: asked.tracker, wantId: asked.wantId, hitAndRun: asked.plan.hit_and_run });
@@ -62,7 +62,7 @@ export function useCancelDownload(props: CancelProps) {
     );
   const cancel = (then: () => void) =>
     action.run(
-      () => call<DownloadCancelOutput>("download_cancel", { job_id: jobId }),
+      () => call<TitleCancelDownloadOutput>("title_cancel_download", { job_id: jobId }),
       () => {
         confirm.done();
         then();

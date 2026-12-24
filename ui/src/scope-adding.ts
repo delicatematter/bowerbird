@@ -4,7 +4,7 @@ import type { PartNumber, Scope, WantState } from "./types";
 
 /**
  * Whether the Title page asks for its Title through the Add dialog: it has no Want, or a
- * canceled one, which want_add widens back.
+ * canceled one, which title_create widens back.
  */
 export function asks<W extends { state: WantState }>(
   want: W | null | undefined,

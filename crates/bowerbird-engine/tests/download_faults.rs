@@ -263,10 +263,10 @@ impl Offered {
         refused(self.logged())
     }
 
-    /// What `refusal_list` serves for the Title: Release name and reason, newest first.
-    async fn refusal_list(&self) -> Vec<(String, String)> {
+    /// What `title_list_refusals` serves for the Title: Release name and reason, newest first.
+    async fn title_list_refusals(&self) -> Vec<(String, String)> {
         let listed = self
-            .call("refusal_list", json!({ "title_id": self.title_id }))
+            .call("title_list_refusals", json!({ "title_id": self.title_id }))
             .await;
         let text = |value: &Value| value.as_str().unwrap().to_owned();
         (listed["refusals"].as_array().unwrap().iter())
@@ -324,10 +324,10 @@ impl Offered {
         self.round().await;
     }
 
-    /// The Title's flags, as `title_get` serves them.
+    /// The Title's flags, as `title_read` serves them.
     async fn flags(&self) -> Value {
         let input = json!({ "title_id": self.title_id });
-        self.call("title_get", input).await["flags"].clone()
+        self.call("title_read", input).await["flags"].clone()
     }
 
     /// Both Releases of [`names`] now found.
@@ -347,9 +347,9 @@ impl Offered {
             "{case}: release_refused"
         );
         assert_eq!(
-            self.refusal_list().await,
+            self.title_list_refusals().await,
             [(first.to_owned(), reason.to_owned())],
-            "{case}: refusal_list"
+            "{case}: title_list_refusals"
         );
         assert_eq!(
             self.taken(),
@@ -531,7 +531,7 @@ async fn a_release_waits_out_a_client_that_does_not_answer() {
             assert_eq!(state, PartState::Downloading, "{case}: answered");
             assert_eq!(offered.client_warning().await, None, "{case}: answered");
             assert_eq!(offered.refused(), [], "{case}: answered");
-            assert_eq!(offered.refusal_list().await, [], "{case}: answered");
+            assert_eq!(offered.title_list_refusals().await, [], "{case}: answered");
         }
     }
 }
@@ -599,7 +599,7 @@ async fn a_stuck_download_is_canceled_at_its_limit_and_the_next_tried() {
             assert_eq!(offered.client.removed(), [id(1)], "{case}: at its limit");
             assert_eq!(offered.taken(), [first, second], "{case}: at its limit");
             let listed = json!({ "title_id": offered.title_id });
-            let listed = offered.call("refusal_list", listed).await;
+            let listed = offered.call("title_list_refusals", listed).await;
             assert_eq!(listed["refusals"][0]["blocked_by"], "bowerbird", "{case}");
             let state = offered.part_state().await;
             assert_eq!(state, PartState::Downloading, "{case}: the next");
@@ -699,13 +699,13 @@ async fn a_release_given_up_on_is_not_taken_from_a_feed() {
 }
 
 impl Offered {
-    /// `want_get`'s word for the Want, whose one Part counts under that word alone, and the
+    /// `title_read`'s word for the Want, whose one Part counts under that word alone, and the
     /// Download's `stuck` kind and state as `download_list` serves them.
     async fn reads(&self, of: Of, word: &str, stuck: Option<&str>, listed_state: &str) {
         let title_id = self.title_id.clone();
         let want = self.store.call(move |c| want::of_title(c, &title_id)).await;
         let input = json!({ "want_id": want.unwrap().unwrap().id });
-        let got = self.call("want_get", input).await;
+        let got = self.call("title_read", input).await;
         assert_eq!(got["want"]["state"], word, "{of:?}");
         for counted in ["downloading", "not_started", "stalled", "paused", "error"] {
             assert_eq!(
@@ -786,7 +786,7 @@ async fn one_download_in_error_leaves_every_other_job_and_want_alone() {
     offered.round().await;
     let (_, state, _) = offered.client_warning().await.unwrap();
     assert_eq!(state, Some(ClientState::Error), "both in the client");
-    let listed = offered.call("want_list", json!({})).await;
+    let listed = offered.call("title_list_wanted", json!({})).await;
     let text = |value: &Value| value.as_str().unwrap().to_owned();
     let mut states: Vec<_> = (listed["items"].as_array().unwrap().iter())
         .map(|item| (text(&item["title"]["name"]), text(&item["state"])))
@@ -879,7 +879,7 @@ async fn ten_refusals_in_a_row_and_the_eleventh_is_taken() {
         let added = offered.taken();
         assert_eq!(added.len(), 11, "{of:?}: each tried once: {added:?}");
         assert_eq!(added.last(), all.last(), "{of:?}");
-        assert_eq!(offered.refusal_list().await.len(), 10, "{of:?}");
+        assert_eq!(offered.title_list_refusals().await.len(), 10, "{of:?}");
         assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
     }
 }
@@ -941,7 +941,7 @@ async fn a_part_an_old_build_stopped_after_refusals_goes_back_to_work() {
             offered.client.fail_adds_of(name, error);
         }
         offered.round().await;
-        assert_eq!(offered.refusal_list().await.len(), 2, "{of:?}");
+        assert_eq!(offered.title_list_refusals().await.len(), 2, "{of:?}");
         let title_id = offered.title_id.clone();
         offered
             .store
@@ -984,7 +984,7 @@ async fn a_ruled_out_pack_is_replaced_once_singles_cover_every_episode() {
     assert_eq!(offered.feed.searches(), 2, "searched at once");
     assert_eq!(offered.replaced(), [], "two of three");
     assert_eq!(offered.client.removed(), []);
-    assert_eq!(offered.refusal_list().await, []);
+    assert_eq!(offered.title_list_refusals().await, []);
 
     offered.feed_brings(&single(3)).await;
     let replaced: Vec<_> = (offered.replaced().into_iter())
@@ -1172,7 +1172,7 @@ async fn a_client_that_turns_down_adds_is_asked_every_ten_minutes_under_one_warn
         let logged = offered.logged();
         assert_eq!(client_warnings(&logged), (1, 0), "{of:?}: an hour");
         assert_eq!(refused(logged), [], "{of:?}: an hour");
-        assert_eq!(offered.refusal_list().await, [], "{of:?}: an hour");
+        assert_eq!(offered.title_list_refusals().await, [], "{of:?}: an hour");
 
         offered.client.fail_adds(None);
         for minute in 63..=71 {
@@ -1217,7 +1217,7 @@ async fn the_warning_closes_once_no_job_waits_on_the_client() {
 }
 
 impl Offered {
-    /// `download_cancel` on the Title's running Job, by `caller`.
+    /// `title_cancel_download` on the Title's running Job, by `caller`.
     async fn cancel_download(&self, caller: Caller) -> Result<Value, OperationError> {
         let title_id = self.title_id.clone();
         let job_id: String = self
@@ -1234,7 +1234,7 @@ impl Offered {
             .unwrap();
         let input = json!({ "job_id": job_id });
         self.registry()
-            .call(CallContext { caller }, "download_cancel", input)
+            .call(CallContext { caller }, "title_cancel_download", input)
             .await
     }
 
@@ -1291,8 +1291,8 @@ async fn a_canceled_download_is_removed_and_its_release_blocked() {
     }
 }
 
-/// Both Releases vanish and a person forgets their Refusals; their search takes the
-/// first again and places it. The failed Job reads them forgotten, not refused.
+/// Both Releases vanish and a person forgets the first one's Refusal: that searches at once, and
+/// takes the first again and places it. The failed Job reads it forgotten and the second refused.
 #[tokio::test]
 async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
     let offered = offered(Of::Film, World::new(), None).await;
@@ -1303,9 +1303,15 @@ async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
         offered.round().await;
     }
 
-    let input = json!({ "part_id": offered.part().await.id });
-    offered.call("refusal_clear", input).await;
-    offered.search().await;
+    let mut input = json!({ "title_id": offered.title_id });
+    let listed = offered.call("title_list_refusals", input.clone()).await;
+    let refusals = listed["refusals"].as_array().unwrap();
+    assert_eq!(refusals.len(), 2, "{listed}");
+    let of_first = (refusals.iter()).find(|refusal| refusal["release_name"] == first);
+    input["refusal_ids"] = json!([of_first.unwrap()["id"]]);
+    let answer = offered.call("title_clear_refusals", input).await;
+    assert_eq!(answer["change"], "1 refusal forgotten", "{answer}");
+    assert_eq!(answer["jobs"].as_array().unwrap().len(), 1, "{answer}");
     offered.round().await;
     assert_eq!(offered.taken(), [first, second, first], "taken again");
     offered.complete(3, 4 * GB);
@@ -1326,7 +1332,7 @@ async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
             (name, refusal["forgotten"].as_bool().unwrap())
         })
         .collect();
-    let forgotten = [(first.to_owned(), true), (second.to_owned(), true)];
+    let forgotten = [(first.to_owned(), true), (second.to_owned(), false)];
     assert_eq!(refusals, forgotten, "{got:#}");
 }
 
@@ -1428,10 +1434,10 @@ fn cut() -> Value {
 }
 
 impl Offered {
-    /// `title_set` gives the Title `profile_id`.
+    /// `title_set_profile` gives the Title `profile_id`.
     async fn set_profile(&self, profile_id: &str) {
         let input = json!({ "title_id": self.title_id, "profile_id": profile_id });
-        self.call("title_set", input).await;
+        self.call("title_set_profile", input).await;
     }
 
     /// Profile `id` with `levels` and `description`, the rest as saved.
@@ -1512,7 +1518,11 @@ async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_kno
             assert_eq!(offered.taken(), [first, second], "{case}: ruled out");
             let state = offered.part_state().await;
             assert_eq!(state, PartState::Downloading, "{case}: ruled out");
-            assert_eq!(offered.refusal_list().await, [], "{case}: not refused");
+            assert_eq!(
+                offered.title_list_refusals().await,
+                [],
+                "{case}: not refused"
+            );
             assert_eq!(offered.flags().await, Value::Null, "{case}: replaced");
 
             offered.status_of(2, DownloadState::Downloading, GB);
@@ -1553,7 +1563,11 @@ async fn a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_bring
             assert_eq!(offered.flags().await, flags, "{case}: flagged");
             assert_eq!(offered.replaced(), [], "{case}: nothing else");
             assert_eq!(offered.client.removed(), [], "{case}: nothing else");
-            assert_eq!(offered.refusal_list().await, [], "{case}: nothing else");
+            assert_eq!(
+                offered.title_list_refusals().await,
+                [],
+                "{case}: nothing else"
+            );
             if change == Change::Edit {
                 let (up, again) = (
                     ProfileId::new("up"),
@@ -1578,7 +1592,11 @@ async fn a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_bring
             let expected = offered.first_by_second(RefusalCause::RuledOut);
             assert_eq!(replaced, expected, "{case}: from a Feed");
             assert_eq!(offered.taken(), [first, second], "{case}: from a Feed");
-            assert_eq!(offered.refusal_list().await, [], "{case}: not refused");
+            assert_eq!(
+                offered.title_list_refusals().await,
+                [],
+                "{case}: not refused"
+            );
             assert_eq!(offered.flags().await, Value::Null, "{case}: replaced");
         }
     }

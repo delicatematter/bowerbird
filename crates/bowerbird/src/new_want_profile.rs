@@ -1,5 +1,5 @@
 //! Each user's New Want Profile through the operations: set only by new_want_profile_set,
-//! used by a want_add that names none.
+//! used by a title_create that names none.
 
 use std::path::Path;
 
@@ -63,7 +63,7 @@ async fn add(app: &crate::App, caller: &Caller, name: &str, profile: Option<&str
     if let Some(profile) = profile {
         input["profile_id"] = json!(profile);
     }
-    call(app, caller, "want_add", input).await
+    call(app, caller, "title_create", input).await
 }
 
 fn profile_of(want: &Value) -> &str {
@@ -125,19 +125,18 @@ async fn each_user_starts_on_4k_and_only_make_default_moves_it() {
     assert_eq!(preferred(&app, &bob).await, "2160p-compressed");
 
     // Changing an existing Want or Title is not a pick for the next one.
-    let want_id = bobs["id"].clone();
-    call(
-        &app,
-        &bob,
-        "want_set",
-        json!({"want_id": want_id, "profile_id": "2160p-lossless"}),
-    )
-    .await;
     let title_id = bobs["title"]["id"].clone();
     call(
         &app,
+        &bob,
+        "title_set_profile",
+        json!({"title_id": title_id, "profile_id": "1080p-compressed"}),
+    )
+    .await;
+    call(
+        &app,
         &ada,
-        "title_set",
+        "title_set_profile",
         json!({"title_id": title_id, "profile_id": "2160p-lossless"}),
     )
     .await;
@@ -237,9 +236,15 @@ async fn profile_list_counts_each_profiles_titles() {
         titles().await,
         json!({"1080p-compressed": 2, "2160p-compressed": 1})
     );
-    call(&app, &ada, "want_cancel", json!({"want_id": brazil["id"]})).await;
+    call(
+        &app,
+        &ada,
+        "title_cancel",
+        json!({"title_id": brazil["title"]["id"]}),
+    )
+    .await;
     let title_id = brazil["title"]["id"].clone();
-    call(&app, &ada, "title_remove", json!({"title_id": title_id})).await;
+    call(&app, &ada, "title_delete", json!({"title_id": title_id})).await;
     assert_eq!(
         titles().await,
         json!({"1080p-compressed": 1, "2160p-compressed": 1})

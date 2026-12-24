@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{
     SearchQuery,
 };
 use bowerbird_core::{
-    ErrorKind, Kind, OperationError, Release, Span, Title, Want, WantDetail, WantState, date,
+    ErrorKind, Kind, OperationError, Release, Span, Title, WantDetail, WantState, date,
 };
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
@@ -327,11 +327,11 @@ impl Harness {
         self.tick(now).await;
     }
 
-    /// The episode's file as `title_get` judges it: its `level` and `wants_better`.
+    /// The episode's file as `title_read` judges it: its `level` and `wants_better`.
     async fn judged(&self) -> (Value, Value) {
         let got = self
             .call(
-                "title_get",
+                "title_read",
                 json!({ "title_id": self.title_id, "seasons": [1] }),
             )
             .await
@@ -340,11 +340,11 @@ impl Harness {
         (file["level"].clone(), file["wants_better"].clone())
     }
 
-    /// The episode's file as `title_get` serves its HDR: `quality.hdr` and `hdr_unread`.
+    /// The episode's file as `title_read` serves its HDR: `quality.hdr` and `hdr_unread`.
     async fn served_hdr(&self) -> (Value, Value) {
         let got = self
             .call(
-                "title_get",
+                "title_read",
                 json!({ "title_id": self.title_id, "seasons": [1] }),
             )
             .await
@@ -375,28 +375,19 @@ impl Harness {
             .unwrap()
     }
 
-    /// `want_set` to `profile_id`, as the Want page does; the Want it answers.
-    async fn set_profile(&self, profile_id: &str) -> Want {
-        let want_id: String = self
-            .store
-            .call(|c| {
-                Ok(c.query_row(
-                    "SELECT json_extract(payload, '$.want.id') FROM event
-                     WHERE name = 'want_added'",
-                    [],
-                    |r| r.get(0),
-                )?)
-            })
-            .await
-            .unwrap();
+    /// `title_set_profile` to `profile_id`, as the Title page does; the Title it answers.
+    async fn set_profile(&self, profile_id: &str) -> Title {
         let mut registry = bowerbird_core::Registry::default();
         bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
         let context = bowerbird_core::CallContext {
             caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
-        let input = json!({ "want_id": want_id, "profile_id": profile_id });
-        let output = registry.call(context, "want_set", input).await.unwrap();
-        serde_json::from_value(output["want"].clone()).unwrap()
+        let input = json!({ "title_id": self.title_id, "profile_id": profile_id });
+        let output = registry
+            .call(context, "title_set_profile", input)
+            .await
+            .unwrap();
+        serde_json::from_value(output["title"].clone()).unwrap()
     }
 
     /// An operation, as a page calls it.
@@ -439,10 +430,10 @@ impl Harness {
         registry.call(context, name, input).await
     }
 
-    /// `title_set` to `profile_id`, as the Title page does; its answer.
+    /// `title_set_profile` to `profile_id`, as the Title page does; its answer.
     async fn set_title_profile(&self, profile_id: &str) -> Value {
         let input = json!({ "title_id": self.title_id, "profile_id": profile_id });
-        self.call("title_set", input).await.unwrap()
+        self.call("title_set_profile", input).await.unwrap()
     }
 
     /// How many `name` Events are logged.
@@ -507,10 +498,7 @@ impl Harness {
 
     /// `locked` is refused while the Title has a Want.
     async fn cancel_want(&self) {
-        let title_id = self.title_id.clone();
-        let want = self.store.call(move |c| want::of_title(c, &title_id));
-        let id = want.await.unwrap().unwrap().id;
-        self.call("want_cancel", json!({ "want_id": id }))
+        self.call("title_cancel", json!({ "title_id": self.title_id }))
             .await
             .unwrap();
     }
@@ -557,7 +545,7 @@ impl Harness {
             .unwrap()
     }
 
-    /// The Want's `searched_at`, as `want_get` gives it.
+    /// The Want's `searched_at`, as `title_read` gives it.
     async fn searched_at(&self) -> Option<String> {
         let mut want = self.want().await;
         self.store
@@ -718,7 +706,7 @@ async fn a_locked_titles_file_is_kept_though_a_release_is_better() {
             h.hold(held, gb).await;
             if locked {
                 let set = json!({ "title_id": h.title_id, "locked": true });
-                h.call("title_set", set).await.unwrap();
+                h.call("title_update", set).await.unwrap();
             }
             if done {
                 h.fulfill().await;
@@ -764,7 +752,7 @@ async fn a_target_cleared_while_collecting_an_upgrade_takes_nothing() {
     );
     let got = h
         .call(
-            "title_get",
+            "title_read",
             json!({ "title_id": h.title_id, "seasons": [1] }),
         )
         .await
@@ -801,15 +789,14 @@ async fn it_collects_until_the_wait_ends_from_the_first_better_release() {
         "what the Want page shows"
     );
     let input = json!({ "want_id": want.want.id });
-    let got = h.call("want_get", input).await.unwrap();
+    let got = h.call("title_read", input).await.unwrap();
     assert_eq!(got["want"]["state"], "choosing");
     assert_eq!(got["want"]["progress"]["choosing"], 1);
-    let part = &got["seasons"][0]["parts"][0];
+    let input = json!({ "title_id": h.title_id, "seasons": [1] });
+    let title = h.call("title_read", input).await.unwrap();
+    let part = &title["seasons"][0]["parts"][0];
     let state = (&part["state"], &part["choosing"]);
     assert_eq!(state, (&json!("searching"), &json!(true)));
-    let input = json!({ "title_id": h.title_id, "seasons": [1] });
-    let title = h.call("title_get", input).await.unwrap();
-    assert_eq!(title["seasons"][0]["parts"][0]["choosing"], true);
 
     h.at(start + HOUR - 1, Vec::new()).await;
     assert_eq!(h.taken(), Vec::<String>::new());
@@ -837,15 +824,10 @@ async fn a_pick_takes_over_a_choosing_job_and_names_who_picked() {
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
     assert_eq!(h.choose_at().await, Some(start + HOUR), "choosing");
-    let title_id = h.title_id.clone();
-    let want_id = (h.store)
-        .call(move |c| Ok(want::of_title(c, &title_id)?.unwrap().id))
-        .await
-        .unwrap();
     let ada = h.person("Ada").await;
     let picked = "Dune.S01E01.2160p.BluRay.x265-A";
-    let input = json!({ "want_id": want_id, "release_name": picked });
-    h.call_as(ada, "want_search", input).await.unwrap();
+    let input = json!({ "title_id": h.title_id, "release_name": picked });
+    h.call_as(ada, "title_set_pick", input).await.unwrap();
 
     let jobs = h.call("job_list", json!({})).await.unwrap();
     let items = jobs["items"].as_array().unwrap();
@@ -896,7 +878,7 @@ async fn a_search_by_hand_during_a_wait_chooses_at_once() {
         h.tracker.find(vec![offer("B", "2160p", found_gb, start)]);
 
         let input = json!({ "title_id": h.title_id });
-        let answer = h.call("want_search", input).await.unwrap();
+        let answer = h.call("title_search", input).await.unwrap();
         assert_eq!(answer["jobs"].as_array().map(Vec::len), Some(1), "{answer}");
         h.tick(start + MINUTE).await;
         assert_eq!(h.tracker.searches(), 1, "it searched");
@@ -996,24 +978,24 @@ async fn a_profile_change_while_choosing_takes_the_best_at_once() {
             assert_eq!(h.jobs("running").await, 1, "the Feed's Job, not yet judged");
         }
 
-        let want_id = h.want().await.want.id;
-        let input = json!({ "want_id": want_id, "profile_id": to });
-        let answer = h.call("want_set", input).await.unwrap();
-        assert_eq!(answer["want"]["title"]["profile_id"], to, "{case}");
+        let input = json!({ "title_id": h.title_id, "profile_id": to });
+        let answer = h.call("title_set_profile", input).await.unwrap();
+        assert_eq!(answer["title"]["profile_id"], to, "{case}");
         if let Some(group) = taken {
             let name = format!("Dune.S01E01.2160p.BluRay.x265-{group}");
             let change = format!("profile p → {to} · taking {name}");
             assert_eq!(answer["change"], change, "{case}");
             assert_eq!(h.last_change().await, change, "{case}: Activity");
-            assert_eq!(answer["want"]["state"], "queued", "{case}");
-            assert_eq!(answer["want"]["progress"]["queued"], 1, "{case}");
             let [job] = answer["jobs"].as_array().unwrap().as_slice() else {
                 panic!("{case}: {}", answer["jobs"]);
             };
             let read = (&job["stage"], &job["release_name"]);
             assert_eq!(read, (&json!("fetch"), &json!(name)), "{case}");
-            let got = h.call("want_get", json!({ "want_id": want_id })).await;
-            let part = &got.unwrap()["seasons"][0]["parts"][0];
+            let input = json!({ "title_id": h.title_id, "seasons": [1] });
+            let got = h.call("title_read", input).await.unwrap();
+            assert_eq!(got["want"]["state"], "queued", "{case}");
+            assert_eq!(got["want"]["progress"]["queued"], 1, "{case}");
+            let part = &got["seasons"][0]["parts"][0];
             assert_eq!(part["queued"], true, "{case}");
         }
         h.tick(start).await;
@@ -1077,8 +1059,8 @@ async fn a_profile_picked_just_after_placing_goes_to_the_title() {
     h.place(start, 30).await;
     assert_eq!(h.want_state().await, Some(WantState::MayReturn));
 
-    let want = h.set_profile("q").await;
-    assert_eq!(want.title.profile_id, Some(ProfileId::new("q")));
+    let title = h.set_profile("q").await;
+    assert_eq!(title.profile_id, Some(ProfileId::new("q")));
     let title_id = h.title_id.clone();
     let title = h
         .store
@@ -1108,7 +1090,7 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
     }
 }
 
-/// Tied on every rung above score, `want_get`'s best is the Release from the Tracker with
+/// Tied on every rung above score, `title_read`'s best is the Release from the Tracker with
 /// more points: the one the Job takes. Both Trackers bring theirs in one Feed pass or
 /// one search, for a missing episode and for an upgrade.
 #[tokio::test]
@@ -1153,7 +1135,7 @@ async fn the_want_page_ranks_by_tracker_points_as_the_job_does() {
             assert_eq!(h.collected().await, 2, "{case}");
             let want_id = h.want().await.want.id;
             let got = h
-                .call("want_get", json!({ "want_id": want_id }))
+                .call("title_read", json!({ "want_id": want_id }))
                 .await
                 .unwrap();
             let choosing = &got["want"]["choosing"][0];
@@ -1326,17 +1308,17 @@ async fn a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once() {
     }
 }
 
-/// `title_get` judges a held file as a search does, and `title_list`'s
+/// `title_read` judges a held file as a search does, and `title_list`'s
 /// `wants_better` lists the Titles it says so of: at its Profile's top it wants nothing
 /// better; under a Profile with a higher Level it does; without one, never.
 #[tokio::test]
-async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
+async fn title_read_says_whether_the_profile_wants_better_than_the_held_file() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
     h.held_720p(4).await;
     let judged = || async {
         let got = h
             .call(
-                "title_get",
+                "title_read",
                 json!({ "title_id": h.title_id, "seasons": [1] }),
             )
             .await
@@ -1362,13 +1344,13 @@ async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
     assert_eq!(judged().await, (json!(2), json!(true)), "q: 1080p above it");
     h.cancel_want().await;
     let never = json!({ "title_id": h.title_id, "locked": true });
-    h.call("title_set", never).await.unwrap();
+    h.call("title_update", never).await.unwrap();
     assert_eq!(judged().await, (json!(2), json!(false)), "Locked");
 }
 
 /// A held file that meets no Level says why, not only `level: null`.
 #[tokio::test]
-async fn title_get_says_why_a_file_meets_no_level() {
+async fn title_read_says_why_a_file_meets_no_level() {
     let profiles = json!({
         "p": profile(json!([{"resolution": "720p"}])),
         "s": profile(json!([{"resolution": "1080p"}])),
@@ -1378,7 +1360,7 @@ async fn title_get_says_why_a_file_meets_no_level() {
     let file = || async {
         let got = h
             .call(
-                "title_get",
+                "title_read",
                 json!({ "title_id": h.title_id, "seasons": [1] }),
             )
             .await
@@ -1391,11 +1373,11 @@ async fn title_get_says_why_a_file_meets_no_level() {
     assert_eq!(file().await, (Value::Null, json!("no Level for 720p")));
 }
 
-/// The Title page reads a held episode's upgrade from `title_get`: searching, then
+/// The Title page reads a held episode's upgrade from `title_read`: searching, then
 /// downloading with its progress and Release, while the Part stays `available`; placed,
 /// only the new file.
 #[tokio::test]
-async fn title_get_serves_a_held_episodes_running_upgrade() {
+async fn title_read_serves_a_held_episodes_running_upgrade() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
     h.held_720p(4).await;
     let start = now();
@@ -1403,7 +1385,7 @@ async fn title_get_serves_a_held_episodes_running_upgrade() {
     h.tracker.find(h.tracker.feed.lock().unwrap().clone());
     let get = || async {
         h.call(
-            "title_get",
+            "title_read",
             json!({ "title_id": h.title_id, "seasons": [1] }),
         )
         .await
@@ -1424,7 +1406,7 @@ async fn title_get_serves_a_held_episodes_running_upgrade() {
         "the Library card says Upgrading"
     );
     let plan = json!({ "title_id": h.title_id, "plan": true });
-    let planned = h.call("want_search", plan.clone()).await.unwrap();
+    let planned = h.call("title_search", plan.clone()).await.unwrap();
     assert_eq!(
         planned["part_ids"],
         json!([]),
@@ -1565,7 +1547,7 @@ async fn a_search_asked_before_a_feeds_job_judges_keeps_the_feeds_release() {
     h.engine.follow(later).await;
     assert_eq!(h.jobs("running").await, 1, "the Feed's Job, not yet judged");
     let answer = h
-        .call("want_search", json!({ "title_id": h.title_id }))
+        .call("title_search", json!({ "title_id": h.title_id }))
         .await
         .unwrap();
     assert_eq!(answer["jobs"].as_array().map(Vec::len), Some(1), "{answer}");
@@ -1593,7 +1575,7 @@ async fn reopening_a_done_want_searches_its_file_at_once() {
     let before = h.episode_searches();
 
     let ask = json!({"kind": "show", "name": "Dune", "year": 2021, "scope": {"future": true}});
-    let answer = h.call("want_add", ask).await.unwrap();
+    let answer = h.call("title_create", ask).await.unwrap();
     assert_eq!(answer["existed"], true);
     let change = answer["change"].as_str().unwrap();
     assert!(change.ends_with("searching 1 for better"), "{change}");
@@ -1605,14 +1587,14 @@ async fn reopening_a_done_want_searches_its_file_at_once() {
 
 /// Every `title_changed` says what changed, so its Activity row is never a bare "Updated".
 #[tokio::test]
-async fn title_set_without_a_new_profile_says_what_changed() {
+async fn title_update_says_what_changed_and_a_repeat_logs_nothing() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
     h.held_720p(4).await;
     h.cancel_want().await;
     let set = |input: Value| async {
         let mut input = input;
         input["title_id"] = json!(h.title_id);
-        h.call("title_set", input).await.unwrap();
+        h.call("title_update", input).await.unwrap();
         h.last_title_change().await
     };
     assert_eq!(
@@ -1628,9 +1610,9 @@ async fn title_set_without_a_new_profile_says_what_changed() {
     );
 }
 
-/// With an open Want, `title_set` is `want_set`.
+/// With an open Want, a new Profile is the Want's and it searches at once.
 #[tokio::test]
-async fn title_set_on_a_wanted_title_is_want_set() {
+async fn title_set_profile_searches_a_wanted_title() {
     let hd = json!([{"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h",
                      "target": "5GB/h"}]);
     let profiles = json!({ "p": profile(json!([uhd()])), "q": profile(hd) });
@@ -1650,7 +1632,7 @@ async fn title_set_on_a_wanted_title_is_want_set() {
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
-/// No Indexer, no Job: neither a new Profile nor `want_search` for a Title starts one.
+/// No Indexer, no Job: neither a new Profile nor `title_search` for a Title starts one.
 #[tokio::test]
 async fn without_an_indexer_nothing_is_searched_for_better() {
     let mut h = Harness::with_profiles(Way::Search, held_profiles()).await;
@@ -1666,7 +1648,7 @@ async fn without_an_indexer_nothing_is_searched_for_better() {
     assert_eq!(answer["not_searched"], "no_tracker");
     assert_eq!(answer["jobs"], json!([]));
     let refused = h
-        .call("want_search", json!({ "title_id": h.title_id }))
+        .call("title_search", json!({ "title_id": h.title_id }))
         .await
         .unwrap();
     assert_eq!(refused["not_searched"], "no_tracker", "{refused}");
@@ -1677,22 +1659,22 @@ async fn without_an_indexer_nothing_is_searched_for_better() {
 /// The Title page's Search now: offered while the plan names a Part, which it no longer
 /// does once a Job holds it.
 #[tokio::test]
-async fn want_search_for_a_title_searches_a_held_episode_its_profile_wants_better_than() {
+async fn title_search_searches_a_held_episode_its_profile_wants_better_than() {
     let levels = json!([{"resolution": "1080p"}, {"resolution": "720p"}]);
     let h = Harness::new(Way::Search, profile(levels)).await;
     h.held_720p(4).await;
     let plan = json!({ "title_id": h.title_id, "plan": true });
-    let part_ids = h.call("want_search", plan.clone()).await.unwrap()["part_ids"].clone();
+    let part_ids = h.call("title_search", plan.clone()).await.unwrap()["part_ids"].clone();
     assert_eq!(part_ids.as_array().map(Vec::len), Some(1));
     assert_eq!(h.jobs("running").await, 0, "a plan starts nothing");
 
     let searched = h
-        .call("want_search", json!({ "title_id": h.title_id }))
+        .call("title_search", json!({ "title_id": h.title_id }))
         .await
         .unwrap();
     assert_eq!(searched["part_ids"], part_ids);
     assert_eq!(h.jobs("running").await, 1);
-    let again = h.call("want_search", plan).await.unwrap();
+    let again = h.call("title_search", plan).await.unwrap();
     assert_eq!(again["part_ids"], json!([]), "a running Job holds it");
 }
 
@@ -1862,7 +1844,7 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
     assert_eq!(h.judged().await, (json!(1), json!(true)), "off target");
     let got = h
         .call(
-            "title_get",
+            "title_read",
             json!({ "title_id": h.title_id, "seasons": [1] }),
         )
         .await
@@ -2174,7 +2156,7 @@ async fn an_upgrade_at_a_new_path_and_at_the_same_path_both_read_replaced() {
     );
     let got = h
         .call(
-            "title_get",
+            "title_read",
             json!({ "title_id": h.title_id, "seasons": [1] }),
         )
         .await
@@ -2478,7 +2460,7 @@ async fn a_held_file_not_read_yet_is_scored_from_its_name() {
     }
 }
 
-/// A held file whose name states no HDR has three readings in `title_get`: not
+/// A held file whose name states no HDR has three readings in `title_read`: not
 /// known while its headers are unread or their read failed, SDR once a read states its
 /// color.
 #[tokio::test]
@@ -2630,13 +2612,13 @@ async fn a_release_claiming_hdr_whose_file_has_none_is_judged_as_measured() {
 }
 
 impl Harness {
-    /// The Want's state as `want_get` serves it.
+    /// The Want's state as `title_read` serves it.
     async fn want_word(&self) -> Value {
         let title_id = self.title_id.clone();
         let want = self.store.call(move |c| want::of_title(c, &title_id));
         let id = want.await.unwrap().unwrap().id;
         let got = self
-            .call("want_get", json!({ "want_id": id }))
+            .call("title_read", json!({ "want_id": id }))
             .await
             .unwrap();
         got["want"]["state"].clone()

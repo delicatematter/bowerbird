@@ -1,10 +1,9 @@
-//! Registers the library operations; the Tag operations and `placement_explain` live here.
+//! Registers the library operations; `title_list_tags` and `title_explain_placement` live here.
 
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::store::Store;
 use bowerbird_core::{
-    CallContext, EventBus, Operation, OperationError, Registry, RegistryError, Tag, TagOrigin,
-    Title,
+    CallContext, EventBus, Operation, OperationError, Registry, RegistryError, Title,
 };
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::tag::{self, TitleTag};
@@ -54,18 +53,10 @@ pub fn register(
             bus: bus.clone(),
             library_config: library_config.clone(),
         })?
-        .register(TagList {
+        .register(TitleListTags {
             store: store.clone(),
         })?
-        .register(TagAdd(SetTag {
-            store: store.clone(),
-            bus: bus.clone(),
-        }))?
-        .register(TagRemove(SetTag {
-            store: store.clone(),
-            bus: bus.clone(),
-        }))?
-        .register(PlacementExplain {
+        .register(TitleExplainPlacement {
             store: store.clone(),
             library_config: library_config.clone(),
         })?;
@@ -74,138 +65,50 @@ pub fn register(
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TagListInput {
+pub struct TitleListTagsInput {
     pub title_id: TitleId,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct TagListOutput {
+pub struct TitleListTagsOutput {
     /// By Tag, removed ones too: `origin` says which came from the Classifier and which a
     /// person added or removed.
     pub tags: Vec<TitleTag>,
 }
 
-pub struct TagList {
+pub struct TitleListTags {
     store: Store,
 }
 
-impl Operation for TagList {
-    const NAME: &'static str = "tag_list";
+impl Operation for TitleListTags {
+    const NAME: &'static str = "title_list_tags";
     const DESCRIPTION: &'static str = "A Title's Tags with where each came from: the Classifier, \
         or who added or removed it.";
     const READ_ONLY: bool = true;
-    type Input = TagListInput;
-    type Output = TagListOutput;
+    type Input = TitleListTagsInput;
+    type Output = TitleListTagsOutput;
 
     async fn call(
         &self,
         _: CallContext,
-        input: TagListInput,
-    ) -> Result<TagListOutput, OperationError> {
+        input: TitleListTagsInput,
+    ) -> Result<TitleListTagsOutput, OperationError> {
         let tags = self
             .store
             .read(move |connection| tag::list(connection, &input.title_id))
             .await?;
-        Ok(TagListOutput { tags })
+        Ok(TitleListTagsOutput { tags })
     }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TagInput {
-    pub title_id: TitleId,
-    /// Saved lowercase, words joined with `-`: `Stand Up` is `stand-up`.
-    pub tag: Tag,
-}
-
-struct SetTag {
-    store: Store,
-    bus: EventBus,
-}
-
-impl SetTag {
-    /// Logs `tag_added` or `tag_removed` only when the Title's visible Tags changed.
-    async fn set(
-        &self,
-        context: CallContext,
-        input: TagInput,
-        origin: TagOrigin,
-    ) -> Result<TagOutput, OperationError> {
-        let (title, logged) = self
-            .store
-            .call(move |connection| {
-                let transaction = connection.transaction()?;
-                let by = context.caller.to_string();
-                let logged = tag::change(&transaction, &input.title_id, &input.tag, origin, &by)?;
-                let title = want::title(&transaction, &input.title_id)?;
-                transaction.commit()?;
-                Ok((title, logged))
-            })
-            .await?;
-        let change = logged.map(|(change, logged)| {
-            self.bus.publish(logged);
-            change
-        });
-        Ok(TagOutput { title, change })
-    }
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct TagOutput {
-    #[serde(flatten)]
-    pub title: Title,
-    /// `tag stand-up added` or `tag stand-up removed`; null when the Title already showed it
-    /// so: nothing is logged.
-    pub change: Option<String>,
-}
-
-pub struct TagAdd(SetTag);
-
-impl Operation for TagAdd {
-    const NAME: &'static str = "tag_add";
-    const DESCRIPTION: &'static str = "Add a Tag to a Title. It stays through every refresh. It \
-        can change which Media path new files go to, by placement rule; a Title with files \
-        placed stays where they are. On a Title that has it, `change` is null. Refused over 40 \
-        characters.";
-    type Input = TagInput;
-    type Output = TagOutput;
-
-    async fn call(
-        &self,
-        context: CallContext,
-        input: TagInput,
-    ) -> Result<TagOutput, OperationError> {
-        Tag::check_added([&input.tag])?;
-        self.0.set(context, input, TagOrigin::Added).await
-    }
-}
-
-pub struct TagRemove(SetTag);
-
-impl Operation for TagRemove {
-    const NAME: &'static str = "tag_remove";
-    const DESCRIPTION: &'static str = "Remove a Tag from a Title. The Classifier does not bring \
-        it back; tag_add does. On a Title without it, `change` is null.";
-    type Input = TagInput;
-    type Output = TagOutput;
-
-    async fn call(
-        &self,
-        context: CallContext,
-        input: TagInput,
-    ) -> Result<TagOutput, OperationError> {
-        self.0.set(context, input, TagOrigin::Removed).await
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PlacementExplainInput {
+pub struct TitleExplainPlacementInput {
     pub title_id: TitleId,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct PlacementExplainOutput {
+pub struct TitleExplainPlacementOutput {
     pub title: Title,
     /// Null when no Media path takes the Title.
     pub choice: Option<MediaPathChoice>,
@@ -214,26 +117,26 @@ pub struct PlacementExplainOutput {
     pub by_rules: ByRules,
 }
 
-pub struct PlacementExplain {
+pub struct TitleExplainPlacement {
     pub(crate) store: Store,
     pub(crate) library_config: LibraryConfig,
 }
 
-impl Operation for PlacementExplain {
-    const NAME: &'static str = "placement_explain";
+impl Operation for TitleExplainPlacement {
+    const NAME: &'static str = "title_explain_placement";
     const DESCRIPTION: &'static str = "Which Media path a Title's files go to and why: the one \
-        its files are in, else the one picked at want_add, else the first with a placement rule \
+        its files are in, else the one picked at title_create, else the first with a placement rule \
         it matches (`rule`), else its Kind's default. `choice` is null only while a default is \
         missing.";
     const READ_ONLY: bool = true;
-    type Input = PlacementExplainInput;
-    type Output = PlacementExplainOutput;
+    type Input = TitleExplainPlacementInput;
+    type Output = TitleExplainPlacementOutput;
 
     async fn call(
         &self,
         _: CallContext,
-        input: PlacementExplainInput,
-    ) -> Result<PlacementExplainOutput, OperationError> {
+        input: TitleExplainPlacementInput,
+    ) -> Result<TitleExplainPlacementOutput, OperationError> {
         let (title, placed) = self
             .store
             .call(move |connection| {
@@ -245,80 +148,10 @@ impl Operation for PlacementExplain {
         let library = self.library_config.library().ok_or_else(no_library)?;
         let choice = crate::media_path_choice::choose(&library, &title, &placed);
         let by_rules = crate::media_path_choice::by_rules(&library, &title);
-        Ok(PlacementExplainOutput {
+        Ok(TitleExplainPlacementOutput {
             title,
             choice,
             by_rules,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use bowerbird_core::id::{ProfileId, UserId};
-    use bowerbird_core::{Caller, ErrorKind, ExternalIds, Kind, Scope};
-    use bowerbird_wants::want::NewWant;
-
-    use super::*;
-
-    /// Tag_add refuses a Tag over 40 characters in its saved form, and keeps nothing.
-    #[tokio::test]
-    async fn tag_add_refuses_a_tag_over_forty_characters() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(dir.path());
-        let wanted = store
-            .call(|connection| {
-                let input = NewWant {
-                    kind: Kind::Film,
-                    name: "Cedar Hollow".into(),
-                    year: Some(2011),
-                    ids: ExternalIds::default(),
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("hd"),
-                };
-                want::add_picked(
-                    connection,
-                    &EventBus::default(),
-                    input,
-                    &want::Picked::default(),
-                    &want::all_placeable(),
-                    &want::adopts_nothing(),
-                    "local",
-                )
-            })
-            .await
-            .unwrap();
-        let add = TagAdd(SetTag {
-            store: store.clone(),
-            bus: EventBus::default(),
-        });
-        let call = |tag: &str| {
-            let context = CallContext {
-                caller: Caller::User(UserId::generate()),
-            };
-            let input = TagInput {
-                title_id: wanted.title.id.clone(),
-                tag: Tag::new(tag).unwrap(),
-            };
-            add.call(context, input)
-        };
-
-        // 41 characters typed, 40 once saved: the limit counts the saved form.
-        let forty = format!("{} Tag!", "x".repeat(36));
-        let added = call(&forty).await.unwrap();
-        assert!(added.title.tags.iter().any(|tag| tag.as_str().len() == 40));
-        let refused = call(&"y".repeat(41)).await.unwrap_err();
-        assert_eq!(refused.kind, ErrorKind::InvalidInput);
-        assert_eq!(refused.message, "a Tag holds at most 40 characters");
-        let title_id = wanted.title.id.clone();
-        let tags = store
-            .call(move |connection| want::title(connection, &title_id))
-            .await
-            .unwrap()
-            .tags;
-        assert!(
-            !tags.iter().any(|tag| tag.as_str().starts_with('y')),
-            "{tags:?}"
-        );
     }
 }

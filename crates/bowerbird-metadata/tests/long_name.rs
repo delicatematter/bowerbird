@@ -58,7 +58,10 @@ async fn a_long_name_is_found_by_its_start_and_ranked_exact() {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let asked = json!({"kind": "show", "name": name});
-        let found: Value = registry.call(context, "title_search", asked).await.unwrap();
+        let found: Value = registry
+            .call(context, "metadata_search", asked)
+            .await
+            .unwrap();
         let ids: Vec<u64> = (found["titles"].as_array().unwrap().iter())
             .map(|found| found["title"]["ids"]["tvdb_id"].as_u64().unwrap())
             .collect();

@@ -36,7 +36,7 @@ mod stall;
 mod storage_settings;
 mod task;
 mod task_handlers;
-mod title_save;
+mod title_update;
 mod tracker_line;
 mod transfer;
 mod tuning;
@@ -57,7 +57,7 @@ pub use matching_settings::MatchingSettings;
 pub use moving::{MoveFile, MoveMethod, MoveRefusal, MoveRefused, TitleMoveOutput};
 pub use operations::register;
 pub use pacing::PastJob;
-pub use pick::{ListedRelease, ReleaseListInput, ReleaseListOutput, decide_of};
+pub use pick::{ListedRelease, TitleListReleasesInput, TitleListReleasesOutput, decide_of};
 pub use plugins::{
     DownloadClientNow, HitAndRunThreshold, Indexers, MustFinish, Plugins, SeedingRules,
     has_indexer, is_searched,

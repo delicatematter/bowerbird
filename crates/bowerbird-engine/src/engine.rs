@@ -193,7 +193,7 @@ pub(crate) struct Inner {
     adds_turned_down: Mutex<Option<AddsTurnedDown>>,
     /// What the Live read asks the client for; the tick fills it.
     pub(crate) fetching: watch::Sender<Fetching>,
-    /// The Trackers' answers `release_list` gave, which a pick takes.
+    /// The Trackers' answers `title_list_releases` gave, which a pick takes.
     pub(crate) pick_lists: Mutex<crate::pick::PickLists>,
     pub(crate) statting: gauges::Statting,
     /// The client's category as `/metrics` shows it.
@@ -2327,7 +2327,7 @@ impl Engine {
         })
     }
 
-    /// Only what [`bowerbird_metadata::find`] takes; the rest is left for `want_match` with
+    /// Only what [`bowerbird_metadata::find`] takes; the rest is left for `title_update` with
     /// the candidates recorded. Several fitting results mark the Title as needing a match,
     /// and it is not tried again.
     async fn match_want(&self, want: Want, now: i64) -> Result<(), StoreError> {
@@ -3500,7 +3500,7 @@ impl Engine {
         }))
     }
 
-    /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect at
+    /// What `title_set_profile` and `title_update` run. A new Profile is in effect at
     /// once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet judged, is
     /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
     /// any search, through the Indexers' rate limits, not left to the Feeds.
@@ -3914,7 +3914,7 @@ impl Engine {
     }
 
     /// [`Engine::set_profile`], or with no Profile [`Engine::search_title`], for a repeated
-    /// want_add, which the store area registers.
+    /// title_create, which the store area registers.
     pub fn ask_again_of(&self) -> want::AskAgainOf {
         let engine = self.clone();
         Arc::new(move |want_id, profile_id, by| {
@@ -4344,7 +4344,7 @@ impl Engine {
                 Stage::Decide,
                 "profile",
                 StepOutcome::Failed,
-                "the Title has no Profile; give it one with title_set",
+                "the Title has no Profile; give it one with title_set_profile",
             ));
             return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
         };
@@ -10565,7 +10565,7 @@ impl HeldJudgment {
     }
 }
 
-/// How the Part's Profile judges its file, as `title_get` reads it. A Profile that is gone or broken only stops replacing.
+/// How the Part's Profile judges its file, as `title_read` reads it. A Profile that is gone or broken only stops replacing.
 /// The store's thread only.
 pub(crate) fn judge_held(
     connection: &rusqlite::Connection,
@@ -10847,7 +10847,7 @@ pub(crate) fn holds_nothing_asked(title: &Title) -> StoreError {
     let missing = if title.kind.is_show() {
         "no season held whole: choose its seasons"
     } else {
-        "no file a Want could cover: ask for it with want_add"
+        "no file a Want could cover: ask for it with title_create"
     };
     StoreError::Conflict(format!("{} holds {missing}", title.name))
 }
@@ -11081,7 +11081,7 @@ fn live_incomplete(
         && media_file::part_incomplete(connection, part_id)?)
 }
 
-/// What `title_set` changed besides the Profile: `locked on`.
+/// What [`Engine::set_title`] changed besides the Profile: `locked on`.
 fn settings_words(before: &Title, after: &Title) -> Option<String> {
     (before.locked != after.locked).then(|| {
         let on = if after.locked { "on" } else { "off" };

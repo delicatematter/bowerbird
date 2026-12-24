@@ -1,4 +1,4 @@
-//! What `want_get` and `want_list` serve about a Want's searches: the best Release its last
+//! What `title_read` and `title_list_wanted` serve about a Want's searches: the best Release its last
 //! search passed over, and the last attempt.
 #![allow(
     clippy::unwrap_used,
@@ -39,7 +39,7 @@ async fn a_missing_film_serves_its_next_search_and_the_best_release_the_last_one
         .await;
     let input = json!({ "want_id": want.id });
     let at = |got: &Value, field: &str| date::seconds(got["want"][field].as_str().unwrap());
-    let before = rig.call("want_get", input.clone()).await;
+    let before = rig.call("title_read", input.clone()).await;
     let now = common::now();
     let due = at(&before, "search_at").unwrap();
     assert!(
@@ -49,7 +49,7 @@ async fn a_missing_film_serves_its_next_search_and_the_best_release_the_last_one
 
     rig.engine.search(want.id.clone()).await.unwrap();
     rig.engine.tick().await.unwrap();
-    let after = rig.call("want_get", input).await;
+    let after = rig.call("title_read", input).await;
     let searched = at(&after, "searched_at").unwrap();
     assert!(searched >= now, "{after}");
     assert_eq!(after["want"]["search_at"], Value::Null, "none to come");
@@ -65,9 +65,12 @@ async fn a_missing_film_serves_its_next_search_and_the_best_release_the_last_one
     assert_eq!(got["last_attempt"]["outcome"], "none_fit", "{got}");
     assert_eq!(got["last_attempt"]["at"], got["searched_at"]);
 
-    let listed = rig.call("want_list", json!({})).await;
+    let listed = rig.call("title_list_wanted", json!({})).await;
     let listed = &listed["items"][0];
-    assert_eq!(listed["best_seen"], *seen, "want_list serves the same");
+    assert_eq!(
+        listed["best_seen"], *seen,
+        "title_list_wanted serves the same"
+    );
     assert_eq!(listed["last_attempt"], got["last_attempt"]);
 }
 
@@ -98,7 +101,7 @@ async fn a_show_serves_the_best_release_seen_only_for_seasons_with_nothing_held(
         .await
         .unwrap();
 
-    let got = rig.call("want_get", json!({ "want_id": want.id })).await;
+    let got = rig.call("title_read", json!({ "want_id": want.id })).await;
     let seen = got["want"]["best_seen"].as_array().unwrap();
     let seasons: Vec<&Value> = seen.iter().map(|seen| &seen["season"]).collect();
     assert_eq!(
@@ -109,10 +112,10 @@ async fn a_show_serves_the_best_release_seen_only_for_seasons_with_nothing_held(
     assert_eq!(seen[0]["release_name"], packs[1]);
 }
 
-/// The Wants page draws the Library's card, so `want_list` serves each Want's
+/// The Wants page draws the Library's card, so `title_list_wanted` serves each Want's
 /// Title as `title_list` counts it, its Downloads too, queued ones included.
 #[tokio::test]
-async fn want_list_serves_each_wants_title_as_title_list_counts_it() {
+async fn title_list_wanted_serves_each_wants_title_as_title_list_counts_it() {
     let rig = finding(&[]);
     let (want, part_id) = rig
         .matched_film("Paper Lantern", 2021, "uhd", PartState::Downloading, None)
@@ -132,7 +135,7 @@ async fn want_list_serves_each_wants_title_as_title_list_counts_it() {
         .await
         .unwrap();
 
-    let listed = rig.call("want_list", json!({})).await;
+    let listed = rig.call("title_list_wanted", json!({})).await;
     let titles = rig.call("title_list", json!({ "held": false })).await;
     let summary = &listed["items"][0]["summary"];
     assert_eq!(listed["items"][0]["id"], json!(want.id));
