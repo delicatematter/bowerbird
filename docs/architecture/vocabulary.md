@@ -400,7 +400,7 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Import tab | `ImportScreen`, `useUnmatched` | `/?unmatched` | The Library's last tab: what is on disk with no Title, what needs a match, and what is Ignored. Shown only when it has something. Not an Import from Radarr or Sonarr. |
 | Not imported | `Unmatchable::NotImported`, `FoundOnDisk`, `StoredFound`, `SeasonOnDisk` | `not_imported`, `found` | A film's file or a show's folder a scan recognized that no Title has. A person imports or ignores it. |
 | Fit | `Fit`, `Sure`, `pick::fit` | `fit`, `sure`, `yes`, `no`, `several`, `none` | Whether a search's results name the one Title asked for: only a single result with that name and year is sure. |
-| Complete, Incomplete (Title) | `PartCounts::complete`, `TitleFilter::complete` | `complete` | A Title holding every Part its card counts, or fewer. A Library filter, never stored. Not Incomplete, a file that is not whole. |
+| Complete, Incomplete (Title) | `PartCounts::complete`, `TitleFilter::complete` | `complete` | A Title holding every Part its card's bar shows, or fewer. A Library filter, never stored. Not Incomplete, a file that is not whole. |
 
 ## Plugin points
 

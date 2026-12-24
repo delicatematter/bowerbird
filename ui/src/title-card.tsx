@@ -1,5 +1,5 @@
 // A Title's card, the one wherever a Title is shown as a poster.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Bar, Frames, KindMark, Poster, StatePill, Year } from "./common";
 import { countedFrames } from "./frames";
 import { liveDownload, useNow } from "./live";
@@ -41,7 +41,7 @@ function DownloadingCard({ summary, ...rest }: CardProps) {
 
 function Card({ summary, to, noMatch, settled }: CardProps) {
   const { title, downloads } = summary;
-  const { parts_available: available, parts_out_all: out, parts_unreleased: unreleased } = summary;
+  const { parts_available: available, parts_out_all: out } = summary;
   const film = title.kind === "film";
   const name = withoutYear(title.name, title.year);
   const ratio = out === 0 ? 0 : available / out;
@@ -80,17 +80,10 @@ function Card({ summary, to, noMatch, settled }: CardProps) {
           </span>
           <span className="card-state">
             {pill && <StatePill state={state} />}
-            {film
-              ? summary.bytes > 0 && <FileLine summary={summary} named={state.word === notWhole(summary)?.word} />
-              : out > 0 && (
-                  <HeldOf key={`${available}/${out}/${summary.bytes}`} held={available} total={out} bytes={summary.bytes} />
-                )}
+            {summary.bytes > 0 && <SizeLine summary={summary} named={state.word === notWhole(summary)?.word} />}
             {title.locked && <span className="card-locked">Locked</span>}
           </span>
           {summary.not_found > 0 && <span className="card-note">{filesNotFoundLabel(summary.not_found)}</span>}
-          {!film && unreleased > 0 && (
-            <span className="card-note">{unreleased} not out yet</span>
-          )}
           {/* A film with nothing held or fetching would draw one empty frame; its state word says it. */}
           {out > 0 &&
             (available < out || fetchingParts > 0) &&
@@ -132,29 +125,18 @@ function usePlates(gate: RefObject<HTMLDivElement | null>, url?: string | null):
 }
 
 /**
- * "2160p · 2.7GB", or "cut short · 2.7GB"; the size alone when the line is short or the
+ * A film's "2160p · 2.7GB", or "cut short · 2.7GB"; the size alone for a show, when the line is short or the
  * resolution unknown. `named`: the state word already says the file is not whole.
  */
-function FileLine({ summary, named }: { summary: TitleSummary; named: boolean }) {
+function SizeLine({ summary, named }: { summary: TitleSummary; named: boolean }) {
   const size = sizeLabel(summary.bytes);
-  const lead = summary.unchecked && !named ?UNCHECKED_WORD[summary.unchecked] : summary.resolution;
+  const lead = summary.title.kind !== "film" ? null : summary.unchecked && !named ? UNCHECKED_WORD[summary.unchecked] : summary.resolution;
   const forms = lead ? [`${lead} · ${size}`, size] : [size];
   return <Fitted key={forms[0]} forms={forms} />;
 }
 
-/** "7 of 120 · 41.2GB" on every card; the size drops when the line is short. */
-function HeldOf({ held, total, bytes }: { held: number; total: number; bytes: number }) {
-  const count = (
-    <>
-      <span className="figure">{held}</span> of {total}
-    </>
-  );
-  const forms = bytes > 0 ? [<>{count} · {sizeLabel(bytes)}</>, count] : [count];
-  return <Fitted forms={forms} />;
-}
-
 /** Beside the state, the longest of `forms` its line has room for, so the line never wraps. */
-function Fitted({ forms }: { forms: ReactNode[] }) {
+function Fitted({ forms }: { forms: string[] }) {
   const [at, setAt] = useState(0);
   const [resized, setResized] = useState(0);
   const ref = useRef<HTMLSpanElement>(null);
@@ -181,7 +163,7 @@ function Fitted({ forms }: { forms: ReactNode[] }) {
     };
   }, []);
   return (
-    <span ref={ref} className="held-of">
+    <span ref={ref} className="card-size">
       {forms[at]}
     </span>
   );

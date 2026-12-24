@@ -506,14 +506,14 @@ test("design-check: rule 21, a feature's switch is the first row of its section"
   assert.equal(found.length, 0, `\n${found.join("\n")}\n`);
 });
 
-/** Pages and the words they take from a `.ts` file: a count of files or episodes that Exceptions does not list. */
+/** Pages and the words they take from a `.ts` file: a count of files, episodes or parts of a Title that Exceptions does not list. */
 const countFaults = ({ file, counted }: Source): Found[] =>
   counted.map(({ what, line }) => ({ check: "count", where: file, at: `${file}:${line}`, say: `rule 74: a count of ${what}; films and shows are counted in Titles` }));
 
-test("design-check: rule 74, a count of files or episodes is listed with its reason", () => {
+test("design-check: rule 74, a count of files, episodes or parts of a Title is listed with its reason", () => {
   const of = (jsx: string) => countFaults(sourceOf("src/x.tsx", `const x = ${jsx};`)).length;
-  for (const bad of [`countOf(n, "file")`, `wholeCountOf(n, "missing file")`, "`${n} of ${m} episodes`", "<p>{n} of {m} episodes</p>", "<p>{n} missing files</p>"]) assert.equal(of(bad), 1, bad);
-  for (const good of [`countOf(n, "Title")`, "`${n} Titles`", "<p>{name}, files kept</p>", `<Help about="files" />`]) assert.equal(of(good), 0, good);
+  for (const bad of [`countOf(n, "file")`, `wholeCountOf(n, "missing file")`, "`${n} of ${m} episodes`", "<p>{n} of {m} episodes</p>", "<p>{n} missing files</p>", "`${held} of ${outOf(progress)}`", "<p><b>{held}</b> of {out}</p>", "<p>{n} not out yet</p>", "`${n} not found`"]) assert.equal(of(bad), 1, bad);
+  for (const good of [`countOf(n, "Title")`, "`${n} Titles`", "<p>{name}, files kept</p>", "`${n} of ${countOf(m, \"Title\")}`", "<p>{n} of {m} Titles</p>", "<p>{countOf(n, \"Title\")} not found</p>", "<p>{verb} of <Name /></p>", `<Help about="files" />`]) assert.equal(of(good), 0, good);
   const words = globSync("src/**/*.ts", { cwd: new URL("..", import.meta.url) }).filter((file) => file !== "src/types.ts" && !file.startsWith("src/library/"));
   holds(["count"], [...SOURCES, ...words.map((file) => sourceOf(file, read(file)))].filter(({ file }) => !file.startsWith("src/library/")).flatMap(countFaults));
 });

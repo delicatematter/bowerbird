@@ -121,7 +121,7 @@ export type Node = { type: string; start: number; [key: string]: unknown };
 export type Element = { name: string; node: Node; attributes: Map<string, Node | null>; spread: boolean; children: Node[]; inside: string[]; line: number; /** Drawn in a table row, not in what a row opens to nor in a dialog. */ inRow: boolean; /** The component that draws it. */ by: string };
 /** `prefixes`: the start of a class whose end is known only on the page, `task-${state}`. */
 export type Classes = { names: Set<string>; prefixes: Set<string>; /** Each string as written, `a b` as one. */ whole: Set<string> };
-export type Source = { file: string; elements: Element[]; classes: (value: Node | null | undefined) => Classes; strings: { text: string; line: number }[]; /** What each number in a sentence counts, `files` or `episodes`. */ counted: { what: string; line: number }[]; imports: string[]; /** The components and functions it declares. */ declares: Set<string>; /** Each `<>`. */ fragments: { children: Node[]; line: number }[]; /** What each name declared in it is given. */ constants: Map<string, Node[]> };
+export type Source = { file: string; elements: Element[]; classes: (value: Node | null | undefined) => Classes; strings: { text: string; line: number }[]; /** What each number in a sentence counts: `files`, `episodes`, or `parts of a Title` for one with no unit. */ counted: { what: string; line: number }[]; imports: string[]; /** The components and functions it declares. */ declares: Set<string>; /** Each `<>`. */ fragments: { children: Node[]; line: number }[]; /** What each name declared in it is given. */ constants: Map<string, Node[]> };
 
 export function sourceOf(file: string, code: string): Source {
   const { program, errors } = parseSync(file, code);
@@ -133,6 +133,17 @@ export function sourceOf(file: string, code: string): Source {
   const count = (what: unknown, at: number) => {
     const unit = typeof what === "string" ? /^(?:[a-z]+ )?(file|episode)s?\b/i.exec(what.trim())?.[1] : undefined;
     if (unit) counted.push({ what: `${unit.toLowerCase()}s`, line: lineOf(at) });
+  };
+  // "7 of 120" and "4 not out yet" name no unit, so they count parts of one Title. `countOf`, a `…Label` or a word
+  // after the second number gives the unit.
+  const bare = (before: Node, after: unknown, next: Node | undefined, then: unknown, at: number) => {
+    const value = (node: Node | undefined) => (node?.type === "JSXExpressionContainer" ? (node.expression as Node) : node);
+    const worded = (node: Node | undefined) => node?.type === "CallExpression" && /(countOf|CountOf|Label)$/.test((node.callee as { name?: string }).name ?? "");
+    const plain = (node: Node | undefined) => !!node && !/^(Literal|JSXElement)$/.test(node.type) && !worded(node);
+    if (typeof after !== "string") return;
+    const ofNumber = /^\s+of\s*$/.test(after) && plain(value(next)) && !(typeof then === "string" && /^\s+[a-z]/i.test(then));
+    const inState = /^\s+(missing|not out yet|not found|to upgrade)\b(?! (file|episode))/.test(after) && !worded(value(before));
+    if (ofNumber || inState) counted.push({ what: "parts of a Title", line: lineOf(at) });
   };
   const imports: string[] = [];
   const declares = new Set<string>();
@@ -168,9 +179,11 @@ export function sourceOf(file: string, code: string): Source {
     if (n.type === "CallExpression" && /^(wholeC|c)ountOf$/.test((n.callee as { name?: string }).name ?? "")) count((n.arguments as Node[])[1]?.value, n.start);
     // A word right after a value: `${n} files`, {n} episodes.
     if (n.type === "TemplateLiteral") for (const quasi of (n.quasis as Node[]).slice(1)) count(/^ /.test((quasi.value as { raw: string }).raw) && (quasi.value as { raw: string }).raw, quasi.start);
+    if (n.type === "TemplateLiteral") (n.quasis as Node[]).forEach((quasi, at) => at > 0 && bare((n.expressions as Node[])[at - 1], (quasi.value as { raw: string }).raw, (n.expressions as Node[])[at], ((n.quasis as Node[])[at + 1]?.value as { raw: string } | undefined)?.raw, quasi.start));
     if (n.type === "JSXElement" || n.type === "JSXFragment") {
       const children = n.children as Node[];
       children.forEach((child, at) => at > 0 && child.type === "JSXText" && children[at - 1].type === "JSXExpressionContainer" && /^\s/.test(child.value as string) && count(child.value, child.start));
+      children.forEach((child, at) => at > 0 && child.type === "JSXText" && children[at - 1].type !== "JSXText" && bare(children[at - 1], child.value, children[at + 1], children[at + 2]?.type === "JSXText" ? children[at + 2].value : undefined, child.start));
     }
     if (n.type === "TemplateElement") strings.push({ text: (n.value as { raw: string }).raw, line: lineOf(n.start) });
     let within = inside;
