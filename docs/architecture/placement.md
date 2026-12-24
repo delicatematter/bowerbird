@@ -66,7 +66,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** a refused method is ever slow.
 
 ### A typed folder is checked by the real probe
-**Chose:** `media_path_check` runs the Media path probe on a folder not saved yet and records nothing. In Shadow it only looks for the folder.
+**Chose:** `media_path_check` runs the Media path probe on a folder not saved yet and records nothing. In Shadow it does not probe, and only the copy check writes there.
 **Over:** a check that only reads, by `statfs` and permissions.
 **Because:** only writing a file tells a read-only mount from a writable one, so a folder that takes no write reads Read-only before it is saved. The probe removes its files.
 **Revisit if:** writing into a folder a person only typed, during setup, is ever unwelcome.
@@ -93,11 +93,20 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Because:** a link is instant on every filesystem and says for certain that no space was taken. Bowerbird never writes into a placed file, only renames and removes it, so the seeding download stays as it is.
 **Revisit if:** Bowerbird writes tags or anything else into a placed file: it would change the seeding file.
 
-### Report the method tried, not proof of sharing
-**Chose:** `block_share` means `copy_file_range` succeeded. Between two ZFS pools it is never tried: it falls back with the two pool names, and the next method places the file.
-**Over:** checking the pool's clone counters per placement; comparing device ids alone.
-**Because:** the filesystem decides whether to share and says nothing; ext4 copies in the kernel. Counters cover the whole pool, so they mean something only in a controlled test. Across two pools ZFS cannot clone, but the call still succeeds as a kernel copy, slower than `copy`. Every dataset has its own device id, so ids cannot tell two datasets of one pool, which share, from two pools.
-**Revisit if:** a filesystem shows cheaply whether one file's blocks are shared.
+### Record what became of the file, not the call that placed it
+**Chose:** a job's step names a placed file `hard link`, `shared` or `copy` (`PlacedAs`). A clone is shared. A file `copy_file_range` placed is shared when both folders are on one ZFS pool, by the dataset names in `/proc/self/mountinfo`, and a copy otherwise. A file renamed out of the Unpack folder is `move`.
+**Over:** naming the call, which said `block_share` for a full copy; measuring what each placement wrote; comparing device ids.
+**Because:** the call succeeds either way, and ext4 between two mounts copies every byte in the kernel. Outside ZFS, a filesystem that can share blocks does so at `FICLONE`. A counter also moves for other programs' writes. Every dataset has its own device id, so ids cannot tell two datasets of one pool from two pools.
+- Between two ZFS pools `copy_file_range` is never tried: it falls back with the two pool names, since the call would succeed as a kernel copy, slower than `copy`.
+- A pool with block cloning off copies, and still reads shared.
+
+**Revisit if:** another filesystem shares blocks only through `copy_file_range`.
+
+### The copy check places a file of its own
+**Chose:** a 1 MiB file goes from the Media path's download folder into it through the placement's own steps, once per pair of folders, and what it is placed as answers.
+**Over:** comparing device ids or filesystem names; waiting for the first Download.
+**Because:** only a placement finds what two mounts, two datasets or an old kernel refuse.
+**Revisit if:** a check of a slow disk is ever unwelcome.
 
 ### `copy` is a read/write loop over the data, keeping holes
 **Chose:** our own loop. It reads only the ranges `SEEK_DATA` and `SEEK_HOLE` name and sets the length, so a sparse source stays sparse. Where the filesystem refuses those seeks (`EINVAL`, `ENOTSUP`), it copies every byte. It stops at the source's length when placement began, since a finished download does not grow.

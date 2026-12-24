@@ -142,6 +142,7 @@ export const HINTS: Record<string, string> = {
   "library.media_paths.placement.tags": "Takes only films and shows with all these Tags.",
   "storage.default.film": "Where a film goes when no card above takes it.",
   "storage.default.show": "Where a show goes when no card above takes it.",
+  "storage.copies": "Mount one folder that holds both downloads and media.",
   "storage.last": "The last Media path cannot be removed.",
   "storage.only": "The only Media path takes every film and show.",
   "storage.order": "A new Title goes to the first Media path that takes it.",

@@ -2775,6 +2775,11 @@ export type MediaPathReason = "already_there" | "picked" | "rule" | "default";
 
 export type MediaPathStatus = {
   /**
+   * Files are copied here from its download folder, so each takes its space twice. False also
+   * until the copy check has an answer.
+   */
+  copies: boolean;
+  /**
    * The Kinds it is the default for: where a Title no rule takes goes. Empty while either
    * default is missing.
    */
@@ -5283,7 +5288,7 @@ export type WarningDetail = {
 /** A `warning_` id. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "hardlink_refused";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
 
 /** A Title's watch data, stored and served alike. */
 export type WatchData = {
@@ -5788,13 +5793,15 @@ export type MatchAttemptListOutput = {
 };
 
 export type MediaPathCheckOutput = {
+  /** Files would be copied here from `download_folder`, so each takes its space twice. */
+  copies: boolean;
   /** Why there is no folder, or why the probe could not write there. */
   error?: string | null;
   /** A folder is there. */
   folder: boolean;
   /**
    * What placing a file there can do, as `media_path_list` shows a Media path's probe.
-   * Absent with no folder, and in Shadow, which writes nothing there.
+   * Absent with no folder, and in Shadow, which does not probe.
    */
   found?: StorageProbe | null;
   /**
@@ -7137,6 +7144,8 @@ export type MatchAttemptListInput = {
 };
 
 export type MediaPathCheckInput = {
+  /** The Media path's own `download_folder`, as qBittorrent sees it. */
+  download_folder?: string | null;
   /** `path` is a `download_folder`, as qBittorrent sees it. */
   downloads?: boolean;
   /** The Media path being moved to `path`. */
@@ -7780,6 +7789,8 @@ export type Nudge = {
   media_path_id: MediaPathId;
   name: "scan";
   running: boolean;
+} | {
+  name: "copy_check";
 } | {
   done: number | null;
   files: number;

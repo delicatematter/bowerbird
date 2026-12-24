@@ -87,13 +87,13 @@ export const goesOnInput = ({ folders, profiles }: Arr): ImportRunInput => ({
   sonarr_profiles: profiles.sonarr,
 });
 
-export type SavedPath = { id: string; path: string };
+export type SavedPath = { id: string; path: string; downloads?: string };
 
 /** The Media paths a Library item has. */
 export const entriesOf = (item: Record<string, unknown>): SavedPath[] =>
   (Array.isArray(item.media_paths) ? item.media_paths : []).flatMap((entry: unknown) => {
-    const { id, path } = (entry ?? {}) as Record<string, unknown>;
-    return typeof id === "string" && typeof path === "string" ? [{ id, path }] : [];
+    const { id, path, download_folder: downloads } = (entry ?? {}) as Record<string, unknown>;
+    return typeof id === "string" && typeof path === "string" ? [{ id, path, ...(typeof downloads === "string" && downloads !== "" && { downloads }) }] : [];
   });
 
 /** A root folder of Radarr's or Sonarr's, and the Media path that is the same folder here. */

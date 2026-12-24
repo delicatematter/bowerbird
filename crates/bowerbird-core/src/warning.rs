@@ -219,6 +219,11 @@ text_enum! {
         /// them in `paths`. It takes no answer: each one imported or ignored leaves it, and the
         /// last closes it.
         NotImported = "not_imported",
+        /// Files placed in the Media paths `paths` names are copied from their download folder, so
+        /// each takes its space twice: one for all of them, raised by the copy check of a start.
+        /// It takes no answer. Files no longer copied anywhere close it, but one a person
+        /// dismissed stays dismissed for good.
+        FilesCopied = "files_copied",
         /// An older build raised it for a file copied where no hard link could be made. Nothing
         /// raises it now, and a start closes it; the log still names it.
         HardlinkRefused = "hardlink_refused",
@@ -272,6 +277,7 @@ impl WarningKind {
             | Self::FileLonger
             | Self::MediaPathFull
             | Self::NotImported
+            | Self::FilesCopied
             | Self::HardlinkRefused => &[],
         }
     }

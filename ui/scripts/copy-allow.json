@@ -293,5 +293,10 @@
     "file": "src/switch-active.ts",
     "text": "Do nothing. Upgrades may happen over time as Trackers receive new uploads",
     "reason": "What each choice does with the files of many Titles (BEHAVIORS.md 5.13)."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Files will be copied and take their space twice.",
+    "reason": "What saving the typed Media path costs, shown before a person saves it."
   }
 ]

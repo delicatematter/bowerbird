@@ -1358,6 +1358,49 @@ pub fn not_imported(
     )?])
 }
 
+/// Keeps the one `files_copied` naming `media_paths`. `raise` opens it, or not: only a start does.
+/// A dismissed one is never raised again, so it never closes. Logs in the caller's transaction.
+pub fn files_copied(
+    connection: &Connection,
+    media_paths: &BTreeSet<MediaPathId>,
+    raise: bool,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let kind = WarningKind::FilesCopied;
+    let paths: Vec<String> = media_paths.iter().map(ToString::to_string).collect();
+    let message = format!(
+        "files are copied, so take their space twice: {}",
+        paths.join(", ")
+    );
+    let Some(open) = open_ids(connection, &Subject::Library, kind)?.pop() else {
+        if paths.is_empty() || !raise {
+            return Ok(None);
+        }
+        let new = NewWarning {
+            kind,
+            subject: Subject::Library,
+            want_id: None,
+            part_ids: Vec::new(),
+            paths,
+            reason: None,
+            client: None,
+            release_id: None,
+            release_name: None,
+            message,
+        };
+        return insert(connection, &new, Vec::new()).map(Some);
+    };
+    let mut record = read(connection, &open)?;
+    if record.dismissed.is_none() && paths.is_empty() {
+        return close(connection, &open).map(Some);
+    }
+    if !paths.is_empty() && record.paths != paths {
+        record.paths = paths;
+        record.message = message;
+        write(connection, &record)?;
+    }
+    Ok(None)
+}
+
 /// Tries in a row a Want's ids find nothing before its `no_match` is raised.
 pub const NO_MATCH_AFTER: u32 = 3;
 

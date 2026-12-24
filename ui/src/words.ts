@@ -1408,6 +1408,12 @@ export const FOLDER_REASON = {
   save_path_unknown: "qBittorrent did not say where downloads go",
 } as const;
 
+/** The cross of a download folder whose files cannot share their space with the download. */
+export const WILL_BE_COPIED = "Files will be copied and take their space twice.";
+
+/** Under the Media paths, naming those. */
+export const copiedInto = (ids: string[]) => `Copied, taking space twice: ${ids.join(", ")}`;
+
 /** A save of qBittorrent's settings that could not learn where it saves. */
 export const saveUnchecked = (why: string) => `Saved. qBittorrent did not say where it saves downloads: ${why}`;
 
@@ -1691,6 +1697,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   no_match: NO_MATCH_LABEL,
   file_longer: LENGTH_LABEL.longer,
   media_path_full: "Full",
+  files_copied: "Copied",
   hardlink_refused: "Refused",
 };
 
@@ -1741,6 +1748,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   no_match: "matched",
   file_longer: "closed",
   media_path_full: "no longer full",
+  files_copied: "no longer copied",
   hardlink_refused: "closed",
 };
 

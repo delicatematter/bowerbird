@@ -42,6 +42,8 @@ pub enum Nudge {
         media_path_id: MediaPathId,
         running: bool,
     },
+    /// What files placed in a Media path take, as `media_path_list` says, changed.
+    CopyCheck,
     /// How far a running scan is, about twice a second: `files` found so far, and how many of them
     /// it is `done` with once every folder is listed. Not stored: pages only show it.
     ScanProgress {

@@ -9,7 +9,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
-    DestinationPath, Fallback, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
+    DestinationPath, Fallback, Placed, PlacedAs, PlacementMethod, Placer, Retire, SourcePath,
+    StorageProbe, is_placing_name,
 };
 use bowerbird_core::{DiskFault, ErrorKind, OperationError, confined};
 use futures::FutureExt as _;
@@ -60,6 +61,19 @@ impl Placer for FilePlacer {
         }
         .boxed()
     }
+
+    fn check_copy(
+        &self,
+        from: PathBuf,
+        into: PathBuf,
+    ) -> BoxFuture<'_, Result<PlacedAs, OperationError>> {
+        async move {
+            let checked =
+                tokio::task::spawn_blocking(move || super::copy_check::check(&from, &into));
+            Ok(checked.await.map_err(|_| PlacementError::Panicked)??)
+        }
+        .boxed()
+    }
 }
 
 /// Places a small file once by each method inside `dir`, removing what it wrote, and lists
@@ -84,7 +98,8 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
         return Ok(read_only());
     }
     remove_leftovers(dir)?;
-    let source = match trial_file(dir) {
+    // A few blocks, so a filesystem that clones only whole blocks has some.
+    let source = match trial_file(dir, &[0x42; 64 * 1024]) {
         Ok(source) => source,
         // Not writable by this process is read-only to Bowerbird, mounted so or not.
         Err(error) if error.kind() == io::ErrorKind::ReadOnlyFilesystem => {
@@ -150,7 +165,7 @@ static STARTED: LazyLock<u128> = LazyLock::new(|| {
 
 /// Hidden, unique per process and call, and shaped so the next probe knows its own
 /// leftovers from anything a person keeps there.
-fn probe_path(dir: &Path) -> PathBuf {
+pub(super) fn probe_path(dir: &Path) -> PathBuf {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     dir.join(format!(
         "{PROBE_PREFIX}{}-{}",
@@ -160,14 +175,13 @@ fn probe_path(dir: &Path) -> PathBuf {
 }
 
 /// Writes a small file of Bowerbird's own in `dir`; one it cannot fill is removed.
-fn trial_file(dir: &Path) -> io::Result<PathBuf> {
+pub(super) fn trial_file(dir: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     let path = probe_path(dir);
-    // A few blocks, so a filesystem that clones only whole blocks has some.
     let written = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&path)
-        .and_then(|mut file| file.write_all(&[0x42; 64 * 1024]));
+        .and_then(|mut file| file.write_all(bytes));
     if let Err(error) = written {
         let _ = confined::remove_file(dir, &path);
         return Err(error);
@@ -176,17 +190,28 @@ fn trial_file(dir: &Path) -> io::Result<PathBuf> {
 }
 
 /// Removes what a crashed probe or check left in `dir`, never one this process has in use.
-fn remove_leftovers(dir: &Path) -> io::Result<()> {
+pub(super) fn remove_leftovers(dir: &Path) -> io::Result<()> {
     let ours = format!("{PROBE_PREFIX}{}-", *STARTED);
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
-        let left = is_probe_file(&name) && !name.to_string_lossy().starts_with(&ours);
+        let trial = trial_name(&name);
+        let left = is_probe_file(trial) && !trial.to_string_lossy().starts_with(&ours);
         if left && entry.file_type()?.is_file() {
             let _ = confined::remove_file(dir, &entry.path());
         }
     }
     Ok(())
+}
+
+/// The trial file a copy check was placing under this name; else the name itself.
+fn trial_name(name: &OsStr) -> &OsStr {
+    let placing = name.to_str().and_then(|name| {
+        let (_, job) = name.rsplit_once(".bowerbird-")?;
+        is_placing_name(OsStr::new(name), &job.parse().ok()?)
+            .then(|| &name[1..name.len() - ".bowerbird-".len() - job.len()])
+    });
+    placing.map_or(name, OsStr::new)
 }
 
 fn is_probe_file(name: &OsStr) -> bool {
@@ -323,6 +348,18 @@ impl From<PlacementError> for OperationError {
     }
 }
 
+/// Only within one ZFS pool does `copy_file_range` share blocks. Elsewhere a filesystem that can
+/// share did so at the clone.
+fn placed_as(method: PlacementMethod, one_pool: impl Fn() -> bool) -> PlacedAs {
+    match method {
+        PlacementMethod::Hardlink => PlacedAs::HardLink,
+        PlacementMethod::Reflink => PlacedAs::Shared,
+        PlacementMethod::BlockShare if one_pool() => PlacedAs::Shared,
+        PlacementMethod::BlockShare | PlacementMethod::Copy => PlacedAs::Copy,
+        PlacementMethod::Move => PlacedAs::Move,
+    }
+}
+
 fn describe(fell_back: &[Fallback]) -> String {
     let parts: Vec<String> = fell_back
         .iter()
@@ -346,7 +383,7 @@ impl Placement {
 
     /// `attempt` writes the source to a fresh temporary path by one method; `rename`
     /// names it without replacing, or says the filesystem cannot.
-    fn place_with(
+    pub(super) fn place_with(
         &self,
         attempt: impl Fn(PlacementMethod, &Path, &Path) -> io::Result<()>,
         rename: impl Fn(&Path, &Path) -> io::Result<()>,
@@ -360,7 +397,7 @@ impl Placement {
         )
     }
 
-    fn place_on(
+    pub(super) fn place_on(
         &self,
         zfs_pool: impl Fn(&Path) -> Option<String>,
         attempt: impl Fn(PlacementMethod, &Path, &Path) -> io::Result<()>,
@@ -445,6 +482,7 @@ impl Placement {
                     let _ = File::open(directory).and_then(|d| d.sync_all());
                     return Ok(Placed {
                         method,
+                        placed_as: placed_as(method, || one_pool(&zfs_pool, &source, directory)),
                         bytes: metadata.len(),
                         fell_back,
                     });
@@ -489,6 +527,12 @@ fn across_pools(
     let from = zfs_pool(source)?;
     let to = zfs_pool(directory)?;
     (from != to).then(|| format!("source pool {from}, destination pool {to}"))
+}
+
+/// Whether both are known to be on the same ZFS pool.
+fn one_pool(zfs_pool: impl Fn(&Path) -> Option<String>, source: &Path, directory: &Path) -> bool {
+    let from = zfs_pool(source);
+    from.is_some() && from == zfs_pool(directory)
 }
 
 /// Gives `temp` the name `destination`, never replacing a file there: a rename that refuses
@@ -538,7 +582,7 @@ fn already_there(temp: &Path, destination: &Path, error: io::Error) -> io::Resul
     clippy::disallowed_methods,
     reason = "a rename that fails rather than replace a file at to"
 )]
-fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+pub(super) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
 }
@@ -579,7 +623,7 @@ fn link(from: &Path, to: &Path) -> io::Result<()> {
     reason = "hard_link makes a new name only; it fails if the temporary name exists. A move \
               renames a file Bowerbird made onto the placing name, which was just removed"
 )]
-fn write_temp(method: PlacementMethod, source: &Path, temp: &Path) -> io::Result<()> {
+pub(super) fn write_temp(method: PlacementMethod, source: &Path, temp: &Path) -> io::Result<()> {
     let fill = match method {
         PlacementMethod::Hardlink => return fs::hard_link(source, temp),
         PlacementMethod::Move => return fs::rename(source, temp),
@@ -715,7 +759,7 @@ mod tests {
 
     use bowerbird_core::plugin::is_placing_name;
 
-    use crate::placer::filesystem::Device;
+    use crate::placer::filesystem::{Device, tests::MOUNTINFO, zfs_pool};
 
     use super::*;
 
@@ -839,18 +883,17 @@ mod tests {
     /// real datasets, `copy_file_range` succeeds, and a hard link and `FICLONE` cross devices.
     fn place_across(source: Device, library: Device) -> Placed {
         let dir = Dir::new();
-        let zfs_pool = |path: &Path| {
+        let pool_of = |path: &Path| {
             let device = if path.ends_with("library") {
                 library
             } else {
                 source
             };
-            crate::placer::filesystem::zfs_pool(crate::placer::filesystem::tests::MOUNTINFO, device)
-                .map(str::to_owned)
+            zfs_pool(MOUNTINFO, device).map(str::to_owned)
         };
         dir.placement(&PlacementMethod::ORDER)
             .place_on(
-                zfs_pool,
+                pool_of,
                 |method, source, temp| match method {
                     PlacementMethod::Hardlink | PlacementMethod::Reflink => {
                         Err(os_error(io::ErrorKind::CrossesDevices))
@@ -867,6 +910,7 @@ mod tests {
     fn between_two_zfs_pools_it_is_a_copy() {
         // pool/downloads into vault/media/films.
         let placed = place_across((0, 50), (0, 51));
+        assert_eq!(placed.placed_as, PlacedAs::Copy);
         assert_eq!(placed.method, PlacementMethod::Copy);
         let shared = placed.fell_back.last().unwrap();
         assert_eq!(shared.method, PlacementMethod::BlockShare);
@@ -881,6 +925,7 @@ mod tests {
         // vault/media/films and vault, the pool's root dataset.
         let placed = place_across((0, 52), (0, 51));
         assert_eq!(placed.method, PlacementMethod::BlockShare);
+        assert_eq!(placed.placed_as, PlacedAs::Shared);
     }
 
     #[test]
@@ -888,6 +933,7 @@ mod tests {
         // ext4 into ZFS: copy_file_range decides.
         let placed = place_across((0, 21), (0, 51));
         assert_eq!(placed.method, PlacementMethod::BlockShare);
+        assert_eq!(placed.placed_as, PlacedAs::Copy);
     }
 
     #[test]
@@ -1340,7 +1386,7 @@ mod tests {
             fs::write(dir.path().join(name), name).unwrap();
         }
         fs::create_dir(dir.path().join(".bowerbird-probe-7-7")).unwrap();
-        let in_use = trial_file(dir.path()).unwrap();
+        let in_use = trial_file(dir.path(), b"x").unwrap();
         probe(dir.path()).unwrap();
         let mut left: Vec<String> = fs::read_dir(dir.path())
             .unwrap()

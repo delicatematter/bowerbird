@@ -1249,8 +1249,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **5.6** Bowerbird finds out how to put a file in the library by trying, each time it places one:
   - First a hard link. The library file and the download are then one file on disk. It takes no extra space, and the download keeps seeding.
   - Where a link is refused, it asks the filesystem for a clone, a file that shares the download's disk blocks. When the filesystem answers that the download is not on disk yet, it waits two seconds and asks again, three times in all.
-  - Where a clone is refused, it asks the kernel to copy the file. The filesystem then shares the blocks or copies them, and does not say which.
+  - Where a clone is refused, it asks the kernel to copy the file. The filesystem then shares the blocks or copies them.
   - Where that is refused too, an ordinary copy.
+
+  The job says what became of the file, in the same words everywhere: hard link, shared or copy. A clone is shared. A copy by the kernel is shared when both folders are on the same ZFS pool, and a copy otherwise. A file unpacked by Bowerbird is moved and reads move.
 
   Nothing about the filesystem is set or shown. A media path saved with its filesystem by an older version loads as before, and what it says is ignored.
 
@@ -1264,7 +1266,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A media path with no room for a file raises one Warning, which reads Full. It names the largest file that did not fit, and closes once the path has room for that file. If you set it aside, it returns for a larger file, or when the path fills up again.
 
   In Shadow, Bowerbird does not test for writing, and counts no media path as read-only. A film or show there is searched and chosen for like any other.
-  - Tests: `each_method_is_tried_in_order_and_the_first_that_works_places`; `a_clone_of_a_file_not_on_disk_yet_is_tried_again`; `a_clone_never_ready_goes_on_to_copy_file_range`; `between_datasets_of_one_pool_copy_file_range_places_it`; `a_real_placement_takes_the_hard_link`; `a_media_path_saved_with_its_filesystem_loads_and_its_file_is_left_as_it_is`; `a_refused_hardlink_an_older_build_warned_of_is_closed`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `in_shadow_the_folder_check_writes_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
+  - Tests: `each_method_is_tried_in_order_and_the_first_that_works_places`; `a_clone_of_a_file_not_on_disk_yet_is_tried_again`; `a_clone_never_ready_goes_on_to_copy_file_range`; `between_datasets_of_one_pool_copy_file_range_places_it`; `a_pool_it_cannot_name_is_tried`; `a_real_placement_takes_the_hard_link`; `a_media_path_saved_with_its_filesystem_loads_and_its_file_is_left_as_it_is`; `a_refused_hardlink_an_older_build_warned_of_is_closed`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `in_shadow_the_folder_check_does_not_probe_and_leaves_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
 - **5.7** Bowerbird tags every film and show on its own: film or show, genres, original language and decade.
   - A show is also tagged when it is a miniseries, talk show, news, reality or documentary.
   - A genre or keyword that names stand-up, documentary, animation or kids gives that tag. A close word counts too, such as `family` for kids or `animated` for animation.
@@ -1605,6 +1607,18 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - remove the film or show.
   - Tests: `a_feeds_better_release_replaces_only_a_download_its_tracker_lets_go`, `a_flagged_title_is_searched_once_its_download_is_placed`, `a_flag_stays_until_every_tracker_asked_has_answered`, `the_flags_an_older_build_stored_are_searched_again`, `a_ruled_out_download_past_the_share_finishes`, `a_stuck_download_is_canceled_only_under_the_share`, `stopping_a_download_past_the_share_says_so_first` (`crates/bowerbird-engine/tests/must_finish.rs`); `a_tracker_takes_its_own_share_to_finish_from_else_its_adapters` (`crates/bowerbird-indexers/src/indexers.rs`); `a_share_to_finish_from_is_above_0_and_at_most_100_percent` (`crates/bowerbird-indexers/src/tracker.rs`)
   - Code: `DownloadFigures::is_past` (`bowerbird-core/src/plugin/download_client.rs`); `Engine::must_finish`, `Engine::bettered`, `Engine::finish_first`, `Engine::search_again` (`bowerbird-engine/src/engine.rs`); `HitAndRuns` (`bowerbird-engine/src/hit_and_run.rs`); `Indexers::hit_and_run_threshold` (`bowerbird-indexers/src/indexers.rs`); `want::set_flag` (`bowerbird-wants/src/want.rs`); `HitAndRuns` (`ui/src/hit-and-runs.tsx`)
+- **5.48** Bowerbird finds out whether files placed in a media path are copied, so that a file that is still seeding takes its space twice:
+  - It writes a file of 1 MiB in the media path's download folder, or in the download client's own when it has none, places it in the media path under a hidden name the way it places any file (5.6), and removes both.
+  - It is copied when 5.6 would name it a copy.
+  - It does this once for each media path. It does it again only when the media path's folder or the download folder is another one. A media path that is not loaded (8.4) is checked once it is.
+  - It checks in Shadow too. Its file is the one thing Shadow writes in a media path.
+  - With no download client, or when a folder cannot be written, there is no answer, and nothing is said.
+
+  The dialog that adds or edits a media path marks the download folder given there. It turns while the folder is checked. Then it is a check, or a cross with the reason: files will be copied, there is no such folder, or it overlaps a media path. Save works all the same when files will be copied. Each media path's card names its own download folder. Under the media paths, in setup and in Settings > Storage, a line names each one that is copied into.
+
+  A start raises one Warning that names those media paths. It closes when none is copied into any more. Once you dismiss it, it never comes back.
+  - Tests: `a_check_answers_with_what_its_file_was_placed_as`, `a_check_removes_a_crashed_ones_files_and_no_other`, `a_folder_that_is_not_there_has_no_answer` (`crates/bowerbird-files/src/placer/copy_check.rs`); `a_media_path_is_checked_again_only_when_a_folder_changes`, `a_start_raises_one_warning_naming_what_is_copied`, `a_dismissed_copy_warning_never_comes_back`, `a_client_away_keeps_the_answer_and_none_has_none`, `a_media_path_not_there_is_checked_once_it_is`, `a_typed_folder_says_whether_files_would_be_copied` (`crates/bowerbird-engine/tests/copy_checks.rs`); `in_shadow_the_folder_check_does_not_probe_and_leaves_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `ui/scripts/folder-mark.test.ts`
+  - Code: `FilePlacer::check_copy` (`bowerbird-files/src/placer/copy_check.rs`); `Engine::check_copies` (`bowerbird-engine/src/engine.rs`); `CopyChecks` (`bowerbird-library/src/copy_checks.rs`); `warning::files_copied` (`bowerbird-wants/src/warning.rs`); `useFolderCheck` (`ui/src/folder-check.tsx`), `downloadsAsked` (`ui/src/folder-mark.ts`)
 
 ## 6. When things come out
 
@@ -1750,7 +1764,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `warning::ask_still_wanted` (`bowerbird-wants/src/warning.rs`); Decide sends the Part back to missing
 - **7.6** Open questions and problems are Warnings, listed on Settings > Warnings. While at least one is open and not set aside, Settings in the header shows how many, in red, and opens the Warnings page. With none, Settings opens its first page and shows no number. No other header entry shows a number.
   - You can set a Warning aside without answering it. Its Dismiss does that at once. Dismiss all sets every open Warning aside in one step.
-  - A Warning set aside does not count and leaves the list. It returns when its problem comes back, changes or grows.
+  - A Warning set aside does not count and leaves the list. It returns when its problem comes back, changes or grows. The one about copied files never returns (5.48).
   - The Dismissed tab lists the Warnings set aside. Each one can be restored there.
   - Each Warning has its own row: what it is about, what was found, when it was raised, its answers and its Dismiss.
   - Tests: `a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back`; `a_dismissed_file_gone_shows_again_when_another_file_goes`; `all_open_warnings_are_dismissed_at_once_and_one_is_restored` (`crates/bowerbird-engine/tests/client.rs`)
