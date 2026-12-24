@@ -116,6 +116,7 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <tr><th scope="row">Its folder is missing, does not read, or gives no answer in 30 seconds</th><td>Not loaded</td></tr>
 <tr><th scope="row">Its folder reads, and one media file recorded there is on the disk</th><td>Loaded</td></tr>
 <tr><th scope="row">Its folder reads, and none of the files recorded there is on the disk, whatever else is in it</th><td>Not loaded</td></tr>
+<tr><th scope="row">None of the files recorded there is on the disk, but a scan finds one under a new name, or a newer file recorded there for the same film or episode</th><td>Loaded</td></tr>
 <tr><th scope="row">Its folder reads, and nothing is recorded there yet</th><td>Loaded</td></tr>
 <tr><th scope="row">Some of its files were deleted by hand</th><td>Loaded: a scan marks them gone</td></tr>
 <tr><th scope="row">Every one of its files was deleted by hand</th><td>Not loaded, until a person answers <b>The files are really gone</b></td></tr>
@@ -141,7 +142,7 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <thead><tr><th scope="col">What</th><th scope="col">Is</th></tr></thead>
 <tbody>
 <tr><th scope="row">Files in the Media path</th><td>Never written, moved, replaced, deleted or marked gone</td></tr>
-<tr><th scope="row">Its films and shows</th><td>Still in the Library, their files read not found</td></tr>
+<tr><th scope="row">Its films and shows</th><td>Still in the Library, their files read not found, unless the folder is there but does not read</td></tr>
 <tr><th scope="row">A request</th><td>Reads Not loaded</td></tr>
 <tr><th scope="row">A Release in a feed</th><td>Not taken; the film or show is marked <code>search_again</code></td></tr>
 <tr><th scope="row">A search a person or an agent asks for</th><td>Answers <code>not_loaded</code> and searches nothing</td></tr>
@@ -156,7 +157,7 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <table class="steps">
 <thead><tr><th scope="col">Step</th><th scope="col">What happens</th></tr></thead>
 <tbody>
-<tr><th scope="row">1</th><td>The Media path is scanned: when Bowerbird starts, when <code>library_scan</code> is due (every 6 hours by default), or when a person presses Scan on the Warning. Nothing else looks at it again</td></tr>
+<tr><th scope="row">1</th><td>The Media path is scanned: when Bowerbird starts, when <code>library_scan</code> is due (every 6 hours by default), or when a person or an agent asks for a scan. Nothing else closes the Warning or lets a download go there</td></tr>
 <tr><th scope="row">2</th><td>The scan finds a recorded file: the Media path is loaded, and the Warning closes</td></tr>
 <tr><th scope="row">3</th><td>Each download that waited is placed</td></tr>
 <tr><th scope="row">4</th><td>The next <code>search_again</code> run, once a day by default and no sooner than an hour after Bowerbird starts, searches for each film or show marked. The mark goes once every tracker asked has answered</td></tr>
@@ -172,7 +173,7 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <tr><th scope="row">Loaded, and nothing asks</th><td>Nothing</td></tr>
 <tr><th scope="row">Loaded, and something asks</th><td>One file: the recorded file found last</td></tr>
 <tr><th scope="row">That file is not there</th><td>The other recorded files, until one is found</td></tr>
-<tr><th scope="row">Not loaded</th><td>Nothing, until the next scan</td></tr>
+<tr><th scope="row">Not loaded</th><td>Nothing until the next scan, except when a file is to be placed, deleted, replaced or moved on any Media path: then the folder is read again</td></tr>
 <tr><th scope="row">A scan</th><td>The whole Media path, every 6 hours by default</td></tr>
 </tbody>
 </table>
@@ -183,10 +184,11 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <thead><tr><th scope="col">Fact</th><th scope="col">Test</th></tr></thead>
 <tbody>
 <tr><th scope="row">What loaded means</th><td><code>a_media_path_is_loaded_while_one_recorded_file_is_on_disk</code> <code>an_absent_media_path_is_refused_and_an_empty_one_with_nothing_recorded_is_not</code></td></tr>
+<tr><th scope="row">A renamed or newer file counts</th><td><code>an_outside_upgrade_is_not_refused_as_unmounted</code></td></tr>
 <tr><th scope="row">Files deleted by hand</th><td><code>deleting_nine_of_ten_is_marked_gone_and_deleting_all_waits_for_a_person</code> <code>a_library_really_deleted_waits_for_a_person_to_say_so</code></td></tr>
 <tr><th scope="row">One file read</th><td><code>a_healthy_media_path_costs_one_existence_check</code></td></tr>
 <tr><th scope="row">30 seconds, 1 hour, nothing while idle</th><td><code>a_disk_is_looked_at_only_when_an_answer_is_needed</code></td></tr>
-<tr><th scope="row">Right before the final name</th><td><code>a_disk_that_goes_during_the_copy_gives_the_file_no_final_name</code></td></tr>
+<tr><th scope="row">Right before the final name</th><td><code>a_disk_that_goes_while_a_file_is_placed_gives_it_no_final_name</code></td></tr>
 <tr><th scope="row">A finished download waits, then is placed</th><td><code>a_finished_download_waits_for_the_disk_and_is_placed_once_it_is_back</code></td></tr>
 <tr><th scope="row">No download starts; searched after the return</th><td><code>a_title_passed_over_is_searched_again_once_its_disk_is_back</code></td></tr>
 <tr><th scope="row">Deletes refused</th><td><code>an_absent_media_path_takes_no_removal_that_deletes</code></td></tr>
