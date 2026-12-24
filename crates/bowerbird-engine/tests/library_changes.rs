@@ -46,7 +46,7 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<MediaP
 
 /// The poll is 30 seconds; the scan comes at the change, and only of the added path, in a
 /// Library never scanned before. In Shadow too: a scan writes nothing to the library (BEHAVIORS.md 8.2).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_media_path_added_is_scanned_at_once() {
     for mode in [Mode::Active, Mode::Shadow] {
         let mut world = World::new();
@@ -92,7 +92,7 @@ fn changed(
 /// BEHAVIORS.md 8.2: a Media path added or moved is scanned and probed, that one alone. New
 /// placement rules, defaults and order do neither. None of it searches or reads a Feed, though
 /// a film is missing.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() {
     let world = World::new();
     let [films, shows, more, moved] =

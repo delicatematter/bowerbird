@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadState, MetadataSource, PartMetadata, ReleaseDates,
     TitleMetadata,
@@ -49,7 +48,7 @@ fn metadata() -> TitleMetadata {
 }
 
 /// Only a wake matches a Want added between two rounds.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_want_added_between_rounds_is_matched_at_once() {
     let world = World::new();
     let settings = hourly(&world);
@@ -57,33 +56,12 @@ async fn a_want_added_between_rounds_is_matched_at_once() {
         plugins.metadata_source = dune();
     });
     let registry = rig.world.registry(&rig.profiles);
-    // A try for a Title that is not there: a round sweeps it without spending the match
-    // spacing, so its going shows the first round has run.
-    rig.store
-        .call(|c| {
-            let miss = bowerbird_metadata::NoMatch {
-                reason: String::new(),
-                candidates: Vec::new(),
-                needs_pick: false,
-                kind: ErrorKind::NotFound,
-                hint: None,
-                retry_after: None,
-                ids_tried: Vec::new(),
-                refused: false,
-            };
-            bowerbird_metadata::record_attempt(c, &TitleId::generate(), &miss, 0).map(drop)
-        })
-        .await
-        .unwrap();
     rig.engine.start();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        let mut every = tokio::time::interval(Duration::from_millis(20));
-        while rig.count("SELECT count(*) FROM match_attempt").await > 0 {
-            every.tick().await;
-        }
-    })
-    .await
-    .expect("the first round");
+    // The paused clock moves only once every task waits: past the first tick, the first
+    // round is over.
+    let mut every = tokio::time::interval(Duration::from_secs(1));
+    every.tick().await;
+    every.tick().await;
 
     let mut events = rig.bus.subscribe();
     let input = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "hd"});

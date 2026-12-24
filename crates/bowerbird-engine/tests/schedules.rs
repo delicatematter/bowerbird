@@ -256,7 +256,7 @@ async fn a_schedule_that_waits_at_launch_starts_an_hour_after_it_at_the_soonest(
 
 /// Any other Schedule that came due while Bowerbird was down runs at the launch; one not due
 /// still counts from its last run.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_schedule_that_does_not_wait_runs_at_a_launch_only_when_due() {
     let name = ScheduleName::LibraryScan;
     let h = harness();

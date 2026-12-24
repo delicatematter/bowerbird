@@ -2433,7 +2433,7 @@ async fn an_hdr_copy_replaces_a_file_without_hdr_on_target() {
 
 /// A queued `title.search` replaces by the same rule: the HDR copy on target, 1200, over
 /// the done Want's SDR file on target, 1000.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_title_search_takes_a_copy_scoring_the_minimum_increase_more() {
     let h = Harness::new(Way::Search, profile(hdr_level(true))).await;
     h.hold_2160p(18, None, true).await;
