@@ -13,7 +13,7 @@ import { refusedFields, saveSettings } from "./settings-save";
 import { StartSearches } from "./start-searches";
 import { TableRow } from "./table-row";
 import type { SettingsSaveInput } from "./types";
-import { dotJoined, PREVIEW_WORDS, RELEASE_ROW_LABEL, sizeLabel } from "./words";
+import { dotJoined, NEW_FILES, PREVIEW_WORDS, sizeLabel, YOUR_FILES } from "./words";
 
 /** The one Preview open: its plan, once known, and the person's answer. */
 type Asked = { plan?: Plan; error?: OperationError; answer: (go: Going | undefined) => void };
@@ -110,20 +110,16 @@ export function PreviewDialog({ plan, error, onSave, onCancel }: { plan?: Plan; 
   );
 }
 
-/** Each held file over what would likely replace it, and how old that knowledge is. */
+/** Each held file beside what would likely replace it, and how old that knowledge is. */
 function Replacements({ replacements }: { replacements: LikelyReplacement[] }) {
-  const sides = (one: LikelyReplacement) => [
-    { word: RELEASE_ROW_LABEL.held, file: one.held, tone: "tone-info" },
-    { word: RELEASE_ROW_LABEL.best, file: one.release, tone: "tone-primary" },
-  ];
   return (
     <div className="scroll-box preview-replacements">
-      <table>
+      <table className="stack">
         <thead>
           <TableRow rowStyle="head">
             <th>Title</th>
-            <th>{PREVIEW_WORDS.files}</th>
-            <th className="num">Size</th>
+            <th>{YOUR_FILES}</th>
+            <th>{NEW_FILES}</th>
             <th className="num">Score</th>
           </TableRow>
         </thead>
@@ -136,27 +132,21 @@ function Replacements({ replacements }: { replacements: LikelyReplacement[] }) {
                   {PREVIEW_WORDS.searched} <When at={one.searched_at} />
                 </span>
               </td>
-              <td>
-                {sides(one).map(({ word, file, tone }) => (
-                  <span key={word} className={`preview-side ${tone}`}>
-                    <span className="type-small">{word}</span>
-                    <span title={file?.name}>{file && <ReleaseName name={file.name} />}</span>
-                  </span>
-                ))}
-              </td>
-              <td className="num">
-                {sides(one).map(({ word, file, tone }) => (
-                  <span key={word} className={`preview-side ${tone}`}>
-                    {file?.bytes != null && sizeLabel(file.bytes)}
-                  </span>
-                ))}
-              </td>
-              <td className="num">
-                {sides(one).map(({ word, file, tone }) => (
-                  <span key={word} className={`preview-side ${tone}`}>
-                    {file?.score}
-                  </span>
-                ))}
+              {[one.held, one.release].map((file, at) => (
+                <td key={at} data-label={at === 0 ? YOUR_FILES : NEW_FILES}>
+                  {file && (
+                    <>
+                      <span className="preview-file">
+                        <ReleaseName name={file.name} />
+                      </span>
+                      <span className="type-small tone-info">{file.bytes != null && sizeLabel(file.bytes)}</span>
+                    </>
+                  )}
+                </td>
+              ))}
+              <td className="num" data-label="Score">
+                {one.held && <span className="tone-info">{one.held.score} → </span>}
+                {one.release.score}
               </td>
             </TableRow>
           ))}

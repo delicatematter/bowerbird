@@ -28,7 +28,7 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
         const facts = shownFacts(comparison);
         const differences = facts.map((fact) => differenceCell(fact, comparison));
         const differ = differences.some((difference) => difference != null);
-        const columns: string[] = [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release];
+        const columns: string[] = [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.new];
         return (
           <details key={index} className="comparison" open>
             <summary>{comparisonWords(comparison)}</summary>

@@ -9,7 +9,7 @@ These are the rules every page of the web UI follows. Read them before you chang
 
 ## The first rules
 
-These twelve come first. Cite one as "first rule 6"; "rule 6" alone is a numbered rule further down.
+These thirteen come first. Cite one as "first rule 6"; "rule 6" alone is a numbered rule further down.
 
 0. **Be consistent above all.** The same thing looks and reads the same on every page. Build from the components and CSS classes already there wherever you can.
 1. **Show only text a person needs in order to act.** Keep explanations short, and put none in a sub-label.
@@ -23,6 +23,7 @@ These twelve come first. Cite one as "first rule 6"; "rule 6" alone is a numbere
 9. **Input fields line up at the same width.**
 10. **A row under the pointer is highlighted from edge to edge.**
 11. **After a page refresh, the same tab is open and the same filters are on.**
+12. **Write no text whose only job is to protect us.** No disclaimers, and no sentences about what might differ or go wrong. Say what happens, once.
 
 What carries them out: the shared components in [components.md](components.md) for 0, `copy-check` (`ui/scripts/copy-check.mjs`) and the words in `words.ts` for 1 and 2, `Help` (`help.tsx`) for 3, rule 44's widths for 9, `tbody tr:hover`, `.settings-form > .field:hover` and `.setting-line:hover` (`style.css`) for 10, and the page's address for 11.
 
@@ -86,7 +87,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `KindTag`, `KindMark` (`common.tsx`).
 - **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. There is one spinner, a film reel in `--beam` that turns. Two kinds of work have a drawing of their own, the same wherever that work shows. Neither moves for a person who asked for less motion.
   - A scan and a running import show two film reels beside their count: the full one winds onto the empty one. They are on setup's Import and Scan steps and over the Import list.
-  - A dialog that is working out what a change will do (rule 67) shows a strip of film whose frames fill one by one, beside Calculating…. It stays for 1 second at the least, so it never flashes. It is in the Tuner's and a Title page's Preview, Organize's Apply and Search, and Go Active. Each keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
+  - A dialog that is working out what a change will do (rule 67) shows a strip of film whose frames fill one by one, beside Calculating…. It stays for 1 second at the least, so it never flashes. It is in the Tuner's and a Title page's Preview, Organize's Apply and Search, and Switch to Active. Each keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
 
   Code: `Loading`, `Spinner` (`common.tsx`); `CountedReels`, `ImportReels`, `Calculating` (`film.tsx`); `leastWait` (`least-wait.ts`).
 - **16. An explainer uses a fixed example that ships with the binary,** never the Library.
@@ -196,6 +197,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `ColumnTable` (`columns.tsx`); one connection table: `CONNECTION_COLUMNS` (`columns.tsx`), `AddressCell` (`address-cell.tsx`) under Name, Address, State; `ButtonPrimary` (`button.tsx`); `BinButton` (`bin.tsx`). The bin is checked.
 - **51. Every table is one table,** and behaves the same: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, two grays that barely differ, and the same rows (rule 63). What stands in a column lines up from row to row. No page has its own table look.
   Code: the Tables block in `style.css` styles bare `table`, so every table gets it; a bad value is `.tone-bad`. The Organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
+- **73. A column head names what it measures.** Where a table shows what is held and what would replace it, the heads are Your file and New file, and what is held comes first. Where a row sums several files, they are Your files and New files. No head reads only Size when a row has two sizes.
+  Code: `YOUR_FILE`, `NEW_FILE`, `YOUR_FILES`, `NEW_FILES` (`words.ts`).
 - **63. Every table row has exactly one style from [Row styles](#row-styles),** `plain` included.
   Code: `TableRow` for a table, `GridRow` for the Organizer and the Compare list (`table-row.tsx`): `rowStyle` is required and typed by `row-styles.ts`. Checked: a `<tr>` drawn anywhere else fails, and so does a look given to `tr` that is no row style.
 - **37. A click anywhere on a row opens or selects it,** and does nothing more. An action is a labeled button inside. No mark stays after a row is unselected.
@@ -404,7 +407,7 @@ A custom property set outside the theme block.
 Two steps of setup break a first rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
-- **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its one button finishes setup, so it has no Next and no Skip (rule 72).
+- **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
 
 What `design-check` lets through, each with its reason:
 

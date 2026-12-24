@@ -48,7 +48,7 @@ import { FileCopies } from "../file-copies";
 import { liveFindings } from "../library-filter";
 import { GridRow } from "../table-row";
 import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { DOING_LABEL, HDR_SHORT, RUNNING_LABEL, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, shownError } from "../words";
+import { DOING_LABEL, HDR_SHORT, RUNNING_LABEL, YOUR_FILES, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, shownError } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -121,7 +121,7 @@ const HEADS: Record<Column["key"], string> = {
   mediaPath: "Media path",
   locked: "Locked",
   resolution: "Res",
-  size: "Size",
+  size: YOUR_FILES,
   target: "Target",
   remove: "Remove",
 };

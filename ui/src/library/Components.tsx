@@ -427,8 +427,8 @@ export function Components() {
                           <thead>
                             <TableRow rowStyle="head">
                               <th />
-                              <th>Held</th>
-                              <th>New</th>
+                              <th>Your file</th>
+                              <th>New file</th>
                             </TableRow>
                           </thead>
                           <tbody>
@@ -479,7 +479,7 @@ export function Components() {
       <Section title="Dialogs">
         <Part name="GoActiveDialog" from="go-active.tsx">
           <button type="button" className="primary" onClick={() => setGoing(true)}>
-            Go Active…
+            Switch to Active…
           </button>
           {going && <GoActiveDialog plan={PLAN} onClose={() => setGoing(false)} onSwitch={async () => false} />}
         </Part>

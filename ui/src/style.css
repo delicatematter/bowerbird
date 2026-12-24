@@ -6315,6 +6315,11 @@ li.skipped .setup-step-word {
     color: var(--faint);
   }
 
+  /* On a filled row a label has the row's own ink. */
+  .stack tr:is(.current, .recommended) td[data-label]::before {
+    color: inherit;
+  }
+
   .story .stack tr {
     padding: var(--space-3) 0;
   }
@@ -7501,56 +7506,25 @@ table.file-copies .file-copies-path {
   margin: 0;
 }
 
-.preview-replacements :is(th, td):nth-child(1) {
-  width: 210px;
+.preview-replacements th:first-child {
+  width: 170px;
 }
 
-.preview-replacements :is(th, td):nth-child(3) {
-  width: 90px;
-}
-
-.preview-replacements :is(th, td):nth-child(4) {
-  width: 74px;
+.preview-replacements th:last-child {
+  width: 140px;
 }
 
 .preview-title,
-.preview-side {
-  display: flex;
-  align-items: center;
-  min-height: 22px;
-  white-space: nowrap;
-}
-
-.preview-title {
+.preview-file {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.preview-side > :first-child:not(:last-child) {
-  flex: 0 0 112px;
-}
-
-.preview-side > :last-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* One line each, so a name stays level with its size and score. */
-.preview-side code.release {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* A <wbr> breaks even a nowrap line. */
-.preview-side wbr {
-  display: none;
-}
-
-.preview-replacements .num .preview-side {
-  justify-content: flex-end;
+/* Stacked, each on a line of its own. */
+@media (max-width: 45rem) {
+  .preview-title,
+  .preview-file {
+    flex: 1 1 100%;
+  }
 }
 
 /* A Preview's body is as tall while it calculates as after, so its answer moves no button (rule 34). On a phone it
@@ -8548,15 +8522,19 @@ button.bin-button:active {
   table-layout: fixed;
 }
 
-.found-table > * > tr > :nth-child(2) {
+.found-table th:nth-child(2) {
   width: 150px;
 }
 
-.found-table > * > tr > :is(:nth-child(3), :nth-child(4)) {
-  width: 210px;
+.found-table th:is(:nth-child(3), :nth-child(4)) {
+  width: 120px;
 }
 
-.found-table > * > tr > :nth-child(5) {
+.found-table th:nth-child(5) {
+  width: 180px;
+}
+
+.found-table th:nth-child(6) {
   width: 44px;
 }
 

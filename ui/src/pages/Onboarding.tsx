@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { MetadataPowered } from "../attribution";
-import { ButtonPrimary } from "../button";
-import { Checkbox } from "../checkbox";
+import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ErrorBox, Loading, Spinner, toOperationError, type Loaded, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { keptConnection } from "../compare-connection";
 import { useSecretList } from "../fields";
@@ -11,11 +10,12 @@ import { importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { inShadow } from "../nav";
 import { ASKED, STEPS, awaitSaved, importDone, importWaits, isPast, markOf, nextStep, scanDone, skipped, stepAt, stepFailed, stepPath, toolsDone, type Step } from "../onboarding";
-import { ListHead, PageHead } from "../page-head";
+import { PageHead } from "../page-head";
 import { navigate, redirect, useCarried, useLocation } from "../router";
 import { NO_ARR, allScanned, arrInput, carriesArr, connected, foldersPlaced, foldersWithout, goesOnInput, onlyOf, type Arr } from "../setup-arr";
 import { SetupSteps, type SetupStep } from "../setup-steps";
 import type { ClientState, ImportGetOutput, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep, OperationError } from "../types";
+import { CONTINUE_IN_SHADOW, SWITCH_TO_ACTIVE } from "../words";
 import { ClientAndTrackersStep } from "./ClientAndTrackersStep";
 import { useClientState } from "./Downloads";
 import { ARR_SOURCES, ImportStep, importRunChanged, loadImport } from "./ImportStep";
@@ -170,45 +170,49 @@ function useBringIn() {
   return { error, run };
 }
 
-/** The one way to end setup, which opens the other pages. */
+/** The one way to end setup, which opens the other pages. In Shadow both ways out end it: one switches to Active first (Go Active). */
 function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
   const finish = useAction();
+  const settings = useSettings();
   const [finishing, setFinishing] = useState(false);
+  const [going, setGoing] = useState(false);
   // The Library only once `onboarding_get` reads it ended: before that every page but setup is closed.
   useEffect(() => {
     if (finishing && ended) navigate("/");
   }, [finishing, ended]);
-  return (
-    <>
-      {mode !== undefined && inShadow(mode) && <ShadowOn />}
-      <p className="actions">
-        <ButtonPrimary disabled={finish.pending || finishing} onClick={() => void finish.run(() => call<OnboardingSkipOutput>("onboarding_skip"), () => setFinishing(true))}>
-          Finish setup and take me to Library
-        </ButtonPrimary>
-      </p>
-      {finish.error && <ErrorBox error={finish.error} />}
-      <MetadataPowered />
-    </>
-  );
-}
-
-/** What Shadow Mode does and when to turn it off, with the switch that asks first (Go Active). */
-function ShadowOn() {
-  const settings = useSettings();
-  const [going, setGoing] = useState(false);
+  const off = finish.pending || finishing;
+  const end = () => void finish.run(() => call<OnboardingSkipOutput>("onboarding_skip"), () => setFinishing(true));
   const pinned = settings.status === "ready" && fieldAt(settings.value.fields, "server.mode")?.pinned != null;
   return (
     <>
-      <ListHead title="Shadow Mode" />
-      <p>
-        Shadow Mode is on: Bowerbird picks Releases and downloads nothing. Keep it on for a day, and see on the Compare page where its picks differ from those of Radarr and Sonarr. Turn it off here, or later on the Compare page.
-      </p>
-      <p>
-        <label className="check">
-          <Checkbox type="switch" on label="Shadow Mode" disabled={pinned} onChange={() => setGoing(true)} /> Shadow Mode
-        </label>
-      </p>
-      {going && <GoActive onClose={() => setGoing(false)} />}
+      {mode !== undefined && inShadow(mode) ? (
+        <>
+          <p>
+            <b>In Active,</b> Bowerbird downloads what is missing, and replaces a file when a better Release turns up.
+          </p>
+          <p>
+            <b>In Shadow,</b> Bowerbird downloads nothing. The Compare page shows its picks beside those of Radarr and Sonarr.
+          </p>
+          <p className="actions">
+            <ButtonPrimary disabled={off || pinned} onClick={() => setGoing(true)}>
+              {SWITCH_TO_ACTIVE}…
+            </ButtonPrimary>
+            <ButtonSecondary disabled={off} onClick={end}>
+              {CONTINUE_IN_SHADOW}
+            </ButtonSecondary>
+          </p>
+        </>
+      ) : (
+        <p className="actions">
+          <ButtonPrimary disabled={off} onClick={end}>
+            Finish setup and take me to Library
+          </ButtonPrimary>
+        </p>
+      )}
+      {/* Beside the mode, which the switch changes while the dialog is still open. */}
+      {going && <GoActive onClose={() => setGoing(false)} onSwitched={end} />}
+      {finish.error && <ErrorBox error={finish.error} />}
+      <MetadataPowered />
     </>
   );
 }
