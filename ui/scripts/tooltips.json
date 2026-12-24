@@ -99,6 +99,7 @@
   "settings: prowlarr.url": "Its web address, with its port.",
   "settings: pruning.keep_activity": "How long to keep Activity, or 0s to keep it forever.",
   "settings: pruning.keep_jobs": "How long to keep finished Jobs, or 0s to keep them forever.",
+  "settings: qbittorrent.api_key": "An API key from qBittorrent's Web UI settings.",
   "settings: qbittorrent.category": "The qBittorrent category its downloads go in.",
   "settings: qbittorrent.password": "qBittorrent's Web UI password.",
   "settings: qbittorrent.path_mappings": "qBittorrent tells Bowerbird where each download was saved. If qBittorrent runs in its own container, that folder can have another path there than in Bowerbird, and Bowerbird then cannot find the files. Each entry says: this path in qBittorrent is this path in Bowerbird. Leave it empty when both see the same paths.",

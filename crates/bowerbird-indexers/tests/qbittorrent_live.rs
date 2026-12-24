@@ -44,17 +44,23 @@ impl Live {
     }
 
     fn client(&self, category: &str, password: &str) -> (Qbittorrent, tempfile::TempDir) {
-        let (dir, secrets) =
-            bowerbird_secrets::testing::secrets_with(&[("qbittorrent.password", password)]);
-        let settings: QbittorrentSettings = serde_json::from_value(json!({
-            "url": self.url,
-            "username": "admin",
-            "password": "qbittorrent.password",
-            "category": category,
-            "save_path": self.save_path,
-            "path_mappings": [{"client": self.save_path, "local": self.here}],
-        }))
-        .unwrap();
+        let sign_in = json!({"username": "admin", "password": "qbittorrent.password"});
+        self.client_as(category, sign_in, ("qbittorrent.password", password))
+    }
+
+    /// Signs in by `settings` and the Secret they name.
+    fn client_as(
+        &self,
+        category: &str,
+        mut settings: serde_json::Value,
+        secret: (&str, &str),
+    ) -> (Qbittorrent, tempfile::TempDir) {
+        let (dir, secrets) = bowerbird_secrets::testing::secrets_with(&[secret]);
+        settings["url"] = json!(self.url);
+        settings["category"] = json!(category);
+        settings["save_path"] = json!(self.save_path);
+        settings["path_mappings"] = json!([{"client": self.save_path, "local": self.here}]);
+        let settings: QbittorrentSettings = serde_json::from_value(settings).unwrap();
         let http = HttpClient::new().unwrap();
         (
             Qbittorrent::new(settings, http, secrets).unwrap().unwrap(),
@@ -284,4 +290,46 @@ async fn the_client_reads_a_real_qbittorrent() {
             "{error:?}"
         );
     }
+}
+
+/// Every call with an API key alone, then a wrong one.
+#[tokio::test]
+#[ignore = "needs a qBittorrent of your own: tests/fixtures/qbittorrent/README.md"]
+async fn an_api_key_does_for_every_call_at_a_real_qbittorrent() {
+    let live = Live::from_env();
+    let key = std::env::var("BOWERBIRD_LIVE_QBITTORRENT_API_KEY").unwrap();
+    let with = |key: &str| {
+        let sign_in = json!({"api_key": "qbittorrent.api_key"});
+        live.client_as("bowerbird-live", sign_in, ("qbittorrent.api_key", key))
+    };
+    let (client, _a) = with(&key);
+    let name = format!("bowerbird-key-{}.bin", std::process::id());
+    let data = bytes(&name, PIECE);
+    std::fs::write(live.here.join(&name), &data).unwrap();
+    let id = add(&client, &torrent(&name, &data, false)).await.unwrap();
+    assert!(
+        client
+            .list()
+            .await
+            .unwrap()
+            .iter()
+            .any(|one| one.client_download_id == id)
+    );
+    assert_eq!(client.files(&id).await.unwrap().files.len(), 1);
+    client.finished_files().await.unwrap();
+    client.why_stuck(&id).await.unwrap();
+    client.save_path().await.unwrap();
+    client.remove(&id, RemoveFiles::Delete).await.unwrap();
+    assert!(removed(&client, &id, &live.here.join(&name)).await);
+
+    let (refused, _b) = with("qbt_0000000000000000000000000000");
+    // Past the five failures that ban a password.
+    for _ in 0..7 {
+        let error = refused.list().await.unwrap_err();
+        assert_eq!(
+            error.message, "qBittorrent refused the API key",
+            "{error:?}"
+        );
+    }
+    client.list().await.unwrap();
 }

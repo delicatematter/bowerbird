@@ -53,6 +53,7 @@ pruning:
   keep_activity: 30d
   keep_jobs: 30d
 qbittorrent:
+  api_key: null
   category: films
   password: qbittorrent.password
   path_mappings:

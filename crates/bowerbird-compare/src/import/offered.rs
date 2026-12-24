@@ -78,7 +78,13 @@ impl Listed {
         Some(Client {
             url: address(&format!("{scheme}://{host}:{port}/{base}"))?,
             username: self.text("username").map(str::to_owned),
+            has_key: self.has_key(),
         })
+    }
+
+    /// Masked or not.
+    fn has_key(&self) -> bool {
+        (self.value("apiKey").and_then(Value::as_str)).is_some_and(|key| !key.is_empty())
     }
 
     fn tracker(&self) -> Option<Site> {
@@ -93,8 +99,7 @@ impl Listed {
             name: words.join(" ").chars().take(LONGEST_NAME).collect(),
             url: address(self.text("baseUrl")?)?,
             path: path.to_owned(),
-            has_key: (self.value("apiKey").and_then(Value::as_str))
-                .is_some_and(|key| !key.is_empty()),
+            has_key: self.has_key(),
         })
     }
 }
@@ -112,6 +117,9 @@ fn address(text: &str) -> Option<String> {
 struct Client {
     url: String,
     username: Option<String>,
+    /// Added later: an older record has none.
+    #[serde(default)]
+    has_key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,6 +198,8 @@ pub struct ClientOffer {
     /// For `qbittorrent.url`, as the source reaches it.
     pub url: String,
     pub username: Option<String>,
+    /// The source signs in with an API key, which it never gives.
+    pub has_key: bool,
     pub from: BTreeSet<ImportSource>,
 }
 
@@ -232,6 +242,7 @@ impl ImportOffers {
         let qbittorrent = client.map(|client| ClientOffer {
             url: client.url.clone(),
             username: client.username.clone(),
+            has_key: client.has_key,
             from: from(&|offered| offered.client.as_ref() == Some(client)),
         });
         let urls = prowlarrs(both.iter().flat_map(|(_, offered)| &offered.trackers));
@@ -386,6 +397,7 @@ mod tests {
             let expected = expected.map(|(host, from)| ClientOffer {
                 url: format!("http://{host}:8080"),
                 username: Some("someone".to_owned()),
+                has_key: false,
                 from: from.into_iter().collect(),
             });
             let found = ImportOffers::of(&radarr, &sonarr).qbittorrent;
@@ -471,12 +483,35 @@ mod tests {
         }
     }
 
+    /// A key there is either masked or an empty text.
+    #[test]
+    fn a_clients_api_key_is_told_and_an_older_record_has_none() {
+        let keyed = |key: Value| with_field(client("qbittorrent", ""), "apiKey", key);
+        for (key, has_key) in [
+            (json!(MASK), true),
+            (json!(""), false),
+            (Value::Null, false),
+        ] {
+            let offered = uses(json!([keyed(key.clone())]), json!([]));
+            let offers = ImportOffers::of(&offered, &Offered::default());
+            assert_eq!(offers.qbittorrent.unwrap().has_key, has_key, "{key}");
+        }
+        let older =
+            json!({"client": {"url": "http://qb:8080", "username": "someone"}, "trackers": []});
+        let older: Offered = serde_json::from_value(older).unwrap();
+        assert!(!older.client.unwrap().has_key);
+    }
+
     /// An older Radarr or Sonarr may send the real one.
     #[test]
     fn no_password_or_key_is_kept_masked_or_not() {
         for secret in [MASK, "made-up-secret-7731"] {
             let offered = uses(
-                json!([client("qbittorrent", secret)]),
+                json!([with_field(
+                    client("qbittorrent", secret),
+                    "apiKey",
+                    json!(secret)
+                )]),
                 json!([indexer("Quay", "https://quay.example", secret)]),
             );
             assert!(offered.client.is_some() && offered.trackers.len() == 1);

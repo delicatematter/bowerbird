@@ -656,6 +656,8 @@ export type ClientDownloadId = string;
 
 export type ClientOffer = {
   from: ImportSource[];
+  /** The source signs in with an API key, which it never gives. */
+  has_key: boolean;
   /** For `qbittorrent.url`, as the source reaches it. */
   url: string;
   username: string | null;

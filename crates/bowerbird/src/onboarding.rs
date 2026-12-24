@@ -163,9 +163,9 @@ impl Operation for OnboardingGet {
         (import_rescan while import_get lists `unseen` folders; library_unmatched, then \
         library_adopt or library_ignore for each; import_get's `compared` for what is \
         missing); Download client and Trackers (import_get's `offers` say what Radarr and \
-        Sonarr use; qbittorrent.url, .username and .password, with settings_save, which \
-        download_list's `client` tests; a tracker Config item and its access Secrets, with \
-        settings_save, which starts a search for everything missing); \
+        Sonarr use; qbittorrent.url, then .username and .password or .api_key, with \
+        settings_save, which download_list's `client` tests; a tracker Config item and its \
+        access Secrets, with settings_save, which starts a search for everything missing); \
         Complete (onboarding_skip). A new install runs in Shadow and downloads nothing until \
         server.mode is active: without Radarr and Sonarr, save that first. `metadata` says why \
         no Title can be looked up yet, such as an empty metadata.relay_url or no tmdb.api_key: \

@@ -26,6 +26,7 @@ use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings};
 use serde_json::json;
 
 const HASH: &str = "000102030405060708090a0b0c0d0e0f10111213";
+const API_KEY: &str = "qbt_made0up0made0up0made0up0made";
 const BANNED: &str =
     "Your IP address has been banned after too many failed authentication attempts.";
 
@@ -35,8 +36,10 @@ enum Answers {
     /// `Ok.`/`Fails.`, 200 either way.
     #[default]
     Text,
-    /// 204 or 401 on login; JSON, or 409 when nothing was added.
+    /// 204 or 401 on login; JSON, or 409 when nothing was added. Takes [`API_KEY`].
     Json,
+    /// As `Json`, but a refused key gets 401, as Web API 2.17 documents.
+    Json217,
 }
 
 #[derive(Default)]
@@ -45,6 +48,8 @@ struct Fake {
     /// The live session; `None` after a "restart".
     session: Option<String>,
     logins: usize,
+    /// API calls sent with an `Authorization` header.
+    keyed: usize,
     banned: bool,
     added: Vec<Bytes>,
     deleted: Vec<String>,
@@ -82,12 +87,30 @@ fn fixture(path: &str) -> String {
 
 fn signed_in(fake: &Shared, headers: &HeaderMap) -> bool {
     let cookie = headers.get(header::COOKIE).and_then(|v| v.to_str().ok());
-    let session = fake.lock().unwrap().session.clone();
+    let mut fake = fake.lock().unwrap();
+    if let Some(sent) = headers.get(header::AUTHORIZATION) {
+        fake.keyed += 1;
+        // 5.1 reads no such header.
+        return !matches!(fake.answers, Answers::Text) && *sent == format!("Bearer {API_KEY}");
+    }
+    let session = fake.session.clone();
     session.is_some() && cookie == session.as_deref()
 }
 
-fn forbidden() -> Response {
-    (StatusCode::FORBIDDEN, "Forbidden").into_response()
+fn forbidden(fake: &Shared) -> Response {
+    match fake.lock().unwrap().answers {
+        Answers::Json217 => StatusCode::UNAUTHORIZED.into_response(),
+        _ => (StatusCode::FORBIDDEN, "Forbidden").into_response(),
+    }
+}
+
+/// The Web UI's own page, sent a key.
+async fn page(State(fake): State<Shared>) -> Response {
+    match fake.lock().unwrap().answers {
+        Answers::Text => "<html>sign in</html>".into_response(),
+        Answers::Json => StatusCode::NOT_FOUND.into_response(),
+        Answers::Json217 => StatusCode::UNAUTHORIZED.into_response(),
+    }
 }
 
 async fn login(State(fake): State<Shared>, body: String) -> Response {
@@ -99,7 +122,7 @@ async fn login(State(fake): State<Shared>, body: String) -> Response {
     if body != "username=admin&password=hunter2" {
         return match fake.answers {
             Answers::Text => "Fails.".into_response(),
-            Answers::Json => (StatusCode::UNAUTHORIZED, "Unauthorized").into_response(),
+            _ => (StatusCode::UNAUTHORIZED, "Unauthorized").into_response(),
         };
     }
     let session = format!("SID=session{}", fake.logins);
@@ -107,13 +130,13 @@ async fn login(State(fake): State<Shared>, body: String) -> Response {
     fake.session = Some(session);
     match fake.answers {
         Answers::Text => ([(header::SET_COOKIE, cookie)], "Ok.").into_response(),
-        Answers::Json => (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response(),
+        _ => (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response(),
     }
 }
 
 async fn add(State(fake): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
     if !signed_in(&fake, &headers) {
-        return forbidden();
+        return forbidden(&fake);
     }
     let mut fake = fake.lock().unwrap();
     fake.adds += 1;
@@ -128,7 +151,7 @@ async fn add(State(fake): State<Shared>, headers: HeaderMap, body: Bytes) -> Res
     match (fake.answers, added) {
         (Answers::Text, true) => "Ok.".into_response(),
         (Answers::Text, false) => "Fails.".into_response(),
-        (Answers::Json, true) if fake.pending => (
+        (_, true) if fake.pending => (
             StatusCode::ACCEPTED,
             axum::Json(json!({
                 "success_count": 0, "failure_count": 0, "pending_count": 1,
@@ -136,12 +159,12 @@ async fn add(State(fake): State<Shared>, headers: HeaderMap, body: Bytes) -> Res
             })),
         )
             .into_response(),
-        (Answers::Json, true) => axum::Json(json!({
+        (_, true) => axum::Json(json!({
             "success_count": 1, "failure_count": 0, "pending_count": 0,
             "added_torrent_ids": [HASH],
         }))
         .into_response(),
-        (Answers::Json, false) => (StatusCode::CONFLICT, "Conflict").into_response(),
+        (_, false) => (StatusCode::CONFLICT, "Conflict").into_response(),
     }
 }
 
@@ -151,7 +174,7 @@ async fn info(
     Query(query): Query<Vec<(String, String)>>,
 ) -> Response {
     if !signed_in(&fake, &headers) {
-        return forbidden();
+        return forbidden(&fake);
     }
     let mut fake = fake.lock().unwrap();
     fake.infos += 1;
@@ -194,7 +217,7 @@ fn downloading(category: &str) -> String {
 
 async fn files(State(fake): State<Shared>, headers: HeaderMap) -> Response {
     if !signed_in(&fake, &headers) {
-        return forbidden();
+        return forbidden(&fake);
     }
     fake.lock().unwrap().files += 1;
     fixture("hand-written/torrents_files.json").into_response()
@@ -207,7 +230,7 @@ async fn trackers(
     Query(query): Query<Vec<(String, String)>>,
 ) -> Response {
     if !signed_in(&fake, &headers) {
-        return forbidden();
+        return forbidden(&fake);
     }
     fake.lock().unwrap().trackers += 1;
     if !query.iter().any(|(k, v)| k == "hash" && v == HASH) {
@@ -218,7 +241,7 @@ async fn trackers(
 
 async fn delete(State(fake): State<Shared>, headers: HeaderMap, body: String) -> Response {
     if !signed_in(&fake, &headers) {
-        return forbidden();
+        return forbidden(&fake);
     }
     fake.lock().unwrap().deleted.push(body);
     StatusCode::OK.into_response()
@@ -226,7 +249,7 @@ async fn delete(State(fake): State<Shared>, headers: HeaderMap, body: String) ->
 
 async fn preferences(State(fake): State<Shared>, headers: HeaderMap) -> Response {
     if !signed_in(&fake, &headers) {
-        return forbidden();
+        return forbidden(&fake);
     }
     let by_category = fake.lock().unwrap().by_category;
     axum::Json(json!({
@@ -240,7 +263,7 @@ async fn preferences(State(fake): State<Shared>, headers: HeaderMap) -> Response
 
 async fn categories(State(fake): State<Shared>, headers: HeaderMap) -> Response {
     if !signed_in(&fake, &headers) {
-        return forbidden();
+        return forbidden(&fake);
     }
     axum::Json(json!({"bowerbird": {"name": "bowerbird", "savePath": "/library/downloads"}}))
         .into_response()
@@ -251,11 +274,22 @@ async fn start_with(
     answers: Answers,
     password: &str,
 ) -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
+    let settings = json!({"username": "admin", "password": "qbittorrent.password"});
+    start_as(answers, settings, ("qbittorrent.password", password)).await
+}
+
+/// As [`start_with`], signing in by `settings` and the Secret they name.
+async fn start_as(
+    answers: Answers,
+    mut settings: serde_json::Value,
+    secret: (&str, &str),
+) -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
     let fake = Shared::new(Mutex::new(Fake {
         answers,
         ..Fake::default()
     }));
     let app = Router::new()
+        .route("/", get(page))
         .route("/api/v2/auth/login", post(login))
         .route("/api/v2/torrents/add", post(add))
         .route("/api/v2/torrents/info", get(info))
@@ -269,18 +303,13 @@ async fn start_with(
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
 
-    let (dir, secrets) =
-        bowerbird_secrets::testing::secrets_with(&[("qbittorrent.password", password)]);
-    let settings: QbittorrentSettings = serde_json::from_value(json!({
-        "url": format!("{url}/"),
-        "username": "admin",
-        "password": "qbittorrent.password",
-        "path_mappings": [
-            {"client": "/downloads", "local": "/data/torrents"},
-            {"client": "/library/downloads", "local": "/data/torrents/bowerbird"},
-        ],
-    }))
-    .unwrap();
+    let (dir, secrets) = bowerbird_secrets::testing::secrets_with(&[secret]);
+    settings["url"] = json!(format!("{url}/"));
+    settings["path_mappings"] = json!([
+        {"client": "/downloads", "local": "/data/torrents"},
+        {"client": "/library/downloads", "local": "/data/torrents/bowerbird"},
+    ]);
+    let settings: QbittorrentSettings = serde_json::from_value(settings).unwrap();
     let http = HttpClient::new().unwrap();
     let client = Qbittorrent::new(settings, http, secrets).unwrap().unwrap();
     (fake, Arc::new(client), dir)
@@ -547,6 +576,53 @@ async fn a_refused_password_is_tried_once() {
             );
         }
         assert_eq!(fake.lock().unwrap().logins, 1, "{answers:?}");
+    }
+}
+
+async fn start_with_key(
+    answers: Answers,
+    key: &str,
+) -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
+    let settings = json!({"api_key": "qbittorrent.api_key"});
+    start_as(answers, settings, ("qbittorrent.api_key", key)).await
+}
+
+#[tokio::test]
+async fn an_api_key_goes_with_every_call_and_nothing_signs_in() {
+    let (fake, client, _secrets) = start_with_key(Answers::Json, API_KEY).await;
+    fake.lock().unwrap().by_category = true;
+    let magnet = format!("magnet:?xt=urn:btih:{HASH}");
+    let id = client
+        .add(&release(magnet.clone()), fetched(&magnet))
+        .await
+        .unwrap();
+    client.list().await.unwrap();
+    client.files(&id).await.unwrap();
+    client.why_stuck(&id).await.unwrap();
+    client.save_path().await.unwrap();
+    client.remove(&id, RemoveFiles::Keep).await.unwrap();
+    let fake = fake.lock().unwrap();
+    assert_eq!(fake.logins, 0);
+    assert!(fake.keyed >= 8, "{}", fake.keyed);
+    assert_eq!((fake.adds, fake.files, fake.trackers), (1, 1, 1));
+    assert_eq!(fake.deleted.len(), 1);
+}
+
+/// 5.1 answers a key as it answers no sign-in, so only its Web UI page tells it apart.
+#[tokio::test]
+async fn a_refused_api_key_is_told_apart_from_a_qbittorrent_too_old_for_one() {
+    for (answers, key, says) in [
+        (Answers::Json, "qbt_wrong", "refused the API key"),
+        (Answers::Json217, "qbt_wrong", "refused the API key"),
+        (Answers::Text, API_KEY, "5.2 or later"),
+    ] {
+        let (fake, client, _secrets) = start_with_key(answers, key).await;
+        let error = client.list().await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
+        assert_eq!(ClientState::of(&error), ClientState::Refused, "{answers:?}");
+        assert!(error.message.contains(says), "{answers:?}: {error:?}");
+        assert!(!format!("{error:?}").contains(key), "{error:?}");
+        assert_eq!(fake.lock().unwrap().logins, 0, "{answers:?}");
     }
 }
 

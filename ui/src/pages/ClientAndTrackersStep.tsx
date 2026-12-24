@@ -17,6 +17,7 @@ import { PICKED_PROWLARR, PROWLARR, throughProwlarr } from "../prowlarr";
 import { SaveCancel, useSaving } from "../save-cancel";
 import { SecretBox } from "../secret-box";
 import { refusedFields, saveSettings } from "../settings-save";
+import { API_KEY, PASSWORD, USERNAME } from "../sign-in-with";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
 import { idsWithSecrets, newTrackerId } from "../tracker-add";
@@ -145,8 +146,6 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
 const SAVE_PATH = "qbittorrent.save_path";
 
 const URL_KEY = "qbittorrent.url";
-const USERNAME = "qbittorrent.username";
-const PASSWORD = "qbittorrent.password";
 
 /** Settings > Downloads' address and sign-in fields. `offer`: what they were filled in with. */
 function Client({ shown, half, onTyped, offer }: { shown: ReturnType<typeof useClientState>; half: RefObject<Half>; onTyped: (typed: boolean) => void; offer?: ClientOffer | null }) {
@@ -168,7 +167,11 @@ function Client({ shown, half, onTyped, offer }: { shown: ReturnType<typeof useC
   const theirs = !!filledIn && (saved ?? filledIn.url) === filledIn.url;
   // Radarr and Sonarr never give it. Its `*` stays; it is refused only beside a user name, and like any
   // refusal that goes once nothing is wrong (rule 60): a client that asks no sign-in has neither.
-  const given = (key: string) => (theirs && key === PASSWORD ? !!draft.secrets[PASSWORD] || !draft.settings[USERNAME] : undefined);
+  // A client of theirs that takes an API key asks for that instead.
+  const given = (key: string) => {
+    if (!theirs || key !== (filledIn?.has_key ? API_KEY : PASSWORD)) return undefined;
+    return !!draft.secrets[key] || (key === PASSWORD && !draft.settings[USERNAME]);
+  };
   // Drawn once refused, and kept while it is answered: with none set, qBittorrent's own may be in a Media path.
   const refused = draft.errors.some((error) => error.field === SAVE_PATH);
   const [asksFolder, setAsksFolder] = useState(false);
@@ -182,7 +185,7 @@ function Client({ shown, half, onTyped, offer }: { shown: ReturnType<typeof useC
           </>
         }
       />
-      <SettingValues page="downloads" only={[URL_KEY, USERNAME, PASSWORD, ...(asksFolder ? [SAVE_PATH] : [])]} given={given} />
+      <SettingValues page="downloads" only={[URL_KEY, USERNAME, PASSWORD, API_KEY, ...(asksFolder ? [SAVE_PATH] : [])]} given={given} />
       <ClientConnect shown={shown} />
       {/* A client that does not answer says so above already. */}
       {!(shown?.error && draft.failed?.kind === "unavailable") && <Refusals />}

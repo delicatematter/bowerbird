@@ -9,7 +9,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, read_body};
-use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
+use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use bowerbird_settings::Live;
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -22,7 +22,7 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 use crate::qbittorrent::client_download_id;
-use crate::qbittorrent::qbittorrent_settings::{QbittorrentSettings, map_path};
+use crate::qbittorrent::qbittorrent_settings::{QbittorrentSettings, SignInWith, map_path};
 use crate::qbittorrent::save_folder::{Category, Preferences};
 use crate::qbittorrent::torrent::{TorrentContentEntry, TorrentInfo, TrackerEntry, why_stuck};
 
@@ -52,7 +52,7 @@ pub struct Qbittorrent {
     settings: QbittorrentSettings,
     secrets: Secrets,
     /// Used in place of the saved Secret.
-    typed_password: Option<Plaintext>,
+    typed_secret: Option<Plaintext>,
     tried: Tried,
     /// Leaves its sign-in in `tried`; every other client takes one from there.
     trial: bool,
@@ -133,19 +133,19 @@ impl Qbittorrent {
             base: url.trim_end_matches('/').to_owned(),
             settings,
             secrets,
-            typed_password: None,
+            typed_secret: None,
             tried: Tried::default(),
             trial: false,
             session: Mutex::default(),
         }))
     }
 
-    /// For settings not saved yet: logs in with `password`, typed in the same save, and leaves
+    /// For settings not saved yet: signs in with `secret`, typed in the same save, and leaves
     /// how that went in `tried` for the client those settings become.
     #[must_use]
-    pub fn trial(self, password: Option<Plaintext>, tried: Tried) -> Self {
+    pub fn trial(self, secret: Option<Plaintext>, tried: Tried) -> Self {
         Self {
-            typed_password: password,
+            typed_secret: secret,
             tried,
             trial: true,
             ..self
@@ -293,7 +293,11 @@ impl Qbittorrent {
     /// The cookie to send, logging in when there is none or it is `stale`. A refusal is
     /// remembered for [`REFUSED_FOR`], so a wrong password does not walk into the ban.
     async fn cookie(&self, stale: Option<&str>) -> Result<Option<String>, OperationError> {
-        let Some((username, secret)) = self.settings.login() else {
+        let Some(SignInWith::Password {
+            username,
+            password: secret,
+        }) = self.settings.sign_in_with()
+        else {
             return Ok(None);
         };
         let mut session = self.session.lock().await;
@@ -302,16 +306,7 @@ impl Qbittorrent {
         {
             return Ok(Some(current.to_owned()));
         }
-        let password = (self.typed_password.clone())
-            .or_else(|| self.secrets.get(secret, SecretUse::part("qbittorrent")))
-            .ok_or_else(|| {
-                OperationError::new(
-                    ErrorKind::Unavailable,
-                    format!("Secret {secret} is not set"),
-                )
-                .with_hint("set qBittorrent's password on Settings")
-                .client_state(ClientState::Off)
-            })?;
+        let password = self.secret(secret, "set qBittorrent's password on Settings")?;
         if let Some((at, error, refused)) = &session.refused
             && at.elapsed() < REFUSED_FOR
             && *refused == password
@@ -343,6 +338,55 @@ impl Qbittorrent {
         answer
     }
 
+    fn secret(&self, name: &SecretName, hint: &str) -> Result<Plaintext, OperationError> {
+        (self.typed_secret.clone())
+            .or_else(|| self.secrets.get(name, SecretUse::part("qbittorrent")))
+            .ok_or_else(|| {
+                OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
+                    .with_hint(hint)
+                    .client_state(ClientState::Off)
+            })
+    }
+
+    /// Every request carries the key, and none signs in. qBittorrent counts no refused key
+    /// toward its ban, so one is tried at each call.
+    async fn send_with_key(
+        &self,
+        request: RequestBuilder,
+        name: &SecretName,
+    ) -> Result<Response, OperationError> {
+        let key = self.secret(name, "set qBittorrent's API key on Settings")?;
+        let response = self.http.send(request.bearer_auth(key.expose())).await?;
+        // 403 up to 5.3; 401 from Web API 2.17 on.
+        if !matches!(
+            response.status(),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+        ) {
+            return Ok(response);
+        }
+        let error = if self.ignores_keys(&key).await {
+            OperationError::new(
+                ErrorKind::Unavailable,
+                "This qBittorrent takes no API key: it needs version 5.2 or later",
+            )
+            .with_hint("update qBittorrent, or give qbittorrent.username and qbittorrent.password")
+        } else {
+            OperationError::new(ErrorKind::Unavailable, "qBittorrent refused the API key")
+                .with_hint(
+                    "check qbittorrent.api_key, and that qbittorrent.url has the Web UI's own port",
+                )
+        };
+        Err(error.client_state(ClientState::Refused))
+    }
+
+    /// Whether this qBittorrent is older than API keys. It then serves the Web UI's page as if
+    /// no key was sent; 5.2 on answers a key anywhere but the API with 404, or 401.
+    async fn ignores_keys(&self, key: &Plaintext) -> bool {
+        let page = (self.http).request(Method::GET, &format!("{}/", self.base));
+        let answer = self.http.send(page.bearer_auth(key.expose())).await;
+        answer.is_ok_and(|page| page.status().is_success())
+    }
+
     async fn log_in(
         &self,
         session: &mut LoginState,
@@ -372,6 +416,9 @@ impl Qbittorrent {
         &self,
         build: impl Fn(&Self) -> RequestBuilder,
     ) -> Result<Response, OperationError> {
+        if let Some(SignInWith::ApiKey(name)) = self.settings.sign_in_with() {
+            return self.send_with_key(build(self), name).await;
+        }
         let cookie = self.cookie(None).await?;
         let response = self.send_with(build(self), cookie.as_deref()).await?;
         if response.status() != StatusCode::FORBIDDEN || cookie.is_none() {

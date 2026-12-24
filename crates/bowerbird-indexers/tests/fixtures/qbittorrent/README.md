@@ -25,6 +25,7 @@ For a download in progress, `torrents_info_downloading.json` and `torrents_info_
 Seen on 5.3.1 and read by the client as-is:
 
 - `auth/login`: 204 with `Set-Cookie: QBT_SID_<port>=…`; a wrong password 401 `Unauthorized`; once the fail count is reached, 403 `Your IP address has been banned after too many failed authentication attempts.` to every request until the ban ends. A login sent with a live session's cookie answers 204 with no cookie. A `Host` header naming another port than the Web UI's (a remapped container port) answers 401 too.
+- With `Authorization: Bearer <key>`: 200 and no cookie. A wrong key 403 `Forbidden`, however often; at `/` any key answers 404. 5.1.4 answers any key 403 at the API and 200 with its page at `/`.
 - `torrents/add`: 200 `{"added_torrent_ids":[…],"failure_count":0,"pending_count":0,"success_count":1}` for a file or a magnet; 202 with `pending_count` 1 for a URL qBittorrent must fetch; 409 `Conflict` for a torrent it already holds, in the same category or another; 415 `Error: '<name>' is not a valid torrent file.`. Every answer has no `Content-Type`.
 - The add to `torrents/info` gap: listed 0.4 to 96 ms after the add answered, over a dozen adds; once 759 ms, on a busy instance.
 - `torrents/delete`: 200 and empty, with `deleteFiles` true or false.
@@ -36,9 +37,10 @@ Not reached: a negative `eta` and a `ratio` of -1 need a peer to take a share pa
 ```
 BOWERBIRD_LIVE_QBITTORRENT_URL=http://127.0.0.1:34860 \
 BOWERBIRD_LIVE_QBITTORRENT_PASSWORD=… \
+BOWERBIRD_LIVE_QBITTORRENT_API_KEY=qbt_… \
 BOWERBIRD_LIVE_QBITTORRENT_SAVE_PATH=/downloads \
 BOWERBIRD_LIVE_QBITTORRENT_SAVE_PATH_HERE=/path/mounted/at/downloads \
-cargo test -p bowerbird-indexers --test live -- --ignored
+cargo test -p bowerbird-indexers --test qbittorrent_live -- --ignored
 ```
 
-It adds under the categories `bowerbird-live` and `bowerbird-live-other` and tries one wrong password. Never point it at a qBittorrent in use.
+It adds under the categories `bowerbird-live` and `bowerbird-live-other` and tries one wrong password and a few wrong keys. Never point it at a qBittorrent in use.

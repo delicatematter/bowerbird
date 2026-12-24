@@ -1158,7 +1158,8 @@ export function bitrateLabel(bitsPerSecond: number): string {
   return `${Number((bitsPerSecond / 1e6).toPrecision(3))} Mb/s`;
 }
 
-export const capitalized = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+/** qBittorrent keeps its small q. */
+export const capitalized = (words: string) => (words.startsWith(DOWNLOAD_CLIENT_NAME) ? words : words.charAt(0).toUpperCase() + words.slice(1));
 
 /**
  * An episode's name in the case its neighbors use: a name the source gave all in capitals ("THE LONG NIGHT") reads

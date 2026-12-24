@@ -6,7 +6,7 @@ import { clientFilled, isComplete, offerRows, offerSave, type OfferTyped } from 
 import type { ImportOffers, ListedAdapter } from "../src/types.ts";
 
 const OFFERS: ImportOffers = {
-  qbittorrent: { url: "http://qbittorrent:8080", username: "someone", from: ["radarr", "sonarr"] },
+  qbittorrent: { url: "http://qbittorrent:8080", username: "someone", has_key: false, from: ["radarr", "sonarr"] },
   prowlarr: { url: "http://prowlarr:9696", from: ["radarr"] },
   trackers: [
     { name: "Quay", url: "https://quay.example/torznab", path: "api", has_key: true, from: ["radarr"] },
