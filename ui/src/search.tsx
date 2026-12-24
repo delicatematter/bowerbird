@@ -9,7 +9,6 @@ import { AskAgain } from "./ask-again";
 import { Dialog } from "./form";
 import { FieldError } from "./fields";
 import { call, type OperationError } from "./api";
-import { MetadataLine } from "./attribution";
 import { wantNamed, type Saved } from "./notice";
 import { Help } from "./help";
 import {
@@ -312,7 +311,6 @@ export function SearchBar() {
           {asking && <p className="muted">Searching…</p>}
           {found.status === "failed" && <FoundFailed error={found.error} name={name} year={year} onPick={open_} />}
           {nothing && <p className="muted">Nothing found</p>}
-          <MetadataLine />
         </div>
       )}
       {adding && (

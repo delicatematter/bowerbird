@@ -321,7 +321,6 @@ h3,
 .explain-tags,
 .tooltip,
 .field-group legend .group-name,
-.attribution-line,
 .sign-in-form label,
 .sign-in-card .hint,
 .setup-steps,
@@ -4899,16 +4898,6 @@ table.account-list {
   font-weight: 600;
 }
 
-.attribution-line {
-  margin: var(--space-6) 0 0;
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--line-faint);
-}
-
-main .attribution-line {
-  margin-top: var(--space-10);
-}
-
 /* A source's logo at one width, so the credits start at one x. */
 .credit {
   display: grid;
@@ -4920,16 +4909,6 @@ main .attribution-line {
 .credit img {
   max-width: 100%;
   max-height: 2.5rem;
-}
-
-.attribution-notice {
-  display: block;
-}
-
-/* On a page they share a line where they fit. */
-main .attribution-notice {
-  display: inline-block;
-  margin-right: var(--space-7);
 }
 
 /* ---- Dialogs */

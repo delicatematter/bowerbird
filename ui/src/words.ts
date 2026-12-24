@@ -1942,7 +1942,7 @@ export type SourceKind = "films" | "shows";
 export const RELAYED: Record<SourceKind, MetadataSourceName> = { films: "tmdb", shows: "tvdb" };
 
 /** Whose data a source serves when it is not its own: a relay's, the one it passes for the kind. */
-export function upstreamOf(source: MetadataSourceName, kind: SourceKind): MetadataSourceName | undefined {
+function upstreamOf(source: MetadataSourceName, kind: SourceKind): MetadataSourceName | undefined {
   return source === "relay" ? RELAYED[kind] : undefined;
 }
 

@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call } from "../api";
-import { MetadataLine } from "../attribution";
 import { ButtonSecondary } from "../button";
 import { Empty, ErrorBox, Loading, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, type Loaded } from "../common";
 import { NotFound } from "../not-found";
@@ -76,32 +75,17 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     if (loaded.error.kind === "not_found") return <NotFound />;
     return <ErrorBox error={loaded.error} />;
   }
-  const { title } = loaded.value;
-  const credit = <MetadataLine kind={isShow(title.kind) ? "shows" : "films"} />;
-  if (title.removed) {
-    return (
-      <>
-        <Removed got={loaded.value} />
-        {credit}
-      </>
-    );
-  }
-  return <Opened key={titleId} got={loaded.value} credit={credit} />;
+  if (loaded.value.title.removed) return <Removed got={loaded.value} />;
+  return <Opened key={titleId} got={loaded.value} />;
 }
 
 /** Drawn once what its lines stand on is in too, so none moves as it comes. */
-function Opened({ got, credit }: { got: TitleGetOutput; credit: ReactNode }) {
+function Opened({ got }: { got: TitleGetOutput }) {
   const waits = [useChoices(), useMediaPaths(), useAttempt(got.title), useSearchPlan(got.title)].some((loaded) => loaded.status === "loading");
   // Once drawn it stays, whatever is read again.
   const drawn = useRef(false);
   drawn.current ||= !waits;
-  if (!drawn.current) return <Loading />;
-  return (
-    <>
-      <Drafted got={got} />
-      {credit}
-    </>
-  );
+  return drawn.current ? <Drafted got={got} /> : <Loading />;
 }
 
 /** Asked for again, it comes back with the files it left (BEHAVIORS.md 1.7). */

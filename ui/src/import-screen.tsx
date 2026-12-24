@@ -1,6 +1,5 @@
 // The one Import screen: setup's Import step and the Library's Import tab.
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { MetadataLine } from "./attribution";
 import { call, MAX_PAGE } from "./api";
 import { ButtonPrimary, ButtonSecondary } from "./button";
 import { Checkbox } from "./checkbox";
@@ -249,7 +248,6 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
               )}
             </div>
           )}
-          {(rows.length > 0 || (tab === "match" && !!also?.count)) && <MetadataLine />}
         </>
       )}
       {changing && (
