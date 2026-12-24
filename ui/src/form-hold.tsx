@@ -1,6 +1,7 @@
 // What a form's fields refuse holds its Save: a refusal drawn or known anywhere in a `FormHold` disables every
 // SaveButton and SubmitButton in it, so no page keeps count (design language rule 60).
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { afterPress } from "./press";
 import { refusalShows } from "./refusals";
 
 /** A wrong value says why once typing stops this long. */
@@ -65,12 +66,12 @@ export function useRefusal(refusal: string | undefined, typed: unknown): [string
   const first = useRef(now);
   useEffect(() => {
     if (now === first.current) return;
-    const timer = setTimeout(() => setPaused(true), PAUSE_MS);
+    const timer = setTimeout(() => afterPress(() => setPaused(true)), PAUSE_MS);
     return () => clearTimeout(timer);
   }, [now]);
   // From one input of the field to its next is not leaving it.
   const leave = (event: FocusEvent) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setLeft(true);
+    if (!event.currentTarget.contains(event.relatedTarget)) afterPress(() => setLeft(true));
   };
   return [refusalShows(refusal, { left, paused, tried }) ? refusal : undefined, leave];
 }

@@ -18,6 +18,7 @@ import { AskDelete } from "./delete";
 import { Modal } from "./modal";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
+import { afterPress } from "./press";
 import { refusalsIn, type Refusal } from "./refusals";
 import { SaveCancel, useSaving, type Before, type Saving } from "./save-cancel";
 import { at, withAt } from "./tree";
@@ -1357,9 +1358,9 @@ function AnyInput(props: { value: unknown; disabled: boolean; label: string; des
         onBlur={() => {
           try {
             props.onChange(JSON.parse(text));
-            setBad(false);
+            afterPress(() => setBad(false));
           } catch {
-            setBad(true);
+            afterPress(() => setBad(true));
           }
         }}
       />
