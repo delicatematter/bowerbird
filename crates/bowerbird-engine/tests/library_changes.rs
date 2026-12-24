@@ -3,17 +3,20 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::path::Path;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{LibraryId, MediaPathId};
+use bowerbird_core::plugin::{Container, ContainerReader, ReadFailure};
 use bowerbird_core::{Kind, Library, Mode, Nudge, PartState, PlacementRule, Tag};
 use bowerbird_engine::Plugins;
 use bowerbird_library::{LibraryConfig, LibraryScanInput};
 use common::{World, library};
 use serde_json::json;
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{Semaphore, broadcast, watch};
 
 /// Starts the worker over a Library of films, adds shows, and answers the first Media path scan
 /// that starts within `wait`.
@@ -189,46 +192,108 @@ async fn an_added_media_path_scanned_while_it_is_probed_is_scanned_once() {
     assert_eq!(next_scanned(&mut nudges).await, "more", "shows only once");
 }
 
-/// A Media path removed, by whatever changed the Library: what its scan listed goes at once, and a
-/// scan of it still waiting is canceled.
+/// A Media path removed, by whatever changed the Library: what its scan listed goes at once.
 #[tokio::test(start_paused = true)]
-async fn a_removed_media_path_takes_its_listed_files_and_its_waiting_scan() {
+async fn a_removed_media_path_takes_its_listed_files() {
     let world = World::new();
     let [films, more] = ["films", "more"].map(|name| world.path(name));
-    let film = more.join("Heat (1995)");
-    std::fs::create_dir_all(&film).unwrap();
-    std::fs::write(film.join("Heat (1995).mkv"), "a film").unwrap();
-    let count = |sql: &'static str| {
-        let read = move |c: &mut rusqlite::Connection| {
-            Ok(c.query_row(sql, [], |row| row.get::<_, i64>(0))?)
-        };
-        world.store.call(read)
-    };
+    write_film(&more);
     let one = library(&[("films", films.clone())]);
-    let both = library(&[("films", films), ("more", more)]);
-    let (config, receiver) = watch::channel(both.clone());
+    let (config, receiver) = watch::channel(one.clone());
     let library_config = LibraryConfig::new(receiver);
     let engine = world.engine_in(world.settings(), world.plugins(), library_config);
-    let waiting = LibraryScanInput {
-        media_path_id: Some(MediaPathId::new("more")),
-        ..LibraryScanInput::default()
-    };
-    engine.queue_scans(waiting, "ada").await.unwrap();
-    config.send_replace(one.clone());
-    engine.start();
-    const OPEN: &str = "SELECT count(*) FROM task
-        WHERE json_extract(body, '$.state') IN ('queued', 'running')";
-    while count(OPEN).await.unwrap() > 0 {}
-    let canceled = "SELECT count(*) FROM task WHERE json_extract(body, '$.state') = 'canceled'";
-    assert_eq!(count(canceled).await.unwrap(), 1, "its waiting scan");
-
     let mut nudges = world.bus.subscribe_nudges();
-    config.send_replace(both);
+    engine.start();
+    config.send_replace(library(&[("films", films), ("more", more)]));
     assert_eq!(next_scanned(&mut nudges).await, "more");
     const LISTED: &str = "SELECT count(*) FROM library_unmatched";
-    assert_eq!(count(LISTED).await.unwrap(), 1);
+    assert_eq!(count(&world, LISTED).await, 1);
 
     config.send_replace(one);
     assert_eq!(next_scanned(&mut nudges).await, "more", "pages read again");
-    assert_eq!(count(LISTED).await.unwrap(), 0);
+    assert_eq!(count(&world, LISTED).await, 0);
+}
+
+#[allow(clippy::unwrap_used, reason = "test helper")]
+fn write_film(media_path: &Path) {
+    let film = media_path.join("Heat (1995)");
+    std::fs::create_dir_all(&film).unwrap();
+    std::fs::write(film.join("Heat (1995).mkv"), "a film").unwrap();
+}
+
+#[allow(clippy::unwrap_used, reason = "test helper")]
+async fn count(world: &World, sql: &'static str) -> i64 {
+    let read = move |c: &mut rusqlite::Connection| Ok(c.query_row(sql, [], |row| row.get(0))?);
+    world.store.call(read).await.unwrap()
+}
+
+/// Holds every read until it is given a permit.
+struct Held {
+    began: Arc<Semaphore>,
+    end: Arc<Semaphore>,
+}
+
+impl ContainerReader for Held {
+    fn read<'a>(
+        &'a self,
+        _: &'a Path,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>> {
+        Box::pin(async {
+            self.began.add_permits(1);
+            let _end = self.end.acquire().await;
+            Ok(None)
+        })
+    }
+}
+
+/// The scans of removed Media paths: one that waits is canceled, and those that run end as done, not
+/// failed. The clock is real, since a paused one gives a held scan up as quiet.
+#[tokio::test]
+async fn a_removed_media_paths_scans_are_canceled_or_end_as_done() {
+    /// One more than run at once (`SCANS`), so the last waits.
+    const REMOVED: [&str; 9] = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    let world = World::new();
+    let mut media_paths = vec![("films", world.path("films"))];
+    let one = library(&media_paths);
+    for id in REMOVED {
+        write_film(&world.path(id));
+        media_paths.push((id, world.path(id)));
+    }
+    let (config, receiver) = watch::channel(library(&media_paths));
+    let [began, end] = [(); 2].map(|()| Arc::new(Semaphore::new(0)));
+    let plugins = Plugins {
+        container_reader: Arc::new(Held {
+            began: began.clone(),
+            end: end.clone(),
+        }),
+        ..world.plugins()
+    };
+    let engine = world.engine_in(world.settings(), plugins, LibraryConfig::new(receiver));
+    for id in REMOVED {
+        let scan = LibraryScanInput {
+            media_path_id: Some(MediaPathId::new(id)),
+            ..LibraryScanInput::default()
+        };
+        engine.queue_scans(scan, "ada").await.unwrap();
+    }
+    engine.start();
+    let ended = async |state: &'static str, wanted| {
+        let sql = match state {
+            "canceled" => {
+                "SELECT count(*) FROM task WHERE json_extract(body, '$.state') = 'canceled'"
+            }
+            _ => "SELECT count(*) FROM task WHERE json_extract(body, '$.state') = 'done'",
+        };
+        let reached = async { while count(&world, sql).await != wanted {} };
+        let reached = tokio::time::timeout(Duration::from_secs(10), reached).await;
+        assert!(reached.is_ok(), "{state}: {}", count(&world, sql).await);
+    };
+    let running = began.acquire_many(8);
+    let running = tokio::time::timeout(Duration::from_secs(10), running).await;
+    assert!(running.is_ok(), "8 scans read");
+
+    config.send_replace(one);
+    ended("canceled", 1).await;
+    end.add_permits(REMOVED.len());
+    ended("done", 8).await;
 }
