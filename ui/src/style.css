@@ -3406,6 +3406,15 @@ table:not(.rows) > tbody > tr:is(.current, .recommended) .tag {
   background: transparent;
 }
 
+table:not(.rows) > tbody > tr.current > .row-actions button {
+  border-color: var(--tag-line-filled);
+  background: transparent;
+}
+
+table:not(.rows) > tbody > tr.current > .row-actions button:hover:not(:disabled) {
+  background: var(--tag-line-filled);
+}
+
 /* Ruled out or not in play; a bad value keeps its tone. */
 table:not(.rows) > tbody > tr:is(.off, .episode-off) > :not(.tone-bad),
 table:not(.rows) > tbody > tr:is(.off, .episode-off) .tag:not(.tone-bad) {
@@ -5654,7 +5663,7 @@ li.skipped .setup-step-word {
 }
 
 /* The Trackers added stand apart from the form for the next one. */
-.onboarding table + .settings-form {
+.onboarding table + :is(table, .settings-form) {
   margin-top: var(--space-6);
 }
 

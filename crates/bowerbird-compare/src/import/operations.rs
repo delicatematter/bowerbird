@@ -25,6 +25,7 @@ use crate::import::import_item::{
 use crate::import::import_source::ImportSource;
 use crate::import::library_compared::{BroughtIn, LibraryCompared, brought, library_compared};
 use crate::import::monitored::SourceItem;
+use crate::import::offered::ImportOffers;
 use crate::import::root_folder::{self, RootFolderFound, RootFolders};
 use crate::import::source_profile::{self, Confirmed, ProfileMapped, SourceProfile};
 use crate::import::unseen::{FolderLooked, Looked, Read, Tried, UnseenFolder};
@@ -294,6 +295,9 @@ pub struct ImportState {
     pub waits_for_path: bool,
     /// `import_get` alone: what setup's last run read of each, with the Profiles kept since.
     pub found: Option<ImportFound>,
+    /// `import_get` in setup alone: the download client and Trackers Radarr and Sonarr use, to
+    /// offer to the person.
+    pub offers: Option<ImportOffers>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
     /// Why the run stopped short, its message led by the input field to fix.
@@ -1028,13 +1032,32 @@ impl Shared {
 
     /// Every source's films or shows, counted before the slow part.
     async fn list(&self, sources: Vec<Source>) -> Result<Vec<(Source, Listed)>, OperationError> {
+        let in_setup = self.in_setup().await?;
         let mut listed = Vec::new();
         for source in self.with_kept(sources).await? {
             let holds = source.arr.list().await?;
+            if in_setup {
+                self.keep_offered(&source.arr).await;
+            }
             listed.push((source, holds));
         }
         self.count(&listed).await;
         Ok(listed)
+    }
+
+    /// Keeps the download client and Trackers the source uses. The import goes on without them.
+    async fn keep_offered(&self, arr: &Arr) {
+        let source = arr.source();
+        let kept = match arr.offered().await {
+            Ok(offered) => {
+                let keep = move |connection: &mut _| offered.keep(connection, source);
+                self.store.call(keep).await.map_err(OperationError::from)
+            }
+            Err(failed) => Err(failed),
+        };
+        if let Err(error) = kept {
+            tracing::warn!(%error, "reading the download client and indexers failed");
+        }
     }
 
     /// Counts the films and shows listed, before the slow part.
@@ -1363,7 +1386,9 @@ impl Operation for ImportGet {
     const DESCRIPTION: &'static str = "The import running, or the last one since Bowerbird \
         started: its counts, what it did and why it stopped, if it did. `brought`: films and \
         shows in the Library from Radarr and Sonarr. `compared`: what is missing here; look at it \
-        before the first Tracker, which starts a search for all of it.";
+        before the first Tracker, which starts a search for all of it. `offers`, in setup: the \
+        qBittorrent, Prowlarr and Torznab indexers they use, to save with settings_save once the \
+        person agrees and gives the password or key.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ImportState;
@@ -1373,6 +1398,10 @@ impl Operation for ImportGet {
         let kept = self.0.store.call(|connection| brought(connection)).await?;
         state.brought = state.brought.or_more(kept);
         state.found = self.0.found().await?;
+        if self.0.in_setup().await? {
+            let read = |connection: &mut _| ImportOffers::kept(connection);
+            state.offers = Some(self.0.store.call(read).await?);
+        }
         if let Some(library) = self.0.library_config.library()
             && !state.running
         {

@@ -32,6 +32,9 @@ const FLOW: Film = ("Flow (2024)", 7);
 /// Ends the name of a film Radarr keeps in `/data/copies`, its folder named without it.
 const COPY: &str = " copy";
 
+/// What Radarr and Sonarr give in place of a password or a key.
+const MASK: &str = "********";
+
 struct World {
     dir: tempfile::TempDir,
     store: Store,
@@ -223,6 +226,18 @@ fn answer(films: &[Film], shows: &[Film], call: &Call) -> Answer {
             let path = format!("/data/tv/{name}/Season 1/S01E01.mkv");
             json!([{"id": 1, "path": path, "size": bytes}])
         }),
+        "downloadclient" => json!([{"implementation": "QBittorrent", "enable": true, "fields": [
+            {"name": "host", "value": "qbittorrent"}, {"name": "port", "value": 8080},
+            {"name": "username", "value": "someone"}, {"name": "password", "value": MASK},
+        ]}]),
+        // Sonarr's answer cannot be read.
+        "indexer" if call.path.starts_with("/sonarr/") => json!({}),
+        "indexer" => json!([{"name": "Quay", "implementation": "Torznab", "enableRss": true,
+            "fields": [
+                {"name": "baseUrl", "value": "https://quay.example"},
+                {"name": "apiKey", "value": MASK},
+            ],
+        }]),
         _ => json!([]),
     };
     Answer::Made(Json(body).into_response())
@@ -498,10 +513,11 @@ async fn an_import_after_setup_asks_about_no_folder() {
         (&state["unseen"], &state["counts"]["files_outside"]),
         (&json!([]), &json!(2))
     );
+    assert_eq!(state["offers"], Value::Null);
 }
 
 /// A restart keeps the wait: the folders, their suggestions, what was answered and what was only
-/// typed. The import then goes on without asking Radarr or Sonarr again, and once all of it is
+/// typed. It keeps the download client and Trackers to offer, also from one source alone. The import then goes on without asking Radarr or Sonarr again, and once all of it is
 /// in, no restart runs it again.
 #[tokio::test]
 async fn a_restart_keeps_what_an_import_waits_for_and_what_was_typed() {
@@ -519,7 +535,15 @@ async fn a_restart_keeps_what_an_import_waits_for_and_what_was_typed() {
     let untouched = |folder: &str| json!([folder, null, false]);
     let all = ["/data/copies", "/data/movies", "/data/tv"].map(untouched);
     assert_eq!(folders(&waits), all);
+    let offers = json!({
+        "qbittorrent": {"url": "http://qbittorrent:8080", "username": "someone", "from": ["radarr"]},
+        "prowlarr": null,
+        "trackers": [{"name": "Quay", "url": "https://quay.example", "path": "api",
+            "has_key": true, "from": ["radarr"]}],
+    });
+    assert_eq!(waits["offers"], offers);
     let state = world.restart().await;
+    assert_eq!(state["offers"], offers);
     assert_eq!(state["unseen"], waits["unseen"], "suggestions too");
     assert_eq!(
         (&state["counts"]["films"], &state["counts"]["shows"]),

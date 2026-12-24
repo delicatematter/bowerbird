@@ -62,7 +62,7 @@ export function ClientHead(props: ClientHeadProps) {
 }
 
 /** `ClientHead` for a page that already reads the client's state, so it asks the client once. */
-export function ClientHeadOf({ title, shown, section }: ClientHeadProps & { shown: ReturnType<typeof useClientState> }) {
+export function ClientHeadOf({ title, shown, section, aside }: ClientHeadProps & { shown: ReturnType<typeof useClientState>; aside?: ReactNode }) {
   const draft = useDraft();
   // Any Secret: the password is the only one on either page, and a custom name is keyed by that name.
   const edited = Object.keys(draft.settings).some(isClientKey) || Object.keys(draft.secrets).length > 0;
@@ -107,6 +107,7 @@ export function ClientHeadOf({ title, shown, section }: ClientHeadProps & { show
               {title} <span className="type-body tone-info">{pill}</span>
             </>
           }
+          add={aside}
         />
       ) : (
         <PageHead title={title} summary={pill} actions={button} />

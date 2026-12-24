@@ -133,18 +133,18 @@ const APART = ["server", "matching"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. */
 /** `after`: rows that are no setting, drawn after `only`'s in its group. */
-export function SettingValues({ page, only, title, add, after }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode }) {
+export function SettingValues({ page, only, title, add, after, given }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode; given?: Access["given"] }) {
   if (HOMES[page].settings.length === 0) return null;
-  return <Values page={page} only={only} title={title} add={add} after={after} />;
+  return <Values page={page} only={only} title={title} add={add} after={after} given={given} />;
 }
 
 /** Just the settings `only`, as rows of a panel around them. `together`: each has to be given, as they are saved whole. */
-export function SettingRows({ page, only, together }: { page: SettingsPage; only: string[]; together?: boolean }) {
+export function SettingRows({ page, only, together, given }: { page: SettingsPage; only: string[]; together?: boolean; given?: Access["given"] }) {
   const loaded = useSettings();
   const draft = useDraft();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const access = settingsAccess(loaded.value, draft, page);
+  const access = { ...settingsAccess(loaded.value, draft, page), given };
   if (together) access.given = (key) => [draft.secrets[key], access.read(key).value].some((value) => value != null && value !== "");
   return only.flatMap((key) => {
     const field = fieldAt(loaded.value.fields, key);
@@ -163,7 +163,7 @@ function useLanding(ready: boolean) {
   }, [ready, landing]);
 }
 
-function Values({ page, only, title, add, after }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode }) {
+function Values({ page, only, title, add, after, given }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode; given?: Access["given"] }) {
   const loaded = useSettings();
   const draft = useDraft();
   const library = useLibraryConfig();
@@ -175,7 +175,7 @@ function Values({ page, only, title, add, after }: { page: SettingsPage; only?: 
   if (only) {
     return (
       <SettingsGroup title={title} add={add}>
-        <SettingRows page={page} only={only} />
+        <SettingRows page={page} only={only} given={given} />
         {after}
       </SettingsGroup>
     );

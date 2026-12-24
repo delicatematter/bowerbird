@@ -6,6 +6,7 @@ mod import_item;
 mod import_source;
 mod library_compared;
 mod monitored;
+mod offered;
 mod operations;
 mod root_folder;
 mod source_profile;
@@ -21,6 +22,7 @@ pub use library_compared::{BroughtIn, LibraryCompared, MediaPathCompared};
 pub use monitored::{
     EpisodeMonitoring, FileCutoff, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
 };
+pub use offered::{ClientOffer, ImportOffers, ProwlarrOffer, TrackerOffer};
 pub use operations::{ImportFound, ImportInput, ImportState, Importer, SourceFound, register};
 pub use source_profile::{ProfileMapped, rename_profile};
 pub use unseen::{FolderLooked, UnseenFolder};

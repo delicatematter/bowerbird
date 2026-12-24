@@ -1,12 +1,16 @@
 // Setup's Download client and Trackers step: Next saves what both halves hold, then tests them.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { AddressCell } from "../address-cell";
 import { call } from "../api";
 import { BinButton } from "../bin";
-import { ErrorBox, announceChange, toOperationError } from "../common";
-import { DraftProvider, SaveBar, SecretNamesUnder, useDraft } from "../fields";
+import { ButtonSecondary } from "../button";
+import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
+import { ErrorBox, Loading, announceChange, toOperationError, useLoad } from "../common";
+import { DraftProvider, SaveBar, SecretNamesUnder, useDraft, useSecretList } from "../fields";
 import { Refusals } from "../form";
 import { Help, HintScope } from "../help";
 import { hardlinkRefusals } from "../hardlink-check";
+import { TORZNAB, clientFilled, offerRows, offeredTracker, sourcesWords, type OfferRow } from "../import-offers";
 import { useKeyColumn } from "../key-column";
 import { enterStays } from "../modal";
 import { ListHead } from "../page-head";
@@ -14,13 +18,15 @@ import { PICKED_PROWLARR, PROWLARR, PROWLARR_KEYS, throughProwlarr } from "../pr
 import { useSaving } from "../save-cancel";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
+import { idsWithSecrets, newTrackerId } from "../tracker-add";
 import { trackersFailing } from "../tracker-confirm";
-import { Named, useNames, useTrackerList } from "../tracker-names";
+import { Named, useAdapterList, useNames, useTrackerList } from "../tracker-names";
 import { at } from "../tree";
-import type { ConfigListOutput, DownloadListOutput, FeedListOutput, IndexerTestOutput, TrackerListOutput } from "../types";
+import type { ClientOffer, ConfigListOutput, DownloadListOutput, FeedListOutput, ImportOffers, IndexerTestOutput, TrackerListOutput } from "../types";
 import { shownError, trackerOn, trackerState } from "../words";
 import { ClientHeadOf, type useClientState } from "./Downloads";
 import { HardlinkChecks, useHardlinks } from "./HardlinkChecks";
+import { importRunChanged, loadImport } from "./ImportStep";
 import { RemoveItem, SettingValues, useSettings } from "./SettingsBlocks";
 import { NewSite, TrackerTest } from "./TrackerPage";
 import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
@@ -96,14 +102,22 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
     setFailing([]);
     return (await clientWorks()) && (await trackersWork());
   };
+  const settings = useSettings();
+  const imported = useLoad("import_get", loadImport, importRunChanged);
+  const offers = imported.status === "ready" ? imported.value.offers : undefined;
+  const filled = settings.status === "ready" ? clientFilled(offers, settings.value.values) : undefined;
   const set = (shown !== undefined && shown.client !== "off") || trackers > 0 || typed.client || typed.tracker;
   return (
     <>
+      {settings.status === "loading" || imported.status === "loading" ? (
+        <Loading />
+      ) : (
+        <DraftProvider inHead onSaved={() => undefined} suggested={filled}>
+          <Client shown={shown} half={client} onTyped={(client) => edited({ client })} offer={filled && offers?.qbittorrent} />
+        </DraftProvider>
+      )}
       <DraftProvider inHead onSaved={() => undefined}>
-        <Client shown={shown} half={client} onTyped={(client) => edited({ client })} />
-      </DraftProvider>
-      <DraftProvider inHead onSaved={() => undefined}>
-        <Trackers half={tracker} onTyped={(tracker) => edited({ tracker })} />
+        <Trackers half={tracker} onTyped={(tracker) => edited({ tracker })} offers={offers} loading={imported.status === "loading"} />
       </DraftProvider>
       {/* After both forms: it comes with Next, and moves neither (rule 34). */}
       <HardlinkChecks refusals={ready ? hardlinks.refusals : []} />
@@ -128,34 +142,51 @@ export function ClientAndTrackersStep({ shown, onNext, skip }: { shown: ReturnTy
 
 const SAVE_PATH = "qbittorrent.save_path";
 
-/** Settings > Downloads' address and sign-in fields. */
-function Client({ shown, half, onTyped }: { shown: ReturnType<typeof useClientState>; half: RefObject<Half>; onTyped: (typed: boolean) => void }) {
+const URL_KEY = "qbittorrent.url";
+const USERNAME = "qbittorrent.username";
+const PASSWORD = "qbittorrent.password";
+
+/** Settings > Downloads' address and sign-in fields. `offer`: what they were filled in with. */
+function Client({ shown, half, onTyped, offer }: { shown: ReturnType<typeof useClientState>; half: RefObject<Half>; onTyped: (typed: boolean) => void; offer?: ClientOffer | null }) {
   const draft = useDraft();
   const form = useRef<HTMLFormElement>(null);
   // The fields are Settings > Downloads' own, drawn once settings load.
-  const drawn = useSettings().status === "ready";
+  const settings = useSettings();
+  const drawn = settings.status === "ready";
   useEffect(() => {
     if (drawn) form.current?.querySelector("input")?.focus();
   }, [drawn]);
   const typed = draft.changes > 0;
   half.current = { typed, save: draft.save };
   useEffect(() => onTyped(typed), [typed]);
+  // Kept once filled in, saved too: a Reset, an edit or Next moves nothing (rule 34). Another address saved elsewhere ends it.
+  const [filledIn, setFilledIn] = useState<ClientOffer>();
+  if (offer && !filledIn && draft.settings[URL_KEY] === offer.url) setFilledIn(offer);
+  const saved = settings.status === "ready" ? at(settings.value.values, URL_KEY) : undefined;
+  const from = filledIn && (saved ?? filledIn.url) === filledIn.url ? filledIn.from : undefined;
+  // Radarr and Sonarr never give it. Its `*` stays; it is refused only beside a user name, and like any
+  // refusal that goes once nothing is wrong (rule 60): a client that asks no sign-in has neither.
+  const given = (key: string) => (from && key === PASSWORD ? !!draft.secrets[PASSWORD] || !draft.settings[USERNAME] : undefined);
   // Drawn once refused, and kept while it is answered: with none set, qBittorrent's own may be in a Media path.
   const refused = draft.errors.some((error) => error.field === SAVE_PATH);
   const [asksFolder, setAsksFolder] = useState(false);
   if (refused && !asksFolder) setAsksFolder(true);
   return (
     <form noValidate onKeyDown={enterStays} onSubmit={(event) => event.preventDefault()} ref={form}>
-      <ClientHeadOf title="Download client" shown={shown} section />
-      <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.username", "qbittorrent.password", ...(asksFolder ? [SAVE_PATH] : [])]} />
+      <ClientHeadOf title="Download client" shown={shown} section aside={from && <span className="muted">From {sourcesWords(from)}</span>} />
+      <SettingValues page="downloads" only={[URL_KEY, USERNAME, PASSWORD, ...(asksFolder ? [SAVE_PATH] : [])]} given={given} />
       {/* A client that does not answer says so above already. */}
       {!(shown?.error && draft.failed?.kind === "unavailable") && <Refusals />}
     </form>
   );
 }
 
-/** Each Tracker saved, with its state, then Settings > Trackers' Site form. Add saves what it holds and empties it. */
-function Trackers({ half, onTyped }: { half: RefObject<Half>; onTyped: (typed: boolean) => void }) {
+/** The offers a person dismissed: a reload keeps them away. */
+const DISMISSED = "bowerbird.setup.dismissed_offers";
+const dismissedOffers = (): string[] => JSON.parse(sessionStorage.getItem(DISMISSED) ?? "[]") as string[];
+
+/** Each Tracker saved, with its state, those Radarr and Sonarr use, then Settings > Trackers' Site form. Add saves what it holds and empties it. */
+function Trackers({ half, onTyped, offers, loading }: { half: RefObject<Half>; onTyped: (typed: boolean) => void; offers?: ImportOffers | null; loading: boolean }) {
   const listed = useTrackerList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
@@ -169,10 +200,46 @@ function Trackers({ half, onTyped }: { half: RefObject<Half>; onTyped: (typed: b
   useEffect(() => onTyped(typed), [typed]);
   const saved = configured.status === "ready" ? (configured.value.kinds[0]?.items ?? []) : [];
   const item = draft.items[`tracker/${picked ?? ""}`]?.item;
+  const settings = useSettings();
+  const secrets = useSecretList();
+  const adapters = useAdapterList();
+  const [dismissed, setDismissed] = useState(dismissedOffers);
+  /** The offer the Site form holds. */
+  const [filled, setFilled] = useState<OfferRow>();
+  const values = settings.status === "ready" ? settings.value.values : undefined;
+  const offered = values && configured.status === "ready" ? offerRows(offers, values, saved.map((file) => file.item), dismissed) : [];
+  const torznab = adapters.status === "ready" ? adapters.value.adapters.find((one) => one.id === TORZNAB) : undefined;
+  const pick = (id: string | undefined) => {
+    setPicked(id);
+    if (id === undefined) setFilled(undefined);
+  };
+  const fill = (row: OfferRow) => {
+    clear();
+    setFilled(row);
+    if (!row.tracker) {
+      draft.setSetting(PROWLARR_KEYS[0], row.url, at(values, PROWLARR_KEYS[0]));
+      setPicked(PICKED_PROWLARR);
+    } else if (torznab && secrets.status === "ready") {
+      const id = newTrackerId(row.name, TORZNAB, [...saved.map((file) => file.id), ...idsWithSecrets(secrets.value.secrets.map((secret) => secret.name))]);
+      draft.setItem("tracker", id, offeredTracker(row.tracker, torznab), undefined);
+      setPicked(id);
+    }
+  };
+  /** Added or dismissed: an address corrected before Add no longer matches its offer. */
+  const drop = (row: OfferRow) => {
+    const now = [...dismissed, row.key];
+    sessionStorage.setItem(DISMISSED, JSON.stringify(now));
+    setDismissed(now);
+  };
+  const dismiss = (row: OfferRow) => {
+    if (filled?.key === row.key) clear();
+    drop(row);
+  };
   const add = async () => {
     const name = picked === PICKED_PROWLARR ? PROWLARR : String(at(item, "name") ?? names.adapter(String(at(item, "adapter"))));
     if (!(await draft.save())) return false;
-    setPicked(undefined);
+    if (filled) drop(filled);
+    pick(undefined);
     return { name };
   };
   half.current = { typed, save: async () => !!(await add()) };
@@ -180,7 +247,7 @@ function Trackers({ half, onTyped }: { half: RefObject<Half>; onTyped: (typed: b
     if (picked === PICKED_PROWLARR) for (const key of PROWLARR_KEYS) draft.setSetting(key, undefined, undefined);
     else if (picked !== undefined) draft.setItem("tracker", picked, null, null);
     for (const secret of Object.keys(draft.secrets)) draft.setSecret(secret, undefined);
-    setPicked(undefined);
+    pick(undefined);
   };
   return (
     <form ref={form} noValidate onKeyDown={enterStays} onSubmit={(event) => event.preventDefault()}>
@@ -227,10 +294,40 @@ function Trackers({ half, onTyped }: { half: RefObject<Half>; onTyped: (typed: b
           </tbody>
         </table>
       )}
+      {loading && <Loading />}
+      {offered.length > 0 && (
+        <ColumnTable columns={CONNECTION_COLUMNS} className="stack">
+          <thead>
+            <TableRow rowStyle="head">
+              <th>Name</th>
+              <th>Address</th>
+              <th>Found In</th>
+              <th />
+            </TableRow>
+          </thead>
+          <tbody>
+            {offered.map((row) => (
+              <TableRow rowStyle={filled?.key === row.key ? "current" : "plain"} key={row.key}>
+                <td className="row-name">{row.name}</td>
+                <AddressCell url={row.url} />
+                <td data-label="Found In">{sourcesWords(row.from)}</td>
+                <td className="row-actions">
+                  <ButtonSecondary label={`Fill in ${row.name}`} disabled={draft.saving || filled?.key === row.key || (row.tracker && (!torznab || secrets.status !== "ready"))} onClick={() => fill(row)}>
+                    Fill in
+                  </ButtonSecondary>{" "}
+                  <ButtonSecondary label={`Dismiss ${row.name}`} disabled={draft.saving} onClick={() => dismiss(row)}>
+                    Dismiss
+                  </ButtonSecondary>
+                </td>
+              </TableRow>
+            ))}
+          </tbody>
+        </ColumnTable>
+      )}
       <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>
         <HintScope value="tracker.">
           <div className="panel settings-form">
-            <NewSite picked={picked} onPick={setPicked} />
+            <NewSite picked={picked} onPick={pick} keyed={filled?.tracker?.has_key} onAdapter={() => setFilled(undefined)} />
           </div>
         </HintScope>
       </SecretNamesUnder>

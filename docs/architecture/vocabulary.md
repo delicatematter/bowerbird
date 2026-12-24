@@ -573,6 +573,7 @@ What Radarr and Sonarr hold, brought over once, or every hour in Shadow. Crate `
 | Skip reason | `SkipReason`, `SkippedItem` | `skipped`, `skipped_by`, `no_ids`, `removed`, `files_elsewhere`, `unmonitored`, `nothing_wanted`, `ended`, `locked` | Why a run left a film or show out, kept per item in `import_get`. Not the Part state `skipped`. |
 | Root folder | `SourceItem::root_folder`, `RootFolders`, `RootFolderFound` | `root_folders`, `radarr_root_folders`, `sonarr_root_folders` | The folder an Import source keeps a film or show under, as that source sees it. Not a Media path. |
 | Unseen folder | `UnseenFolder`, `unseen::Looked`, `FolderLooked`, `FolderAnswer` | `unseen`, `suggested`, `import_folder_check`, `import_rescan`, `import_unseen_folder`, `import_waiting` | In setup, an Import source's folder none of whose files are found here. The Import waits until a person says where it is here, or leaves it out. The page's Next sends the answers. |
+| Import offer | `ImportOffers`, `Offered`, `offerRows` | `offers`, `import_offered` | The qBittorrent, Prowlarr or Torznab indexer an Import source uses, offered in setup for a person to save, without its password or key. |
 | Source profile | `SourceProfile`, `ProfileMapped`, `SourceItem::quality_profile` | `profiles`, `radarr_profiles`, `sonarr_profiles`, `import_profile` | An Import source's quality profile, and the Profile its items take. |
 | Outside every Media path | `MediaPaths::locate` | `outside`, `files_outside` | A file an Import source holds under no Media path. It is counted, never adopted. |
 

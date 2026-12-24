@@ -1,5 +1,6 @@
 // A few routes do not need a router library: the path, history.pushState and popstate.
 import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { leaveGuards } from "./leave-guards";
 import { loadsNewUi } from "./newer-ui";
 
 const CHANGE = "bowerbird:navigate";
@@ -7,12 +8,8 @@ const CHANGE = "bowerbird:navigate";
 // Ours: the browser restores before a page has drawn what it had.
 history.scrollRestoration = "manual";
 
-/**
- * Asked before leaving by a link or Back: false stays, and `go` leaves later, as asked. One at a time, set by a page with
- * unsaved changes.
- */
-type LeaveGuard = (go: () => void) => boolean;
-let leaving: LeaveGuard | null = null;
+/** Asked before leaving by a link or Back. */
+const leaving = leaveGuards();
 /** The open dialog's close: Back closes it instead of leaving the page. */
 let closing: (() => void) | null = null;
 /** The next popstate is a `go` the guard let through. */
@@ -25,7 +22,7 @@ const running = document.querySelector('script[src^="/assets/"]')?.getAttribute(
 /** Loads the address just moved to from the server, when that has a newer UI. */
 function reloaded(): boolean {
   // `leaving` is still set when a person chose to leave without saving: a reload would make the browser ask again.
-  if (!loadsNewUi(running, leaving !== null || carrying)) return false;
+  if (!loadsNewUi(running, leaving.any() || carrying)) return false;
   location.reload();
   return true;
 }
@@ -35,7 +32,7 @@ function reloaded(): boolean {
 window.addEventListener("popstate", (event) => {
   if (passing) {
     passing = false;
-  } else if (closing || (leaving && !leaving(() => ((passing = true), history.back())))) {
+  } else if (closing || !leaving.ask(() => ((passing = true), history.back()))) {
     event.stopImmediatePropagation();
     history.pushState(null, "", shown);
     closing?.();
@@ -45,12 +42,7 @@ window.addEventListener("popstate", (event) => {
   if (reloaded()) event.stopImmediatePropagation();
 });
 
-/** Returns the guard it replaced, so a form inside a page can put the page's back. */
-export function setLeaveGuard(guard: LeaveGuard | null): LeaveGuard | null {
-  const before = leaving;
-  leaving = guard;
-  return before;
-}
+export const addLeaveGuard = leaving.add;
 
 /** Returns the close it replaced, to put back when this dialog goes. */
 export function setBackCloses(close: (() => void) | null): (() => void) | null {
@@ -70,7 +62,7 @@ export function useCarried(carried: boolean) {
 }
 
 export function navigate(to: string) {
-  if (leaving && !leaving(() => go(to))) return;
+  if (!leaving.ask(() => go(to))) return;
   go(to);
 }
 

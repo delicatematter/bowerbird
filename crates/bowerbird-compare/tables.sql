@@ -112,3 +112,10 @@ CREATE TABLE IF NOT EXISTS import_waiting_item (
     body TEXT NOT NULL CHECK (json_valid(body)),
     PRIMARY KEY (source, position)
 ) STRICT;
+
+-- The download client and Trackers a source uses, as setup's last Import read them; `body` is its
+-- `Offered`. It has no password or key field; an address is as the source holds it.
+CREATE TABLE IF NOT EXISTS import_offered (
+    source TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;

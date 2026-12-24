@@ -40,6 +40,13 @@ A run lists each source's films and shows, then takes them one at a time through
 **Cost:** setup's run holds every item in memory.
 **Revisit if:** people move their disks after setup and ask for the same help.
 
+### Setup offers their download client and Trackers, without the keys
+**Chose:** a run in setup also reads each source's `downloadclient` and `indexer` lists. It keeps the first qBittorrent and the Torznab indexers that are on (`import_offered`, one row per source), and `import_get` gives them as `offers` until setup ends. Several numbered addresses on one host, or a name ending in `(Prowlarr)`, are one Prowlarr.
+**Over:** importing them; storing a key where an older version sends one.
+**Because:** both apps answer a password or key as `********`, so a person has to type it anyway. The category is left out: with theirs, Bowerbird would manage their downloads. Neither gives a save path.
+**Cost:** two more calls per source. When one fails, nothing is offered from that source and the import goes on.
+**Revisit if:** they give the keys to a client they trust.
+
 ### Setup's run is kept in the store once it has read its sources
 **Chose:** a run in setup writes what it read (`import_waiting`, and `import_waiting_item` with a row per film or show) before it looks on disk, and deletes it when all of it is in. A start goes on with it (`Importer::resume`): it looks on disk again, then waits or brings the rest in. What a person typed and has not confirmed is kept with it (`import_rescan` with `draft`).
 **Over:** asking for the addresses and keys again; keeping the keys; keeping the folders found, which the disk may contradict by then.
