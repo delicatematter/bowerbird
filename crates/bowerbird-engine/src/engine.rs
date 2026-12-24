@@ -3025,27 +3025,37 @@ impl Engine {
     }
 
     /// Starts a Job for each group [`search_now`] gives, now. Not an ask: it ends no
-    /// Feed's wait and keeps a person's picks and stops.
-    pub(crate) async fn search_title_once(&self, title_id: TitleId) -> Result<(), OperationError> {
+    /// Feed's wait and keeps a person's picks and stops. Answers the searches of
+    /// [`search_choices`], which the Task owes from then on, so a restart loses none.
+    async fn search_title_once(
+        &self,
+        task_id: &TaskId,
+        title_id: TitleId,
+    ) -> Result<Vec<OwedSearch>, OperationError> {
         if self.not_searched(&title_id).await?.is_some() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let profiles = self.inner.plugins.profiles.clone();
-        let started = self
+        let indexers = (self.inner.plugins.indexers)();
+        let task_id = task_id.clone();
+        let (started, owed) = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let title = want::title(&transaction, &title_id)?;
-                let groups = search_now(&transaction, &profiles, &title)?;
-                job::ask_every(&transaction, &title.id)?;
-                let started = job::start_in(&transaction, &title.id, &groups, &[], None)?;
+                let choices = search_choices(&transaction, &profiles, &title)?;
+                let owed = owed_choices(choices, &indexers, &title);
+                if !owed.is_empty() {
+                    task::set_owed(&transaction, &task_id, owed.clone(), None)?;
+                }
+                let started = start_search_now(&transaction, &profiles, &title)?;
                 transaction.commit()?;
-                Ok(started)
+                Ok((started, owed))
             })
             .await?;
         self.started(started.iter().map(|job| &job.id));
-        Ok(())
+        Ok(owed)
     }
 
     /// What [`Engine::search_title`] would search, queued while the Title's Trackers wait
@@ -3130,7 +3140,8 @@ impl Engine {
         if let [Some(wait)] = self.search_waits(&asked).await?[..] {
             return Ok(self.task_waits(task_id, wait).await?);
         }
-        self.search_title_once(title_id.clone()).await
+        let owed = self.search_title_once(task_id, title_id.clone()).await?;
+        Ok(self.search_owed(task_id, title_id, &owed).await?)
     }
 
     async fn task_waits(&self, id: &TaskId, wait: SearchWait) -> Result<(), StoreError> {
@@ -3289,7 +3300,9 @@ impl Engine {
                         continue;
                     }
                     let title = want::title(c, &id)?;
-                    if !search_now(c, &profiles, &title)?.is_empty() {
+                    if !search_now(c, &profiles, &title)?.is_empty()
+                        || !search_choices(c, &profiles, &title)?.is_empty()
+                    {
                         searched.push(id);
                     }
                 }
@@ -3314,6 +3327,7 @@ impl Engine {
             .call(move |c| {
                 // As `search_title` searches; dropping the transaction rolls it back.
                 let transaction = c.transaction()?;
+                job::forget_picks(&transaction, &title_id)?;
                 let title = want::title(&transaction, &title_id)?;
                 let mut groups = search_now(&transaction, &profiles, &title)?;
                 groups.extend(search_choices(&transaction, &profiles, &title)?);
@@ -10782,8 +10796,8 @@ pub(crate) fn search_now(
     searched_with(connection, title, true, &held, job::Held::Free)
 }
 
-/// What an ask for the Title searches beside [`search_now`]: the Parts whose running Job only holds
-/// a Shadow choice. Its Trackers are asked by the queue, which hands the Jobs what they answer as a
+/// What a search of the Title covers beside [`search_now`]: the Parts whose running Job only holds
+/// a Shadow choice nobody picked. Its Trackers are asked by the queue, which hands the Jobs what they answer as a
 /// Feed's, so each choice waits until a better one is found (BEHAVIORS.md 5.10).
 fn search_choices(
     connection: &rusqlite::Connection,

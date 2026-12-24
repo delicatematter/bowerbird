@@ -1255,7 +1255,7 @@ pub(crate) enum Held {
     Free,
     /// It only recorded a Shadow choice, and downloads nothing.
     ShadowChoice,
-    /// It searches for the Part, downloads or places it.
+    /// It searches for the Part, downloads or places it, or recorded a person's pick.
     Busy,
 }
 
@@ -1263,7 +1263,8 @@ pub(crate) fn held(connection: &Connection, part_id: &PartId) -> Result<Held, St
     let Some(id) = held_elsewhere(connection, None, part_id)? else {
         return Ok(Held::Free);
     };
-    Ok(if read(connection, &id)?.is_shadow_choice() {
+    let record = read(connection, &id)?;
+    Ok(if record.is_shadow_choice() && !record.picked {
         Held::ShadowChoice
     } else {
         Held::Busy
