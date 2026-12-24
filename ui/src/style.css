@@ -5764,6 +5764,11 @@ li.skipped .setup-step-word {
   clear: both;
 }
 
+/* Right under its fields: the card stretches to its neighbor's height, and Connect grows only along a line. */
+.import-step fieldset > .connect {
+  flex: none;
+}
+
 .import-step .field {
   grid-template-columns: 6rem minmax(0, 1fr);
 }
