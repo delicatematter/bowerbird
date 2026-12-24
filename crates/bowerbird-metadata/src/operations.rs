@@ -385,12 +385,19 @@ pub struct MetadataLookupInput {
     /// The same three ids as one object; one also given on its own wins.
     #[serde(default)]
     pub ids: ExternalIds,
+    /// title_create's `tags`: answers as if it had them.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    /// title_create's `tags_removed`: answers as if it had none of them.
+    #[serde(default)]
+    pub tags_removed: Vec<Tag>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MetadataLookupOutput {
     pub title: TitleMetadata,
-    /// Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it.
+    /// Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it,
+    /// with the input's `tags` and without its `tags_removed`.
     pub tags: Vec<Tag>,
     /// Where its files would go, the placement rule that chose it, and every Media path with a
     /// rule it matches. Null without a Library, or when no Media path takes it.
@@ -489,8 +496,14 @@ impl Operation for MetadataLookup {
                     )),
                     None => None,
                 };
-                let (title, placed, parts) =
+                let (mut title, placed, parts) =
                     stored.unwrap_or((unsaved, TitleMediaPaths::default(), Vec::new()));
+                title.tags.retain(|tag| !input.tags_removed.contains(tag));
+                for tag in input.tags {
+                    if !title.tags.contains(&tag) {
+                        title.tags.push(tag);
+                    }
+                }
                 let Some(library) = library_config.library() else {
                     return Ok((known, None, Vec::new(), title.tags, parts));
                 };

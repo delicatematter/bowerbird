@@ -256,7 +256,7 @@ th,
 .sign-in-form label.check,
 .tuner-title-name,
 .title-main .meta,
-.title-main .tag button.link,
+.tag-editor .tag button.link,
 .title-preview h3 {
   font-family: var(--text);
   font-size: var(--type-base);
@@ -2697,22 +2697,22 @@ td .field-error {
   gap: var(--space-4);
 }
 
-.setting-line .toolbar {
+:is(.setting-line, .tag-editor) .toolbar {
   margin: 0;
 }
 
-.setting-line .toolbar input {
+:is(.setting-line, .tag-editor) .toolbar input {
   min-height: var(--control-s);
   padding-inline: var(--space-5);
 }
 
-.setting-line .tags {
+.tags.tag-editor {
   min-width: 0;
   gap: var(--space-4);
 }
 
 /* The Add Tag box gives way where the line is narrower. */
-.setting-line .tags > li {
+.tag-editor > li {
   max-width: 100%;
 }
 
@@ -2740,7 +2740,7 @@ td .field-error {
   line-height: 20px;
 }
 
-.setting-line .tag {
+.tag-editor .tag {
   gap: var(--space-4);
   min-height: var(--control-s);
   padding-inline: var(--space-5);
@@ -2748,20 +2748,21 @@ td .field-error {
 }
 
 /* The mark is as wide as it is drawn; its target reaches the chip's edge. */
-.setting-line .tag button.link {
+.tag-editor .tag button.link {
   position: relative;
   width: auto;
   height: auto;
+  margin-left: 0;
 }
 
-.setting-line .tag button.link::after {
+.tag-editor .tag button.link::after {
   content: "";
   position: absolute;
   inset: -6px -10px -6px -6px;
 }
 
-.setting-line .tag.edited,
-.setting-line .tag.edited button.link {
+.tag-editor .tag.edited,
+.tag-editor .tag.edited button.link {
   border-color: var(--pending);
   color: var(--pending);
 }
@@ -5633,11 +5634,16 @@ li.skipped .setup-step-word {
 }
 
 /* A folder's input with Browse beside it. */
-.folder-field {
+.folder-field,
+.path-pick-line {
   display: flex;
   align-items: center;
   gap: var(--space-4);
   width: 100%;
+  min-width: 0;
+}
+
+.path-pick-line select {
   min-width: 0;
 }
 

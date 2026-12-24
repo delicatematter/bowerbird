@@ -15,8 +15,8 @@ import { SettingLine } from "./setting-line";
 import { useFits } from "./size-slider";
 import { Checkbox } from "./checkbox";
 import { useRoots } from "./title-dialogs";
-import { draftedWords, needsProfile, newEpisodesOn, tagAdded, tagRemoved, type EditKey, type TitleEdits } from "./title-draft";
-import { ChangeMatch, MediaPathLine, SearchNow, TagAdder, canPick, missedLines, useAttempt, useSearchPlan, useTagOrder, type HeadPanel } from "./title-head";
+import { draftedWords, needsProfile, newEpisodesOn, type EditKey, type TitleEdits } from "./title-draft";
+import { ChangeMatch, MediaPathLine, SearchNow, TagEditor, canPick, missedLines, useAttempt, useSearchPlan, useTagOrder, type HeadPanel } from "./title-head";
 import { placesOf } from "./title-places";
 import { useNames } from "./tracker-names";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
@@ -309,31 +309,9 @@ function Moved({ got, plan }: { got: TitleReadOutput; plan: TitleMoveOutput }) {
   );
 }
 
-/** Its Tags but `film` and `show`, which the head says: one removed struck, one added after them. */
+/** Its Tags but `film` and `show`, which the head says. */
 function TagLine({ got, edits, onEdit }: { got: TitleReadOutput; edits: TitleEdits; onEdit: (change: TitleEdits) => void }) {
   const { title } = got;
   const { ordered, fixed } = useTagOrder(title);
-  const listed = ordered.filter((tag) => !fixed.includes(tag));
-  const { added, removed } = edits.tags ?? { added: [], removed: [] };
-  const add = (tag: string) => onEdit({ tags: tagAdded(title, edits.tags, tag) });
-  return (
-    <ul className="tags">
-        {[...listed, ...added].map((tag) => {
-          const off = removed.includes(tag);
-          const edited = off || added.includes(tag);
-          return (
-            <li key={tag} className={`tag${edited ? " edited" : ""}`}>
-              {off ? <s>{tag}</s> : tag}
-              {isShow(title.kind) && <Help tip={`tag.${tag}`} about={tag} />}
-              <button type="button" className="link" aria-label={`${off ? "Keep" : "Remove"} Tag ${tag}`} onClick={() => (off ? add(tag) : onEdit({ tags: tagRemoved(title, edits.tags, tag) }))}>
-                {off ? "+" : "×"}
-              </button>
-            </li>
-          );
-        })}
-      <li>
-        <TagAdder has={[...title.tags, ...added]} onAdd={add} />
-      </li>
-    </ul>
-  );
+  return <TagEditor of={title} listed={ordered.filter((tag) => !fixed.includes(tag))} edits={edits.tags} onEdit={(tags) => onEdit({ tags })} />;
 }

@@ -81,8 +81,8 @@ pub fn add(
 pub struct Picked {
     /// The Media path its files go to.
     pub media_path_id: Option<MediaPathId>,
-    /// Tags it gets with origin `added`; none it has is removed.
-    pub tags: Vec<Tag>,
+    /// Tags `added` or `removed`; the Classifier's match keeps to both.
+    pub tags: Vec<(Tag, TagOrigin)>,
 }
 
 /// Finds every Title placeable: for a caller that does not place files.
@@ -486,19 +486,19 @@ fn in_force(stored: Option<ProfileId>, profiles: &Profiles) -> ProfileId {
 }
 
 /// [`add`] in the caller's transaction, for `title_id` when given rather than the Title
-/// `input` names, adding `tags`; publish the Events after commit.
+/// `input` names, with `tags` set; publish the Events after commit.
 pub fn add_in(
     transaction: &Connection,
     input: NewWant,
     title_id: Option<TitleId>,
-    tags: &[Tag],
+    tags: &[(Tag, TagOrigin)],
     adopt_kept_of: &AdoptKeptOf,
     by: Option<&str>,
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
     let asked = ask_in(transaction, input, title_id, adopt_kept_of)?;
     let title_id = read_want(transaction, &asked.want_id)?.title_id;
-    for added in tags {
-        tag::set(transaction, &title_id, added, TagOrigin::Added)?;
+    for (tag, origin) in tags {
+        tag::set(transaction, &title_id, tag, *origin)?;
     }
     let want = get(transaction, &asked.want_id)?;
     let (title_id, matched) = (want.title.id.clone(), want.matched);
@@ -693,14 +693,14 @@ pub struct AskAgain {
     pub kind: Kind,
     pub ids: ExternalIds,
     pub media_path_id: Option<MediaPathId>,
-    /// Added; none is removed.
-    pub tags: Vec<Tag>,
+    /// Each `added` or `removed`.
+    pub tags: Vec<(Tag, TagOrigin)>,
 }
 
 /// Gives the Want's Title what `again` names that differs, and logs it as one
 /// `want_changed`: back in the Library if removed, as [`ask_in`] does, with its files still
 /// on disk adopted; ids it lacked (an unmatched Want then tries a match again), a Kind, a
-/// Media path, Tags it did not have as added. Answers the Want and the change, none when
+/// Media path, Tags added or removed. Answers the Want and the change, none when
 /// nothing differed: then nothing is written or logged. A new Media path is refused while
 /// it is read-only.
 pub fn ask_again(
@@ -746,15 +746,20 @@ pub fn ask_again(
         said.push(format!("media path {from} → {to}"));
         title.picked_media_path_id = Some(to.clone());
     }
-    let mut added = Vec::new();
-    for tag in &again.tags {
-        let before = title.tags.insert(tag.clone(), TagOrigin::Added);
-        if matches!(before, None | Some(TagOrigin::Removed)) {
-            added.push(tag.as_str());
+    let (mut added, mut removed) = (Vec::new(), Vec::new());
+    for (tag, origin) in &again.tags {
+        let before = title.tags.insert(tag.clone(), *origin);
+        let had = !matches!(before, None | Some(TagOrigin::Removed));
+        match (had, *origin == TagOrigin::Removed) {
+            (false, false) => added.push(tag.as_str()),
+            (true, true) => removed.push(tag.as_str()),
+            _ => {}
         }
     }
-    if !added.is_empty() {
-        said.push(format!("tags added: {}", added.join(", ")));
+    for (word, tags) in [("added", added), ("removed", removed)] {
+        if !tags.is_empty() {
+            said.push(format!("tags {word}: {}", tags.join(", ")));
+        }
     }
     if said.is_empty() {
         return Ok((get(&transaction, id)?, None));

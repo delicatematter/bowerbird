@@ -5,8 +5,8 @@ use bowerbird_core::part;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartState,
-    Registry, RegistryError, Scope, Span, Tag, Want, WantDetail, WantState, Warning, WarningDetail,
-    date,
+    Registry, RegistryError, Scope, Span, Tag, TagOrigin, Want, WantDetail, WantState, Warning,
+    WarningDetail, date,
 };
 use bowerbird_profiles::{LanguagesOf, ProfileSummary, Profiles};
 use rusqlite::Connection;
@@ -113,11 +113,13 @@ pub struct TitleCreateInput {
     /// rule the Title matches. Files already in a Media path stay there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Tags to add, each refused over 40 characters; none the Title has is removed. A
-    /// show tagged `daily` is searched by air date, one tagged `anime` by its absolute
-    /// number too.
+    /// Tags to add, each refused over 40 characters. A show tagged `daily` is searched by
+    /// air date, one tagged `anime` by its absolute number too.
     #[serde(default)]
     pub tags: Vec<Tag>,
+    /// Tags to take off, the Classifier's too: its match does not bring them back.
+    #[serde(default)]
+    pub tags_removed: Vec<Tag>,
     /// The Release to take, by its name as title_list_releases lists it. Needs `ids`. It is
     /// taken even when the Profile rules it out, and its file is kept as your choice.
     /// Absent, or nothing to pick: Best Release.
@@ -191,6 +193,16 @@ impl Operation for TitleCreate {
             check_profile(&self.profiles, profile_id)?;
         }
         Tag::check_added(&input.tags)?;
+        if input
+            .tags
+            .iter()
+            .any(|tag| input.tags_removed.contains(tag))
+        {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "a Tag is in both tags and tags_removed",
+            ));
+        }
         let pick = input.release_name.clone();
         if pick.as_ref().is_some_and(|name| name.trim().is_empty()) {
             return Err(OperationError::new(
@@ -310,6 +322,13 @@ impl Operation for TitleCreate {
     }
 }
 
+fn with_origins(added: Vec<Tag>, removed: Vec<Tag>) -> Vec<(Tag, TagOrigin)> {
+    let of = |tags: Vec<Tag>, origin| tags.into_iter().map(move |tag| (tag, origin));
+    of(added, TagOrigin::Added)
+        .chain(of(removed, TagOrigin::Removed))
+        .collect()
+}
+
 impl TitleCreate {
     /// Answered when `with_state` fails: a read-only Media path refuses the call, so only
     /// `no_tracker` and `not_matched` are left to say.
@@ -335,7 +354,7 @@ impl TitleCreate {
         };
         let picked = want::Picked {
             media_path_id: input.media_path_id,
-            tags: input.tags,
+            tags: with_origins(input.tags, input.tags_removed),
         };
         let new = want::NewWant {
             kind: input.kind,
@@ -390,7 +409,7 @@ impl TitleCreate {
             kind: input.kind,
             ids: input.ids,
             media_path_id: input.media_path_id,
-            tags: input.tags,
+            tags: with_origins(input.tags, input.tags_removed),
         };
         let (bus, unplaceable_of, adopt_kept_of, id, asker) = (
             self.bus.clone(),
@@ -1222,6 +1241,7 @@ mod tests {
             profile_id: Some(kept),
             media_path_id: None,
             tags: Vec::new(),
+            tags_removed: Vec::new(),
             release_name: None,
         };
         let mut asked = std::pin::pin!(add.call(context(), input));

@@ -30,7 +30,7 @@ export type EditKey = Exclude<keyof TitleEdits, "seasons"> | `season.${number}`;
 
 type Got = Pick<TitleReadOutput, "title" | "want" | "seasons" | "media_files" | "downloads" | "parts_available" | "parts_out_all">;
 
-const NO_TAGS: TagEdits = { added: [], removed: [] };
+export const NO_TAGS: TagEdits = { added: [], removed: [] };
 
 const seasonAt = (got: Pick<Got, "seasons">, season: number) => got.seasons.find((group) => group.season === season);
 
@@ -75,12 +75,12 @@ export function unsent(now: TitleEdits, sent: TitleEdits): TitleEdits {
 
 // ---- Tags.
 
-export const tagAdded = (title: Title, tags: TagEdits = NO_TAGS, tag: string): TagEdits => ({
+export const tagAdded = (title: Pick<Title, "tags">, tags: TagEdits = NO_TAGS, tag: string): TagEdits => ({
   added: title.tags.includes(tag) || tags.added.includes(tag) ? tags.added : [...tags.added, tag],
   removed: tags.removed.filter((one) => one !== tag),
 });
 
-export const tagRemoved = (title: Title, tags: TagEdits = NO_TAGS, tag: string): TagEdits => ({
+export const tagRemoved = (title: Pick<Title, "tags">, tags: TagEdits = NO_TAGS, tag: string): TagEdits => ({
   added: tags.added.filter((one) => one !== tag),
   removed: title.tags.includes(tag) && !tags.removed.includes(tag) ? [...tags.removed, tag] : tags.removed,
 });

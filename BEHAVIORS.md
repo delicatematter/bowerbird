@@ -9,7 +9,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **1.1** You ask for a film or a show and pick a profile. The profile says how good the files should be. A new request starts on your default profile (2.7). Asking again from the page of a removed film or show starts on the profile it had. A profile you pick while asking is for that film or show only.
 
   Before you ask, you see which media path the files would go to. You can pick another media path that could hold them. When files of that film or show are already in a media path, the rest go there too and there is nothing to pick.
-  - Tests: `a_person_is_offered_the_choice_its_matches_then_the_rest`; `a_person_asks_from_the_web_ui_for_a_film_in_another_place`; `an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear`; `ui/scripts/media-path-pick.test.ts`; `each_user_starts_on_4k_and_only_make_default_moves_it`, `make_default_nudges_open_pages`, `new_want_profile_set_moves_only_the_callers_default`
+
+  You can also add and remove its tags before you ask, as on its page (1.30). The media path shown follows the tags, unless you picked one. The first search and the first download use those tags, so the download is saved for that media path (5.1).
+  - Tests: `a_person_is_offered_the_choice_its_matches_then_the_rest`; `a_person_asks_from_the_web_ui_for_a_film_in_another_place`; `an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear`; `ui/scripts/media-path-pick.test.ts`; `tags_given_on_asking_pick_the_media_path_and_its_download_folder` (`crates/bowerbird-engine/tests/download_folders.rs`); `each_user_starts_on_4k_and_only_make_default_moves_it`, `make_default_nudges_open_pages`, `new_want_profile_set_moves_only_the_callers_default`
   - Code: `metadata_lookup`; `AddDialog` (`ui/src/search.tsx`); `NewWantProfileSet`, `Nudge::NewWantProfile`, `useChoices`, `ProfileSelect`
 - **1.2** Bowerbird first confirms which film or show you mean. It searches no tracker until it has. A film or show with no id from any metadata source is not confirmed, whatever else is stored for it. One you pick from the search results is confirmed at once.
 
@@ -255,13 +257,13 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Searching for a canceled request starts nothing and says Canceled. Picking a release by name reopens it (4.8).
   - Tests: `asking_one_season_of_a_held_show_takes_that_season_alone` (`crates/bowerbird-engine/tests/held_asks.rs`); `a_canceled_want_holding_nothing_lists_canceled` (`crates/bowerbird-wants/src/want.rs`); `a_season_asked_for_is_searched_at_once_and_the_rest_waits` (`crates/bowerbird-engine/tests/asked_again.rs`); `a_canceled_wants_search_result_offers_its_ask_again`; `a_pick_reopens_a_canceled_film_and_takes_it`
   - Code: `WantState::of_title` (`bowerbird-core/src/want.rs`), read by `summaries` (`bowerbird-wants/src/want.rs`) and `with_states` (`bowerbird-metadata/src/operations.rs`); `TitleSide` (`ui/src/title-side.tsx`); `TitleSearch` (`bowerbird-engine/src/operations.rs`); `with_searched_at`, `wants_of_titles` (`bowerbird-wants/src/want.rs`); `ResultRow` (`ui/src/search.tsx`); `searchedNothing` (`ui/src/title-head.tsx`)
-- **1.30** You can add a tag to a film or show on its page. It is kept once you save (1.40). The box offers the tags other films and shows have.
+- **1.30** You can add a tag to a film or show on its page, or remove one. It is kept once you save (1.40). The box offers the tags other films and shows have.
 
   A tag is saved in lowercase, with its words joined by `-`. The page shows that form as you type, so `Favorite Films!!` reads `favorite-films`. A tag you add has at most 40 characters. The page refuses a longer one as you type, and an agent's call is refused too.
 
   Tags that Bowerbird's Classifier gave come first, then those people added. Each group is in alphabetical order. Adding a tag leaves the Classifier's tags in place.
   - Tests: `a_tag_over_forty_characters_is_refused`; `a_tag_added_holds_at_most_forty_characters`; `tags_are_plain_lowercase_words`
-  - Code: `Tag::MAX_CHARS`, `Tag::check_added` (`bowerbird-core/src/tag.rs`), called by `title_update` and `title_create`; `tagOf`, `tagTooLong` (`ui/src/placement-rules.ts`), held to Rust's by `tag_forms.json`; `TagAdder` (`ui/src/title-head.tsx`), `TagLine` (`ui/src/title-lines.tsx`)
+  - Code: `Tag::MAX_CHARS`, `Tag::check_added` (`bowerbird-core/src/tag.rs`), called by `title_update` and `title_create`; `tagOf`, `tagTooLong` (`ui/src/placement-rules.ts`), held to Rust's by `tag_forms.json`; `TagEditor` (`ui/src/title-head.tsx`)
 - **1.35** A film or show has one page, whether you asked for it or hold it. The Library and Wants both lead there, and an old link to a request opens it.
 
   The left side only shows things: the poster, the state and the facts of the files on disk. With no file, a film shows its release dates while one is still to come.
@@ -1200,7 +1202,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **5.1** Bowerbird sends downloads to qBittorrent under a category of its own. It never touches a torrent outside that category. In the folder qBittorrent saves in, Bowerbird only reads. A download is removed through qBittorrent.
 
   A media path can name a download folder, as qBittorrent sees it. A download is saved in the download folder of the media path its film or show goes to (5.31). When that media path names none, it is saved where `qbittorrent.save_path` says. The folder is picked when the download is added. A later change of it, or of where the film or show goes, does not move the download.
-  - Tests: `a_torrent_already_held_is_claimed_only_in_the_category`; `a_download_is_saved_in_the_folder_of_its_titles_media_path`
+  - Tests: `a_torrent_already_held_is_claimed_only_in_the_category`; `a_download_is_saved_in_the_folder_of_its_titles_media_path`, `tags_given_on_asking_pick_the_media_path_and_its_download_folder`
 - **5.2** Bowerbird gives up on a release, and at once tries the next best one, when:
   - its torrent file is not the one the tracker listed, or the tracker answers that it does not have it
   - qBittorrent cannot read the torrent file

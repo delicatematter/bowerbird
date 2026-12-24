@@ -221,6 +221,8 @@ pub struct Answering {
     pub feed: Arc<FakeFeed>,
     answer: Box<dyn Fn(&SearchQuery) -> Answer + Send + Sync>,
     asked: Mutex<Vec<SearchQuery>>,
+    /// Awaited once, as the next Release's file is fetched.
+    pub at_fetch: Mutex<Option<BoxFuture<'static, ()>>>,
 }
 
 impl Answering {
@@ -238,6 +240,7 @@ impl Answering {
             feed,
             answer: Box::new(answer),
             asked: Mutex::default(),
+            at_fetch: Mutex::default(),
         })
     }
 
@@ -286,6 +289,12 @@ impl IndexerProtocol for Answering {
         &'a self,
         release: &'a Release,
     ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
-        self.feed.fetch_link(release)
+        let first = self.at_fetch.lock().unwrap().take();
+        Box::pin(async move {
+            if let Some(first) = first {
+                first.await;
+            }
+            self.feed.fetch_link(release).await
+        })
     }
 }

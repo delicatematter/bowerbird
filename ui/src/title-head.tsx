@@ -4,6 +4,7 @@ import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { ErrorBox, KindTag, PathName, ReleaseName, useAction, useLoad, useMediaPaths, Year } from "./common";
 import { FieldError } from "./fields";
+import { Help } from "./help";
 import { named } from "./live";
 import { MissedWords, missedMore } from "./missed-words";
 import { hasTag, TAG_MAX_CHARS, tagOf, tagTooLong, typedTag } from "./placement-rules";
@@ -12,6 +13,7 @@ import { offersRematch } from "./rematch";
 import { Link } from "./router";
 import { TagsBox } from "./tags-box";
 import { useRoots } from "./title-dialogs";
+import { NO_TAGS, tagAdded, tagRemoved, type TagEdits } from "./title-draft";
 import { placesOf } from "./title-places";
 import { STATES } from "./states";
 import type {
@@ -212,6 +214,32 @@ export function useTagOrder(title: Title): { ordered: string[]; fixed: string[] 
     // and the Media path holding it would lose the Title.
     fixed: [title.kind].filter((tag) => !derived || derived.has(tag)),
   };
+}
+
+/** Tags to change, `listed` of those it has: one removed struck, one added after them. */
+export function TagEditor({ of, listed, edits, onEdit }: { of: Pick<Title, "kind" | "tags">; listed: string[]; edits?: TagEdits; onEdit: (tags: TagEdits) => void }) {
+  const { added, removed } = edits ?? NO_TAGS;
+  const add = (tag: string) => onEdit(tagAdded(of, edits, tag));
+  return (
+    <ul className="tags tag-editor">
+      {[...listed, ...added].map((tag) => {
+        const off = removed.includes(tag);
+        const edited = off || added.includes(tag);
+        return (
+          <li key={tag} className={`tag${edited ? " edited" : ""}`}>
+            {off ? <s>{tag}</s> : tag}
+            {isShow(of.kind) && <Help tip={`tag.${tag}`} about={tag} />}
+            <button type="button" className="link" aria-label={`${off ? "Keep" : "Remove"} Tag ${tag}`} onClick={() => (off ? add(tag) : onEdit(tagRemoved(of, edits, tag)))}>
+              {off ? "+" : "×"}
+            </button>
+          </li>
+        );
+      })}
+      <li>
+        <TagAdder has={[...of.tags, ...added]} onAdd={add} />
+      </li>
+    </ul>
+  );
 }
 
 /** The Add Tag box: known Tags offered as it is typed, Enter adds. */
