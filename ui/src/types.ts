@@ -2834,6 +2834,11 @@ export type MediaPathUnmatched = {
   media_path_id: MediaPathId;
   path: LibraryPath;
   reason: Unmatchable;
+  /**
+   * With `running`: what its headers say, a film's pieces added up. None for a show, or
+   * while a file is unread. Never stored.
+   */
+  running_seconds?: number | null;
   /** For a `removed` file, the Title it was kept from. Read when listed, never stored. */
   title_id?: TitleId | null;
 };
@@ -7234,6 +7239,8 @@ export type LibraryUnmatchedInput = {
   offset?: number;
   /** Default: every reason that waits on a person, so not `removed`. */
   reasons?: Unmatchable[];
+  /** Read each film's running time off its file. */
+  running?: boolean;
   /** Only this path and those inside it. */
   under?: LibraryPath | null;
 };

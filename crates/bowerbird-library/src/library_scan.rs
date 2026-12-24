@@ -935,6 +935,9 @@ pub struct LibraryUnmatchedInput {
     /// Only this path and those inside it.
     #[serde(default)]
     pub under: Option<LibraryPath>,
+    /// Read each film's running time off its file.
+    #[serde(default)]
+    pub running: bool,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -967,6 +970,10 @@ pub struct MediaPathUnmatched {
     /// listed, never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found: Option<FoundOnDisk>,
+    /// With `running`: what its headers say, a film's pieces added up. None for a show, or
+    /// while a file is unread. Never stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running_seconds: Option<u32>,
 }
 
 impl MediaPathUnmatched {
@@ -980,6 +987,7 @@ impl MediaPathUnmatched {
             files: Vec::new(),
             stored: None,
             found: None,
+            running_seconds: None,
         }
     }
 }
@@ -1021,9 +1029,16 @@ impl Operation for LibraryUnmatched {
         _: CallContext,
         input: LibraryUnmatchedInput,
     ) -> Result<LibraryUnmatchedOutput, OperationError> {
+        let running = input.running;
         let mut output = (self.store)
             .call(move |connection| unmatched_page(connection, &input))
             .await?;
+        if running {
+            self.read_running(&mut output.page.items).await;
+        }
+        for item in &mut output.page.items {
+            item.stored = None;
+        }
         self.weigh_extras(&mut output.page.items).await?;
         Ok(output)
     }
@@ -1039,6 +1054,34 @@ impl LibraryUnmatched {
             library_config: LibraryConfig::new(receiver),
             reader: Arc::new(tests::Pictures::default()),
             facts_of: Arc::new(|_, _, _| Ok(None)),
+        }
+    }
+
+    async fn read_running(&self, items: &mut [MediaPathUnmatched]) {
+        let Some(library) = self.library_config.library() else {
+            return;
+        };
+        for item in items {
+            let Some(media_path) = library.media_path(&item.media_path_id) else {
+                continue;
+            };
+            let files = match &item.stored {
+                Some(stored) => stored.film_paths().unwrap_or_default(),
+                None => vec![item.path.clone()],
+            };
+            let mut sum = None;
+            for file in &files {
+                let read = recognize::read(self.reader.as_ref(), &media_path.path, file).await;
+                let container = read.ok().flatten();
+                let seconds =
+                    container.and_then(|read| media_file::Header::from(&read).running_seconds);
+                let Some(seconds) = seconds else {
+                    sum = None;
+                    break;
+                };
+                sum = Some(sum.unwrap_or(0u32).saturating_add(seconds));
+            }
+            item.running_seconds = sum;
         }
     }
 
@@ -1181,7 +1224,7 @@ fn unmatched_page(
         ),
     )?;
     for item in &mut items {
-        item.found = item.stored.take().map(|stored| stored.served());
+        item.found = item.stored.as_ref().map(StoredFound::served);
         if item.reason == Unmatchable::Removed {
             item.title_id =
                 media_file::removed_title_at(connection, &item.media_path_id, &item.path)?;
@@ -3545,6 +3588,77 @@ mod tests {
         );
     }
 
+    /// What a pick of a film's match is held against. A plain list opens no film.
+    #[tokio::test]
+    async fn an_unimported_films_running_time_is_read_only_when_asked() {
+        use bowerbird_core::{CallContext, Caller};
+
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        let shown = "Fargo/Season 01/Fargo.S01E01.720p.mkv";
+        for path in [
+            "Alien (1979)/Alien (1979).mkv",
+            "Dune (2021)/Dune (2021).mkv",
+            "Heat (1995)/Heat CD1.mkv",
+            "Heat (1995)/Heat CD2.mkv",
+            "Holiday.mkv",
+            shown,
+        ] {
+            touch(&media_path, path, 2000);
+        }
+        let read = [
+            "Alien (1979).mkv",
+            "Heat CD1.mkv",
+            "Heat CD2.mkv",
+            "Holiday.mkv",
+            "Fargo.S01E01.720p.mkv",
+        ];
+        let reader = Pictures {
+            sizes: read.map(|name| (name, (1920, 1080))).into(),
+            minutes: read.into_iter().zip([117, 55, 50, 12, 50]).collect(),
+            ..Default::default()
+        };
+        let opened = Arc::clone(&reader.opened);
+        let store = store_in(dir.path());
+        let scan = scanner(&store, &[("media", media_path)], reader);
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        opened.lock().unwrap().clear();
+        let facts_of: FactsOf = Arc::new(|_, _, _| Ok(None));
+        let listed = async |running| {
+            let context = CallContext {
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
+            };
+            let input = LibraryUnmatchedInput {
+                running,
+                ..Default::default()
+            };
+            let output = scan
+                .unmatched(&facts_of)
+                .call(context, input)
+                .await
+                .unwrap();
+            let items = output.page.items.into_iter();
+            assert!(items.as_slice().iter().all(|item| item.stored.is_none()));
+            items
+                .map(|item| (item.path.to_string(), item.running_seconds.map(|s| s / 60)))
+                .collect::<Vec<_>>()
+        };
+        assert!(listed(false).await.iter().all(|(_, read)| read.is_none()));
+        assert_eq!(*opened.lock().unwrap(), Vec::<String>::new());
+        let minutes: BTreeMap<_, _> = listed(true).await.into_iter().collect();
+        let expected = [
+            ("Alien (1979)/Alien (1979).mkv", Some(117)),
+            ("Dune (2021)/Dune (2021).mkv", None),
+            ("Fargo", None),
+            ("Heat (1995)/Heat CD1.mkv", Some(105)),
+            ("Holiday.mkv", Some(12)),
+        ];
+        assert_eq!(
+            minutes,
+            expected.map(|(path, m)| (path.to_owned(), m)).into()
+        );
+    }
+
     /// The Unmatched tab, its list's head and each filter's options read these counts.
     #[tokio::test]
     async fn library_unmatched_counts_agree_with_what_each_filter_lists() {
@@ -4382,6 +4496,7 @@ mod tests {
     pub(crate) struct Pictures {
         sizes: BTreeMap<&'static str, (u32, u32)>,
         failures: BTreeMap<&'static str, Unchecked>,
+        minutes: BTreeMap<&'static str, u64>,
         opened: Arc<Mutex<Vec<String>>>,
     }
 
@@ -4399,6 +4514,7 @@ mod tests {
             self.opened.lock().unwrap().push(name.to_owned());
             let found = self.sizes.get(name).map(|&(width, height)| Container {
                 picture: Some(Picture { width, height }),
+                duration: (self.minutes.get(name)).map(|m| Duration::from_secs(m * 60)),
                 ..Default::default()
             });
             let why = self
