@@ -256,7 +256,7 @@ const OPERATION = /^\/api\/v1\/operations\/(\w+)$/;
 export function answerCalls() {
   const real = window.fetch;
   window.fetch = async (to, init) => {
-    if (to === "/auth/session") return Response.json({ by_oidc: false, offers_oidc: false, oidc: null, password_sign_in: true, setup: false, user: USER } satisfies SessionState);
+    if (to === "/auth/session") return Response.json({ by_oidc: false, oidc: null, oidc_button: "absent", password_sign_in: true, setup: false, user: USER } satisfies SessionState);
     const name = typeof to === "string" ? OPERATION.exec(to)?.[1] : undefined;
     if (name === undefined) return real(to, init);
     const input = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<string, never>;

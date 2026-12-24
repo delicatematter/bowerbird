@@ -60,8 +60,8 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
   return (
     <Card title="Set up Bowerbird">
       {state.password_sign_in && <SetupForm onDone={onDone} />}
-      {state.oidc && state.password_sign_in && <p className="or muted">or</p>}
-      {state.oidc && <OidcButton provider={state.oidc} offered={state.offers_oidc} />}
+      {state.oidc_button !== "absent" && state.password_sign_in && <p className="or muted">or</p>}
+      <OidcButton state={state} />
     </Card>
   );
 }
@@ -98,7 +98,7 @@ export function SignIn({ state, onDone }: { state: Checked; onDone: () => void }
     <Card title="Sign in">
       {state.oidcFailed && <ErrorBox error={{ kind: "unauthenticated", message: state.oidcFailed }} />}
       {state.password_sign_in && <SignInForm onDone={onDone} />}
-      {state.oidc && <OidcButton provider={state.oidc} offered={state.offers_oidc} />}
+      <OidcButton state={state} />
     </Card>
   );
 }
@@ -126,17 +126,20 @@ function SignInForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-function OidcButton({ provider, offered }: { provider: string; offered: boolean }) {
+/** Nothing until setup is finished, unless password sign-in is off. */
+function OidcButton({ state }: { state: SessionState }) {
   const [error, setError] = useState<OperationError>();
   const start = () => startOidc().catch((e: unknown) => setError(toOperationError(e)));
+  if (state.oidc_button === "absent") return null;
+  const disabled = state.oidc_button === "disabled";
   return (
     <>
       {error && <ErrorBox error={error} />}
       <div>
-        <button type="button" disabled={!offered} onClick={start}>
-          Sign in with {provider}
+        <button type="button" disabled={disabled} onClick={start}>
+          Sign in with {state.oidc}
         </button>{" "}
-        {!offered && <Help tip="auth.oidc_lets_nobody_in" about={`Sign in with ${provider}`} />}
+        {disabled && <Help tip="auth.oidc_lets_nobody_in" about={`Sign in with ${state.oidc}`} />}
       </div>
     </>
   );

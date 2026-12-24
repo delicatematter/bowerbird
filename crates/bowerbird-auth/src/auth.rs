@@ -6,6 +6,9 @@ use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{Caller, ErrorKind, Event, EventBus, OperationError};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
+use rusqlite::Connection;
+use schemars::JsonSchema;
+use serde::Serialize;
 use tokio::sync::Semaphore;
 use url::Url;
 
@@ -61,6 +64,18 @@ impl From<AuthError> for OperationError {
 /// Unix seconds now. A test's clock moves on its own.
 pub(crate) type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
+/// Whether setup is unfinished, as `onboarding_get` answers it. May block on file I/O.
+pub type SetupUnfinished = Arc<dyn Fn(&Connection) -> Result<bool, StoreError> + Send + Sync>;
+
+/// How the setup and sign-in pages draw the OIDC button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OidcButton {
+    Absent,
+    Disabled,
+    Enabled,
+}
+
 /// Users, Sessions and Tokens over the store. Cheap to clone.
 #[derive(Clone)]
 pub struct Auth {
@@ -88,6 +103,7 @@ struct Inner {
     // burst would exhaust memory and starve the store's blocking calls. Excess waits here.
     hashing: Semaphore,
     sign_in_limit: SignInLimit,
+    setup_unfinished: SetupUnfinished,
 }
 
 /// Users, and their Sessions and Tokens.
@@ -109,6 +125,7 @@ impl Auth {
         store: Store,
         bus: EventBus,
         secrets: Secrets,
+        setup_unfinished: SetupUnfinished,
     ) -> Result<Self, AuthError> {
         Self::with_clock(
             settings,
@@ -116,6 +133,7 @@ impl Auth {
             store,
             bus,
             secrets,
+            setup_unfinished,
             Arc::new(bowerbird_core::date::now_seconds),
         )
     }
@@ -126,6 +144,7 @@ impl Auth {
         store: Store,
         bus: EventBus,
         secrets: Secrets,
+        setup_unfinished: SetupUnfinished,
         clock: Clock,
     ) -> Result<Self, AuthError> {
         let start = settings.get();
@@ -157,6 +176,7 @@ impl Auth {
                 clock,
                 hashing: Semaphore::new(CONCURRENT_HASHES),
                 sign_in_limit: SignInLimit::default(),
+                setup_unfinished,
             }),
         })
     }
@@ -193,10 +213,25 @@ impl Auth {
         self.inner.oidc.as_ref().is_some_and(Oidc::allows_no_one)
     }
 
-    /// Whether the OIDC button on the setup and sign-in pages can be pressed. One that lets
-    /// nobody in cannot, unless it is all the page has: its refusal then names the empty lists.
-    pub(crate) fn offers_oidc(&self) -> bool {
-        (self.oidc()).is_some_and(|oidc| !oidc.allows_no_one() || !self.password_sign_in())
+    /// The OIDC button on the setup and sign-in pages. With password sign-in off it is the only
+    /// way in, so it stays: a refusal names the empty lists. Else it waits for setup to finish,
+    /// and is disabled while it lets nobody in.
+    pub async fn oidc_button(&self) -> Result<OidcButton, StoreError> {
+        let Some(oidc) = self.oidc() else {
+            return Ok(OidcButton::Absent);
+        };
+        if !self.password_sign_in() {
+            return Ok(OidcButton::Enabled);
+        }
+        let unfinished = Arc::clone(&self.inner.setup_unfinished);
+        if self.store().look_up(move |c| unfinished(c)).await? {
+            return Ok(OidcButton::Absent);
+        }
+        Ok(if oidc.allows_no_one() {
+            OidcButton::Disabled
+        } else {
+            OidcButton::Enabled
+        })
     }
 
     /// Refuses signing in with a password, and setting one: while it is off, none could
@@ -541,7 +576,15 @@ mod tests {
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
         let (_settings, _saved, live) =
             bowerbird_settings::testing::started(&AuthSettings::default());
-        Auth::new(live, None, store, EventBus::default(), secrets).unwrap()
+        Auth::new(
+            live,
+            None,
+            store,
+            EventBus::default(),
+            secrets,
+            Arc::new(|_| Ok(false)),
+        )
+        .unwrap()
     }
 
     async fn auth(dir: &tempfile::TempDir) -> (Auth, UserId) {

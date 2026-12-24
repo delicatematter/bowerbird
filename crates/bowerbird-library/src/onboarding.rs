@@ -20,6 +20,14 @@ pub fn asking(connection: &Connection) -> Result<bool, StoreError> {
     Ok(began.is_some() && !skipped(connection)?)
 }
 
+/// Whether setup is unfinished: the web UI opens no other page.
+pub fn setup_unfinished(
+    connection: &Connection,
+    media_paths: Option<usize>,
+) -> Result<bool, StoreError> {
+    Ok(unfinished(connection, media_paths)? || asking(connection)?)
+}
+
 /// At start: Onboarding begins while the Library has no Media path and nobody ended it.
 pub fn begin(connection: &Connection, media_paths: Option<usize>) -> Result<(), StoreError> {
     if unfinished(connection, media_paths)? {

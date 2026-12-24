@@ -200,6 +200,8 @@ mod tests {
     use bowerbird_core::{CallContext, Caller};
     use serde_json::{Value, json};
 
+    use bowerbird_auth::OidcButton;
+
     use super::PasswordSignIn;
 
     /// OIDC at an issuer nobody calls: these tests sign in by Session only.
@@ -508,6 +510,28 @@ mod tests {
         };
         check.check().await.expect("checked");
         assert_eq!(kinds(&app).await, ["password_sign_in"]);
+    }
+
+    /// Beside a password, the OIDC button comes once setup is ended, not at the first account or Media path.
+    #[tokio::test]
+    async fn the_oidc_button_comes_once_setup_is_ended() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = with_settings(dir.path(), OIDC).expect("starts");
+        app.engine.begin_onboarding().await;
+        let button = || async { app.auth.oidc_button().await.expect("read") };
+        let person = Caller::User(UserId::generate());
+        let secret = json!({"secrets": {"auth.oidc.client_secret": "s"}});
+        let saved = call(&app, &person, "settings_save", secret).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+        assert_eq!(button().await, OidcButton::Absent, "no account");
+        ada(&app).await;
+        assert_eq!(button().await, OidcButton::Absent, "no Media path");
+        let media = dir.path().join("media");
+        std::fs::create_dir_all(&media).expect("made");
+        crate::onboarding_steps::save_media_paths(&app.registry, &[("media", &media)]).await;
+        assert_eq!(button().await, OidcButton::Absent, "not ended");
+        call(&app, &person, "onboarding_skip", json!({})).await;
+        assert_eq!(button().await, OidcButton::Enabled, "ended");
     }
 
     /// The open Warnings' kinds.
