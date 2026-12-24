@@ -2203,6 +2203,10 @@ pub struct MediaPathCheckInput {
     /// in, and a finished download. In Shadow only during setup.
     #[serde(default)]
     pub hardlink: bool,
+    /// `path` is a `download_folder`, as qBittorrent sees it: says only whether it is a folder
+    /// here and what it `overlaps`.
+    #[serde(default)]
+    pub downloads: bool,
 }
 
 pub struct MediaPathCheck {
@@ -2222,6 +2226,9 @@ impl Operation for MediaPathCheck {
         _: CallContext,
         input: MediaPathCheckInput,
     ) -> Result<FolderCheck, OperationError> {
+        if input.downloads {
+            return Ok(self.engine.check_download_folder(input.path).await);
+        }
         let path = input.path.clone();
         let mut checked = (self.engine)
             .check_folder(input.path, input.media_path_id)
@@ -3222,6 +3229,7 @@ mod tests {
             media_paths: vec![bowerbird_core::MediaPath {
                 id: MediaPathId::new("films"),
                 path: "/films".into(),
+                download_folder: None,
                 storage: bowerbird_core::Storage::default(),
                 placement: vec![bowerbird_core::PlacementRule {
                     kind: Kind::Film,
@@ -3381,6 +3389,7 @@ mod tests {
                 media_paths: vec![bowerbird_core::MediaPath {
                     id: MediaPathId::new("tv"),
                     path: "/tv".into(),
+                    download_folder: None,
                     storage: bowerbird_core::Storage::default(),
                     placement: vec![bowerbird_core::PlacementRule {
                         kind: Kind::Show,

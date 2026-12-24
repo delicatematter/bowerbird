@@ -357,8 +357,9 @@ async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
     let download_client: Arc<dyn DownloadClient> = client.clone();
 
     let magnet = "magnet:?xt=urn:btih:AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT&dn=bunny".to_owned();
+    let folder = Some(Path::new("/downloads/shows"));
     let id = download_client
-        .add(&release(magnet.clone()), fetched(&magnet))
+        .add(&release(magnet.clone()), fetched(&magnet), folder)
         .await
         .unwrap();
     assert_eq!(id, ClientDownloadId::new(HASH), "the magnet's hash");
@@ -367,6 +368,9 @@ async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
         let body = String::from_utf8_lossy(&fake.added[0]);
         assert!(body.contains(&magnet), "the magnet goes in `urls`: {body}");
         assert!(body.contains("bowerbird"), "the category is sent: {body}");
+        for sent in ["savepath", "/downloads/shows", "autoTMM"] {
+            assert!(body.contains(sent), "its folder is sent ({sent}): {body}");
+        }
     }
 
     let ids = [id.clone()];
@@ -430,7 +434,7 @@ async fn a_magnet_with_a_line_break_is_never_sent() {
     let (fake, client, _secrets) = start(Answers::Json).await;
     let magnet = format!("magnet:?xt=urn:btih:{HASH}&dn=a\nb");
     let error = client
-        .add(&release(magnet.clone()), fetched(&magnet))
+        .add(&release(magnet.clone()), fetched(&magnet), None)
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::InvalidInput, "{error:?}");
@@ -456,7 +460,7 @@ async fn a_torrent_file_is_hashed_and_uploaded() {
 
     let link = "http://indexer/film.torrent".to_owned();
     let fetched = FetchedLink::Torrent(TorrentFile(torrent));
-    let id = client.add(&release(link), fetched).await.unwrap();
+    let id = client.add(&release(link), fetched, None).await.unwrap();
     assert_eq!(id.as_str(), "1a3c30ac00d8304cde81bb6bdc5679b22ccfd8c8");
     let body = fake.lock().unwrap().added[0].clone();
     let uploaded = body.windows(info.len()).any(|window| window == info);
@@ -473,7 +477,7 @@ async fn an_unreadable_torrent_file_is_refused_not_retried() {
         torrent.extend_from_slice(b"ee");
         let fetched = FetchedLink::Torrent(TorrentFile(torrent));
         let error = client
-            .add(&release("http://indexer/a.torrent".into()), fetched)
+            .add(&release("http://indexer/a.torrent".into()), fetched, None)
             .await
             .unwrap_err();
         assert_eq!(
@@ -492,14 +496,14 @@ async fn a_torrent_already_held_is_claimed_only_in_the_category() {
         let magnet = format!("magnet:?xt=urn:btih:{HASH}");
         fake.lock().unwrap().held_in = Some("bowerbird");
         let id = client
-            .add(&release(magnet.clone()), fetched(&magnet))
+            .add(&release(magnet.clone()), fetched(&magnet), None)
             .await
             .unwrap();
         assert_eq!(id.as_str(), HASH, "{answers:?}: ours, so claimed");
 
         fake.lock().unwrap().held_in = Some("manual");
         let error = client
-            .add(&release(magnet.clone()), fetched(&magnet))
+            .add(&release(magnet.clone()), fetched(&magnet), None)
             .await
             .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Conflict, "{answers:?}: {error:?}");
@@ -519,7 +523,7 @@ async fn a_torrent_added_nowhere_is_the_clients_error() {
         fake.lock().unwrap().refuses = true;
         let magnet = format!("magnet:?xt=urn:btih:{HASH}");
         let error = client
-            .add(&release(magnet.clone()), fetched(&magnet))
+            .add(&release(magnet.clone()), fetched(&magnet), None)
             .await
             .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable, "{answers:?}: {error:?}");
@@ -539,7 +543,7 @@ async fn a_pending_add_on_5_3_is_added() {
     }
     let magnet = format!("magnet:?xt=urn:btih:{HASH}");
     let id = client
-        .add(&release(magnet.clone()), fetched(&magnet))
+        .add(&release(magnet.clone()), fetched(&magnet), None)
         .await
         .unwrap();
     assert_eq!(id.as_str(), HASH);
@@ -553,7 +557,7 @@ async fn an_added_torrent_is_listed_before_add_returns() {
         fake.lock().unwrap().unlisted_for = 3;
         let magnet = format!("magnet:?xt=urn:btih:{HASH}");
         let id = client
-            .add(&release(magnet.clone()), fetched(&magnet))
+            .add(&release(magnet.clone()), fetched(&magnet), None)
             .await
             .unwrap();
         assert_eq!(fake.lock().unwrap().unlisted_for, 0, "{answers:?}");
@@ -596,13 +600,13 @@ async fn an_api_key_goes_with_every_call_and_nothing_signs_in() {
     fake.lock().unwrap().by_category = true;
     let magnet = format!("magnet:?xt=urn:btih:{HASH}");
     let id = client
-        .add(&release(magnet.clone()), fetched(&magnet))
+        .add(&release(magnet.clone()), fetched(&magnet), None)
         .await
         .unwrap();
     client.list().await.unwrap();
     client.files(&id).await.unwrap();
     client.why_stuck(&id).await.unwrap();
-    client.save_path().await.unwrap();
+    client.save_path(None).await.unwrap();
     client.remove(&id, RemoveFiles::Keep).await.unwrap();
     let fake = fake.lock().unwrap();
     assert_eq!(fake.logins, 0);
@@ -796,9 +800,12 @@ async fn a_stuck_download_says_its_trackers_error() {
 #[tokio::test]
 async fn with_no_save_path_set_qbittorrent_says_its_own() {
     let (fake, client, _secrets) = start(Answers::Json).await;
-    let folder = client.save_path().await.unwrap();
+    let folder = client.save_path(None).await.unwrap();
     assert_eq!(folder, Some(PathBuf::from("/data/torrents")));
+    let folder = client.save_path(Some(Path::new("/downloads/shows"))).await;
+    let mapped = PathBuf::from("/data/torrents/shows");
+    assert_eq!(folder.unwrap(), Some(mapped), "one named for a Download");
     fake.lock().unwrap().by_category = true;
-    let folder = client.save_path().await.unwrap();
+    let folder = client.save_path(None).await.unwrap();
     assert_eq!(folder, Some(PathBuf::from("/data/torrents/bowerbird")));
 }

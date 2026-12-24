@@ -1,4 +1,5 @@
-//! No Media path holds the download client's save path or lies inside it: a save
+//! No Media path holds a folder downloads are saved in, the download client's save path or a
+//! Media path's own `download_folder`, or lies inside it: a save
 //! that would make one is refused, and one a hand-edited file or the disk brings raises a
 //! `save_path_overlap` Warning. With no save path set, qBittorrent says its own. Both ask `bowerbird_library::save_path_overlaps`.
 
@@ -10,12 +11,15 @@ use bowerbird_core::id::MediaPathId;
 use bowerbird_core::plugin::DownloadClient;
 use bowerbird_core::store::Store;
 use bowerbird_core::{
-    ConfigKind, ErrorKind, Event, EventBus, Library, LoggedEvent, OperationError,
+    ConfigKind, ErrorKind, Event, EventBus, Library, LoggedEvent, MediaPath, OperationError,
 };
 use bowerbird_engine::DownloadClientNow;
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings, Tried};
-use bowerbird_library::{LibraryConfig, Overlap, save_path_refusal, save_path_warning};
+use bowerbird_library::{
+    CLIENT_SAVE_PATH, LibraryConfig, Overlap, download_folder_of, save_path_refusal,
+    save_path_warning,
+};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_settings::{Live, SettingsSection};
@@ -40,33 +44,35 @@ pub(crate) struct Asking {
     pub(crate) tried: Tried,
 }
 
-/// Refuses a save that moves the save path, or adds or moves a Media path, into an
-/// overlap; each under the key the save changed. One already there is the Warning's.
+/// Refuses a save that moves the save path or a `download_folder`, or adds or moves a Media
+/// path, into an overlap; each under the key the save changed. One already there is the Warning's.
 /// With `save_path` unset it asks qBittorrent; no answer refuses nothing and is told.
 pub(crate) fn joint_check(asking: Asking) -> JointCheck {
     Arc::new(move |save: JointSave| {
         let asking = asking.clone();
         Box::pin(async move {
-            let (before, after) = match asking.save_paths(&save).await {
-                Ok(paths) => paths,
-                Err(error) => {
-                    return Ok(Joint {
-                        unchecked: Some(error.message),
-                        ..Joint::default()
-                    });
-                }
-            };
-            let Some(after) = after else {
-                return Ok(Joint::default());
+            let ((before, after), unchecked) = match asking.save_paths(&save).await {
+                Ok(paths) => (paths, None),
+                Err(error) => ((None, None), Some(error.message)),
             };
             // Blocks on file I/O.
             let refused = tokio::task::spawn_blocking(move || {
-                overlaps(&asking.library, before.as_deref(), &after, &save.changes)
+                let mut refused = after.map_or_else(Vec::new, |after| {
+                    overlaps(&asking.library, before.as_deref(), &after, &save.changes)
+                });
+                let settings = settings_in(&save.after);
+                refused.extend(download_folder_overlaps(
+                    &asking.library,
+                    &settings,
+                    &save.changes,
+                ));
+                refused
             })
             .await
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
             Ok(Joint {
                 refused,
+                unchecked,
                 ..Joint::default()
             })
         })
@@ -112,7 +118,7 @@ impl Asking {
         let running = (self.client)();
         if !client_changed {
             let folder = match running {
-                Some(client) => client.save_path().await?,
+                Some(client) => client.save_path(None).await?,
                 None => None,
             };
             let after = (folder.clone()).map(|folder| SavePath {
@@ -127,12 +133,12 @@ impl Asking {
         else {
             return Ok((None, None));
         };
-        let Some(folder) = client.save_path().await? else {
+        let Some(folder) = client.save_path(None).await? else {
             return Ok((None, None));
         };
         // One the old settings cannot tell counts as moved.
         let before = match running {
-            Some(client) => client.save_path().await.ok().flatten(),
+            Some(client) => client.save_path(None).await.ok().flatten(),
             None => None,
         };
         Ok((
@@ -198,7 +204,7 @@ fn overlaps(
         if let Some(change) = library_change(changes).filter(|_| moved) {
             // Typed in this save, unless qBittorrent said it.
             let folder = (*asked || !folder_moved).then_some(folder.as_path());
-            let save_path = format!("qBittorrent's save path{}", shown(folder));
+            let save_path = format!("{CLIENT_SAVE_PATH}{}", shown(folder));
             errors.push(SaveFieldError::new(
                 Some(change.kind.clone()),
                 Some(change.id.clone()),
@@ -210,14 +216,68 @@ fn overlaps(
     errors
 }
 
+/// [`overlaps`] for each `download_folder`, under the key the save changed.
+fn download_folder_overlaps(
+    library: &LibraryConfig,
+    settings: &QbittorrentSettings,
+    changes: &[Change],
+) -> Vec<SaveFieldError> {
+    let current = library.library();
+    let (Some(change), Some(next)) = (
+        library_change(changes),
+        library_after(current.as_ref(), changes),
+    ) else {
+        return Vec::new();
+    };
+    let was = |id: &MediaPathId| (current.as_ref()).and_then(|library| library.media_path(id));
+    let mut errors = Vec::new();
+    let mut refuse = |field: String, message: String| {
+        let (kind, id) = (change.kind.clone(), change.id.clone());
+        errors.push(SaveFieldError::new(Some(kind), Some(id), field, message));
+    };
+    for of in &next.media_paths {
+        let own = of.own_download_folder();
+        let Some(folder) = own.and_then(|own| settings.local(own)) else {
+            continue;
+        };
+        let folder_moved = was(&of.id).and_then(MediaPath::own_download_folder) != own;
+        for (id, overlap) in bowerbird_library::save_path_overlaps(&next, &folder) {
+            let path = (next.media_path(&id)).map(|media_path| media_path.path.as_path());
+            let moved = was(&id).map(|media_path| media_path.path.as_path()) != path;
+            if folder_moved {
+                let media_path = format!("Media path {id}{}", shown(path.filter(|_| !moved)));
+                refuse(
+                    format!("media_paths.{}.download_folder", of.id),
+                    save_path_refusal(overlap.turned(), &media_path),
+                );
+            }
+            if moved {
+                let folder = (!folder_moved).then_some(folder.as_path());
+                let name = format!("{}{}", download_folder_of(&of.id), shown(folder));
+                refuse(
+                    format!("media_paths.{id}.path"),
+                    save_path_refusal(overlap, &name),
+                );
+            }
+        }
+    }
+    errors
+}
+
 /// `None` for a path this save typed: a refusal never shows one back (invariant 6).
 fn shown(path: Option<&Path>) -> String {
     path.map_or(String::new(), |p| format!(" ({})", p.display()))
 }
 
-fn why(id: &MediaPathId, path: Option<&Path>, overlap: Overlap, folder: &Path) -> String {
+/// `name`: whose `folder` it is.
+fn why(
+    id: &MediaPathId,
+    path: Option<&Path>,
+    overlap: Overlap,
+    (name, folder): (&str, &Path),
+) -> String {
     let media_path = format!("Media path {id}{}", shown(path));
-    let save_path = format!("qBittorrent's save path{}", shown(Some(folder)));
+    let save_path = format!("{name}{}", shown(Some(folder)));
     save_path_warning(&media_path, overlap, &save_path)
 }
 
@@ -238,7 +298,7 @@ impl SavePathOverlap {
         let settings = self.qbittorrent.get();
         let asked = (self.client)().filter(|_| !settings.names_save_path());
         let folder = match asked {
-            Some(client) => match client.save_path().await {
+            Some(client) => match client.save_path(None).await {
                 Ok(folder) => folder,
                 Err(error) => {
                     tracing::debug!(%error, "asking qBittorrent for its save path");
@@ -249,19 +309,25 @@ impl SavePathOverlap {
         };
         let library = self.library.library();
         let found = tokio::task::spawn_blocking(move || -> BTreeMap<MediaPathId, String> {
-            let (Some(folder), Some(library)) = (folder, library) else {
+            let Some(library) = library else {
                 return BTreeMap::new();
             };
-            let overlaps = bowerbird_library::save_path_overlaps(&library, &folder);
-            (overlaps.into_iter())
-                .map(|(id, overlap)| {
+            let own = library.media_paths.iter().filter_map(|media_path| {
+                let folder = settings.local(media_path.own_download_folder()?)?;
+                Some((download_folder_of(&media_path.id), folder))
+            });
+            let folder = folder.map(|folder| (CLIENT_SAVE_PATH.to_owned(), folder));
+            let mut found = BTreeMap::new();
+            for (name, folder) in folder.into_iter().chain(own) {
+                for (id, overlap) in bowerbird_library::save_path_overlaps(&library, &folder) {
                     let path = library
                         .media_path(&id)
                         .map(|media_path| media_path.path.as_path());
-                    let why = why(&id, path, overlap, &folder);
-                    (id, why)
-                })
-                .collect()
+                    let why = why(&id, path, overlap, (&name, &folder));
+                    found.entry(id).or_insert(why);
+                }
+            }
+            found
         })
         .await?;
         let logged = (self.store)
@@ -498,6 +564,65 @@ mod tests {
         )
         .await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
+    }
+
+    /// A Media path's `download_folder` is held apart from every Media path as the save path is:
+    /// refused under the key a save changed, and warned of when the disk brings the overlap.
+    #[tokio::test]
+    async fn a_download_folder_overlapping_a_media_path_is_refused_and_warned_of() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let base = std::fs::canonicalize(dir.path()).expect("resolved");
+        let [films, shows] = ["films", "shows"].map(|name| folder(&base, name));
+        let mapped = folder(&base, "torrents");
+        settings_file(
+            &base,
+            &format!(
+                "qbittorrent:\n  save_path: {}\n  path_mappings:\n    - client: /torrents\n      local: {}\n",
+                folder(&base, "downloads").display(),
+                mapped.display()
+            ),
+        );
+        let app = crate::app_in(&base);
+        let with = |shows: &Path, download_folder: Value| {
+            let mut save = library(&[("films", &films), ("shows", shows)]);
+            save["config"][0]["item"]["media_paths"][1]["download_folder"] = download_folder;
+            save
+        };
+        let fields = |answer: &Value| -> Vec<String> {
+            refusals(answer)
+                .into_iter()
+                .map(|(field, _)| field)
+                .collect()
+        };
+        let own = "media_paths.shows.download_folder";
+        for (case, typed, refused) in [
+            ("inside another Media path", films.join("incoming"), true),
+            ("holding both", base.clone(), true),
+            ("apart, as mapped", PathBuf::from("/torrents/tv"), false),
+        ] {
+            let answer = call(&app, "settings_save", with(&shows, json!(typed))).await;
+            let refusals = fields(&answer);
+            assert_eq!(
+                refusals.iter().any(|field| field == own),
+                refused,
+                "{case}: {answer}"
+            );
+            assert_eq!(refusals.is_empty(), !refused, "{case}: {answer}");
+        }
+
+        let moved = folder(&mapped, "tv/library");
+        let answer = call(&app, "settings_save", with(&moved, json!("/torrents/tv"))).await;
+        assert_eq!(fields(&answer), ["media_paths.shows.path"], "{answer}");
+
+        app.save_path_overlap.check().await.expect("checked");
+        assert_eq!(overlaps(&app).await, [], "apart");
+        std::fs::remove_dir_all(mapped.join("tv")).expect("removed");
+        std::os::unix::fs::symlink(&films, mapped.join("tv")).expect("linked");
+        app.save_path_overlap.check().await.expect("checked");
+        let warned: Vec<String> = (overlaps(&app).await.into_iter())
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(warned, ["films"], "now a link into films");
     }
 
     /// A refusal says what is wrong and names the folder in the way, unless

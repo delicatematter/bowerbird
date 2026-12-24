@@ -84,9 +84,10 @@ impl DownloadClient for Client {
         &'a self,
         release: &'a Release,
         fetched: FetchedLink,
+        folder: Option<&'a Path>,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         async move {
-            let added = self.0.add(release, fetched).await;
+            let added = self.0.add(release, fetched, folder).await;
             if self.1.here(Point::Added) {
                 self.1.die().await;
             }

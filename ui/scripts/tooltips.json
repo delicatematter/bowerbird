@@ -34,6 +34,7 @@
   "library: default_for_films": "Where a film goes when no rule takes it.",
   "library: default_for_shows": "Where a show goes when no rule takes it.",
   "library: media_paths": "Where the Library lives on disk, top first.",
+  "library: media_paths.download_folder": "Where qBittorrent saves downloads for this Media path, as qBittorrent sees it.",
   "library: media_paths.id": "Its name: letters, digits, `.`, `_` and `-`.",
   "library: media_paths.path": "Where it is on disk, as Bowerbird sees it.",
   "library: media_paths.placement": "Add a rule to take new Titles by Kind and Tags.",

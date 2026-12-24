@@ -347,6 +347,9 @@ fn refreshed_titles(
     Ok(rested)
 }
 
+/// [`FolderCheck::error`] where there is none.
+const NO_FOLDER: &str = "no folder there";
+
 /// What [`Engine::check_folder`] found at a path.
 #[derive(Debug, Default, serde::Serialize, schemars::JsonSchema)]
 pub struct FolderCheck {
@@ -360,7 +363,8 @@ pub struct FolderCheck {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// What a Media path there would overlap, as its field takes it: another Media path, one of
-    /// Bowerbird's own folders or qBittorrent's save path. Nothing is probed there.
+    /// Bowerbird's own folders or a folder downloads are saved in. Nothing is probed there. Of a
+    /// download folder, the Media path it would overlap.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlaps: Option<String>,
     /// Why qBittorrent did not say where it saves downloads: whether the folder overlaps that
@@ -814,7 +818,7 @@ impl Engine {
         };
         if !folder_exists(&path).await {
             return FolderCheck {
-                error: Some("no folder there".to_owned()),
+                error: Some(NO_FOLDER.to_owned()),
                 overlaps,
                 save_path_unknown,
                 ..FolderCheck::default()
@@ -847,17 +851,48 @@ impl Engine {
         }
     }
 
+    /// Whether `folder`, a Media path's `download_folder` as the client sees it, is a folder here
+    /// and apart from every Media path. Writes nothing.
+    pub async fn check_download_folder(&self, folder: PathBuf) -> FolderCheck {
+        let local = match (self.inner.plugins.download_client)() {
+            Some(client) => client.save_path(Some(&folder)).await.ok().flatten(),
+            None => Some(folder).filter(|folder| folder.is_absolute()),
+        };
+        let Some(local) = local else {
+            return FolderCheck {
+                error: Some("an absolute path, like /downloads/films".to_owned()),
+                ..FolderCheck::default()
+            };
+        };
+        let library = self.inner.library_config.library();
+        let looked = local.clone();
+        let overlaps = tokio::task::spawn_blocking(move || {
+            bowerbird_library::media_path_in_the_way(&library?, &looked)
+        })
+        .await
+        .ok()
+        .flatten();
+        let folder = folder_exists(&local).await;
+        FolderCheck {
+            folder,
+            error: (!folder).then(|| NO_FOLDER.to_owned()),
+            overlaps,
+            ..FolderCheck::default()
+        }
+    }
+
     /// Whether a new download can be hard linked into the Media path at `path`, as a placement
-    /// there would: with a trial file in the folder the download client saves in, then with a
+    /// there would: with a trial file in the folder its downloads are saved in, then with a
     /// file it finished, which can be another user's. Recorded nowhere.
     pub async fn check_hardlink(&self, path: PathBuf) -> HardlinkCheck {
         if !self.probes() && !self.in_setup().await {
             return HardlinkCheck::not_checked("Shadow writes nothing to a Media path");
         }
         let library = self.inner.library_config.library();
-        let methods = (library.iter())
+        let media_path = (library.iter())
             .flat_map(|library| &library.media_paths)
-            .find(|media_path| media_path.path == path)
+            .find(|media_path| media_path.path == path);
+        let methods = media_path
             .map(|media_path| media_path.storage.methods().to_vec())
             .unwrap_or_else(|| bowerbird_core::Storage::default().methods().to_vec());
         let Some(client) = (self.inner.plugins.download_client)() else {
@@ -868,7 +903,8 @@ impl Engine {
             Err(error) => return HardlinkCheck::not_checked(error.message),
         };
         // One Bowerbird cannot see leaves the finished files to try.
-        let saves_in = client.save_path().await.ok().flatten();
+        let own = media_path.and_then(bowerbird_core::MediaPath::own_download_folder);
+        let saves_in = client.save_path(own).await.ok().flatten();
         let placer = self.inner.plugins.placer.clone();
         let tried = tokio::task::spawn_blocking(move || {
             let own = saves_in.map(|folder| placer.try_hardlink(&folder, &path, &methods));
@@ -934,8 +970,9 @@ impl Engine {
     }
 
     /// What a Media path at `path` would overlap: the Library's other Media paths, Bowerbird's
-    /// own folders and the download client's save path. Fails when the client does not say
-    /// where it saves.
+    /// own folders, the folders downloads are saved in. Fails when the client does not say where
+    /// it saves. The `download_folder` of `moving` is left out: the same save may change it, and
+    /// refuses an overlap.
     async fn overlaps(
         &self,
         path: &Path,
@@ -943,11 +980,12 @@ impl Engine {
     ) -> Result<Option<String>, OperationError> {
         let library_config = self.inner.library_config.clone();
         let typed = path.to_owned();
+        let moved = moving.clone();
         let clash = tokio::task::spawn_blocking(move || {
             library_config.library().and_then(|library| {
                 library_config
                     .own_folders()
-                    .refusal(&library, &typed, moving.as_ref())
+                    .refusal(&library, &typed, moved.as_ref())
             })
         })
         .await
@@ -958,12 +996,25 @@ impl Engine {
         else {
             return Ok(clash);
         };
-        let Some(save_path) = client.save_path().await? else {
-            return Ok(None);
-        };
+        let library = self.inner.library_config.library();
+        let mut folders = Vec::new();
+        for media_path in library.iter().flat_map(|library| &library.media_paths) {
+            if moving.as_ref() != Some(&media_path.id)
+                && let Some(own) = media_path.own_download_folder()
+                && let Some(folder) = client.save_path(Some(own)).await?
+            {
+                let name = bowerbird_library::download_folder_of(&media_path.id);
+                folders.push((name, folder));
+            }
+        }
+        if let Some(folder) = client.save_path(None).await? {
+            folders.push((bowerbird_library::CLIENT_SAVE_PATH.to_owned(), folder));
+        }
         let path = path.to_owned();
         Ok(tokio::task::spawn_blocking(move || {
-            bowerbird_library::save_path_in_the_way(&path, &save_path)
+            (folders.iter()).find_map(|(name, folder)| {
+                bowerbird_library::save_path_in_the_way(&path, folder, name)
+            })
         })
         .await
         .ok()
@@ -5612,7 +5663,8 @@ impl Engine {
         };
         let added = match fetched {
             Ok(fetched) => {
-                let added = client.add(release, fetched).await;
+                let folder = self.download_folder(title).await;
+                let added = client.add(release, fetched, folder.as_deref()).await;
                 let mut turned_down = self.inner.adds_turned_down.lock().await;
                 *turned_down = match &added {
                     Err(error)
@@ -7547,7 +7599,7 @@ impl Engine {
                     Stage::Process,
                     "download client",
                     StepOutcome::Failed,
-                    format!("{reason}; set its save path outside every Media path"),
+                    format!("{reason}; give downloads their own folder"),
                 )],
             );
             return Some(self.seed_out_ended(job, release, failed, true));
@@ -8561,6 +8613,14 @@ impl Engine {
             tracing::error!(media_path = %media_path.id, %error, "looking at a Media path");
         }
         Placing::NotLoaded
+    }
+
+    /// The `download_folder` of the Media path the Title's files go to; `None` when it names none,
+    /// or no Media path takes the Title: the client's settings then say.
+    async fn download_folder(&self, title: &Title) -> Option<PathBuf> {
+        let (library, choice) = self.choose_media_path(title).await.ok()?;
+        let media_path = library.media_path(&choice.media_path_id)?;
+        media_path.own_download_folder().map(Path::to_owned)
     }
 
     /// The Library and the Media path the Title's files go to, or why there is none.

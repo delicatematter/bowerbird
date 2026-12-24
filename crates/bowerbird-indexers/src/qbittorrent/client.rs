@@ -510,7 +510,11 @@ impl Qbittorrent {
         Ok(infos)
     }
 
-    async fn add_fetched(&self, upload: FetchedLink) -> Result<ClientDownloadId, OperationError> {
+    async fn add_fetched(
+        &self,
+        upload: FetchedLink,
+        folder: Option<&Path>,
+    ) -> Result<ClientDownloadId, OperationError> {
         let id = match &upload {
             // Each line of `urls` is a download of its own.
             FetchedLink::Magnet(magnet) if magnet.expose().contains(char::is_control) => {
@@ -531,7 +535,7 @@ impl Qbittorrent {
         let response = self
             .send_unchecked(|c| {
                 c.request(Method::POST, "torrents/add")
-                    .multipart(c.add_form(&id, &upload))
+                    .multipart(c.add_form(&id, &upload, folder))
             })
             .await?;
         // 5.2 on answers 409 when nothing was added.
@@ -585,7 +589,8 @@ impl Qbittorrent {
         Ok(())
     }
 
-    fn add_form(&self, id: &ClientDownloadId, upload: &FetchedLink) -> Form {
+    /// `folder` is the Download's own; `None` leaves it to the settings.
+    fn add_form(&self, id: &ClientDownloadId, upload: &FetchedLink, folder: Option<&Path>) -> Form {
         let mut form = Form::new().text("category", self.settings.category.clone());
         form = match upload {
             FetchedLink::Torrent(torrent) => form.part(
@@ -594,7 +599,7 @@ impl Qbittorrent {
             ),
             FetchedLink::Magnet(magnet) => form.text("urls", magnet.expose().to_owned()),
         };
-        if let Some(save_path) = &self.settings.save_path {
+        if let Some(save_path) = folder.or(self.settings.save_path.as_deref()) {
             // Under automatic management the category's path would win.
             form = form
                 .text("savepath", save_path.to_string_lossy().into_owned())
@@ -765,8 +770,9 @@ impl DownloadClient for Qbittorrent {
         &'a self,
         _: &'a Release,
         fetched: FetchedLink,
+        folder: Option<&'a Path>,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
-        self.add_fetched(fetched).boxed()
+        self.add_fetched(fetched, folder).boxed()
     }
 
     fn downloads<'a>(
@@ -827,8 +833,14 @@ impl DownloadClient for Qbittorrent {
         .boxed()
     }
 
-    fn save_path(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
+    fn save_path<'a>(
+        &'a self,
+        folder: Option<&'a Path>,
+    ) -> BoxFuture<'a, Result<Option<PathBuf>, OperationError>> {
         async move {
+            if let Some(folder) = folder {
+                return Ok(self.settings.local(folder));
+            }
             if self.settings.names_save_path() {
                 return Ok(self.settings.local_save_path());
             }

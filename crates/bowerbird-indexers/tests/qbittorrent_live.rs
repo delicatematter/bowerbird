@@ -142,11 +142,20 @@ fn release() -> Release {
 }
 
 async fn add(client: &Qbittorrent, torrent: &[u8]) -> Result<ClientDownloadId, String> {
+    add_to(client, torrent, None).await
+}
+
+async fn add_to(
+    client: &Qbittorrent,
+    torrent: &[u8],
+    folder: Option<&Path>,
+) -> Result<ClientDownloadId, String> {
     let started = Instant::now();
     let added = client
         .add(
             &release(),
             FetchedLink::Torrent(TorrentFile(torrent.to_vec())),
+            folder,
         )
         .await;
     eprintln!("add answered and listed in {:?}", started.elapsed());
@@ -290,6 +299,30 @@ async fn the_client_reads_a_real_qbittorrent() {
     }
 }
 
+/// A Download added with a folder is saved there, the category and save path as they are.
+#[tokio::test]
+#[ignore = "needs a qBittorrent of your own: tests/fixtures/qbittorrent/README.md"]
+async fn a_download_goes_to_the_folder_it_names_at_a_real_qbittorrent() {
+    let live = Live::from_env();
+    let (client, _a) = live.client("bowerbird-live", &live.password);
+    let name = format!("bowerbird-folder-{}.bin", std::process::id());
+    let data = bytes(&name, PIECE);
+    let here = live.here.join("own");
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::write(here.join(&name), &data).unwrap();
+    let own = live.save_path.join("own");
+    let id = add_to(&client, &torrent(&name, &data, false), Some(&own))
+        .await
+        .unwrap();
+    // Complete only where its data is.
+    let status = settled(&client, &id).await;
+    assert_eq!(status.state, DownloadState::Completed, "{status:?}");
+    let files = client.files(&id).await.unwrap();
+    assert_eq!(files.save_path, here);
+    client.remove(&id, RemoveFiles::Delete).await.unwrap();
+    assert!(removed(&client, &id, &here.join(&name)).await);
+}
+
 /// Every call with an API key alone, then a wrong one.
 #[tokio::test]
 #[ignore = "needs a qBittorrent of your own: tests/fixtures/qbittorrent/README.md"]
@@ -316,7 +349,7 @@ async fn an_api_key_does_for_every_call_at_a_real_qbittorrent() {
     assert_eq!(client.files(&id).await.unwrap().files.len(), 1);
     client.finished_files().await.unwrap();
     client.why_stuck(&id).await.unwrap();
-    client.save_path().await.unwrap();
+    client.save_path(None).await.unwrap();
     client.remove(&id, RemoveFiles::Delete).await.unwrap();
     assert!(removed(&client, &id, &live.here.join(&name)).await);
 

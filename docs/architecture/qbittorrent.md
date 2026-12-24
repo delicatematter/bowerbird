@@ -134,3 +134,9 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 **Over:** a Config kind for Download clients.
 **Because:** the engine needs only one client. A Config kind would need the engine to pick among several.
 **Revisit if:** a second Download client, or a second qBittorrent, is wanted.
+
+### A Media path names its own download folder
+**Chose:** an optional `download_folder` on the Media path, sent as the torrent's save path when it is added. The Media path is chosen before the add as it is at placement, by [`media_path_choice::choose`](../../crates/bowerbird-library/src/media_path_choice.rs). Empty means `qbittorrent.save_path`.
+**Over:** a category or a save path per Kind.
+**Because:** files share space only within one filesystem, and each Media path can be on its own. Two Media paths for films can be on two disks. One category stays the one mark of what is Bowerbird's.
+**Revisit if:** Titles often change Media path between the add and the placement: the file is then a full copy again.

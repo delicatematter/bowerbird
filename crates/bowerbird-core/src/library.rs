@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -63,7 +63,7 @@ pub struct Library {
 /// A place on disk the Library spans.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["id", "path", "storage", "placement"]))]
+#[schemars(extend("x-order" = ["id", "path", "download_folder", "storage", "placement"]))]
 pub struct MediaPath {
     /// Its name: letters, digits, `.`, `_` and `-`.
     pub id: MediaPathId,
@@ -72,6 +72,13 @@ pub struct MediaPath {
     /// Starts with `/`.
     #[schemars(example = MediaPath::EXAMPLE)]
     pub path: PathBuf,
+    /// Where qBittorrent saves downloads for this Media path, as qBittorrent sees it.
+    ///
+    /// If empty, they go where `qbittorrent.save_path` says. On the same filesystem as `path`, a
+    /// placed file can share its space with the download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(example = "/downloads/films")]
+    pub download_folder: Option<PathBuf>,
     /// How files are put here.
     #[serde(default)]
     pub storage: Storage,
@@ -110,6 +117,11 @@ impl PlacementRule {
 impl MediaPath {
     /// A `path` its empty field shows, and its refusal names.
     pub const EXAMPLE: &'static str = "/media/films";
+
+    /// Its `download_folder`; `None` when empty.
+    pub fn own_download_folder(&self) -> Option<&Path> {
+        (self.download_folder.as_deref()).filter(|folder| !folder.as_os_str().is_empty())
+    }
 
     /// The first of its rules `title` matches.
     pub fn rule_for(&self, title: &Title) -> Option<&PlacementRule> {
@@ -339,6 +351,7 @@ mod tests {
         MediaPath {
             id: MediaPathId::new(id),
             path: path.into(),
+            download_folder: None,
             storage: Storage::default(),
             placement: vec![PlacementRule {
                 kind,
