@@ -233,7 +233,7 @@ mod tests {
 
     fn tracker(film_points: i64) -> Value {
         let access = json!({"username": "tracker.ok.username", "password": "tracker.ok.password"});
-        json!({"kind": "tracker", "id": "ok", "item": {"adapter": "example-form",
+        json!({"kind": "tracker", "id": "ok", "item": {"name": "Site", "adapter": "example-form",
             "url": "http://127.0.0.1:1/", "username": access["username"], "password": access["password"],
             "film_points": film_points}})
     }
