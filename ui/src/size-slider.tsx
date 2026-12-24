@@ -20,9 +20,10 @@ export function SizeSlider(props: { sizes: Sizes; scale: number; held?: number; 
         </span>
       )}
       <span className="size-slider-track">
-        <span className="size-slider-range" style={across(range)} />
-        {target && <span className="size-slider-target" style={across(target)} />}
-        {at !== null && <span className="size-slider-dot" style={{ left: `${at}%` }} />}
+        <span className="size-slider-line" data-mark="track" />
+        <span className="size-slider-range" data-mark="range" style={across(range)} />
+        {target && <span className="size-slider-target" data-mark="target" style={across(target)} />}
+        {at !== null && <span className="size-slider-dot" data-mark="dot" style={{ left: `${at}%` }} />}
       </span>
     </span>
   );
@@ -46,7 +47,7 @@ export function SizePanel(props: { heading: ReactNode; sizes: Sizes; scale: numb
 function Mark({ kind, name, value }: { kind: "target" | "range"; name: string; value?: ReactNode }) {
   return (
     <span>
-      <span className={`size-legend-mark size-slider-${kind}`} aria-hidden="true" />
+      <span className={`size-legend-mark size-slider-${kind}`} data-mark={kind} aria-hidden="true" />
       <span className="tone-info">{name}</span> <span className="figure">{value}</span>
     </span>
   );

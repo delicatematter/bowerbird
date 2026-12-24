@@ -374,7 +374,7 @@ function Board(props: {
     const { index, row } = rowAt(event);
     drag.current = undefined;
     if (!row || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey) return;
-    if ((event.target as HTMLElement).closest("[data-mark], [data-open]")) return;
+    if ((event.target as HTMLElement).closest("[data-cell], [data-open]")) return;
     drag.current = { ...dragFrom(picked, row.title.id), moved: false };
     anchor.current = index;
   };
@@ -406,11 +406,11 @@ function Board(props: {
       return;
     }
     setKeyed(false);
-    const cell = element.closest<HTMLElement>("[data-mark]");
+    const cell = element.closest<HTMLElement>("[data-cell]");
     if (cell && !(event.metaKey || event.ctrlKey || event.shiftKey)) {
       const rowsMarked = chosen(index);
       if (!picked.has(row.title.id)) setPicked(new Set());
-      const field = cell.dataset.mark;
+      const field = cell.dataset.cell;
       if (field === "remove") setMarks(removeMarked(marks, rowsMarked));
       else if (field === "locked") setMarks(lockMarked(marks, rowsMarked, row));
       else if (field === "profile" || field === "mediaPath") setMarks(marked(marks, rowsMarked, field, cell.dataset.value ?? ""));
@@ -727,7 +727,7 @@ function Cell(props: {
                 <div
                   key={value}
                   className={`dot${state ? ` dot-${state}` : ""}`}
-                  data-mark={column.key}
+                  data-cell={column.key}
                   data-value={value}
                   role="button"
                   aria-label={name}
@@ -743,7 +743,7 @@ function Cell(props: {
     case "locked": {
       // The list takes the click: a mark goes to every picked row.
       return (
-        <div className={`organizer-lock${group}`} data-mark="locked">
+        <div className={`organizer-lock${group}`} data-cell="locked">
           <Checkbox type="inside-table-row" label="Locked" on={mark.locked ?? title.locked} pending={mark.locked !== undefined} />
         </div>
       );
@@ -778,7 +778,7 @@ function Cell(props: {
     }
     case "remove":
       return (
-        <div className={`remove-mark${mark.remove ? " remove-on" : ""}${group}`} data-mark="remove" role="button" aria-label={removeWord(deleting)} aria-pressed={!!mark.remove}>
+        <div className={`remove-mark${mark.remove ? " remove-on" : ""}${group}`} data-cell="remove" role="button" aria-label={removeWord(deleting)} aria-pressed={!!mark.remove}>
           <Bin />
         </div>
       );

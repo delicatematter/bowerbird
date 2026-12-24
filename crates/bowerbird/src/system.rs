@@ -354,7 +354,7 @@ fn hard_errors(
         .iter()
         .all(|id| absent.contains(id) || read_only(id))
     {
-        // A refusal for too many files gone is not why: that path is mounted.
+        // A refusal for an overlap or a failed scan is not why: that path is mounted.
         errors.push(HardError {
             kind: HardErrorKind::MediaPaths,
             warning_ids: ids(&|w| {
@@ -602,7 +602,7 @@ mod tests {
         );
         assert_eq!(kinds(&errors), [HardErrorKind::MediaPaths]);
         assert_eq!(errors[0].warning_ids, [wid("a"), wid("b")]);
-        // A refusal for too many files gone leaves the Media path mounted.
+        // A refusal for an overlap or a failed scan leaves the Media path mounted.
         let errors = hard_errors(
             &open,
             &paths(&["films", "shows"]),

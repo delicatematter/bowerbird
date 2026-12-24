@@ -4,7 +4,7 @@ A scan decides what the Library holds. A wrong decision here has a price: a file
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/library-dark.svg">
-  <img src="../diagrams/library-light.svg" alt="A scan of a Media path. First its folder must be there, readable and apart from other folders, or the scan is refused with one Warning. Then records follow files that moved. Then every video is walked: a known file keeps its record, a new match is adopted, and a second copy or an unmatched file is only listed. A recorded file that is missing is gone and a Warning asks what to do, but more than 10% missing refuses the scan.">
+  <img src="../diagrams/library-light.svg" alt="A scan of a Media path. First its folder must be there, readable and apart from other folders, or the scan is refused with one Warning. Then records follow files that moved. Then every video is walked: a known file keeps its record, a new match is adopted, and a second copy or an unmatched file is only listed. A recorded file that is not on disk is marked gone, and a Warning asks what to do. With none of the recorded files on disk, the scan is refused and the Warning reads Media path not loaded.">
 </picture>
 
 A scan walks one Media path at a time and never writes to it. It first moves records to files that were renamed or moved. Then it walks every folder and looks at each video. A new video of a Title the Library has becomes its media file. Any other is listed, to import or as unmatched. Last, in one transaction, it marks what is gone, raises Warnings and stores its counts. Everything that could be a drive not mounted refuses the scan of that Media path and leaves the others alone.
