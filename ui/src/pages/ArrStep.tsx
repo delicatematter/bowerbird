@@ -62,7 +62,7 @@ function foundRows(titles: string, found: SourceFound): Fact[] {
   ];
   const lost: Fact[] = [
     ["Outside every Media path", found.outside],
-    ["Not mounted", found.absent],
+    ["Not loaded", found.absent],
   ];
   return [...rows, ...lost.filter(([, count]) => count > 0)];
 }
@@ -88,7 +88,7 @@ function resultRows(counts: ImportCounts): Fact[] {
     ["Files moved", counts.files_moved],
     ["Outside every Media path", counts.files_outside],
     ["Not on disk", counts.files_not_found],
-    ["Not mounted", counts.files_absent],
+    ["Not loaded", counts.files_absent],
     ["Tags added", counts.tags_added],
     ...skipped.map(([reason, n]): Fact => [SKIP_LABEL[reason], n]),
   ];

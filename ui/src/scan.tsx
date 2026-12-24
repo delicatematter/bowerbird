@@ -4,16 +4,14 @@ import { call } from "./api";
 import { When, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { say } from "./notice";
-import type { GoneCounts, LibraryScanOutput, MediaPathStatus, ScanRefusal } from "./types";
+import type { LibraryScanOutput, MediaPathStatus, ScanRefusal } from "./types";
 import { DOCTOR_RAN_LABEL, NO_FINDINGS, RUNNING_LABEL, SCANNED_LABEL, WARNING_KIND_LABEL, countOf, errorWords, scanWords, sizeTextLabel, sizeLabel } from "./words";
 
-/** Why a scan changed nothing in a place: "4 of 6 files not found · limit 10% · nothing removed". */
+/** Why a scan changed nothing in a place: "None of 6 files found". */
 export function refusalWords(refused: ScanRefusal): string {
   switch (refused.cause) {
-    case "too_many_gone":
-      return `${refused.gone} of ${refused.recorded} files not found · limit ${refused.max_gone} · nothing removed`;
-    case "empty":
-      return `Empty · ${countOf(refused.recorded, "file")} recorded · nothing removed`;
+    case "none_found":
+      return refused.recorded === 1 ? "Its one file not found" : `None of ${countOf(refused.recorded, "file")} found`;
     case "missing":
       return "Folder missing";
     case "unreadable":
@@ -52,27 +50,23 @@ export function sayScanEnded(started: LibraryScanOutput, listed: MediaPathStatus
   return true;
 }
 
-/** Only a scan that saw files missing can be told to go on. */
-const overridable = (refused: ScanRefusal): refused is ScanRefusal & GoneCounts =>
-  refused.cause === "too_many_gone" || refused.cause === "empty";
-
-/** Scan anyway…, then the confirm that marks the missing files gone. */
-function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: () => void }) {
-  const { refused, busy, onScanAnyway } = props;
+/** The files are really gone…, then the confirm that marks them gone. */
+function ReallyGone(props: { recorded: number; busy: boolean; onGone: () => void }) {
+  const { recorded, busy, onGone } = props;
   const confirm = useConfirm();
   return confirm.asking ? (
     <Confirm
       as="span"
-      action={busy ? RUNNING_LABEL : refused.gone === 1 ? "Mark it gone" : "Mark them gone"}
+      action={busy ? RUNNING_LABEL : recorded === 1 ? "Mark it gone" : "Mark them gone"}
       busy={busy}
-      onConfirm={onScanAnyway}
+      onConfirm={onGone}
       onBack={confirm.back}
     >
-      Mark {countOf(refused.gone, "file")} gone? Each raises a File gone Warning.
+      Mark {countOf(recorded, "file")} gone? Each raises a File gone Warning.
     </Confirm>
   ) : (
     <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
-      Scan anyway…
+      The files are really gone, mark them…
     </button>
   );
 }
@@ -147,10 +141,10 @@ export function ScanHead({ mediaPath, figures = true, scan = true }: { mediaPath
 }
 
 /**
- * Scan for one Media path, or with no `mediaPath` for all; Scan anyway… in its place while that
- * Media path's refused scan saw files missing. The Library head's and a `scan_refused` Warning's.
+ * Scan for one Media path, or with no `mediaPath` for all. With `answers`, on its Warning, The
+ * files are really gone… in its place while its folder holds none of its files.
  */
-export function ScanButton({ mediaPath }: { mediaPath: string }) {
+export function ScanButton({ mediaPath, answers = false }: { mediaPath: string; answers?: boolean }) {
   const loaded = useMediaPaths();
   const scan = useAction();
   const [started, setStarted] = useState<LibraryScanOutput>();
@@ -178,8 +172,8 @@ export function ScanButton({ mediaPath }: { mediaPath: string }) {
           {errorWords(error)}
         </span>
       )}
-      {refused && overridable(refused) ? (
-        <ScanAnyway refused={refused} busy={scan.pending} onScanAnyway={() => start(true)} />
+      {answers && refused?.cause === "none_found" ? (
+        <ReallyGone recorded={refused.recorded} busy={scan.pending} onGone={() => start(true)} />
       ) : (
         <button type="button" disabled={scanning} onClick={() => start()}>
           {scanning ? RUNNING_LABEL : "Scan"}

@@ -2,7 +2,6 @@
 //! it holds under a Media path, its Tags, and a Want or Profile for what it monitors.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::convert::Infallible;
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::confined;
@@ -148,14 +147,11 @@ impl MediaPaths {
         Self(media_paths)
     }
 
-    /// The absent Media paths, as the scan reads them: missing, unreadable, or listing nothing.
-    /// A Media path the source names a file in counts as recorded. Blocks on file I/O.
+    /// The Media paths not loaded, by their folder alone: missing, unreadable, or listing
+    /// nothing, as the source names files there. Blocks on file I/O.
     pub fn absent(&self) -> BTreeSet<MediaPathId> {
-        let recorded = || Ok::<_, Infallible>(1);
-        let absent = self
-            .0
-            .iter()
-            .filter(|(_, path)| matches!(bowerbird_library::absent(path, recorded), Ok(Some(_))));
+        let absent =
+            (self.0.iter()).filter(|(_, path)| bowerbird_library::absent(path, &[], 1).is_some());
         absent.map(|(id, _)| id.clone()).collect()
     }
 

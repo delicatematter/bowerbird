@@ -33,7 +33,7 @@ use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::{Header, PartOnDisk};
 use bowerbird_library::{
     FEATURE_LENGTH, FileMatch, LibraryConfig, LibraryScan, LibraryScanInput, MediaFile,
-    MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, in_flight, media_file,
+    MediaPathChoice, NewMediaFile, STANDS, TitleMediaPaths, gauges, in_flight, media_file,
     media_path_storage, missing_from_disk, naming, onboarding,
 };
 use bowerbird_metadata::{Matched, NoMatch};
@@ -150,9 +150,11 @@ pub(crate) struct Inner {
     pub(crate) library_config: LibraryConfig,
     pub(crate) mode: Mode,
     scan: LibraryScan,
-    wake: Notify,
+    pub(crate) wake: Notify,
     /// Media paths a placement found it may not write, for the probe loop to try again.
     probe_due: std::sync::Mutex<BTreeSet<MediaPathId>>,
+    /// When each Media path that is not loaded was last looked at again.
+    pub(crate) looked_again: std::sync::Mutex<BTreeMap<MediaPathId, tokio::time::Instant>>,
     /// Held only for a moment, as `match_pacer`: every Want read waits for both. Only the
     /// worker's round takes from them, so one it found ready stays ready while it reads.
     search_pacer: Mutex<Pacer>,
@@ -687,11 +689,25 @@ struct WaitingPiece {
     at: PathBuf,
 }
 
+/// Why one file was not placed.
+enum Unplaced {
+    NotLoaded,
+    Failed(Box<NewStepResult>),
+}
+
+impl From<NewStepResult> for Unplaced {
+    fn from(step: NewStepResult) -> Self {
+        Self::Failed(Box::new(step))
+    }
+}
+
 /// How Place ended.
 enum Placing {
     /// The Job is canceled; nothing was placed.
     Canceled,
     Done(Transition),
+    /// The Media path is not loaded: the Download waits for it.
+    NotLoaded,
     /// Nothing placed, and not the Release's fault.
     Failed(Vec<NewStepResult>),
     Refuse(Refusing),
@@ -764,6 +780,7 @@ impl Engine {
                 mode,
                 wake: Notify::new(),
                 probe_due: std::sync::Mutex::default(),
+                looked_again: std::sync::Mutex::default(),
                 tasks: Notify::new(),
                 task_handlers: crate::task_handlers::HANDLERS.to_vec(),
                 task_clock: crate::task::TaskClock::new(),
@@ -939,6 +956,9 @@ impl Engine {
         };
         tokio::spawn(async move {
             loop {
+                if let Err(error) = library.look_again().await {
+                    tracing::error!(%error, "looking again at Media paths not loaded");
+                }
                 library.probe_media_paths(&mut probes, probing).await;
                 if let Err(error) = library.close_media_paths_with_room().await {
                     tracing::error!(%error, "closing the Warnings of full Media paths");
@@ -1009,7 +1029,8 @@ impl Engine {
 
     /// Probes each Media path at startup, one added or given another path at once, and a Media
     /// path that failed as soon as its folder appears, or else every ten minutes (a disk mounted
-    /// later). A missing folder is created first when the Media path has never held a file. A
+    /// later). One not loaded is not probed until it is, since a probe writes. A missing folder
+    /// is created first when the Media path has never held a file. A
     /// failure is logged once until it changes. A path added since `probes.library` is scanned once
     /// probed. Without `probing`, it only scans.
     async fn probe_media_paths(&self, probes: &mut MediaPathProbes, probing: bool) {
@@ -1029,14 +1050,30 @@ impl Engine {
         if probing {
             for media_path in &library.media_paths {
                 let media_path_id = &media_path.id;
-                let exists = folder_exists(&media_path.path).await;
                 let due = self.probe_due().remove(media_path_id);
-                if !due
-                    && let Some(last) = probes.media_paths.get(media_path_id)
-                    && last.path == media_path.path
-                    && last.failed.as_ref().is_none_or(|failed| {
-                        failed.existed == exists && failed.at.elapsed() < RETRY
-                    })
+                let last = (probes.media_paths.get(media_path_id))
+                    .filter(|last| !due && last.path == media_path.path);
+                // One that worked is not looked at again: an idle Bowerbird wakes no disk.
+                if last.is_some_and(|last| last.failed.is_none()) {
+                    continue;
+                }
+                match self.probe_writes(&library, media_path).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        probes.media_paths.remove(media_path_id);
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::error!(media_path = %media_path_id, %error, "looking at a Media path");
+                        continue;
+                    }
+                }
+                let exists = folder_exists(&media_path.path).await;
+                let last = (probes.media_paths.get(media_path_id))
+                    .filter(|last| !due && last.path == media_path.path);
+                if last
+                    .and_then(|last| last.failed.as_ref())
+                    .is_some_and(|failed| failed.existed == exists && failed.at.elapsed() < RETRY)
                 {
                     continue;
                 }
@@ -1104,6 +1141,22 @@ impl Engine {
                     "an added Media path was not queued for a scan; it waits for the next Library scan");
             }
         }
+    }
+
+    /// Whether a probe may write in the Media path: it is loaded, or it never held a file, so
+    /// its folder may be made.
+    async fn probe_writes(
+        &self,
+        library: &Library,
+        media_path: &MediaPath,
+    ) -> Result<bool, StoreError> {
+        let id = media_path.id.clone();
+        let new = (self.inner.store).read(move |c| media_file::media_path_is_new(c, &id));
+        if new.await? {
+            return Ok(true);
+        }
+        self.look(library, media_path, STANDS).await?;
+        Ok(!self.not_loaded(library).await?.contains(&media_path.id))
     }
 
     fn probe_due(&self) -> std::sync::MutexGuard<'_, BTreeSet<MediaPathId>> {
@@ -2779,8 +2832,8 @@ impl Engine {
         Ok((missing, spent))
     }
 
-    /// [`media_path_storage::unplaceable`]: the Titles no Job may start for.
-    async fn unplaceable(
+    /// [`media_path_storage::unplaceable`]: the Titles no Job may start for. Looks at no disk.
+    pub(crate) async fn unplaceable(
         &self,
         title_ids: BTreeSet<TitleId>,
     ) -> Result<BTreeMap<TitleId, want::Unplaceable>, StoreError> {
@@ -2796,7 +2849,9 @@ impl Engine {
 
     /// Refuses a person's search for a Title [`Engine::unplaceable`] names.
     pub(crate) async fn check_placeable(&self, title_id: &TitleId) -> Result<(), OperationError> {
-        let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
+        let unplaceable = self
+            .unplaceable_now(BTreeSet::from([title_id.clone()]))
+            .await?;
         match unplaceable.get(title_id) {
             Some(why) => Err(OperationError::new(ErrorKind::Conflict, why.refusal())),
             None => Ok(()),
@@ -2811,12 +2866,15 @@ impl Engine {
         offered: Vec<Release>,
     ) -> Result<usize, StoreError> {
         let unplaceable = self
-            .unplaceable(starts.iter().map(|(id, ..)| id.clone()).collect())
+            .unplaceable_now(starts.iter().map(|(id, ..)| id.clone()).collect())
             .await?;
-        let starts: Vec<_> = starts
-            .into_iter()
-            .filter(|(id, ..)| !unplaceable.contains_key(id))
+        let (starts, held_back): (Vec<_>, Vec<_>) =
+            (starts.into_iter()).partition(|(id, ..)| !unplaceable.contains_key(id));
+        let passed = (held_back.into_iter())
+            .filter(|(id, ..)| matches!(unplaceable.get(id), Some(want::Unplaceable::NotLoaded(_))))
+            .map(|(id, parts, _)| (id, parts))
             .collect();
+        self.pass_over(passed).await?;
         if !unplaceable.is_empty() {
             tracing::debug!(
                 unplaceable = unplaceable.len(),
@@ -2950,6 +3008,14 @@ impl Engine {
         why: NotSearched,
         unlocked: bool,
     ) -> Result<(), StoreError> {
+        if why == NotSearched::NotLoaded {
+            let id = title_id.clone();
+            let parts = (self.inner.store)
+                .read(move |c| want::parts(c, &id))
+                .await?;
+            let parts = parts.into_iter().map(|part| part.id).collect();
+            return self.pass_over(vec![(title_id.clone(), parts)]).await;
+        }
         if !why.waits() {
             return Ok(());
         }
@@ -3885,7 +3951,7 @@ impl Engine {
             (_, Stage::Fetch, Some(release), None) => {
                 // Started before its Title became unplaceable: it waits rather than download.
                 let title_ids = BTreeSet::from([title.id.clone()]);
-                if !self.unplaceable(title_ids).await?.is_empty() {
+                if !self.unplaceable_now(title_ids).await?.is_empty() {
                     return Ok(Advanced::Waiting);
                 }
                 // Invariant 7: the one place Shadow stops. Before any client check, so
@@ -3920,13 +3986,15 @@ impl Engine {
                     }
                     FileWorkFor::Running | FileWorkFor::Busy => return Ok(Advanced::Waiting),
                     FileWorkFor::Free => {
-                        // Downloaded before a rule change left no Media path taking it: it
-                        // waits for one.
+                        // Downloaded before a rule change left no Media path taking it, or its
+                        // own was not loaded: it waits.
                         let title_ids = BTreeSet::from([title.id.clone()]);
                         let unplaceable = self.unplaceable(title_ids).await?;
                         if !matches!(
                             unplaceable.get(&title.id),
-                            Some(want::Unplaceable::NoMediaPath(_))
+                            Some(
+                                want::Unplaceable::NoMediaPath(_) | want::Unplaceable::NotLoaded(_)
+                            )
                         ) {
                             let working =
                                 self.start_file_work(job, &title, held, release, id).await;
@@ -7358,8 +7426,8 @@ impl Engine {
     }
 
     /// Process and Place, run again from the top after a restart: the Download is unpacked
-    /// again from the archives the client still holds. `None` once `stop` is read: nothing
-    /// was placed.
+    /// again from the archives the client still holds. `None` once `stop` is read, with nothing
+    /// placed, and when the Media path is not loaded: it runs again once it is.
     async fn process_and_place(
         &self,
         job: &Job,
@@ -7460,7 +7528,7 @@ impl Engine {
             }
         };
         match placing {
-            Placing::Canceled => None,
+            Placing::Canceled | Placing::NotLoaded => None,
             Placing::Done(transition) => Some(with_placed(transition)),
             Placing::Failed(steps) => {
                 let failed = ended(Stage::Place, JobState::Failed, PartState::Missing, steps);
@@ -7533,19 +7601,23 @@ impl Engine {
         let media_path_id = choice.media_path_id;
         // A failed check refuses: placing where it may not is what it guards against.
         let guard = {
-            let (library, own) = (
-                library.clone(),
-                self.inner.library_config.own_folders().clone(),
-            );
+            let (library, config) = (library.clone(), self.inner.library_config.clone());
             self.inner
                 .store
-                .call(move |c| Guard::new(c, library, &own))
+                .call(move |c| Guard::new(c, library, &config))
                 .await
                 .map_err(|error| format!("checking Media path {media_path_id}: {error}"))
-                .and_then(|guard| match guard.refused(&media_path_id) {
-                    Some(why) => Err(why.to_owned()),
-                    None => Ok(guard),
-                })
+        };
+        if let Ok(guard) = &guard
+            && guard.absent(&media_path_id).is_some()
+        {
+            return self.not_placed_yet(&library, &media_path).await;
+        }
+        let guard = {
+            guard.and_then(|guard| match guard.refused(&media_path_id) {
+                Some(why) => Err(why.to_owned()),
+                None => Ok(guard),
+            })
         };
         let guard = match guard {
             Ok(guard) => guard,
@@ -8051,6 +8123,7 @@ impl Engine {
         let mut media_files = Vec::new();
         let mut events = Vec::new();
         let mut waiting_pieces: Vec<WaitingPiece> = Vec::new();
+        let mut went = false;
         for (path, parts, parsed, unchecked_why, (header, tracks), judged_bytes, piece) in verified
         {
             let existing = {
@@ -8205,17 +8278,23 @@ impl Engine {
                     job_id,
                     source,
                     destination,
-                    (&media_path_id, &placed_path),
+                    (&guard, &media_path_id, &placed_path),
                     retiring,
                     if made.is_some() { &moving } else { &methods },
                 )
                 .await
             {
                 Ok(placed) => placed,
-                Err(step) => {
-                    steps.push(step);
+                Err(unplaced) => {
                     if let Some(piece) = waiting {
                         self.forget_placing(piece.at).await;
+                    }
+                    match unplaced {
+                        Unplaced::NotLoaded => {
+                            went = true;
+                            break;
+                        }
+                        Unplaced::Failed(step) => steps.push(*step),
                     }
                     continue;
                 }
@@ -8243,6 +8322,14 @@ impl Engine {
                 });
                 available(&mut events, title, part);
             }
+        }
+        if went || (!waiting_pieces.is_empty() && !still_loaded(&guard, &media_path_id).await) {
+            // What this run placed is found in place by the next one; the waiting pieces are
+            // removed, and placed again.
+            let mut unplaced = held_ids.clone();
+            self.replace_pieces(job_id, waiting_pieces, &mut unplaced)
+                .await;
+            return self.not_placed_yet(&library, &media_path).await;
         }
         // Recorded, half a film would retire the whole one it replaces. Its pieces placed
         // under new names stay on disk, named in a step.
@@ -8376,6 +8463,15 @@ impl Engine {
 }
 
 impl Engine {
+    /// The Media path went while a file was about to be placed there: keeps that it is not
+    /// loaded, unless a look now finds it is, and the Job goes on at once.
+    async fn not_placed_yet(&self, library: &Library, media_path: &MediaPath) -> Placing {
+        if let Err(error) = self.look(library, media_path, Duration::ZERO).await {
+            tracing::error!(media_path = %media_path.id, %error, "looking at a Media path");
+        }
+        Placing::NotLoaded
+    }
+
     /// The Library and the Media path the Title's files go to, or why there is none.
     async fn choose_media_path(&self, title: &Title) -> Result<(Library, MediaPathChoice), String> {
         let id = title.id.clone();
@@ -8575,9 +8671,7 @@ impl Engine {
                     return Ok(Err("no Library in config".to_owned()));
                 };
                 let guard = delete
-                    .then(|| {
-                        Guard::new(&transaction, library.clone(), library_config.own_folders())
-                    })
+                    .then(|| Guard::new(&transaction, library.clone(), &library_config))
                     .transpose()?;
                 let kept_at = kept.clone();
                 let done = match bowerbird_library::doctor::keep(
@@ -8906,15 +9000,17 @@ impl Engine {
 
     /// Records the placing file, then places `source`. The Parts' own file under the same
     /// name is replaced by one rename once the new file is written, so a failure keeps it.
+    /// Whether the Media path is loaded is asked again once the file is written: nothing takes
+    /// its final name in one that is not.
     async fn place_at(
         &self,
         job_id: &JobId,
         source: SourcePath,
         destination: DestinationPath,
-        (media_path_id, placed_path): (&MediaPathId, &LibraryPath),
+        (guard, media_path_id, placed_path): (&Guard, &MediaPathId, &LibraryPath),
         retiring: Option<Cleared>,
         methods: &[PlacementMethod],
-    ) -> Result<Placed, NewStepResult> {
+    ) -> Result<Placed, Unplaced> {
         let failed_step = |reason: String| {
             NewStepResult::new(Stage::Place, "placer", StepOutcome::Failed, reason)
         };
@@ -8932,14 +9028,23 @@ impl Engine {
                 })?;
         }
         let replacing = retiring.is_some();
-        let retire = retiring.map(|cleared| -> Retire {
-            Box::new(move |placing: &Path| guard::replace(&cleared, placing))
-        });
+        let retire: Retire = {
+            let (guard, id) = (guard.clone(), media_path_id.clone());
+            Box::new(move |placing: &Path| {
+                if !guard.still_loaded(&id) {
+                    return Err(std::io::Error::other("the Media path is not loaded"));
+                }
+                match retiring {
+                    Some(cleared) => guard::replace(&cleared, placing),
+                    None => Ok(false),
+                }
+            })
+        };
         let placed = self
             .inner
             .plugins
             .placer
-            .place(source.clone(), destination, job_id, methods, retire)
+            .place(source.clone(), destination, job_id, methods, Some(retire))
             .await;
         if let Some(temp) = temp {
             self.forget_placing(temp).await;
@@ -8961,12 +9066,17 @@ impl Engine {
             }
             Err(error) => error,
         };
+        if !still_loaded(guard, media_path_id).await {
+            return Err(Unplaced::NotLoaded);
+        }
         // A file came to the destination after the Guard's check: the Guard's to explain,
         // and a person's to settle.
         if error.kind == ErrorKind::Conflict {
-            return Err(NewStepResult::failed(Stage::Place, job::GUARD_STEP, error));
+            let step = NewStepResult::failed(Stage::Place, job::GUARD_STEP, error);
+            return Err(step.into());
         }
-        Err((self.not_placed(media_path_id, source.as_path(), error)).await)
+        let step = self.not_placed(media_path_id, source.as_path(), error);
+        Err(step.await.into())
     }
 
     /// After a film is placed, a `videos_beside` Warning names the other videos in the new
@@ -9092,6 +9202,12 @@ fn paths_of(files: &[MediaFile]) -> Vec<LibraryPath> {
     seen.into_iter().map(|(_, path)| path.clone()).collect()
 }
 
+/// [`Guard::still_loaded`], off the runtime.
+async fn still_loaded(guard: &Guard, media_path_id: &MediaPathId) -> bool {
+    let (guard, id) = (guard.clone(), media_path_id.clone());
+    (tokio::task::spawn_blocking(move || guard.still_loaded(&id)).await).unwrap_or(false)
+}
+
 /// What [`clear_files`] lets go.
 #[derive(Default)]
 pub(crate) struct ClearedFiles {
@@ -9107,7 +9223,7 @@ pub(crate) struct ClearedFiles {
 
 /// Asks the Guard for each of `files`, one row per file; `going` are all the rows that go. The
 /// caller marks the rows gone, commits, then calls [`delete_cleared`]. Refused whole while a
-/// Media path of them may not be mounted.
+/// Media path of them is not loaded.
 pub(crate) fn clear_files(
     transaction: &rusqlite::Connection,
     library_config: &LibraryConfig,
@@ -9120,7 +9236,7 @@ pub(crate) fn clear_files(
         all.kept = files.iter().map(refused).collect();
         return Ok(Ok(all));
     };
-    let guard = Guard::new(transaction, library.clone(), library_config.own_folders())?;
+    let guard = Guard::new(transaction, library.clone(), library_config)?;
     if let Some(refused) = refuse_absent(&guard, files) {
         return Ok(Err(refused));
     }
@@ -9145,7 +9261,7 @@ pub(crate) fn clear_files(
     Ok(Ok(all))
 }
 
-/// BEHAVIORS.md 8.4: removing with deleting stops whole at an absent Media path of `files`. Going
+/// BEHAVIORS.md 8.4: removing with deleting stops whole at a Media path of `files` not loaded. Going
 /// ahead would answer files deleted that are not, and drop the rows of files the next scan
 /// finds again.
 fn refuse_absent(guard: &Guard, files: &[MediaFile]) -> Option<OperationError> {

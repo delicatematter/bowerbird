@@ -29,7 +29,7 @@ Text a person reads is in sentence case. A product noun keeps its capital wherev
 | Id | `WantId`, `bowerbird_core::id`, `made_at` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, which sorts by when it was made. A thing defined in Config is named by its file. |
 | Want | `Want`, `WantId`, `WantDetail`, `ListedWant`, `WantSort`, `want::StateCount` | `want`, `want_id`, `by_state`, `summary` | A Title's one request, kept for its whole life: a Scope, under the Title's Profile. `WantDetail` is what `want_get` serves, `ListedWant` what `want_list` serves. |
 | Change | `engine::Changed` | `change` | What a write changed, in a few words, on its Event and its answer; null when nothing changed. Not a Config change. |
-| Not searched | `NotSearched` | `not_searched`, `no_tracker`, `not_matched`, `read_only`, `no_place`, `canceled` | Why a Want's Parts cannot be searched now. Only `want_search` answers `canceled`. |
+| Not searched | `NotSearched` | `not_searched`, `no_tracker`, `not_loaded`, `not_matched`, `read_only`, `no_place`, `canceled` | Why a Want's Parts cannot be searched now. Only `want_search` answers `canceled`. |
 | Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath`, `no_media_path_at_all`; UI `NO_MEDIA_PATH_LABEL` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only, or no Media path takes it. Nothing is added, searched or placed for it. |
 | Save (a Title) | `TitleSave`, `SavePart`, `SaveRefusal`, `SaveSearch`, `SaveMove`, `SeasonDeletion`, `CanceledDownload`, `SeasonChange` | `title_save`, `seasons_deleted`, `airing` | Everything a person changed on a Title's page, in one call; one refused part refuses it all. Airing: a season not Closed with an episode not out yet. |
 | Move to | `Engine::move_title`, `Engine::move_file`, `TitleMoveOutput`, `MoveFile`, `MoveMethod`, `MoveRefused` | `title_move`, `title_moved`, `move`, `rename`, `copy`, `by_rules`, `offered` | A person's ask to move a Title's folder to another Media path, run as one move Task per file. `MoveRefused` lists why it can be refused; its Changed means the files differ from the plan's, not `engine::Changed`. |
@@ -79,7 +79,7 @@ Text a person reads is in sentence case. A product noun keeps its capital wherev
 | Library config | `LibraryConfig` | | The Library as Config holds it now, with the Own folders no Media path may overlap. Not the Library's Config item. |
 | Locked | `Title::locked`, `want::set_locked_in`, `want::locked_chosen`, `want::kept_as_is_of_titles`, `want::is_kept_as_is` (a Pick Release or Locked) | `locked`, `locked_chosen`; stored as `never_upgrade`, `never_upgrade_chosen` | A Title that gets no upgrades. What is missing is still searched for. BEHAVIORS.md 2.10 is the definition. Stored under the older `never_upgrade` keys. |
 | Media path | `MediaPath`, `MediaPathId`, `MediaPathTitles` | `media_paths`, `media_path_id` | A place on disk the Library spans. The Library lists them in order, and a Title is under the one the Media path choice gives it. |
-| Absent (Media path) | `Absent`, `absent`, `MediaPaths::absent`, `Located::absent` | `absent`, `files_absent` | A Media path that looks like a drive not mounted: its folder is missing or unreadable, or is empty while files are recorded there. Nothing in it is written, removed or counted gone. |
+| Loaded (Media path) | `Absent`, `absent`, `Looks`, `NotLoaded`, `MediaPaths::absent`, `Located::absent` | `not_loaded`, `absent`, `files_absent` | A Media path whose folder reads and holds one of the media files recorded there, or has none recorded. One not loaded is `Absent` in the code: its disk may not be mounted. Nothing in it is written, removed or counted gone, and nothing new is downloaded for it. |
 | Placement rule | `PlacementRule` | `placement`, `kind`, `tags` | A Kind and Tags a Title must all have to match. A Media path's `placement` and a Tracker's `search_for` are lists of them. Not a Placement, and not a Rule. |
 | Default (Media path) | `Library::default_for`, `Library::missing_defaults`, `MediaPathReason::Default`, `DefaultCard`, `everyOther` | `default_for_films`, `default_for_shows`, `default_for`, `default` | Where a film, or a show, goes when no Placement rule takes it. A rule with no Tag makes its Media path the Default. Not the New Want Profile, which pages also call Default. |
 | Media path choice | `media_path_choice::choose`, `MediaPathChoice`, `MediaPathReason`, `TitleMediaPaths`, `MediaPathOffer` | `placement_explain`, `matches`, `rule`, `reason`, `media_paths` | Which Media path a Title's files go to: where they already are, else the pick, else the first with a matching Placement rule, else the Default for its Kind. |
@@ -91,7 +91,7 @@ Text a person reads is in sentence case. A product noun keeps its capital wherev
 | Piece | `Piece` | `piece` | One file of a film stored in several (`cd1`, `cd2`). An episode in pieces is refused, and so is one disc alone unless it runs the whole listed length. |
 | Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id`, `name` | One site as configured: its Adapter, Secrets, Rate limit, Seeding rule and any Proxy. `on: false` switches it off. The older word stays in `indexer_id`, the Warning kind `indexer_failing` and the metric names. |
 | Must finish at | `Tracker::must_finish_at`, `Adapter::must_finish_at`, `MustFinish`, `HitAndRuns` | `must_finish_at`, `hit_and_run` | The share of a whole torrent from which Bowerbird never cancels its Download for a better Release, since the site likely counts that a hit and run. |
-| Title flag | `TitleFlag`, `TitleRecord::flags`, `want::flagged` | `flags`, `needs_upgrading` | A mark Bowerbird keeps on a Title's Parts for its own later work. `needs_upgrading`: a better Release came while a Download had to finish, or its Profile rules the running one out. |
+| Title flag | `TitleFlag`, `TitleRecord::flags`, `want::flagged` | `flags`, `needs_upgrading`, `search_when_loaded` | A mark Bowerbird keeps on a Title's Parts for its own later work. `needs_upgrading`: a better Release came while a Download had to finish, or its Profile rules the running one out. `search_when_loaded`: a Release or a search was passed over while its Media path was not loaded. |
 | Used for | `Tracker::used_for`, `IndexerProtocol::used_for`, `kinds_used_for` | `search_for`, `used_for` (an `adapter_list` entry) | The Titles a Tracker is searched for and chosen from, as Placement rules. With none, every Kind its Adapter searches. |
 | Tracker points | `Tracker::points`, `TrackerOrder`, `TrackerOrderOf`, `Provenance` (each side's Tracker and number) | `film_points`, `show_points`, `tracker` (score part) | A Tracker's number for films and its number for shows, signed, 0 unless set. It adds to the Score of each Release the Tracker lists, and of each file it gave. |
 | Passed over | `FeedReject::passed_over` | `passed_over` | A Feed's Release for a Title its Tracker is not used for. It is never judged, and is kept so Compare reads it as ruled out. |
@@ -178,7 +178,7 @@ Rust `WantState`, field `state` of a Want, and `want_state` on a Title and on a 
 - `want_list` leaves out `available`, `off_target` and `canceled` unless its `states` names them.
 - A held Title whose Want is canceled reads what it holds instead (`WantState::of_title`).
 - Pages show both `available` and `off_target` as In Library.
-- No Tracker, Read-only and No place are served but never logged. Events keep the stored word ([wants.md](wants.md)).
+- No Tracker, Not loaded, Read-only and No place are served but never logged. Events keep the stored word ([wants.md](wants.md)).
 - While a Job runs, a Part shows its Stage's word.
 
 | State | snake_case | When |
@@ -189,6 +189,7 @@ Rust `WantState`, field `state` of a Want, and `want_state` on a Title and on a 
 | Error | `error` | The client stopped a Part's Download, or a held file's upgrade, on its own error. Read before Client down. |
 | Client down | `client_down` | A Part or an upgrade is queued or downloading while the `client_unavailable` Warning is open, in any Client state but `error`. |
 | No Tracker | `no_tracker` | It has something to search, and no Tracker is on and used for it. |
+| Not loaded | `not_loaded` | It has something to search or a complete Download to place, and its Media path is not loaded. |
 | Read-only | `read_only` | It has something to search and its Media path is read-only. |
 | No place | `no_place` | It has something to search or a complete Download to place, and no Media path takes it. |
 | Stalled | `stalled` | A Download of a Part or an upgrade is Stuck, stalled. |
@@ -380,7 +381,7 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Naming | `naming::placed_path` | `naming` (module) | Where a placed file goes under its Media path: `Title (Year)/Title (Year) [Quality][HDR]`, or for an episode `Title (Year)/Season 01/Title - S01E05 [Quality][HDR]`. A file with no HDR has no HDR bracket. |
 | Library path | `LibraryPath` | `path` | A path in the Library, relative to its Media path. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retiring`, `media_file::replace`, `media_file::replace_in_place`, `ReplacedFile` | `replaced_by`, `replaced`, `replaced_files` | A media file is live until an upgrade replaces it or a scan marks it gone. A replaced file's row stays until a new file of the same Part is recorded at its path. |
-| Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `ask_when_missing_more_than`, `refused` | A media file a scan found missing and could not find anywhere else. `ask_when_missing_more_than` is how many may go before the scan asks (`confirm_gone`). |
+| Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `refused` | A media file a scan found missing and could not find anywhere else. When every one is missing, the scan asks (`confirm_gone`). |
 | Not found (media file) | `MediaFile::not_found`, `media_file::set_not_found` | `not_found` | A media file a refused scan did not find at its path, until a scan finds it or marks it gone. Not the metadata source's `not_found`, which reads No match, nor the page an unknown id gives. |
 | Moved (media file) | `media_file::follow` | `moved` | A media file a scan found at another path, by its size and Header. Its record moves with it. |
 | Adopt | `Adopted`, `media_file::adopt_kept`, `want::AdoptKeptOf` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
@@ -391,7 +392,7 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Season folder | | `season_folder` | A show folder's subfolder holding one season. |
 | Files' name | `FilesName`, `files_name`, `find_adopted` | | The name and year a Title's video files give. It is tried when the Title's own name finds nothing, or only a Near match. |
 | File numbering | `FileNumbering` | | Which Part of a show a file names: a Part number, an Air date or an Absolute number. |
-| Scan refusal | `ScanRefusal`, `ScanRefusalCause`, `GoneCounts` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path beyond marking files not found. `too_many_gone` and `empty` carry the counts. Not a Refusal. |
+| Scan refusal | `ScanRefusal`, `ScanRefusalCause` | `refused`, `scan_refused`, `none_found`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path beyond marking files not found. `none_found` carries how many files are recorded. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
 | Unscanned | `Unmatchable::Unscanned` | `unscanned` | A film or episode the last scan passed because it was Ignored. The next scan takes it in or lists it. Not Not scanned, a Media path no scan has walked. |
 | Import tab | `ImportScreen`, `useUnmatched` | `/?unmatched` | The Library's last tab: what is on disk with no Title, what needs a match, and what is Ignored. Shown only when it has something. Not an Import from Radarr or Sonarr. |

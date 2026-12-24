@@ -432,7 +432,6 @@ fn library(media_path: Option<PathBuf>) -> Arc<BTreeMap<LibraryId, Library>> {
             storage: Storage::default(),
             placement: vec![every(Kind::Film), every(Kind::Show)],
         }],
-        ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
         default_for_films: None,
         default_for_shows: None,
     };

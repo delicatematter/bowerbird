@@ -109,6 +109,7 @@ async fn a_held_films_facts_read_the_same_in_every_reader() {
                         8 * GB,
                     )
                 };
+                common::on_disk(c, "films", file.path.as_str());
                 if placed {
                     let release =
                         common::release_from("tracker", "Glass.Orchard.2019.1080p.WEB-DL-OLD");

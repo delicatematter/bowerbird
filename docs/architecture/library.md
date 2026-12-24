@@ -289,28 +289,29 @@ The file coming back, or another taking its place, closes the Warning.
 ## Refused scans
 
 ### The unmounted-disk guard refuses one Media path, not the scan
-**Chose:** these refuse a Media path's scan:
-- its folder is missing or does not read;
-- it is empty while files are recorded there, unless `confirm_gone` is set;
-- more than `ask_when_missing_more_than` (default `10%`) of its recorded files are still missing after moved files are followed, unless `confirm_gone` is set.
+**Chose:** a scan refuses a Media path that is not loaded ([file-safety.md](file-safety.md#one-rule-read-from-the-disk-says-a-media-path-is-loaded-for-the-scan-the-guard-and-starting-a-download)): its folder is missing or does not read, or none of its recorded files is on disk. With `confirm_gone` set, the last one marks them gone instead.
 
-A missing file does not count toward that share when each of its Parts holds another live file in the same Media path. It does not matter whether this scan or an Import recorded the new file. A file in another Media path excuses nothing, since this scan did not see it, and neither does another piece of the same film.
+A renamed file found under its new name shows the disk is there. So does a new file recorded for the same Part, and the same piece, in the same Media path, whether this scan or an Import recorded it. The check runs after adopting, and a refusal rolls the adoption back. Records that followed moved files stay moved. The other Media paths are scanned. The operation fails only when every Media path refuses.
+**Over:** failing the whole scan at the first refusal; refusing when more than a share of the files is missing.
+**Because:** Media paths sit on separate disks, so one lost mount must not stop the others. Deleting much of a library is a choice a person may make, and a file still there proves the disk is. Sonarr and Radarr upgrade by deleting the old file and importing one under a new name.
+**Revisit if:** a union filesystem with many branches loses one branch unnoticed.
 
-The check runs after adopting, and a refusal rolls the adoption back. Records that followed moved files stay moved. The other Media paths are scanned. The operation fails only when every Media path refuses.
-**Over:** failing the whole scan at the first refusal.
-**Because:** an unmounted Media path looks exactly like one whose files were all deleted. Media paths sit on separate disks, so one lost mount must not stop the others. Sonarr and Radarr upgrade by deleting the old file and importing one under a new name, so such a file is not lost. Only after adopting is it known which Parts got a new file. A Part that held two files there loses one without it counting.
-**Revisit if:** a union filesystem with many branches loses one branch, under 10%, unnoticed.
+### Bowerbird goes on by itself once a Media path is loaded again
+**Chose:** the refusal and its Warning are the one record that a Media path is not loaded. The Engine looks again every 10 minutes, and at once after a start, at up to 10 recorded files (`Engine::look_again`). Once one is there, the Warning closes, a scan is queued, the Jobs waiting at Place run, and each Title flagged `search_when_loaded` is searched once.
+**Over:** waiting for the scan Schedule; a watch on the mount table.
+**Because:** no timer searches for what is missing, so a Release passed over would never come back by itself. A mount inside a container is not always announced to it. Looking only while one is not loaded lets idle disks sleep.
+**Revisit if:** a person needs a disk picked up faster than 10 minutes.
 
 ### A file missing under a refusal is marked not found, and only counts read the mark
-**Chose:** a scan refused `too_many_gone` sets `not_found` on each live file it found missing. One refused `missing` or `empty` sets it on every live file; `unreadable` sets none. Any scan that is not refused clears every mark, and a file that follows elsewhere loses its own. `title_list` and `title_get` count a Title's marked files, and `media_path_list`'s `held` and the Library's bytes leave them out. No Part state, Want state, Warning or search reads the mark.
+**Chose:** a scan refused `missing` or `none_found` sets `not_found` on every live file; `unreadable` sets none. Any scan that is not refused clears every mark, and a file that follows elsewhere loses its own. `title_list` and `title_get` count a Title's marked files, and `media_path_list`'s `held` and the Library's bytes leave them out. No Part state, Want state, Warning or search reads the mark.
 **Over:** a stat of every live file whenever a Title is served.
 **Because:** the Library list is polled, and a hung network mount would hang the page. The scan already stats the files.
 **Revisit if:** something other than a scan finds files missing.
 
 ### A refused scan is a Warning about the Media path, kept until a scan succeeds
-**Chose:** a refusal raises one `scan_refused` Warning naming the Media path, with no answer. A scan that succeeds closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and its path are kept in `library_scan_refusal` while the Warning is open, and `media_path_list` gives it beside the last good `last_scan`. The refusal is written under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
+**Chose:** a refusal raises one `scan_refused` Warning naming the Media path, with no answer. A scan that succeeds, or a look that finds the Media path loaded, closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and its path are kept in `library_scan_refusal` while the Warning is open, and `media_path_list` gives it beside the last good `last_scan`. The refusal is written under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
 **Over:** a Warning per refused scan; an answer that closes it; a table of every refusal; the refusal in memory; its counts on the Warning itself.
-**Because:** a timed scan refuses an unmounted Media path at every interval, unseen until someone opens its Library tab. An answered Warning would come back at the next interval; only a scan settles it. After a restart the page still shows the refusal. Widening the Warning for one kind would change a type every page reads.
+**Because:** a timed scan refuses an unmounted Media path at every interval, unseen until someone opens its Library tab. An answered Warning would come back at the next interval. After a restart the page still shows the refusal. Widening the Warning for one kind would change a type every page reads.
 
 ## Unmatched files
 
@@ -335,7 +336,7 @@ The check runs after adopting, and a refusal rolls the adoption back. Records th
 ## Media paths
 
 ### One Library item holds the Media paths
-**Chose:** one Config item, `config/library/library.yaml`, holds the ordered list of Media paths, each with its id and placement rules, and `ask_when_missing_more_than`. An item under another id is refused, and so is deleting this one, which would drop every Media path past the rule that keeps one.
+**Chose:** one Config item, `config/library/library.yaml`, holds the ordered list of Media paths, each with its id and placement rules. An item under another id is refused, and so is deleting this one, which would drop every Media path past the rule that keeps one.
 **Over:** a Config kind per Media path, with the order elsewhere.
 **Because:** the order and unique ids are checks across Media paths. Inside one item they are plain validation, and one file reads as the whole Library.
 **Revisit if:** Media paths need settings of their own that make the one file hard to read.

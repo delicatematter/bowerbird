@@ -76,16 +76,13 @@ impl Deref for Lib {
 impl Lib {
     /// Media path `media` holding the four at 720p, under Profile `up` (1080p, then 720p).
     /// Removing deletes files.
-    async fn new(max_gone_percent: u8) -> Self {
+    async fn new() -> Self {
         let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
-        let mut libraries = (*common::library(&[("media", world.path("media"))])).clone();
-        for library in libraries.values_mut() {
-            library.ask_when_missing_more_than = bowerbird_core::Percent::whole(max_gone_percent);
-        }
+        let libraries = common::library(&[("media", world.path("media"))]);
         let own_folders = OwnFolders::state(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
         world.library_config =
-            LibraryConfig::new(watch::channel(Arc::new(libraries)).1).with_own_folders(own_folders);
+            LibraryConfig::new(watch::channel(libraries).1).with_own_folders(own_folders);
         world.storage.delete_files_of_removed_titles = true;
         let tracker = FakeFeed::new(false);
         let up = json!({ "up": levels(&["1080p", "720p"]) });
@@ -232,7 +229,7 @@ impl Lib {
 /// new.
 #[tokio::test(start_paused = true)]
 async fn an_upgrade_replaces_a_moved_file_where_it_is_now() {
-    let mut lib = Lib::new(100).await;
+    let mut lib = Lib::new().await;
     lib.rename_folders();
     let renamed = lib.folders();
     lib.upgrade(&[0, 1, 2, 3]).await;
@@ -262,7 +259,7 @@ async fn an_upgrade_replaces_a_moved_file_where_it_is_now() {
 /// files are deleted.
 #[tokio::test(start_paused = true)]
 async fn a_removal_deletes_a_moved_file_where_it_is_now() {
-    let mut lib = Lib::new(100).await;
+    let mut lib = Lib::new().await;
     lib.rename_folders();
     for title in lib.titles.clone() {
         let removal = lib
@@ -288,7 +285,7 @@ async fn a_removal_deletes_a_moved_file_where_it_is_now() {
 /// Job's scan raises is closed by that same placement or removal.
 #[tokio::test(start_paused = true)]
 async fn a_deleted_file_is_upgraded_as_none_and_a_removal_names_it_files_not_found() {
-    let lib = Lib::new(100).await;
+    let lib = Lib::new().await;
     let folders = lib.folders();
     // One at a time: a scan that finds a file gone cancels a Download for its Part.
     for (which, at) in lib.at.iter().enumerate() {
@@ -331,23 +328,16 @@ async fn a_deleted_file_is_upgraded_as_none_and_a_removal_names_it_files_not_fou
     assert_eq!(lib.folders(), folders, "no folder made twice");
 }
 
-/// The adopted film's folder moved out of the Media path: one file of four gone is past
-/// `ask_when_missing_more_than`, so the Job's scan is refused. The upgrade goes on as for a gone file:
-/// placed under Bowerbird's name, its old folder not made again.
+/// The adopted film's folder moved out of the Media path: its upgrade is placed under
+/// Bowerbird's name, its old folder not made again.
 #[tokio::test(start_paused = true)]
-async fn an_upgrade_whose_scan_is_refused_goes_on_as_for_a_gone_file() {
-    let lib = Lib::new(10).await;
+async fn an_upgrade_of_a_film_moved_away_is_placed_under_its_own_name() {
+    let lib = Lib::new().await;
     std::fs::rename(
         lib.path("media/Brass.Kite.2011.720p.WEB-DL"),
         lib.path("elsewhere"),
     )
     .unwrap();
-    // Refused, a scan changes nothing: the Job's own is refused the same way.
-    let refused = lib.engine.scan_library().await.unwrap_err();
-    assert!(
-        refused.message.contains("ask_when_missing_more_than ("),
-        "{refused:?}"
-    );
     lib.upgrade(&[2]).await;
     assert_eq!(
         lib.folders(),

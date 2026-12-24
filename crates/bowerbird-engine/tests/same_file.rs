@@ -344,6 +344,7 @@ async fn a_release_chosen_by_its_size_is_not_taken_for_the_files_its_torrent_hol
                                 EPISODE + n,
                             )
                         };
+                        common::on_disk(c, "shows", file.path.as_str());
                         match &placed_from {
                             Some(release) => media_file::record_placed(c, &file, release)?,
                             None => media_file::record(c, &file)?,

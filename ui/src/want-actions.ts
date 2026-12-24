@@ -9,6 +9,7 @@ const OPEN: WantAction[] = ["search", "pick", "forget"];
 const BY_STATE: Partial<Record<WantState, WantAction[]>> = {
   canceled: ["ask_again"],
   available: ["pick"],
+  not_loaded: ["forget"],
   read_only: ["forget"],
 };
 

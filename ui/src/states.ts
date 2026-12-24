@@ -21,6 +21,7 @@ const WANT: Record<WantState, Said> = {
   error: { word: "Error", tone: "trouble" },
   client_down: { word: "Client down", tone: "trouble" },
   no_tracker: { word: "No Tracker", tone: "trouble" },
+  not_loaded: { word: "Not loaded", tone: "trouble" },
   read_only: { word: "Read-only", tone: "trouble" },
   no_place: { word: "No place", tone: "trouble" },
   stalled: { word: "Stalled" },

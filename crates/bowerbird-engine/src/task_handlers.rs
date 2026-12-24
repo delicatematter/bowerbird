@@ -1062,7 +1062,10 @@ impl TaskHandler for MediaPathScanTask {
             let reads = ReadCount::default();
             let scan = engine.library_scan().counting(&reads);
             match unless_quiet(&reads, scan.scan_by(input, by)).await {
-                Some(Ok(_)) => Ok(None),
+                Some(Ok(_)) => {
+                    engine.go_on().await.map_err(|e| e.to_string())?;
+                    Ok(None)
+                }
                 Some(Err(error)) => Err(error.message),
                 None => Err(SCAN_QUIET.to_owned()),
             }
@@ -1217,8 +1220,8 @@ impl Operation for LibraryScanOp {
         paths: match each file to a Title (creating one if none matches) and mark its Parts \
         available. Never changes or renames files on disk. Safe to rerun; a removed Title's \
         files are never taken in again. A file missing everywhere is marked gone and raises a \
-        file_gone Warning. A Media path empty, unreadable or with more missing than \
-        ask_when_missing_more_than is refused unless confirm_gone is set; one that overlaps \
+        file_gone Warning. A Media path not loaded (its folder missing or unreadable, or none of \
+        its files there) is refused, the last unless confirm_gone is set; one that overlaps \
         another or Bowerbird's own folders always is. A scan_refused Warning stays open until a \
         scan of it succeeds. Queues a media_path.scan Task per Media path not already waiting; \
         refused when all wait. media_path_list has each result, library_unmatched and \

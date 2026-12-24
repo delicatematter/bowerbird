@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When a disk is not mounted</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#ffffff, #080808);
+  --ink: light-dark(#111111, #f5f5f5);
+  --dim: light-dark(#555555, #b7b7b7);
+  --line: light-dark(#dcdcdc, #272727);
+  --idle: light-dark(#ececec, #1b1b1b);
+  --held: light-dark(#f4c352, #f4c352);
+  --back: light-dark(#aac7aa, #aac7aa);
+  --on-fill: #111111;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+  max-width: 1120px;
+  background: var(--page);
+  color: var(--ink);
+  font: 400 15px/1.5 "Inter", "Helvetica Neue", Arial, sans-serif;
+}
+h1, h2 { font-family: "Inter Tight", "Helvetica Neue", Arial, sans-serif; font-weight: 600; line-height: 1.15; }
+h1 { margin: 0 0 8px; font-size: 32px; }
+h2 { margin: 0 0 8px; font-size: 20px; }
+p { margin: 0 0 24px; max-width: 70ch; }
+.day { overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 900px; height: auto; }
+svg text { font-family: "Inter", "Helvetica Neue", Arial, sans-serif; font-size: 13px; fill: var(--ink); }
+svg .when { fill: var(--dim); }
+svg .lane, svg .main { font-weight: 600; }
+svg .tick { stroke: var(--line); }
+svg .n { fill: var(--idle); }
+svg .h { fill: var(--held); }
+svg .g { fill: var(--back); }
+svg .on-h, svg .on-g { fill: var(--on-fill); }
+.note { margin: 8px 0 0; color: var(--dim); font-size: 13px; }
+section { margin-top: 40px; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th, td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; overflow-wrap: anywhere; }
+thead th { color: var(--dim); font-size: 13px; }
+table.tests thead th:first-child { width: 34%; }
+table.steps thead th:first-child { width: 64px; }
+code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; }
+.tests td code { display: block; }
+@media (max-width: 600px) {
+  body { padding: 24px 16px 48px; }
+  h1 { font-size: 26px; }
+  table.three thead { display: none; }
+  table.three tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  table.three th, table.three td { display: block; padding: 0; border: 0; }
+  table.three td:last-child { color: var(--dim); }
+  table.three td:last-child::before { content: "An earlier answer counts for: "; }
+}
+</style>
+</head>
+<body>
+<h1>When a disk is not mounted</h1>
+<p>A Media path that is not loaded is a mistake, never a deletion. Until it is back, Bowerbird reads it, changes nothing there, and downloads nothing new for it.</p>
+<div class="day" tabindex="0" role="region" aria-label="One day with a disk gone">
+<svg viewBox="0 0 1080 356" role="img" aria-label="One day with a disk gone. Until the first check, all goes on. From then until the disk returns, scans mark nothing gone, no download starts, a finished download waits, deletes and replaces are refused, and one Warning is open. Within 10 minutes of its return, a scan runs, each film or show passed over is searched once, the download is placed and the Warning closes.">
+<path d="M160 30V356" class="tick"/><text x="160" y="20" class="when">Disk goes</text>
+<path d="M300 30V356" class="tick"/><text x="300" y="20" class="when">+15 min</text>
+<path d="M430 30V356" class="tick"/><text x="430" y="20" class="when">+1 h</text>
+<path d="M600 30V356" class="tick"/><text x="600" y="20" class="when">+6 h</text>
+<path d="M790 30V356" class="tick"/><text x="790" y="20" class="when">+24 h</text>
+<path d="M900 30V356" class="tick"/><text x="900" y="20" class="when">Within 10 min of its return</text>
+<text x="0" y="77" class="lane">Scan</text>
+<rect x="160" y="46" width="436" height="52" class="n"/>
+<text x="172" y="77" class="on-n main">Next one is due at +6 h</text>
+<rect x="600" y="46" width="296" height="52" class="h"/>
+<text x="612" y="68" class="on-h main">Runs every 6 hours</text><text x="612" y="85" class="on-h">Marks nothing gone</text>
+<rect x="900" y="46" width="176" height="52" class="g"/>
+<text x="912" y="77" class="on-g main">Runs at once</text>
+<text x="0" y="139" class="lane">Feeds, searches</text>
+<rect x="160" y="108" width="266" height="52" class="n"/>
+<text x="172" y="130" class="on-n main">Read as usual</text><text x="172" y="147" class="on-n">A download may start on the last answer</text>
+<rect x="430" y="108" width="466" height="52" class="h"/>
+<text x="442" y="130" class="on-h main">No download starts for this Media path</text><text x="442" y="147" class="on-h">Each film or show passed over is noted</text>
+<rect x="900" y="108" width="176" height="52" class="g"/>
+<text x="912" y="130" class="on-g main">Each noted one</text><text x="912" y="147" class="on-g">is searched once</text>
+<text x="0" y="201" class="lane">A download</text>
+<rect x="160" y="170" width="266" height="52" class="n"/>
+<text x="172" y="201" class="on-n main">Downloading</text>
+<rect x="430" y="170" width="466" height="52" class="h"/>
+<text x="442" y="192" class="on-h main">Finished: waits in the client</text><text x="442" y="209" class="on-h">Keeps seeding, not failed, not refused</text>
+<rect x="900" y="170" width="176" height="52" class="g"/>
+<text x="912" y="201" class="on-g main">Placed</text>
+<text x="0" y="263" class="lane">Deletes, replaces</text>
+<rect x="160" y="232" width="736" height="52" class="h"/>
+<text x="172" y="254" class="on-h main">Refused</text><text x="172" y="271" class="on-h">The file held stays as it is</text>
+<rect x="900" y="232" width="176" height="52" class="g"/>
+<text x="912" y="263" class="on-g main">Work again</text>
+<text x="0" y="325" class="lane">Warning</text>
+<rect x="160" y="294" width="266" height="52" class="n"/>
+<text x="172" y="325" class="on-n main">None yet</text>
+<rect x="430" y="294" width="466" height="52" class="h"/>
+<text x="442" y="316" class="on-h main">One open Warning for the Media path</text><text x="442" y="333" class="on-h">Raised by the first check that finds the disk gone</text>
+<rect x="900" y="294" width="176" height="52" class="g"/>
+<text x="912" y="325" class="on-g main">Closed</text>
+</svg>
+</div>
+<p class="note">A Media path at <code>/media/films</code>, last looked at just before its disk goes. A download for it finishes an hour later. Schedules are the defaults.</p>
+<section>
+<h2>Loaded</h2>
+<table>
+<thead><tr><th scope="col">The Media path</th><th scope="col">Is</th></tr></thead>
+<tbody>
+<tr><th scope="row">Its folder is missing, does not read, or gives no answer in 30 seconds</th><td>Not loaded</td></tr>
+<tr><th scope="row">Its folder reads, and one media file recorded there is on the disk</th><td>Loaded</td></tr>
+<tr><th scope="row">Its folder reads, and none of the files recorded there is on the disk, whatever else is in it</th><td>Not loaded</td></tr>
+<tr><th scope="row">Its folder reads, and nothing is recorded there yet</th><td>Loaded</td></tr>
+<tr><th scope="row">Some of its files were deleted by hand</th><td>Loaded: a scan marks them gone</td></tr>
+<tr><th scope="row">Every one of its files was deleted by hand</th><td>Not loaded, until a person answers <b>The files are really gone</b></td></tr>
+</tbody>
+</table>
+</section>
+<section>
+<h2>Who asks</h2>
+<table class="three">
+<thead><tr><th scope="col">Asked by</th><th scope="col">When</th><th scope="col">An earlier answer counts for</th></tr></thead>
+<tbody>
+<tr><th scope="row">A scan</th><td>Before it marks a file gone</td><td>Nothing: it reads the disk</td></tr>
+<tr><th scope="row">Placing a file</th><td>Before the copy</td><td>30 seconds</td></tr>
+<tr><th scope="row">Placing a file</th><td>Right before it takes its final name</td><td>Nothing: it reads the disk</td></tr>
+<tr><th scope="row">Deleting, replacing or moving a file</th><td>Before the change</td><td>30 seconds</td></tr>
+<tr><th scope="row">Starting a download, by a feed, a search, an upgrade, a person or an agent</th><td>Before it goes to the download client</td><td>1 hour</td></tr>
+</tbody>
+</table>
+</section>
+<section>
+<h2>While not loaded</h2>
+<table>
+<thead><tr><th scope="col">What</th><th scope="col">Is</th></tr></thead>
+<tbody>
+<tr><th scope="row">Files in the Media path</th><td>Never written, moved, replaced, deleted or marked gone</td></tr>
+<tr><th scope="row">Its films and shows</th><td>Still in the Library, their files read not found</td></tr>
+<tr><th scope="row">A request</th><td>Reads Not loaded</td></tr>
+<tr><th scope="row">A Release in a feed</th><td>Not taken; the film or show is noted</td></tr>
+<tr><th scope="row">A search a person or an agent asks for</th><td>Answers <code>not_loaded</code> and searches nothing</td></tr>
+<tr><th scope="row">A download already running</th><td>Finishes, then waits in the client</td></tr>
+<tr><th scope="row">Other Media paths</th><td>Work as usual</td></tr>
+<tr><th scope="row">The Warning</th><td>One for the Media path, with <b>The files are really gone</b> when the folder reads, else Scan</td></tr>
+</tbody>
+</table>
+</section>
+<section>
+<h2>When the disk returns</h2>
+<table class="steps">
+<thead><tr><th scope="col">Step</th><th scope="col">What happens</th></tr></thead>
+<tbody>
+<tr><th scope="row">1</th><td>Within 10 minutes, a recorded file is found: the Media path is loaded</td></tr>
+<tr><th scope="row">2</th><td>The Warning closes</td></tr>
+<tr><th scope="row">3</th><td>The Media path is scanned</td></tr>
+<tr><th scope="row">4</th><td>Each download that waited is placed</td></tr>
+<tr><th scope="row">5</th><td>Each film or show noted is searched once</td></tr>
+</tbody>
+</table>
+</section>
+<section>
+<h2>How often the disk is touched</h2>
+<table>
+<thead><tr><th scope="col">When</th><th scope="col">What is read</th></tr></thead>
+<tbody>
+<tr><th scope="row">At a start</th><td>One file, and a test that it can be written</td></tr>
+<tr><th scope="row">Loaded, and nothing asks</th><td>Nothing</td></tr>
+<tr><th scope="row">Loaded, and something asks</th><td>One file: the recorded file found last</td></tr>
+<tr><th scope="row">That file is not there</th><td>The other recorded files, until one is found</td></tr>
+<tr><th scope="row">Not loaded</th><td>The file found last and up to 10 others, every 10 minutes</td></tr>
+<tr><th scope="row">A scan</th><td>The whole Media path, every 6 hours by default</td></tr>
+</tbody>
+</table>
+</section>
+<section>
+<h2>Tests</h2>
+<table class="tests">
+<thead><tr><th scope="col">Fact</th><th scope="col">Test</th></tr></thead>
+<tbody>
+<tr><th scope="row">What loaded means</th><td><code>a_media_path_is_loaded_while_one_recorded_file_is_on_disk</code> <code>an_absent_media_path_is_refused_and_an_empty_one_with_nothing_recorded_is_not</code></td></tr>
+<tr><th scope="row">Files deleted by hand</th><td><code>deleting_nine_of_ten_is_marked_gone_and_deleting_all_waits_for_a_person</code> <code>a_library_really_deleted_waits_for_a_person_to_say_so</code></td></tr>
+<tr><th scope="row">One file read</th><td><code>a_healthy_media_path_costs_one_existence_check</code></td></tr>
+<tr><th scope="row">30 seconds, 1 hour, nothing while idle</th><td><code>a_disk_is_looked_at_only_when_an_answer_is_needed</code></td></tr>
+<tr><th scope="row">Right before the final name</th><td><code>a_disk_that_goes_during_the_copy_gives_the_file_no_final_name</code></td></tr>
+<tr><th scope="row">A finished download waits, then is placed</th><td><code>a_finished_download_waits_for_the_disk_and_is_placed_once_it_is_back</code></td></tr>
+<tr><th scope="row">No download starts; one search on return</th><td><code>a_title_passed_over_is_searched_once_when_its_disk_is_back</code></td></tr>
+<tr><th scope="row">Deletes refused</th><td><code>an_absent_media_path_takes_no_removal_that_deletes</code></td></tr>
+<tr><th scope="row">Files read not found</th><td><code>a_missing_media_path_counts_its_files_not_found</code></td></tr>
+</tbody>
+</table>
+</section>
+</body>
+</html>

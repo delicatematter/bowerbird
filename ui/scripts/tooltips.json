@@ -30,7 +30,6 @@
   "jellyfin_sink: path_mappings.local": "A path as Bowerbird sees it, like a Media path's.",
   "jellyfin_sink: sync_watch_data": "Reads what was watched in Jellyfin.",
   "jellyfin_sink: url": "Jellyfin's address, like `http://jellyfin:8096`.",
-  "library: ask_when_missing_more_than": "A scan asks first if more than this share of files are gone.",
   "library: default_for_films": "Where a film goes when no rule takes it.",
   "library: default_for_shows": "Where a show goes when no rule takes it.",
   "library: media_paths": "Where the Library lives on disk, top first.",

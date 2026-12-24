@@ -1,6 +1,6 @@
 //! A recorded file a tidy script moved or renamed: the scan finds it again and its record
 //! follows it. Following runs before any Media path's walk, so a moved file is
-//! never marked gone, adopted again, or counted toward `too_many_gone`.
+//! never marked gone or adopted again, and shows that its Media path is loaded.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
@@ -73,15 +73,16 @@ struct Pair {
 pub(crate) struct Followed {
     /// How many files moved, by the Media path they left.
     pub(crate) moved: BTreeMap<MediaPathId, u32>,
-    /// By Media path, unrecorded videos that fit a record of a Media path refused as empty:
+    /// By Media path, unrecorded videos that fit a record of a Media path that is not loaded:
     /// not adopted until `confirm_gone`, so a file moved out of it is never recorded twice.
     pub(crate) awaiting_confirm: BTreeMap<MediaPathId, HashSet<LibraryPath>>,
 }
 
 /// Matches the files of `scanned` off their paths with unrecorded videos and moves each record to
 /// its new path: the file's own Media path first, then the others while any is unmatched.
-/// A Media path that is absent, or overlaps, takes no part; an empty one only with
-/// `confirm_gone`.
+/// A Media path that overlaps, or whose folder does not read, takes no part. Without
+/// `confirm_gone`, one that reads and holds none of its files is only matched with itself, until
+/// a file found there shows it is loaded.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 pub(crate) async fn follow(
     store: &Store,
@@ -106,7 +107,7 @@ pub(crate) async fn follow(
             let mut loaded = Vec::new();
             for id in &ids {
                 let recorded = media_file::known_paths(connection, id)?;
-                let live = media_file::live_paths(connection, id)?.len();
+                let live = media_file::live_paths(connection, id)?;
                 let followable = if scanned.contains(id) {
                     media_file::followable(connection, id)?
                 } else {
@@ -117,20 +118,18 @@ pub(crate) async fn follow(
             Ok(loaded)
         })
         .await?;
-    let counted = reads.clone();
-    let (mut present, lost, emptied) = tokio::task::spawn_blocking(move || {
+    let (mut present, lost, mut not_loaded) = tokio::task::spawn_blocking(move || {
         let mut present = BTreeMap::new();
         let mut lost = Vec::new();
-        let mut emptied = Vec::new();
+        let mut not_loaded = BTreeSet::new();
         for ((id, root), (recorded, live, followable, own)) in roots.into_iter().zip(loaded) {
-            match absent::top(&root, live, &counted) {
-                Ok(_) => {}
-                Err(Absent::Empty { .. }) if own && confirm_gone => {}
-                Err(Absent::Empty { .. }) => {
-                    emptied.push(id);
-                    continue;
+            match absent::absent(&root, &live, 0) {
+                None => {}
+                Some(Absent::NoneFound { .. }) if own && confirm_gone => {}
+                Some(Absent::NoneFound { .. }) => {
+                    not_loaded.insert(id.clone());
                 }
-                Err(_) => continue,
+                Some(_) => continue,
             }
             lost.extend(
                 followable
@@ -146,17 +145,18 @@ pub(crate) async fn follow(
                 },
             );
         }
-        (present, lost, emptied)
+        (present, lost, not_loaded)
     })
     .await
     .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
-    if lost.is_empty() && emptied.is_empty() {
+    if lost.is_empty() && not_loaded.is_empty() {
         return Ok(Followed::default());
     }
-    let (off_path, refused) = store
+    let asked = not_loaded.clone();
+    let (off_path, mut refused) = store
         .call(move |connection| {
             let mut fits_refused = Vec::new();
-            for id in &emptied {
+            for id in &asked {
                 fits_refused.extend(media_file::followable(connection, id)?);
             }
             Ok((
@@ -179,19 +179,29 @@ pub(crate) async fn follow(
         off_path[m].media_path_id == unrecorded[c].media_path_id
     });
     let mut pairs = first.pairs;
+    // One of its files is there after all.
+    for pair in &pairs {
+        not_loaded.remove(&off_path[pair.off_path].media_path_id);
+    }
+    refused.retain(|record| not_loaded.contains(&record.media_path_id));
     // The others, only for files nothing in their own Media path fit, or a refused one's.
     if first.fitted_off_path.contains(&false) || !refused.is_empty() {
         for id in present.keys().cloned().collect::<Vec<_>>() {
             unrecorded.extend(list(&mut present, &id, reads).await?);
         }
-        let open = |m: usize| !first.fitted_off_path[m];
+        let open = |m: usize| {
+            !first.fitted_off_path[m] && !not_loaded.contains(&off_path[m].media_path_id)
+        };
         let unfit: Vec<OffPath> = (0..off_path.len())
             .filter(|&m| open(m))
             .map(|m| off_path[m].clone())
             .collect();
         read_headers(reader, &present, &unfit, &mut unrecorded).await;
         let tried = first.fitted_unrecorded.len();
-        let free = |c: usize| c >= tried || !first.fitted_unrecorded[c];
+        let free = |c: usize| {
+            (c >= tried || !first.fitted_unrecorded[c])
+                && !not_loaded.contains(&unrecorded[c].media_path_id)
+        };
         let second = settle(&off_path, &unrecorded, |m, c| {
             off_path[m].media_path_id != unrecorded[c].media_path_id && open(m) && free(c)
         });

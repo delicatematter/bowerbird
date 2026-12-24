@@ -331,7 +331,7 @@ export function filesNotFoundLabel(n: number): string | undefined {
 }
 
 /** The Want states a person can clear, or that say why nothing is searched: named as they are, not by what is looked for. */
-const TROUBLED: WantState[] = ["needs_pick", "not_merged", "not_matched", "error", "client_down", "no_tracker", "read_only", "no_place", "choosing", "queued", "processing", "paused", "not_started"];
+const TROUBLED: WantState[] = ["needs_pick", "not_merged", "not_matched", "error", "client_down", "no_tracker", "not_loaded", "read_only", "no_place", "choosing", "queued", "processing", "paused", "not_started"];
 
 export const troubled = (state: WantState): boolean => TROUBLED.includes(state);
 
@@ -2045,7 +2045,7 @@ export const MOVED_LABEL = "Moved";
 export const MOVE_REFUSED_LABEL: Record<MoveRefused, string> = {
   shadow: "Shadow",
   busy: "Busy",
-  absent: "Not mounted",
+  absent: "Not loaded",
   read_only: "Read-only",
   overlap: "Overlap",
   taken: "Taken",

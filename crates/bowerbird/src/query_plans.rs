@@ -103,7 +103,7 @@ const REMOVED_TITLES: Walk = walk_of(
 );
 
 /// Live files counted and summed per Media path, and their Titles counted from the covering
-/// index, once per call; the last-scan and refusal tables hold a row per Media path. Tags
+/// index, once per call; the last-scan table holds a row per Media path. Tags
 /// live in each Title's body, so Holds' suggestions read every Title once, and so does
 /// leaving out the removed Titles' files.
 const MEDIA_PATHS: &[Walk] = &[
@@ -112,7 +112,6 @@ const MEDIA_PATHS: &[Walk] = &[
     LIVE_BYTES,
     walk_of("media_file", "WITH held AS MATERIALIZED"),
     LAST_SCANS,
-    walk_of("library_scan_refusal", "FROM library_scan_refusal"),
 ];
 
 /// Counted whole, once per scrape (`event` from its happened_at index: 7.5 ms at 200,000

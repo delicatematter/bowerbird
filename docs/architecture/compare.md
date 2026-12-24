@@ -188,7 +188,7 @@ The first cause that holds is given. A kept search that would take nothing then 
 
 ### Refused and Ruled out come from what is stored
 **Chose:** `compare_list` looks up their grabbed Release by name, case aside, in the Part's Refusals and in its Jobs' `rule chain` steps. Then it looks in the Title's Feed rejects: first by their `guid` or info URL against ours, then by name. A Feed's match gives one of these reasons:
-- Its Tracker is not used for the Title (`passed_over`), or the source did not list the episode (`not_listed`): judged when the Feed showed it.
+- Its Tracker is not used for the Title (`passed_over`), the source did not list the episode (`not_listed`), or its Media path was not loaded (`not_loaded`): judged when the Feed showed it.
 - Any other: `release_explain`'s answer now, but only when that answer turns the Release down.
 
 **Over:** also looking it up in `release_seen`; asking `release_explain` for a Job's Release too; matching a Feed reject by their indexer's name.

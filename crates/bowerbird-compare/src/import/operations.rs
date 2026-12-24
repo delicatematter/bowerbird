@@ -1006,7 +1006,6 @@ impl Shared {
         let Some(library) = self.library_config.library() else {
             return;
         };
-        let ask_when_missing_more_than = library.ask_when_missing_more_than;
         for (media_path_id, held) in held_absent {
             let Some(path) = library.media_path(&media_path_id).map(|m| m.path.clone()) else {
                 continue;
@@ -1015,18 +1014,13 @@ impl Shared {
             let refused = self
                 .store
                 .call(move |connection| {
-                    let recorded = || media_file::live_paths(connection, &id).map(|p| p.len());
-                    let recorded = || recorded().map(|recorded| recorded.max(held));
-                    let Some(absent) = bowerbird_library::absent(&path, recorded)? else {
-                        return Ok(Vec::new());
-                    };
-                    bowerbird_library::refuse_absent(
-                        connection,
-                        &id,
-                        &path,
-                        &absent,
-                        ask_when_missing_more_than,
-                    )
+                    let recorded = media_file::live_paths(connection, &id)?;
+                    match bowerbird_library::absent(&path, &recorded, held) {
+                        Some(absent) => {
+                            bowerbird_library::refuse_absent(connection, &id, &path, &absent)
+                        }
+                        None => Ok(Vec::new()),
+                    }
                 })
                 .await;
             match refused {

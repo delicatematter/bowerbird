@@ -623,39 +623,47 @@ async fn a_failed_processor_ends_its_job_and_leaves_the_film_missing() {
     assert!(!unpack_folder.exists(), "the Unpack folder was left behind");
 }
 
-/// BEHAVIORS.md 7.1: with its Media path not on disk the Guard places nothing and the Job reads
-/// failed. No timer searches the film again; asked for once the path is back, it is placed.
+/// BEHAVIORS.md 7.1: a film whose file cannot be placed reads failed. No timer searches it again;
+/// asked for once nothing is in the way, it is placed.
 #[tokio::test]
 async fn a_film_it_could_not_place_waits_for_an_ask() {
     let feed = FakeFeed::finding(vec![release(FILM)]);
-    let mut h = Harness::over(of_feed(&feed));
-    let media_path = h.path("not-mounted");
-    h.world.library_config = common::library_config(&[("films", media_path.clone())]);
-    h.restart();
+    let h = Harness::over(of_feed(&feed));
+    let in_the_way = h.path("films/Dune (2021)");
+    std::fs::write(&in_the_way, b"a file where its folder goes").unwrap();
     let want_id = h.matched_want().await;
     let jobs = h.engine.search(want_id.clone()).await.unwrap();
     h.engine.tick().await.unwrap();
     h.complete(1, movie());
     h.engine.tick().await.unwrap();
-    assert_eq!(h.part_state(&want_id).await, PartState::Missing, "absent");
+    assert_eq!(
+        h.part_state(&want_id).await,
+        PartState::Missing,
+        "in the way"
+    );
     let listed = h.call("job_list", json!({})).await;
     let job = &listed["items"][0];
-    assert_eq!(job["id"], jobs[0].id.as_str(), "absent: {listed}");
-    assert_eq!(job["state"], "failed", "absent: {job}");
-    assert_eq!(job["outcome"], "failed", "absent: {job}");
+    assert_eq!(job["id"], jobs[0].id.as_str(), "in the way: {listed}");
+    assert_eq!(job["state"], "failed", "in the way: {job}");
+    assert_eq!(job["outcome"], "failed", "in the way: {job}");
 
-    std::fs::create_dir_all(&media_path).unwrap();
+    #[allow(clippy::disallowed_methods, reason = "the file the test put there")]
+    std::fs::remove_file(&in_the_way).unwrap();
     let searched = feed.searches();
     let later = common::now() + DAY;
     h.engine.pace_at(later).await;
     h.engine.tick().await.unwrap();
-    assert_eq!(feed.searches(), searched, "back: no timer");
+    assert_eq!(feed.searches(), searched, "out of it: no timer");
     h.engine.search(want_id.clone()).await.unwrap();
     h.engine.tick().await.unwrap();
-    assert_eq!(feed.searches(), searched + 1, "back: asked for");
+    assert_eq!(feed.searches(), searched + 1, "out of it: asked for");
     h.complete(2, movie());
     h.engine.tick().await.unwrap();
-    assert_eq!(h.part_state(&want_id).await, PartState::Available, "back");
+    assert_eq!(
+        h.part_state(&want_id).await,
+        PartState::Available,
+        "out of it"
+    );
 }
 
 #[tokio::test]

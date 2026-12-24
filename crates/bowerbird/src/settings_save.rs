@@ -206,7 +206,6 @@ async fn a_refused_value_says_what_its_field_takes() {
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
         "media_paths": [{"id": "movies", "path": "/m", "storage": {"filesystem": "fat"}, "placement": [{"kind": "film"}]}],
-        "ask_when_missing_more_than": "300",
     }});
     let answer = call(
         &app,
@@ -238,53 +237,9 @@ async fn a_refused_value_says_what_its_field_takes() {
                 "media_paths.movies.storage.filesystem",
                 "one of btrfs, xfs, zfs, plain"
             ),
-            ("ask_when_missing_more_than", MAX_GONE_EXPECTS),
         ],
         "{answer}"
     );
-}
-
-/// What `ask_when_missing_more_than` takes, in the words both its typed check and a save give.
-const MAX_GONE_EXPECTS: &str = "a percentage, at most 100%";
-
-/// `ask_when_missing_more_than` over 100% is refused by its Field's bound, so the page's typed check
-/// (`config_schema`'s `expects` and `maximum`) and a save say it in one text. 12.5% saves.
-#[tokio::test]
-async fn ask_when_missing_more_than_over_100_percent_is_refused_in_its_fields_words() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    std::fs::create_dir_all(dir.path().join("m")).expect("media path");
-    let app = start(dir.path());
-    let schema = call(&app, "config_schema", json!({"kind": "library"})).await;
-    let field = schema["fields"]["library"]
-        .as_array()
-        .expect("library fields")
-        .iter()
-        .find(|field| field["key"] == "ask_when_missing_more_than")
-        .expect("ask_when_missing_more_than");
-    assert_eq!(field["expects"], MAX_GONE_EXPECTS, "{field}");
-    assert_eq!(field["maximum"], 100.0, "{field}");
-    let save = |ask_when_missing_more_than: &str| {
-        let item = json!({
-            "media_paths": [{"id": "movies", "path": dir.path().join("m"), "placement": [{"kind": "film"}]}],
-            "default_for_films": "movies",
-            "default_for_shows": "movies",
-            "ask_when_missing_more_than": ask_when_missing_more_than,
-        });
-        let config = json!([{"kind": "library", "id": "library", "item": item}]);
-        call(
-            &app,
-            "settings_save",
-            json!({"values": {}, "config": config}),
-        )
-    };
-    let refused = save("150%").await;
-    assert_eq!(
-        refused["errors"],
-        json!([{"field": "ask_when_missing_more_than", "id": "library", "kind": "library", "message": MAX_GONE_EXPECTS}]),
-        "{refused}"
-    );
-    let saved = save("12.5%").await;
-    assert_eq!(saved["errors"], json!([]), "{saved}");
 }
 
 /// Add Tracker sends an emptied field as null, or as "" once typed in and erased.
@@ -440,7 +395,7 @@ async fn a_stored_media_path_that_takes_everything_loads_as_the_default_below_th
 
     let config = call(&app, "config_list", json!({"kind": "library"})).await;
     let mut item = config["kinds"][0]["items"][0]["item"].clone();
-    item["ask_when_missing_more_than"] = json!("20%");
+    item["media_paths"][0]["storage"]["filesystem"] = json!("plain");
     let save = json!({"config": [{"kind": "library", "id": "library", "item": item}]});
     let saved = call(&app, "settings_save", save).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");

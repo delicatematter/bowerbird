@@ -145,14 +145,6 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
             library(&format!("[{{id: '{TYPED}!', path: /m}}]")),
         ),
         (
-            "library",
-            "library",
-            format!(
-                "{}ask_when_missing_more_than: {TYPED}\n",
-                library("[{id: a, path: /m}]")
-            ),
-        ),
-        (
             "tracker",
             "i",
             indexer(&format!("pages_per_search: {TYPED}")),

@@ -16,7 +16,8 @@ pub const KEPT_FOR: i64 = 14 * 86_400;
 pub const PER_TITLE: u32 = 200;
 
 /// What `release_explain` needs to judge the Release again, and what finds it: its
-/// Tracker, links and name. No verdict but `passed_over` and `not_listed`: the rest is judged at read time.
+/// Tracker, links and name. No verdict but
+/// `passed_over`, `not_listed` and `not_loaded`: the rest is judged at read time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedReject {
     pub title_id: TitleId,
@@ -44,6 +45,9 @@ pub struct FeedReject {
     /// the poll. A later judgment cannot tell, since the source may list it by then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub not_listed: bool,
+    /// Decide took it, and the Title's Media path was not loaded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_loaded: bool,
 }
 
 impl FeedReject {
@@ -63,6 +67,7 @@ impl FeedReject {
             seen_at,
             passed_over: false,
             not_listed: false,
+            not_loaded: false,
         }
     }
 
@@ -78,6 +83,14 @@ impl FeedReject {
     pub fn not_listed(title_id: &TitleId, release: &Release, seen_at: i64) -> Self {
         Self {
             not_listed: true,
+            ..Self::of(title_id, release, seen_at)
+        }
+    }
+
+    /// A Release Decide took for a Title whose Media path was not loaded.
+    pub fn not_loaded(title_id: &TitleId, release: &Release, seen_at: i64) -> Self {
+        Self {
+            not_loaded: true,
             ..Self::of(title_id, release, seen_at)
         }
     }

@@ -178,6 +178,8 @@ text_enum! {
         NotMatched = "not_matched",
         /// The Title's Media path is read-only.
         ReadOnly = "read_only",
+        /// The Title's Media path is not loaded: its disk may not be mounted.
+        NotLoaded = "not_loaded",
         /// No Media path takes the Title.
         NoPlace = "no_place",
         /// Its Want is canceled: no Part is wanted, a held one included.
@@ -213,6 +215,7 @@ impl NotSearched {
             Self::NoTracker => "no Tracker",
             Self::NotMatched => "not matched",
             Self::ReadOnly => "read-only",
+            Self::NotLoaded => "not loaded",
             Self::NoPlace => "no place",
             Self::Canceled => "canceled",
             Self::QuotaSpent => "quota spent",
@@ -924,6 +927,8 @@ pub struct WantFacts {
     /// [`Warning::client_down`](crate::Warning::client_down) is open.
     pub client_down: bool,
     pub no_tracker: bool,
+    /// Its Title's Media path is not loaded.
+    pub not_loaded: bool,
     /// Its Title's Media path is read-only.
     pub read_only: bool,
     /// No Media path takes its Title.
@@ -948,6 +953,9 @@ text_enum! {
         // A Part is queued or downloading while the download client does not answer.
         ClientDown = "client_down",
         NoTracker = "no_tracker",
+        // No Job starts for it; one started earlier waits before its Download, and a complete
+        // Download before it is placed.
+        NotLoaded = "not_loaded",
         // No Job starts for it; one started earlier waits before its Download.
         ReadOnly = "read_only",
         NoPlace = "no_place",
@@ -978,7 +986,7 @@ text_enum! {
 }
 
 impl WantState {
-    /// No Tracker, Read-only and No place only while it has something to search: a Want
+    /// No Tracker, Not loaded, Read-only and No place only while it has something to search: a Want
     /// that only waits shows its waiting word. A done Want looks for better only over a
     /// file off target.
     /// A complete Download waits for a place too.
@@ -1001,6 +1009,10 @@ impl WantState {
                 Self::ClientDown,
             ),
             (to_search && f.no_tracker, Self::NoTracker),
+            (
+                f.not_loaded && (to_search || either(|n| n.processing)),
+                Self::NotLoaded,
+            ),
             (to_search && f.read_only, Self::ReadOnly),
             (
                 f.no_place && (to_search || either(|n| n.processing)),
@@ -1284,7 +1296,7 @@ mod tests {
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
-        let steps: [(Step, WantState); 22] = [
+        let steps: [(Step, WantState); 23] = [
             (|_, _| {}, WantState::Canceled),
             (|f, _| f.canceled = false, WantState::Available),
             (
@@ -1315,6 +1327,7 @@ mod tests {
             (|_, p| p.stalled = 1, WantState::Stalled),
             (|f, _| f.no_place = true, WantState::NoPlace),
             (|f, _| f.read_only = true, WantState::ReadOnly),
+            (|f, _| f.not_loaded = true, WantState::NotLoaded),
             (|f, _| f.no_tracker = true, WantState::NoTracker),
             (|f, _| f.client_down = true, WantState::ClientDown),
             (|_, p| p.error = 1, WantState::Error),

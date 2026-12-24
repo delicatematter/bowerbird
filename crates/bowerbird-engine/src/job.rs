@@ -1441,7 +1441,7 @@ pub(crate) fn apply(
         Some(library_config) if transition.retire && !transition.media_files.is_empty() => {
             library_config
                 .library()
-                .map(|library| Guard::new(transaction, library, library_config.own_folders()))
+                .map(|library| Guard::new(transaction, library, library_config))
                 .transpose()?
         }
         _ => None,

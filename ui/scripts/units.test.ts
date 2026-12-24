@@ -116,7 +116,7 @@ test("every field with a unit offers the one list for its kind, in one order", (
   for (const given of ["15m", "7d", "1h", "45s"]) assert.deepEqual(words(field("x", "span", { default: given })), ["days", "hrs", "mins", "secs"], given);
   for (const given of ["120/m", "96/h", "1/d"]) assert.deepEqual(words(field("x.calls", "frequency", { default: given })), ["per day", "per hr", "per min", "per sec"], given);
   for (const given of ["1.8GB/h", "700MB/h"]) assert.deepEqual(words(field("x", "rate", { default: given })), ["GB/h", "MB/h"], given);
-  assert.equal(unitOf(field("ask_when_missing_more_than", "percent"))?.word, "%");
+  assert.equal(unitOf(field("x", "percent"))?.word, "%");
 });
 
 test("a read-only value has the word its number asks for", () => {

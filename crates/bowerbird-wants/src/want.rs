@@ -98,6 +98,7 @@ pub fn adopts_nothing() -> AdoptKeptOf {
 /// Why a Title's files have nowhere to go: nothing is added or started for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unplaceable {
+    NotLoaded(NotLoadedMediaPath),
     ReadOnly(ReadOnlyMediaPath),
     NoMediaPath(NoMediaPath),
 }
@@ -106,6 +107,7 @@ impl Unplaceable {
     /// Why nothing is added or started for the Title, and what to do.
     pub fn refusal(&self) -> String {
         match self {
+            Self::NotLoaded(media_path) => media_path.refusal(),
             Self::ReadOnly(media_path) => media_path.refusal(),
             Self::NoMediaPath(none) => none.refusal(),
         }
@@ -114,6 +116,7 @@ impl Unplaceable {
     /// The NotSearched word, as the Want state it shows as.
     pub const fn not_searched(&self) -> NotSearched {
         match self {
+            Self::NotLoaded(_) => NotSearched::NotLoaded,
             Self::ReadOnly(_) => NotSearched::ReadOnly,
             Self::NoMediaPath(_) => NotSearched::NoPlace,
         }
@@ -122,7 +125,7 @@ impl Unplaceable {
     pub fn read_only(&self) -> Option<&ReadOnlyMediaPath> {
         match self {
             Self::ReadOnly(media_path) => Some(media_path),
-            Self::NoMediaPath(_) => None,
+            Self::NotLoaded(_) | Self::NoMediaPath(_) => None,
         }
     }
 }
@@ -171,6 +174,24 @@ impl NoMediaPath {
             "no Media path takes this {}{tags}: add a placement rule in Settings > Storage, or \
              give want_add a media_path_id",
             self.kind
+        )
+    }
+}
+
+/// The Media path a Title's files would go to, while it is not loaded: its disk may not be
+/// mounted (BEHAVIORS.md 8.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotLoadedMediaPath {
+    pub media_path_id: MediaPathId,
+    pub path: PathBuf,
+}
+
+impl NotLoadedMediaPath {
+    pub fn refusal(&self) -> String {
+        format!(
+            "media path {} ({}) is not loaded: check it is mounted",
+            self.media_path_id,
+            self.path.display()
         )
     }
 }
@@ -424,15 +445,15 @@ pub fn move_picked_media_path(
 }
 
 /// The one refusal of every operation that makes or re-aims a Want: a conflict
-/// when `title` is [`Unplaceable`].
+/// when `title` is [`Unplaceable`]. While its Media path is not loaded a Want is made, and waits.
 pub fn refuse_unplaceable(
     connection: &Connection,
     unplaceable_of: &UnplaceableOf,
     title: &Title,
 ) -> Result<(), StoreError> {
     match unplaceable_of(connection, &[title], None)?.remove(&title.id) {
+        None | Some(Unplaceable::NotLoaded(_)) => Ok(()),
         Some(unplaceable) => Err(StoreError::Conflict(unplaceable.refusal())),
-        None => Ok(()),
     }
 }
 
@@ -1912,6 +1933,7 @@ fn with_state_of_page(
         let has_indexer = (served.has_indexer)(&want.title);
         let facts = WantFacts {
             no_tracker: !has_indexer,
+            not_loaded: matches!(unplaceable, Some(Unplaceable::NotLoaded(_))),
             read_only: read_only.is_some(),
             no_place: matches!(unplaceable, Some(Unplaceable::NoMediaPath(_))),
             not_merged: not_merged.contains_key(&want.title.id),
@@ -5971,7 +5993,8 @@ pub struct Moving {
 }
 
 /// The Title's Jobs nothing may cancel (BEHAVIORS.md 5.15). None while no Media path takes the
-/// Title: such a Download moves nowhere until a person adds one, so it can still be canceled.
+/// Title, or its Media path is not loaded: such a Download moves nowhere, so it can still be
+/// canceled.
 pub fn moving(
     connection: &Connection,
     unplaceable_of: &UnplaceableOf,
@@ -6012,14 +6035,18 @@ pub fn moving(
     Ok(moving)
 }
 
-/// Whether no Media path takes the Title, so its complete Download waits for a person.
+/// Whether the Title's complete Download waits: no Media path takes it, or its own is not
+/// loaded.
 pub fn moves_nowhere(
     connection: &Connection,
     unplaceable_of: &UnplaceableOf,
     title: &Title,
 ) -> Result<bool, StoreError> {
     let why = unplaceable_of(connection, &[title], None)?.remove(&title.id);
-    Ok(matches!(why, Some(Unplaceable::NoMediaPath(_))))
+    Ok(matches!(
+        why,
+        Some(Unplaceable::NoMediaPath(_) | Unplaceable::NotLoaded(_))
+    ))
 }
 
 /// Refuses a change, in the transaction that made it, that leaves a [`moving`] Job nothing

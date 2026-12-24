@@ -33,6 +33,7 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 **The library**
 
 - [library.md](library.md): how a scan reads what is on disk
+- [unmounted-disk.html](../unmounted-disk.html): what happens while a disk is not mounted
 - [matching.md](matching.md): which film or show a Title is
 - [metadata.md](metadata.md): dates, episodes and names from TMDB and TheTVDB
 - [relay.md](relay.md): the hosted cache in front of them

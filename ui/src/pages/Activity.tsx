@@ -1041,7 +1041,7 @@ function describe(event: LoggedEvent, who: Who) {
   }
 }
 
-/** "added Tracker Juniper Bay · changed Library: `ask_when_missing_more_than` 10 → 15". */
+/** "added Tracker Juniper Bay · changed Library: `default_for_films` films → movies". */
 function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
   const names = useNames();
   return changes.map((change, index) => {

@@ -12,7 +12,6 @@ use crate::common;
 use std::collections::BTreeSet;
 use std::ops::Deref;
 use std::sync::Arc;
-use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::TitleId;
@@ -126,31 +125,6 @@ impl Harness {
             .iter()
             .map(|tracker| tracker.searches())
             .collect()
-    }
-
-    /// The Job and Task workers' rounds, once a second, for `seconds`.
-    async fn work(&self, seconds: u64) {
-        let engine = &self.engine;
-        let working = async {
-            let mut every = tokio::time::interval(Duration::from_secs(1));
-            loop {
-                tokio::join!(
-                    async {
-                        while tokio::time::timeout(Duration::from_secs(5), engine.run_tasks())
-                            .await
-                            .is_err()
-                        {}
-                    },
-                    async {
-                        for _ in 0..5 {
-                            engine.tick().await.unwrap();
-                            every.tick().await;
-                        }
-                    }
-                );
-            }
-        };
-        let _: Result<(), _> = tokio::time::timeout(Duration::from_secs(seconds), working).await;
     }
 }
 

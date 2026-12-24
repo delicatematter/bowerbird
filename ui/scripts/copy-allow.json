@@ -16,6 +16,11 @@
   },
   {
     "file": "src/scan.tsx",
+    "text": "The files are really gone, mark them…",
+    "reason": "The one answer that lets a scan mark every file of a Media path gone."
+  },
+  {
+    "file": "src/scan.tsx",
     "text": "Mark x gone? Each raises a File gone Warning.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
@@ -87,11 +92,6 @@
   {
     "file": "src/hints.ts",
     "text": "For when qBittorrent sees a download folder under another path than Bowerbird, as in its own container. Each entry says: this path in qBittorrent is this path in Bowerbird.",
-    "reason": "This hint needs the longer text to be clear."
-  },
-  {
-    "file": "src/hints.ts",
-    "text": "A scan asks first before it drops more than this share of files.",
     "reason": "This hint needs the longer text to be clear."
   },
   {
