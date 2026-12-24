@@ -38,6 +38,7 @@ struct World {
     bus: EventBus,
     importer: Importer,
     registry: Registry,
+    library_config: LibraryConfig,
     url: String,
 }
 
@@ -56,17 +57,10 @@ impl World {
             serde_json::from_value(json!({"media_paths": media_paths.to_vec()})).unwrap();
         let libraries = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
         let bus = EventBus::default();
-        let importer = Importer::new(
-            &HttpClient::new().unwrap(),
-            &store,
-            &bus,
-            &bowerbird_profiles::Profiles::shipped(),
-            &LibraryConfig::new(tokio::sync::watch::channel(Arc::new(libraries)).1),
-        );
+        let library_config = LibraryConfig::new(tokio::sync::watch::channel(Arc::new(libraries)).1);
+        let (importer, registry) = started(&store, &bus, &library_config);
         let begin = |c: &mut rusqlite::Connection| bowerbird_library::onboarding::begin(c, Some(0));
         store.call(begin).await.unwrap();
-        let mut registry = Registry::default();
-        register(&mut registry, &importer).unwrap();
         let (films, shows) = (films.to_vec(), shows.to_vec());
         let url = replay(dir.path().to_owned(), move |call| {
             answer(&films, &shows, call)
@@ -78,8 +72,23 @@ impl World {
             bus,
             importer,
             registry,
+            library_config,
             url,
         }
+    }
+
+    /// A new process on the same store, with Radarr and Sonarr gone; the state once it settles.
+    async fn restart(&mut self) -> Value {
+        self.url = "http://127.0.0.1:9".to_owned();
+        self.bus = EventBus::default();
+        (self.importer, self.registry) = started(&self.store, &self.bus, &self.library_config);
+        let mut nudges = self.bus.subscribe_nudges();
+        self.importer.resume().await.unwrap();
+        let state = self.call("import_get", json!({})).await.unwrap();
+        if state["running"] == true {
+            while nudges.recv().await.unwrap() != (Nudge::Import { running: false }) {}
+        }
+        self.call("import_get", json!({})).await.unwrap()
     }
 
     fn at(&self, path: &str) -> PathBuf {
@@ -142,6 +151,19 @@ impl World {
         let inside = Path::new(path).strip_prefix(self.dir.path()).unwrap();
         Some(inside.display().to_string())
     }
+}
+
+fn started(store: &Store, bus: &EventBus, library: &LibraryConfig) -> (Importer, Registry) {
+    let importer = Importer::new(
+        &HttpClient::new().unwrap(),
+        store,
+        bus,
+        &bowerbird_profiles::Profiles::shipped(),
+        library,
+    );
+    let mut registry = Registry::default();
+    register(&mut registry, &importer).unwrap();
+    (importer, registry)
 }
 
 fn write(path: &Path, bytes: u64) {
@@ -217,6 +239,7 @@ async fn a_confirmed_folder_brings_in_everything_that_was_missing_under_it() {
             "suggested": {
                 "path": world.at(here), "files_found": 2, "files_differ": 0, "refused": null,
             },
+            "typed": null, "left_out": false,
         })
     };
     let films = folder("radarr", "/data/movies", "movies/films");
@@ -462,4 +485,101 @@ async fn an_import_after_setup_asks_about_no_folder() {
         (&state["unseen"], &state["counts"]["files_outside"]),
         (&json!([]), &json!(2))
     );
+}
+
+/// A restart keeps the wait: the folders, their suggestions, what was answered and what was only
+/// typed. The import then goes on without asking Radarr or Sonarr again, and once all of it is
+/// in, no restart runs it again.
+#[tokio::test]
+async fn a_restart_keeps_what_an_import_waits_for_and_what_was_typed() {
+    let films = [HEAT, RONIN, ("Up (2009) copy", 8), ("Coco (2017) copy", 9)];
+    let shows = [("Andor", 10), ("Severance", 11)];
+    let mut world = World::new(&films, &shows).await;
+    world.put("movies/films", &[HEAT, RONIN]);
+    let waits = world.import().await;
+    let folders = |state: &Value| -> Vec<Value> {
+        let unseen = state["unseen"].as_array().unwrap().iter();
+        unseen
+            .map(|one| json!([one["folder"], one["typed"], one["left_out"]]))
+            .collect()
+    };
+    let untouched = |folder: &str| json!([folder, null, false]);
+    let all = ["/data/copies", "/data/movies", "/data/tv"].map(untouched);
+    assert_eq!(folders(&waits), all);
+    let state = world.restart().await;
+    assert_eq!(state["unseen"], waits["unseen"], "suggestions too");
+    assert_eq!(
+        (&state["counts"]["films"], &state["counts"]["shows"]),
+        (&json!(4), &json!(2))
+    );
+
+    // The path is wrong, and only kept.
+    let draft = json!({"draft": true, "folders": [
+        {"source": "radarr", "folder": "/data/copies", "path": "/nowhere"},
+        {"source": "sonarr", "folder": "/data/tv", "path": null},
+    ]});
+    let kept = world.call("import_rescan", draft).await.unwrap();
+    let typed = [
+        json!(["/data/copies", "/nowhere", false]),
+        untouched("/data/movies"),
+        json!(["/data/tv", null, true]),
+    ];
+    assert_eq!(folders(&kept), typed);
+    assert_eq!(folders(&world.restart().await), typed, "typed");
+
+    let movies = world.at("movies/films");
+    let confirm = json!({"folders": [
+        {"source": "radarr", "folder": "/data/movies", "path": movies},
+        {"source": "sonarr", "folder": "/data/tv", "path": null},
+    ]});
+    let state = world.settled("import_rescan", confirm).await;
+    assert_eq!(folders(&state), typed[..1], "two answered");
+    let state = world.restart().await;
+    assert_eq!(
+        (folders(&state), world.titles().await),
+        (typed[..1].to_vec(), 0)
+    );
+
+    let aside = json!({"folders": [{"source": "radarr", "folder": "/data/copies", "path": null}]});
+    let state = world.settled("import_rescan", aside).await;
+    let adopted = |state: &Value| state["counts"]["files_adopted"].clone();
+    assert_eq!(
+        (adopted(&state), world.titles().await),
+        (json!(2), 4),
+        "{state}"
+    );
+    let state = world.restart().await;
+    assert_eq!(state["started_at"], Value::Null, "it is over: {state}");
+}
+
+/// Stopped after its last answer, an import goes on by itself. One that takes the place of
+/// another leaves nothing of it.
+#[tokio::test]
+async fn a_restart_finishes_an_import_whose_folders_are_answered() {
+    let mut world = World::new(&[HEAT, RONIN], &[]).await;
+    let waits = world.import().await;
+    assert_eq!(world.suggested(&waits), None);
+    // The folder is there at the next start: with nothing unseen left, the import goes on.
+    world
+        .run_sql(
+            "INSERT INTO import_root_folder VALUES ('radarr', '/data/movies', 'more');
+             INSERT INTO import_unseen_folder VALUES ('radarr', '/data/movies', '');",
+        )
+        .await;
+    world.put("more", &[HEAT, RONIN]);
+    let state = world.restart().await;
+    assert_eq!(
+        (&state["unseen"], &state["counts"]["files_adopted"]),
+        (&json!([]), &json!(2)),
+        "{state}"
+    );
+
+    let mut world = World::new(&[HEAT, RONIN], &[]).await;
+    world.import().await;
+    let mut gone = world.input();
+    gone["radarr_url"] = json!("http://127.0.0.1:9");
+    let state = world.settled("import_run", gone).await;
+    assert!(state["error"].is_object(), "{state}");
+    let state = world.restart().await;
+    assert_eq!(state["started_at"], Value::Null, "{state}");
 }

@@ -162,6 +162,9 @@ export const DOCTOR_RAN_LABEL = "Doctor ran";
 export const NO_FINDINGS = "no findings";
 
 /** An onboarding step's mark in the step line. */
+/** The folders an import waits for in setup: their list, and the mark of the step that has it. */
+export const FOLDERS_TO_CONFIRM = "Folders to confirm";
+
 export const STEP_MARK_WORDS = { done: "Done", skipped: SKIPPED_LABEL } as const;
 
 /** A Kind's Default card: what no card above it takes. */

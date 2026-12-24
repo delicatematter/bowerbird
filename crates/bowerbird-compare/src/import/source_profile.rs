@@ -23,7 +23,7 @@ pub(crate) struct SourceProfile {
 }
 
 /// A source profile and the Profile its items take, as `import_check` shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProfileMapped {
     /// The source profile's name.
     pub name: String,

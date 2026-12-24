@@ -25,8 +25,9 @@ use crate::import::import_source::ImportSource;
 use crate::import::library_compared::{LibraryCompared, library_compared};
 use crate::import::monitored::{SourceFile, SourceItem};
 use crate::import::root_folder::{self, RootFolderFound, RootFolders};
-use crate::import::source_profile::{self, Confirmed, ProfileMapped};
+use crate::import::source_profile::{self, Confirmed, ProfileMapped, SourceProfile};
 use crate::import::unseen::{FolderLooked, Looked, Read, Tried, UnseenFolder};
+use crate::import::waiting::{self, Kept, KeptSource, Typed, Waiting, items_of};
 use crate::their_nothing::{self, TheirRead};
 
 /// Radarr and Sonarr are the person's own, on their network: each call is a local database
@@ -76,6 +77,29 @@ impl Importer {
             state: Mutex::default(),
             waiting: Mutex::default(),
         }))
+    }
+
+    /// Goes on with the setup's run a restart stopped, once it had read its sources: it waits for
+    /// its folders again, or brings in the rest. Called once, before anything else can start one.
+    pub async fn resume(&self) -> Result<(), OperationError> {
+        let Some(waiting) = self.0.stopped().await? else {
+            return Ok(());
+        };
+        {
+            let mut state = self.0.state.lock().await;
+            state.running = true;
+            state.started_at = Some(date::timestamp(date::now_seconds()));
+            for read in waiting.reads.iter() {
+                state.counts.list(read.source, read.items.len());
+            }
+        }
+        let run = Arc::clone(&self.0);
+        tokio::spawn(async move {
+            let (profile_id, by) = (waiting.kept.profile_id.clone(), waiting.kept.by.clone());
+            let incoming = run.once_seen(waiting).await;
+            run.go_on(incoming, profile_id, by).await;
+        });
+        Ok(())
     }
 
     /// Runs it to the end as Bowerbird, naming no one; refused while one runs, or in setup while
@@ -137,17 +161,6 @@ enum Items {
     /// Each show still to be read.
     Listed(Box<Arr>, Listed),
     Read(Vec<SourceItem>),
-}
-
-/// A setup's run that stopped before it brought anything in, until a person says where the
-/// folders it does not see are.
-struct Waiting {
-    reads: Arc<Vec<Read>>,
-    /// Each read's, in the same order.
-    profiles: Vec<BTreeMap<u64, ProfileMapped>>,
-    looked: Arc<Looked>,
-    profile_id: ProfileId,
-    by: Option<String>,
 }
 
 /// Who started a run.
@@ -415,10 +428,23 @@ impl Shared {
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it
     /// did, and running it again finishes the rest.
     async fn run(self: Arc<Self>, sources: Vec<Source>, profile_id: ProfileId, by: Option<String>) {
+        if let Err(error) = self.store.call(|c| waiting::forget(c)).await {
+            tracing::warn!(%error, "forgetting the import that waited failed");
+        }
         let incoming = match self.list(sources).await {
             Ok(listed) => self.incoming_seen(listed, &profile_id, &by).await,
             Err(failed) => Err(failed),
         };
+        self.go_on(incoming, profile_id, by).await;
+    }
+
+    /// Brings in what is seen; none waits for its folders.
+    async fn go_on(
+        self: Arc<Self>,
+        incoming: Result<Option<Vec<Incoming>>, OperationError>,
+        profile_id: ProfileId,
+        by: Option<String>,
+    ) {
         match incoming {
             Ok(None) => self.bus.nudge(Nudge::Import { running: false }),
             Ok(Some(incoming)) => self.bring_in(Ok(incoming), profile_id, by, true).await,
@@ -467,30 +493,91 @@ impl Shared {
         if !self.in_setup().await? {
             return Ok(Some(incoming));
         }
-        let (mut reads, mut profiles) = (Vec::new(), Vec::new());
+        let (mut reads, mut sources) = (Vec::new(), Vec::new());
         for one in incoming {
             let items = match one.items {
                 Items::Listed(arr, listed) => arr.items(listed).try_collect().await?,
                 Items::Read(items) => items,
             };
-            profiles.push(one.profiles);
+            sources.push(KeptSource {
+                source: one.source,
+                profiles: one.profiles,
+            });
             reads.push(Read {
                 source: one.source,
                 root_folders: one.root_folders,
                 items,
             });
         }
-        let reads = Arc::new(reads);
-        let looked = self.look(&reads).await?;
-        let waiting = Waiting {
-            reads,
-            profiles,
-            looked: Arc::new(looked),
+        let kept = Kept {
+            sources,
             profile_id: profile_id.clone(),
             by: by.clone(),
+            typed: Vec::new(),
         };
+        let reads = Arc::new(reads);
+        let (keeps, of) = (kept.clone(), Arc::clone(&reads));
+        let keep = move |connection: &mut _| waiting::keep(connection, &keeps, &of);
+        self.store.call(keep).await?;
+        let waiting = Waiting {
+            kept,
+            reads,
+            looked: Arc::default(),
+        };
+        self.once_seen(waiting).await
+    }
+
+    /// The run a restart stopped, not looked for on disk yet.
+    async fn stopped(&self) -> Result<Option<Waiting>, OperationError> {
+        let read = |connection: &mut _| {
+            let Some((kept, items)) = waiting::kept(connection)? else {
+                return Ok(None);
+            };
+            let mut found = Vec::new();
+            for (one, items) in kept.sources.iter().zip(items) {
+                let folders = root_folder::kept(connection, one.source)?;
+                let confirmed = source_profile::kept(connection, one.source)?;
+                found.push((one.source, items, folders, confirmed));
+            }
+            Ok(Some((kept, found)))
+        };
+        let Some((mut kept, found)) = self.store.call(read).await? else {
+            return Ok(None);
+        };
+        let library = self.library_config.library();
+        let mut reads = Vec::new();
+        for (one, (source, items, folders, confirmed)) in kept.sources.iter_mut().zip(found) {
+            let mut root_folders = RootFolders::of(library.as_ref(), BTreeMap::new(), "")?;
+            root_folders.with_kept(folders);
+            // A Profile may be renamed or removed since.
+            for (id, mapped) in &mut one.profiles {
+                let theirs = SourceProfile {
+                    id: *id,
+                    name: mapped.name.clone(),
+                };
+                mapped.profile_id = theirs.mapped(&confirmed, &kept.profile_id, &self.profiles);
+            }
+            reads.push(Read {
+                source,
+                root_folders,
+                items,
+            });
+        }
+        Ok(Some(Waiting {
+            kept,
+            reads: Arc::new(reads),
+            looked: Arc::default(),
+        }))
+    }
+
+    /// Looks for the run's files, and gives what comes in when no folder is unseen. Else it waits.
+    async fn once_seen(
+        &self,
+        mut waiting: Waiting,
+    ) -> Result<Option<Vec<Incoming>>, OperationError> {
+        waiting.looked = Arc::new(self.look(&waiting.reads).await?);
         if waiting.looked.groups.is_empty() {
-            return Ok(Some(waiting.incoming()));
+            return Ok(Some(incoming_of(waiting)));
         }
         let mut held = self.waiting.lock().await;
         let mut state = self.state.lock().await;
@@ -523,6 +610,36 @@ impl Shared {
             Ok(looked)
         };
         Ok(self.store.call(settle).await?)
+    }
+
+    /// Keeps what a person typed for folders of the run that waits, and does nothing with it.
+    async fn draft(&self, folders: Vec<FolderAnswer>) -> Result<ImportState, OperationError> {
+        let mut held = self.waiting.lock().await;
+        let waiting = held.as_mut().ok_or_else(nothing_waits)?;
+        let mut kept = waiting.kept.clone();
+        for FolderAnswer {
+            source,
+            folder,
+            path,
+        } in folders
+        {
+            waiting.looked.known(source, Path::new(&folder))?;
+            let same = |typed: &Typed| typed.source == source && typed.folder == folder;
+            kept.typed.retain(|typed| !same(typed));
+            kept.typed.push(Typed {
+                source,
+                folder,
+                path,
+            });
+        }
+        let keep = move |connection: &mut _| {
+            waiting::keep_typed(connection, &kept)?;
+            Ok(kept)
+        };
+        waiting.kept = self.store.call(keep).await?;
+        let mut state = self.state.lock().await;
+        state.unseen = waiting.shown();
+        Ok(state.clone())
     }
 
     /// Answers folders of the run that waits, then looks again; with none left unseen it goes on.
@@ -594,9 +711,9 @@ impl Shared {
         if answered.running
             && let Some(waiting) = held.take()
         {
-            let (profile_id, by) = (waiting.profile_id.clone(), waiting.by.clone());
+            let (profile_id, by) = (waiting.kept.profile_id.clone(), waiting.kept.by.clone());
             let run = Arc::clone(&self);
-            tokio::spawn(run.bring_in(Ok(waiting.incoming()), profile_id, by, true));
+            tokio::spawn(run.bring_in(Ok(incoming_of(waiting)), profile_id, by, true));
         }
         Ok(answered)
     }
@@ -652,6 +769,11 @@ impl Shared {
                 let error = brought.await;
                 if all {
                     self.keep_read(names, read, error.is_none()).await;
+                    if error.is_none()
+                        && let Err(error) = self.store.call(|c| waiting::forget(c)).await
+                    {
+                        tracing::warn!(%error, "forgetting the import that is done failed");
+                    }
                 }
                 error
             }
@@ -729,10 +851,7 @@ impl Shared {
         {
             let mut state = self.state.lock().await;
             for (source, listed) in sources {
-                match source.arr.source() {
-                    ImportSource::Radarr => state.counts.films += count(listed.len()),
-                    ImportSource::Sonarr => state.counts.shows += count(listed.len()),
-                }
+                state.counts.list(source.arr.source(), listed.len());
             }
         }
         self.bus.nudge(Nudge::Import { running: true });
@@ -924,30 +1043,16 @@ impl Shared {
     }
 }
 
-impl Waiting {
-    fn shown(&self) -> Vec<UnseenFolder> {
-        let groups = self.looked.groups.iter();
-        groups
-            .map(|group| group.shown(items_of(&self.reads, group.source)))
-            .collect()
-    }
-
-    fn incoming(self) -> Vec<Incoming> {
-        let reads = Arc::try_unwrap(self.reads).unwrap_or_else(|reads| (*reads).clone());
-        let each = reads.into_iter().zip(self.profiles);
-        each.map(|(read, profiles)| Incoming {
-            source: read.source,
-            root_folders: read.root_folders,
-            profiles,
-            items: Items::Read(read.items),
-        })
-        .collect()
-    }
-}
-
-fn items_of(reads: &[Read], source: ImportSource) -> &[SourceItem] {
-    let read = reads.iter().find(|read| read.source == source);
-    read.map_or(&[], |read| &read.items)
+fn incoming_of(waiting: Waiting) -> Vec<Incoming> {
+    let reads = Arc::try_unwrap(waiting.reads).unwrap_or_else(|reads| (*reads).clone());
+    let each = reads.into_iter().zip(waiting.kept.sources);
+    each.map(|(read, of)| Incoming {
+        source: read.source,
+        root_folders: read.root_folders,
+        profiles: of.profiles,
+        items: Items::Read(read.items),
+    })
+    .collect()
 }
 
 fn nothing_waits() -> OperationError {
@@ -1178,6 +1283,9 @@ pub struct ImportRescanInput {
     /// Those to answer; one not named is looked for again as it is.
     #[serde(default)]
     pub folders: Vec<FolderAnswer>,
+    /// Only keep them, as typed and not confirmed; nothing is looked for.
+    #[serde(default)]
+    pub draft: bool,
 }
 
 pub struct ImportRescan(Arc<Shared>);
@@ -1196,8 +1304,15 @@ impl Operation for ImportRescan {
         input: ImportRescanInput,
     ) -> Result<ImportState, OperationError> {
         // In a task of its own: a dropped call would else keep an answer and not go on.
-        let rescan = Arc::clone(&self.0).rescan(input.folders);
-        let done = tokio::spawn(rescan).await;
+        let shared = Arc::clone(&self.0);
+        let done = tokio::spawn(async move {
+            if input.draft {
+                shared.draft(input.folders).await
+            } else {
+                shared.rescan(input.folders).await
+            }
+        })
+        .await;
         done.map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
     }
 }

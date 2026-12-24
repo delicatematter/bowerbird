@@ -405,6 +405,20 @@ CREATE TABLE import_unseen_folder (
     PRIMARY KEY (source, folder)
 ) STRICT;
 INSERT INTO import_unseen_folder VALUES('radarr','/data/movies','specials');
+CREATE TABLE import_waiting (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO import_waiting VALUES(1,'{"sources":[{"source":"radarr","profiles":{"4":{"name":"Kept As It Is","titles":2,"profile_id":"kept-hd"}}},{"source":"sonarr","profiles":{}}],"profile_id":"kept-hd","by":"user_0VdiXxBmOlyfS6ISf","typed":[{"source":"radarr","folder":"/data/old","path":"/films/old"}]}');
+CREATE TABLE import_waiting_item (
+    source TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    PRIMARY KEY (source, position)
+) STRICT;
+INSERT INTO import_waiting_item VALUES('radarr',0,'{"kind":"film","name":"Tin Lanterns","year":2001,"ids":{"tmdb_id":901,"imdb_id":null,"tvdb_id":null},"monitored":true,"show":null,"files":[{"path":"/data/old/Tin Lanterns (2001)/film.mkv","bytes":7,"episodes":[],"cutoff_met":null}],"tags":[],"root_folder":"/data/old","folder":"/data/old/Tin Lanterns (2001)","media_path_id":null,"quality_profile":4}');
+INSERT INTO import_waiting_item VALUES('radarr',1,'{"kind":"film","name":"Amber Quay","year":2004,"ids":{"tmdb_id":902,"imdb_id":null,"tvdb_id":null},"monitored":true,"show":null,"files":[{"path":"/data/old/Amber Quay (2004)/film.mkv","bytes":7,"episodes":[],"cutoff_met":null}],"tags":[],"root_folder":"/data/old","folder":"/data/old/Amber Quay (2004)","media_path_id":null,"quality_profile":4}');
+INSERT INTO import_waiting_item VALUES('sonarr',0,'{"kind":"show","name":"Glass Harbour","year":2020,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":903},"monitored":true,"show":{"seasons":[{"number":1,"monitored":true,"episodes":[{"number":1,"monitored":true,"has_file":true}]}],"follow":true,"ended":false},"files":[{"path":"/data/tv/Glass Harbour/S01E01.mkv","bytes":7,"episodes":[{"season":1,"number":1}],"cutoff_met":true}],"tags":["kids"],"root_folder":"/data/tv","folder":"/data/tv/Glass Harbour","media_path_id":null,"quality_profile":null}');
 CREATE TABLE import_title (
     source TEXT NOT NULL,
     external_id INTEGER NOT NULL,

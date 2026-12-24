@@ -105,6 +105,20 @@ export type UnseenTyped = Record<string, { path?: string; out?: boolean }>;
 
 export const unseenKey = ({ source, folder }: Pick<UnseenFolder, "source" | "folder">) => `${source} ${folder}`;
 
+/** What Bowerbird kept as typed, under what this page typed since. */
+export const unseenTyped = (unseen: UnseenFolder[], typed: UnseenTyped): UnseenTyped =>
+  Object.fromEntries(unseen.map((one) => [unseenKey(one), { path: one.typed ?? undefined, out: one.left_out, ...typed[unseenKey(one)] }]));
+
+/** What this page typed that Bowerbird does not keep yet. */
+export function unseenDrafts(unseen: UnseenFolder[], typed: UnseenTyped): FolderAnswer[] {
+  const all = unseenTyped(unseen, typed);
+  return unseen.flatMap((one): FolderAnswer[] => {
+    const { path = one.suggested?.path ?? "", out = false } = all[unseenKey(one)] ?? {};
+    const same = out ? one.left_out : !one.left_out && path === (one.typed ?? one.suggested?.path ?? "");
+    return same ? [] : [{ source: one.source, folder: one.folder, path: out ? null : path }];
+  });
+}
+
 /** What Rescan answers: each folder left out, or at the typed folder, else the suggested one. One with neither is only looked for again. */
 export function unseenAnswers(unseen: UnseenFolder[], typed: UnseenTyped): FolderAnswer[] {
   return unseen.flatMap((one): FolderAnswer[] => {

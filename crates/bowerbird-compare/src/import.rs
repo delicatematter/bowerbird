@@ -10,6 +10,7 @@ mod operations;
 mod root_folder;
 mod source_profile;
 mod unseen;
+mod waiting;
 
 pub use arr::{ApiKey, Arr, ArrAccess};
 pub use import_item::{

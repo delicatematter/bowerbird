@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, answerRefused, arrInput, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, libraryWith, missingHere, muchMore, unseenAnswers, unseenKey, usualFolder, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, libraryWith, missingHere, muchMore, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, usualFolder, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, outside: 0, absent: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -99,6 +99,7 @@ test("Rescan answers with what was typed, else the suggestion, and leaves an emp
   const one = (folder: string, suggested?: string) => ({
     source: "radarr" as const, folder, titles: 2, files: 2,
     suggested: suggested === undefined ? null : { path: suggested, files_found: 2, files_differ: 0, refused: null },
+    typed: null, left_out: false,
   });
   const unseen = [one("/a", "/media/a"), one("/b", "/media/b"), one("/c"), one("/d", "/media/d"), one("/e", "/media/e")];
   const at = (folder: string) => unseenKey({ source: "radarr", folder });
@@ -108,6 +109,29 @@ test("Rescan answers with what was typed, else the suggestion, and leaves an emp
     { source: "radarr", folder: "/b", path: "/media/other" },
     { source: "radarr", folder: "/d", path: null },
   ]);
+});
+
+test("what was typed is kept once, and comes back after a restart under what is typed since", () => {
+  const one = (folder: string, kept: { typed?: string; left_out?: boolean } = {}) => ({
+    source: "radarr" as const, folder, titles: 2, files: 2, typed: null, left_out: false, ...kept,
+    suggested: { path: "/media/a", files_found: 2, files_differ: 0, refused: null },
+  });
+  const at = (folder: string) => unseenKey({ source: "radarr", folder });
+  const typed = { [at("/b")]: { path: "/media/b" }, [at("/c")]: { out: true }, [at("/d")]: { path: "" }, [at("/e")]: { path: "/media/a" } };
+  const drafts = unseenDrafts(["/a", "/b", "/c", "/d", "/e"].map((folder) => one(folder)), typed);
+  assert.deepEqual(drafts, [
+    { source: "radarr", folder: "/b", path: "/media/b" },
+    { source: "radarr", folder: "/c", path: null },
+    { source: "radarr", folder: "/d", path: "" },
+  ]);
+  const kept = [one("/a"), one("/b", { typed: "/media/b" }), one("/c", { left_out: true }), one("/d", { typed: "" })];
+  assert.deepEqual(unseenDrafts(kept, typed), [], "all kept");
+  assert.deepEqual(unseenAnswers(kept, unseenTyped(kept, {})), [
+    { source: "radarr", folder: "/a", path: "/media/a" },
+    { source: "radarr", folder: "/b", path: "/media/b" },
+    { source: "radarr", folder: "/c", path: null },
+  ]);
+  assert.deepEqual(unseenDrafts(kept, { [at("/c")]: { out: false } }), [{ source: "radarr", folder: "/c", path: "/media/a" }], "ticked off again");
 });
 
 test("a placed folder goes to the Media path that holds it, and to no other with a like name", () => {

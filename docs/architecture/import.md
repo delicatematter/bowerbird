@@ -34,16 +34,23 @@ A run lists each source's films and shows, then takes them one at a time through
 **Because:** adding a Media path starts a scan everywhere else. Waiting left a Library empty until its Schedule ran.
 
 ### In setup, a run waits while a source's folder is not seen here
-**Chose:** in setup a run reads every item first, then groups the files not found by the highest folder where none is found (`unseen::groups`). With such a folder it brings nothing in and holds what it read in memory until `import_rescan` answers each: the folder here, kept beside the root folders (`import_root_folder`, and `import_unseen_folder` for the place inside the Media path), or none. It then goes on with what it read, so it needs no key again. `unseen::suggest` proposes a folder only on file sizes, never on names alone. The exact rule is in BEHAVIORS.md 8.7.
+**Chose:** in setup a run reads every item first, then groups the files not found by the highest folder where none is found (`unseen::groups`). With such a folder it brings nothing in until `import_rescan` answers each: the folder here, kept beside the root folders (`import_root_folder`, and `import_unseen_folder` for the place inside the Media path), or none. It then goes on with what it read, so it needs no key again. `unseen::suggest` proposes a folder only on file sizes, never on names alone. The exact rule is in BEHAVIORS.md 8.7.
 **Over:** a list to fix after the import; matching after each scan ends; a mapping setting kept after setup.
 **Because:** before the first item, nothing has to be undone: no Want for a held film, no second Title. The wait is in the server, so an agent is held as a page is. Walking the disk does not depend on when a scan ends. After setup a run may be Shadow's, with no one to ask, so it never waits.
-**Cost:** a restart loses what waits, and the import is run again. Setup's run holds every item in memory.
+**Cost:** setup's run holds every item in memory.
 **Revisit if:** people move their disks after setup and ask for the same help.
 
+### Setup's run is kept in the store once it has read its sources
+**Chose:** a run in setup writes what it read (`import_waiting`, and `import_waiting_item` with a row per film or show) before it looks on disk, and deletes it when all of it is in. A start goes on with it (`Importer::resume`): it looks on disk again, then waits or brings the rest in. What a person typed and has not confirmed is kept with it (`import_rescan` with `draft`).
+**Over:** asking for the addresses and keys again; keeping the keys; keeping the folders found, which the disk may contradict by then.
+**Because:** a restart is routine, and the person has answered already. The items hold no key.
+**Cost:** a restart before the sources are read stops the run, as after setup.
+**Revisit if:** an import after setup has to go on after a restart too.
+
 ### Each item commits alone; the run's state is in memory
-**Chose:** one transaction per film or show, counts and the first files outside kept in memory (`import_get`), a Nudge every 10 items, one `import_finished` per run that changed something. A restart stops the run; running it again finishes it.
-**Over:** one transaction for the whole run, or a stored run that resumes after a restart.
-**Because:** a stored run would need the key stored, and a run that only adds needs no resume. Per item, the Library fills while the page watches and no write waits on a whole run.
+**Chose:** one transaction per film or show, counts and the first files outside kept in memory (`import_get`), a Nudge every 10 items, one `import_finished` per run that changed something. A restart stops the run; running it again finishes it. In setup it goes on by itself ([above](#setups-run-is-kept-in-the-store-once-it-has-read-its-sources)).
+**Over:** one transaction for the whole run, or every run stored until it ends.
+**Because:** a run that only adds needs no resume: Shadow runs it again within the hour. Per item, the Library fills while the page watches and no write waits on a whole run.
 **Revisit if:** runs take long enough that a restart mid-run is common.
 
 ### Calls are paced as to a service on your own network
