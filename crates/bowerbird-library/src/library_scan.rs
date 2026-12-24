@@ -4142,6 +4142,14 @@ mod tests {
         scanner_placing(store, &media_paths, reader)
     }
 
+    /// As [`scanner`], with `ask_when_missing_more_than` at `share` percent.
+    fn scanner_asking(store: &Store, media_paths: &[(&str, PathBuf)], share: u8) -> LibraryScan {
+        let scan = scanner(store, media_paths, Tagged(BTreeMap::new()));
+        let mut library = scan.library_config.library().unwrap();
+        library.ask_when_missing_more_than = bowerbird_core::Percent::whole(share);
+        scanner_of(store, library, Tagged(BTreeMap::new()))
+    }
+
     /// As [`scanner`], each Media path with its placement rules.
     fn scanner_placing(
         store: &Store,
@@ -5359,24 +5367,28 @@ mod tests {
     }
 
     /// A Media path with files recorded whose folder is gone, or which holds only hidden
-    /// names and a symlink into what is not mounted, is refused with the Guard's reason and
-    /// none of its files is gone. One empty with nothing recorded is scanned.
+    /// names and a symlink into what is not mounted, or which does not read, is refused with
+    /// the Guard's reason and none of its files is gone, however many may go missing. One
+    /// empty with nothing recorded is scanned.
     #[tokio::test]
     async fn an_absent_media_path_is_refused_and_an_empty_one_with_nothing_recorded_is_not() {
         let dir = tempfile::tempdir().unwrap();
-        let (films, shows, anime) = (
+        let (films, shows, anime, docs) = (
             dir.path().join("films"),
             dir.path().join("shows"),
             dir.path().join("anime"),
+            dir.path().join("docs"),
         );
         touch(&films, "Dune (2021)/Dune (2021) [Bluray-1080p].mkv", 2000);
         touch(&shows, "Heat (1995)/Heat (1995) [Bluray-1080p].mkv", 2000);
+        touch(&docs, "Ran (1985)/Ran (1985) [Bluray-1080p].mkv", 2000);
         fs::create_dir_all(&anime).unwrap();
         let store = store_in(dir.path());
         let media_paths = [
             ("films", films.clone()),
             ("shows", shows.clone()),
             ("anime", anime.clone()),
+            ("docs", docs.clone()),
         ];
         let scan = scanner(&store, &media_paths, Tagged(BTreeMap::new()));
         scan.scan_taking(LibraryScanInput::default()).await.unwrap();
@@ -5386,41 +5398,49 @@ mod tests {
         touch(&shows, ".zfs", 0);
         std::os::unix::fs::symlink(dir.path().join("unmounted"), shows.join("Heat (1995)"))
             .unwrap();
-        let scanned = scan.scan_taking(LibraryScanInput::default()).await.unwrap();
-        let refused = |id: &str| scanned.media_paths[&MediaPathId::new(id)].refused.clone();
-        let missing = refused("films").unwrap();
-        assert_eq!(missing.cause, ScanRefusalCause::Missing);
-        assert_eq!(
-            missing.reason,
-            format!("{} does not exist", films.display())
-        );
-        let bare = refused("shows").unwrap();
-        assert!(
-            matches!(
-                bare.cause,
-                ScanRefusalCause::Empty(GoneCounts {
-                    gone: 1,
-                    recorded: 1,
-                    ..
-                })
-            ),
-            "{bare:?}"
-        );
-        assert_eq!(
-            bare.reason,
-            format!(
-                "{} is empty but 1 media file is recorded there",
-                shows.display()
-            )
-        );
-        assert_eq!(refused("anime"), None, "present: nothing recorded there");
-        for id in ["films", "shows"] {
-            let id = MediaPathId::new(id);
-            let live = store
-                .call(move |c| media_file::live_paths(c, &id))
-                .await
-                .unwrap();
-            assert_eq!(live.len(), 1, "nothing marked gone");
+        // A file in the folder's place does not list, for root too.
+        fs::remove_dir_all(&docs).unwrap();
+        fs::write(&docs, b"").unwrap();
+        for share in [0, 10, 100] {
+            let scan = scanner_asking(&store, &media_paths, share);
+            let scanned = scan.scan_taking(LibraryScanInput::default()).await.unwrap();
+            let refused = |id: &str| scanned.media_paths[&MediaPathId::new(id)].refused.clone();
+            let missing = refused("films").unwrap();
+            assert_eq!(missing.cause, ScanRefusalCause::Missing);
+            assert_eq!(
+                missing.reason,
+                format!("{} does not exist", films.display())
+            );
+            let bare = refused("shows").unwrap();
+            assert!(
+                matches!(
+                    bare.cause,
+                    ScanRefusalCause::Empty(GoneCounts {
+                        gone: 1,
+                        recorded: 1,
+                        ..
+                    })
+                ),
+                "{bare:?}"
+            );
+            assert_eq!(
+                bare.reason,
+                format!(
+                    "{} is empty but 1 media file is recorded there",
+                    shows.display()
+                )
+            );
+            let unread = refused("docs").unwrap();
+            assert_eq!(unread.cause, ScanRefusalCause::Unreadable);
+            assert_eq!(refused("anime"), None, "present: nothing recorded there");
+            for id in ["films", "shows", "docs"] {
+                let id = MediaPathId::new(id);
+                let live = store
+                    .call(move |c| media_file::live_paths(c, &id))
+                    .await
+                    .unwrap();
+                assert_eq!(live.len(), 1, "{share}%: nothing marked gone");
+            }
         }
     }
 

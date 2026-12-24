@@ -57,7 +57,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Because:** every row then reads the same way. The cost: a daily job has no fixed hour.
 
 - It slips by up to a second a run, about six minutes a year.
-- A restart before it is due moves nothing. When it came due while Bowerbird was down, it runs at start or one `when` later ([below](#no-overlap-one-catch-up-run-now-regardless)), and its hour moves to then.
+- A restart before it is due moves nothing. When it came due while Bowerbird was down, it runs at start or an hour later ([below](#no-overlap-one-catch-up-run-now-regardless)), and its hour moves to then.
 - Run now, turning it on and retiming it all count the next run from then.
 
 **Revisit if:** something needs a fixed hour of the day.
@@ -66,13 +66,20 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Chose:**
 
 - A Schedule that runs is not started again. `schedule_run` answers Conflict, and an on-time run waits.
-- `stuck_downloads`, `library_scan` and `watch_sync` first run one `when` after a launch (`ScheduleDefault::waits_at_launch`).
+- A Schedule that could cancel or delete something only because a Tracker, the download client or Bowerbird was down starts no sooner than an hour after a launch (`ScheduleDefault::waits_at_launch`, `LAUNCH_WAIT`). That is `stuck_downloads`. The hour is fixed, whatever its `when`.
 - Any other Schedule due while Bowerbird was down, or new, runs once at start.
 - An off Schedule never runs by itself. `schedule_run` runs it and leaves it off.
 
-**Over:** queuing a second run; running every missed slot; waiting at launch for every Schedule.
-**Because:** each run covers everything due, so a second one does the same work twice. A launch is the worst time to judge or read other programs, which may have started with it. `new_releases` reads what came while Bowerbird was down. A daily Schedule that waited would never run where Bowerbird restarts every day.
-**Revisit if:** restarts come more often than every 6 hours, so scans never run.
+**Over:** queuing a second run; running every missed slot; waiting at launch for every Schedule; waiting one `when`, where a scan put off 6 hours at each restart might never run.
+**Because:** each run covers everything due, so a second one does the same work twice. A download client that started with Bowerbird has an hour to go on before a Download is judged stuck. The others cancel no Download and delete no media file at a launch:
+
+- `library_scan` finds what was added or removed while Bowerbird was down. It changes nothing on a Media path that is missing, unreadable or empty ([library.md](library.md#the-unmounted-disk-guard-refuses-one-media-path-not-the-scan)), as a disk not mounted yet is.
+- `watch_sync` keeps the plays it has when a Jellyfin or Plex does not answer.
+- `title_refresh` keeps what is stored when a lookup fails.
+- `pruning` goes by age, and keeps the Events a Sink has not read.
+- `needs_upgrading` keeps its flag until every Tracker asked has answered ([downloads.md](downloads.md)).
+
+**Revisit if:** restarts come more often than every hour, so stuck Downloads are never canceled.
 
 ### A new Feed starts `new_releases` at once
 **Chose:** each look compares the Trackers whose Feed is on with the last look. One more starts `new_releases` at once. The first look after a start counts every Feed as new.

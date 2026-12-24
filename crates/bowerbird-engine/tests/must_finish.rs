@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadFile, DownloadState};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, IndexerProtocol,
+};
 use bowerbird_core::{Event, PartState, RefusalCause};
 use bowerbird_engine::MustFinish;
 use common::{GB, Rig, World, levels, now, release_gb};
@@ -42,13 +44,27 @@ impl Deref for Downloading {
 impl Downloading {
     /// `done_gb` of it is down, of a torrent of `whole_gb`. With `held`, it replaces a file.
     async fn new(share: Option<&'static str>, whole_gb: u64, done_gb: f64, held: bool) -> Self {
+        Self::beside(None, share, whole_gb, done_gb, held).await
+    }
+
+    /// As [`Downloading::new`], with a second Tracker.
+    async fn beside(
+        second: Option<Arc<FakeFeed>>,
+        share: Option<&'static str>,
+        whole_gb: u64,
+        done_gb: f64,
+        held: bool,
+    ) -> Self {
         let tracker = FakeFeed::new(true);
         let profiles = json!({
             "two": levels(&["2160p", "1080p"]),
             "uhd": levels(&["2160p"]),
         });
         let rig = Rig::with(World::new(), profiles, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            let mut trackers: Vec<(&str, Arc<dyn IndexerProtocol>)> =
+                vec![("tracker", tracker.clone())];
+            trackers.extend(second.map(|second| ("second", second as _)));
+            plugins.indexers = common::indexers(trackers);
             plugins.must_finish_at = Arc::new(move |_| {
                 Some(MustFinish {
                     at: share?.parse().unwrap(),
@@ -187,6 +203,38 @@ async fn a_flagged_title_is_searched_once_its_download_is_placed() {
     assert_eq!(d.taken(), [FIRST, BETTER], "the Schedule");
     assert_eq!(d.flags().await, Value::Null, "the Schedule");
     assert_eq!(d.engine.search_flagged().await.unwrap(), 0, "a day later");
+}
+
+/// The flag stays while any Tracker asked is down, so the next run searches again and takes the
+/// better Release once it is back.
+#[tokio::test]
+async fn a_flag_stays_until_every_tracker_asked_has_answered() {
+    for (case, others) in [("its only Tracker", false), ("one of two", true)] {
+        let second = others.then(|| FakeFeed::new(true));
+        let d = Downloading::beside(second.clone(), Some("10%"), 8, 4.0, false).await;
+        d.feed(BETTER).await;
+        let path = PathBuf::from(format!("/downloads/{FIRST}.mkv"));
+        let bytes = 8 * GB;
+        (d.client).complete(&id(1), vec![DownloadFile { path, bytes }]);
+        d.tick().await;
+        d.tick().await;
+
+        let lost = second.as_ref().unwrap_or(&d.tracker);
+        lost.find(vec![release_gb(BETTER, 8)]);
+        *lost.down.lock().unwrap() = true;
+        for run in 1..=2 {
+            assert_eq!(d.engine.search_flagged().await.unwrap(), 1, "{case}: {run}");
+            d.tick().await;
+            assert_eq!(d.taken(), [FIRST], "{case}: {run}");
+            assert_eq!(d.flags().await, json!(["needs_upgrading"]), "{case}: {run}");
+        }
+
+        *lost.down.lock().unwrap() = false;
+        assert_eq!(d.engine.search_flagged().await.unwrap(), 1, "{case}: back");
+        d.tick().await;
+        assert_eq!(d.taken(), [FIRST, BETTER], "{case}: back");
+        assert_eq!(d.flags().await, Value::Null, "{case}: back");
+    }
 }
 
 /// BEHAVIORS.md 2.13: a Profile that rules it out does not stop it either.

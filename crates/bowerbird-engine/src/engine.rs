@@ -1378,8 +1378,9 @@ impl Engine {
     }
 
     /// Searches again for the Parts flagged [`TitleFlag::NeedsUpgrading`] whose Download is
-    /// done, and takes the flag from them. A Title whose Trackers take no search now, or that no
-    /// Media path takes, keeps it. Answers how many Titles it searches for.
+    /// done; [`job::apply`] takes the flag from them once every Tracker asked has answered. A
+    /// Title whose Trackers take no search now, or that no Media path takes, keeps it. Answers
+    /// how many Titles it searches for.
     pub async fn search_flagged(&self) -> Result<usize, StoreError> {
         let flag = TitleFlag::NeedsUpgrading;
         let flagged = (self.inner.store).call(move |c| want::flagged(c, flag));
@@ -1401,13 +1402,14 @@ impl Engine {
                         }
                     }
                     let title = want::title(&transaction, &title_id)?;
-                    // No file of a Locked Title nor a pick: its flag goes with the rest.
+                    // No file of a Locked Title nor a pick: its flag goes now.
                     let mut groups = search_now(&transaction, &profiles, &title)?;
                     for group in &mut groups {
                         group.retain(|part| done.contains(part));
                     }
                     let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
                     job::follow_only(&transaction, &started)?;
+                    done.retain(|part| !started.iter().any(|job| job.part_ids.contains(part)));
                     want::clear_flag(&transaction, &title_id, flag, &done)?;
                     transaction.commit()?;
                     Ok(started)

@@ -4,6 +4,10 @@
 use bowerbird_core::Span;
 use bowerbird_core::schedule::ScheduleName;
 
+/// How long after a launch a Schedule that [`waits`](ScheduleDefault::waits_at_launch) starts at
+/// the soonest, whatever its own length.
+pub const LAUNCH_WAIT: Span = Span::hours(1);
+
 #[derive(Debug, Clone, Copy)]
 pub struct ScheduleDefault {
     pub name: ScheduleName,
@@ -13,9 +17,9 @@ pub struct ScheduleDefault {
     /// Set for a Schedule that is on exactly while its feature is, in words: `on` is then
     /// read from the feature, not stored, and `schedule_set` cannot change it.
     pub follows: Option<&'static str>,
-    /// Its first run after a launch comes one `when` later, not at once when it came due while
-    /// Bowerbird was down. Off for one that would lose something by it
-    /// (docs/architecture/schedules.md).
+    /// It starts no sooner than [`LAUNCH_WAIT`] after a launch: set for one whose run could
+    /// cancel or delete something only because a Tracker, the download client or Bowerbird was
+    /// down (docs/architecture/schedules.md).
     pub waits_at_launch: bool,
 }
 
@@ -50,7 +54,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 8] = [
         on: true,
         when: Span::hours(6),
         follows: None,
-        waits_at_launch: true,
+        waits_at_launch: false,
     },
     ScheduleDefault {
         name: ScheduleName::TitleRefresh,
@@ -74,7 +78,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 8] = [
         on: false,
         when: Span::hours(6),
         follows: Some("a Jellyfin or Plex syncs watch data"),
-        waits_at_launch: true,
+        waits_at_launch: false,
     },
     ScheduleDefault {
         name: ScheduleName::Certificate,

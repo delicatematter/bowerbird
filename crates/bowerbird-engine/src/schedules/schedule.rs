@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
-use crate::schedules::defaults::{SCHEDULE_DEFAULTS, ScheduleDefault};
+use crate::schedules::defaults::{LAUNCH_WAIT, SCHEDULE_DEFAULTS, ScheduleDefault};
 
 /// Runs kept per Schedule.
 const KEEP_RUNS: i64 = 10;
@@ -222,7 +222,7 @@ impl Schedules {
 
     /// For the life of the process; only `serve` starts it, before it answers a call. A
     /// Schedule due while Bowerbird was down runs once, not once per slot it missed: now, or
-    /// one `when` from now ([`ScheduleDefault::waits_at_launch`]).
+    /// [`LAUNCH_WAIT`] from now ([`ScheduleDefault::waits_at_launch`]).
     pub async fn start(&self) {
         if let Err(error) = self.launch(date::now_seconds()).await {
             tracing::error!(%error, "readying the Schedules at launch");
@@ -528,8 +528,8 @@ impl Schedules {
     }
 
     /// Before any run starts, so an unfinished run is one the last process stopped in the
-    /// middle of: ended as failed, so none shows running. Also times the first run of each
-    /// Schedule that waits at launch.
+    /// middle of: ended as failed, so none shows running. Also puts off each Schedule that
+    /// waits at launch, if due within [`LAUNCH_WAIT`].
     async fn launch(&self, now: i64) -> Result<(), StoreError> {
         let schedules: Vec<(ScheduleRecord, bool)> = (self.records(now).await?)
             .into_iter()
@@ -541,8 +541,9 @@ impl Schedules {
                 let transaction = c.transaction()?;
                 for (mut schedule, waits) in schedules {
                     end_unfinished(&transaction, &schedule.id, now)?;
-                    if waits && schedule.on {
-                        schedule.next_run_at = Some(schedule::next_after(schedule.when, now));
+                    let soonest = schedule::next_after(LAUNCH_WAIT, now);
+                    if waits && schedule.next_run_at.is_some_and(|at| at < soonest) {
+                        schedule.next_run_at = Some(soonest);
                         write_schedule(&transaction, &schedule)?;
                     }
                 }

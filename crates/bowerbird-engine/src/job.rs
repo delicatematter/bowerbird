@@ -1250,6 +1250,17 @@ pub(crate) fn held_elsewhere(
         .optional()?)
 }
 
+/// Whether the steps asked a Tracker, and none asked failed or was held back.
+fn answered_in_full(steps: &[NewStepResult]) -> bool {
+    let mut asked = (steps.iter())
+        .filter(|step| {
+            let detail = step.detail.as_deref();
+            matches!(detail, Some(StepDetail::Searched { feed: false, .. }))
+        })
+        .peekable();
+    asked.peek().is_some() && asked.all(|step| step.outcome == StepOutcome::Ok)
+}
+
 /// A Part with a media file stays `available` whatever its Job does: a failed upgrade
 /// leaves the file it had. The Job and its searched Parts are dated `now`, Unix seconds.
 pub(crate) fn apply(
@@ -1274,6 +1285,14 @@ pub(crate) fn apply(
         && !transition.media_files.is_empty()
         && (transition.client_download_id.is_some() || job.client_download_id.is_some());
     let mut record = read(transaction, &job.id)?;
+    // The search a flag asked for. A Job that was offered Releases asked no Tracker itself.
+    if job.client_download_id.is_none()
+        && record.offered.is_empty()
+        && answered_in_full(&transition.steps)
+    {
+        let flag = TitleFlag::NeedsUpgrading;
+        want::clear_flag(transaction, &job.title_id, flag, &job.part_ids)?;
+    }
     // Back in Search after a pick, it searches afresh rather than choose from nothing.
     if record.stage == Stage::Fetch && transition.stage == Stage::Search {
         record.choose_at = None;

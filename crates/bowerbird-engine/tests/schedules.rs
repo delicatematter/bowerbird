@@ -41,6 +41,10 @@ fn harness() -> Harness {
         &[bowerbird_engine::schedules::TABLES],
     )
     .unwrap();
+    harness_over(dir, store)
+}
+
+fn harness_over(dir: TempDir, store: Store) -> Harness {
     let runs: Arc<Vec<AtomicU32>> = Arc::new(
         SCHEDULE_DEFAULTS
             .iter()
@@ -96,6 +100,11 @@ fn harness() -> Harness {
 }
 
 impl Harness {
+    /// Bowerbird anew over the same store, not yet launched; it counts its own runs.
+    fn restarted(self) -> Self {
+        harness_over(self._dir, self.store)
+    }
+
     async fn schedule(&self, name: ScheduleName) -> Schedule {
         let all = self.schedules.list().await.unwrap();
         all.into_iter().find(|s| s.name == name).unwrap()
@@ -189,26 +198,74 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
     assert_eq!(next, Some(week_later + 6 * 3600), "a week down");
 }
 
-/// A launch leaves a due Schedule due, but one that waits runs one length later, however long
-/// Bowerbird was down.
+/// The hour is counted from the launch, whatever the Schedule's own length and however long
+/// Bowerbird was down. A run due later than that keeps its time.
 #[tokio::test]
-async fn a_schedule_that_waits_at_launch_first_runs_one_length_after_it() {
-    let h = harness();
-    let launched = date::now_seconds();
-    h.schedules.start().await;
-    for default in SCHEDULE_DEFAULTS.iter().filter(|s| s.waits_at_launch) {
-        let name = default.name;
-        let Some(next) = h.next_run(name).await else {
-            assert!(default.follows.is_some(), "{name}: only its feature is off");
-            continue;
-        };
-        let after = next - launched - default.when.as_i64();
-        assert!((0..60).contains(&after), "{name}: {after}");
-        assert_eq!(h.runs_of(name), 0, "{name}");
+async fn a_schedule_that_waits_at_launch_starts_an_hour_after_it_at_the_soonest() {
+    let name = ScheduleName::StuckDownloads;
+    let waits = SCHEDULE_DEFAULTS.iter().filter(|s| s.waits_at_launch);
+    assert_eq!(waits.map(|s| s.name).collect::<Vec<_>>(), [name]);
+
+    // How long ago it last ran, then the length it was given.
+    for (case, ran_ago, when) in [
+        ("new", None, None),
+        ("a week down", Some(7 * 86_400), None),
+        ("ten minutes since its run", Some(600), None),
+        ("a short length", None, Some(Span::minutes(15))),
+    ] {
+        let h = harness();
+        if let Some(ago) = ran_ago {
+            let ran = date::now_seconds() - ago;
+            h.schedules.run_due_at(ran).await.unwrap();
+            assert_eq!(h.runs_of(name), 1, "{case}");
+        }
+        if when.is_some() {
+            let id = h.schedule(name).await.id;
+            h.set(&id, None, when).await;
+        }
+        let h = h.restarted();
+        let launched = date::now_seconds();
+        h.schedules.start().await;
+        let next = h.next_run(name).await.unwrap();
+        let after = next - launched - 3600;
+        assert!((0..60).contains(&after), "{case}: {after}");
+        h.schedules.run_due_at(next - 1).await.unwrap();
+        assert_eq!(h.runs_of(name), 0, "{case}: a second early");
         h.schedules.run_due_at(next).await.unwrap();
-        assert_eq!(h.runs_of(name), 1, "{name}");
+        assert_eq!(h.runs_of(name), 1, "{case}");
     }
-    assert!(h.runs_of(ScheduleName::NewReleases) > 0, "due at once");
+
+    let h = harness();
+    let id = h.schedule(name).await.id;
+    let set = h.set(&id, None, Some(Span::days(1))).await;
+    let h = h.restarted();
+    h.schedules.start().await;
+    assert_eq!(h.schedule(name).await.next_run_at, set.next_run_at, "later");
+}
+
+/// Any other Schedule that came due while Bowerbird was down runs at the launch; one not due
+/// still counts from its last run.
+#[tokio::test]
+async fn a_schedule_that_does_not_wait_runs_at_a_launch_only_when_due() {
+    let name = ScheduleName::LibraryScan;
+    let h = harness();
+    let ran = date::now_seconds() - 5 * 3600;
+    h.schedules.run_due_at(ran).await.unwrap();
+    let h = h.restarted();
+    h.schedules.start().await;
+    h.schedules.run_due_at(date::now_seconds()).await.unwrap();
+    assert_eq!(h.runs_of(name), 0, "not due");
+    assert_eq!(h.next_run(name).await, Some(ran + 6 * 3600), "not due");
+
+    let h = harness();
+    let ran = date::now_seconds() - 7 * 3600;
+    h.schedules.run_due_at(ran).await.unwrap();
+    let h = h.restarted();
+    h.schedules.start().await;
+    let ran_now = tokio::time::timeout(Duration::from_secs(10), h.started.notified()).await;
+    assert!(ran_now.is_ok(), "due, so it runs at the launch");
+    let next = h.next_run(name).await.unwrap();
+    assert!(next > ran + 12 * 3600, "due: the next counts from this run");
 }
 
 #[tokio::test]

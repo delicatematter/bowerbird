@@ -79,7 +79,7 @@ A Download missing from the answer is gone. The exception is one just added that
 ### A stuck Download is canceled by a Schedule
 **Chose:** a Download is stuck once it gained less than `downloads.least_daily_progress` (`1%`) of its size a day for `downloads.stuck_after` (`7d`). Each day is measured on its own, and the day not over yet by its pace so far. The `stuck_downloads` Schedule looks hourly and marks each one in memory (`Engine::give_up_stuck`). At its next look the worker removes a marked one, refuses its Release with `blocked_by: bowerbird`, and the Job takes the next. Past the Tracker's `must_finish_at` it goes on and reads Stalled. A client that does not answer skips the check. There is no cap on refusals.
 **Over:** keeping it until another Release is found; a limit for each kind of stuck; two checks in a row before a cancel; canceling at any poll of the worker.
-**Because:** a week under the least is not a slow torrent but a dead one, and one rule for every Download is easy to say. A trickle of bytes would reset a clock that waits for no byte at all. The Schedule's first run comes an hour after a launch, so a client that just came back has time to go on first.
+**Because:** a week under the least is not a slow torrent but a dead one, and one rule for every Download is easy to say. A trickle of bytes would reset a clock that waits for no byte at all. The Schedule starts no sooner than an hour after a launch, so a client that just came back has time to go on first.
 **Revisit if:** outages of the network, with the client up, cancel healthy Downloads.
 
 ### A Download the Profile rules out is searched for once
@@ -89,7 +89,7 @@ A Download missing from the answer is gone. The exception is one just added that
 **Revisit if:** Profile fields other than Levels start ruling Releases out.
 
 ### A better Release replaces a running Download, unless its Tracker makes it finish
-**Chose:** the worker judges the Releases offered to a Job since its choice (`JobRecord::newly_offered`) against the one downloading. A better one that holds every Part replaces it, with cause `bettered` and no Refusal. Past the Tracker's `must_finish_at`, a share of the whole torrent, nothing Bowerbird chose stops it. The Parts are flagged `needs_upgrading`, and the Schedule of that name searches for them once no Job holds them.
+**Chose:** the worker judges the Releases offered to a Job since its choice (`JobRecord::newly_offered`) against the one downloading. A better one that holds every Part replaces it, with cause `bettered` and no Refusal. Past the Tracker's `must_finish_at`, a share of the whole torrent, nothing Bowerbird chose stops it. The Parts are flagged `needs_upgrading`, and the Schedule of that name searches for them once no Job holds them. The flag goes once every Tracker asked has answered, so one that was down costs a second search, not the upgrade.
 **Over:** keeping every better Release until the running one is placed; keeping the found Release and fetching it afterwards.
 **Because:** a Download just begun costs little to drop, and one a site counts as a hit and run costs the person's account. By the time the Download is done, a new search knows more than the Release kept.
 
