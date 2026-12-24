@@ -787,9 +787,13 @@ const signed = (n: number) => (n < 0 ? `−${-n}` : `+${n}`);
 /** "+1.2 GB": a signed size. */
 export const signedSize = (bytes: number) => `${bytes < 0 ? "−" : "+"}${sizeLabel(Math.abs(bytes))}`;
 
-/** A fact's Release minus held, where it is a number: `+171 · needs +100`, `+1.2 GB/h`, `1 higher`. */
+/** The row a comparison lights: the deciding one, only where the Release would replace the held file. */
+export const litFact = ({ better, decided }: Comparison): Fact | null => (better ? decided : null);
+
+/** A fact's Release minus held, where it is a number and the Release would replace the file: `+171 · needs +100`, `+1.2 GB/h`, `1 higher`. */
 export function differenceCell(fact: Fact, comparison: Comparison): string | undefined {
-  const { held, release } = comparison;
+  const { better, held, release } = comparison;
+  if (!better) return undefined;
   switch (fact) {
     case "score": {
       if (!held.score || !release.score) return undefined;
