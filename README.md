@@ -67,7 +67,7 @@ docker run -d --name bowerbird --restart unless-stopped \
   ghcr.io/delicatematter/bowerbird:latest
 ```
 
-There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.4`. A single release, like `v0.4.198`, is kept for 90 days only.
+There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.5`. A single release, like `v0.5.0`, is kept for 90 days only.
 
 qBittorrent must already run beside it. Give it its own folder in your media, like `/media/incoming`, outside the library folders. If they overlap, removing an item in qBittorrent could remove a library file.
 
