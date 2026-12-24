@@ -59,13 +59,15 @@ export function AskedMark({ asked, done = TEST_PASSED }: { asked: Asked; /** Wha
  * Any action but the page's main one. With `ask`, a spinner covers its word while the answer comes, at the button's
  * own size, and a mark stands before it once answered, so in a right-aligned row nothing beside it moves (rule 34).
  */
-export function ButtonSecondary(props: Props & { /** Never rejects; undefined leaves no mark. */ ask?: () => Promise<Asked | undefined>; /** What the page has read since, which the mark follows. */ latest?: Asked; /** Marked, not yet applied: drawn pressed in the pending tone. */ pending?: boolean }) {
+export function ButtonSecondary(props: Props & { /** Never rejects; undefined leaves no mark. */ ask?: () => Promise<Asked | undefined>; /** What the page itself knows of it, shown unasked and over the button's own answer. */ latest?: Asked | "asking"; /** Marked, not yet applied: drawn pressed in the pending tone. */ pending?: boolean }) {
   const [asking, setAsking] = useState(false);
   const [asked, setAsked] = useState<Asked>();
   const { ask } = props;
+  const waits = asking || props.latest === "asking";
+  const mark = props.latest === "asking" ? undefined : (props.latest ?? asked);
   const run = ask
     ? () => {
-        if (asking) return;
+        if (waits) return;
         setAsking(true);
         void ask()
           .catch(() => undefined)
@@ -83,18 +85,18 @@ export function ButtonSecondary(props: Props & { /** Never rejects; undefined le
       className={[ask && "asking-button", props.pending && "pending"].filter(Boolean).join(" ") || undefined}
       aria-label={props.label}
       aria-pressed={props.pending}
-      aria-busy={asking || undefined}
+      aria-busy={waits || undefined}
       disabled={props.disabled}
       onClick={run}
     >
       {ask ? <span className="asking-word">{props.children}</span> : props.children}
-      {asking && <Spinner />}
+      {waits && <Spinner />}
     </button>
   );
   if (!ask) return drawn;
   return (
     <span className="asked">
-      {asked && !asking && <AskedMark asked={props.latest ?? asked} />}
+      {mark && !waits && <AskedMark asked={mark} />}
       {drawn}
     </span>
   );

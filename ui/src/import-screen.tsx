@@ -12,7 +12,7 @@ import { ImportReels } from "./film";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { forgetMatches, useMatches, withHeld } from "./import-matches";
-import { adoptInput, heldAt, IMPORTABLE, ignoredPaths, importFilterOf, isTicked, needsMatch, noneUnticks, openTab, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type ImportFilter, type Match } from "./import-rows";
+import { adoptInput, heldAt, IMPORTABLE, ignoredPaths, importFilterOf, inOrder, isTicked, keptOrder, needsMatch, noneUnticks, openTab, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, withImportFilter, withSeason, type Ask, type ImportFilter, type Match, type Order } from "./import-rows";
 import type { LiveMessage } from "./live";
 import { MoreOnScroll, TextFilter } from "./paged-list";
 import { Link, redirect, useLocation } from "./router";
@@ -79,6 +79,7 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
   const [open, setOpen] = useState<string>();
   const [changing, setChanging] = useState<MediaPathUnmatched>();
   const [drawn, setDrawn] = useState(DRAWN);
+  const order = useRef<Order>(undefined);
   const [run, setRun] = useState<Run>();
   const every = listed.status === "ready" ? listed.value.rows : [];
   const rows = useMemo(() => every.filter((row) => IMPORTABLE.includes(row.reason)), [every]);
@@ -97,9 +98,9 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
   const typed = name.toLowerCase();
   const named = (row: { path: string }) => row.path.toLowerCase().includes(typed);
   const waiting = rows.filter((row) => needsMatch(match(row)));
-  // Not while suggestions come in, so no row moves under the pointer. By the suggestion, so a row a person settles keeps its place.
-  const ordered = suggested.left > 0 && !suggested.error ? rows : waitingFirst(rows, suggested.of, (row) => refused.has(rowId(row)));
-  const shown = (tab === "match" ? ordered.filter((row) => needsMatch(match(row))) : ordered).filter(named);
+  const listing = (tab === "match" ? waiting : rows).filter(named);
+  order.current = keptOrder(order.current, `${tab}\n${name}`, listing, match);
+  const shown = inOrder(order.current, listing);
   const taking = rows.filter(ticked);
   const ignored = ignoredPaths(listed.value);
   const busy = run !== undefined;
@@ -138,9 +139,10 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
     else filter({ tab: "all" });
   };
 
+  const needing = waiting.length + (also?.count ?? 0);
   const tabs: [ImportFilter["tab"], string, number][] = [
     ["all", "To import", rows.length],
-    ["match", "Needs a match", waiting.length + (also?.count ?? 0)],
+    ["match", "Needs a match", needing],
     ["ignored", "Ignored", ignored.length],
     ["left", "Cannot import", left.length],
   ];
@@ -150,7 +152,7 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
         <TextFilter label="Filter by name" value={name} onChange={(next) => filter({ name: next })} />
         <Segmented label="Show">
           {tabs.map(([id, label, count]) => (
-            <Segment key={id} on={tab === id} count={count} onClick={() => busy || filter({ tab: id })}>
+            <Segment key={id} on={tab === id} count={id === "match" ? <Counted n={count} of={rows.length + (also?.count ?? 0)} /> : count} onClick={() => busy || filter({ tab: id })}>
               {label}
             </Segment>
           ))}
@@ -179,7 +181,7 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
                 ) : (
                   <>
                     <span className="organizer-count">
-                      <b>{taking.length}</b> of {rows.length} ticked
+                      <b><Counted n={taking.length} of={rows.length} /></b> of {rows.length} ticked
                     </span>
                     <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => match(row).title), true))}>All</ButtonSecondary>
                     <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => noneUnticks(match(row))), false))}>None</ButtonSecondary>
@@ -282,6 +284,15 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
         />
       )}
     </div>
+  );
+}
+
+/** A count that grows as matches arrive, with room for `of`, so nothing beside it moves (rule 34). */
+function Counted({ n, of }: { n: number; of: number }) {
+  return (
+    <span className="figure import-counted" style={{ minWidth: `calc(${String(of).length}ch + 1px)` }}>
+      {n}
+    </span>
   );
 }
 

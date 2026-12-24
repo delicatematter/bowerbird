@@ -24,13 +24,13 @@ import { trackersFailing } from "../tracker-confirm";
 import { Named, useAdapterList, useNames, useTrackerList } from "../tracker-names";
 import { at } from "../tree";
 import type { ClientOffer, ConfigListOutput, DownloadListOutput, FeedListOutput, ImportOffers, IndexerTestOutput, SaveFieldError, TrackerListOutput } from "../types";
-import { NOT_SET_UP, shownError, trackerOn, trackerState } from "../words";
-import { ClientConnect, ClientPill, type useClientState } from "./Downloads";
+import { DOWNLOAD_CLIENT_NAME, shownError, trackerOn, trackerState } from "../words";
+import { ClientConnect, type useClientState } from "./Downloads";
 import { HardlinkChecks, useHardlinks } from "./HardlinkChecks";
 import { importRunChanged, loadImport } from "./ImportStep";
 import { RemoveItem, SettingValues, useSettings } from "./SettingsBlocks";
 import { NewSite, TrackerTest } from "./TrackerPage";
-import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
+import { AdapterOf, StateWord, stateAsked, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
 /** What Next does with one half: `typed` holds a value not saved yet, `save` is false where it was refused. */
 type Half = { typed: boolean; save: () => Promise<boolean> };
@@ -178,10 +178,7 @@ function Client({ shown, half, onTyped, offer }: { shown: ReturnType<typeof useC
       <ListHead
         title={
           <>
-            Download client{" "}
-            <span className="type-body tone-info">
-              <ClientPill client={shown} told />
-            </span>
+            Download client <span className="type-body tone-info">{DOWNLOAD_CLIENT_NAME}</span>
           </>
         }
       />
@@ -197,7 +194,7 @@ function Client({ shown, half, onTyped, offer }: { shown: ReturnType<typeof useC
 const DISMISSED = "bowerbird.setup.dismissed_offers";
 const dismissedOffers = (): string[] => JSON.parse(sessionStorage.getItem(DISMISSED) ?? "[]") as string[];
 
-const FOUND_COLUMNS: Columns = { name: "found-trackers", widths: ["230px", null, "250px", "180px", "110px"], narrow: ["150px", null, "170px", "110px", "100px"] };
+const FOUND_COLUMNS: Columns = { name: "found-trackers", widths: ["170px", "110px", null, "250px", "180px", "110px"], narrow: ["110px", "90px", null, "150px", "100px", "100px"] };
 
 /** Each Tracker Radarr and Sonarr use, whole: its address to change and the key left to type. Next saves each that is complete. */
 function useFound(offers: ImportOffers | null | undefined, saved: ConfigListOutput["kinds"][number]["items"] | undefined) {
@@ -249,7 +246,7 @@ function useFound(offers: ImportOffers | null | undefined, saved: ConfigListOutp
   };
   const keyLabel = torznab?.variables.find((one) => one.name === "api_key")?.label ?? "";
   const held = all.some((row) => refused[row.key]?.length);
-  return { rows: all, typed, edited, held, keyLabel, refused, complete: complete.length, type, drop, save, guard };
+  return { rows: all, adapter: torznab?.name, typed, edited, held, keyLabel, refused, complete: complete.length, type, drop, save, guard };
 }
 
 function FoundTrackers({ found }: { found: ReturnType<typeof useFound> }) {
@@ -258,6 +255,7 @@ function FoundTrackers({ found }: { found: ReturnType<typeof useFound> }) {
       <thead>
         <TableRow rowStyle="head">
           <th>Name</th>
+          <th>Adapter</th>
           <th>Address</th>
           <th>{found.keyLabel}</th>
           <th>Found In</th>
@@ -270,12 +268,10 @@ function FoundTrackers({ found }: { found: ReturnType<typeof useFound> }) {
           const errors = found.refused[row.key] ?? [];
           const atUrl = errors.filter(({ field }) => field.endsWith("url"));
           const atKey = errors.filter((error) => !atUrl.includes(error));
-          const complete = isComplete(row, typed);
           return (
             <TableRow rowStyle={found.edited(row) ? "changed" : "plain"} key={row.key}>
-              <td className="row-name">
-                {row.name} {!complete && <span className="type-small tone-info">{NOT_SET_UP}</span>}
-              </td>
+              <td className="row-name">{row.name}</td>
+              <td data-label="Adapter">{row.tracker ? found.adapter : PROWLARR}</td>
               <td data-label="Address">
                 <input type="text" className="text-long" inputMode="url" spellCheck={false} aria-label={`${row.name} address`} value={typed?.url ?? row.url} onChange={(event) => found.type(row, { url: event.target.value })} />
                 {atUrl.map(({ message }) => (
@@ -302,7 +298,7 @@ function FoundTrackers({ found }: { found: ReturnType<typeof useFound> }) {
   );
 }
 
-/** Each Tracker saved, with its state, those Radarr and Sonarr use, then Settings > Trackers' Site form, whose Add saves what it holds and empties it. */
+/** Each Tracker saved, with its state at its Test, those Radarr and Sonarr use, then Settings > Trackers' Site form, whose Add saves what it holds and empties it. */
 function Trackers({ half, onTyped, onHeld, offers, loading }: { half: RefObject<Half>; onTyped: (typed: boolean) => void; /** A found line shows a refusal. */ onHeld: (held: boolean) => void; offers?: ImportOffers | null; loading: boolean }) {
   const listed = useTrackerList();
   const configured = useConfigList("tracker");
@@ -348,7 +344,7 @@ function Trackers({ half, onTyped, onHeld, offers, loading }: { half: RefObject<
           <thead>
             <TableRow rowStyle="head">
               <th>Name</th>
-              <th>State</th>
+              <th>Adapter</th>
               <th />
             </TableRow>
           </thead>
@@ -356,18 +352,20 @@ function Trackers({ half, onTyped, onHeld, offers, loading }: { half: RefObject<
             {saved.map((file) => {
               const tracker = listed.status === "ready" ? listed.value.trackers.find((t) => t.id === file.id) : undefined;
               const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === file.id) : undefined;
-              const on = switchedOn(file.item);
+              const state = trackerState(tracker, feed, switchedOn(file.item));
+              const known = stateAsked(state, feed);
               const name = names.tracker(file.id);
               return (
                 <TableRow rowStyle="plain" key={file.id}>
                   <td className="row-name">
                     <Named id={file.id} name={name} />
                   </td>
-                  <td data-label="State">
-                    <StateWord file={file} listed={tracker} feed={feed} />
+                  <td data-label="Adapter">
+                    <AdapterOf item={file.item} names={names} />
                   </td>
                   <td className="row-actions">
-                    <TrackerTest id={file.id} name={name} disabled={!trackerOn(trackerState(tracker, feed, on))} />{" "}
+                    {listed.status === "ready" && !known && <StateWord file={file} listed={tracker} feed={feed} />}
+                    <TrackerTest id={file.id} name={name} disabled={!trackerOn(state)} known={known} />{" "}
                     {throughProwlarr(file.item) ? <BinButton what={`Tracker ${name}`} onDelete={() => undefined} disabled /> : <RemoveItem kind="tracker" id={file.id} name={name} />}
                   </td>
                 </TableRow>

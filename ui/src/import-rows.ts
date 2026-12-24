@@ -115,10 +115,27 @@ export const isTicked = (match: Match, byHand?: boolean) => !!match.title && (by
 /** None passes over a row with no match, so it still ticks once a person gives it one. It holds for one not answered yet. */
 export const noneUnticks = (match: Match) => !!match.title || match.sure === undefined;
 
-/** Rows that wait on a person first: with no sure suggestion, or whose import failed. Each part keeps its order. */
-export function waitingFirst<T extends Listed>(rows: T[], suggested: (row: T) => Match, failed: (row: T) => boolean): T[] {
-  const waits = (row: T) => failed(row) || suggested(row).sure === undefined || needsMatch(suggested(row));
-  return [...rows.filter(waits), ...rows.filter((row) => !waits(row))];
+/** The order of the rows one tab and name filter shows, from when it opened. */
+export type Order = { view: string; ids: string[] };
+
+/**
+ * `kept` while `view` is the same, with rows new to it at the end, so no row moves as its match arrives. Another view
+ * is ordered anew: rows known to wait on a person first, each part in the list's order.
+ */
+export function keptOrder<T extends Listed>(kept: Order | undefined, view: string, rows: T[], match: (row: T) => Match): Order {
+  if (kept?.view !== view) {
+    const waits = (row: T) => needsMatch(match(row));
+    return { view, ids: [...rows.filter(waits), ...rows.filter((row) => !waits(row))].map(rowId) };
+  }
+  const held = new Set(kept.ids);
+  const added = rows.map(rowId).filter((id) => !held.has(id));
+  return added.length > 0 ? { view, ids: [...kept.ids, ...added] } : kept;
+}
+
+/** `rows` as `order` has them. */
+export function inOrder<T extends Listed>({ ids }: Order, rows: T[]): T[] {
+  const at = new Map(rows.map((row) => [rowId(row), row]));
+  return ids.flatMap((id) => at.get(id) ?? []);
 }
 
 /** Why a match is not sure, against what the names on disk say. */

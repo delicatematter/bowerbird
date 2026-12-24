@@ -27,7 +27,7 @@ import { useFocusBack } from "../panel";
 import { saveSettings } from "../settings-save";
 import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
-import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
+import { askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
@@ -78,7 +78,6 @@ import {
   countOf,
   everyOther,
   groupWords,
-  itemTroubleWord,
   kindWord,
   typedName,
   shownError,
@@ -677,7 +676,6 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
           <TableRow rowStyle="head">
             <th>Name</th>
             <th>Address</th>
-            <th>State</th>
             <th />
           </TableRow>
         </thead>
@@ -689,8 +687,7 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
               file={file}
               onEdit={() => props.onEdit(file.id)}
               address={addressOf(file)}
-              state={<ReachedState reached={answer && answersOf(answer)[file.id]} testing={testing} failed={failed} />}
-              test={<ButtonSecondary label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} latest={reachedAsked(answer && answersOf(answer)[file.id], failed)}>Test</ButtonSecondary>}
+              test={<ButtonSecondary label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} latest={reachedAsked(answer && answersOf(answer)[file.id], failed, testing)}>Test</ButtonSecondary>}
             />
           ))}
         </tbody>
@@ -706,23 +703,16 @@ function addressOf(file: Item): string {
   return typeof url === "string" ? url : "";
 }
 
-function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; address?: string; state?: ReactNode; test?: ReactNode }) {
+function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; address?: string; test?: ReactNode }) {
   const { kind, file } = props;
   const id = file.id;
-  // Left out by Config, Invalid is the row's state, in its State column where it has one (BEHAVIORS 9.31).
-  const state = props.state !== undefined;
   return (
     <TableRow rowStyle="plain" data-item={`${kind}/${id}`} opens={props.onEdit}>
       <td className="row-name">
         {id}
-        {!state && <ItemTrouble file={file} />}
+        <ItemTrouble file={file} />
       </td>
       {props.address !== undefined && <AddressCell url={props.address} />}
-      {state && (
-        <td className="nowrap" data-label="State">
-          {itemTroubleWord(file) ? <ItemTrouble file={file} /> : props.state}
-        </td>
-      )}
       <td className="row-actions">
         {props.test}
         <button type="button" aria-label={`Edit ${id}`} onClick={props.onEdit}>

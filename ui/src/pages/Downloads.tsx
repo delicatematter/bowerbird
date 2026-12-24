@@ -30,15 +30,14 @@ export const DOWNLOADS_PATH = "/downloads";
 const CLIENT_SETTINGS = "/settings/downloads";
 
 /** The client's name beside its state, its reason behind a mark; `linked` makes the name a link to the client's settings. */
-/** `told`: the error shows in full beside it, so no `?` holds it. */
-export function ClientPill({ client, linked, told }: { client?: Pick<DownloadListOutput, "client" | "error">; linked?: boolean; told?: boolean }) {
+export function ClientPill({ client, linked }: { client?: Pick<DownloadListOutput, "client" | "error">; linked?: boolean }) {
   if (!client) return null;
   const word = CLIENT_STATE_WORDS[client.client];
   return (
     <span className="client-state">
       {linked ? <Link to={CLIENT_SETTINGS}>{DOWNLOAD_CLIENT_NAME}</Link> : DOWNLOAD_CLIENT_NAME}{" "}
       <span className={pillClass(clientTone(client.client))}>{word}</span>
-      {!told && <Help text={shownError(client.error)} about={word} />}
+      <Help text={shownError(client.error)} about={word} />
     </span>
   );
 }
@@ -50,17 +49,22 @@ export function useClientState(): Pick<DownloadListOutput, "client" | "error"> |
 
 const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qbittorrent.");
 
-/** Under the client's fields: saves what is typed and asks the client, whose answer the heading's state follows. Needs a DraftProvider. */
+/** Under the client's fields: saves what is typed and asks the client. Its mark and the reason are the one place the client's state shows. Needs a DraftProvider. */
 export function ClientConnect({ shown }: { shown: ReturnType<typeof useClientState> }) {
   const draft = useDraft();
   // Any Secret: the password is the only one on either page, and a custom name is keyed by that name.
   const edited = Object.keys(draft.settings).some(isClientKey) || Object.keys(draft.secrets).length > 0;
   const asking = useRef(false);
+  // What Connect heard, until the page has read the client again.
+  const [heard, setHeard] = useState<ReturnType<typeof useClientState>>();
   // A mark is about what was asked: an edit since takes it away.
   const [round, setRound] = useState(0);
   useEffect(() => {
-    if (edited && !asking.current) setRound((n) => n + 1);
+    if (!edited || asking.current) return;
+    setRound((n) => n + 1);
+    setFailed(undefined);
   }, [edited, draft.settings, draft.secrets]);
+  useEffect(() => setHeard(undefined), [shown?.client, shown?.error]);
   const [failed, setFailed] = useState<OperationError>();
   const connect = async (): Promise<Asked> => {
     asking.current = true;
@@ -68,7 +72,8 @@ export function ClientConnect({ shown }: { shown: ReturnType<typeof useClientSta
     try {
       if (draft.changes > 0 && !(await draft.save(true))) return { ok: false };
       // Why not stands beside the button.
-      const { client } = await call<DownloadListOutput>("download_list", { limit: 1 });
+      const { client, error } = await call<DownloadListOutput>("download_list", { limit: 1 });
+      setHeard({ client, error });
       return { ok: client === "ready" };
     } catch (error: unknown) {
       setFailed(toOperationError(error));
@@ -78,10 +83,12 @@ export function ClientConnect({ shown }: { shown: ReturnType<typeof useClientSta
       announceChange();
     }
   };
-  const why = failed?.message ?? shown?.error;
+  const now = edited ? undefined : (heard ?? shown);
+  const known: Asked | undefined = failed ? { ok: false } : !now || now.client === "off" ? undefined : { ok: now.client === "ready" };
+  const why = failed?.message ?? (known?.ok === false ? (now?.error ?? (now && CLIENT_STATE_WORDS[now.client])) : undefined);
   return (
     <div className="actions">
-      <ButtonSecondary key={round} disabled={draft.saving || !shown || (shown.client === "off" && !edited)} ask={connect}>
+      <ButtonSecondary key={round} disabled={draft.saving || !shown || (shown.client === "off" && !edited)} latest={known} ask={connect}>
         Connect
       </ButtonSecondary>
       {why && <span className="tone-error">{capitalized(shownError(why))}</span>}

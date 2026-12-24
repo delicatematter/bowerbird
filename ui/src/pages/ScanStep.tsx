@@ -115,7 +115,7 @@ function Ended({ paths, films, shows, cards }: { paths: MediaPathStatus[]; films
       {cards.length > 0 && (
         <ul className="grid one-line">
           {cards.map((one) => (
-            <TitleCard key={one.title.id} summary={one} noTrackerYet />
+            <TitleCard key={one.title.id} summary={one} settled />
           ))}
         </ul>
       )}
