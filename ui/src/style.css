@@ -2515,8 +2515,7 @@ td .field-error {
 }
 
 /* A state, what is missing and the last search. */
-.release-room {
-  align-content: center;
+.setting-line-stack.release-room {
   min-height: 70px;
 }
 
@@ -2548,12 +2547,22 @@ td .field-error {
   column-gap: var(--space-7);
 }
 
+/* Room for two lines: an edit adds one or takes one away (rule 34). */
 .setting-line-stack {
   display: grid;
   flex: 1;
+  align-content: center;
   justify-items: start;
   gap: var(--space-2);
   min-width: 0;
+  min-height: 48px;
+}
+
+/* A draft's words stand over what they replace. */
+.setting-line-stack > .held-room,
+.setting-line-stack > :has(+ .held-room) {
+  grid-area: 1 / 1;
+  align-self: center;
 }
 
 /* A running Download: its Release, its bar, its figures. */
@@ -4378,6 +4387,16 @@ td .download {
   margin-top: var(--space-7);
 }
 
+/* The last thing on its page, but on a Title's: there it holds its room. */
+.save-bar.bottom.idle {
+  display: none;
+}
+
+.title-page .save-bar.bottom.idle {
+  display: flex;
+  visibility: hidden;
+}
+
 /* A count of changes not yet applied reads pending. */
 .changed-count {
   color: var(--pending);
@@ -5459,6 +5478,28 @@ li.skipped .setup-step-word {
   }
 }
 
+/* In Shadow the mode takes the room of the account's name: the search leaves the row sooner. */
+@media (max-width: 80rem) and (width > 75rem) {
+  .site-header:has(.site-mode + nav) {
+    flex-wrap: wrap;
+    height: auto;
+  }
+
+  .site-mode + nav {
+    height: 72px;
+  }
+
+  .site-mode ~ .account {
+    margin-left: auto;
+  }
+
+  .site-mode ~ .search {
+    order: 2;
+    flex: 1 1 100%;
+    margin: 0 0 var(--space-7);
+  }
+}
+
 /* ---- Narrow windows: usable, nothing more. */
 
 @media (max-width: 900px) {
@@ -5550,6 +5591,11 @@ li.skipped .setup-step-word {
     flex-basis: 100%;
     flex-wrap: wrap;
     padding-left: calc(116px + var(--space-7));
+  }
+
+  /* A show's drafted words wrap to three lines, over a state and its last search in two. */
+  .setting-line-stack:has(> span > .pill) {
+    min-height: 70px;
   }
 
   /* Where Search now comes. */
@@ -5760,6 +5806,10 @@ li.skipped .setup-step-word {
     padding: var(--space-6) var(--gutter);
     border-top: 1px solid var(--line);
     background: var(--page);
+  }
+
+  .title-page .save-bar.bottom.idle {
+    display: none;
   }
 
   .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {

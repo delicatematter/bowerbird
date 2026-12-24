@@ -526,7 +526,7 @@ impl RateLimiter {
         if self.settled.load(Ordering::Relaxed) {
             std::future::pending::<()>().await;
         }
-        let (slot, waited, keep) = {
+        let (slot, waited, keep, day) = {
             let now = Instant::now();
             let now_seconds = (self.now_seconds)();
             let mut services = self.services();
@@ -559,6 +559,7 @@ impl RateLimiter {
                 slot,
                 if slot > now { Waited::Yes } else { Waited::No },
                 keep,
+                service.quota_day,
             )
         };
         // Written before the call goes, so a crash right after it cannot forget it.
@@ -566,8 +567,10 @@ impl RateLimiter {
         tokio::time::sleep_until(slot).await;
         // A 429 may have come back while this call queued.
         let now = Instant::now();
-        if let Some(service) = self.services().get(key) {
-            service.check_pause(key, now)?;
+        if let Some(service) = self.services().get_mut(key) {
+            service
+                .check_pause(key, now)
+                .inspect_err(|_| service.refund(day))?;
         }
         Ok(waited)
     }
@@ -576,11 +579,8 @@ impl RateLimiter {
     /// Its pace stays spent. The store stays ahead: a crash may cost it, never grant it.
     pub(crate) fn refund(&self, key: &RateLimitKey) {
         let today = (self.now_seconds)().div_euclid(DAY);
-        if let Some(service) = self.services().get_mut(key)
-            && service.quota_day == today
-        {
-            service.quota_charged = service.quota_charged.saturating_sub(1);
-            service.quota_made = service.quota_made.saturating_sub(1);
+        if let Some(service) = self.services().get_mut(key) {
+            service.refund(today);
         }
     }
 
@@ -772,6 +772,14 @@ impl Service {
         }
     }
 
+    /// Gives back the call charged to `day`; a day that is over has none to give.
+    fn refund(&mut self, day: i64) {
+        if self.quota_day == day {
+            self.quota_charged = self.quota_charged.saturating_sub(1);
+            self.quota_made = self.quota_made.saturating_sub(1);
+        }
+    }
+
     /// Refuses a call once today's quota is spent, or with `feed` once only its share is left.
     fn check_quota(
         &mut self,
@@ -895,6 +903,8 @@ pub(crate) fn retry_after(value: &str) -> Option<Duration> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicI64;
+
     use super::*;
 
     fn limiter(limit: RateLimit) -> Arc<RateLimiter> {
@@ -1346,6 +1356,46 @@ mod tests {
             "Tracker a: daily quota of 2 spent, resets in 3 hrs 1 min"
         );
         limiter.wait_turn(&key("b")).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_call_a_pause_drops_spends_no_quota() {
+        let now = Arc::new(AtomicI64::new(BEFORE_MIDNIGHT));
+        let clock = Arc::clone(&now);
+        let limiter = Arc::new(RateLimiter::with_clock(
+            per_minute_and_day(60, 1, 10),
+            Duration::from_secs(60),
+            Arc::new(move || clock.load(Ordering::Relaxed)),
+        ));
+        let a = key("a");
+        let queue = || {
+            let (limiter, a) = (Arc::clone(&limiter), a.clone());
+            tokio::spawn(async move { limiter.wait_turn(&a).await })
+        };
+        let used = async || limiter.quota(&a).await.unwrap().used;
+        let pause = Some(Duration::from_millis(1500));
+
+        limiter.wait_turn(&a).await.unwrap();
+        let waiting = queue();
+        tokio::task::yield_now().await;
+        assert_eq!(used().await, 2);
+        limiter.pause(&a, pause).await;
+        assert!(waiting.await.unwrap().is_err());
+        assert_eq!(used().await, 1, "only the first call went");
+
+        // One charged before midnight and dropped after it takes nothing off the new day.
+        tokio::time::advance(Duration::from_secs(10)).await;
+        limiter.answered(&a);
+        limiter.wait_turn(&a).await.unwrap();
+        let waiting = queue();
+        tokio::task::yield_now().await;
+        now.store(BEFORE_MIDNIGHT + 60, Ordering::Relaxed);
+        let next_day = queue();
+        tokio::task::yield_now().await;
+        limiter.pause(&a, pause).await;
+        assert!(waiting.await.unwrap().is_err());
+        next_day.await.unwrap().unwrap();
+        assert_eq!(used().await, 1, "the new day's own call");
     }
 
     #[tokio::test(start_paused = true)]

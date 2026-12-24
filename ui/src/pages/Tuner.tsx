@@ -473,8 +473,8 @@ function Profiles({
 }: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile>; onRename: (from: string, to: string) => Promise<void>; panelKey: (id: string) => string }) {
   const [adding, setAdding] = useState(false);
   const profiles = Object.keys(draft.profiles).sort();
-  const builtinBand = typeof band?.default === "string" ? band.default : undefined;
-  const rangesOf = (profile: Profile) => profile.levels.map((level) => levelRange(level, percentValue(profile.tolerance ?? builtinBand ?? "") ?? 0));
+  const bandByDefault = typeof band?.default === "string" ? band.default : undefined;
+  const rangesOf = (profile: Profile) => profile.levels.map((level) => levelRange(level, percentValue(profile.tolerance ?? bandByDefault ?? "") ?? 0));
   return (
     <>
       <ListHead
@@ -501,7 +501,7 @@ function Profiles({
             profile={profile}
             was={saved.draft.profiles[id] ?? null}
             removal={removalOf(id, draft, saved, removeRefused[id] ?? [])}
-            builtinBand={builtinBand}
+            bandByDefault={bandByDefault}
             ranges={profile ? rangesOf(profile) : []}
             refusalAt={refusalAt}
             onRemove={() =>
@@ -530,7 +530,7 @@ function ProfilePanel(props: {
   profile: Profile | null;
   was: Profile | null;
   removal: ReturnType<typeof removalOf>;
-  builtinBand: string | undefined;
+  bandByDefault: string | undefined;
   ranges: LevelRange[];
   refusalAt: RefusalAt;
   onRemove: () => void;
@@ -563,12 +563,12 @@ function ProfilePanel(props: {
               label={`${id} band`}
               unit={PERCENT}
               stored={profile.tolerance}
-              builtin={props.builtinBand}
+              byDefault={props.bandByDefault}
               invalid={!!bandRefused}
               // The built-in value typed back is no edit.
-              onChange={(stored) => edit((p) => void (p.tolerance = stored === props.builtinBand && !was?.tolerance ? undefined : stored))}
+              onChange={(stored) => edit((p) => void (p.tolerance = stored === props.bandByDefault && !was?.tolerance ? undefined : stored))}
             />
-            {profile.tolerance && profile.tolerance !== props.builtinBand && <ResetIconButton onClick={() => edit((p) => void (p.tolerance = undefined))} />}
+            {profile.tolerance && profile.tolerance !== props.bandByDefault && <ResetIconButton onClick={() => edit((p) => void (p.tolerance = undefined))} />}
           </span>
         )}
         <span className="tuner-profile-actions">

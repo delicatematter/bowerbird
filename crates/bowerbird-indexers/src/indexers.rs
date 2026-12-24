@@ -36,7 +36,7 @@ pub struct Indexers {
     built: Mutex<Option<BuiltFrom>>,
     responses: RecentResponses,
     sessions: SiteSessions,
-    /// Of an `indexer_test` with values or hosts its saved Tracker lacks.
+    /// Of an `indexer_test` with values, hosts or an Adapter its saved Tracker lacks.
     test_sessions: SiteSessions,
     store: Store,
 }
@@ -373,7 +373,15 @@ impl Indexers {
         if !errors.is_empty() {
             return Ok(Err(errors));
         }
-        let sessions = if saved.is_some() && (withheld.is_some() || !given.is_empty()) {
+        // Link Access is learned for one Adapter and Access: under others, the saved
+        // Tracker's would be dropped.
+        let as_saved = |saved: &Tracker| {
+            withheld.is_none()
+                && given.is_empty()
+                && saved.adapter == item.adapter
+                && saved.access == item.access
+        };
+        let sessions = if saved.as_ref().is_some_and(|saved| !as_saved(saved)) {
             &self.test_sessions
         } else {
             &self.sessions

@@ -710,11 +710,6 @@ impl Effective {
         self.sources.path()
     }
 
-    /// [`SETTINGS_FILE`] as it is on disk now. Blocks on file I/O.
-    pub fn read_file(&self) -> Result<Map<String, Value>, SettingsError> {
-        read_file(&self.sources.state)
-    }
-
     /// Every section built again from `file` under the same environment: what the next
     /// start would run with, or every error it would stop on. Blocks on reading secret
     /// files.

@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use crate::field::{Field, Shape, drop_unknown, fields_of};
+use crate::field::{Field, Shape, fields_of};
 use crate::settings::{Effective, Origin, SETTINGS_FILE, SettingsError};
 
 /// The refusal of a key no setting has.
@@ -44,7 +44,7 @@ pub struct SavedSettings {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SaveError {
-    #[error("settings.yaml changed since this save was checked")]
+    #[error("another save changed the settings since this one was checked")]
     Conflict,
     #[error(transparent)]
     File(#[from] SettingsError),
@@ -64,7 +64,7 @@ pub enum SaveError {
 
 /// A save checked against every section and ready to write.
 pub struct Prepared {
-    /// The file as read when the save was checked.
+    /// The file's content the save was checked over: the last save's.
     base: Map<String, Value>,
     next: Effective,
     /// Only those whose value in the file changes.
@@ -170,8 +170,8 @@ impl SavedSettings {
     }
 
     /// Checks `set` (dotted key to value) and `reset` (dotted keys, removed from the file so
-    /// they take their default) over the file as it is on disk, as the next start would;
-    /// writes nothing. Blocks on file I/O.
+    /// they take their default) over what the last save wrote, as the next start would; writes
+    /// nothing. The file itself is read at a start only. Blocks on file I/O.
     pub fn prepare(
         &self,
         mut set: BTreeMap<String, Value>,
@@ -207,16 +207,8 @@ impl SavedSettings {
         if !errors.is_empty() {
             return Err(errors);
         }
-        let base = next.read_file().map_err(|error| refused(error.into()))?;
-        // A name no setting has, in the file since the start, goes. One in `set` is refused.
+        let base = next.file().clone();
         let mut file = base.clone();
-        file.retain(|key, section| {
-            let field = all.iter().find(|field| field.key == *key);
-            if let Some(field) = field {
-                drop_unknown(&field.fields, key, section);
-            }
-            field.is_some()
-        });
         for (key, value) in set {
             set_path(&mut file, &key, value);
         }
@@ -272,15 +264,14 @@ impl SavedSettings {
         })
     }
 
-    /// What [`Self::commit`] refuses before it writes: the file changed since the save was
-    /// checked. A caller writing something else first checks this before it. Blocks on
-    /// file I/O.
+    /// What [`Self::commit`] refuses before it writes: another save since this one was
+    /// checked. A caller writing something else first checks this before it.
     pub fn can_commit(&self, prepared: &Prepared) -> Result<(), SaveError> {
         let next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
         unchanged(&next, prepared)
     }
 
-    /// Writes the file `prepared` checked, unless it changed since. Blocks on file I/O.
+    /// Writes the file `prepared` checked, unless another save came since. Blocks on file I/O.
     pub fn commit(
         &self,
         prepared: Prepared,
@@ -302,8 +293,8 @@ impl SavedSettings {
         );
         // Latched: once `serve` is going down, a save back to the running values still
         // answers `restarting`, and a later save does not move the restart. A save that
-        // restarts publishes nothing: no reader sees half of it. A pinned key changes only by
-        // a hand edit, which a restart applies.
+        // restarts publishes nothing: no reader sees half of it. Inside a pinned key only a
+        // Secret field changes, which a restart applies.
         if !self.restarting() {
             let restart = changed.iter().any(|key| {
                 listed(key, &next.restarts).is_some() || listed(key, &next.pinned).is_some()
@@ -340,9 +331,9 @@ fn listed<'a>(key: &str, listed: &'a BTreeMap<String, String>) -> Option<&'a Str
     })
 }
 
-/// Another save, or a hand edit, since `prepared` read the file: writing would lose it.
+/// Another save since `prepared` was checked: writing would lose it.
 fn unchanged(next: &Effective, prepared: &Prepared) -> Result<(), SaveError> {
-    if next.read_file()? != prepared.base {
+    if *next.file() != prepared.base {
         return Err(SaveError::Conflict);
     }
     Ok(())
@@ -939,40 +930,49 @@ mod tests {
         assert_eq!(text(dir.path()), FILE, "nothing written");
     }
 
+    /// The file is read at a start only: what is put in it since goes with the next save.
     #[test]
-    fn a_hand_edit_since_the_start_is_not_written_over() {
-        let (dir, saved) = started(FILE);
-        let prepared = saved
-            .prepare(
-                BTreeMap::from([("radarr.workers".to_owned(), json!(2))]),
-                Vec::new(),
-            )
-            .unwrap();
-        let edited = "radarr:\n  url: http://edited\n";
-        write(dir.path(), edited);
-        assert!(matches!(saved.commit(prepared), Err(SaveError::Conflict)));
-        assert_eq!(text(dir.path()), edited);
-
-        save(&saved, json!({"radarr.workers": 2}), &[]).unwrap();
-        let view = start(dir.path()).unwrap().view().unwrap();
-        assert_eq!(view.values["radarr"]["url"], "http://edited", "kept");
-        assert_eq!(view.values["radarr"]["workers"], 2);
+    fn a_save_writes_the_whole_file_whatever_it_holds() {
+        for (on_disk, held) in [
+            ("a hand edit", "radarr:\n  url: http://edited\n"),
+            ("broken YAML", "radarr: [\n"),
+            ("unknown names", "gone:\n  key: 1\nradarr:\n  nmae: x\n"),
+            ("nothing", ""),
+        ] {
+            let (dir, saved) = started(FILE);
+            write(dir.path(), held);
+            let answer = save(&saved, json!({"radarr.workers": 2}), &[]);
+            assert!(answer.is_ok(), "{on_disk}: {answer:?}");
+            let view = start(dir.path()).unwrap().view().unwrap();
+            let radarr = &view.values["radarr"];
+            assert_eq!(radarr["url"], "http://file", "{on_disk}");
+            assert_eq!(radarr["client"], "http://client", "{on_disk}");
+            assert_eq!(radarr["workers"], 2, "{on_disk}");
+        }
     }
 
-    /// The next start would refuse the file with either name still in it.
+    /// The file reads as it did before the first save, so only memory knows of that save.
     #[test]
-    fn a_save_drops_an_unknown_key_from_the_file_and_keeps_the_rest() {
-        let (dir, saved) = started("");
-        write(
-            dir.path(),
-            "gone_section:\n  key: 1\nradarr:\n  url: http://file\n  nmae: x\n  limit:\n    dayly: 3\n",
-        );
-        assert!(start(dir.path()).is_err());
-        save(&saved, json!({"radarr.workers": 5}), &[]).unwrap();
-        let view = start(dir.path()).unwrap().view().unwrap();
-        assert_eq!(view.values["radarr"]["workers"], 5);
-        assert_eq!(view.values["radarr"]["url"], "http://file");
-        assert_eq!(view.values["radarr"]["limit"]["daily"], 1000);
+    fn two_saves_checked_together_do_not_overwrite_each_other() {
+        let (dir, saved) = started(FILE);
+        let prepare = |key: &str, value: Value| {
+            let set = BTreeMap::from([(key.to_owned(), value)]);
+            saved.prepare(set, Vec::new()).unwrap()
+        };
+        let first = prepare("radarr.url", json!("http://first"));
+        let second = prepare("radarr.workers", json!(2));
+        saved.commit(first).unwrap();
+        write(dir.path(), FILE);
+        assert!(matches!(
+            saved.can_commit(&second),
+            Err(SaveError::Conflict)
+        ));
+        assert!(matches!(saved.commit(second), Err(SaveError::Conflict)));
+
+        saved.commit(prepare("radarr.workers", json!(2))).unwrap();
+        let radarr = &start(dir.path()).unwrap().view().unwrap().values["radarr"];
+        assert_eq!(radarr["url"], "http://first", "the first save is kept");
+        assert_eq!(radarr["workers"], 2);
     }
 
     /// The Settings page saves each changed key alone.
