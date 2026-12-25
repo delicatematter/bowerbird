@@ -66,6 +66,29 @@ test("a stored title a feed names goes with its edge copies, and one not stored 
   assert.deepEqual(await Promise.all(["/film/tmdb/1", "/film/tmdb/2", "/show/tvdb/3", "/show/tvdb/4"].map(holds)), [false, true, false, false]);
 });
 
+test("a title a feed names ends the searches that list it, stored itself or not", async () => {
+  const { answers, row, holds, drop, written } = memory();
+  const { asked, purge } = edge();
+  const [one, two, other] = ["/film/tmdb/1", "/film/tmdb/2", "/film/tmdb/3"];
+  await row("/search/film?q=both", { tags: [one, two] });
+  await row("/search/film?q=two", { tags: [two] });
+  await row("/search/film?q=later", { tags: [two], asked_at: 2000 });
+  await row("/search/film?q=other", { tags: [other] });
+  await row(one);
+
+  await drop({ titles: { [one]: 2000 } });
+  assert.equal(await holds("/search/film?q=two"), true, "it does not list the title");
+  await drop({ titles: { [two]: 2000 } });
+  const left = ["both", "two", "later", "other"].map((q) => holds(`/search/film?q=${q}`));
+  assert.deepEqual(await Promise.all(left), [false, false, true, true]);
+
+  await answers.purge(purge);
+  assert.deepEqual(asked, [{ tags: [one, two] }]);
+  const before = written();
+  await drop({ titles: { [two]: 2000 } });
+  assert.equal(written(), before, "nothing left that is older");
+});
+
 test("an episode that moved to another show ends the show it left, and later the new one", async () => {
   const { row, holds, drop } = memory();
   await row("/show/tvdb/1", { episodes: [9] });

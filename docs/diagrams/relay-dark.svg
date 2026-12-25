@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 700" width="880" height="700" role="img" aria-label="A request from Bowerbird reaches Workers Cache, which answers a repeat at once. A miss goes to the Worker, then to the one Durable Object, which counts the install, removes its id and forwards to the one relay container. The container asks the Durable Object&#x27;s SQLite for a stored answer, and TMDB or TheTVDB when there is none. Every hour an alarm wakes the container, which reads what changed at both sources. A title that is not in SQLite costs nothing. For one that is, the row is deleted and its edge copies are purged. Only then does the feed&#x27;s position move on, and the next run reads from there. A push to main computes the Relay build. A new build is made and published. When /about does not name the build, it is deployed, and the Durable Object replaces the container.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 700" width="880" height="700" role="img" aria-label="A request from Bowerbird reaches Workers Cache, which answers a repeat at once. A miss goes to the Worker, then to the one Durable Object, which counts the install, removes its id and forwards to the one relay container. The container asks the Durable Object&#x27;s SQLite for a stored answer, and TMDB or TheTVDB when there is none. Every hour an alarm wakes the container, which reads what changed at both sources. A title that is not in SQLite costs nothing. For one that is, its row and the searches that list it are deleted, and their edge copies are purged. Only then does the feed&#x27;s position move on, and the next run reads from there. A push to main computes the Relay build. A new build is made and published. When /about does not name the build, it is deployed, and the Durable Object replaces the container.">
 <style>
 .b{fill:none;stroke:#e6edf3;stroke-width:1}
 .z{fill:none;stroke:#8b949e;stroke-width:1}
@@ -68,8 +68,8 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="620" y="343" class="t" text-anchor="middle">yes</text>
 <rect x="650" y="320" width="190" height="60" rx="2" class="b"/>
 <text x="745" y="339.5" class="n" text-anchor="middle">delete and purge</text>
-<text x="745" y="355.5" class="t" text-anchor="middle">its row, then its</text>
-<text x="745" y="369.5" class="t" text-anchor="middle">edge copies</text>
+<text x="745" y="355.5" class="t" text-anchor="middle">its row, its searches,</text>
+<text x="745" y="369.5" class="t" text-anchor="middle">their edge copies</text>
 <path d="M745,382L745,431L592,431" class="l g" marker-end="url(#g)"/>
 <text x="735" y="424" class="t" text-anchor="end">it succeeded</text>
 <rect x="440" y="408" width="150" height="46" rx="2" class="b"/>
