@@ -35,6 +35,7 @@ import {
   moveLevel,
   nameOf,
   nameRefusal,
+  namesSaved,
   rankInput,
   refusalKey,
   refusalLine,
@@ -158,7 +159,7 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
       }
       // The edits stand until the page shows them saved; one made since stays.
       await readBack();
-      setEdited((now) => (now === edited ? null : now));
+      setEdited((now) => (now === edited ? null : now && namesSaved(now, draft.names)));
       return true;
     } catch (error) {
       const errors = refusedFields(error);
@@ -543,6 +544,8 @@ function ProfilePanel(props: {
   const whole = refusalAt(key(""));
   const levelsRefused = refusalAt(key("levels"));
   const [nameRefused, leaveName] = useRefusal(profile ? props.nameRefusal : undefined, props.name);
+  // An empty or taken name names no Profile.
+  const called = props.nameRefusal ? id : props.name;
   const headChanged = props.name !== id || (profile === null) !== (was === null) || profile?.tolerance !== was?.tolerance;
   const bandRefused = refusalAt(key("tolerance"));
   // The Level last moved, so its arrow keeps focus on the row it went to.
@@ -582,8 +585,8 @@ function ProfilePanel(props: {
           </span>
         )}
         <span className="tuner-profile-actions">
-          {typeof removal === "object" && <Help text={refusalWords(removal.why)} about={`Delete Profile ${props.name}`} />}
-          {(removal === "remove" || typeof removal === "object") && <BinButton what={`Profile ${props.name}`} disabled={removal !== "remove"} onDelete={props.onRemove} />}
+          {typeof removal === "object" && <Help text={refusalWords(removal.why)} about={`Delete Profile ${called}`} />}
+          {(removal === "remove" || typeof removal === "object") && <BinButton what={`Profile ${called}`} disabled={removal !== "remove"} onDelete={props.onRemove} />}
         </span>
       </div>
       {headRefused.map((message) => (
@@ -621,7 +624,7 @@ function ProfilePanel(props: {
               <LevelRow
                 key={index}
                 id={id}
-                profileName={props.name}
+                called={called}
                 index={index}
                 only={profile.levels.length === 1}
                 level={level}
@@ -649,8 +652,8 @@ function ProfilePanel(props: {
 
 function LevelRow(props: {
   id: string;
-  /** Its Profile's, as typed. */
-  profileName: string;
+  /** Its Profile's name. */
+  called: string;
   index: number;
   /** The Profile's one Level: nothing to move it past. */
   only: boolean;
@@ -717,7 +720,7 @@ function LevelRow(props: {
         </td>
       ))}
       <td>
-        <BinButton what={`Priority ${index + 1} (${resolutionWord(level.resolution)}) of Profile ${props.profileName}`} onDelete={() => edit((p) => void p.levels.splice(index, 1))} />
+        <BinButton what={`Priority ${index + 1} (${resolutionWord(level.resolution)}) of Profile ${props.called}`} onDelete={() => edit((p) => void p.levels.splice(index, 1))} />
       </td>
     </TableRow>
   );

@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeCount, changesOf, moveLevel, levelRefusals, nameRefusal, removalOf, rename, type Draft, type Saved } from "../src/tuner.ts";
+import { changeCount, changesOf, moveLevel, levelRefusals, nameRefusal, namesSaved, removalOf, rename, type Draft, type Saved } from "../src/tuner.ts";
 import type { Profile } from "../src/types.ts";
 
 const profile = (...resolutions: Profile["levels"][number]["resolution"][]): Profile => ({ levels: resolutions.map((resolution) => ({ resolution })) });
@@ -36,6 +36,17 @@ test("a new name is a change, sent with the Profile's other edits and the name i
   rename(named, "fresh", "new");
   const added = changesOf(named, from).config.find((change) => change.id === "new");
   assert.ok(added && !added.renamed_from, "one never saved is added under its new name");
+});
+
+test("an edit made while a new name is saved goes to the Profile under that name", () => {
+  const file = { levels: [{ resolution: "1080p" }] };
+  const now: Draft = { ...draft, profiles: { ...draft.profiles, mine: profile("sd") }, names: { mine: "ours" } };
+  const after = namesSaved({ draft: now, saved: { ...saved, profileItems: { mine: file } } }, { mine: "ours" });
+  const [change] = changesOf(after.draft, after.saved).config;
+  assert.deepEqual([change.id, change.renamed_from, change.was], ["ours", undefined, file]);
+  assert.equal(after.draft.default, "ours");
+  const again = namesSaved({ draft: { ...now, names: { mine: "theirs" } }, saved }, { mine: "ours" });
+  assert.deepEqual(again.draft.names, { ours: "theirs" }, "named anew meanwhile");
 });
 
 test("an edit is sent on the item it began on, as its file holds it", () => {

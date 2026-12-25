@@ -62,6 +62,19 @@ export function rename(draft: Draft, id: string, name: string) {
   else draft.names[id] = name;
 }
 
+/** Edits made while a save of `names` ran, under the names it gave. */
+export function namesSaved(edited: { draft: Draft; saved: Saved }, names: Draft["names"]) {
+  const idOf = (id: string) => names[id] ?? id;
+  const move = <T,>(items: Record<string, T>) => Object.fromEntries(Object.entries(items).map(([id, item]) => [idOf(id), item]));
+  const moved = (draft: Draft): Draft => ({
+    ...draft,
+    profiles: move(draft.profiles),
+    names: move(Object.fromEntries(Object.entries(draft.names).filter(([id, name]) => name !== names[id]))),
+    default: idOf(draft.default),
+  });
+  return { draft: moved(edited.draft), saved: { ...edited.saved, draft: moved(edited.saved.draft), profileItems: move(edited.saved.profileItems) } };
+}
+
 /** A save's refusal under the id the draft has its Profile by. */
 export function drafted(error: SaveFieldError, draft: Draft): SaveFieldError {
   const id = error.kind === "profile" && Object.keys(draft.names).find((one) => draft.names[one] === error.id);

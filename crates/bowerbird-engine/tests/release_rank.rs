@@ -396,19 +396,22 @@ async fn a_search_stands_without_a_tracker_that_has_no_search() {
     assert_eq!(feed_only.searches(), 0);
 }
 
-/// A Job's search that a Tracker failed ranks what the others found, and does not stand.
+/// A search that a Tracker failed stands when a Job made it, and not when the Tuner did.
 #[tokio::test]
-async fn a_jobs_search_that_a_tracker_failed_does_not_stand() {
-    let other = Arc::new(FakeFeed::default());
-    *other.down.lock().unwrap() = true;
-    let h = Harness::with(vec![("other", other.clone())]).await;
-    h.search().await;
-    assert_eq!(ranked(&h.rank(json!({})).await), as_saved());
-
-    *other.down.lock().unwrap() = false;
-    let asked = other.searches();
-    h.rank_searched().await;
-    assert!(other.searches() > asked, "the card's ask searches again");
+async fn only_a_jobs_search_stands_when_a_tracker_failed() {
+    for (by_job, more) in [(true, 0), (false, 1)] {
+        let other = Arc::new(FakeFeed::default());
+        *other.down.lock().unwrap() = true;
+        let h = Harness::with(vec![("other", other)]).await;
+        if by_job {
+            h.search().await;
+        } else {
+            h.rank_searched().await;
+        }
+        let asked = h.tracker.searches();
+        assert_eq!(ranked(&h.rank_searched().await), as_saved(), "{by_job}");
+        assert_eq!(h.tracker.searches(), asked + more, "by a Job: {by_job}");
+    }
 }
 
 /// The Tuner shown twice at once asks twice for a Title: one search. Both asks

@@ -580,7 +580,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - While a level is refused (2.2), you cannot press Preview, and Fitting keeps its last scores.
 
   When it searches:
-  - Opening the page searches nothing. Opening a film or show asks once for a search. The search runs only when no full search was made in the last 12 hours, whatever made it (3.42).
+  - Opening the page searches nothing. Opening a film or show asks once for a search. The search runs only when no full search was made in the last 12 hours, whatever made it (3.42). A job's search counts as full once one tracker answered it.
   - The search asks every tracker used for that film or show whose Adapter has a search, at each tracker's pace. It covers a film whole, or a show's newest season with an episode out.
   - A second ask joins the search under way. The search goes on when the page closes. A restart ends it.
   - A spinner shows meanwhile, and the ranking updates when the search ends.
@@ -593,7 +593,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A refused release has a score too. Its row is dimmed and shows the reason.
   - A click on a release shows each part of its score and the total.
   - When the search found nothing, the list says Nothing.
-  - Tests: `a_tried_number_or_profile_ranks_as_it_does_once_saved`, `a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours`, `asks_answer_before_their_one_search_ends_and_it_outlives_them`, `a_failed_search_is_not_kept`, `a_jobs_search_that_a_tracker_failed_does_not_stand`, `a_search_stands_without_a_tracker_that_has_no_search`, `a_pick_moved_to_the_same_name_on_another_tracker_differs`, `every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own` (`crates/bowerbird-engine/tests/release_rank.rs`); "a list shows ten by score, the held and the recommended among them where their scores put them" (`ui/scripts/release-pick.test.ts`)
+  - Tests: `a_tried_number_or_profile_ranks_as_it_does_once_saved`, `a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours`, `asks_answer_before_their_one_search_ends_and_it_outlives_them`, `a_failed_search_is_not_kept`, `only_a_jobs_search_stands_when_a_tracker_failed`, `a_search_stands_without_a_tracker_that_has_no_search`, `a_pick_moved_to_the_same_name_on_another_tracker_differs`, `every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own` (`crates/bowerbird-engine/tests/release_rank.rs`); "a list shows ten by score, the held and the recommended among them where their scores put them" (`ui/scripts/release-pick.test.ts`)
   - Code: `Engine::rank_releases`, `Engine::tuner_search`, `Engine::start_tuner_search` (`bowerbird-engine/src/release_rank.rs`); `last_search::of_title` (`bowerbird-engine/src/last_search.rs`); `Engine::tuner_answers` (`bowerbird-engine/src/pick.rs`); table `last_search_result`; `RankedBy`, `judge` (`bowerbird-engine/src/pick.rs`); `TitleSort::Added` (`bowerbird-wants/src/want.rs`); `rankInput` (`ui/src/tuner.ts`); `topRows` (`ui/src/release-pick.ts`)
 - **2.20** The Tuner saves through its Preview dialog, which first shows what the save would lead to. The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. A film's or show's Preview (1.40), and Apply and Search in Organize (8.40) wait the same way. Then the Tuner's Preview shows:
   - about how many films and shows are searched

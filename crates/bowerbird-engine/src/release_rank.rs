@@ -318,13 +318,21 @@ impl Engine {
         let read = move |c: &mut Connection| {
             let title = want::title(c, &id)?;
             let last = last_search::of_title(c, &id)?.into_iter().next();
-            Ok((title, last, job::searching(c, &id)?))
+            // Its Job's search, not the Tuner's own.
+            let by_job = match &last {
+                Some(last) => (last.part_ids.first())
+                    .map(|part| job::answered_since(c, part, last.at - 1))
+                    .transpose()?
+                    .is_some_and(|answered| !answered.is_empty()),
+                None => false,
+            };
+            Ok((title, last, by_job, job::searching(c, &id)?))
         };
-        let (title, last, searching) = self.inner.store.call(read).await?;
+        let (title, last, by_job, searching) = self.inner.store.call(read).await?;
         let used = self.searched_trackers(&title);
-        // One a Tracker did not answer does not stand: its short list would for 12 hours.
+        // A Tuner search a Tracker did not answer does not stand: its short list would for 12 hours.
         let stands = last.is_some_and(|last| {
-            now - last.at < last_search::FRESH_FOR && used.is_subset(&last.answered)
+            now - last.at < last_search::FRESH_FOR && (by_job || used.is_subset(&last.answered))
         });
         {
             let mut all =
