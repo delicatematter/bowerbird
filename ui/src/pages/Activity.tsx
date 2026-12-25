@@ -486,17 +486,20 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
         <td>
           <button type="button" className="link fold" aria-expanded={open} onClick={() => setOpen(!open)}>
             <span className="caret" aria-hidden="true" />
-            {titles.size === 1 ? (
-              <>
-                {describe(newest, who)} · {countOf(run.length, "time")}
-              </>
-            ) : newest.name === "title_changed" ? (
-              lead(byOf(newest), titleRunLabel(run.flatMap(titleChange)), who)
-            ) : (
-              <>
-                {lead(byOf(newest), EVENTS[newest.name].label, who)} {countOf(titles.size, "Title")}
-              </>
-            )}
+            {/* One item beside the caret: loose words would each take its gap. */}
+            <span>
+              {titles.size === 1 ? (
+                <>
+                  {describe(newest, who)} · {countOf(run.length, "time")}
+                </>
+              ) : newest.name === "title_changed" ? (
+                lead(byOf(newest), titleRunLabel(run.flatMap(titleChange)), who)
+              ) : (
+                <>
+                  {lead(byOf(newest), EVENTS[newest.name].label, who)} {countOf(titles.size, "Title")}
+                </>
+              )}
+            </span>
           </button>
         </td>
       </TableRow>
@@ -596,8 +599,10 @@ function JobRow({ job }: { job: JobSummary }) {
           </div>
         </td>
         <td data-label="Release">
-          {phrase && <span className="muted">{phrase}</span>}
-          {release && <ReleaseName name={release} />}
+          <div className="cell-lines">
+            {phrase && <span className="muted">{phrase}</span>}
+            {release && <ReleaseName name={release} />}
+          </div>
         </td>
         <td className="muted nowrap num" data-label="When">
           <When at={job.updated_at} />

@@ -431,7 +431,7 @@ function SearchForSwitches({ field, access, tags, served, said }: { field: Field
         {RULE_KINDS.map((kind) => {
           const word = capitalized(kindsWord(kind));
           return (
-            <span key={kind} className="switch-word">
+            <label key={kind} className="switch-word">
               <Checkbox type="switch"
                 on={said.on.includes(kind)}
                 label={word}
@@ -439,15 +439,15 @@ function SearchForSwitches({ field, access, tags, served, said }: { field: Field
                 onChange={(on) => write({ ...said, on: RULE_KINDS.filter((other) => (other === kind ? on : said.on.includes(other))) })}
               />
               {word}
-            </span>
+            </label>
           );
         })}
-        <span className="switch-word">
+        <label className="switch-word">
           <Checkbox type="switch" on={said.tags !== undefined} label={ONLY_TAGS} disabled={access.disabled} onChange={(on) => write({ on: said.on, ...(on && { tags: [] }) })} />
           <span>
             {ONLY_TAGS} <Help tip="tracker.search_for.tags" about={ONLY_TAGS} />
           </span>
-        </span>
+        </label>
         {said.tags && <SearchForTags tags={said.tags} known={tags} disabled={access.disabled} onChange={(next) => write({ ...said, tags: next })} />}
         {error && <FieldError>{error}</FieldError>}
       </div>

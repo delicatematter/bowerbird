@@ -77,12 +77,12 @@ export function useClientDown(): string | undefined {
 }
 
 /**
- * A page that says it already: Downloads heads with the state of a client that has an address; Warnings, its shown tab, lists the Warnings not dismissed;
+ * A page that says it already: Downloads says the client's state; Warnings, its shown tab, lists the Warnings not dismissed;
  * setup's step line shows what is not set yet.
  */
 function saidOnPage(error: HardError, path: string, query: URLSearchParams): boolean {
   if (path === ONBOARDING_PATH && (error.client === "off" || error.trackers === "none_on")) return true;
-  if (path === DOWNLOADS_PATH) return error.kind === "download_client" && error.client !== "off";
+  if (path === DOWNLOADS_PATH) return error.kind === "download_client";
   return path === WARNINGS_PATH && !query.has("show") && error.warning_ids.length > 0 && !error.dismissed;
 }
 

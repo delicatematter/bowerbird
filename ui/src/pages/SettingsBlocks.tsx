@@ -1422,13 +1422,13 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
               {RULE_KINDS.map((kind) => {
                 const word = capitalized(kindsWord(kind));
                 return (
-                  <span key={kind} className="switch-word">
+                  <label key={kind} className="switch-word">
                     <Checkbox type="switch" on={on.includes(kind)} label={word} disabled={stays.includes(kind)} onChange={(to) => switchKind(kind, to)} />
                     <span className="kind">
                       <KindMark kind={kind} decorative />
                       {word}
                     </span>
-                  </span>
+                  </label>
                 );
               })}
             </span>

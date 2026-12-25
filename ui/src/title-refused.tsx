@@ -115,15 +115,19 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
           ))}
         </tbody>
       </table>
-      {!forgets ? null : confirm.asking ? (
-        <Confirm as="span" action={`Forget ${rows.length} and search`} busy={busy} onConfirm={() => void forget()} onBack={confirm.back} />
-      ) : (
-        <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
-          Forget and search again…
-        </button>
+      {forgets && (
+        <div className="refused-foot">
+          {confirm.asking ? (
+            <Confirm as="span" action={`Forget ${rows.length} and search`} busy={busy} onConfirm={() => void forget()} onBack={confirm.back} />
+          ) : (
+            <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
+              Forget and search again…
+            </button>
+          )}
+          {/* Its line is always there, so nothing moves (rule 34). */}
+          {unsearched}
+        </div>
       )}
-      {/* Its line is always there, so nothing moves (rule 34). */}
-      {forgets && unsearched}
       {error && <ErrorBox error={error} />}
     </section>
   );

@@ -188,7 +188,7 @@ function LastPoll({ last }: { last: ScheduleRun | undefined }) {
   const feeds = useFeeds();
   const unread = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error || feed.quota_resets_at || feed.waits_until) : [];
   return (
-    <>
+    <div className="cell-lines">
       <LastRun last={last} outcome={!last?.failed && last?.outcome === NO_FEED_OUTCOME ? NOT_READ_LABEL : undefined} />
       {unread.map((feed) => (
         <span key={feed.indexer_id} className="cell-note">
@@ -205,7 +205,7 @@ function LastPoll({ last }: { last: ScheduleRun | undefined }) {
           )}
         </span>
       ))}
-    </>
+    </div>
   );
 }
 

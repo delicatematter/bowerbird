@@ -396,10 +396,10 @@ export function ClientWord({ download }: { download: DownloadWordOf & Pick<Downl
 export function SeedingWords({ rule, trackerId }: { rule: SeedingRule; trackerId?: string | null }) {
   const words = seedingWords(rule);
   return (
-    <>
+    <span className={rule.enabled ? undefined : "nowrap"}>
       {trackerId ? <Link to={`/settings/trackers/${encodeURIComponent(trackerId)}`}>{words}</Link> : words}
       {!rule.enabled && <Help tip="seeding.unmanaged" about={words} />}
-    </>
+    </span>
   );
 }
 

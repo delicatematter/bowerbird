@@ -93,10 +93,10 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
   useNow();
   if (!list.items || !list.last) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
   const { client, total } = list.last;
-  // The head says the client's state and links to it; the list says only that it is empty.
+  // The head says the state of a client that is set and links to it; the list says only that it is empty.
   if (client === "off") {
     return (
-      <Empty title="No downloads">
+      <Empty title={NO_CLIENT}>
         <Link className="button" to={CLIENT_SETTINGS}>
           {CLIENT_SET_UP}
         </Link>
@@ -188,18 +188,18 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
     <>
       <td data-label="Title">
         {title ? (
-          <>
+          <div className="cell-lines">
             <Link to={`/titles/${title.id}`}>
               {nameAndYear(title.name, title.year)}
             </Link>
             {title.removed && <>{" "}<span className="pill pill-off">{REMOVED_LABEL}</span></>}
             <DownloadName download={download} className="cell-note" />
-          </>
+          </div>
         ) : (
           <DownloadName download={download} />
         )}
       </td>
-      <td data-label="State">
+      <td className="nowrap" data-label="State">
         <StatePill state={seeds ? "seeding" : downloadState(download)} />
         <ClientWord download={download} />
       </td>
