@@ -96,15 +96,15 @@ export function lacking(library: Library, mediaPath: LibraryPath & { download_fo
 }
 
 /**
- * One press of a Media path's arrow: `past` is the next one that way that shares a Kind with it, none when the arrow is
- * off. `asks`: the one of the two the move leaves above the other with no Tag, so its editor opens for one.
+ * One press of a Media path's arrow: `past` is the next one that way, none at that end. `asks`: the one of the two the
+ * move takes out of the last place of a Kind with no Tag, so its editor opens for one.
  */
 export function stepPast<T extends LibraryPath>(mediaPaths: T[], one: T, by: -1 | 1): { past: T; asks?: T } | undefined {
   const at = mediaPaths.indexOf(one);
-  const past = (by < 0 ? mediaPaths.slice(0, at).reverse() : mediaPaths.slice(at + 1)).find((other) => sharedKinds(one, other).length > 0);
+  const past = mediaPaths[at + by];
   if (!past) return undefined;
   const upper = by < 0 ? one : past;
-  return { past, asks: untagged(upper) ? upper : undefined };
+  return { past, asks: untagged(upper) && sharedKinds(one, past).length > 0 ? upper : undefined };
 }
 
 /** `list` with `item` just before `past` (`by` -1) or just after it (1): one moved past another. */
@@ -146,6 +146,20 @@ export function put<T extends LibraryPath>(mediaPaths: T[], entry: T): T[] {
     return [movedPast(list, last, old, 1), movedPast(list, old, last, -1)].find((next) => sameOrder(mediaPaths, next)) ?? list;
   }, mediaPaths);
   return placed.map((one) => (one === old ? entry : one));
+}
+
+/**
+ * How many of a Media path's Tags stand on one line `room` wide, at least one. `more` is the width of the count of the
+ * rest, there only when some are left out, and `after` that of what always follows, 0 for nothing.
+ */
+export function tagsFitting(tags: number[], { room, gap, more, after }: { room: number; gap: number; more: number; after: number }): number {
+  const fits = (shown: number) => {
+    const line = [...tags.slice(0, shown), shown < tags.length ? more : 0, after].filter((width) => width > 0);
+    return line.reduce((sum, width) => sum + width, gap * (line.length - 1)) <= room;
+  };
+  let shown = tags.length;
+  while (shown > 1 && !fits(shown)) shown--;
+  return shown;
 }
 
 /** The id of the Media path `after` has and `before` lacks: `put` places one added above the last. */

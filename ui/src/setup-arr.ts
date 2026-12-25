@@ -40,8 +40,11 @@ export function arrInput({ given, found, folders, profiles }: Arr, usual: string
   return { ...access("radarr"), ...access("sonarr"), profile_id: usual };
 }
 
-/** Whether Connect can ask an app: both its fields are typed. */
+/** Whether both an app's fields are typed. */
 export const isFilled = ({ url, api_key }: Given[Source]) => url.trim() !== "" && api_key !== "";
+
+/** Whether Connect asks an app: both its fields are typed, or it is kept with its key and not typed over. */
+export const isAsked = (arr: Pick<Arr, "given" | "edited">, source: Source, keySet: boolean): boolean => isFilled(arr.given[source]) || (keySet && !isEdited(arr, source));
 
 /** One app's part alone, so one that does not answer refuses nothing of the other. */
 export const onlyOf = (arr: Arr, sources: Source[]): Arr => {

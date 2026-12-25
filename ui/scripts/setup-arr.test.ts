@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, connectionLacks, carriesArr, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scannedSince, scansToAsk, scansToStart, shownFound, titlesNotFound, typedOver, unseenAnswered, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, withRead, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, connectionLacks, carriesArr, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isAsked, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scannedSince, scansToAsk, scansToStart, shownFound, titlesNotFound, typedOver, unseenAnswered, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, withRead, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -258,6 +258,23 @@ test("an app's address asks for its key and its key for the address, and a kept 
     assert.deepEqual(connectionLacks(now, "radarr", kept), lacks, name);
     assert.equal(typedOver(now, "radarr", kept), typed, name);
   }
+});
+
+test("Connect asks an app with both fields typed, or one kept with its key and not typed over", () => {
+  const rows: [string, { url?: string; api_key?: string; edited?: boolean; keySet?: boolean }, boolean][] = [
+    ["nothing typed", {}, false],
+    ["the address alone", { url: "http://radarr", edited: true }, false],
+    ["the key alone", { api_key: "k", edited: true }, false],
+    ["both", { url: "http://radarr", api_key: "k", edited: true }, true],
+    ["kept and not touched", { keySet: true }, true],
+    ["kept, with another address and no key", { url: "http://other", edited: true, keySet: true }, false],
+    ["kept, with another address and its key", { url: "http://other", api_key: "k", edited: true, keySet: true }, true],
+  ];
+  for (const [name, { url = "", api_key = "", edited = false, keySet = false }, asked] of rows) {
+    const now = { given: { ...NO_ARR.given, radarr: { url, api_key } }, edited: { "radarr.url": edited } };
+    assert.equal(isAsked(now, "radarr", keySet), asked, name);
+  }
+  assert.equal(isAsked(NO_ARR, "sonarr", false), false, "the other app's fields say nothing of it");
 });
 
 test("a folder to confirm is answered by a folder or by leaving its files out", () => {

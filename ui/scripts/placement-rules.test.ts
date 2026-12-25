@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addedId, hasTag, kindSwitched, lacking, lastFor, libraryChanges, libraryWithout, movedPast, put, stepPast, tagSuggestions, tagsOf, tagsText } from "../src/placement-rules.ts";
+import { addedId, hasTag, kindSwitched, lacking, lastFor, libraryChanges, libraryWithout, movedPast, put, stepPast, tagSuggestions, tagsFitting, tagsOf, tagsText } from "../src/placement-rules.ts";
 
 /** A Media path that takes the Kinds of its letters: `f` films, `s` shows. */
 const path = (id: string, kinds: string, ...tags: string[]) => ({
@@ -18,18 +18,20 @@ test("a Media path moved past another lands just before or just after it", () =>
   assert.deepEqual(movedPast(order, "standup", "movies", 1), ["series", "movies", "standup", "kids"]);
 });
 
-test("an arrow moves a Media path past the next that shares a Kind with it, and is off with none that way", () => {
+test("an arrow moves a Media path past the next one whatever it takes, and is off only at the ends", () => {
   const list = [path("4k", "f", "4k"), path("anime", "s", "anime"), path("kids", "fs", "kids"), path("movies", "f"), path("series", "s"), path("concerts", "")];
   const cases: [string, -1 | 1, string | undefined][] = [
     ["4k", -1, undefined],
-    ["4k", 1, "kids"],
-    ["anime", -1, undefined],
+    ["4k", 1, "anime"],
+    ["anime", -1, "4k"],
     ["anime", 1, "kids"],
     ["kids", -1, "anime"],
     ["kids", 1, "movies"],
-    ["movies", 1, undefined],
-    ["series", -1, "kids"],
-    ["concerts", -1, undefined],
+    ["movies", 1, "series"],
+    ["series", -1, "movies"],
+    ["series", 1, "concerts"],
+    ["concerts", -1, "series"],
+    ["concerts", 1, undefined],
   ];
   for (const [id, by, past] of cases) assert.equal(stepPast(list, list.find((one) => one.id === id)!, by)?.past.id, past, `${id} ${by}`);
 });
@@ -40,6 +42,25 @@ test("a move that leaves a Media path with no Tag above another asks for one on 
   assert.equal(stepPast(list, uhd, 1)?.asks, movies, "the last passed from above");
   assert.equal(stepPast(list, movies, -1)?.asks, movies, "the last moved up");
   assert.equal(stepPast(list, kids, 1)?.asks, undefined);
+});
+
+test("a move past a Media path that shares no Kind asks for no Tag", () => {
+  const list = [path("movies", "f"), path("series", "s"), path("concerts", "")];
+  const [movies, series, concerts] = list;
+  assert.deepEqual(stepPast(list, series, -1), { past: movies, asks: undefined });
+  assert.deepEqual(stepPast(list, movies, 1), { past: series, asks: undefined });
+  assert.deepEqual(stepPast(list, series, 1), { past: concerts, asks: undefined });
+});
+
+test("a line shows every Tag that fits, and keeps room for the count and what follows", () => {
+  const tags = [50, 50, 50, 50];
+  const line = { gap: 10, more: 40, after: 0 };
+  assert.equal(tagsFitting(tags, { ...line, room: 230 }), 4, "all fit, so no count takes room");
+  assert.equal(tagsFitting(tags, { ...line, room: 229 }), 3);
+  assert.equal(tagsFitting(tags, { ...line, room: 219 }), 2);
+  assert.equal(tagsFitting(tags, { ...line, room: 230, after: 20 }), 2);
+  assert.equal(tagsFitting(tags, { ...line, room: 0 }), 1, "never none");
+  assert.equal(tagsFitting([], { ...line, room: 100, after: 20 }), 0);
 });
 
 test("a Media path given a Kind goes just above the last of it, so that one still takes the rest", () => {
