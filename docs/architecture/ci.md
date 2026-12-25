@@ -16,11 +16,11 @@ Opening a pull request runs ci.yml, and so does each push to it. An agent sets i
 | An agent's pull request opened or pushed to, drafts too | checks and test, cut to what it changes | — |
 | Renovate's pull request opened or pushed to | checks and test; retry if one failed | — |
 | A fork's pull request | — | — |
-| Push to a branch other than main | — | runs if the image's inputs changed |
-| Push to main | — | — |
+| Push to a branch other than main | — | builds the image and throws it away, if its inputs changed |
+| Push to main | — | builds and publishes the image, if its inputs changed |
 | Each hour on main | checks and test, without the static link | — |
 | `gh workflow run ci.yml --ref <branch>` | checks and test | — |
-| `gh workflow run ci-image.yml --ref <branch>` | — | rebuilds the image |
+| `gh workflow run ci-image.yml` | — | rebuilds and publishes the image; on a branch, throws it away |
 
 ### ci.yml runs on our own pull requests, never on a fork's
 **Chose:** ci.yml starts on `pull_request`. What keeps a stranger's code off the runners is outside the files:
@@ -103,21 +103,32 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 ## The CI image
 
 ### The toolchain is baked into an image
-**Chose:** `ghcr.io/delicatematter/bowerbird-ci`: the Actions runner image plus every tool a job needs (`.github/ci-image/install.sh`). ci-image.yml builds it for amd64 and arm64. The other workflows pin it by tag and digest, and ci.yml fails if they differ.
+**Chose:** `ghcr.io/delicatematter/bowerbird-ci`: the Actions runner image plus every tool a job needs (`.github/ci-image/install.sh`). ci-image.yml builds it for amd64 and arm64. The other workflows pin it by tag and digest, and ci.yml fails if they pin different ones.
 **Over:** installing each tool in every run, about 30 s from five hosts.
 **Because:** a run should not depend on five hosts being up and not limiting us. The base stays the runner image so that Kubernetes container hooks can drive it. The amd64 half is built under QEMU, because no label asks for x86_64 with Docker.
 **Still from the network:** the image itself, crates, npm packages, and the advisory database that cargo-deny reads.
 **Revisit if:** the runners get a registry mirror or a crate cache.
 
-### The pull request that changes the image rebuilds it
-**Chose:** a push that changes the image's inputs builds it, and the same pull request pins the new `tag@digest` by hand. A stale pin fails CI. `tag.sh` also hashes ci-image.yml, so an edit to that file needs a new pin too.
-**Over:** the workflow committing the digest itself; a floating tag.
-**Because:** a pinned digest makes a run repeatable, and the check makes a stale pin loud.
+### A change to the image takes two pull requests
+**Chose:** only main publishes the image, so its digest exists only after the merge.
+1. The first pull request changes the image's inputs and leaves the pin alone. Each push to it builds both architectures and throws them away. A download that fails or has the wrong sha256 stops the build. Turn auto-merge on once that run is green, because GitHub does not wait for it.
+2. The merge starts ci-image.yml on main, which publishes the image. Its summary has the command that moves the pin.
+3. An agent runs that command and opens the second pull request. It changes `.github/`, so ci.yml runs every check in the new image.
+
+The workflows run in the old image until the second one merges. ci.yml then only warns that the pin is behind, but it refuses to move the pin to an image that main's inputs do not make.
+**Over:** publishing from the branch, where nobody has reviewed the image yet; the workflow opening the second pull request, since GitHub starts no checks on one opened with a workflow's token; Renovate, since the tag is a hash and has no order; a floating tag.
+**Because:** a pinned digest makes a run repeatable, and an image that breaks the checks stops at the second pull request, with main still on the old one.
+**Watch for:**
+- A workflow can use a new tool only from the second pull request on.
+- A new Rust or pnpm version works at once: until the pin moves, rustup and pnpm download it in each job.
+- If ci-image.yml fails on main, nothing moves. Run it again, or fix the inputs in another pull request.
+- To go back to an older image, revert the inputs and the pin in one pull request.
+- `tag.sh` also hashes ci-image.yml, so an edit to that file needs a new pin too.
 
 ### A published tag is not rebuilt
 **Chose:** ci-image.yml asks ghcr.io if the tag exists. If so, it prints the digest and stops. A run by hand always rebuilds.
 **Over:** rebuilding on every push that touches the inputs.
-**Because:** a rebuild takes minutes and moves the tag off the digest already pinned. The check is curl against the registry, because this job runs outside the CI image and has no crane.
+**Because:** a rebuild takes minutes and moves the tag off the digest already pinned. prune-images.yml keeps the pinned digest, with or without its tag. The check is curl against the registry, because this job runs outside the CI image and has no crane.
 
 ## Builds and caches
 
@@ -146,11 +157,10 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 ## Publishing
 
 ### Only main publishes
-**Chose:** image.yml's two builds run only on main, and every later job needs them. A run started by hand on a branch skips every job. relay.yml and pages.yml do the same. On a branch, release.yml and prune-images.yml only do a dry run.
-**Over:** building on a branch without the push, which still leaves binaries to download from the run.
+**Chose:** image.yml's two builds run only on main, and every later job needs them. A run started by hand on a branch skips every job. relay.yml and pages.yml do the same. On a branch, ci-image.yml [builds without pushing](#a-change-to-the-image-takes-two-pull-requests), and release.yml and prune-images.yml only do a dry run.
+**Over:** building Bowerbird on a branch without the push, which still leaves binaries to download from the run.
 **Because:** what people can download was reviewed and passed CI.
-**The exception:** ci-image.yml pushes the CI image from a branch, so that the [pull request that changes it](#the-pull-request-that-changes-the-image-rebuilds-it) can run in it.
-**Watch for:** a run by hand uses the branch's own copy of the workflow. A branch from before this rule still publishes until it is rebased.
+**Watch for:** a branch runs its own copy of the workflow. One from before this rule still publishes until it is rebased.
 
 ### One image tag for amd64 and arm64
 **Chose:** image.yml builds a binary per architecture in its own job. A third job joins them under one OCI index with crane. Every tag, and the digest on the `Image:` line, is the index's.
@@ -217,7 +227,7 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 |---|---|---|
 | cargo minor and patch; pnpm minor and patch; each major alone | until its releases are 7 days old | Renovate, once green |
 | A fix for a known vulnerability | no | Renovate, once green |
-| The CI image's inputs, all in one (actions, toolchain, base, tools, pnpm) | no | an agent, after it updates the sha256s in install.sh and the pin |
+| The CI image's inputs, all in one (actions, toolchain, base, tools, pnpm) | no | an agent, after it updates the sha256s in install.sh; it then [pins the new image](#a-change-to-the-image-takes-two-pull-requests) |
 | Lock files, on the first of each month | no | an agent, after it reads the diff and looks up versions younger than 7 days |
 
 - Renovate squash-merges on a later run, once the checks are green and nobody else has pushed to the branch ([AGENTS.md](../../AGENTS.md)). If someone has, an agent merges it.

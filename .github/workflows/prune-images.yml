@@ -54,7 +54,8 @@ jobs:
       - name: bowerbird-ci
         if: ${{ !cancelled() }}
         run: |
-          pinned=$(.github/ci-image/tag.sh)
+          # By digest: the inputs may be ahead of the pin, and a rebuild by hand takes the tag off it.
+          pinned=$(grep -hoE 'bowerbird-ci:[0-9a-f]+@sha256:[0-9a-f]+' .github/workflows/*.yml | sed 's/.*@//' | sort -u)
           .github/prune-images.sh "$MODE" bowerbird-ci newest "$KEEP_NEWEST" "$KEEP_LEFTOVERS_DAYS" "$pinned"
 
       - name: bowerbird-relay

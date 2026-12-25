@@ -1,12 +1,13 @@
 name: ci-image
 
 # Publishes the CI image, ghcr.io/delicatematter/bowerbird-ci:<tag.sh>, for amd64 and arm64: the
-# runner image with the toolchain baked in, the job container of every other workflow. The PR that changes its
-# inputs builds it and pins the digest (docs/architecture/ci.md).
+# runner image with the toolchain baked in, the job container of every other workflow. Only main publishes it: a
+# branch that changes its inputs builds it and throws it away. After the merge a second PR pins the digest
+# (docs/architecture/ci.md).
 on:
   # Never on pull_request: a fork's PR could then run on our machines.
   push:
-    branches-ignore: [main]
+    branches: ["**"] # not tags, whose pushes ignore `paths`
     paths:
       - .github/ci-image/**
       - .github/workflows/ci-image.yml
@@ -16,30 +17,32 @@ on:
 
 permissions:
   contents: read
-  packages: write
+  packages: read # only `publish` may push
 
 concurrency:
   group: ci-image-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   IMAGE: ghcr.io/delicatematter/bowerbird-ci
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # On catflap: catflap-linux has no Docker for steps. BuildKit runs the amd64 half under its own QEMU.
-  image:
-    name: CI image
+  check:
+    name: CI image, built and thrown away
+    if: github.ref != 'refs/heads/main'
     runs-on: catflap
     timeout-minutes: 28
-    defaults:
-      run:
-        shell: bash
-    steps:
+    steps: &steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The first build of a tag is the one that stays: a PR may already pin its digest.
+      # The first build of a tag is the one that stays: the workflows may already pin its digest.
       # workflow_dispatch rebuilds anyway.
       - name: skip if the tag is published
         id: published
@@ -65,19 +68,43 @@ jobs:
             *) echo "::error::HEAD $IMAGE:$tag answered $status"; exit 1 ;;
           esac
 
-      - name: build and push both architectures
+      - name: build both architectures, and on main push them
         if: ${{ !steps.published.outputs.digest }}
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag=$(.github/ci-image/tag.sh)
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          output=type=cacheonly
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            output=type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=12,force-compression=true
+            printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          fi
           docker buildx create --use
           docker buildx build --platform linux/amd64,linux/arm64 --provenance=false --progress=plain \
             -f .github/ci-image/Dockerfile --build-arg CI_IMAGE_TAG="$tag" \
             --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             --metadata-file "$RUNNER_TEMP/built.json" -t "$IMAGE:$tag" \
-            --output type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=12,force-compression=true .
+            --output "$output" .
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "$IMAGE:$tag builds. Nothing was pushed: main publishes it." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit
+          fi
           digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/built.json")
           echo "Image: $IMAGE:$tag@$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Pin it in a pull request of its own:"
+            echo '```sh'
+            echo "perl -pi -e 's/bowerbird-ci:[0-9a-f]+\@sha256:[0-9a-f]+/bowerbird-ci:$tag\@$digest/' .github/workflows/*.yml"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: CI image
+    if: github.ref == 'refs/heads/main'
+    runs-on: catflap
+    timeout-minutes: 28
+    permissions:
+      contents: read
+      packages: write
+    steps: *steps

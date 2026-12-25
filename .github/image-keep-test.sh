@@ -22,3 +22,5 @@ expect() { # expect <case> <digests to delete> <parts> <rule> <keep> <leftover d
   | expect "an untagged leftover goes after its days" "left" '{}' releases 90 2 ""
 { v one 1 h1; v two 20 h2; v three 30 h3; v pin 40 h4; v three-arm 30 ""; } \
   | expect "the newest tagged stay, and a pinned one" "three three-arm" '{"three": ["three-arm"]}' newest 2 2 h4
+{ v new 1 h1; v pin 40 ""; v pin-arm 40 ""; } \
+  | expect "an image pinned by digest stays without its tag" "" '{"pin": ["pin-arm"]}' newest 1 2 pin
