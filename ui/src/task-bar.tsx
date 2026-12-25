@@ -8,7 +8,7 @@ import { MoreOnScroll, usePagedList } from "./paged-list";
 import { type LiveMessage, useNow } from "./live";
 import { TableRow } from "./table-row";
 import type { Task, TaskListOutput } from "./types";
-import { SEARCHING, STARTS, TASK_WORDS, changeWords, shownError } from "./words";
+import { SEARCHING, STARTS, TASK_WORDS, changeWords, shownError, taskRefusalWords } from "./words";
 
 const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.nudge.name === "task";
 
@@ -126,7 +126,7 @@ function TaskRow({ task }: { task: Task }) {
       () => setRefused(undefined),
       (error: unknown) => setRefused(shownError(toOperationError(error).message)),
     );
-  const why = shownError(task.reason) ?? refused;
+  const why = task.reason ? taskRefusalWords(task.reason) : refused;
   const now = useNow();
   // Its time passed, it is queued as any other.
   const startsAt = task.state === "queued" && task.not_before && Date.parse(task.not_before) > now ? task.not_before : undefined;

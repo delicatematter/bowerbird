@@ -52,6 +52,8 @@ import {
   seeksOf,
   revisionWord,
   saveRefusalWords,
+  taskRefusalWords,
+  MOVE_REFUSED_LABEL,
   scanNews,
   scanWords,
   scopeLabel,
@@ -901,4 +903,12 @@ test("a date to come, in days from today", () => {
   assert.equal(daysAhead("2026-12-23", now), "tomorrow");
   assert.equal(daysAhead("2026-12-22", now), "today");
   assert.equal(daysAhead("2026-12-21", now), undefined);
+});
+
+test("a refused Task never shows a bare cause", () => {
+  for (const [cause, word] of Object.entries(MOVE_REFUSED_LABEL)) assert.ok(taskRefusalWords(cause).includes(word));
+  assert.equal(taskRefusalWords("dune is moving already"), "dune is moving already");
+  const several = taskRefusalWords("shadow; no_room: needs 3 GB, 1 GB free; loose");
+  assert.equal(several.split("; ").length, 3);
+  assert.ok(several.includes("needs 3 GB, 1 GB free") && !/no_room|shadow;|loose/.test(several));
 });

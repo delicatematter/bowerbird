@@ -2023,6 +2023,22 @@ export function saveRefusalWords({ cause, reason }: { cause: string; reason: str
   return { word: MOVE_REFUSED_LABEL[known], says: reason && reason !== cause ? reason : MOVE_REFUSED_WHY[known] };
 }
 
+/** The same on one line; a reason that names the word already is not led by it. */
+export function saveRefusalLine(one: { cause: string; reason: string }): string {
+  const { word, says } = saveRefusalWords(one);
+  return word && says?.includes(word) ? says : [word, says].filter(Boolean).join(": ");
+}
+
+/** Why a Task is refused or failed: each `cause` or `cause: values` of the server's one line in words, any other reason as a stored error reads. */
+export function taskRefusalWords(refused: string): string {
+  const words = refused.split("; ").map((part) => {
+    const [cause] = part.split(": ", 1);
+    return cause in MOVE_REFUSED_LABEL ? saveRefusalLine({ cause, reason: part.slice(cause.length + 2) }) : part;
+  });
+  const said = words.join("; ");
+  return said === refused ? shownError(refused) : said;
+}
+
 /** A Want's state as its Title reads it: a show that waits only for later episodes reads In Library (BEHAVIORS.md 1.6). */
 export const titleWantState = (state: WantState, holds: boolean): WantState =>
   state === "may_return" || (state === "unreleased" && holds) ? "available" : state;

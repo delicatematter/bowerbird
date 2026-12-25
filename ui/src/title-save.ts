@@ -3,23 +3,17 @@ import { call } from "./api";
 import { toOperationError, useLoad } from "./common";
 import { named } from "./live";
 import { changesOf, looksInput, refusedKeys, saveInput, type EditKey, type TitleEdits } from "./title-draft";
-import type { SaveLooks, SaveRefusal, TitleReadOutput, TitleUpdateOutput } from "./types";
-import { saveRefusalWords } from "./words";
+import type { SaveLooks, TitleReadOutput, TitleUpdateOutput } from "./types";
+import { saveRefusalLine } from "./words";
 
 /** What the server refused, under the line it was edited on. */
 export type Refused = Partial<Record<EditKey, string>>;
-
-const saidOf = (one: SaveRefusal) => {
-  const { word, says } = saveRefusalWords(one);
-  // A reason that names the word already is not led by it.
-  return word && says?.includes(word) ? says : [word, says].filter(Boolean).join(": ");
-};
 
 /** What Save would do; a refused part refuses it whole. */
 export async function planSave({ title }: TitleReadOutput, edits: TitleEdits): Promise<{ plan?: TitleUpdateOutput; refused: Refused }> {
   try {
     const plan = await call<TitleUpdateOutput>("title_update", { ...saveInput(title, edits), plan: true });
-    const refused = Object.fromEntries(plan.refused.flatMap((one) => refusedKeys(edits, one.part).map((key) => [key, saidOf(one)])));
+    const refused = Object.fromEntries(plan.refused.flatMap((one) => refusedKeys(edits, one.part).map((key) => [key, saveRefusalLine(one)])));
     return { plan: plan.refused.length > 0 ? undefined : plan, refused };
   } catch (error: unknown) {
     return { refused: whole(edits, error) };
