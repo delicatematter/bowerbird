@@ -14,7 +14,7 @@
   },
   "metadata": {
     "settings": ["metadata", "tmdb", "tvdb"],
-    "config": []
+    "config": ["tag_rule_set"]
   },
   "schedules": { "settings": ["schedules"], "config": [] },
   "account": { "settings": ["auth"], "config": [] },

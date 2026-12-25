@@ -6801,7 +6801,7 @@ mod tests {
                         None,
                     )?;
                     assert_eq!(want.title.kind, Kind::Show);
-                    // The scan's guess is added, so the match's Classifier keeps it.
+                    // The scan's guess is added, so the match's Tag rules keep it.
                     let numbering = want.title.numbering().tag();
                     assert_eq!(numbering.as_ref().map(Tag::as_str), guessed);
                     for part in want::parts(connection, &want.title.id)? {
@@ -8460,7 +8460,7 @@ mod tests {
                 };
                 let picked = want::Picked {
                     media_path_id: Some(MediaPathId::new("vault")),
-                    tags: Vec::new(),
+                    ..want::Picked::default()
                 };
                 let (placeable, adopts) = (want::all_placeable(), want::adopts_nothing());
                 want::add_picked(

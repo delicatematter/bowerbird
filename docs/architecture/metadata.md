@@ -267,11 +267,11 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Because:** TMDB lists dozens per film, mostly other scripts and case variants. Release names use Latin script, so the rest never match and only make every answer bigger.
 **Revisit if:** Trackers whose release names use another script are added.
 
-### A show's type is Tags and a suggested Tag, nothing more
-**Chose:** TMDB's `type` becomes a Show type and one Classifier Tag. `metadata_lookup` suggests `daily` for talk and news shows, and `anime` when a genre or keyword says Anime. Nothing applies either one, and the Classifier never gives them. Tags a person gave survive a match, an adoption and a refresh.
-**Over:** tagging `daily` or `anime` on a match; a miniseries without season folders; suggesting the Tag in `metadata_search`.
-**Because:** these Tags change how a show is searched, and many shows a source calls Anime are released as `S01E01`. What a person chose is never changed behind them. TMDB's search answers carry no `type`, so `metadata_search` would need one more request per result.
-**Revisit if:** talk shows without `daily` keep missing Releases named by air date. The worker could then raise a Warning that offers the Tag.
+### A show's type is Tags, nothing more
+**Chose:** TMDB's `type` becomes a Show type, which the built-in Tag rules read. They tag a talk or news show `daily`, and a show whose genre or keyword says Anime `anime`.
+**Over:** only suggesting the two when a person adds a show; a miniseries without season folders.
+**Because:** a rule reaches the shows already in the Library, and a person can see it, take the Tag off or turn the rules off.
+**Revisit if:** shows a source calls Anime but releases as `S01E01` are found less often with the Tag.
 
 ### TheTVDB's genres are taken as given
 **Chose:** its genre names become genre Tags unmapped.

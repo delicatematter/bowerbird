@@ -22,7 +22,7 @@ impl Rewritten {
 
 pub(crate) fn rewrite(connection: &Connection) -> Result<Rewritten, StoreError> {
     // `added` even over `removed`: the Kind said it, and a person's Tag outlasts a refresh,
-    // whose Classifier no longer gives `daily` or `anime` from the Kind.
+    // whose Tag rules do not give `daily` or `anime` from the Kind.
     let title = |kind: &str, tag: &str| {
         connection.execute(
             "UPDATE title SET body = json_set(body, '$.kind', 'show', ?2, 'added')
@@ -164,6 +164,9 @@ mod tests {
             first_file_id: None,
             flags: std::collections::BTreeMap::new(),
             language_names: Vec::new(),
+            facts: None,
+            tag_rules: BTreeMap::new(),
+            tags_held: false,
         };
         want::write_title(&connection, &today).unwrap();
         connection

@@ -1045,6 +1045,7 @@ async fn a_newer_build_reads_every_kept_row() {
             "profile/4k-web",
             "profile/any",
             "profile/kept-hd",
+            "tag_rule_set/built-in",
             "tracker/alpha",
             "tracker/example",
         ],

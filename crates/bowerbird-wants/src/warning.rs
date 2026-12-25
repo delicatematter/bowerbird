@@ -1914,7 +1914,7 @@ fn ask_for_parts(
         connection,
         input,
         Some(title.id.clone()),
-        &[],
+        &want::Picked::default(),
         // `want::remove_title` closes a Title's `file_gone` and `file_incomplete`
         // Warnings, so no answer brings a removed Title back: nothing kept to adopt.
         &want::adopts_nothing(),

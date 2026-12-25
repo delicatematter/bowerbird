@@ -130,7 +130,7 @@ fn has_tag(tags: &Value, tag: &str) -> bool {
 }
 
 #[tokio::test]
-async fn a_talk_show_is_tagged_and_suggests_daily_without_taking_it() {
+async fn a_talk_show_is_tagged_talk_show_and_daily() {
     let bowerbird = surface().await;
     let preview = bowerbird.lookup(9400004).await;
     assert!(
@@ -138,7 +138,7 @@ async fn a_talk_show_is_tagged_and_suggests_daily_without_taking_it() {
         "{}",
         preview["tags"]
     );
-    assert_eq!(preview["suggested_tags"], json!(["daily"]));
+    assert!(has_tag(&preview["tags"], "daily"), "{}", preview["tags"]);
     assert_eq!(preview["title"]["facts"]["show_type"], "talk_show");
 
     let (title, _) = bowerbird.matched("Nightly with Orla Penn", 9400004).await;
@@ -146,7 +146,7 @@ async fn a_talk_show_is_tagged_and_suggests_daily_without_taking_it() {
     assert_eq!(title["kind"], "show", "the Kind asked for wins");
     assert_eq!(title["show_type"], "talk_show");
     assert!(has_tag(&title["tags"], "talk-show"), "{}", title["tags"]);
-    assert!(!has_tag(&title["tags"], "daily"), "only suggested");
+    assert!(has_tag(&title["tags"], "daily"), "{}", title["tags"]);
 
     let refreshed = bowerbird
         .call("title_refresh", json!({"title_id": title["id"]}))
@@ -169,7 +169,6 @@ async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
         "{}",
         preview["tags"]
     );
-    assert_eq!(preview["suggested_tags"], json!([]));
 
     let (title, parts) = bowerbird.matched("Cold Reactor", 9400005).await;
     assert!(
@@ -202,7 +201,6 @@ async fn a_scripted_show_has_no_type_tag() {
     ] {
         assert!(!has_tag(tags, tag), "{tag} in {tags}");
     }
-    assert_eq!(compass["suggested_tags"], json!([]));
 }
 
 /// `metadata_lookup` takes metadata_search's ids as title_create does, as well as flat.
@@ -220,19 +218,18 @@ async fn metadata_lookup_takes_ids_as_title_create_does() {
     assert_eq!(nested, flat);
 }
 
-/// A Title Bowerbird has shows its stored Tags, so the add dialog sees `daily` taken.
+/// A Title Bowerbird has shows its stored Tags, a person's too.
 #[tokio::test]
 async fn metadata_lookup_shows_a_known_titles_stored_tags() {
     let bowerbird = surface().await;
     let add = json!({"kind": "show", "name": "Nightly with Orla Penn",
-                     "ids": {"tmdb_id": 9400004}, "profile_id": "1080p-compressed", "tags": ["daily"]});
+                     "ids": {"tmdb_id": 9400004}, "profile_id": "1080p-compressed", "tags": ["late"]});
     let want = bowerbird.call("title_create", add).await;
     bowerbird
         .call("title_refresh", json!({"title_id": want["title"]["id"]}))
         .await;
     let preview = bowerbird.lookup(9400004).await;
-    assert!(has_tag(&preview["tags"], "daily"), "{}", preview["tags"]);
-    assert_eq!(preview["suggested_tags"], json!([]));
+    assert!(has_tag(&preview["tags"], "late"), "{}", preview["tags"]);
 }
 
 /// Without a key, the hint names what to save, for an agent that cannot see the page.

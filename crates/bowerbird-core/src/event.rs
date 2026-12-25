@@ -102,7 +102,7 @@ pub enum Event {
         title: Title,
         tag: Tag,
     },
-    /// A person or agent took the Tag away; the Classifier does not bring it back.
+    /// A person or agent took the Tag away; no Tag rule brings it back.
     TagRemoved {
         /// The Caller, as `Caller` displays.
         by: String,

@@ -88,7 +88,7 @@ async fn a_download_is_saved_in_the_folder_of_its_titles_media_path() {
     }
 }
 
-/// A film the source calls a family one, which the Classifier tags `kids`, or a drama.
+/// A film the source calls a family one, which the built-in rules tag `kids`, or a drama.
 pub(crate) fn film(at: usize, genre: &str) -> TitleMetadata {
     let (name, year) = FILMS[at];
     TitleMetadata {
@@ -142,13 +142,7 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
     let none = json!([]);
     for (at, (case, tags, removed, media_path, folder)) in [
         ("a Tag added", &kids, &none, "kids", "on-kids"),
-        (
-            "the Classifier's taken off",
-            &none,
-            &kids,
-            "films",
-            "on-films",
-        ),
+        ("the rules' taken off", &none, &kids, "films", "on-films"),
         ("a Tag saved at the fetch", &none, &none, "films", "on-kids"),
     ]
     .into_iter()

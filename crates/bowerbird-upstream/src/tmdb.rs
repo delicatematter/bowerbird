@@ -89,7 +89,7 @@ pub struct Show {
     pub show_type: Option<String>,
 }
 
-/// What the Classifier reads, as both a film and a show carry it.
+/// What Tag rules read, as both a film and a show carry it.
 #[derive(Debug, Default, Deserialize)]
 pub struct About {
     #[serde(default)]

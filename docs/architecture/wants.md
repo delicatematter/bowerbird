@@ -229,7 +229,7 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 ### Removed Kinds are rewritten in SQL at open, read as show in the log
 **Chose:** each open turns a Title of the removed Kind `daily_show` or `anime` into `show` with the Tag `daily` or `anime` as `added` (over `removed` too), and the same Kinds in `match_attempt`'s candidates into `show`. The log keeps what it logged: every Event read takes such a Title in `title`, `want.title` or `warning.title` as `show` with the Tag.
 **Over:** an alias on `Kind`; rewriting the log; the rule in config.md, [A removed key or a renamed kind is rewritten once, before load](config.md#a-removed-key-or-a-renamed-kind-is-rewritten-once-before-load).
-**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias would also let every input take the old words again. The log is history, so it is read, not rewritten ([store.md](store.md#cancelled-is-rewritten-as-canceled-at-open-the-log-too) says why that rename differs). The Tag is `added` because the Classifier no longer gives it from the Kind.
+**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias would also let every input take the old words again. The log is history, so it is read, not rewritten ([store.md](store.md#cancelled-is-rewritten-as-canceled-at-open-the-log-too) says why that rename differs). The Tag is `added` because no Tag rule gives it from the Kind.
 **Revisit if:** no kept store or Event log can still hold the removed Kinds.
 
 ### An older store's Titles get their one Want at open

@@ -95,7 +95,7 @@ pub struct Title {
     /// Several of the metadata source's Titles fit its name and the source's first does not
     /// settle it: nothing matches it on its own until someone picks one.
     pub needs_pick: bool,
-    /// The Classifier's, with what people added and without what they removed.
+    /// The Tag rules', with what people added and without what they removed.
     pub tags: Vec<Tag>,
     /// See ShowType; as of the last match or refresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -256,21 +256,15 @@ mod tests {
     use super::{
         Kind, Numbering, comparable, comparable_without_year, name_and_year, split_qualifier,
     };
-    use crate::plugin::TitleFacts;
-    use crate::tag::{Tag, classify};
+    use crate::tag::Tag;
 
     #[test]
     fn numbering_follows_the_tags_not_the_kind() {
-        let classified = |kind| {
-            let tags: Vec<Tag> = classify(kind, Some(2020), &TitleFacts::default())
-                .into_iter()
-                .collect();
-            Numbering::of(kind, &tags)
-        };
-        assert_eq!(classified(Kind::Show), Numbering::Seasons);
-        assert_eq!(classified(Kind::Film), Numbering::Seasons);
-
         let tags = |words: &[&str]| words.iter().filter_map(|w| Tag::new(w)).collect::<Vec<_>>();
+        assert_eq!(
+            Numbering::of(Kind::Show, &tags(&["show"])),
+            Numbering::Seasons
+        );
         assert_eq!(
             Numbering::of(Kind::Show, &tags(&["anime", "daily"])),
             Numbering::AirDate

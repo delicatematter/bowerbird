@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use crate::{Field, NO_SUCH_SETTING, Prepared, SavedSettings};
 use bowerbird_core::config::ChangedValue;
-use bowerbird_core::id::ConfigItemId;
+use bowerbird_core::id::{ConfigItemId, MediaPathId, TitleId};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Operation, OperationError, Registry, RegistryError,
+    CallContext, Caller, ErrorKind, Kind, Operation, OperationError, Registry, RegistryError, Tag,
 };
 use bowerbird_secrets::{Plaintext, SecretName};
 use schemars::JsonSchema;
@@ -55,6 +55,10 @@ pub struct JointSave {
     pub plan: bool,
     /// Its searches and replacements are to start.
     pub search: bool,
+    /// Its Tag rules are to run over every Title now.
+    pub retag: bool,
+    /// Their Titles are to move to their new Media paths.
+    pub move_titles: bool,
 }
 
 /// What a [`JointCheck`] says of a save.
@@ -71,6 +75,10 @@ pub struct Joint {
     pub replacements: Vec<LikelyReplacement>,
     /// For a plan: [`SettingsSaveOutput::unknown`].
     pub unknown: u32,
+    /// [`SettingsSaveOutput::tag_changes`].
+    pub tag_changes: Vec<TagChange>,
+    /// [`SettingsSaveOutput::without_facts`].
+    pub without_facts: u32,
     /// Run once the save is written; never for a plan or a refused save.
     pub then: Vec<Pin<Box<dyn Future<Output = ()> + Send>>>,
 }
@@ -261,6 +269,16 @@ pub struct SettingsSaveInput {
     /// Start what the plan counts, its searches and replacements: only a person may.
     #[serde(default)]
     pub search: bool,
+    /// Run the Tag rules over every Title once saved, also those saved before.
+    ///
+    /// Without it the Titles there are keep their Tags until a save with it: only new ones take
+    /// the change. With `plan` and nothing else, `tag_changes` lists the Titles that keep Tags
+    /// from older rules.
+    #[serde(default)]
+    pub retag: bool,
+    /// With `retag`: move each Title in `tag_changes` with files to its new Media path.
+    #[serde(default)]
+    pub move_titles: bool,
 }
 
 /// Why one value was refused: a setting, a Config item's field or a Secret.
@@ -317,6 +335,32 @@ pub struct LikelyReplacement {
     pub searched_at: String,
 }
 
+/// A Title whose Tags the Tag rules change.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct TagChange {
+    pub title_id: TitleId,
+    pub kind: Kind,
+    pub name: String,
+    pub year: Option<u16>,
+    pub before: Vec<Tag>,
+    pub after: Vec<Tag>,
+    pub media_path: MediaPathShift,
+}
+
+/// Where a Title's files are, or its next would go, and where its new Tags send them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct MediaPathShift {
+    /// Null when no Media path takes it.
+    pub from: Option<MediaPathId>,
+    /// The same as `from` when its new Tags change nothing.
+    pub to: Option<MediaPathId>,
+    /// It has files in `from`: they move only with `move_titles`.
+    pub has_files: bool,
+    /// With `move_titles`: why its files stay in `from`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+}
+
 /// With `plan` nothing is written: each field tells what the save would do.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SettingsSaveOutput {
@@ -359,6 +403,13 @@ pub struct SettingsSaveOutput {
     /// Running Downloads its Profiles rule out, each replaced once another that fits is found.
     #[serde(skip_serializing_if = "is_zero")]
     pub ruled_out: u32,
+    /// The Titles whose Tags its Tag rules change: for a plan, and with `retag`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tag_changes: Vec<TagChange>,
+    /// Titles the Tag rules cannot read yet, and so not in `tag_changes`. Each is looked up by
+    /// itself, within a day or so.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub without_facts: u32,
 }
 
 fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String> {
@@ -534,7 +585,13 @@ impl Operation for SettingsSave {
         let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());
         let (mut searches, mut unknown) = (0_u32, 0_u32);
         let mut replacements = Vec::new();
-        if prepared.is_some() || !input.config.is_empty() || !setting.is_empty() {
+        let (mut tag_changes, mut without_facts) = (Vec::new(), 0_u32);
+        if prepared.is_some()
+            || !input.config.is_empty()
+            || !setting.is_empty()
+            || input.retag
+            || input.move_titles
+        {
             let after = prepared.as_ref().map_or(&view.values, Prepared::values);
             let save = JointSave {
                 before: view.values.clone(),
@@ -545,6 +602,8 @@ impl Operation for SettingsSave {
                 caller: context.caller.clone(),
                 plan: input.plan,
                 search: input.search,
+                retag: input.retag,
+                move_titles: input.move_titles,
             };
             for joint in joints {
                 let Joint {
@@ -553,11 +612,15 @@ impl Operation for SettingsSave {
                     searches: queues,
                     replacements: replaces,
                     unknown: unsearched,
+                    tag_changes: retagged,
+                    without_facts: unread,
                     then: after,
                 } = joint(save.clone()).await?;
                 searches = searches.saturating_add(queues);
                 replacements.extend(replaces);
                 unknown = unknown.saturating_add(unsearched);
+                tag_changes.extend(retagged);
+                without_facts = without_facts.saturating_add(unread);
                 then.extend(after);
                 for refusal in refused {
                     let item = refusal
@@ -626,6 +689,8 @@ impl Operation for SettingsSave {
             replacements,
             unknown,
             ruled_out: if counted { ruled_out } else { 0 },
+            tag_changes: if counted { tag_changes } else { Vec::new() },
+            without_facts: if counted { without_facts } else { 0 },
         })
     }
 }

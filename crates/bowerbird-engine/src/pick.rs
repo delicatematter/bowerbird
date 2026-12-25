@@ -2,7 +2,7 @@
 //! and takes one Release in place of the one Bowerbird would choose. The pick starts its
 //! Job at Fetch, as if Decide had chosen it: there is no second way to choose.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,6 +12,7 @@ use bowerbird_core::plugin::{EpisodeOrder, NameChecks, PartMetadata, ReleaseDate
 use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::store::Store;
 use bowerbird_core::store::StoreError;
+use bowerbird_core::tag_rule::{evaluate, shown};
 use bowerbird_core::{
     Caller, Comparison, ErrorKind, ExternalIds, Kind, Languages, OperationError, Part, PartNumber,
     PartState, Quality, Release, SearchTerms, Size, Tag, Title, date, languages_words,
@@ -161,7 +162,7 @@ pub struct TitleListReleasesInput {
     /// For one not added. `daily` searches by air date.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// For one not added: the Classifier's, taken off.
+    /// For one not added: the Tag rules', taken off.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
     /// Required for a show: it is listed one season, or one episode, at a time.
@@ -1311,14 +1312,14 @@ impl Engine {
                     engine.pick(title_id, name, &caller).await.map(|_| ())
                 })
             }),
-            classified: Arc::new(move |kind, ids| {
+            described: Arc::new(move |kind, ids| {
                 let engine = classifying.clone();
                 Box::pin(async move {
-                    match engine.classified(kind, &ids).await {
-                        Ok(tags) => tags,
+                    match engine.described(kind, &ids).await {
+                        Ok(metadata) => metadata,
                         Err(error) => {
-                            tracing::warn!(%error, "could not read the Classifier's Tags");
-                            BTreeSet::new()
+                            tracing::warn!(%error, "could not read what gives a Title its Tags");
+                            None
                         }
                     }
                 })
@@ -1326,28 +1327,23 @@ impl Engine {
         }
     }
 
-    async fn classified(
+    async fn described(
         &self,
         kind: Kind,
         ids: &ExternalIds,
-    ) -> Result<BTreeSet<Tag>, OperationError> {
+    ) -> Result<want::Described, OperationError> {
         let Some(library) = self.inner.library_config.library() else {
-            return Ok(BTreeSet::new());
+            return Ok(None);
         };
         let mode = self.inner.mode;
         let any = move |c: &mut rusqlite::Connection| {
             media_path_storage::any_read_only(c, &library, mode)
         };
         if ids.is_empty() || !self.inner.store.call(any).await? {
-            return Ok(BTreeSet::new());
+            return Ok(None);
         }
         let source = self.inner.plugins.metadata_source.as_ref();
-        let title = source.lookup(kind, ids).await?;
-        Ok(bowerbird_core::tag::classify(
-            title.kind,
-            title.year,
-            &title.facts,
-        ))
+        Ok(Some(Box::new(source.lookup(kind, ids).await?)))
     }
 
     /// Refuses a name no Tracker lists now for the Title while others a pick may take are
@@ -1566,21 +1562,23 @@ impl Engine {
         asked: impl Fn(&PartMetadata) -> bool,
     ) -> Result<Subject, OperationError> {
         let known_ids = ids.clone();
-        let known = self
+        let (known, rule_sets) = self
             .inner
             .store
-            .call(move |c| want::title_of_ids(c, kind, &known_ids))
+            .call(move |c| {
+                let known = want::title_of_ids(c, kind, &known_ids)?;
+                Ok((known, bowerbird_wants::tag::rule_sets(c)?))
+            })
             .await?;
         if let Some(title_id) = known {
             return self.stored(title_id).await;
         }
         let source = self.inner.plugins.metadata_source.as_ref();
         let metadata = source.lookup(kind, ids).await?;
-        let mut all_tags: Vec<Tag> =
-            bowerbird_core::tag::classify(metadata.kind, metadata.year, &metadata.facts)
-                .into_iter()
-                .filter(|tag| !tags_removed.contains(tag))
-                .collect();
+        let mut all_tags: Vec<Tag> = shown(&evaluate(&(&metadata).into(), &rule_sets))
+            .filter(|tag| !tags_removed.contains(tag))
+            .cloned()
+            .collect();
         for tag in tags {
             if !all_tags.contains(tag) {
                 all_tags.push(tag.clone());

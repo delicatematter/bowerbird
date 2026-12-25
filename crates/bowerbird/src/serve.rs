@@ -1116,6 +1116,10 @@ pub(crate) mod tests {
         let jellyfin =
             json!({"url": "http://jellyfin.test:8096", "api_key": "jellyfin_sink.made-up.api_key"});
         let plex = json!({"url": "http://plex.test:32400", "token": "plex_server.made-up.token"});
+        let rules = |genre: &str| {
+            json!({"name": "My rules", "rules": [{"name": "r", "add": ["x"],
+                "conditions": [{"fact": "genre", "test": "is", "values": [genre]}]}]})
+        };
         let with = |item: &serde_json::Value, key: &str, value: serde_json::Value| {
             let mut item = item.clone();
             item[key] = value;
@@ -1189,6 +1193,19 @@ pub(crate) mod tests {
                     item: tracker,
                     secrets: json!({"tracker.made-up.username": "x", "tracker.made-up.password": "x"}),
                     field: "password",
+                    typed: TYPED.to_owned(),
+                },
+            ),
+            (
+                "tag_rule_set",
+                KindCase {
+                    edit: rules("Reality"),
+                    // Text where a year goes.
+                    mistake: json!({"name": "My rules", "rules": [{"name": "r", "add": ["x"],
+                        "conditions": [{"fact": "year", "test": "is", "values": [TYPED]}]}]}),
+                    item: rules("News"),
+                    secrets: json!({}),
+                    field: "rules.0.conditions.0.values.0",
                     typed: TYPED.to_owned(),
                 },
             ),

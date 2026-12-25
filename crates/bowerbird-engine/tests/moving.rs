@@ -631,6 +631,23 @@ async fn a_title_with_no_file_changes_its_media_path_alone() {
     }
 }
 
+/// What a save of Tag rules asks: a plan queues nothing, and one that cannot move holds up no
+/// other.
+#[tokio::test]
+async fn titles_move_in_bulk_and_each_refusal_says_why() {
+    let lib = lib(Arc::new(FilePlacer)).await;
+    let gone = TitleId::generate();
+    let moves = [&gone, &lib.title].map(|id| (id.clone(), MediaPathId::new("archive")));
+    for plan in [true, false] {
+        let refused = lib.engine.move_titles(&moves, "user_1".into(), plan).await;
+        let refused: Vec<TitleId> = refused.unwrap().into_keys().collect();
+        assert_eq!(refused, std::slice::from_ref(&gone), "plan {plan}");
+        lib.engine.run_tasks().await;
+        let at = if plan { "films" } else { "archive" };
+        assert_eq!(lib.placed().await.0, at, "plan {plan}");
+    }
+}
+
 /// A file added to the folder after the plan: the apply carrying the plan's files
 /// refuses and moves nothing.
 #[tokio::test]

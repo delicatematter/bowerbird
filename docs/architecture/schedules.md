@@ -108,6 +108,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 | a show with an episode airing within 7 days | none: every run |
 | any other show with more to come | a week |
 | a film not out yet | a day |
+| one an older build stored without the facts Tag rules read | none: once, at the next run |
 
 An open Want does not make lookups more frequent.
 **Over:** daily for every open Want's show and unreleased film, and weekly for an ended show; weekly for a show in mid-season too.

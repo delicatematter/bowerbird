@@ -167,9 +167,9 @@ pub struct OrderedEpisode {
     pub number: u32,
 }
 
-/// What the source says a Title is, as it words it. The Classifier reads genres, keywords,
-/// `original_language` and `show_type`, never studios or countries; search ranks by
+/// What the source says a Title is, as it words it. Tag rules read it; search ranks by
 /// `votes`.
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default)]
@@ -263,7 +263,7 @@ impl schemars::JsonSchema for Rating {
 }
 
 text_enum! {
-    /// What sort of show the source says a show is. Tags only, apart from `tag::suggested`:
+    /// What sort of show the source says a show is. Tags only:
     /// a miniseries is placed and numbered like any show.
     pub enum ShowType ("show type") {
         Scripted = "scripted",
@@ -272,20 +272,6 @@ text_enum! {
         News = "news",
         Reality = "reality",
         Documentary = "documentary",
-    }
-}
-
-impl ShowType {
-    /// The Classifier's Tag for it: none for a scripted show, the common case.
-    pub fn tag(self) -> Option<&'static str> {
-        match self {
-            Self::Miniseries => Some("miniseries"),
-            Self::TalkShow => Some("talk-show"),
-            Self::News => Some("news"),
-            Self::Reality => Some("reality"),
-            Self::Documentary => Some("documentary"),
-            Self::Scripted => None,
-        }
     }
 }
 

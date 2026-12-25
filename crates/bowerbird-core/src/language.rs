@@ -287,6 +287,8 @@ pub fn language_words(language: Language) -> String {
 mod tests {
     use bowerbird_upstream::metadata_types::language::CODES;
 
+    use crate::tag_rule::{Known, TagRuleSet, evaluate, shown};
+
     use super::*;
     use crate::tag::Tag;
 
@@ -318,9 +320,14 @@ mod tests {
                     original_language: Some(two.into()),
                     ..crate::plugin::TitleFacts::default()
                 };
-                let tags: Vec<Tag> = crate::tag::classify(crate::Kind::Show, None, &facts)
-                    .into_iter()
-                    .collect();
+                let title = Known {
+                    kind: crate::Kind::Show,
+                    year: None,
+                    status: None,
+                    facts: Some(&facts),
+                };
+                let given = evaluate(&title, &TagRuleSet::built_in_alone());
+                let tags: Vec<Tag> = shown(&given).cloned().collect();
                 assert_eq!(Languages::own(&tags), [language], "{code}");
             }
         }

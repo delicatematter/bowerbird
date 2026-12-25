@@ -300,7 +300,7 @@ async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
     }
 }
 
-/// Add lists, and refuses a pick, as the Title would be written: without a Tag of the Classifier's
+/// Add lists, and refuses a pick, as the Title would be written: without a Tag of the rules'
 /// taken off there. The film's own language is read from its Tags.
 #[tokio::test(start_paused = true)]
 async fn a_tag_taken_off_in_add_judges_no_release() {
@@ -409,7 +409,7 @@ async fn a_pick_wins_over_the_search_its_add_started() {
                 take(want_id, name, caller).await
             })
         }),
-        classified: real.classified.clone(),
+        described: real.described.clone(),
     };
     let registry = h.registry_picking(&h.profiles, &h.engine, &pick_of);
     let input = json!({

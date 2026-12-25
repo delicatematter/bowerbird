@@ -75,8 +75,7 @@ pub struct TitleListTagsInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListTagsOutput {
-    /// By Tag, removed ones too: `origin` says which came from the Classifier and which a
-    /// person added or removed.
+    /// By Tag, those taken away too, each with where it came from.
     pub tags: Vec<TitleTag>,
 }
 
@@ -86,8 +85,8 @@ pub struct TitleListTags {
 
 impl Operation for TitleListTags {
     const NAME: &'static str = "title_list_tags";
-    const DESCRIPTION: &'static str = "A Title's Tags with where each came from: the Classifier, \
-        or who added or removed it.";
+    const DESCRIPTION: &'static str = "A Title's Tags with where each came from: the Tag rules \
+        that gave it or took it away, or a person who added or removed it.";
     const READ_ONLY: bool = true;
     type Input = TitleListTagsInput;
     type Output = TitleListTagsOutput;

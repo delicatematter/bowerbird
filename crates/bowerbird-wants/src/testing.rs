@@ -73,7 +73,7 @@ pub fn no_picks() -> crate::want::PickOf {
     crate::want::PickOf {
         listed: Arc::new(|_| refused()),
         take: Arc::new(|_, _, _| refused()),
-        classified: Arc::new(|_, _| Box::pin(async { std::collections::BTreeSet::new() })),
+        described: Arc::new(|_, _| Box::pin(async { None })),
     }
 }
 

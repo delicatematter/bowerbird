@@ -192,7 +192,7 @@ export function missedLines(want: WantDetail, parts: Part[]): ReactNode[] {
   });
 }
 
-/** A Title's Tags in order, the Classifier's first, then those people added; `film` or `show` cannot be removed. */
+/** A Title's Tags in order, the Tag rules' first, then those people added; `film` or `show` cannot be removed. */
 export function useTagOrder(title: Title): { ordered: string[]; fixed: string[] } {
   const origins = useLoad(
     `title_list_tags:${title.id}:${title.tags.join(",")}`,
@@ -204,11 +204,11 @@ export function useTagOrder(title: Title): { ordered: string[]; fixed: string[] 
   if (origins.status === "ready")
     lastOrigins.current = {
       titleId: title.id,
-      derived: new Set(origins.value.tags.filter((tag) => tag.origin === "classifier").map((tag) => tag.tag)),
+      derived: new Set(origins.value.tags.filter((tag) => (tag.origin === "rule" && tag.shown) || tag.origin === "classifier").map((tag) => tag.tag)),
     };
   const derived = lastOrigins.current?.titleId === title.id ? lastOrigins.current.derived : null;
   return {
-    // The Classifier's in place when one is added.
+    // The Tag rules' in place when one is added.
     ordered: derived ? [...title.tags.filter((tag) => derived.has(tag)), ...title.tags.filter((tag) => !derived.has(tag))] : title.tags,
     // The kind badge says it already; removed, it would stay gone through every refresh
     // and the Media path holding it would lose the Title.

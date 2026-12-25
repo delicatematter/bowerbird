@@ -47,3 +47,11 @@ CREATE TABLE IF NOT EXISTS watched (
     title_id TEXT PRIMARY KEY REFERENCES title (id) ON DELETE CASCADE,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
+
+-- The Tag rule sets, so a match or refresh reads them in its own transaction. Config owns
+-- them: a save writes the row with the file, and each start replaces the table. `body` is a
+-- `TagRuleSet`.
+CREATE TABLE IF NOT EXISTS tag_rule_set (
+    id TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;

@@ -367,32 +367,51 @@ A renamed file found under its new name shows the disk is there. So does a new f
 
 ## Tags
 
-### The Classifier is a pure function in core
-**Chose:** `tag::classify(kind, year, &TitleFacts)`, called by the wants crate at insert (Kind and decade only), match and refresh.
-**Over:** a plugin point; an Adapter.
-**Because:** the wants crate writes Titles and cannot depend on the library crate. The rules are a table over metadata words, tested in one place.
-**Revisit if:** people want their own Tag rules; then an Adapter over `TitleFacts`.
+### Every Tag Bowerbird gives comes from a Tag rule
+**Chose:** a Tag rule set is a Config item, `tag_rule_set`. `tag_rule::evaluate` is a pure function that runs the enabled sets in order. What Bowerbird tags by itself is the set `TagRuleSet::built_in`. The `TitleRecord` keeps the source's facts, so a save plans and applies its rules with no lookup.
+**Over:** a fixed Classifier in code, with rules after it; an Adapter over `TitleFacts`; asking the source again for each Title at a save.
+**Because:** a person can read each rule behind a Tag and turn the built-in ones off. A list of conditions can be drawn, checked by field and shared as a file. A save over a whole Library spends no metadata call.
+**Revisit if:** people need a rule the conditions cannot say.
 
-### Tags remember who set them
-**Chose:** the `TitleRecord` maps each Tag to its origin. A refresh replaces only the `classifier` ones, and `removed` hides a Tag the Classifier would give.
-**Over:** a plain list of Tags; recomputing from metadata minus a stored blacklist.
-**Because:** a person's correction must outlast every refresh, and one origin per Tag answers "who said so" without a second structure.
+### The store holds a copy of the rule sets
+**Chose:** table `tag_rule_set`. A save writes it in the same transaction as the file, and each start replaces it from Config. A match or refresh reads it in its own transaction.
+**Over:** passing the sets through every function that matches, refreshes or merges a Title.
+**Because:** `fill_in` runs deep inside the wants crate, from a match, a refresh and a merge. A copy written with the file cannot differ from it.
+**Revisit if:** something else in Config has to reach `fill_in`.
+
+### The built-in rule set is not a seeded item
+**Chose:** each start writes this build's rules over its file and keeps `enabled`. `tag_rules_save` refuses a save of anything else.
+**Over:** a set placed once and then a person's own, as a shipped Adapter is; versions a person takes or ignores.
+**Because:** nobody watches for an update to take, and an edited set could take none. A person's own set runs after it and overrides it.
+**Revisit if:** people want to change one rule of it.
+
+### A save for new Titles only holds the Tags of the rest
+**Chose:** `tag::hold` marks each matched Title `tags_held`. A refresh then keeps its Tags and stores its new facts, and `tag::retag` ends the hold. The first start with rule sets holds too, since `anime` and `daily` change how a show is searched.
+**Over:** new rules at each Title's next refresh; a copy of the older rules for the Titles that keep them.
+**Because:** a person who chose new Titles only would see the others change one by one over the following months.
+**Revisit if:** held Titles are left behind for good by people who never open the rules.
+
+### Tags remember what gave them
+**Chose:** the `TitleRecord` maps each Tag to its origin, and in `tag_rules` to the rules that gave it and the one that took it away. A refresh replaces all but a person's. `removed` hides a Tag a rule would give.
+**Over:** a plain list of Tags; working the rules out again on each read.
+**Because:** a person's correction must outlast every refresh. A held Title's Tags come from rules that may be gone.
 **Revisit if:** Tags need history.
 
 ### Tags say what a Title is, not where it comes from or who made it
-**Chose:** the Classifier tags no country, studio or network. Tags stored before that go at the Title's next refresh.
-**Over:** keeping them; showing them apart; filtering stored ones where Tags are read.
-**Because:** beside `documentary` or `standup`, `us` and a studio name read as noise. A stored Tag does not say which fact gave it, so a reader cannot filter them.
-**Revisit if:** someone wants a Media path or a Tracker for one network or country; then a field over the facts, not Tags.
+**Chose:** no built-in rule tags a country, studio or network. A person's rule can.
+**Over:** showing them apart.
+**Because:** beside `documentary` or `standup`, `us` and a studio name read as noise.
+**Revisit if:** many people write a Tag rule for the same network or country.
 
 ### A field a Title gains from the source fills at its next refresh
 **Chose:** a new `TitleRecord` field the source serves, such as `genre`, is empty on stored Titles until their next match or refresh. A released film, or a show whose Want is done with `future` off, is refreshed only when a person asks.
 **Over:** filling it at open; a lookup per stored Title.
 **Because:** stored records only grow, and a read must take the old shape as it is. A lookup per Title would spend a metadata call on each.
-**Revisit if:** a field must be there for every Title at once, such as one a rule reads.
+**Except:** `facts`, which Tag rules read. `refreshed_titles` makes each Title without them due once, at the pace of the other refreshes.
+**Revisit if:** a field must be there for every Title at once.
 
 ### A Tag a person adds holds at most 40 characters, checked only where it is added
-**Chose:** `title_update` and `title_create` refuse a Tag over 40 characters in its saved form. Reading a Tag, an Import's labels and the Classifier are not limited. One case file, `tag_forms.json`, holds the page's `tagOf` and limit to Rust's.
+**Chose:** `title_update` and `title_create` refuse a Tag over 40 characters in its saved form. Reading a Tag, an Import's labels and a fact a rule adds are not limited. One case file, `tag_forms.json`, holds the page's `tagOf` and limit to Rust's.
 **Over:** the limit inside `Tag::new`; the page sending what was typed and showing the saved form after.
 **Because:** a check on read would stop a stored longer Tag from decoding, and an Import refusing a label would drop the item. Showing the saved form before Add is the only way a person sees the rewrite in time, and asking the server on every key costs a round trip per key. The case file catches a difference only where it holds a case, so each place JavaScript and Rust differ gets one (a final `Σ`).
-**Revisit if:** a longer Tag from an Import or the Classifier is a problem in practice, or the page's form and the saved one differ for a Tag in use.
+**Revisit if:** a longer Tag from an Import or a fact is a problem in practice, or the page's form and the saved one differ for a Tag in use.
