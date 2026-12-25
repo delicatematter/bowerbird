@@ -19,7 +19,8 @@ use bowerbird_core::{DecidedBy, FileComparison, Library};
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
-use bowerbird_library::{file_longer, in_flight, media_file};
+use bowerbird_library::media_file::{self, MediaFile};
+use bowerbird_library::{file_longer, in_flight};
 use bowerbird_profiles::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
@@ -2081,11 +2082,35 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
     Ok(seeding)
 }
 
+/// The Parts of the Title that ever had a file from `release`, replaced and gone files included.
+pub(crate) fn placed_from(
+    connection: &Connection,
+    title_id: &TitleId,
+    release: &Release,
+) -> Result<HashSet<PartId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT media_file.id, media_file.body FROM media_file
+         JOIN part ON part.id = media_file.part_id WHERE part.title_id = ?1",
+    )?;
+    let rows = statement.query_map([title_id], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut placed = HashSet::new();
+    for row in rows {
+        let (id, body) = row?;
+        let file: MediaFile = record::decode("media_file", &id, &body)?;
+        if PlacedFrom::of(&file).is_some_and(|from| from.is(release)) {
+            placed.insert(file.part_id);
+        }
+    }
+    Ok(placed)
+}
+
 /// The Release of each finished Download the client still has for the Title.
 pub(crate) fn in_client(
     connection: &Connection,
     title_id: &TitleId,
-) -> Result<Vec<PlacedFrom>, StoreError> {
+) -> Result<Vec<(ClientDownloadId, Release)>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, body FROM job WHERE title_id = ?1
              AND (json_extract(body, '$.seeding_since') IS NOT NULL
@@ -2115,13 +2140,7 @@ pub(crate) fn in_client(
                 .map(|out| out.client_download_id)
         };
         if let Some(download) = own.or_else(out) {
-            releases.push(PlacedFrom {
-                info_hash: (release.info_hash).or_else(|| download.as_str().parse().ok()),
-                name: release.name,
-                indexer_id: Some(release.indexer_id),
-                site_id: release.site_id,
-                bytes: release.bytes,
-            });
+            releases.push((download, release));
         }
     }
     Ok(releases)
@@ -3771,10 +3790,14 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            let hashes: Vec<Option<&str>> = (releases.iter())
-                .map(|from| from.info_hash.as_ref().map(InfoHash::as_str))
+            let hashes: Vec<Option<InfoHash>> = (releases.into_iter())
+                .map(|kept| PlacedFrom::in_client(kept).info_hash)
                 .collect();
-            let known: &[Option<&str>] = if expected { &[Some(hash)] } else { &[] };
+            let known: &[Option<InfoHash>] = if expected {
+                &[Some(hash.parse().unwrap())]
+            } else {
+                &[]
+            };
             assert_eq!(hashes, known, "{case}");
         }
     }

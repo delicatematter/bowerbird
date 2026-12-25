@@ -968,7 +968,7 @@ impl PackParts {
     /// Judged per episode, for every episode it would serve, not the Job's alone: a pack
     /// is taken when some season has more than one episode it would fill or better, and it
     /// brings every such episode, of any season; the rest keep their files. One `in_client`
-    /// is also taken for a single missing episode. `why` is the refusal, or what it fills.
+    /// is also taken for any missing episode. `why` is the refusal, or what it fills.
     /// Its Comparisons name only its Job's Parts: taken, those it takes; refused, the
     /// Job's own. A Part outside the Job is never the why.
     fn judge(
@@ -1044,9 +1044,9 @@ impl PackParts {
             );
             return rejected(why, RuledOut::Parts);
         }
-        // The last missing episode is placed from a pack in the client with no new download.
-        let last_missing = in_client && count == 1 && better.is_empty();
-        if !last_missing && !any_season_takes_two(wanted, &taking) {
+        // Missing episodes are placed from a pack in the client with no new download.
+        let fills_at_once = in_client && !self.missing.is_empty();
+        if !fills_at_once && !any_season_takes_two(wanted, &taking) {
             let parts = labels(wanted, &taking);
             let why = match (count < 2, better.is_empty()) {
                 (true, true) => format!(
@@ -2332,10 +2332,10 @@ mod tests {
         }
     }
 
-    /// A pack in the client is placed from for the last missing episode (4.5), and for nothing
-    /// else a pack is refused for.
+    /// A pack in the client is placed from for any missing episode (4.5), and never only to
+    /// better one.
     #[test]
-    fn a_pack_in_the_client_is_taken_for_the_last_missing_episode() {
+    fn a_pack_in_the_client_is_taken_for_any_missing_episode() {
         const PACK: &str = "Show.S04.1080p.WEB-DL-B";
         let from = |name: &str| [placed_from(release(name))];
         let file = |name: &str| Held {
@@ -2381,12 +2381,8 @@ mod tests {
         let in_client = from(FIVE_SEASONS);
         let two_seasons = [(7, 9), (9, 9)];
         let judged = run_hid_lantern(false, &two_seasons, &[FIVE_SEASONS], &in_client);
-        let why = judged[0].ruled_out;
-        assert_eq!(
-            why,
-            Some(RuledOut::OneMissing),
-            "one missing in each of two"
-        );
+        let filled = [hid_lantern_part(7, 9), hid_lantern_part(9, 9)];
+        assert_eq!(judged[0].held, filled, "one missing in each of two seasons");
     }
 
     /// "Who Hid the Lantern?" seasons 6 to 11, nine episodes each, every one held at 1080p but
