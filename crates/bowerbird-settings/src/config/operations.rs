@@ -7,7 +7,7 @@ use crate::{Field, NO_SUCH_SETTING, Prepared, SavedSettings};
 use bowerbird_core::config::ChangedValue;
 use bowerbird_core::id::{ConfigItemId, MediaPathId, TitleId};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Kind, Operation, OperationError, Registry, RegistryError, Tag,
+    CallContext, Caller, Kind, Operation, OperationError, Registry, RegistryError, Tag,
 };
 use bowerbird_secrets::{Plaintext, SecretName};
 use schemars::JsonSchema;
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::config::items::{
-    Change, Config, ConfigError, ItemError, KindItems, Saved, UNSET_SECRET, Written, fields_of_kind,
+    Change, Config, ItemError, KindItems, Saved, UNSET_SECRET, Written, fields_of_kind,
 };
 use crate::config::secret_address::{MOVED, moved};
 use crate::config::secret_fields::secret_fields;
@@ -132,15 +132,6 @@ pub fn register_save(
     Ok(())
 }
 
-pub(crate) async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, ConfigError> + Send + 'static,
-) -> Result<T, OperationError> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?
-        .map_err(OperationError::from)
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigSchemaInput {
@@ -235,7 +226,7 @@ impl Operation for ConfigList {
         input: ConfigListInput,
     ) -> Result<ConfigListOutput, OperationError> {
         let config = self.0.clone();
-        let kinds = blocking(move || config.list(input.kind.as_deref())).await?;
+        let kinds = bowerbird_core::blocking(move || config.list(input.kind.as_deref())).await??;
         Ok(ConfigListOutput { kinds })
     }
 }
@@ -494,7 +485,8 @@ impl Operation for SettingsSave {
         } = &self.0;
         let mut errors = Vec::new();
         let (items, changes) = (config.clone(), std::mem::take(&mut input.config));
-        let (changes, changed_since) = blocking(move || items.onto_current(changes)).await?;
+        let (changes, changed_since) =
+            bowerbird_core::blocking(move || items.onto_current(changes)).await??;
         input.config = changes;
         let schema = Value::Object(settings.running().schema.clone());
         let view = settings.view()?;
@@ -514,11 +506,10 @@ impl Operation for SettingsSave {
             None
         } else {
             let settings = Arc::clone(settings);
-            let checked = tokio::task::spawn_blocking(move || {
+            let checked = bowerbird_core::blocking(move || {
                 settings.prepare_onto(&input.was, input.values, input.reset)
             })
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+            .await?;
             match checked {
                 Ok(prepared) => {
                     let mut next =
@@ -570,7 +561,9 @@ impl Operation for SettingsSave {
                 .map_err(OperationError::from)?;
             let (items, changes) = (config.clone(), input.config.clone());
             let (setting, by) = (setting.clone(), context.caller.clone());
-            let moved = blocking(move || items.moved_secrets(&changes, &setting, &by)).await?;
+            let moved =
+                bowerbird_core::blocking(move || items.moved_secrets(&changes, &setting, &by))
+                    .await??;
             let told = |field: &ItemError| {
                 (refused.iter()).any(|error| {
                     (&error.kind, &error.id, &error.field) == (&field.kind, &field.id, &field.field)
@@ -710,6 +703,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::config::ConfigError;
     use crate::config::merge::CHANGED_SINCE;
 
     /// A kind that sends its Secrets to an address the caller picks.

@@ -200,10 +200,11 @@ pub(crate) fn store(
     media_path_id: &MediaPathId,
     scanned: &Scanned,
 ) -> Result<(), StoreError> {
-    connection.execute(
-        "INSERT INTO library_last_scan (media_path_id, body) VALUES (?1, ?2)
-             ON CONFLICT (media_path_id) DO UPDATE SET body = excluded.body",
-        (media_path_id.as_str(), record::encode(scanned)?),
-    )?;
-    Ok(())
+    record::put(
+        connection,
+        "library_last_scan",
+        "media_path_id",
+        media_path_id.as_str(),
+        scanned,
+    )
 }

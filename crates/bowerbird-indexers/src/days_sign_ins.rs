@@ -10,7 +10,7 @@ use bowerbird_core::Access;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_secrets::{Plaintext, Secrets};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -72,30 +72,21 @@ fn associated(indexer_id: &IndexerId, access: &Access) -> Zeroizing<Vec<u8>> {
 }
 
 pub(crate) fn read(c: &Connection, indexer: &IndexerId) -> Result<Option<DaysSignIns>, StoreError> {
-    c.query_row(
-        "SELECT body FROM indexer_site_session WHERE indexer_id = ?1",
-        [indexer.as_str()],
-        |row| row.get::<_, String>(0),
-    )
-    .optional()?
-    .map(|body| record::decode("indexer_site_session", indexer.as_str(), &body))
-    .transpose()
+    record::get(c, "indexer_site_session", "indexer_id", indexer.as_str())
 }
 
 pub(crate) fn write(c: &Connection, days: &DaysSignIns) -> Result<(), StoreError> {
-    c.execute(
-        "INSERT INTO indexer_site_session (indexer_id, body) VALUES (?1, ?2)
-         ON CONFLICT (indexer_id) DO UPDATE SET body = excluded.body",
-        params![days.indexer_id.as_str(), record::encode(days)?],
-    )?;
-    Ok(())
+    record::put(
+        c,
+        "indexer_site_session",
+        "indexer_id",
+        days.indexer_id.as_str(),
+        days,
+    )
 }
 
 pub(crate) fn delete(c: &Connection, indexer: &IndexerId) -> Result<(), StoreError> {
-    c.execute(
-        "DELETE FROM indexer_site_session WHERE indexer_id = ?1",
-        [indexer.as_str()],
-    )?;
+    record::delete(c, "indexer_site_session", "indexer_id", indexer.as_str())?;
     Ok(())
 }
 

@@ -384,9 +384,7 @@ impl LibraryScan {
         // Config refused this at load; a symlink changed since is caught here.
         let overlaps = {
             let (own, library) = (self.library_config.own_folders().clone(), library.clone());
-            tokio::task::spawn_blocking(move || own.overlaps(&library))
-                .await
-                .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
+            bowerbird_core::blocking(move || own.overlaps(&library)).await?
         };
         let scanning: BTreeSet<MediaPathId> = media_paths.iter().map(|m| m.id.clone()).collect();
         let left_out: BTreeSet<MediaPathId> = overlaps.keys().cloned().collect();
@@ -630,7 +628,7 @@ impl LibraryScan {
         let walk_media_path = media_path.clone();
         let confirm_gone = options.confirm_gone;
         let reads = self.reads.clone();
-        let walked = tokio::task::spawn_blocking(move || {
+        let walked = bowerbird_core::blocking(move || {
             let top = entries(&walk_media_path, &walk_media_path, &reads)
                 .map_err(|error| absent::unreadable(&walk_media_path, &error))?;
             if top.is_empty() && !recorded.is_empty() && !confirm_gone {
@@ -643,8 +641,7 @@ impl LibraryScan {
                 (recorded_count > 0 && on_disk.found.is_none()).then_some(recorded_count);
             Ok((walked, on_disk))
         })
-        .await
-        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        .await?;
         let (
             mut walked,
             OnDisk {
@@ -761,7 +758,15 @@ impl LibraryScan {
                         OperationError::new(ErrorKind::NotFound, format!("no Media path {id}"));
                     return Ok(Err(Stopped::Recorded(ScanRefusal::failed(&gone))));
                 }
-                walked.leave_out_in_flight(&in_flight::paths(connection, &id)?, &id);
+                // Under the store's lock: a placement's file is in flight from before the rename
+                // until its Job's next transition commits, so here it is in flight or recorded,
+                // never adopted as new.
+                let in_flight = in_flight::paths(connection, &id)?;
+                let left_out = walked.leave_out(&in_flight);
+                walked.resized.retain(|path, _| !in_flight.contains(path));
+                if left_out > 0 {
+                    tracing::debug!(media_path = %id, left_out, "a scan left files being placed to their placement");
+                }
                 Ok(commit_scan(
                     connection,
                     &bus,
@@ -863,7 +868,10 @@ impl LibraryScan {
             }
         }
         walked.settle_sets(&lengths);
-        walked.leave_out_awaiting(awaiting);
+        // Neither adopted, listed nor read.
+        walked.leave_out(awaiting);
+        walked.shows.retain(|show| !show.episodes.is_empty());
+        (walked.unplaced).retain(|film| !any_at(awaiting, &film.path, film.pieces.as_deref()));
         if shows_only {
             // A film here would be a Title in a Media path that never takes it, however
             // sure its name is.
@@ -1068,6 +1076,11 @@ impl Looked {
 fn film_paths(first: &LibraryPath, pieces: Option<&[Piece]>) -> impl Iterator<Item = LibraryPath> {
     let rest = pieces.into_iter().flatten();
     std::iter::once(first.clone()).chain(rest.map(|piece| piece.path.clone()))
+}
+
+/// Whether a film's path or one of its pieces' is in `paths`.
+fn any_at(paths: &HashSet<LibraryPath>, first: &LibraryPath, pieces: Option<&[Piece]>) -> bool {
+    film_paths(first, pieces).any(|path| paths.contains(&path))
 }
 
 /// Only `NotFound` counts: a file the process may not read is still there.
@@ -1482,7 +1495,7 @@ fn commit_scan(
         walked.none_found = None;
     }
     let replaced = media_file::replaced_paths(connection, media_path_id)?;
-    walked.leave_out_replaced(&(&replaced & known));
+    walked.leave_out(&(&replaced & known));
     let outcome = record_scan(
         connection,
         bus,
@@ -2078,22 +2091,23 @@ struct Walked {
 }
 
 impl Walked {
-    /// Leaves out [`moved::Followed::awaiting_confirm`]: neither adopted, listed nor read.
-    /// A film goes whole when any of its pieces awaits.
-    fn leave_out_awaiting(&mut self, awaiting: &HashSet<LibraryPath>) {
-        let awaits = |first: &LibraryPath, pieces: Option<&[Piece]>| {
-            film_paths(first, pieces).any(|path| awaiting.contains(&path))
+    /// Drops the films, episodes and unmatched files at `paths`, and says how many: a film goes
+    /// whole when any of its pieces is there.
+    fn leave_out(&mut self, paths: &HashSet<LibraryPath>) -> usize {
+        let mut left_out = 0;
+        let mut keep = |kept: bool| {
+            left_out += usize::from(!kept);
+            kept
         };
         self.films
-            .retain(|film| !awaits(&film.path, film.pieces.as_deref()));
+            .retain(|film| keep(!any_at(paths, &film.path, film.pieces.as_deref())));
         for show in &mut self.shows {
             show.episodes
-                .retain(|episode| !awaiting.contains(&episode.path));
+                .retain(|episode| keep(!paths.contains(&episode.path)));
         }
-        self.shows.retain(|show| !show.episodes.is_empty());
-        self.unplaced
-            .retain(|film| !awaits(&film.path, film.pieces.as_deref()));
-        self.unmatched.retain(|u| !awaiting.contains(&u.path));
+        self.unmatched
+            .retain(|unmatched| keep(!paths.contains(&unmatched.path)));
+        left_out
     }
 
     /// Takes the films and episodes that need nothing of the commit before adopting: not
@@ -2261,48 +2275,6 @@ struct Unplaced {
 }
 
 impl Walked {
-    /// Under the store's lock: a placement's file is in flight from before the rename until
-    /// its Job's next transition commits, so here it is in flight or recorded, never adopted
-    /// as new.
-    fn leave_out_in_flight(
-        &mut self,
-        in_flight: &HashSet<LibraryPath>,
-        media_path_id: &MediaPathId,
-    ) {
-        let claimed = |path: &LibraryPath| in_flight.contains(path);
-        let mut left_out = 0;
-        let mut keep = |kept: bool| {
-            left_out += usize::from(!kept);
-            kept
-        };
-        self.films.retain(|film| {
-            keep(!film_paths(&film.path, film.pieces.as_deref()).any(|path| claimed(&path)))
-        });
-        for show in &mut self.shows {
-            show.episodes
-                .retain(|episode| keep(!claimed(&episode.path)));
-        }
-        self.unmatched
-            .retain(|unmatched| keep(!claimed(&unmatched.path)));
-        self.resized.retain(|path, _| keep(!claimed(path)));
-        if left_out > 0 {
-            tracing::debug!(media_path = %media_path_id, left_out, "a scan left files being placed to their placement");
-        }
-    }
-
-    /// Drops walked files at `paths`.
-    fn leave_out_replaced(&mut self, paths: &HashSet<LibraryPath>) {
-        self.films.retain(|film| {
-            !film_paths(&film.path, film.pieces.as_deref()).any(|path| paths.contains(&path))
-        });
-        for show in &mut self.shows {
-            show.episodes
-                .retain(|episode| !paths.contains(&episode.path));
-        }
-        self.unmatched
-            .retain(|unmatched| !paths.contains(&unmatched.path));
-    }
-
     /// Every video walked, with its size.
     fn sizes(&self) -> impl Iterator<Item = (LibraryPath, u64)> + '_ {
         let with_pieces = |path: &LibraryPath, bytes: u64, pieces: Option<&[Piece]>| {
@@ -3114,6 +3086,21 @@ mod tests {
         for deleted in [true, false] {
             an_upgrade_during_the_scan(deleted).await;
         }
+    }
+
+    #[test]
+    fn a_film_is_left_out_whole_when_one_of_its_pieces_is() {
+        let dir = tempfile::tempdir().unwrap();
+        for piece in ["Heat (1995) cd1.avi", "Heat (1995) cd2.avi"] {
+            touch(dir.path(), &format!("Heat (1995)/{piece}"), 1000);
+        }
+        touch(dir.path(), "Dune (2021)/Dune (2021).mkv", 1000);
+        let mut walked = walk_all(dir.path());
+        walked.settle_sets(&HashMap::new());
+        let second = LibraryPath::new("Heat (1995)/Heat (1995) cd2.avi");
+        assert_eq!(walked.leave_out(&HashSet::from([second])), 1);
+        let left: Vec<&str> = walked.films.iter().map(|film| film.path.as_str()).collect();
+        assert_eq!(left, ["Dune (2021)/Dune (2021).mkv"]);
     }
 
     async fn an_upgrade_during_the_scan(deleted: bool) {

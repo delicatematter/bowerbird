@@ -1970,7 +1970,7 @@ fn fold(connection: &Connection, job: &Job) -> Result<Option<JobId>, StoreError>
     write(connection, &record)?;
     connection.execute("DELETE FROM step_result WHERE job_id = ?1", [&previous])?;
     connection.execute("DELETE FROM job_part WHERE job_id = ?1", [&previous])?;
-    connection.execute("DELETE FROM job WHERE id = ?1", [&previous])?;
+    record::delete(connection, "job", "id", previous.as_str())?;
     Ok(Some(previous))
 }
 
@@ -2591,11 +2591,8 @@ fn write(connection: &Connection, job: &JobRecord) -> Result<(), StoreError> {
 }
 
 pub(crate) fn read(connection: &Connection, id: &JobId) -> Result<JobRecord, StoreError> {
-    let body: String = connection
-        .query_row("SELECT body FROM job WHERE id = ?1", [id], |row| row.get(0))
-        .optional()?
-        .ok_or_else(|| StoreError::NotFound(format!("job {id}")))?;
-    record::decode("job", id.as_str(), &body)
+    record::get(connection, "job", "id", id.as_str())?
+        .ok_or_else(|| StoreError::NotFound(format!("job {id}")))
 }
 
 /// A Job's id, body and Parts, for [`rows`].

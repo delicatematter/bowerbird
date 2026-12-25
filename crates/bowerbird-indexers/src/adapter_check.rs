@@ -578,8 +578,6 @@ impl Indexers {
     /// `check` off the async runtime: a script runs under a wall-time limit.
     async fn run_check(&self, adapter: Adapter, on: RunOn) -> Result<Found, OperationError> {
         let host = Arc::clone(self.host());
-        tokio::task::spawn_blocking(move || check(&host, &adapter, &on))
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
+        bowerbird_core::blocking(move || check(&host, &adapter, &on)).await
     }
 }

@@ -876,7 +876,8 @@ impl Shared {
         let aside = self.store.call(aside).await?;
         let media_paths = self.media_paths();
         let read = Arc::clone(reads);
-        let mut looked = blocking(move || Looked::of(&read, &aside, &media_paths)).await?;
+        let mut looked =
+            bowerbird_core::blocking(move || Looked::of(&read, &aside, &media_paths)).await?;
         let read = Arc::clone(reads);
         let settle = move |connection: &mut _| {
             for group in &mut looked.groups {
@@ -1005,7 +1006,7 @@ impl Shared {
         let group = looked.known(source, folder)?.clone();
         let (read, seen) = (Arc::clone(reads), Arc::clone(looked));
         let (path, library) = (PathBuf::from(path.trim()), self.library_config.library());
-        let mut tried = blocking(move || {
+        let mut tried = bowerbird_core::blocking(move || {
             // Without a trailing `/`.
             let path: PathBuf = path.components().collect();
             seen.try_at(items_of(&read, source), &group, &path, library.as_ref())
@@ -1176,11 +1177,9 @@ impl Shared {
         (held_absent, read): (&mut BTreeMap<MediaPathId, usize>, &mut TheirRead),
     ) -> Option<OperationError> {
         let in_paths = media_paths.clone();
-        let absent = match tokio::task::spawn_blocking(move || in_paths.absent()).await {
+        let absent = match bowerbird_core::blocking(move || in_paths.absent()).await {
             Ok(absent) => absent,
-            Err(failed) => {
-                return Some(OperationError::new(ErrorKind::Internal, failed.to_string()));
-            }
+            Err(failed) => return Some(failed),
         };
         for Incoming {
             root_folders,
@@ -1259,13 +1258,12 @@ impl Shared {
     ) -> Result<Vec<MediaPathId>, OperationError> {
         let (media_paths, root_folders) = (media_paths.clone(), root_folders.clone());
         let absent = absent.clone();
-        let (item, mut located) = tokio::task::spawn_blocking(move || {
+        let (item, mut located) = bowerbird_core::blocking(move || {
             item.files = root_folders.here(&item);
             let located = find_files(&media_paths, &absent, &item.files);
             (item, located)
         })
-        .await
-        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        .await?;
         located.found = self.read_new(located.found).await?;
         let left_out = located.left_out();
         let (found, outside) = (located.found, located.outside);
@@ -1384,13 +1382,6 @@ fn incoming_of(waiting: Waiting) -> Vec<Incoming> {
 fn nothing_waits() -> OperationError {
     OperationError::new(ErrorKind::Conflict, "no import waits for a folder")
         .with_hint("run import_run; in setup import_get lists the folders it waits for as `unseen`")
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, OperationError> {
-    let done = tokio::task::spawn_blocking(work).await;
-    done.map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))
 }
 
 fn count(n: usize) -> u32 {

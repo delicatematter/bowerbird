@@ -3942,7 +3942,7 @@ fn give_way(
         return Ok(());
     };
     if is_canceled(connection, title_id)? {
-        connection.execute("DELETE FROM want WHERE id = ?1", [&id])?;
+        record::delete(connection, "want", "id", id.as_str())?;
         return Ok(());
     }
     let name = title(connection, title_id)?.name;
@@ -6959,7 +6959,7 @@ fn merge(
                 moved.push(same.id.clone());
             }
         }
-        transaction.execute("DELETE FROM part WHERE id = ?1", [&part.id])?;
+        record::delete(transaction, "part", "id", part.id.as_str())?;
     }
     take_tags(&mut record.tags, &other.tags);
     let ids = &mut record.ids;
@@ -6968,7 +6968,7 @@ fn merge(
     if ids.imdb_id.is_none() {
         ids.imdb_id.clone_from(&other.ids.imdb_id);
     }
-    transaction.execute("DELETE FROM title WHERE id = ?1", [&other.id])?;
+    record::delete(transaction, "title", "id", other.id.as_str())?;
     Ok(moved)
 }
 
@@ -7682,12 +7682,7 @@ pub fn title_and_orders(
 
 /// The one write of a Title.
 pub(crate) fn write_title(connection: &Connection, title: &TitleRecord) -> Result<(), StoreError> {
-    connection.execute(
-        "INSERT INTO title (id, body) VALUES (?1, ?2)
-         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
-        params![title.id.as_str(), record::encode(title)?],
-    )?;
-    Ok(())
+    record::put(connection, "title", "id", title.id.as_str(), title)
 }
 
 pub(crate) fn read_title(connection: &Connection, id: &TitleId) -> Result<TitleRecord, StoreError> {
@@ -7698,13 +7693,7 @@ fn read_title_if_any(
     connection: &Connection,
     id: &TitleId,
 ) -> Result<Option<TitleRecord>, StoreError> {
-    let body: Option<String> = connection
-        .query_row("SELECT body FROM title WHERE id = ?1", [id], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    body.map(|body| record::decode("title", id.as_str(), &body))
-        .transpose()
+    record::get(connection, "title", "id", id.as_str())
 }
 
 /// The Titles `condition` (and what follows it) selects from `title`.
@@ -7826,13 +7815,7 @@ fn read_part_if_any(
     connection: &Connection,
     id: &PartId,
 ) -> Result<Option<PartRecord>, StoreError> {
-    let body: Option<String> = connection
-        .query_row("SELECT body FROM part WHERE id = ?1", [id], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    body.map(|body| record::decode("part", id.as_str(), &body))
-        .transpose()
+    record::get(connection, "part", "id", id.as_str())
 }
 
 /// The Part Records `condition` (and what follows it) selects from `part`.
@@ -8128,13 +8111,7 @@ fn read_want_if_any(
     connection: &Connection,
     id: &WantId,
 ) -> Result<Option<WantRecord>, StoreError> {
-    let body: Option<String> = connection
-        .query_row("SELECT body FROM want WHERE id = ?1", [id], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    body.map(|body| record::decode("want", id.as_str(), &body))
-        .transpose()
+    record::get(connection, "want", "id", id.as_str())
 }
 
 /// The Wants `condition` (and what follows it) selects from `want` joined with `title`.

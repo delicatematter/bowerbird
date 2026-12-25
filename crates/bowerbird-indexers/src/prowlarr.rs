@@ -144,9 +144,8 @@ impl Prowlarr {
             }
         };
         let config = self.config.clone();
-        let held = tokio::task::spawn_blocking(move || config.list(Some(Tracker::KEY)))
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))??
+        let held = bowerbird_core::blocking(move || config.list(Some(Tracker::KEY)))
+            .await??
             .into_iter()
             .flat_map(|kind| kind.items)
             .map(|item| (item.id, item.item))

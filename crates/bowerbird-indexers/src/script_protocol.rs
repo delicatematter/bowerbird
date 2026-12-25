@@ -501,9 +501,7 @@ impl AdapterIndexer {
     ) -> Result<Result<O, ScriptError>, OperationError> {
         let host = Arc::clone(&self.host);
         let compiled = Arc::clone(&self.compiled);
-        tokio::task::spawn_blocking(move || host.call::<Value, O>(&compiled, function, &input))
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
+        bowerbird_core::blocking(move || host.call::<Value, O>(&compiled, function, &input)).await
     }
 
     /// Sends one Site request: only to the hosts, under the Rate limit, following no

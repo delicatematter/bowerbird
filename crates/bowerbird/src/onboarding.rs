@@ -7,8 +7,8 @@ use std::sync::Arc;
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::store::{Store, StoreError, Tables, event_log};
 use bowerbird_core::{
-    CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
-    OperationError, Registry, RegistryError,
+    CallContext, ConfigKind, Event, EventBus, Library, NoInput, Operation, OperationError,
+    Registry, RegistryError,
 };
 use bowerbird_library::{onboarding, warn_not_imported};
 use bowerbird_settings::config::{Config, ConfigError, Item};
@@ -102,11 +102,10 @@ impl Onboarding {
     /// The Tracker items that load: one Config ignores sets nothing up.
     async fn trackers(&self) -> Result<u32, OperationError> {
         let config = self.config.clone();
-        let kinds = tokio::task::spawn_blocking(move || {
+        let kinds = bowerbird_core::blocking(move || {
             config.list(Some(<bowerbird_indexers::Tracker as ConfigKind>::KEY))
         })
-        .await
-        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
+        .await??;
         let loaded = kinds
             .iter()
             .flat_map(|kind| &kind.items)
@@ -128,11 +127,9 @@ impl Onboarding {
     /// The Library's Config item as on disk, if there is one.
     async fn library(&self) -> Result<Option<Item>, OperationError> {
         let config = self.config.clone();
-        let item = tokio::task::spawn_blocking(move || {
-            config.get(<Library as ConfigKind>::KEY, Library::ID)
-        })
-        .await
-        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        let item =
+            bowerbird_core::blocking(move || config.get(<Library as ConfigKind>::KEY, Library::ID))
+                .await?;
         match item {
             Ok(item) => Ok(Some(item)),
             Err(ConfigError::NotFound { .. }) => Ok(None),

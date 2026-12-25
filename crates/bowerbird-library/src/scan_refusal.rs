@@ -9,7 +9,7 @@ use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningKind};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -97,24 +97,17 @@ struct KeptRefusal {
     refusal: ScanRefusal,
 }
 
-fn decode_kept(media_path_id: &str, body: &str) -> Result<KeptRefusal, StoreError> {
-    record::decode("library_scan_refusal", media_path_id, body)
-}
-
 /// The kept refusal of the Media path, wherever it was.
 fn last_of(
     connection: &Connection,
     media_path_id: &MediaPathId,
 ) -> Result<Option<KeptRefusal>, StoreError> {
-    let body = connection
-        .query_row(
-            "SELECT body FROM library_scan_refusal WHERE media_path_id = ?1",
-            [media_path_id.as_str()],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?;
-    body.map(|body| decode_kept(media_path_id.as_str(), &body))
-        .transpose()
+    record::get(
+        connection,
+        "library_scan_refusal",
+        "media_path_id",
+        media_path_id.as_str(),
+    )
 }
 
 /// The kept refusal of the Media path while it is at `path`.
@@ -145,10 +138,12 @@ pub(crate) fn refused(
         path: path.to_path_buf(),
         refusal: refusal.clone(),
     };
-    transaction.execute(
-        "INSERT INTO library_scan_refusal (media_path_id, body) VALUES (?1, ?2)
-             ON CONFLICT (media_path_id) DO UPDATE SET body = excluded.body",
-        (media_path_id.as_str(), record::encode(&kept)?),
+    record::put(
+        &transaction,
+        "library_scan_refusal",
+        "media_path_id",
+        media_path_id.as_str(),
+        &kept,
     )?;
     let says = |refusal: &ScanRefusal| format!("{}; {}", refusal.reason, refusal.hint);
     if before
@@ -241,11 +236,12 @@ pub(crate) fn close(
     connection: &Connection,
     media_path_id: &MediaPathId,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    let forgotten = connection.execute(
-        "DELETE FROM library_scan_refusal WHERE media_path_id = ?1",
-        [media_path_id.as_str()],
-    )?;
-    if forgotten > 0 {
+    if record::delete(
+        connection,
+        "library_scan_refusal",
+        "media_path_id",
+        media_path_id.as_str(),
+    )? {
         tracing::info!(media_path = %media_path_id, "library scan no longer refuses a Media path");
     }
     let subject = Subject::MediaPath(media_path_id.clone());
@@ -267,9 +263,11 @@ pub(crate) fn close_gone_media_paths(
         .collect::<Result<_, _>>()?;
     for media_path_id in kept {
         if !media_paths.contains(&MediaPathId::new(&media_path_id)) {
-            connection.execute(
-                "DELETE FROM library_scan_refusal WHERE media_path_id = ?1",
-                [&media_path_id],
+            record::delete(
+                connection,
+                "library_scan_refusal",
+                "media_path_id",
+                &media_path_id,
             )?;
         }
     }
@@ -327,7 +325,7 @@ mod tests {
     use super::*;
 
     fn decoded(body: &serde_json::Value) -> KeptRefusal {
-        decode_kept("standup", &body.to_string()).unwrap()
+        record::decode("library_scan_refusal", "standup", &body.to_string()).unwrap()
     }
 
     /// What older builds stored: every cause with its counts, and the two causes

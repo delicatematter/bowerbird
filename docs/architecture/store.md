@@ -43,7 +43,7 @@ The start takes a lock, checks the tables, adds what is missing, and rewrites a 
 | Document | an id, the few columns that never change (a parent's id, a UNIQUE key), and `body`: the record struct through `record::encode` and `record::decode` | `title`, `part`, `want`, `job`, `media_file` |
 | Kept table: a log, a set or an index | all it will ever hold | `event`, `credential`, `release_seen`, `job_part` |
 
-Each document kind has its own read and write functions. The write copies the columns from the struct, parent ids included.
+Each document kind has its own read and write functions, over `record::get` and `record::delete`, and `record::put` when the id is its only column. The write copies the columns from the struct, parent ids included.
 **Over:** numbered migrations; a column per field.
 **Because:** nobody should ever have to run or repair a schema migration. A field change costs no SQL, and a body cannot disagree with its columns. The cost: SQL reads a field with `json_extract`, and no database constraint covers a field inside a body.
 **Revisit if:** a needed change is one no reader rule can read.

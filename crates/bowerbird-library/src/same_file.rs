@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::{ErrorKind, Library, LibraryPath, OperationError};
+use bowerbird_core::{Library, LibraryPath, OperationError};
 use rusqlite::Connection;
 
 use crate::gauges;
@@ -28,14 +28,15 @@ pub(crate) async fn held_elsewhere(
         .map(|(id, scanned)| (id, scanned.path))
         .collect();
     folders.extend((library.media_paths.iter()).map(|m| (m.id.clone(), m.path.clone())));
-    let (files, folders) = blocking(move || (inodes(&folders, files), folders)).await?;
+    let (files, folders) =
+        bowerbird_core::blocking(move || (inodes(&folders, files), folders)).await?;
     if files.is_empty() {
         return Ok(HashMap::new());
     }
     let sizes: HashSet<u64> = files.iter().map(|(_, inode)| inode.bytes).collect();
     let mut held = (store.call(move |connection| held_of_sizes(connection, &sizes))).await?;
     held.sort_by_key(|(id, _)| library.media_path(id).is_some());
-    blocking(move || {
+    bowerbird_core::blocking(move || {
         let held: HashMap<Inode, At> = (inodes(&folders, held).into_iter())
             .map(|(at, inode)| (inode, at))
             .collect();
@@ -47,13 +48,6 @@ pub(crate) async fn held_elsewhere(
             .collect()
     })
     .await
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, OperationError> {
-    (tokio::task::spawn_blocking(work).await)
-        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))
 }
 
 #[derive(PartialEq, Eq, Hash)]

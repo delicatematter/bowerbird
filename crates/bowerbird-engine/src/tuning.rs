@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{ErrorKind, OperationError, Profile, Release, Scoring, Title};
+use bowerbird_core::{OperationError, Profile, Release, Scoring, Title};
 use bowerbird_library::media_file;
 use bowerbird_profiles::{CompiledProfile, Provenance};
 use bowerbird_wants::want;
@@ -232,8 +232,7 @@ impl Engine {
             (subject, reach.after, picked)
         };
         // Parses and judges every Release: CPU work.
-        let (subject, (profile, by), picked) = (tokio::task::spawn_blocking(judge).await)
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        let (subject, (profile, by), picked) = bowerbird_core::blocking(judge).await?;
         let read = move |c: &mut Connection| {
             let mut replacements = Vec::new();
             for (searched_at, pick) in picked {

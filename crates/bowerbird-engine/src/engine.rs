@@ -9261,7 +9261,7 @@ impl Engine {
             return Ok((live, Vec::new()));
         };
         let checked = live.clone();
-        let missing = tokio::task::spawn_blocking(move || {
+        let missing = bowerbird_core::blocking(move || {
             checked
                 .into_iter()
                 .filter(|file| {
@@ -9271,8 +9271,7 @@ impl Engine {
                 })
                 .collect()
         })
-        .await
-        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        .await?;
         Ok((live, missing))
     }
 

@@ -128,13 +128,8 @@ fn write(connection: &Connection, warning: &WarningRecord) -> Result<(), StoreEr
 }
 
 fn read(connection: &Connection, id: &WarningId) -> Result<WarningRecord, StoreError> {
-    let body: String = connection
-        .query_row("SELECT body FROM warning WHERE id = ?1", [id], |row| {
-            row.get(0)
-        })
-        .optional()?
-        .ok_or_else(|| StoreError::NotFound(format!("warning {id}")))?;
-    record::decode("warning", id.as_str(), &body)
+    record::get(connection, "warning", "id", id.as_str())?
+        .ok_or_else(|| StoreError::NotFound(format!("warning {id}")))
 }
 
 /// Logs `warning_raised` in the caller's transaction; publish the Event after commit.
@@ -484,7 +479,7 @@ pub(crate) fn narrow(
 /// `warning_closed` in the caller's transaction.
 pub fn close(connection: &Connection, id: &WarningId) -> Result<LoggedEvent, StoreError> {
     let warning = get(connection, id)?;
-    connection.execute("DELETE FROM warning WHERE id = ?1", [id])?;
+    record::delete(connection, "warning", "id", id.as_str())?;
     event_log::append(connection, &Event::WarningClosed { warning })
 }
 
@@ -1636,7 +1631,7 @@ pub fn answer(
     // Its file stays until the new one is placed, which closes it.
     let stays = warning.kind == WarningKind::FileIncomplete;
     if !stays {
-        transaction.execute("DELETE FROM warning WHERE id = ?1", [id])?;
+        record::delete(&transaction, "warning", "id", id.as_str())?;
     }
     let mut logged = vec![event_log::append(
         &transaction,
