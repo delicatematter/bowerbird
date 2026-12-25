@@ -1,5 +1,5 @@
 // Loads the demo library into a new folder and prints how to start Bowerbird on it.
-//   node demo/load.mjs <new folder> [--app <binary>]
+//   node docs/demo/load.mjs <new folder> [--app <binary>]
 // Needs `pnpm -C ui install && pnpm -C ui build`, then `cargo build`.
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -7,8 +7,8 @@ import { parseArgs } from "node:util";
 import { FOLDERS, NOWHERE, WHO, startApp, writeSettings } from "./app.mjs";
 import { seed, writeConfig } from "./seed.mjs";
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { app: { type: "string", default: join(import.meta.dirname, "../target/debug/bowerbird") } } });
-if (positionals.length !== 1) throw new Error("name one new folder: node demo/load.mjs <new folder>");
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { app: { type: "string", default: join(import.meta.dirname, "../../target/debug/bowerbird") } } });
+if (positionals.length !== 1) throw new Error("name one new folder: node docs/demo/load.mjs <new folder>");
 const folder = resolve(positionals[0]);
 if (existsSync(folder)) throw new Error(`${folder} exists already: name a new one`);
 const binary = resolve(values.app);

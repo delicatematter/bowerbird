@@ -1,5 +1,5 @@
 // Draws the poster of each Title in posters.json that has none in posters/. To draw one again, delete its picture first.
-//   node demo/draw.mjs
+//   node docs/demo/draw.mjs
 // Needs Chrome, and macOS for its fonts.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -1,11 +1,10 @@
 // Runs the built app on the demo library (docs/demo-library.md) and takes its pictures.
-//   node previews/run.mjs [--only library,wants] [--out <folder>] [--scales 2,3] [--app <binary>]
-// Without --only: those of the README and the site, whose web copies go to docs/previews/. The rest goes to --out.
+//   node docs/previews/run.mjs [--only library,wants] [--out <folder>] [--scales 2,3] [--app <binary>]
+// Without --only: those of the README and the site, whose web copies go to docs/previews/pictures/. The rest goes to --out.
 // Needs Chrome, `pnpm -C ui install && pnpm -C ui build`, then `cargo build`.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { startApp } from "../demo/app.mjs";
 import { openChrome } from "../demo/chrome.mjs";
@@ -14,7 +13,7 @@ import { POSTERS_URL, seed, writeConfig } from "../demo/seed.mjs";
 import { LEFT_OUT, SHOTS, ready } from "./shots.mjs";
 import { LACKING, startStandIns } from "./standins.mjs";
 
-const repo = dirname(dirname(fileURLToPath(import.meta.url)));
+const repo = join(import.meta.dirname, "../..");
 const { values: given } = parseArgs({ options: { out: { type: "string", default: join(repo, "target/previews") }, only: { type: "string" }, scales: { type: "string", default: "2,3" }, app: { type: "string", default: join(repo, "target/debug/bowerbird") } } });
 const out = resolve(given.out);
 const only = given.only?.split(",");
@@ -113,7 +112,7 @@ try {
         writeFileSync(join(out, `${shot.name}@${scale}x.png`), png);
         if (scale === 2) {
           const size = { width: WIDTH, height: Math.round((clip.height * WIDTH) / width) };
-          writeFileSync(join(shot.published ? join(repo, "docs/previews") : out, `${shot.name}.webp`), await framed(png, size, shot.window));
+          writeFileSync(join(shot.published ? join(import.meta.dirname, "pictures") : out, `${shot.name}.webp`), await framed(png, size, shot.window));
         }
         console.log(`${shot.name}@${scale}x ${WIDTH * scale} x ${Math.round((clip.height * scale * WIDTH) / width)}`);
         await page.close();
