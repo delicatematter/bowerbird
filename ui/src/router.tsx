@@ -1,5 +1,5 @@
 // A few routes do not need a router library: the path, history.pushState and popstate.
-import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { type CSSProperties, createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { leaveGuards } from "./leave-guards";
 import { loadsNewUi } from "./newer-ui";
 import { isStepChange } from "./onboarding";
@@ -136,7 +136,7 @@ export const InDialog = createContext(false);
 export const Closed = createContext<(to: string) => boolean>(() => false);
 
 /** Inside a dialog it opens a new tab. `current`: a navigation list's link to the page shown. */
-export function Link(props: { to: string; className?: string; title?: string; current?: boolean; children: ReactNode }) {
+export function Link(props: { to: string; className?: string; style?: CSSProperties; title?: string; current?: boolean; children: ReactNode }) {
   const inDialog = useContext(InDialog);
   const closed = useContext(Closed)(props.to);
   if (closed) return <span className={props.className} title={props.title}>{props.children}</span>;
@@ -153,6 +153,7 @@ export function Link(props: { to: string; className?: string; title?: string; cu
     <a
       href={props.to}
       className={props.className}
+      style={props.style}
       title={props.title}
       target={inDialog ? "_blank" : undefined}
       rel={inDialog ? "noreferrer" : undefined}

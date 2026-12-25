@@ -12,7 +12,7 @@ const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, a
 
 test("a colorless poster gets gray plates", () => {
   const plates = platesOf(pixels([[0, 0, 0], 10], [[90, 90, 90], 30], [[255, 255, 255], 20]));
-  for (const color of [plates.back, plates.middle]) {
+  for (const color of [plates.back, plates.middle, plates.panel]) {
     const [r, g, b] = channels(color);
     assert.ok(r === g && g === b, color);
   }
@@ -37,8 +37,8 @@ test("a poster of two strong colors gets the larger one, not their gray average"
   assert.deepEqual(plates, platesOf(pixels([orange, 1])));
 });
 
-test("the back plate is darker than the middle one", () => {
-  const { back, middle } = platesOf(pixels([[200, 40, 40], 1]));
+test("the back plate is darkest, then the panel, then the middle plate", () => {
+  const { back, middle, panel } = platesOf(pixels([[200, 40, 40], 1]));
   const sum = (hex: string) => channels(hex).reduce((s, c) => s + c, 0);
-  assert.ok(sum(back) < sum(middle), `${back} ${middle}`);
+  assert.ok(sum(back) < sum(panel) && sum(panel) < sum(middle), `${back} ${panel} ${middle}`);
 });

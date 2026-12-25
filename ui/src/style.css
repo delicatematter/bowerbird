@@ -2162,8 +2162,26 @@ td .field-error {
   contain-intrinsic-size: auto 24rem;
 }
 
-.card:hover .poster {
-  filter: brightness(1.12);
+/* The card reaches past its grid cell by the panel's edge, so nothing is cut off and nothing moves on hover. */
+.card {
+  isolation: isolate;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) calc(-1 * var(--space-2));
+  padding: var(--space-4) var(--space-4) var(--space-2);
+}
+
+/* Black down to the poster's top, then a fade: a film's panel and a show's look the same height. */
+.card:hover::before {
+  content: "";
+  position: absolute;
+  z-index: var(--layer-under);
+  inset: 0;
+  border-radius: var(--radius);
+  background: linear-gradient(transparent calc(2 * var(--stack-step) + var(--space-4)), var(--plate-panel, var(--row-hover)) 30%);
+}
+
+/* A film leaves its stack room empty, so its panel ends beside the poster. */
+.card-film:hover::before {
+  right: calc(2 * var(--stack-step));
 }
 
 .card:active {
@@ -8886,13 +8904,20 @@ button.bin-button:active {
   grid-auto-rows: 0;
   row-gap: 0;
   overflow: hidden;
+  /* As far out as a card's panel reaches, so the strip cuts none of it. */
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) calc(-1 * var(--space-2));
+  padding: 0 var(--space-4);
+}
+/* Inside its row above and below: a card of the next row would show past the line. */
+.grid.one-line > li > .card {
+  margin-block: 0;
 }
 .scan-ended {
   min-height: var(--control);
 }
 /* A show's plates stand above its card. */
 .scan-paths + .grid.one-line {
-  margin-top: var(--space-6);
+  margin-top: calc(var(--space-6) - var(--space-4));
 }
 .import-held {
   display: block;

@@ -87,11 +87,11 @@ async function lookUp({ title: { id } }: TitleSummary, signal: AbortSignal): Pro
   return read(matched);
 }
 
-/** Its poster in the browser, and a show's plates, so the card is whole at once. */
+/** Its poster and its colors in the browser, so the card is whole at once. */
 async function drawn({ title }: TitleSummary) {
   const url = title.poster ?? "";
   // First: its fetch is another kind, which takes the poster's place in the browser's memory.
-  if (title.kind === "show") await platesFor(url);
+  await platesFor(url);
   const poster = new Image();
   poster.src = url;
   await poster.decode();
