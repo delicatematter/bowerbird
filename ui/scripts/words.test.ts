@@ -751,6 +751,13 @@ test("a Difference and a lit row show only where the engine says the Release wou
 test("a reason's constant is put in words where it opens a line or follows other text, and nothing else is", () => {
   assert.doesNotMatch(reasonWords("measured WEB-DL 1080p: score_short · 675 → 560"), /score_short|·/);
   assert.doesNotMatch(reasonWords("sample · runs 2 mins · shortest 3 mins"), /sample|·/);
+  const short = "a.mkv: runs 45 mins 12 secs, under half the film's 1 hr 40 mins";
+  assert.deepEqual(numbersIn(reasonWords(short)), ["45", "1", "40"], "no seconds, as in its Warning");
+  assert.deepEqual(numbersIn(reasonWords("runs 1 hr 2 mins, under half the film's 3 hrs")), ["1", "2", "3"]);
+  const other = (listed: string) => reasonWords(`other_length · held 58 mins · new 1 hr 35 mins · listed ${listed}`);
+  assert.deepEqual(numbersIn(other("1 hr")), ["58", "1", "35", "1"]);
+  assert.doesNotMatch(other("1 hr"), /listed/);
+  assert.match(other("none"), /listed none$/, "nothing listed to be instead of");
   assert.equal(reasonWords("disk_full · 3 GB free"), "disk_full · 3 GB free");
   assert.equal(reasonWords("a plain reason"), "a plain reason");
 });
@@ -848,7 +855,8 @@ test("a flagged subtitle and audio track read their kind once, named or not", ()
 // The server says expected before found; the page says found first.
 test("a Doctor finding gives what was found, then what it should be, and only a cut file's sizes read as Incomplete", () => {
   const finding = (kind: Finding["kind"], more: Partial<Finding> = {}) => findingWords({ kind, ...more } as Finding);
-  assert.deepEqual(numbersIn(finding("long", { found_minutes: 90, listed_minutes: 57 })), ["90", "57"]);
+  assert.deepEqual(numbersIn(finding("long", { found_minutes: 90, listed_minutes: 57 })), ["1", "30", "57"]);
+  assert.deepEqual(numbersIn(finding("short", { found_minutes: 59, listed_minutes: 142 })), ["59", "2", "22"]);
   const cut = finding("unreadable", { reason: "4.26GB expected, 3.64GB found" });
   assert.deepEqual(numbersIn(cut), ["3.64", "4.26"]);
   assert.notEqual(cut.split(" ")[0], finding("unreadable", { reason: "no header" }).split(" ")[0]);
