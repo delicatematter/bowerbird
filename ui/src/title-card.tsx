@@ -1,12 +1,12 @@
 // A Title's card, the one wherever a Title is shown as a poster.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { Bar, Frames, KindMark, Poster, StatePill, Year } from "./common";
+import { Bar, Frames, KindMark, Poster, StatePill, When, Year } from "./common";
 import { countedFrames } from "./frames";
 import { liveDownload, useNow } from "./live";
 import { platesFor, type Plates } from "./plate-colors";
 import { Link } from "./router";
 import { STATES } from "./states";
-import type { TitleSummary } from "./types";
+import type { ListedWant, TitleSummary } from "./types";
 import {
   UNCHECKED_WORD,
   filesNotFoundLabel,
@@ -14,14 +14,15 @@ import {
   notWhole,
   sizeLabel,
   titleState,
+  wantCardState,
   withoutYear,
 } from "./words";
 
-/**
- * `to`: where the card opens, the Title's page by default.
- */
+/** `to`: where the card opens, the Title's page by default. */
 type CardProps = {
   summary: TitleSummary;
+  /** On Wants: the card always says this Want's state, and when it was last tried and is next. */
+  want?: ListedWant;
   to?: string;
   /** The metadata source found nothing for it: its state reads No match. */
   noMatch?: boolean;
@@ -39,7 +40,7 @@ function DownloadingCard({ summary, ...rest }: CardProps) {
   return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} {...rest} />;
 }
 
-function Card({ summary, to, noMatch, settled }: CardProps) {
+function Card({ summary, want, to, noMatch, settled }: CardProps) {
   const { title, downloads } = summary;
   const { parts_available: available, parts_out_all: out } = summary;
   const film = title.kind === "film";
@@ -53,9 +54,13 @@ function Card({ summary, to, noMatch, settled }: CardProps) {
   const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
   const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
   const frames = countedFrames(out, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
-  const state = noMatch ? { word: NO_MATCH_LABEL, tone: STATES.needs_pick.tone } : titleState(summary);
-  // Held goes unsaid.
-  const pill = state.word !== STATES.available.word && !(settled && (state === STATES.no_tracker || state === STATES.not_matched));
+  const state = noMatch
+    ? { word: NO_MATCH_LABEL, tone: STATES.needs_pick.tone }
+    : want
+      ? wantCardState(want.state, downloads)
+      : titleState(summary);
+  // Held goes unsaid in the Library.
+  const pill = (want || state.word !== STATES.available.word) && !(settled && (state === STATES.no_tracker || state === STATES.not_matched));
   const gate = useRef<HTMLDivElement>(null);
   const plates = usePlates(gate, film ? undefined : title.poster);
   return (
@@ -84,6 +89,7 @@ function Card({ summary, to, noMatch, settled }: CardProps) {
             {title.locked && <span className="card-locked">Locked</span>}
           </span>
           {summary.not_found > 0 && <span className="card-note">{filesNotFoundLabel(summary.not_found)}</span>}
+          {want && <Tries want={want} />}
           {/* A film with nothing held or fetching would draw one empty frame; its state word says it. */}
           {out > 0 &&
             (available < out || fetchingParts > 0) &&
@@ -96,6 +102,26 @@ function Card({ summary, to, noMatch, settled }: CardProps) {
         </div>
       </Link>
     </li>
+  );
+}
+
+/** A Want's last and next search, or match while it is not matched. */
+function Tries({ want }: { want: ListedWant }) {
+  const last = want.last_attempt?.at ?? want.searched_at;
+  const next = want.matched ? want.search_at : want.match_at;
+  return (
+    <>
+      {last && (
+        <span className="card-note">
+          Last try <When at={last} />
+        </span>
+      )}
+      {next && (
+        <span className="card-note">
+          Next try <When at={next} due />
+        </span>
+      )}
+    </>
   );
 }
 

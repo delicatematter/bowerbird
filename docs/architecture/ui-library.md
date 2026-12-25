@@ -62,10 +62,10 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ## Cards and counts
 
 ### One Title, one card
-**Chose:** `TitleCard` draws a Title on the Library. Wants is a table, a row for each Want, and `title_list_wanted` serves its Title as `title_list` counts it (`summary`), Downloads included. Only `TitleCard` and a Title's own page draw a full-size `Poster`.
-**Over:** cards on Wants too, with the Want's facts under each; progress from `job_list`.
-**Because:** a card with its facts let five Wants fit a screen, and search times are compared down a column. `job_list` leaves out a Download queued in the client. The cost: `title_list_wanted` serves the Title twice.
-**Revisit if:** a Want gets more facts than a row has room for.
+**Chose:** `TitleCard` draws a Title on the Library and on Wants. `title_list_wanted` serves each Want's Title as `title_list` counts it (`summary`), Downloads included. On Wants the card says the Want's own state, the word of its tab, and adds two short lines: Last try and Next try. Only `TitleCard` and a Title's own page draw a full-size `Poster`.
+**Over:** a table of Wants; the Want's other facts under each card; progress from `job_list`.
+**Because:** a poster is known at a glance, and one film should look the same on both pages. All its facts under a card let five Wants fit a screen, so the rest is on the Title's page. `job_list` leaves out a Download queued in the client. The cost: `title_list_wanted` serves the Title twice, and search times are not compared down a column.
+**Revisit if:** a Want needs a third line.
 
 ### A card's lines sit level across a row
 **Chose:** a card's name keeps room for two lines and is cut after the second, with the full name as its `title`. The state line follows the year, and the bar is last.
@@ -86,7 +86,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** the Library should count only what a Want covers.
 
 ### A show in a list has no count
-**Chose:** a show's card and its Wants row give its state and size, as a film's do. The card's bar shows how much is held. `Fitted` measures the card's line and drops what does not fit.
+**Chose:** a show's card gives its state and size, on the Library and on Wants, as a film's do. The card's bar shows how much is held. `Fitted` measures the card's line and drops what does not fit.
 **Over:** "7 of 120", "4 not out yet" and "3 files not found".
 **Because:** beside counts of Titles, counts of episodes and files confuse, and the show's page has them.
 **Revisit if:** measuring hundreds of cards slows the page.

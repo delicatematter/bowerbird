@@ -2235,11 +2235,12 @@ td .field-error {
   color: var(--dim);
 }
 
-/* The two lines under a card's name sit at about the font's own line height, as the Stack mock spaces them.
+/* The lines under a card's name sit at about the font's own line height, as the Stack mock spaces them.
    A number, not `normal`: the rating's ★ comes from a fallback face with taller metrics, which would
    push a film's lines below a show's beside it. */
 .card .card-meta,
-.card .card-state {
+.card .card-state,
+.card .card-note {
   line-height: 1.25;
 }
 

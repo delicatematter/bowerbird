@@ -87,6 +87,7 @@ import {
   undated,
   UPGRADING,
   videoFacts,
+  wantCardState,
   wantLine,
   WARNING_KIND_LABEL,
   warningWord,
@@ -161,6 +162,14 @@ test("a Library card reads its Want's word, a film's too", () => {
   assert.equal(titleState({ ...card, want_state: "available" }).word, STATES.available.word);
   assert.equal(titleState({ ...card, want_state: "off_target" }).word, STATES.off_target.word);
   assert.equal(titleState({ ...card, want_state: "canceled" }).word, STATES.canceled.word);
+});
+
+test("a card on Wants reads its Want's own word, with the percent only while it downloads", () => {
+  const download = { state: "downloading", progress: 0.4, bytes: null } as Parameters<typeof wantCardState>[1][number];
+  assert.equal(wantCardState("may_return", []).word, STATES.may_return.word);
+  assert.equal(wantCardState("downloading", [download]).word, `${STATES.downloading.word} 40%`);
+  assert.equal(wantCardState("downloading", []).word, STATES.downloading.word, "the list is older than the Download's end");
+  assert.deepEqual(wantCardState("no_place", [download]), STATES.no_place, "trouble comes before a Download");
 });
 
 test("a show with everything out held reads In Library", () => {

@@ -119,7 +119,7 @@ Paths are under `ui/src/`.
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Card | A Title in the Library grid | `TitleCard` from `title-card.tsx` | `--radius` `--line-strong` `--stack-plate` `--stack-step` `--ink` `--dim` |
+| Card | A Title in the Library's or Wants' `.grid`; `want` adds the Want's state and its last and next try | `TitleCard` from `title-card.tsx` | `--radius` `--line-strong` `--stack-plate` `--stack-step` `--ink` `--dim` |
 | Search result | A found Title to pick: poster, name, year, kind | `TitleResult` from `common.tsx` | `--dim` `--raised` |
 | Poster | A Title's cover | `Poster` from `common.tsx` | `--panel` `--radius` `--line-hover` |
 | Kind | Film or show by shape | `KindTag`, `KindMark` from `common.tsx` | `--kind` `--dim` |

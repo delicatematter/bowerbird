@@ -335,7 +335,7 @@ const streamed = (download: DownloadShown): download is DownloadProgress => "par
 
 /**
  * A Download as the client last reported it, and its age once stale; or that it is queued. The one
- * component of a Download's facts, in one order, on Downloads, Activity and the Want's page and card.
+ * component of a Download's facts, in one order, on Downloads and Activity.
  * `stated`: a state word beside it already says the word. `bar` false: a bar beside it already draws the fill.
  */
 export function DownloadBar(props: { download: DownloadShown; stated?: boolean; bar?: boolean }) {
