@@ -260,15 +260,23 @@ impl Library {
 
     /// The Download of the `index`th Release taken completes with `video` as `file`.
     async fn download(&self, index: usize, file: &str, video: Vec<u8>) {
+        self.download_all(index, vec![(file.to_owned(), video)])
+            .await;
+    }
+
+    async fn download_all(&self, index: usize, videos: Vec<(String, Vec<u8>)>) {
         self.tick().await;
         let taken = self.client.added()[index].clone();
-        let path = self.path("downloads").join(&taken.name).join(file);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, video).unwrap();
-        let bytes = taken.bytes.unwrap();
+        let folder = self.path("downloads").join(&taken.name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let bytes = taken.bytes.unwrap() / videos.len() as u64;
+        let files = videos.into_iter().map(|(file, video)| {
+            let path = folder.join(file);
+            std::fs::write(&path, video).unwrap();
+            DownloadFile { path, bytes }
+        });
         let id = ClientDownloadId::new(format!("fake-{}", index + 1));
-        self.client
-            .complete(&id, vec![DownloadFile { path, bytes }]);
+        self.client.complete(&id, files.collect());
         self.tick().await;
     }
 
@@ -386,6 +394,48 @@ async fn one_broken_episode_of_a_locked_show_is_fetched_again_alone() {
         .unwrap()
         .state;
     assert_eq!(second_state, PartState::Available, "{parts:?}");
+}
+
+/// A scan finds an episode's file damaged while the client still has the season pack it came
+/// from, and the Tracker lists that pack again: the episode comes from another Release (5.8).
+#[tokio::test(start_paused = true)]
+async fn a_damaged_episode_is_not_placed_again_from_the_pack_it_came_from() {
+    let pack = "Copper.Kettle.2024.S01.1080p.WEB-DL-GROUP";
+    let single = "Copper.Kettle.2024.S01E02.1080p.WEB-DL-NEW";
+    for (case, damaged) in [("cut short", cut_short(24 * MINUTE)), ("empty", Vec::new())] {
+        let film = (SHORT_FILM, mkv(98 * MINUTE));
+        let library = Library::new(&[film], vec![release_gb(pack, 8), release_gb(single, 4)]).await;
+        let season = [(1, 1), (1, 2)];
+        let show = library
+            .matched_show("Copper Kettle", 2024, "hd", &season, None)
+            .await;
+        let title_id = show.title.id;
+        library.engine.search_title(title_id.clone()).await.unwrap();
+        let episode = |number| {
+            let file = format!("Copper.Kettle.2024.S01E0{number}.1080p.WEB-DL-GROUP.mkv");
+            (file, mkv(24 * MINUTE))
+        };
+        library.download_all(0, vec![episode(1), episode(2)]).await;
+        let live = library.live().await;
+        let second = live.iter().find_map(|file| {
+            let file = file.strip_prefix("films:")?;
+            file.contains("S01E02")
+                .then(|| library.path("films").join(file))
+        });
+        let second = second.unwrap_or_else(|| panic!("{case}: not placed: {live:?}"));
+
+        // A new file: a hard link would damage the Download too.
+        std::fs::remove_file(&second).unwrap();
+        std::fs::write(&second, damaged).unwrap();
+        library.scan().await;
+        library.engine.search_title(title_id).await.unwrap();
+        library.tick().await;
+        assert_eq!(library.taken(), [pack, single], "{case}");
+        library
+            .download(1, &format!("{single}.mkv"), mkv(24 * MINUTE))
+            .await;
+        assert!(library.closed().await, "{case}: the new file is in");
+    }
 }
 
 /// A canceled Want leaves its broken file's Warning open, offering `want` again at
