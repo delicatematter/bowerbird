@@ -53,6 +53,9 @@ async function connect(on) {
   await on.run("document.activeElement.blur()");
 }
 
+/** The pictures leave these out: an entry of the header, and a column of the Media paths. */
+export const LEFT_OUT = 'header a[href="/downloads"], .media-paths :is(col, th, td):nth-child(4) { display: none; }';
+
 export const SHOTS = [
   { name: "library", published: true, path: "/", height: 1006, window: true },
   { name: "organize", published: true, path: "/?organize", clip: from(120) },
