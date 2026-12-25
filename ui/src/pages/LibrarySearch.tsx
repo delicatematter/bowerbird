@@ -13,7 +13,7 @@ import { useNames } from "../tracker-names";
 import { TUNER_PATH } from "../tuner";
 import type { FoundRelease, LibrarySearchGetOutput, RankedRelease } from "../types";
 import { STATES } from "../states";
-import { LIBRARY_SEARCH_WORDS, NEW_FILES, RELEASE_ROW_LABEL, YOUR_FILES, countOf, dotJoined, reasonWords, sizeLabel, timeLeftLabel, waitingUntilLabel } from "../words";
+import { LIBRARY_SEARCH_WORDS, NEW_FILES, RELEASE_ROW_LABEL, YOUR_FILES, capitalized, countOf, dotJoined, reasonWords, sizeLabel, timeLeftLabel, waitingUntilLabel } from "../words";
 
 export function LibrarySearch() {
   const loaded = useLibrarySearch(true);
@@ -134,7 +134,7 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
               <TableRow rowStyle="plain" opens>
                 <td>{dotJoined([one.title, one.parts])}</td>
                 <td>
-                  <span className="tone-info">{one.reason ? reasonWords(one.reason) : STATES.missing.word}</span>
+                  <span className="tone-info">{one.reason ? capitalized(reasonWords(one.reason)) : STATES.missing.word}</span>
                 </td>
                 <td className="num tone-info" data-label={YOUR_FILES}>{held?.bytes != null && sizeLabel(held.bytes)}</td>
                 <td className="num" data-label={NEW_FILES}>{release.bytes != null && sizeLabel(release.bytes)}</td>

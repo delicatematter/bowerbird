@@ -7,7 +7,7 @@ import { Comparisons } from "./comparison";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import { STATES } from "./states";
 import type { ExternalIds, Kind, ListedRelease, RankedRelease, TitleListReleasesOutput, Tag } from "./types";
-import { JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, reasonWords, sizeLabel, sizeTextLabel } from "./words";
+import { JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, capitalized, reasonWords, sizeLabel, sizeTextLabel } from "./words";
 import { listedOf, packsOnly, topRows, type Listed, type PickAt } from "./release-pick";
 import { ReleaseTable, type ReleaseRowView } from "./release-table";
 
@@ -97,7 +97,7 @@ function listedRow(release: ListedRelease, row: { picked: boolean; open: boolean
     fewSeeders: release.rule === "min_seeders",
     reason: release.ruled_out,
     open: row.open,
-    expansion: release.compared?.length ? <Comparisons compared={release.compared} /> : release.reason && <p className="muted">{reasonWords(release.reason)}</p>,
+    expansion: release.compared?.length ? <Comparisons compared={release.compared} /> : release.reason && <p className="muted">{capitalized(reasonWords(release.reason))}</p>,
     onToggle: row.onToggle,
   };
 }

@@ -56,7 +56,7 @@ function hardErrorWords({ kind, warning_ids, missing, client, trackers }: HardEr
   const { broken, unset } = HARD_ERROR[kind as StateKind];
   if (client) return CLIENT_BANNER[client];
   if (trackers) return TRACKERS_BANNER[trackers];
-  if (missing.length > 0) return `No Media path takes ${listWords(missing.map(kindsWord), "or")}, so they have nowhere to go`;
+  if (missing.length > 0) return `No Media path takes ${listWords(missing.map(kindsWord), "or")}, so none can be added to the Library`;
   return warning_ids.length === 0 && unset ? unset : broken;
 }
 

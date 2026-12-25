@@ -55,6 +55,7 @@ import {
   RECORD_KIND_WORDS,
   THEIR_NOTHING_WORDS,
   WOULD_TAKE,
+  capitalized,
   compareVerdictWords,
   pillClass,
   momentLabel,
@@ -384,7 +385,7 @@ function BowerbirdsNothing({ nothing, held, on }: { nothing: BowerbirdNothing; h
         <Comparisons compared={[compared]} />
       ) : (
         <>
-          {verdict?.help && <span className="muted compare-reason">{reasonWords(verdict.help)}</span>}
+          {verdict?.help && <span className="muted compare-reason">{capitalized(reasonWords(verdict.help))}</span>}
           {held && <HeldFacts held={held} />}
         </>
       )}
@@ -404,7 +405,7 @@ function BowerbirdsNothing({ nothing, held, on }: { nothing: BowerbirdNothing; h
               ]}
             />
           </span>
-          {nothing.reason && <span className="muted compare-reason">{reasonWords(nothing.reason)}</span>}
+          {nothing.reason && <span className="muted compare-reason">{capitalized(reasonWords(nothing.reason))}</span>}
         </>
       )}
     </>

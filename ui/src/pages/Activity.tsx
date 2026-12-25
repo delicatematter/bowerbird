@@ -42,6 +42,7 @@ import {
   warningClosedWord,
   canceledByLabel,
   configItemWords,
+  capitalized,
   countOf,
   dotJoined,
   endedReason,
@@ -371,7 +372,7 @@ const EVENTS: Record<EventName, Described> = {
   feed_gap: { label: "Feed gap", group: "trackers" },
   indexer_tested: { label: "Tested", group: "trackers" },
   sign_in_hold_cleared: { label: "Sign-in hold cleared", group: "trackers" },
-  sink_failing: { label: "Sink failing", group: "settings" },
+  sink_failing: { label: "Connection failing", group: "settings" },
   history_pruned: { label: "Pruned history", group: "settings" },
   import_finished: { label: "Imported", group: "library" },
   shows_refreshed: { label: "Shows refreshed", group: "library" },
@@ -661,7 +662,7 @@ function Refusals({ job }: { job: JobSummary }) {
               <td data-label="Refused">
                 <ReleaseName name={refusal.release_name} />
               </td>
-              <td data-label="Why">{reasonWords(refusal.reason)}</td>
+              <td data-label="Why">{capitalized(reasonWords(refusal.reason))}</td>
             </TableRow>
           ))}
         </tbody>
@@ -850,7 +851,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "part_available":
       return (
         <>
-          <TitleName title={event.title} /> {episodeCode(event.part.season, event.part.number)} in Library
+          <TitleName title={event.title} /> {episodeCode(event.part.season, event.part.number)} {STATES.available.word}
         </>
       );
     case "library_scanned":
@@ -927,7 +928,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "history_pruned":
       return (
         <>
-          {lead(null, "Pruned", who)} history: {event.events} Events, {event.jobs} Jobs
+          {lead(null, "Pruned", who)} history: {countOf(event.events, "Event")}, {countOf(event.jobs, "Job")}
         </>
       );
     case "import_finished":

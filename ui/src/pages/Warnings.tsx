@@ -275,6 +275,8 @@ function Found({ warning }: { warning: WarningDetail }) {
       </>
     );
   if (warning.release_name) return <ReleaseName name={warning.release_name} />;
+  // Its subject counts them, and a show is a folder of files.
+  if (warning.kind === "not_imported") return null;
   if (warning.paths.length > 1) return <>{countOf(warning.paths.length, "file")}</>;
   return warning.paths[0] ? <code>{warning.paths[0]}</code> : null;
 }
@@ -364,7 +366,7 @@ function MediaPathPath({ mediaPathId }: { mediaPathId: string }) {
 function RefusalReason({ mediaPathId, reason }: { mediaPathId: string; reason: string }) {
   const media_paths = useMediaPaths();
   const refused = media_paths.status === "ready" ? media_paths.value.media_paths.find((media_path) => media_path.media_path_id === mediaPathId)?.refused : undefined;
-  return <>{refused ? refusalWords(refused) : reason}</>;
+  return <>{refused ? refusalWords(refused) : capitalized(reason)}</>;
 }
 
 export function WarningPill({ warning }: { warning: Warning }) {
@@ -453,7 +455,7 @@ const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "
 function ReasonValue({ warning }: { warning: Warning }) {
   const reason = warning.reason ?? "";
   if (warning.kind === "scan_refused" && warning.media_path_id) return <RefusalReason mediaPathId={warning.media_path_id} reason={reason} />;
-  return <>{warning.kind === "relay_too_old" ? withCode(reason) : capitalized(sizesFound(warningReason(warning)))}</>;
+  return <>{warning.kind === "relay_too_old" ? withCode(capitalized(reason)) : capitalized(sizesFound(warningReason(warning)))}</>;
 }
 
 function pathsHead(warning: Warning): string {
@@ -531,7 +533,7 @@ function useAnswers(warning: WarningDetail) {
                 </button>
               )}
             >
-              {film ? want && <p>Its Want canceled</p> : <p>With nothing else on disk, the show goes.</p>}
+              {film ? want && <p>Its Want is canceled</p> : <p>If nothing else is on disk, the show is removed too.</p>}
             </AskDelete>
           ) : (
             <AnswerButton key={choice} disabled={action.pending} onClick={() => answer(choice)}>

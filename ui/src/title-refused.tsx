@@ -8,7 +8,7 @@ import { TableRow } from "./table-row";
 import { searchedNothing } from "./title-head";
 import type { OperationError, Part, Refusal, TitleClearRefusalsOutput, TitleListRefusalsOutput, Title, Want } from "./types";
 import { offers } from "./want-actions";
-import { episodesLabel, partNumbers, reasonWords } from "./words";
+import { capitalized, episodesLabel, partNumbers, reasonWords } from "./words";
 
 /** Refusals by Release name, as Decide matches them, newest first. */
 function byRelease(refusals: Refusal[]): [Refusal, ...Refusal[]][] {
@@ -100,7 +100,7 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
                   <StatePill state="seeding" />
                 )}
               </td>
-              <td data-label="What happened">{row[0].compared ? <FileCompared compared={row[0].compared} line={row[0].reason} /> : reasonWords(row[0].reason)}</td>
+              <td data-label="What happened">{row[0].compared ? <FileCompared compared={row[0].compared} line={row[0].reason} /> : capitalized(reasonWords(row[0].reason))}</td>
               <td data-label="When" className="when">
                 <When at={row[0].refused_at} />
               </td>

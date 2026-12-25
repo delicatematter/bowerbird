@@ -161,10 +161,10 @@ function Row({ schedule }: { schedule: Schedule }) {
  */
 function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: string }) {
   if (!last) {
-    // With no Last run heading over it, "never" alone says nothing (style.css shows one of the two).
+    // With no Last run heading over it, "Never" alone says nothing (style.css shows one of the two).
     return (
       <>
-        <span className="run-never">never</span>
+        <span className="run-never">Never</span>
         <span className="run-not-yet">Not run yet</span>
       </>
     );

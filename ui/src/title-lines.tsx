@@ -143,7 +143,7 @@ function Suggested({ titleId, to, onMove }: { titleId: string; to: string; onMov
   const plan = () => call<TitleMoveOutput>("title_move", { title_id: titleId, media_path_id: to, plan: true });
   return (
     <span className="suggested">
-      Placement rules now pick {to}
+      Its Tags now pick {to}
       <ButtonSecondary disabled={action.pending} onClick={() => void action.run(plan, onMove)}>
         Move to {to}
       </ButtonSecondary>
