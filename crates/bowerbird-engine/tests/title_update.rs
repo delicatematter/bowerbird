@@ -519,6 +519,88 @@ async fn a_save_takes_a_release_for_each_of_two_seasons() {
     page.save(twice).await.unwrap_err();
 }
 
+/// A held season nobody wants offers its Releases as a held film does. A pick makes that season
+/// wanted and no other, from the page's save and from an agent, with a canceled Want too.
+#[tokio::test(start_paused = true)]
+async fn a_pick_for_a_season_not_wanted_wants_that_season_alone() {
+    let name = "Marrow.S01.1080p.WEB-DL-GRP";
+    for off in [vec![1], vec![1, 2, 3]] {
+        for pick in ["title_set_pick", "title_update"] {
+            let case = format!("{off:?} not wanted, {pick}");
+            let page = Page::new().await;
+            page.save(json!({"seasons_unwanted": off})).await.unwrap();
+            page.tracker
+                .find(vec![common::release_from("tracker", name)]);
+            let ask = json!({"title_id": page.title, "season": 1});
+            let listed = page.call("title_list_releases", ask).await;
+            assert_eq!(listed["releases"][0]["pickable"], true, "{case}: {listed}");
+            let input = match pick {
+                "title_update" => json!({"title_id": page.title, "release_names": [name]}),
+                _ => json!({"title_id": page.title, "release_name": name}),
+            };
+            let taken = page.call(pick, input).await;
+            let jobs = taken["jobs"].as_array().unwrap();
+            assert_eq!(jobs.len(), 1, "{case}: {taken}");
+            assert_eq!(jobs[0]["part_ids"].as_array().unwrap().len(), 2, "{case}");
+            let wanted: Vec<u64> = (page.seasons().await.into_iter())
+                .filter_map(|(season, wanted, _)| wanted.then_some(season))
+                .collect();
+            let left = (1..=3).filter(|season| *season == 1 || !off.contains(season));
+            assert_eq!(wanted, left.collect::<Vec<u64>>(), "{case}");
+        }
+    }
+}
+
+/// Search now on one season wants it, forgets its picks, and searches no other season.
+#[tokio::test(start_paused = true)]
+async fn a_season_searched_alone_is_wanted_and_leaves_the_others() {
+    let page = Page::new().await;
+    let whole = json!({"title_id": page.title, "plan": true});
+    let all = page.call("title_search", whole).await["part_ids"].clone();
+    let one = json!({"title_id": page.title, "season": 1});
+    let one = page.call("title_search", one).await["part_ids"].clone();
+    let count = |ids: &Value| ids.as_array().unwrap().len();
+    assert_eq!(count(&one), 2, "of {all}");
+    assert!(count(&all) > 2, "the other seasons could be searched too");
+
+    let page = Page::new().await;
+    page.save(json!({"seasons_unwanted": [1, 2, 3]}))
+        .await
+        .unwrap();
+    let ask =
+        |season: u32, plan: bool| json!({"title_id": page.title, "season": season, "plan": plan});
+    let before = page.stored().await;
+    let plan = page.call("title_search", ask(3, true)).await;
+    assert_eq!(plan["part_ids"].as_array().unwrap().len(), 1, "{plan}");
+    assert_eq!(page.stored().await, before, "a plan writes nothing");
+    let searched = page.call("title_search", ask(3, false)).await;
+    assert_eq!(searched["part_ids"], plan["part_ids"], "{searched}");
+    let wanted = [(1, false, false), (2, false, false), (3, true, true)];
+    assert_eq!(page.seasons().await, wanted);
+
+    page.save(json!({"seasons_wanted": [1, 2]})).await.unwrap();
+    let title = page.title.clone();
+    let picked = |c: &rusqlite::Connection, title: &TitleId| want::picked(c, title);
+    let season_2 = (page.store)
+        .call(move |c| {
+            let held = want::parts(c, &title)?.into_iter();
+            let held = held.filter(|part| part.state == PartState::Available);
+            let held: Vec<_> = held.map(|part| (part.season, part.id)).collect();
+            let ids: Vec<_> = held.iter().map(|(_, id)| id.clone()).collect();
+            want::set_picked(c, &ids, true)?;
+            let two = held.into_iter().filter(|(season, _)| *season == Some(2));
+            Ok(two.map(|(_, id)| id).collect::<Vec<_>>())
+        })
+        .await
+        .unwrap();
+    page.call("title_search", ask(1, false)).await;
+    let title = page.title.clone();
+    let left = (page.store).call(move |c| picked(c, &title)).await.unwrap();
+    assert_eq!(left, season_2, "the picks of season 2 stay");
+    let missing = json!({"title_id": page.title, "season": 9});
+    page.try_call("title_search", missing).await.unwrap_err();
+}
+
 #[tokio::test(start_paused = true)]
 async fn in_shadow_a_save_refuses_a_move_and_a_deletion() {
     let page = Page::in_mode(Mode::Shadow).await;

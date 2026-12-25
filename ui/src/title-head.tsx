@@ -1,7 +1,7 @@
 // The parts of a Title's page that read more than `title_read`: its search, its Want, its match, its Tags and where it lands.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call } from "./api";
-import { ButtonSecondary } from "./button";
+import { AskingButton, ButtonSecondary } from "./button";
 import { ErrorBox, KindTag, PathName, ReleaseName, useAction, useLoad, useMediaPaths, Year } from "./common";
 import { FieldError } from "./fields";
 import { Help } from "./help";
@@ -18,12 +18,12 @@ import { NO_TAGS, tagAdded, tagRemoved, type TagEdits } from "./title-draft";
 import { placesOf } from "./title-places";
 import { STATES } from "./states";
 import type {
-  DatedPart,
   MatchAttemptListOutput,
   Missed,
   Part,
   TitleExplainPlacementOutput,
   TitleListTagsOutput,
+  TitleReadOutput,
   Title,
   TitleFile,
   Want,
@@ -33,9 +33,11 @@ import type {
   TitleTag,
 } from "./types";
 import { picksChanged } from "./unmatched";
-import { offers, searchNow } from "./want-actions";
+import type { At, Off } from "./want-actions";
 import {
   METADATA_SOURCE_LABEL,
+  ALREADY_RUNNING,
+  NOTHING_TO_SEARCH,
   NOT_SEARCHED,
   NO_MEDIA_PATH_LABEL,
   SHOW_STATUS_LABEL,
@@ -79,14 +81,8 @@ export function TitleName({ title, minutes }: { title: Title; /** A film's runni
   );
 }
 
-/** The dialog a head button has open: Pick Release at a film, season or episode, Change match, Move to or Remove. */
+/** The dialog a head button has open: Choose at a film, season or episode, Change match, Move to or Remove. */
 export type HeadPanel = { pick: PickAt } | { rematch: true } | { move: true } | { remove: true } | undefined;
-
-/** Whether Pick Release has something to list: matched, its Want taking a pick, and something of it out. */
-export const canPick = (title: Title, want: Want | WantDetail | null, parts: DatedPart[]) =>
-  offersRematch(title, want) &&
-  (!want || offers(want.state, "pick")) &&
-  (isShow(title.kind) ? parts.some((part) => part.season != null && part.state !== "skipped" && part.out) : !!parts[0]?.out);
 
 /** Which Parts a search now would search, and why it would search none. */
 export function useSearchPlan(title: Title) {
@@ -99,42 +95,54 @@ export function useSearchPlan(title: Title) {
   );
 }
 
-/** Why a search started nothing; Already running only when no other cause holds. */
-export function searchedNothing({ jobs, not_searched }: Pick<TitleSearchOutput, "jobs" | "not_searched">): string | undefined {
+/** What its buttons go by (want-actions.ts). */
+export const titleAt = ({ title, want, jobs }: TitleReadOutput, plan: TitleSearchOutput | undefined): At => ({
+  matched: offersRematch(title, want),
+  state: want?.state,
+  locked: title.locked,
+  notSearched: plan?.not_searched,
+  planned: plan?.part_ids ?? [],
+  running: jobs.flatMap((job) => job.part_ids),
+});
+
+/** Why a search started nothing. `planned`: something was to be searched, so another search has it. */
+export function searchedNothing({ jobs, not_searched }: Pick<TitleSearchOutput, "jobs" | "not_searched">, planned = true): string | undefined {
   if (not_searched) return `${NOT_SEARCHED}: ${STATES[not_searched].word}`;
-  return jobs.length === 0 ? "Already running" : undefined;
+  if (jobs.length > 0) return undefined;
+  return planned ? ALREADY_RUNNING : NOTHING_TO_SEARCH;
 }
 
-/**
- * Search now for what is missing, where the Want's state offers it, and for a better copy of a held file. Without a Tracker it stays, off: the state says why.
- */
-export function SearchNow(props: { title: Title; want: Want | null; parts: DatedPart[]; planned: Part["id"][]; refused: boolean }) {
-  const { title, want, parts, planned, refused } = props;
-  const offered = searchNow(want, !isShow(title.kind), parts, planned);
-  return offered && <SearchNowButton title={title} state={want?.state} disabled={refused || offered === "off"} />;
-}
-
-/** Why a click started nothing stands before the button until its Want's state changes: in a right-aligned row nothing moves (rule 34). */
-function SearchNowButton({ title, state, disabled }: { title: Title; state?: WantState; disabled?: boolean }) {
+/** A search at a click, of the Title or one season, and why it started nothing, until its Want's state changes. */
+export function useSearch(title: Title, state: WantState | undefined, planned: boolean, season?: number) {
   const action = useAction();
   const [nothing, setNothing] = useState<string>();
   useEffect(() => setNothing(undefined), [state]);
-  const search = () => {
+  const run = () => {
     setNothing(undefined);
     void action.run(
-      () => call<TitleSearchOutput>("title_search", { title_id: title.id }),
-      (answer) => setNothing(searchedNothing(answer)),
+      () => call<TitleSearchOutput>("title_search", { title_id: title.id, season }),
+      (answer) => setNothing(searchedNothing(answer, planned)),
     );
   };
+  return { run, nothing, pending: action.pending, error: action.error };
+}
+
+/** A spinner covers its word while it asks (rule 25). */
+export const SearchButton = ({ off, waits, ...props }: { off?: Off; waits: boolean; label?: string; children: string; onClick: () => void }) =>
+  off && !waits ? <ButtonSecondary {...props} off={off} /> : <AskingButton {...props} waits={waits} />;
+
+/** Search for what is missing and for a better copy of a held file. Its answer stands before it: in a right-aligned row nothing moves (rule 34). */
+export function SearchNow({ title, state, planned, off }: { title: Title; state?: WantState; planned: boolean; off?: Off }) {
+  const search = useSearch(title, state, planned);
   return (
     <>
       <span className="tone-info" role="status">
-        {nothing}
+        {search.nothing}
       </span>
-      <button type="button" disabled={action.pending || disabled} onClick={search}>
-        Search now
-      </button>
-      {action.error && <ErrorBox error={action.error} />}
+      <SearchButton off={off} waits={search.pending} onClick={search.run}>
+        {isShow(title.kind) ? "Search wanted seasons" : "Search"}
+      </SearchButton>
+      {search.error && <ErrorBox error={search.error} />}
     </>
   );
 }

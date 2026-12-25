@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Comparison, DownloadProgress, Fact, Feed, Finding, LevelSummary, ListedTracker, Missed, Quality, Score, Title, TitleFile, Tracks, WantProgress, WantState } from "../src/types.ts";
+import type { Comparison, DownloadProgress, Fact, Feed, Finding, LevelSummary, ListedTracker, Missed, Quality, Score, Stage, Title, TitleFile, Tracks, WantProgress, WantState } from "../src/types.ts";
 import {
   ATTEMPT_OUTCOME_LABEL,
   adapterSavedWords,
@@ -49,7 +49,8 @@ import {
   qualityLead,
   rateBytes,
   reasonWords,
-  releaseWords,
+  seasonRuns,
+  wantedWords,
   barredBy,
   seeksOf,
   revisionWord,
@@ -174,8 +175,9 @@ test("a card on Wants reads its Want's own word, with the percent only while it 
 });
 
 test("a show's last search says its word only when it took nothing", () => {
-  for (const outcome of ["nothing_found_yet", "none_fit", "failed", "canceled"] as const) assert.equal(lastSearchWord(outcome), ATTEMPT_OUTCOME_LABEL[outcome], outcome);
+  for (const outcome of ["nothing_found_yet", "failed", "canceled"] as const) assert.equal(lastSearchWord(outcome), ATTEMPT_OUTCOME_LABEL[outcome], outcome);
   for (const outcome of ["taken", "shadowed", "searching", "choosing"] as const) assert.equal(lastSearchWord(outcome), undefined, outcome);
+  assert.equal(lastSearchWord("none_fit"), undefined, "its misses say why");
   assert.equal(lastSearchWord(undefined), undefined, "never searched");
 });
 
@@ -411,39 +413,50 @@ test("a Shadow choice's Job reads Would take, never Downloading", () => {
   assert.equal(jobWord(job).word, SHADOWED_LABEL);
 });
 
-test("a Title's Release line: which of its states wins, and what it counts", () => {
+test("a Title's Download line: which of its states wins, and what it counts", () => {
   const now = Date.parse("2026-12-22T12:00:00Z");
-  const film = (more: object) => ({ title: { kind: "film", locked: false, profile_id: "2160p" }, want: { state: "missing" }, want_state: "missing", media_files: [], ...more }) as unknown as Parameters<typeof releaseWords>[0];
-  const part = (more: object) => ({ id: "part_1", state: "missing", release_dates: {}, ...more }) as unknown as Parameters<typeof releaseWords>[1][number];
-  const say = (got: object, parts = [part({})], fits: "over" | "under" | "on" | undefined = "on", last: Parameters<typeof releaseWords>[4] = null, barred?: Parameters<typeof releaseWords>[5]) => releaseWords(film(got), parts, fits, now, last, barred);
+  type Args = Parameters<typeof wantedWords>;
+  const part = (more: object) => ({ id: "part_1", state: "missing", release_dates: {}, ...more }) as unknown as Args[1][number];
+  const say = (got: object, parts = [part({})], barred?: Args[3]) =>
+    wantedWords({ title: { kind: "film", locked: false }, want: { state: "missing", scope: { future: false } }, want_state: "missing", media_files: [], seasons: [], ...got } as unknown as Args[0], parts, now, barred);
   const held = { part_id: "part_1", level: 1, wants_better: true, seeks: "better" };
   const onTarget = { ...held, wants_better: false, seeks: null };
   const dated = part({ release_dates: { digital: "2026-12-29" } });
+  const nothing = say({ want: null, want_state: null });
 
-  assert.equal(say({ want: null, want_state: null }), say({ want: { state: "canceled" }, want_state: "canceled" }));
-  assert.equal(new Set([say({}), say({ want: null, want_state: null }), say({ want_state: "searching" })]).size, 3);
+  assert.equal(say({ want: { state: "canceled" }, want_state: "canceled" }), nothing);
+  assert.equal(new Set([say({}), nothing, say({ want_state: "searching" }), say({ media_files: [onTarget] })]).size, 4, "nothing more wanted is not nothing wanted");
   assert.equal(say({ want_state: "unreleased" }, [dated]), outWords(dated, now));
   assert.equal(say({ want_state: "missing" }, [dated]), outWords(dated, now), "out in cinemas, its digital date ahead");
   assert.equal(say({ want_state: "searching" }, [dated]), say({ want_state: "searching" }), "a search running wins over the date");
-
-  for (const last of ["failed", "canceled", "none_fit"] as const) assert.equal(say({}, [part({})], "on", last), ATTEMPT_OUTCOME_LABEL[last], "the word its card says");
-  assert.equal(say({}, [part({})], "on", "taken"), say({}), "a Release taken is no answer for a film that is missing");
-  assert.equal(releaseWords(film({}), [part({})], "on", now, undefined), "", "nothing is said before the last search is read");
-  assert.equal(say({}, [dated], "on", "failed"), outWords(dated, now));
-
   assert.equal(new Set([say({ media_files: [held] }), say({ media_files: [{ ...held, seeks: "smaller" }] }), say({ media_files: [onTarget] })]).size, 3);
-  assert.equal(say({ media_files: [held] }, [part({})], "over"), say({ media_files: [held] }), "over a lower Level's target, a higher Level is still what it takes");
-  const barred = say({ media_files: [held] }, [part({})], "over", null, "no_tracker");
-  assert.ok(barred.includes(STATES.no_tracker.word) && barred !== say({ media_files: [held] }), "nothing is looked for with no Tracker");
-  assert.notEqual(say({ media_files: [onTarget] }, [part({})], "over"), say({ media_files: [onTarget] }), "a file over its target is not on target, looked for or not");
-  assert.equal(say({ media_files: [onTarget] }, [part({})], "over"), say({ want: null, want_state: null }));
-  const locked = { kind: "film", locked: true, profile_id: "2160p" };
+  assert.ok(say({ media_files: [held] }, [part({})], "no_tracker").includes(STATES.no_tracker.word));
+  const locked = { kind: "film", locked: true };
   assert.equal(say({ title: locked, media_files: [held] }), say({ title: locked, media_files: [onTarget] }), "Locked wins over a better file wanted");
   assert.notEqual(say({ title: locked, media_files: [onTarget] }), say({ media_files: [onTarget] }));
 
-  const show = { title: { kind: "show", locked: false, profile_id: "1080p" }, media_files: [held] };
+  const show = { title: { kind: "show", locked: false, status: "ended" }, media_files: [held], seasons: [{ wanted: true, parts_wanted: 1 }] };
   assert.deepEqual(numbersIn(say(show, [part({ id: "part_2" }), part({ id: "part_3" })])), ["2", "1"], "missing, then to better");
   assert.deepEqual(numbersIn(say(show, [])), ["1"]);
+  const future = { title: { ...show.title, status: "continuing" }, want: { state: "available", scope: { future: true } }, want_state: "available", media_files: [onTarget] };
+  const waits = say({ ...show, ...future }, []);
+  assert.notEqual(waits, say({ ...show, media_files: [onTarget] }, []), "an airing show waits for its next episode");
+  const none = { ...show, media_files: [onTarget], seasons: [{ wanted: false, parts_wanted: 0 }] };
+  assert.equal(say(none, []), nothing, "no season wanted, whatever is held");
+  assert.equal(say({ ...none, title: { ...show.title, locked: true } }, []), nothing);
+  assert.equal(say({ ...none, ...future }, []), waits, "New episodes alone");
+});
+
+test("a season says what runs for it, its furthest Job first, and no Shadow choice", () => {
+  const job = (stage: Stage, more: object = {}) => ({ stage, part_ids: ["part_1"], shadowed_at: null, ...more }) as Parameters<typeof seasonRuns>[0][number];
+  const parts = [{ id: "part_1" }] as Parameters<typeof seasonRuns>[1];
+  assert.equal(seasonRuns([job("search")], parts)?.state, "searching");
+  assert.equal(seasonRuns([job("search"), job("fetch")], parts)?.state, "downloading");
+  const waits = { state: "queued", stopping: false, stuck: null } as unknown as DownloadProgress;
+  assert.equal(seasonRuns([job("fetch", { download: waits })], parts)?.label, STATES.queued.word, "as its episode reads");
+  assert.equal(seasonRuns([job("fetch")], [{ id: "part_1", queued: true }])?.state, "queued", "taken, with no Download yet");
+  assert.equal(seasonRuns([job("place")], parts)?.state, "processing");
+  assert.equal(seasonRuns([job("fetch", { shadowed_at: "2026-12-14T10:00:00Z" }), job("fetch", { part_ids: ["part_2"] })], parts), undefined);
 });
 
 test("files that seek different sizes seek better ones, and a Tracker's limit bars nothing", () => {

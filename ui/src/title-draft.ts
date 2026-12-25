@@ -3,7 +3,7 @@ import { hasTag } from "./placement-rules.ts";
 import { asks } from "./scope-adding.ts";
 import { STATES } from "./states.ts";
 import type { SaveLooks, SavePart, Title, TitleReadOutput, TitleMetadata, TitleMoveOutput, TitleUpdateInput, TitleUpdateOutput, TitleSeason } from "./types.ts";
-import { barredBy, countOf, dotJoined, isShow, nameAndYear, NOT_SET, seasonLabel, soughtWords } from "./words.ts";
+import { barredBy, CANNOT_SEARCH, countOf, dotJoined, isShow, LOCKED_WORDS, nameAndYear, NOT_SET, NOTHING_MORE_WANTED, NOTHING_WANTED, seasonLabel, soughtWords } from "./words.ts";
 
 export type Picked = { name: string; sizeText: string };
 
@@ -92,7 +92,11 @@ export const tagRemoved = (title: Pick<Title, "tags">, tags: TagEdits = NO_TAGS,
 export const partlyWanted = ({ wanted, parts_wanted, parts_total }: TitleSeason): string | undefined =>
   wanted || !parts_wanted ? undefined : `${parts_wanted} of ${countOf(parts_total, "episode")} wanted`;
 
-export const seasonWanted = (got: Pick<Got, "seasons">, edits: TitleEdits, season: number): boolean => edits.seasons?.[season]?.wanted ?? !!seasonAt(got, season)?.wanted;
+export const seasonWanted = (got: Pick<Got, "seasons">, edits: TitleEdits, season: number): boolean => {
+  const edit = edits.seasons?.[season];
+  // A pick wants its season.
+  return edit?.wanted ?? (!!edit?.release || !!seasonAt(got, season)?.wanted);
+};
 
 export const newEpisodesOn = (got: Pick<Got, "want">, edits: TitleEdits): boolean => edits.newEpisodes ?? newEpisodesNow(got);
 
@@ -113,8 +117,26 @@ export function seasonSelected(got: Got, edits: TitleEdits, group: TitleSeason, 
   return edits.newEpisodes === false ? { ...next, newEpisodes: undefined } : next;
 }
 
+/** Its files deleted, which leaves none of it wanted. */
+export const seasonDeleted = (got: Got, edits: TitleEdits, group: TitleSeason): TitleEdits =>
+  group.season === null ? edits : seasonEdited(seasonSelected(got, edits, group, false), group.season, { delete: true });
+
+/** A Release chosen for a season, which wants it: a drafted untick or deletion goes. */
+export function seasonPicked(got: Got, edits: TitleEdits, season: number, release: Picked): TitleEdits {
+  const group = seasonAt(got, season);
+  const kept = group && edits.seasons?.[season]?.wanted === false ? seasonSelected(got, edits, group, true) : edits;
+  return seasonEdited(kept, season, { release, delete: undefined });
+}
+
+/** A season as saved, and New episodes with it if its edit turned them off. */
+export function seasonUndone(edits: TitleEdits, group: TitleSeason): TitleEdits {
+  if (group.season === null) return edits;
+  const { [group.season]: undone, ...seasons } = edits.seasons ?? {};
+  return { ...edits, seasons, ...(group.airing && undone?.wanted === false && edits.newEpisodes === false && { newEpisodes: undefined }) };
+}
+
 /** Whether a Save leaves the Title wanted. */
-export function wantedAfter(got: Got, edits: TitleEdits): boolean {
+export function wantedAfter(got: Pick<Got, "title" | "want" | "seasons">, edits: TitleEdits): boolean {
   if (!isShow(got.title.kind)) return edits.wanted ?? !asks(got.want);
   return newEpisodesOn(got, edits) || got.seasons.some(({ season, wanted }) => (season === null ? wanted : seasonWanted(got, edits, season)));
 }
@@ -127,9 +149,9 @@ export function needsProfile(title: Pick<Title, "profile_id">, edits: TitleEdits
 
 /**
  * What a season's edit does, under its name. `profiled`: the Title has a Profile, or the draft gives it one. `looks`: what
- * the save would look for, undefined until its plan answers.
+ * the save would look for, undefined until its plan answers. `locked`: as drafted.
  */
-export function seasonNote(group: TitleSeason, edit: SeasonEdit, profiled = true, looks?: SaveLooks | null): string | undefined {
+export function seasonNote(group: TitleSeason, edit: SeasonEdit, profiled = true, looks?: SaveLooks | null, locked = false): string | undefined {
   const have = group.parts_available;
   const missing = Math.max(0, group.parts_out_all - have);
   const its = have === 1 ? "Its file" : `Its ${have} files`;
@@ -141,8 +163,10 @@ export function seasonNote(group: TitleSeason, edit: SeasonEdit, profiled = true
   const barred = barredBy(looks?.not_searched);
   if (missing > 0) return barred ? dotJoined([countOf(missing, "missing episode"), STATES[barred].word]) : `Searches ${countOf(missing, "missing episode")}`;
   if (have === 0) return "Wanted once it airs";
-  if (group.season === null || !looks?.better_seasons.includes(group.season)) return undefined;
-  return barred ? STATES[barred].word : "Looks for better files";
+  if (locked) return LOCKED_WORDS;
+  if (!looks) return undefined;
+  if (!looks.better_seasons.includes(group.season ?? 0)) return NOTHING_MORE_WANTED;
+  return barred ? STATES[barred].word : "Better files wanted";
 }
 
 // ---- Save.
@@ -197,30 +221,27 @@ export function looksInput(title: Pick<Title, "id">, edits: TitleEdits): TitleUp
 }
 
 /**
- * The Release line under a draft that changes what is looked for, in words; undefined where it changes nothing. `looks`: what
- * the save would look for, by its plan, so nothing is promised over a season it leaves out. `fits`: the held file, or a
- * show's average episode, against the drafted Profile.
+ * The Download line under a draft that changes what is looked for, in words; undefined where it changes nothing. `looks`: what
+ * the save would look for, by its plan, so nothing is promised over a season it leaves out.
  */
 export function draftedWords(
-  got: Pick<Got, "title" | "media_files">,
+  got: Pick<Got, "title" | "media_files" | "want" | "seasons">,
   edits: TitleEdits,
   looks: SaveLooks | null | undefined,
-  fits: "over" | "under" | "on" | undefined,
 ): string | undefined {
   const held = got.media_files.length > 0;
-  if (edits.wanted === false && !held) return NOT_ONCE_SAVED;
+  if (edits.wanted === false && !held) return `${NOTHING_WANTED} once saved`;
   if (!edits.wanted && (!held || (edits.profile === undefined && edits.locked === undefined))) return undefined;
   if (!looks) return undefined;
   const barred = barredBy(looks.not_searched);
   // A film asked for before it is out misses nothing yet.
-  const sought = soughtWords(isShow(got.title.kind), looks) ?? (edits.wanted ? "a file" : undefined);
-  if (sought) return barred ? `Not looking once saved: ${STATES[barred].word}` : `Looks for ${sought} once saved`;
-  if (edits.locked ?? got.title.locked) return edits.locked ? "Locked once saved, no upgrades" : undefined;
+  const sought = soughtWords(isShow(got.title.kind), looks) ?? (edits.wanted ? "File wanted" : undefined);
+  if (sought) return barred ? `${CANNOT_SEARCH} once saved: ${STATES[barred].word}` : `${sought} once saved`;
+  if (edits.locked ?? got.title.locked) return edits.locked ? "Locked once saved: no better files" : undefined;
   if (edits.profile === undefined) return undefined;
-  return fits === "on" ? "Not looking once saved: On target" : NOT_ONCE_SAVED;
+  if (isShow(got.title.kind) && !wantedAfter(got, edits)) return `${NOTHING_WANTED} once saved`;
+  return `${NOTHING_MORE_WANTED} once saved`;
 }
-
-const NOT_ONCE_SAVED = "Not looking once saved";
 
 const EDIT_NAMES: Record<Exclude<EditKey, `season.${number}`>, string> = {
   profile: "Profile",
@@ -272,8 +293,8 @@ const tagsSaid = (has: string[], no: string[]) => {
 };
 
 /** What the season's own line promises beyond its After: a picked Release stands under Downloads, and Not wanted is the After. */
-function seasonPromise(group: TitleSeason, edit: SeasonEdit, looks: SaveLooks | null): string | undefined {
-  return edit.release || (edit.wanted === false && !edit.delete && group.parts_available === 0) ? undefined : seasonNote(group, edit, true, looks);
+function seasonPromise(group: TitleSeason, edit: SeasonEdit, looks: SaveLooks | null, locked: boolean): string | undefined {
+  return edit.release || (edit.wanted === false && !edit.delete && group.parts_available === 0) ? undefined : seasonNote(group, edit, true, looks, locked);
 }
 
 /** Each edited setting as it is and as Save leaves it, a season with what its line promises; the plan's Title may bring Tags of a new match, `aim` is the size a Profile aims for here. */
@@ -294,11 +315,13 @@ export function settingsOf(got: Got, edits: TitleEdits, { title: saved, looks }:
   if (edits.move) row("Media path", edits.move.from, edits.move.to);
   for (const group of [...got.seasons].sort((a, b) => (b.season ?? 0) - (a.season ?? 0))) {
     const edit = group.season === null ? undefined : edits.seasons?.[group.season];
-    if (group.season === null || !edit || (edit.wanted === undefined && !edit.delete)) continue;
+    if (group.season === null || !edit) continue;
+    const wanted = seasonWanted(got, edits, group.season);
+    if (edit.wanted === undefined && !edit.delete && wanted === group.wanted) continue;
     const held = (have: number) => `${have} of ${group.parts_out_all || group.parts_total}`;
     const of = (wanted: boolean, have: number) => `${wanted ? "Wanted" : "Not wanted"}, ${held(have)}`;
     const partly = partlyWanted(group);
-    row(seasonLabel(group.season), partly ? `${partly}, ${held(group.parts_available)}` : of(group.wanted, group.parts_available), dotJoined([of(edit.wanted ?? group.wanted, edit.delete ? 0 : group.parts_available), seasonPromise(group, edit, looks)]));
+    row(seasonLabel(group.season), partly ? `${partly}, ${held(group.parts_available)}` : of(group.wanted, group.parts_available), dotJoined([of(wanted, edit.delete ? 0 : group.parts_available), seasonPromise(group, edit, looks, edits.locked ?? title.locked)]));
   }
   if (edits.newEpisodes !== undefined) row("New episodes", onOff(!edits.newEpisodes), onOff(edits.newEpisodes));
   if (edits.locked !== undefined) row("Locked", onOff(!edits.locked), onOff(edits.locked));

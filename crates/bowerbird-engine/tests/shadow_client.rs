@@ -297,7 +297,7 @@ async fn what_a_search_in_shadow_takes_is_recorded_not_added() {
 }
 
 /// A film held by a waiting Shadow choice reads Shadowed
-/// as its last search, and Pick Release lists its Releases as with nothing downloading. Any of
+/// as its last search, and Choose lists its Releases as with nothing downloading. Any of
 /// them can be picked, the choice too, and is recorded in its place, with nothing added or
 /// removed.
 #[tokio::test(start_paused = true)]

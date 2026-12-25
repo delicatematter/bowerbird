@@ -32,8 +32,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, TitleFiles, judge_held,
-    measured_over,
+    Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, SeasonAsk, TitleFiles,
+    judge_held, measured_over,
 };
 use crate::feed::Feed;
 use crate::held_rate::held_rates;
@@ -554,7 +554,7 @@ impl Operation for TitleClearRefusals {
                 not_searched: None,
             });
         }
-        let searched = self.engine.search_asked_title(title_id).await?;
+        let searched = self.engine.search_asked_title(title_id, None).await?;
         let s = if cleared == 1 { "" } else { "s" };
         Ok(TitleClearRefusalsOutput {
             cleared,
@@ -674,6 +674,9 @@ impl Operation for FeedList {
 pub struct TitleSearchInput {
     /// With or without a Want.
     pub title_id: TitleId,
+    /// Search only this season of a show, and want it.
+    #[serde(default)]
+    pub season: Option<u32>,
     /// Say which Parts it would search, start nothing.
     #[serde(default)]
     pub plan: bool,
@@ -704,18 +707,22 @@ impl Engine {
     async fn search_asked_title(
         &self,
         title_id: TitleId,
+        ask: Option<SeasonAsk>,
     ) -> Result<TitleSearchOutput, OperationError> {
         // Not in `Engine::not_searched`: title_read would answer it there, and a canceled
-        // Want's state already says Canceled.
-        if self.is_canceled(&title_id).await? {
+        // Want's state already says Canceled. Asking for a season reopens it.
+        if ask.is_none() && self.is_canceled(&title_id).await? {
             return Ok(TitleSearchOutput::nothing(NotSearched::Canceled));
         }
         // The plan's refusal: no Job is started only to fail.
         if let Some(why) = self.not_searched(&title_id).await? {
-            self.owe_title(&title_id, why).await?;
+            // As a pick, a season nothing can search is not made wanted.
+            if ask.is_none() || why.waits() {
+                self.owe(&title_id, why, false, ask).await?;
+            }
             return Ok(TitleSearchOutput::nothing(why));
         }
-        let jobs = self.search_title(title_id).await?;
+        let jobs = self.search_within(title_id, ask).await?;
         Ok(TitleSearchOutput {
             part_ids: jobs.iter().flat_map(|job| job.part_ids.clone()).collect(),
             jobs,
@@ -743,16 +750,20 @@ impl Operation for TitleSearch {
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: TitleSearchInput,
     ) -> Result<TitleSearchOutput, OperationError> {
+        let ask = input.season.map(|season| SeasonAsk {
+            season,
+            by: context.caller.to_string(),
+        });
         if !input.plan {
-            return self.engine.search_asked_title(input.title_id).await;
+            return self.engine.search_asked_title(input.title_id, ask).await;
         }
-        if self.engine.is_canceled(&input.title_id).await? {
+        if ask.is_none() && self.engine.is_canceled(&input.title_id).await? {
             return Ok(TitleSearchOutput::nothing(NotSearched::Canceled));
         }
-        let (part_ids, not_searched) = self.engine.search_plan(input.title_id).await?;
+        let (part_ids, not_searched) = self.engine.plan_within(input.title_id, ask).await?;
         Ok(TitleSearchOutput {
             jobs: Vec::new(),
             part_ids,
@@ -788,7 +799,7 @@ pub struct TitleSetPick {
 
 impl Operation for TitleSetPick {
     const NAME: &'static str = "title_set_pick";
-    const DESCRIPTION: &'static str = "Take one Release for a Title by hand (Pick Release). Its \
+    const DESCRIPTION: &'static str = "Take one Release for a Title by hand (Choose). Its \
         Job starts at once, even when the Profile rules the Release out, and its file replaces \
         the held one and is kept as your choice; if it is refused the next best is taken. It \
         reopens the Title's Want for the Parts it takes, or makes one. With no Tracker, a \
@@ -827,8 +838,8 @@ pub struct TitleListReleases {
 
 impl Operation for TitleListReleases {
     const NAME: &'static str = "title_list_releases";
-    const DESCRIPTION: &'static str = "Pick Release: search every Tracker once for a film, or a \
-        show's season or episode, and list each Release found, best first, the one Best Release \
+    const DESCRIPTION: &'static str = "Choose: search every Tracker once for a film, or a \
+        show's season or episode, and list each Release found, best first, the one Best \
         would take marked `best`. Starts nothing. A row the Profile or a Rule rules out says why \
         and can still be picked; `pickable` is false only for another film or show, other \
         episodes, a Release refused before, or a shared file. Give title_id, or for one not \

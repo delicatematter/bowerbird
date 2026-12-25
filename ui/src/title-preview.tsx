@@ -8,7 +8,7 @@ import { Progress } from "./progress";
 import { TableRow } from "./table-row";
 import { searchLine, type SettingChange } from "./title-draft";
 import type { TitleUpdateOutput } from "./types";
-import { OTHER_DISK, PREVIEW_WORDS, SAME_DISK, countOf, sizeLabel } from "./words";
+import { DOWNLOAD_LINE, OTHER_DISK, PREVIEW_WORDS, SAME_DISK, countOf, sizeLabel } from "./words";
 
 const filesOf = ({ files, bytes }: { files: number; bytes: number }) => `${countOf(files, "file")}, ${sizeLabel(bytes)}`;
 
@@ -22,7 +22,7 @@ type Props = {
   settings: SettingChange[];
   /** The draft deletes files: names the button until the plan does. */
   deletes?: boolean;
-  /** The Release line as the draft words it. */
+  /** The Download line as the draft words it. */
   looks?: string;
   /** The one file a film's move takes, under both folders. */
   film?: string;
@@ -79,7 +79,7 @@ function Planned({ plan, settings, looks, film, copies }: Props & { plan: Previe
   return (
     <>
       {searches && <Section name="Searches">{searches}</Section>}
-      {looks && <Section name="Release">{looks}</Section>}
+      {looks && <Section name={DOWNLOAD_LINE}>{looks}</Section>}
       {releases.length > 0 && (
         <Section name="Downloads" figure={countOf(releases.length, "Release")}>
           {releases.map((name) => (

@@ -13,7 +13,7 @@ import type { DatedPart, ListedRelease, NotSearched, Part, Title, TitleReadOutpu
 import { ATTEMPT_OUTCOME_LABEL, WANTED_LABEL, dotJoined, episodeCode, episodesLabel, isShow, seasonLabel, sizeTextLabel, withoutYear } from "./words";
 
 /**
- * Pick Release on a Title or its Want: a film, or a show's season or episode, held or not. A show's season and episode
+ * Choose on a Title or its Want: a film, or a show's season or episode, held or not. A show's season and episode
  * start at `at`, else at `openingSeason`; one opened at a season stays on it. Warnings pass plain Parts, which carry no
  * `out`, and set `at` themselves. With `onChoose` the page takes the Release; else Choose asks for it at once, and
  * `onTaken` gets its words: Taken, then the episodes it widened the Want by.
@@ -73,7 +73,7 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
     );
   };
   const head = headWords(list);
-  const heading = `Pick a Release for ${withoutYear(title.name, title.year)}${at.season == null ? "" : `, ${seasonLabel(at.season).toLowerCase()}`}`;
+  const heading = `Choose for ${withoutYear(title.name, title.year)}${at.season == null ? "" : `, ${seasonLabel(at.season).toLowerCase()}`}`;
   return (
     <Modal label={heading} className="pick-dialog" busy={loaded.status === "loading"} onClose={onClose}>
       <div className="dialog-head">

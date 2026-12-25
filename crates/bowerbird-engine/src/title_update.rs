@@ -701,7 +701,7 @@ impl Engine {
                 let title = want::title(&transaction, &id)?;
                 let groups = search_asked_now(&transaction, &title, all)?;
                 if !groups.is_empty() {
-                    job::ask_every(&transaction, &id)?;
+                    job::ask_every(&transaction, &id, None)?;
                 }
                 let started = job::start_in(&transaction, &id, &groups, &[], None)?;
                 transaction.commit()?;
@@ -1122,7 +1122,7 @@ fn set_profile(
     want::set_title_in(transaction, title_id, &change)?;
     let new = profile_id.is_some_and(|to| before.profile_id.as_ref() != Some(to));
     if new {
-        job::forget_picks(transaction, title_id)?;
+        job::forget_picks(transaction, title_id, None)?;
     }
     Ok(if adopts || new {
         Wider::Whole

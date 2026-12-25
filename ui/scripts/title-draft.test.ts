@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { STATES } from "../src/states.ts";
-import { changesOf, draftedWords, looksInput, needsProfile, newEpisodesOn, partlyWanted, pending, refusedKeys, saveInput, searchLine, seasonEdited, seasonNote, seasonSelected, settingsOf, tagAdded, tagRemoved, unsent, wantedAfter, type TitleEdits } from "../src/title-draft.ts";
+import { changesOf, draftedWords, looksInput, needsProfile, newEpisodesOn, partlyWanted, pending, refusedKeys, saveInput, searchLine, seasonDeleted, seasonEdited, seasonNote, seasonPicked, seasonSelected, seasonUndone, seasonWanted, settingsOf, tagAdded, tagRemoved, unsent, wantedAfter, type TitleEdits } from "../src/title-draft.ts";
 import type { SaveLooks, TitleReadOutput, TitleUpdateOutput, TitleSeason } from "../src/types.ts";
 import { numbersIn } from "./numbers-in.ts";
 
@@ -57,6 +57,26 @@ test("a season selected again is not deleted, and one taken off takes no Release
   assert.equal(seasonSelected(show, deleted, half, true).seasons?.[12].delete, undefined);
   const picked = seasonEdited({}, 12, { release: { name: "Pack", sizeText: "9 GB" } });
   assert.equal(seasonSelected(show, picked, half, false).seasons?.[12].release, undefined);
+});
+
+test("a Release chosen for a season wants it, over a drafted untick or deletion", () => {
+  const pack = { name: "Pack", sizeText: "9 GB" };
+  const fresh = pending(show, seasonPicked(show, {}, 11, pack));
+  assert.deepEqual(saveInput(show.title, fresh), { title_id: "title_x", release_names: ["Pack"] }, "the pick itself wants its season");
+  assert.equal(seasonWanted(show, fresh, 11), true);
+  assert.equal(settingsOf(show, fresh, { title: show.title, looks: null })[0].after, "Wanted, 30 of 30");
+  const deleted = seasonEdited(seasonSelected(show, {}, half, false), 12, { delete: true });
+  assert.deepEqual(pending(show, seasonPicked(show, deleted, 12, pack)).seasons, { 12: { release: pack } });
+  assert.deepEqual(pending(show, seasonPicked(show, { seasons: { 11: { delete: true } } }, 11, pack)).seasons, { 11: { release: pack } });
+  assert.deepEqual(changesOf(pending(show, seasonPicked(show, seasonSelected(show, {}, airing, false), 13, pack))), ["season.13"], "New episodes come back with it");
+});
+
+test("Delete on a wanted season takes its tick out, and Undo puts back the season and New episodes", () => {
+  const deleted = pending(show, seasonDeleted(show, {}, airing));
+  assert.deepEqual(deleted, { newEpisodes: false, seasons: { 13: { wanted: false, delete: true } } });
+  assert.deepEqual(pending(show, seasonUndone(deleted, airing)), {});
+  assert.deepEqual(pending(show, seasonDeleted(show, {}, show.seasons[2])).seasons, { 11: { delete: true } }, "one not wanted is only deleted");
+  assert.equal(pending(show, seasonUndone({ newEpisodes: false, seasons: { 13: { release: { name: "Pack", sizeText: "9 GB" } } } }, airing)).newEpisodes, false, "New episodes turned off by hand stay off");
 });
 
 test("a save sends only the edits, each season in its own list", () => {
@@ -154,16 +174,17 @@ test("Preview names the size a Profile aims for", () => {
 
 const looks = (more: Partial<SaveLooks> = {}): SaveLooks => ({ missing: 0, better: 0, better_seasons: [], seeks: null, not_searched: null, ...more });
 
-test("the Release line promises only what the save's plan looks for", () => {
+test("the Download line promises only what the save's plan looks for", () => {
   const held = { ...film, media_files: [{}] } as unknown as TitleReadOutput;
   const heldShow = { ...show, media_files: [{}] } as unknown as TitleReadOutput;
-  const said = (edits: TitleEdits, plan?: SaveLooks, got = held, fits: "over" | "under" | "on" = "under") => draftedWords(got, edits, plan, fits);
+  const said = (edits: TitleEdits, plan?: SaveLooks, got = held) => draftedWords(got, edits, plan);
   const profile = { profile: "1080p" };
   assert.equal(new Set((["better", "smaller", "larger"] as const).map((seeks) => said(profile, looks({ better: 1, seeks })))).size, 3);
   const notLooking = said({ wanted: false }, undefined, film);
-  assert.equal(said(profile, looks(), heldShow), notLooking, "a held season not wanted is not looked at, whatever its size");
+  const unwanted = { ...heldShow, want: null, seasons: [show.seasons[2]] } as TitleReadOutput;
+  assert.equal(said(profile, looks(), unwanted), notLooking, "a held season not wanted is not looked at, whatever its size");
+  assert.notEqual(said(profile, looks(), heldShow), notLooking);
   assert.deepEqual(numbersIn(said(profile, looks({ missing: 8, better: 3, seeks: "better" }), heldShow)), ["8", "3"]);
-  assert.notEqual(said(profile, looks(), held, "on"), notLooking);
   assert.equal(said({ ...profile, locked: true }, looks()), said({ locked: true }, looks()));
   assert.equal(said(profile), undefined, "nothing is said before the plan answers");
   assert.equal(said({ tags: { added: ["x"], removed: [] } }, looks({ better: 1 })), undefined);
@@ -172,15 +193,18 @@ test("the Release line promises only what the save's plan looks for", () => {
   assert.equal(said({ wanted: true }, looks({ missing: 1 }), film), said({ wanted: true }, looks(), film), "one not out yet is asked for too");
 });
 
-test("a season's note promises no search that cannot start, nor better files where none are taken", () => {
+test("a season's note promises no search that cannot start, nor better files while Locked", () => {
   const ticked = { wanted: true };
   const whole = show.seasons[2];
-  const barred = looks({ not_searched: "no_tracker", better_seasons: [11] });
+  const better = { better: 1, better_seasons: [whole.season ?? 0] };
+  const barred = looks({ not_searched: "no_tracker", ...better });
   assert.ok(seasonNote(half, ticked, true, barred)?.endsWith(STATES.no_tracker.word));
   assert.deepEqual(numbersIn(seasonNote(half, ticked, true, barred)), numbersIn(seasonNote(half, ticked)));
   assert.equal(seasonNote(whole, ticked, true, barred), STATES.no_tracker.word);
-  assert.equal(seasonNote(whole, ticked, true, looks()), undefined);
-  assert.ok(seasonNote(whole, ticked, true, looks({ better_seasons: [11] })));
+  assert.equal(seasonNote(whole, ticked, true, undefined), undefined, "nothing before the plan answers");
+  const notes = [seasonNote(whole, ticked, true, looks()), seasonNote(whole, ticked, true, looks(better)), seasonNote(whole, ticked, true, looks(better), true)];
+  assert.equal(new Set(notes).size, 3, "on target, off target, and Locked");
+  assert.ok(notes.every(Boolean));
 });
 
 test("only what decides the search is asked of its plan", () => {

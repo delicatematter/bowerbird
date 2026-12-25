@@ -2,9 +2,10 @@
 import { type CSSProperties, Fragment, type ReactNode } from "react";
 import { useChoices } from "./common";
 import { across } from "./range-track";
-import { against, averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt, type Sizes } from "./size-scale";
+import { averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt, type Sizes } from "./size-scale";
 import type { ProfileSummary, TitleReadOutput } from "./types";
-import { isShow, sizeHeading, sizeLabel, sizeSpan, spanMinutes } from "./words";
+import { levelBrief } from "./profile-levels";
+import { isShow, seeksBetter, sizeHeading, sizeLabel, sizeSpan, spanMinutes } from "./words";
 
 /** `scale` is where the track ends, in bytes (`scaleTo`); `label` stands over the dot. */
 export function SizeSlider(props: { sizes: Sizes; scale: number; held?: number; label?: string }) {
@@ -59,12 +60,13 @@ export function sizesFor(got: TitleReadOutput, profile: ProfileSummary) {
   const held = show ? averageOf(files) : files[0];
   const minutes = got.seasons.flatMap((group) => group.parts ?? []).map((part) => spanMinutes(part.running)).find((one) => one);
   const seconds = held?.seconds ?? (minutes ?? 0) * 60;
-  // Another Profile's Levels are not the ones the file was judged by.
-  const level = levelOf(profile.levels, profile.id === got.title.profile_id ? held : undefined);
+  // Another Profile's Levels are not the ones the file was judged by, and a better file is wanted at the first.
+  const better = got.media_files.some((file) => seeksBetter(got.title, file));
+  const level = levelOf(profile.levels, profile.id === got.title.profile_id && !better ? held : undefined);
   if (!level || seconds === 0) return undefined;
   const at = sizesAt(level, seconds);
   // An average is near, not exact.
-  return { held, sizes: show && at.target !== null ? { ...at, target: Number(at.target.toPrecision(2)) } : at };
+  return { held, level, sizes: show && at.target !== null ? { ...at, target: Number(at.target.toPrecision(2)) } : at };
 }
 
 /** The size each Profile aims for on this Title, for its Preview. */
@@ -77,12 +79,15 @@ export function useAim(got: TitleReadOutput): (profileId: string) => string | un
   };
 }
 
-/** Its files against the sizes of the Profile it has or a draft gives it; undefined with none to judge. */
-export function useFits(got: TitleReadOutput, profileId: string | null): "over" | "under" | "on" | undefined {
+/** What each Profile aims for here, beside its name: "2160p, 7.8 GB an episode". */
+export function useSizeBrief(got: TitleReadOutput): (profileId: string) => string | undefined {
   const choices = useChoices();
-  const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
-  const judged = profile && sizesFor(got, profile);
-  return judged?.held && against(judged.sizes, judged.held.bytes);
+  return (profileId) => {
+    const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
+    const judged = profile && sizesFor(got, profile);
+    const target = judged?.sizes.target;
+    return levelBrief(judged?.level ?? profile?.levels[0], target ? `${sizeLabel(target)}${isShow(got.title.kind) ? " an episode" : ""}` : undefined);
+  };
 }
 
 /**
@@ -90,7 +95,7 @@ export function useFits(got: TitleReadOutput, profileId: string | null): "over" 
  * against that Profile's sizes. None where there is no running time to size it
  * by; with no Profile its room is held, so picking one moves nothing (rule 34).
  */
-export function TitleSizes({ got, profileId, wanted }: { got: TitleReadOutput; profileId: string | null; wanted: boolean }) {
+export function TitleSizes({ got, profileId }: { got: TitleReadOutput; profileId: string | null }) {
   const choices = useChoices();
   const profiles = choices.status === "ready" ? choices.value.profiles : [];
   const profile = profileId === null ? profiles[0] : profiles.find((one) => one.id === profileId);
@@ -99,7 +104,7 @@ export function TitleSizes({ got, profileId, wanted }: { got: TitleReadOutput; p
   const { sizes, held } = judged;
   const show = isShow(got.title.kind);
   const size = held?.bytes;
-  const heading = sizeHeading({ show, held: size, target: sizes.target, wanted });
+  const heading = sizeHeading({ show, held: size, target: sizes.target });
   // Another Profile's target is not in force yet.
   const aim = profileId !== got.title.profile_id && sizes.target !== null ? sizeLabel(sizes.target) : undefined;
   return (

@@ -5,11 +5,6 @@
     "reason": "The one place that says how the order of the Media paths decides, and what Any means."
   },
   {
-    "file": "src/words.ts",
-    "text": "Select different Release",
-    "reason": "Says exactly what the choice does."
-  },
-  {
     "file": "src/attribution.tsx",
     "text": "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.",
     "reason": "TMDB API terms require this notice."
@@ -247,21 +242,6 @@
   {
     "file": "src/words.ts",
     "text": "Better files are downloading",
-    "reason": "The Title page's heading as designed."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "Episodes are near x",
-    "reason": "The Title page's heading as designed."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "The target is x an episode",
-    "reason": "The Title page's heading as designed."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "The target is a file near x",
     "reason": "The Title page's heading as designed."
   },
   {

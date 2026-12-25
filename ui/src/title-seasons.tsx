@@ -1,5 +1,5 @@
 // A show's seasons, one to a line: each wanted whole or not, drafted until Save (title-draft.ts).
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { ButtonSecondary } from "./button";
 import { CancelDownload } from "./cancel-download";
 import { ErrorBox, Loading, PartPill, ReleaseName, StatePill } from "./common";
@@ -8,13 +8,17 @@ import { Checkbox } from "./checkbox";
 import { Help } from "./help";
 import { liveDownload, useNow } from "./live";
 import { WantFileAgain } from "./pages/Warnings";
+import { inShadow } from "./nav";
 import { Link } from "./router";
 import { TableRow } from "./table-row";
-import { partlyWanted, seasonEdited, seasonNote, seasonSelected, seasonWanted, type EditKey, type TitleEdits } from "./title-draft";
+import { partlyWanted, seasonDeleted, seasonNote, seasonSelected, seasonUndone, seasonWanted, type EditKey, type TitleEdits } from "./title-draft";
+import { SearchButton, titleAt, useSearch, useSearchPlan } from "./title-head";
 import { partsOf, useSeasonRead } from "./title-pick";
 import { originOf, originWords } from "./title-side";
 import { useNames, type Names } from "./tracker-names";
+import { useMode } from "./use-mode";
 import { STATES } from "./states";
+import { deleteOff, seasonPickOff, seasonSearchOff } from "./want-actions";
 import type { DatedPart, DownloadProgress, Job, SaveLooks, TitleFile, TitleReadOutput, TitleSeason, Warning } from "./types";
 import {
   GONE_LABEL,
@@ -35,7 +39,7 @@ import {
   newestFirst,
   pillClass,
   seasonLabel,
-  seeksBetter,
+  seasonRuns,
   shortQuality,
   sizeLabel,
   trackLines,
@@ -65,12 +69,14 @@ export function SeasonTable(props: TableProps) {
     <table className="seasons">
       <thead>
         <TableRow rowStyle="head">
-          <th>{WANTED_LABEL}</th>
+          <th>
+            {WANTED_LABEL} <Help tip="season.wanted" about={WANTED_LABEL} />
+          </th>
           <th>Season</th>
           <th>Aired</th>
           <th>{STATES.available.word}</th>
           <th className="num">Size</th>
-          <th aria-label="Release" />
+          <th aria-label="Actions" />
         </TableRow>
       </thead>
       <tbody>
@@ -89,7 +95,17 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
   const name = season === null ? "Episodes" : seasonLabel(season);
   const edit = season === null ? undefined : edits.seasons?.[season];
   const wanted = season !== null && seasonWanted(got, edits, season);
-  const partly = edit?.wanted === undefined ? partlyWanted(group) : undefined;
+  const partly = edit?.wanted === undefined && !edit?.release ? partlyWanted(group) : undefined;
+  const { title } = got;
+  const planned = useSearchPlan(title);
+  const at = titleAt(got, planned.status === "ready" ? planned.value : undefined);
+  const now = Date.now();
+  const parts = group.parts ?? [];
+  const search = useSearch(title, got.want?.state, group.wanted && parts.some((part) => at.planned.includes(part.id)), season ?? undefined);
+  const mode = useMode();
+  useNow();
+  const running = seasonRuns(got.jobs.map((job) => ({ ...job, download: job.download && liveDownload(job.download) })), parts);
+  const undo = () => onEdits(seasonUndone(edits, group));
   const error = season === null ? undefined : refused[`season.${season}`];
   return (
     <>
@@ -105,30 +121,38 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
             <span>
               {name}
               {partly && <span className="type-small tone-info">{partly}</span>}
-              {edit && <span className="type-small tone-pending">{seasonNote(group, edit, profileId !== null, looks)}</span>}
+              {edit && <span className="type-small tone-pending">{seasonNote(group, edit, profileId !== null, looks, edits.locked ?? title.locked)}</span>}
             </span>
           </button>
+          {search.error && <ErrorBox error={search.error} />}
           {error && <FieldError aside>{error}</FieldError>}
         </td>
         <td className="tone-info">{season !== 0 && group.first_out_date?.slice(0, 4)}</td>
         <td className={group.parts_available > 0 ? undefined : "tone-info"}>
-          {group.parts_available} of {group.parts_out_all || group.parts_total}
+          <span>
+            {group.parts_available} of {group.parts_out_all || group.parts_total}
+          </span>
+          {running && <StatePill state={running.state} label={running.label} />}
+          {/* In free room, so the row holds still (rule 34). */}
+          <span className="type-small tone-info" role="status">
+            {!running && search.nothing}
+          </span>
         </td>
         <td className="num">{group.bytes > 0 && sizeLabel(group.bytes)}</td>
         <td>
-          {season !== null &&
-            (wanted
-              ? wantable &&
-                group.parts_out_all > 0 && (
-                  <ButtonSecondary label={`${RELEASE_CHOICE_LABEL.pick} ${name}`} onClick={() => onPick(season)}>
-                    {RELEASE_CHOICE_LABEL.pick}…
-                  </ButtonSecondary>
-                )
-              : group.parts_available > 0 && (
-                  <ButtonSecondary label={`Delete ${name}`} disabled={partly !== undefined} pending={edit?.delete} onClick={() => onEdits(seasonEdited(edits, season, { delete: edit?.delete ? undefined : true }))}>
-                    Delete
-                  </ButtonSecondary>
-                ))}
+          {season !== null && (
+            <div className="season-actions">
+              <SearchButton label={`Search ${name}`} off={seasonSearchOff(at, group, edit !== undefined, now)} waits={search.pending} onClick={search.run}>
+                Search
+              </SearchButton>
+              <ButtonSecondary label={edit?.release ? `Undo ${name}` : `${RELEASE_CHOICE_LABEL.pick} for ${name}`} off={edit?.release ? undefined : seasonPickOff(at, group, now)} onClick={edit?.release ? undo : () => onPick(season)}>
+                <OrUndo changed={!!edit?.release}>{RELEASE_CHOICE_LABEL.pick}…</OrUndo>
+              </ButtonSecondary>
+              <ButtonSecondary label={`${edit?.delete ? "Undo" : "Delete"} ${name}`} off={deleteOff(group, mode !== undefined && inShadow(mode))} onClick={edit?.delete ? undo : () => onEdits(seasonDeleted(got, edits, group))}>
+                <OrUndo changed={!!edit?.delete}>Delete</OrUndo>
+              </ButtonSecondary>
+            </div>
+          )}
         </td>
       </TableRow>
       {open &&
@@ -140,6 +164,14 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
     </>
   );
 }
+
+/** Undo in a pressed button's place, at its width. */
+const OrUndo = ({ changed, children }: { changed: boolean; children: ReactNode }) => (
+  <span className="saving-button">
+    <span className={changed ? "off" : undefined}>{children}</span>
+    <span className={changed ? undefined : "off"}>Undo</span>
+  </span>
+);
 
 /** A season `title_read` served without its Parts: read once it opens. */
 function SeasonParts({ season, ...rest }: Shared & { season: number }) {
@@ -162,7 +194,8 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
   const upgradeOf = (part: DatedPart) => {
     const job = jobs.get(got.upgrades.find((one) => one.part_id === part.id)?.job_id ?? "");
     // A Shadow choice shows only on Compare: the Part reads as it would without it.
-    return job?.shadowed_at ? undefined : job;
+    // A held one reads In Library until a better file comes down.
+    return job?.shadowed_at || job?.stage === "search" || job?.stage === "decide" ? undefined : job;
   };
   return [...parts]
     .sort((a, b) => (b.number ?? 0) - (a.number ?? 0))
@@ -188,13 +221,14 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
           </td>
           <td className="tone-info">{date && dayLabel(date)}</td>
           <td>
-            <PartWord part={part} download={download} gone={gone.get(part.id)} upgrade={upgrade} />
+            <PartWord part={its.length > 0 && part.state === "searching" ? { ...part, state: "available", choosing: false } : part} download={download} gone={gone.get(part.id)} upgrade={upgrade} />
             {its.map((file) => (
               <Fragment key={file.id}>
                 {file.unchecked && <span className="tone-info">{UNCHECKED_WORD[file.unchecked]}</span>}
                 {file.not_found && <span className="tone-error">{NOT_FOUND}</span>}
                 {/* Beside a running upgrade it would read as what that one brings. */}
-                {!upgrade && seeksBetter(got.title, file) && <span className="tone-info held-quality">{shortQuality(file.quality, file.revision)}</span>}
+                {!upgrade && <span className="tone-info held-quality">{shortQuality(file.quality, file.revision)}</span>}
+                <Help details text={fileHover(file, names).map((line, at) => <div key={at}>{line}</div>)} about={code} />
               </Fragment>
             ))}
             {upgrade?.release_name && <ReleaseName name={upgrade.release_name} className="muted" />}
@@ -203,9 +237,6 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
           <td className="num">{its.length > 0 ? sizeLabel(its.reduce((sum, file) => sum + file.bytes, 0)) : download && <InClient download={download} />}</td>
           <td>
             {job && download && <CancelDownload jobId={job.id} titleId={got.title.id} download={liveDownload(download)} />}
-            {its.map((file) => (
-              <Help key={file.id} details text={fileHover(file, names).map((line, at) => <div key={at}>{line}</div>)} about={code} />
-            ))}
           </td>
         </TableRow>
       );
@@ -234,7 +265,7 @@ function PartWord({ part, download, gone, upgrade }: { part: DatedPart; download
   );
 }
 
-/** An episode's share of a Download, whose bar is in the Release line. */
+/** An episode's share of a Download, whose bar is in the Download line. */
 function InClient({ download }: { download: DownloadProgress }) {
   useNow();
   return <span>{inClientWords(liveDownload(download))}</span>;

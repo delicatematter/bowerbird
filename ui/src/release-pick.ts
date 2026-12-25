@@ -1,4 +1,4 @@
-// Pick Release: what a list is asked for, and when Add may go. Type-only imports, so
+// Choose: what a list is asked for, and when Add may go. Type-only imports, so
 // `node --test` runs its test without a bundler.
 import type { Kind, ListedRelease, PartState, Scope } from "./types";
 
@@ -13,7 +13,7 @@ export type OutPart = { season: number | null; number: number | null; out: boole
 
 /**
  * What the add dialog may pick for: a film, or a show's Scope of exactly one season,
- * once something of it is out. A whole show, or several seasons, takes Best Release
+ * once something of it is out. A whole show, or several seasons, takes Best
  * only: pick per season on its Want's page once added.
  */
 export function pickAtOf(kind: Kind, scope: Scope, parts: OutPart[]): PickAt | undefined {
@@ -35,7 +35,7 @@ export function scopeAt(kind: Kind, scope: Scope): PickAt | undefined {
   return season !== undefined && more.length === 0 ? { season } : undefined;
 }
 
-/** Where Pick Release opens for a file's Parts: its episode, its season, or the whole Title. */
+/** Where Choose opens for a file's Parts: its episode, its season, or the whole Title. */
 export function pickAtParts(parts: { season: number | null; number: number | null }[]): PickAt {
   const [first] = parts;
   if (first?.season == null) return {};
@@ -44,7 +44,7 @@ export function pickAtParts(parts: { season: number | null; number: number | nul
 }
 
 /**
- * Where Pick Release opens on a whole show: the first season with a wanted episode out and not held, specials
+ * Where Choose opens on a whole show: the first season with a wanted episode out and not held, specials
  * last; else the first season. A Part served without `out` is never counted as out.
  */
 export function openingSeason(seasons: number[], wanted: { season: number | null; state: PartState; out?: boolean }[]): number | undefined {
@@ -69,7 +69,7 @@ export function packsOnly<T extends { releases: ListedRelease[] }>(list: T, at: 
   return { ...list, releases, singles: releases.length < list.releases.length };
 }
 
-/** Where Pick Release's list stands: coming, with a Release to pick, or with none. */
+/** Where Choose's list stands: coming, with a Release to pick, or with none. */
 export type Listed = "loading" | "some" | "nothing";
 
 /** A list with no Release a pick may take is nothing to pick, as is one that failed. */
@@ -83,15 +83,15 @@ export function addedWith(choice: ReleaseChoice, listed: Listed): ReleaseChoice 
   return choice === "pick" && listed !== "nothing" ? "pick" : "best";
 }
 
-/** Add waits only while Pick Release has Releases listed, or coming, and none picked. */
+/** Add waits only while Choose has Releases listed, or coming, and none picked. */
 export function canAdd(choice: ReleaseChoice, listed: Listed, picked: string | undefined): boolean {
   return addedWith(choice, listed) === "best" || (listed === "some" && picked !== undefined);
 }
 
 /**
- * What Add waits for on Pick Release, in a word; null when it may go. `at` is undefined when a
- * show's Scope is nothing or more than one season: Pick Release stays chosen there
- * rather than turn back into Best Release unseen.
+ * What Add waits for on Choose, in a word; null when it may go. `at` is undefined when a
+ * show's Scope is nothing or more than one season: Choose stays chosen there
+ * rather than turn back into Best unseen.
  */
 export function pickWaits(choice: ReleaseChoice, at: PickAt | undefined, wanted: number, listed: Listed, picked: string | undefined): string | null {
   if (choice !== "pick") return null;

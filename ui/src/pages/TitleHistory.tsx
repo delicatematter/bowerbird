@@ -43,7 +43,6 @@ export function History({ title }: { title: Title }) {
     <details className="season">
       <summary>
         <h2>History</h2>
-        <span className="count">{countOf(jobs.length, "Job")}</span>
       </summary>
       <div className="table-scroll">
         <table className="stack">

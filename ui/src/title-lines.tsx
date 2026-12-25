@@ -1,4 +1,4 @@
-// The settings lines of a Title's page. Each edits the page's draft; Search now and Cancel… act at once.
+// The settings lines of a Title's page. Each edits the page's draft; Search and Cancel… act at once.
 import { type ReactNode } from "react";
 import { ButtonSecondary } from "./button";
 import { useCancelDownload } from "./cancel-download";
@@ -12,16 +12,17 @@ import { isWantable } from "./rematch";
 import { offersNewEpisodes } from "./scope";
 import { asks } from "./scope-adding";
 import { SettingLine } from "./setting-line";
-import { useFits } from "./size-slider";
+import { useSizeBrief } from "./size-slider";
 import { Checkbox } from "./checkbox";
 import { useRoots } from "./title-dialogs";
 import { draftedWords, needsProfile, newEpisodesOn, type EditKey, type TitleEdits } from "./title-draft";
-import { ChangeMatch, MediaPathLine, SearchNow, TagEditor, canPick, missedLines, useAttempt, useSearchPlan, useTagOrder, type HeadPanel } from "./title-head";
+import { ChangeMatch, MediaPathLine, SearchNow, TagEditor, missedLines, useAttempt, titleAt, useSearchPlan, useTagOrder, type HeadPanel } from "./title-head";
 import { movingPlaces } from "./title-places";
 import { WhyTags } from "./title-tags-why";
 import { useNames } from "./tracker-names";
+import { pickOff, searchOff } from "./want-actions";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, releaseWords, troubled, withoutYear } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, DOWNLOAD_LINE, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 export function TitleLines(props: {
@@ -29,19 +30,18 @@ export function TitleLines(props: {
   edits: TitleEdits;
   /** What they would have it look for (`useLooks`). */
   looks: SaveLooks | null | undefined;
-  /** The drafted one too. */
-  profileId: string | null;
   refused: Partial<Record<EditKey, string>>;
   again: Map<string, Warning>;
   onEdit: (change: TitleEdits) => void;
   onPanel: (panel: HeadPanel) => void;
 }) {
-  const { got, edits, looks, profileId, refused, again, onEdit, onPanel } = props;
+  const { got, edits, looks, refused, again, onEdit, onPanel } = props;
   const { title, want } = got;
   const show = isShow(title.kind);
   const line = (key: Exclude<EditKey, `season.${number}`>) => ({ changed: key in edits, error: refused[key] });
   const undo = (key: Exclude<keyof TitleEdits, "seasons">) => edits[key] !== undefined && <ButtonSecondary onClick={() => onEdit({ [key]: undefined })}>Undo</ButtonSecondary>;
   const { ids } = title;
+  const sizeBrief = useSizeBrief(got);
   const unprofiled = needsProfile(title, edits);
   useHold(unprofiled);
   const attempt = useAttempt(title);
@@ -53,7 +53,7 @@ export function TitleLines(props: {
     <div className="setting-lines">
       <SettingLine label="Profile" {...line("profile")} error={unprofiled ? REQUIRED : refused.profile}>
         <ProfileSelect
-          brief
+          brief={sizeBrief(edits.profile ?? title.profile_id ?? "")}
           value={edits.profile ?? title.profile_id ?? ""}
           onChange={(profile) => onEdit({ profile })}
         />
@@ -63,7 +63,7 @@ export function TitleLines(props: {
           <Checkbox type="switch" label={WANTED_LABEL} on={edits.wanted ?? !asks(want)} onChange={(wanted) => onEdit({ wanted })} />
         </SettingLine>
       )}
-      <ReleaseLine got={got} edits={edits} looks={looks} profileId={profileId} again={again} {...line("release")} undo={undo("release")} onPanel={onPanel} />
+      <ReleaseLine got={got} edits={edits} looks={looks} again={again} {...line("release")} undo={undo("release")} onPanel={onPanel} />
       <SettingLine
         label="Media path"
         {...line("move")}
@@ -132,30 +132,35 @@ export function TitleLines(props: {
 }
 
 /** What it looks for or downloads, or the Release picked for a film. */
-function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; profileId: string | null; again: Map<string, Warning>; changed: boolean; error?: string; undo: ReactNode; onPanel: (panel: HeadPanel) => void }) {
-  const { got, edits, looks, profileId, again, changed, error, undo, onPanel } = props;
+function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; again: Map<string, Warning>; changed: boolean; error?: string; undo: ReactNode; onPanel: (panel: HeadPanel) => void }) {
+  const { got, edits, looks, again, changed, error, undo, onPanel } = props;
   const { title, want, downloads, jobs, media_files: files } = got;
   const show = isShow(title.kind);
   const parts = got.seasons.flatMap((group) => group.parts ?? []);
   const searched = useSearchPlan(title);
   const plan = searched.status === "ready" ? searched.value : undefined;
-  const refused = plan?.not_searched != null;
+  const at = titleAt(got, plan);
+  const wanted = show ? someSeasonWanted(got) : files.length > 0 || (!!want && want.state !== "canceled");
   const running = show ? undefined : downloads[0];
-  const moving = got.want_state === "processing" || (running && isMoving(liveDownload(running)));
+  const moving = got.want_state === "processing" || (!!running && isMoving(liveDownload(running)));
   const job = running && jobs.find((one) => one.client_download_id === running.client_download_id);
   const cancel = useCancelDownload({ jobId: job?.id, titleId: title.id, download: running && liveDownload(running) });
   const incomplete = show ? undefined : parts.flatMap((part) => again.get(part.id) ?? [])[0];
   return (
     <SettingLine
-      label="Release"
+      label={DOWNLOAD_LINE}
       changed={changed}
       error={error}
       actions={
         <>
           {undo}
-          {running ? cancel.opener : <SearchNow title={title} want={want} parts={parts} planned={plan?.part_ids ?? []} refused={refused} />}
-          {/* A better file on its way is replaced by canceling it first; one moving into the Library, not at all. */}
-          {!(running && files.length > 0) && !moving && !show && canPick(title, want, parts) && !refused && <ButtonSecondary onClick={() => onPanel({ pick: {} })}>{RELEASE_CHOICE_LABEL.pick}…</ButtonSecondary>}
+          {running && cancel.opener}
+          <SearchNow title={title} state={want?.state} planned={at.planned.length > 0} off={searchOff(at, parts, wanted)} />
+          {!show && (
+            <ButtonSecondary off={pickOff(at, { out: !!parts[0]?.out, moving, replacing: !!running && files.length > 0 })} onClick={() => onPanel({ pick: {} })}>
+              {RELEASE_CHOICE_LABEL.pick}…
+            </ButtonSecondary>
+          )}
         </>
       }
     >
@@ -169,7 +174,7 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
         ) : downloads.length > 0 ? (
           <ShowDownloads downloads={downloads} />
         ) : (
-          <Looking got={got} edits={edits} looks={looks} barred={barredBy(plan?.not_searched)} profileId={profileId} parts={parts} />
+          <Looking got={got} edits={edits} looks={looks} barred={barredBy(plan?.not_searched)} parts={parts} />
         )}
         {cancel.asking}
         {cancel.error}
@@ -203,20 +208,19 @@ function ShowDownloads({ downloads }: { downloads: DownloadProgress[] }) {
 }
 
 /** What it looks for, in words; a state a person can clear, as the Wants page words it; then the last search and what it missed. */
-function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; barred?: NotSearched; profileId: string | null; parts: DatedPart[] }) {
-  const { got, edits, looks, barred, profileId, parts } = props;
+function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; barred?: NotSearched; parts: DatedPart[] }) {
+  const { got, edits, looks, barred, parts } = props;
   const { title, want: detail, want_state: state } = got;
   const names = useNames();
-  const fits = useFits(got, profileId);
-  const drafted = draftedWords(got, edits, looks, fits);
-  const words = releaseWords(got, parts, fits, Date.now(), detail && (detail.last_attempt?.outcome ?? null), barred);
+  const drafted = draftedWords(got, edits, looks);
+  const words = wantedWords(got, parts, Date.now(), barred);
   const missing = parts.some((part) => part.state === "missing");
   const last = detail?.last_attempt?.at ?? detail?.searched_at;
   const missed = missing && detail ? missedLines(detail, parts) : [];
   const show = isShow(title.kind);
   const attempt = detail?.last_attempt;
-  // A film's word stands above, so its one miss fits here; a show's misses are behind the mark.
-  const lead = show ? lastSearchWord(attempt?.outcome) : detail?.missed.length === 1 && detail.missed[0].releases > 0 && missedLead(detail.missed[0], names.tracker);
+  // One miss says why itself; several are behind the mark.
+  const lead = detail?.missed.length === 1 && detail.missed[0].releases > 0 ? missedLead(detail.missed[0], names.tracker) : lastSearchWord(attempt?.outcome);
   // A show never searched, or whose last search took a Release or still runs, has nothing to say here.
   const quiet = show && !!detail && (!last || (!!attempt && !lead && missed.length === 0));
   return (
@@ -233,9 +237,7 @@ function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLo
           </>
         ) : (
           <span className={missing ? undefined : "tone-info"}>
-            {/* Its height is held while the last search is read. */}
-            {words || "\u00a0"}
-            {words === ATTEMPT_OUTCOME_LABEL.failed && <Help tip="attempt.failed" about={words} />}
+            {words}
           </span>
         )}
         {missing && !quiet && (

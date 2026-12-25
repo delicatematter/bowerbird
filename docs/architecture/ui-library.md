@@ -9,7 +9,7 @@ What every page shares is in [ui.md](ui.md). What a Want is and how it is counte
   <img src="../diagrams/ui-library-light.svg" alt="A Title on the Library or Wants opens the Title's page. So does a search result that Bowerbird holds or wants; any other result opens the add dialog, which adds a Want. On the page every edit waits in a draft. Preview asks the server for the plan. A refused plan goes back to the draft with its reasons. A good plan lists what will be done, and Save does all of it or none.">
 </picture>
 
-A Title has one page, and every list links to it. The lists differ only in what they hold: the Library what is on disk, Wants what is still wanted. On the page nothing happens until Save, except Search now, Cancel, Retry, Want it again and Remove, which act at once.
+A Title has one page, and every list links to it. The lists differ only in what they hold: the Library what is on disk, Wants what is still wanted. On the page nothing happens until Save, except Search, Cancel, Retry, Want it again and Remove, which act at once.
 
 ## The Library
 
@@ -171,8 +171,8 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** the `held_or_wanted` read gets slow for a long show.
 
 ### A season is wanted whole, by its checkbox
-**Chose:** one checkbox per season, on while the Want covers it. An episode has none. Unchecked, a season with files offers Delete in place of Pick Release, itself an edit that Save makes.
-**Over:** a want per episode; deleting as the box is unchecked.
+**Chose:** one checkbox per season, on while the Want covers it. An episode has none. Every season has Search, Choose and Delete in one place; one that cannot act is off, with its reason in the tooltip. Search acts at once and wants the season. Choose wants it and Delete takes it out, both at Save.
+**Over:** a want per episode; deleting as the box is unchecked; buttons that come and go with the box.
 **Because:** people take a season whole, and rarely one episode. A file must not go because a box was unchecked.
 
 ### Unchecking a season takes out that season and nothing else
@@ -199,7 +199,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Because:** PAL speed-up makes a film 4% shorter and credits differ by a few minutes, while another cut or film differs by far more. A wrong pick is undone by another (BEHAVIORS.md 8.14).
 **Revisit if:** the right film is often marked.
 
-### Pick Release is the Tuner's table in a dialog
+### Choose is the Tuner's table in a dialog
 **Chose:** `TitlePick` (`ui/src/title-pick.tsx`) draws `title_list_releases` with the Tuner's `ReleaseTable`.
 
 - The highest score is first. Ten rows show, the held and the recommended always among them.
@@ -218,7 +218,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Because:** the ranking's score could show a Release ahead of the held file for points that did not decide.
 
 ### Adding can pick the Release too
-**Chose:** the add dialog keeps its own Pick Release, and its Add sends the Want with the pick. The list scrolls into view as it is drawn, and the dialog widens to 80rem.
+**Chose:** the add dialog keeps its own Choose, and its Add sends the Want with the pick. The list scrolls into view as it is drawn, and the dialog widens to 80rem.
 **Over:** adding first, then picking on the Title's page.
 **Because:** adding starts a search, which could take another Release first.
 

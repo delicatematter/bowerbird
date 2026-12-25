@@ -16,10 +16,10 @@ import { Link, redirect, useLocation } from "../router";
 import type { Before } from "../save-cancel";
 import { asks } from "../scope-adding";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
-import { TitleSizes, useAim, useFits } from "../size-slider";
+import { TitleSizes, useAim } from "../size-slider";
 import { TableRow } from "../table-row";
 import { MatchDialog, MoveDialog, RemoveDialog, useRoots } from "../title-dialogs";
-import { changesOf, draftedWords, editName, pending, seasonEdited, settingsOf, unsent, wantedAfter, type EditKey, type TitleEdits } from "../title-draft";
+import { changesOf, draftedWords, editName, pending, seasonPicked, settingsOf, unsent, wantedAfter, type EditKey, type TitleEdits } from "../title-draft";
 import { TitleName, useAttempt, useSearchPlan, type HeadPanel } from "../title-head";
 import { TitleLines } from "../title-lines";
 import { TitlePick } from "../title-pick";
@@ -129,7 +129,7 @@ function Removed({ got }: { got: TitleReadOutput }) {
 
 const editAt = (edits: TitleEdits, key: EditKey) => (key.startsWith("season.") ? edits.seasons?.[Number(key.slice("season.".length))] : edits[key as keyof TitleEdits]);
 
-/** The page over its draft: nothing is sent until Preview's Save, but for Search now, Cancel…, Want it again and Remove…. */
+/** The page over its draft: nothing is sent until Preview's Save, but for Search, Cancel…, Want it again and Remove…. */
 function Drafted({ got }: { got: TitleReadOutput }) {
   const { title, seasons, media_files: files, want } = got;
   const show = isShow(title.kind);
@@ -142,7 +142,7 @@ function Drafted({ got }: { got: TitleReadOutput }) {
   const roots = useRoots();
   const aim = useAim(got);
   const close = () => setPanel(undefined);
-  // `?pick=1`: a cancel's Select different Release, from this page or another.
+  // `?pick=1`: a cancel's Choose another, from this page or another.
   const { path, query } = useLocation();
   const askedToPick = query.has("pick");
   useEffect(() => {
@@ -201,7 +201,6 @@ function Drafted({ got }: { got: TitleReadOutput }) {
   const film = edits.move?.folder && !show && edits.move.files.length === 1 ? edits.move.files[0].path.slice(edits.move.folder.length + 1) : undefined;
   const profileId = edits.profile ?? title.profile_id;
   const wanted = wantedAfter(got, edits);
-  const fits = useFits(got, profileId);
   const looks = useLooks(got, edits);
   const seasonTable =
     seasons.length === 0 ? (
@@ -249,9 +248,9 @@ function Drafted({ got }: { got: TitleReadOutput }) {
               {isWantable(title) && !wanted && <ButtonSecondary onClick={() => edit({ wanted: true })}>Want it again</ButtonSecondary>}
             </section>
           )}
-          <TitleSizes got={got} profileId={profileId} wanted={wanted} />
+          <TitleSizes got={got} profileId={profileId} />
           {show && seasonTable}
-          <TitleLines got={got} edits={edits} looks={looks} profileId={profileId} refused={refused} again={again} onEdit={edit} onPanel={setPanel} />
+          <TitleLines got={got} edits={edits} looks={looks} refused={refused} again={again} onEdit={edit} onPanel={setPanel} />
           {/* None of these is part of the draft: a refused field here holds no Save. */}
           <FormHold>
             {want && <Refused title={title} parts={parts} want={want} />}
@@ -268,8 +267,8 @@ function Drafted({ got }: { got: TitleReadOutput }) {
       </div>
       {previewing && (
         <TitlePreviewDialog plan={previewing.plan} refused={previewing.refused} settings={previewing.plan ? settingsOf(got, previewing.of, previewing.plan, aim) : []}
-          // As the Release line: a running Download or a picked Release stands there instead.
-          looks={!previewing.plan || previewing.of.release || got.downloads.length > 0 ? undefined : draftedWords(got, previewing.of, previewing.plan.looks, fits)}
+          // As the Download line: a running Download or a picked Release stands there instead.
+          looks={!previewing.plan || previewing.of.release || got.downloads.length > 0 ? undefined : draftedWords(got, previewing.of, previewing.plan.looks)}
           deletes={Object.values(previewing.of.seasons ?? {}).some((season) => season.delete)} film={film} copies={previewing.of.move?.copies} onSave={() => answer(true)} onCancel={() => answer(false)} />
       )}
       {panel && "pick" in panel && (
@@ -278,7 +277,7 @@ function Drafted({ got }: { got: TitleReadOutput }) {
           parts={parts}
           at={panel.pick}
           onClose={close}
-          onChoose={(release, season) => (season === undefined ? edit({ release }) : setEdits(seasonEdited(edits, season, { release })))}
+          onChoose={(release, season) => (season === undefined ? edit({ release }) : setEdits(seasonPicked(got, edits, season, release)))}
         />
       )}
       {panel && "move" in panel && (

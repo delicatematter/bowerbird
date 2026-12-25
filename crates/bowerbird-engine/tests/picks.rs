@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 1 and 4, Pick Release: a person lists what the Trackers have and
+//! BEHAVIORS.md 1 and 4, Choose: a person lists what the Trackers have and
 //! takes one Release, even one the Profile rules out. The pick reuses the list's answers,
 //! is kept until the person asks again, and a refused one gives way to the next best.
 #![allow(
@@ -387,10 +387,7 @@ async fn a_pick_of_no_release_one_not_listed_or_another_films_is_refused_before_
         let listed = h.call("title_list_wanted", json!({})).await;
         assert_eq!(listed["total"], 0, "{name:?}: nothing written: {listed}");
         h.run(now() + MINUTE).await;
-        assert!(
-            h.taken().is_empty(),
-            "{name:?}: no fallback to Best Release"
-        );
+        assert!(h.taken().is_empty(), "{name:?}: no fallback to Best");
     }
 }
 
@@ -589,7 +586,7 @@ async fn a_canceled_downloads_release_is_taken_again_only_by_a_pick_or_once_forg
     assert_eq!(h.taken(), [BEST; 3], "forgotten");
 }
 
-/// A canceled pick is no longer the person's choice: their Best Release takes the best, and
+/// A canceled pick is no longer the person's choice: their Best takes the best, and
 /// its file is not marked picked.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_pick_goes_on_to_best_release() {

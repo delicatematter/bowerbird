@@ -74,8 +74,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 ## Words, hints and states
 
-- **30. A tip stands behind a `?` everywhere,** also where there is room for its text. An error message is shown in full as text. A `?` with no text is never drawn.
-  Code: `Help` (`help.tsx`) draws nothing without text; `ErrorBox` (`common.tsx`) shows the whole message.
+- **30. A tip stands behind a `?` everywhere,** also where there is room for its text. An error message is shown in full as text. A `?` with no text is never drawn. One exception: a disabled button is its own mark, and its tooltip says in a few words why it is off.
+  Code: `off` of `ButtonSecondary`; `Help` (`help.tsx`) draws nothing without text; `ErrorBox` (`common.tsx`) shows the whole message.
 - **8. A hint is one plain sentence behind a `?`.** A line has at most one `?`. A hint never mentions a default or that nothing is saved.
 - **8a. A hint says what the key does not say.** A key that explains itself has no `?`.
   Code for 8 and 8a: `Help` (`help.tsx`); `HelpMark`, `StateMarks` (`fields.tsx`). Checked: no word of a default or of saving. The rest is not.

@@ -110,7 +110,7 @@ The searches are `title.search_missing` Tasks, queued in the transaction that st
 - Each call waits in its Tracker's line (`TrackerLines`). One search runs at a Tracker at a time, and the turn goes round the Titles waiting.
 - A Job that stops drops its search, which gives up its turn.
 - Judging what a Feed offered asks no Tracker and stays in the round.
-- Pick Release asks outside the lines, because a person is waiting.
+- Choose asks outside the lines, because a person is waiting.
 
 **Over:** the round waiting for each search; every search straight to the Rate limit; Trackers asked in turn; one line for all Trackers.
 **Because:** when the round waited, one slow Tracker held every other Job's searches, Download polls and Feed matches. The Rate limit refuses a call that would wait past 5 minutes, so ten searches queued at once at one a minute would fail the last five. Going round the Titles keeps one Title's ten seasons from holding up another Title's one search.

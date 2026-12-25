@@ -1557,7 +1557,7 @@ export type Job = {
   no_room?: string | null;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
   part_ids: PartId[];
-  /** A person picked its Release (Pick Release): nothing replaces it, and a refusal ends the Job. */
+  /** A person picked its Release (Choose): nothing replaces it, and a refusal ends the Job. */
   picked: boolean;
   /** The chosen Release's id and name. */
   release_id: ReleaseId | null;
@@ -1637,7 +1637,7 @@ export type JobSummary = {
   part_ids: PartId[];
   /** Where its Parts sit in a show, in order; empty for a film. */
   part_numbers: PartNumber[];
-  /** A person picked its Release (Pick Release): nothing replaces it, and a refusal ends the Job. */
+  /** A person picked its Release (Choose): nothing replaces it, and a refusal ends the Job. */
   picked: boolean;
   /** A succeeded Job's files now; null for any other. */
   placed: Placed | null;
@@ -1958,7 +1958,7 @@ export type ListedCheck = {
 };
 
 export type ListedRelease = {
-  /** The one Best Release would take. */
+  /** The one Best would take. */
   best: boolean;
   /**
    * Against each held file it would replace, Parts that share a verdict as one. Absent
@@ -2911,7 +2911,7 @@ export type Missed = {
   /** Why none was taken, the cause of most Releases first. */
   causes: MissCause[];
   job_id: JobId;
-  /** Why none was taken, in a few words: `3 meeting no Level of the Profile, 1 too few seeders`. */
+  /** Why none was taken, in a few words: `3 found, outside the Profile, 1 too few seeders`. */
   lead: string;
   /** What the search came to: `failed` when no Tracker answered. */
   outcome: JobOutcome | null;
@@ -3378,7 +3378,7 @@ export type RefreshedTitle = {
 
 export type Refusal = {
   /**
-   * Blocked: who canceled its Download, or picked another over it; `bowerbird` when stuck. Best Release skips it
+   * Blocked: who canceled its Download, or picked another over it; `bowerbird` when stuck. Best skips it
    * for the whole Title, and a pick may still take it.
    */
   blocked_by?: string | null;
@@ -3399,7 +3399,7 @@ export type Refusal = {
   release_id: ReleaseId;
   release_name: string;
   /**
-   * A season pack whose file list is Unsure. Best Release skips it, and a pick may
+   * A season pack whose file list is Unsure. Best skips it, and a pick may
    * still take it.
    */
   unsure?: boolean;
@@ -6012,7 +6012,7 @@ export type MetadataLookupOutput = {
    */
   media_paths: MediaPathOffer[];
   /**
-   * One per `title.parts`, in order: out today (`part::is_out`). Pick Release lists only
+   * One per `title.parts`, in order: out today (`part::is_out`). Choose lists only
    * what is out.
    */
   out: boolean[];
@@ -6468,7 +6468,7 @@ export type TitleCreateOutput = {
   not_searched: NotSearched | null;
   /**
    * With `release_name`: true when that Release is taken, false when there was nothing
-   * to pick and Bowerbird chooses (Best Release).
+   * to pick and Bowerbird chooses (Best).
    */
   picked?: boolean | null;
   progress: WantProgress;
@@ -6558,7 +6558,7 @@ export type TitleListReleasesOutput = {
    */
   out: boolean;
   /**
-   * One row per Release name, best first: the one Best Release would take, the rest it
+   * One row per Release name, best first: the one Best would take, the rest it
    * accepts, then those ruled out.
    */
   releases: ListedRelease[];
@@ -7631,7 +7631,7 @@ export type TitleCreateInput = {
   /**
    * The Release to take, by its name as title_list_releases lists it. Needs `ids`. It is
    * taken even when the Profile rules it out, and its file is kept as your choice.
-   * Absent, or nothing to pick: Best Release.
+   * Absent, or nothing to pick: Best.
    */
   release_name?: string | null;
   /**
@@ -7792,6 +7792,8 @@ export type TitleRefreshInput = {
 export type TitleSearchInput = {
   /** Say which Parts it would search, start nothing. */
   plan?: boolean;
+  /** Search only this season of a show, and want it. */
+  season?: number | null;
   /** With or without a Want. */
   title_id: TitleId;
 };

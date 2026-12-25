@@ -486,13 +486,13 @@ button:active {
   transform: translateY(1px);
 }
 
-button:disabled {
+button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.45;
   cursor: default;
   transform: none;
 }
 
-button:disabled:hover {
+button:is(:disabled, [aria-disabled="true"]):hover {
   background: var(--raised);
   border-color: var(--line-strong);
 }
@@ -2636,6 +2636,10 @@ td .field-error {
   gap: var(--space-4);
 }
 
+.setting-line-actions > [role="status"]:empty {
+  display: none;
+}
+
 .refused-foot {
   display: flex;
   flex-wrap: wrap;
@@ -2813,26 +2817,34 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   margin-bottom: var(--space-9);
 }
 
+.seasons th {
+  white-space: nowrap;
+}
+
 .seasons th:nth-child(1) {
-  width: 8%;
+  width: 9.5%;
 }
 
 .seasons th:nth-child(2) {
-  width: 38%;
+  width: 21.5%;
 }
 
-.seasons th:nth-child(3),
+.seasons th:nth-child(3) {
+  width: 7.5%;
+}
+
 .seasons th:nth-child(5) {
-  width: 10%;
+  width: 8%;
 }
 
-/* Room for the quality beside the state; the six are shares of their sum. */
+/* The state, the quality and its mark on one line at 1512; the six are shares of their sum. */
 .seasons th:nth-child(4) {
-  width: 21%;
+  width: 29%;
 }
 
+/* Its three buttons on one line. */
 .seasons th:nth-child(6) {
-  width: 18%;
+  width: 24.5%;
 }
 
 /* No room for a season's row beside the poster. */
@@ -2856,7 +2868,7 @@ table:not(.rows) > tbody > tr.current .tag.edited {
 /* Beside the poster the shares fall below what a heading, a date or the button needs. */
 @media (min-width: 64rem) and (max-width: 85rem) {
   .seasons th:nth-child(1) {
-    width: 70px;
+    width: 100px;
   }
 
   .seasons th:nth-child(2) {
@@ -2878,7 +2890,7 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   }
 
   .seasons th:nth-child(6) {
-    width: 136px;
+    width: 260px;
   }
 }
 
@@ -2898,6 +2910,18 @@ table:not(.rows) > tbody > tr.current .tag.edited {
 .seasons td:last-child {
   padding-right: var(--space-5);
   text-align: right;
+}
+
+.seasons td > span + .pill,
+.seasons td > span + [role="status"]:not(:empty) {
+  margin-left: var(--space-3);
+}
+
+.season-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
 }
 
 .title-main .meta .kind-mark {
@@ -5879,10 +5903,6 @@ li.skipped .setup-step-word {
   .setting-line-actions > [role="status"] {
     flex-basis: 100%;
     order: 1;
-  }
-
-  .setting-line-actions > [role="status"]:empty {
-    display: none;
   }
 
   .setting-line > .field-error {

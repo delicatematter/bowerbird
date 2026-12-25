@@ -1,4 +1,4 @@
-//! Pick Release: a person lists what the Trackers have for a film, a season or an episode,
+//! Choose: a person lists what the Trackers have for a film, a season or an episode,
 //! and takes one Release in place of the one Bowerbird would choose. The pick starts its
 //! Job at Fetch, as if Decide had chosen it: there is no second way to choose.
 
@@ -175,7 +175,7 @@ pub struct TitleListReleasesInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListReleasesOutput {
-    /// One row per Release name, best first: the one Best Release would take, the rest it
+    /// One row per Release name, best first: the one Best would take, the rest it
     /// accepts, then those ruled out.
     pub releases: Vec<ListedRelease>,
     /// Trackers whose search failed: what they have is not listed.
@@ -214,7 +214,7 @@ pub struct ListedRelease {
     /// score `compared` gives, which leaves out `full_season`, and the Tracker's when the
     /// file's is not known.
     pub score: i64,
-    /// The one Best Release would take.
+    /// The one Best would take.
     pub best: bool,
     /// Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
     /// `Blocked`: its Download was canceled, or another picked over it, and a pick may still take it. `Unsure`: its
@@ -905,7 +905,7 @@ impl Engine {
         caller: &Caller,
         input: TitleListReleasesInput,
     ) -> Result<TitleListReleasesOutput, OperationError> {
-        // BEHAVIORS.md 1.2: Pick Release asks no Tracker for a Want not matched.
+        // BEHAVIORS.md 1.2: Choose asks no Tracker for a Want not matched.
         if let Some(title_id) = input.title_id.clone() {
             let id = title_id.clone();
             if (self.inner.store)
@@ -1397,7 +1397,7 @@ impl Engine {
             None => {
                 let (copies, releases) =
                     self.search_copies(&subject, &search, &asked, &name).await?;
-                // A wrong name never becomes another Release; nothing to pick is Best Release.
+                // A wrong name never becomes another Release; nothing to pick is Best.
                 if copies.is_empty() && !any_pickable(self, &subject, &profile, &asked, releases) {
                     return Ok(want::PickAnswer::BestRelease);
                 }

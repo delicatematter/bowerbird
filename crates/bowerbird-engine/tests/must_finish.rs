@@ -397,7 +397,7 @@ async fn stopping_a_download_past_the_share_says_so_first() {
         let listed = d
             .call("title_list_releases", json!({ "title_id": title_id }))
             .await;
-        assert_eq!(listed["hit_and_run"], one, "{case}: Pick Release");
+        assert_eq!(listed["hit_and_run"], one, "{case}: Choose");
         let mut input = json!({ "title_id": title_id, "release_names": [BETTER], "plan": true });
         let plan = d.call("title_update", input.clone()).await;
         let stopped = &plan["canceled"][0];

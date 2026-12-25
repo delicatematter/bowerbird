@@ -1,6 +1,6 @@
 # Choosing among Releases
 
-This doc holds the rule that decides which Release Bowerbird takes and when it replaces a held file, with worked examples and the reasons for each number. Read it before you change Decide, the score, `wait_for_better`, Pick Release, or how a season and episode number is read. Without it, a small change to one part brings back a fault already fixed here: two downloads where one was enough, or a file replaced for no gain.
+This doc holds the rule that decides which Release Bowerbird takes and when it replaces a held file, with worked examples and the reasons for each number. Read it before you change Decide, the score, `wait_for_better`, Choose, or how a season and episode number is read. Without it, a small change to one part brings back a fault already fixed here: two downloads where one was enough, or a file replaced for no gain.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/choosing-dark.svg">
@@ -182,7 +182,7 @@ A Want added after release chooses at once, since its publish time is long past.
 **Over:** searching for each file in a language with fewer points.
 **Because:** points compare Releases, and the Feed brings the better one in time.
 
-## Pick Release
+## Choose
 
 A person picks one Release from the list instead of letting Decide choose.
 
@@ -191,7 +191,7 @@ A person picks one Release from the list instead of letting Decide choose.
 | A pick starts its Job at Fetch, as if Decide had chosen that Release | no second way to choose: Fetch, Verify and Place are the same code |
 | `title_list_releases`'s answers stay in the Engine's memory for 30 minutes, at most 32 lists. A pick in that time asks no Tracker | a person reads a list and picks in minutes, and seeders move within the hour. A restart costs only one more search |
 | With stale or missing answers the pick searches once more. A name no Tracker lists then is refused before anything is written | a pick never takes a Release no Tracker offers now |
-| `PartRecord::picked` marks the file. No Feed or judge replaces it until Search now, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
+| `PartRecord::picked` marks the file. No Feed or judge replaces it until Search, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
 | A refused pick ends its Job. Its Parts with no file are searched again at once, no longer picked | a failed download needs nothing from the person |
 | `start_picked` marks only the Parts with no file. A held Part is marked when the pick's file is placed | a failed pick keeps the held file, and its mark must stay as it was |
 | A pick for a held Part retires the held file once the new one is placed, with or without a Profile | the person asked for that file in its place. Retiring comes after Verify and Place, so a failed pick never costs the held file |
@@ -212,9 +212,9 @@ A Blocked Release can be picked though it is a Refusal. It has no fault: a perso
 
 | Rule | Why |
 |---|---|
-| With nothing to pick, Pick Release acts as Best Release: nothing asked for is out, or no Tracker lists a Release a pick may take | no Want waits on a person. Nothing was turned down, so Bowerbird choosing later overrules nobody |
+| With nothing to pick, Choose acts as Best: nothing asked for is out, or no Tracker lists a Release a pick may take | no Want waits on a person. Nothing was turned down, so Bowerbird choosing later overrules nobody |
 | `title_create` with a `release_name` no Tracker lists is refused while others a pick may take are listed | a wrong name is a mistake the caller can fix now. Falling back would take a Release the caller never named |
-| `title_create` and `title_set_pick` refuse a `release_name` for a season or episode the Title lacks, or for a season announced with no episodes. A name is read as Decide reads it: season pack, air date, episode or Absolute number | the source lists episodes before they air, so no Part means a mistake. For an announced season, the caller adds on Best Release |
+| `title_create` and `title_set_pick` refuse a `release_name` for a season or episode the Title lacks, or for a season announced with no episodes. A name is read as Decide reads it: season pack, air date, episode or Absolute number | the source lists episodes before they air, so no Part means a mistake. For an announced season, the caller adds on Best |
 
 ## Cancel a download
 
@@ -227,7 +227,7 @@ A cancel blocks its Release ([why](downloads.md#a-canceled-download-blocks-its-r
 | The ask names its Download. The Job ignores it once it holds another | a refusal in between moves the Job on, and the ask must not cancel the next Download |
 | The Download is removed with its files at once and not seeded out. A complete one is refused ([why](downloads.md#nothing-cancels-a-complete-download-on-its-way-into-the-library)) | the person asked for it gone. The confirm names the Tracker and what came down, so they see the cost first |
 | Picking a Blocked Release by hand leaves the block. `title_clear_refusals` lifts it | the block is for Bowerbird's own choice |
-| A canceled pick is no longer picked: its Job and its Parts with no file drop `picked`. A held file keeps its own mark | the person turned that Release down, so Best Release takes over. They did not turn down an earlier pick of the held file |
+| A canceled pick is no longer picked: its Job and its Parts with no file drop `picked`. A held file keeps its own mark | the person turned that Release down, so Best takes over. They did not turn down an earlier pick of the held file |
 
 ## Readings
 

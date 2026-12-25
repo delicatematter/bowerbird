@@ -259,7 +259,7 @@ async fn set_ids(world: &World, title_id: &TitleId, ids: &Value) {
 /// Two Titles an older build left with `metadata_at` and no id: "Nora Quill Evergreen",
 /// its Want stored as matched, and "Glass Orchard Bonus Disc", asked for only now. Both Wants need a
 /// match and wait in the match list, and the start and the tries rewrite no stored row.
-/// Neither the worker, Search now, its plan nor Pick Release searches for one (1.2, 8.38).
+/// Neither the worker, Search now, its plan nor Choose searches for one (1.2, 8.38).
 #[tokio::test]
 async fn a_want_on_a_title_with_no_id_needs_a_match_and_is_never_searched() {
     let world = World::new();

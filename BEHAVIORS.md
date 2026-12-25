@@ -39,7 +39,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   New episodes is a separate choice: it says if seasons announced later are wanted too. Unless you choose otherwise, you get every episode now and later, except the specials. A request for no season and no new episodes is refused, and the add dialog reads Nothing.
 
-  In the add dialog, Choose seasons starts with every season except the specials. Clear seasons turns every season off. On the show's page each season has a tick, and nothing happens until you save (1.40). Both list the newest season first, one row each, with how many episodes it has. The show's page also says how many of them you hold.
+  In the add dialog, Choose seasons starts with every season except the specials. Clear seasons turns every season off. On the show's page each season has a tick, and nothing happens until you save (1.40). Both list the newest season first, one row each, with how many episodes it has. The show's page also says how many of them you hold, and whether the season is searched for or downloads now.
+
+  A tick means Bowerbird gets the season's missing episodes, and better files for those you have. A complete season can have it too.
+
+  Each season on the show's page has Search, Choose and Delete, in that order. A button that cannot act stays in its place, and its tooltip says why. Search acts at once: it searches for that season alone, and makes it wanted if it is not. It waits while the season has a change you have not saved. Choose (1.14) and Delete (1.41) wait for your save, and Undo takes them back.
 
   Taking out a season does this:
   - Its files stay. Its episodes are no longer tracked, upgraded or downloaded.
@@ -50,15 +54,15 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A season announced later that New episodes took in has its tick too. New episodes can also take in episodes added later to a season you did not ask for. That season has no tick, and its line says how many of its episodes are wanted. A tick makes it wanted whole, and taking the tick out again takes those episodes out.
 
-  A change to one season leaves every other season as it was, one wanted in part too. A season with any wanted episode cannot have its files deleted.
+  A change to one season leaves every other season as it was, one wanted in part too. Deleting a season's files takes its tick out in the same save.
 
   A request stored by an older version may name single episodes. The first start changes it to whole seasons:
   - A season wanted in every episode stays wanted.
   - A season wanted in part is taken out, as above.
   - A request left with no season reads Canceled, and Ask again asks for those seasons whole (1.29).
-  - Tests: `all_takes_known_parts_and_future_decides_later_ones`; `specials_join_a_whole_show_only_when_asked_or_chosen`; `a_chosen_season_fetches_its_episode_announced_later`; `asking_for_another_season_reopens_a_done_want_and_a_canceled_one`; `single_episodes_read_from_a_stored_scope_and_are_refused_in_an_asked_one`, `a_season_is_whole_when_every_episode_has_it_or_is_yet_to_come`, `a_stored_want_of_single_episodes_rounds_down_to_whole_seasons_once`; `an_ask_for_nothing_or_of_a_removed_kind_is_refused`, `asking_again_keeps_a_shows_scope_unless_it_names_another` (`crates/bowerbird-engine/tests/asked_again.rs`); `ui/scripts/scope-adding.test.ts`, `ui/scripts/title-draft.test.ts`; `a_season_wanted_in_part_keeps_its_episodes_until_it_is_changed_itself` (`crates/bowerbird-engine/tests/title_update.rs`); `asking_one_season_of_a_held_show_takes_that_season_alone`, `an_import_asking_one_season_leaves_the_held_ones_in_the_library`, `a_scan_that_finds_a_season_not_asked_for_leaves_it_out_of_the_want` (`crates/bowerbird-engine/tests/held_asks.rs`); `a_season_that_joined_reads_wanted_stays_when_another_is_added_and_can_be_taken_out` (`crates/bowerbird-engine/tests/title_update.rs`); `a_new_episode_joins_the_one_want_and_without_one_is_skipped`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones`; `the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it`
+  - Tests: `a_season_searched_alone_is_wanted_and_leaves_the_others` (`crates/bowerbird-engine/tests/title_update.rs`), `ui/scripts/want-actions.test.ts`; `all_takes_known_parts_and_future_decides_later_ones`; `specials_join_a_whole_show_only_when_asked_or_chosen`; `a_chosen_season_fetches_its_episode_announced_later`; `asking_for_another_season_reopens_a_done_want_and_a_canceled_one`; `single_episodes_read_from_a_stored_scope_and_are_refused_in_an_asked_one`, `a_season_is_whole_when_every_episode_has_it_or_is_yet_to_come`, `a_stored_want_of_single_episodes_rounds_down_to_whole_seasons_once`; `an_ask_for_nothing_or_of_a_removed_kind_is_refused`, `asking_again_keeps_a_shows_scope_unless_it_names_another` (`crates/bowerbird-engine/tests/asked_again.rs`); `ui/scripts/scope-adding.test.ts`, `ui/scripts/title-draft.test.ts`; `a_season_wanted_in_part_keeps_its_episodes_until_it_is_changed_itself` (`crates/bowerbird-engine/tests/title_update.rs`); `asking_one_season_of_a_held_show_takes_that_season_alone`, `an_import_asking_one_season_leaves_the_held_ones_in_the_library`, `a_scan_that_finds_a_season_not_asked_for_leaves_it_out_of_the_want` (`crates/bowerbird-engine/tests/held_asks.rs`); `a_season_that_joined_reads_wanted_stays_when_another_is_added_and_can_be_taken_out` (`crates/bowerbird-engine/tests/title_update.rs`); `a_new_episode_joins_the_one_want_and_without_one_is_skipped`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones`; `the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it`
   - Waits on #14: a local run, by hand
-  - Code: `Selection`, `Scope::asked`, `Scope::covers_season`, `whole_seasons` (`bowerbird-core/src/want.rs`); `want::hold_part`, `want::change_seasons` (`bowerbird-wants/src/want.rs`); `round_down` (`bowerbird-wants/src/whole_seasons.rs`); `chosenStart` (`ui/src/scope-adding.ts`); `seasonSelected` (`ui/src/title-draft.ts`), `SeasonTable` (`ui/src/title-seasons.tsx`); `check_asks_something` (`bowerbird-wants/src/operations.rs`); `want::held_state` in `want::part_counts` and `title_read`; `gauges::set` (`bowerbird-wants/src/gauges.rs`), which repeats the rule in SQL; `judged` (`bowerbird-engine/src/operations.rs`); `ScopePicker` (`ui/src/scope.tsx`)
+  - Code: `Selection`, `Scope::asked`, `Scope::covers_season`, `whole_seasons` (`bowerbird-core/src/want.rs`); `want::hold_part`, `want::change_seasons` (`bowerbird-wants/src/want.rs`); `round_down` (`bowerbird-wants/src/whole_seasons.rs`); `chosenStart` (`ui/src/scope-adding.ts`); `seasonSelected`, `seasonDeleted`, `seasonUndone` (`ui/src/title-draft.ts`), `seasonSearchOff` (`ui/src/want-actions.ts`), `Engine::search_within` (`bowerbird-engine/src/engine.rs`), `SeasonTable` (`ui/src/title-seasons.tsx`); `check_asks_something` (`bowerbird-wants/src/operations.rs`); `want::held_state` in `want::part_counts` and `title_read`; `gauges::set` (`bowerbird-wants/src/gauges.rs`), which repeats the rule in SQL; `judged` (`bowerbird-engine/src/operations.rs`); `ScopePicker` (`ui/src/scope.tsx`)
 - **1.4** A film or show has one request for its whole life. Asking again uses that request, so nothing is downloaded twice. This holds for one already on disk and for one you canceled.
 
   Asking again does this:
@@ -182,7 +186,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   You can sort by state, name, date added, out date, last search or next search. The sort covers the whole list, not only the part loaded, and a reload keeps it.
   - Tests: `no_tracker_and_no_place_apply_only_with_something_to_search`; `a_done_wants_upgrade_shows_its_working_word_and_it_stays_done`; `a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `every_operation_serving_a_want_gives_it_the_same_word`; `title_list_wanted_hides_done_and_canceled_unless_named`; `title_list_wanted_leaves_out_an_off_target_want_unless_named` (`crates/bowerbird-engine/tests/better_copies.rs`); `with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_to_search`; `a_downloads_want_and_parts_read_its_word_as_download_list_serves_it`; `ui/scripts/words.test.ts`; `ui/scripts/wants-filter.test.ts`; `wants_sort_by_name_added_and_release_before_paging`; `the_next_and_last_attempt_orders_put_those_without_one_last`; `every_state_is_counted_whatever_the_filter_keeps`
   - Code: `WantState::of`, `WantState::rank` (`bowerbird-core/src/want.rs`); `title_list_wanted`'s `states`; `STATES` (`ui/src/states.ts`), `wantLine` (`ui/src/words.ts`); `want::list`, `WantSort` (`bowerbird-wants/src/want.rs`); `SORTS`, `addressOf` (`ui/src/wants-filter.ts`); `want::list` (`bowerbird-wants/src/want.rs`); `StateCounts` (`ui/src/pages/Wants.tsx`)
-- **1.13** Best Release means Bowerbird chooses the release. Pick Release means you do. Pick Release searches every tracker once for the film or season you ask about, and lists what they have.
+- **1.13** Best means Bowerbird chooses the release. Choose means you do. Choose searches every tracker once for the film or season you ask about, and lists what they have.
 
   Each release shows one score, and the highest score comes first. Against a file you hold, the score is the one that comparison gives. It leaves out the points that never count against a file (2.3). The list starts with ten rows, and the held and the recommended release are always among them. Show all opens the rest.
 
@@ -200,34 +204,37 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Over a list with releases stands no verdict. With none, it says Nothing found, No season pack or Unreleased. Under either, each tracker asked has a row with its answer (3.23). When Bowerbird cannot list releases at all, the reason stands in full in a red box.
 
-  On a film's or show's page the list opens as a dialog. You pick a row and press Choose, and the pick waits for your save (1.40). From a warning, Choose takes the release at once. When it opens for a whole show, as after Select different Release (5.15), it starts at the first season with a wanted episode that is out and that you do not hold. Specials come last. A season with only one of its episodes wanted opens at that episode. A warning about one season opens at that season. Two things cannot be chosen there:
+  On a film's or show's page the list opens as a dialog. You pick a row and press Choose, and the pick waits for your save (1.40). From a warning, Choose takes the release at once. When it opens for a whole show, as after Choose another (5.15), it starts at the first season with a wanted episode that is out and that you do not hold. Specials come last. A season with only one of its episodes wanted opens at that episode. A warning about one season opens at that season. Two things cannot be chosen there:
   - A release that may not be picked, or that is already downloading.
   - Any release while the download client is down. The dialog gives the cause once.
 
   An agent's list also gives each release's size per hour, the unit a profile's levels use.
   - Tests: `each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for`, `a_pick_with_no_kept_list_searches_its_episode_and_is_then_listed_running` (`crates/bowerbird-engine/tests/pick_scope.rs`); `a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_asked`, `a_pick_on_a_locked_title_with_no_want_makes_one_an_agent_picks_on_again`, `a_list_scores_each_release_and_the_held_file`, `a_row_scores_as_its_comparison_with_an_adopted_file` (`crates/bowerbird-engine/tests/held_picks.rs`); `a_media_file_stored_without_not_found_decodes`; `a_one_episode_wants_season_list_judges_each_row_by_what_it_holds`, `a_running_episode_reads_running_on_its_season_list` (`crates/bowerbird-engine/tests/pick_one_episode.rs`); `ui/scripts/release-pick.test.ts`; `a_pack_holding_a_left_out_episode_is_not_taken_and_stays_pickable`, `a_pack_holding_only_the_wants_parts_is_best` (`crates/bowerbird-engine/tests/pick_one_episode.rs`); `a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now`, `a_pick_of_no_release_one_not_listed_or_another_films_is_refused_before_adding` (`crates/bowerbird-engine/tests/picks.rs`); `a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_rule_is_back` (`crates/bowerbird-engine/tests/no_media_path.rs`)
   - Code: `title_list_releases`, `ListedRelease::held`, `ListedRelease::pack`, `ListedRelease::score`, `TitleListReleasesOutput::held_file`, `ListedRelease::reason`, `Engine::ask_trackers`, `own_parts`, `holds_running` (`bowerbird-engine/src/pick.rs`); `MediaFile::release_name` (`bowerbird-library/src/media_file.rs`); `AddDialog` (`ui/src/search.tsx`), `TitlePick` (`ui/src/title-pick.tsx`); `ReleasePicker`, `headWords` (`ui/src/release-picker.tsx`); `ReleaseName` (`ui/src/common.tsx`); `Subject::reskip_uncovered` (`bowerbird-engine/src/pick.rs`); `ListedRelease::per_hour` (`bowerbird-engine/src/pick.rs`); `ReleasePicker` (`ui/src/release-picker.tsx`); `TitlePick` (`ui/src/title-pick.tsx`); `openingSeason` (`ui/src/release-pick.ts`)
-- **1.14** Pick Release works on one film or one season. A request never has to wait for you to pick.
+- **1.14** Choose works on one film or one season. A request never has to wait for you to pick.
 
-  In the add dialog, Best Release is on when it opens. You can turn on Pick Release for a film or for exactly one season. It is off for a film that is not out, and for a season with nothing out yet. Bowerbird then chooses.
+  In the add dialog, Best is on when it opens. You can turn on Choose for a film or for exactly one season. It is off for a film that is not out, and for a season with nothing out yet. Bowerbird then chooses.
 
-  Pick Release stays on when you change what you ask for. Add works like this while it is on:
+  Choose stays on when you change what you ask for. Add works like this while it is on:
   - While the list loads, or shows releases and you have picked none, Add is off.
   - While you ask for no season or for more than one, Add is off and says why, such as Too many.
   - When the list has nothing you could pick, Add works, and Bowerbird chooses.
 
-  On its page, a film offers Pick Release, and so does each season you want. Files you hold do not matter. It is not offered in these cases:
+  On its page, a film offers Choose, and so does every season of a show, wanted or not. Files you hold do not matter. A release chosen for a season you do not want makes that season wanted, and no other. It also reopens a canceled request.
+
+  Choose is off, and its tooltip says why, in these cases:
   - Nothing of the film or season is out yet.
-  - The film's request is canceled, or nothing can be searched for it now, as with No Tracker.
+  - Nothing can be searched for now, as with No Tracker.
+  - The film's request is canceled.
   - A better file for the film is already downloading. Cancel that download first.
-  - A download of the film is moving into the library (5.15).
+  - A download of the film, or of the whole season, is moving into the library (5.15).
 
   An agent that names a release follows the same rule. With nothing to pick, the request is added, Bowerbird chooses, and the answer says the named release was not taken. The agent is refused in three cases:
   - No tracker lists the name, but other releases can be picked.
   - The release is listed but cannot be picked (4.8).
   - The name is for a season, an episode or an absolute episode number the show does not have.
-  - Tests: `with_nothing_to_pick_a_named_release_is_added_on_best_release`; `a_film_not_out_lists_nothing_and_is_added_on_best_release`; `what_a_show_lacks_lists_nothing_and_is_refused_by_name_with_no_search`; `a_name_for_an_episode_not_out_yet_is_added_on_best_release` (`crates/bowerbird-engine/tests/picks.rs`); `ui/scripts/release-pick.test.ts`
-  - Code: `any_out`, `any_pickable`, `named`, `Engine::listed` (`bowerbird-engine/src/pick.rs`); `pickAtOf`, `addedWith`, `canAdd` (`ui/src/release-pick.ts`)
+  - Tests: `a_pick_for_a_season_not_wanted_wants_that_season_alone` (`crates/bowerbird-engine/tests/title_update.rs`), `ui/scripts/want-actions.test.ts`; `with_nothing_to_pick_a_named_release_is_added_on_best_release`; `a_film_not_out_lists_nothing_and_is_added_on_best_release`; `what_a_show_lacks_lists_nothing_and_is_refused_by_name_with_no_search`; `a_name_for_an_episode_not_out_yet_is_added_on_best_release` (`crates/bowerbird-engine/tests/picks.rs`); `ui/scripts/release-pick.test.ts`
+  - Code: `any_out`, `any_pickable`, `named`, `Engine::listed` (`bowerbird-engine/src/pick.rs`); `pickAtOf`, `addedWith`, `canAdd` (`ui/src/release-pick.ts`); `pickOff`, `seasonPickOff` (`ui/src/want-actions.ts`)
 - **1.15** A long list loads more by itself as you scroll near its end. The Library, Wants, Downloads, Import, Activity, Warnings and Compare work this way, with no Next or Show more button. A list with another list below it scrolls in its own box, so you can still reach the one below. Going back from a film's or show's page to the Library shows the same place in the list.
   - Waits on #14: a local run, by hand
   - Code: `usePagedList`, `MoreOnScroll`, `ScrollBox` (`ui/src/paged-list.tsx`); the Back scroll in `useLocation` (`ui/src/router.tsx`)
@@ -250,7 +257,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `the_last_attempt_reads_the_newest_job_not_canceled_or_the_match_try`; `a_jobs_outcome_is_one_word`; `a_missing_film_serves_its_next_search_and_the_best_release_the_last_one_saw` (`crates/bowerbird-engine/tests/want_cards.rs`); `ui/scripts/words.test.ts`; `a_show_serves_the_best_release_seen_only_for_seasons_with_nothing_held` (`crates/bowerbird-engine/tests/want_cards.rs`); `title_list_wanted_serves_each_wants_title_as_title_list_counts_it` (`crates/bowerbird-engine/tests/want_cards.rs`)
   - Waits on #14: a local run, by hand
   - Code: `want::with_last_attempt`, `want::want_summaries` (`bowerbird-wants/src/want.rs`); `Engine::search_starts` (`bowerbird-engine/src/engine.rs`); `Wants` (`ui/src/pages/Wants.tsx`); `TitleCard` (`ui/src/title-card.tsx`); `want::with_best_seen` (`bowerbird-wants/src/want.rs`); `want::want_summaries` (`bowerbird-wants/src/want.rs`); `DownloadBar` (`ui/src/common.tsx`); `wantCardState`, `wantLine`, `downloadWords`, `downloadLine` (`ui/src/words.ts`)
-- **1.24** A release you pick can replace a running download. When one download holds everything you ask about, Pick Release still lists the releases. The page of a film you already hold is the exception: it offers no Pick Release while a better file downloads (1.14). The running download's release reads Running and cannot be picked. When you pick another, the dialog names the download it replaces before you press Choose, and says when stopping it is likely a hit and run (5.47).
+- **1.24** A release you pick can replace a running download. When one download holds everything you ask about, Choose still lists the releases. The page of a film you already hold is the exception: its Choose is off while a better file downloads (1.14). The running download's release reads Running and cannot be picked. When you pick another, the dialog names the download it replaces before you press Choose, and says when stopping it is likely a hit and run (5.47).
 
   Bowerbird then removes the running download with its files and blocks its release (4.8). The one you picked downloads instead. If you pick one episode out of a season pack that is downloading, only that episode is taken from the pack. The pack goes on for the others.
 
@@ -276,19 +283,21 @@ A pull request that changes a behavior edits its statement here. Under each stat
   The left side only shows things: the poster, the state and the facts of the files on disk. With no file, a film shows its release dates while one is still to come.
 
   The right side has one line for each thing you can set:
-  - Profile, Release, Media path, Tags, Match and Locked.
+  - Profile, Download, Media path, Tags, Match and Locked. Download says what is wanted, or what downloads now. A show with no season wanted reads Nothing wanted.
   - Wanted, for a film with no file. Turning it off cancels the request (1.5).
   - New episodes, for a show that has not ended.
 
-  Media path shows where the files are: the whole path of a film's file, or a show's folder. With no file it shows where the next one goes. You can always change it (8.33). A show also has its list of seasons (1.3). There, a held episode that wants better shows the quality it has now, such as `720p TV`.
+  Media path shows where the files are: the whole path of a film's file, or a show's folder. With no file it shows where the next one goes. You can always change it (8.33). A show also has its list of seasons (1.3). There, each held episode shows its quality, such as `720p TV`, and reads In Library until a better file downloads.
 
-  Changes wait on the page, marked as changed, until you press Preview and then Save (1.40). On a phone, the bar with these buttons stays at the bottom of the screen. Search now, Cancel on a download, Remove, Forget on a refused release, and Want it again beside an incomplete file act at once.
+  Changes wait on the page, marked as changed, until you press Preview and then Save (1.40). On a phone, the bar with these buttons stays at the bottom of the screen. Search, Cancel on a download, Remove, Forget on a refused release, and Want it again beside an incomplete file act at once.
 
-  The page offers only what works for the request as it stands. When a search starts nothing, it says why. It says Already running only when nothing else stopped the search. While a film downloads, the page names the release.
+  Search and a film's Choose stay in their place, and are off with the reason in their tooltip when they cannot act. On a show, Search asks for every wanted season. When a search starts nothing, it says why. It says Already running only when nothing else stopped the search.
+
+  The size bar compares the files with the target of the level they meet. While a better file is wanted, it uses the profile's first level. While a film downloads, the page names the release.
 
   Last search says why nothing was taken. Refused releases are listed below, each with Forget (7.11). A done request offers no Forget.
-  - Tests: `ask_again_offers_the_scope_a_canceled_want_had` (`crates/bowerbird-engine/tests/asked_again.rs`); `ui/scripts/title-draft.test.ts`
-  - Code: `offers` (`ui/src/want-actions.ts`); `WantRecord::keep_canceled`, `with_ask_again` (`bowerbird-wants/src/want.rs`); `AskAgain` (`ui/src/ask-again.tsx`); `TitleLines` (`ui/src/title-lines.tsx`); `CancelDownload` (`ui/src/cancel-download.tsx`); `TitlePage`, `Drafted` (`ui/src/pages/TitlePage.tsx`); `TitleSide` (`ui/src/title-side.tsx`); `TitlePreviewDialog` (`ui/src/title-preview.tsx`); `saveInput` (`ui/src/title-draft.ts`); `WantAddress` (`ui/src/App.tsx`)
+  - Tests: `ask_again_offers_the_scope_a_canceled_want_had` (`crates/bowerbird-engine/tests/asked_again.rs`); `ui/scripts/title-draft.test.ts`, `ui/scripts/want-actions.test.ts`, `ui/scripts/words.test.ts`
+  - Code: `offers`, `searchOff` (`ui/src/want-actions.ts`), `wantedWords` (`ui/src/words.ts`), `sizesFor` (`ui/src/size-slider.tsx`); `WantRecord::keep_canceled`, `with_ask_again` (`bowerbird-wants/src/want.rs`); `AskAgain` (`ui/src/ask-again.tsx`); `TitleLines` (`ui/src/title-lines.tsx`); `CancelDownload` (`ui/src/cancel-download.tsx`); `TitlePage`, `Drafted` (`ui/src/pages/TitlePage.tsx`); `TitleSide` (`ui/src/title-side.tsx`); `TitlePreviewDialog` (`ui/src/title-preview.tsx`); `saveInput` (`ui/src/title-draft.ts`); `WantAddress` (`ui/src/App.tsx`)
 - **1.37** You cannot ask for anything while the Library has no media path. Every way of asking is refused: the search, a film's or show's page, an agent and an import. The refusal says to add a media path in Settings > Storage. The add dialog reads No Media path, links to Settings > Storage, and its Add stays off.
   - Tests: `title_create_is_refused_while_no_media_path_takes_the_title` (`crates/bowerbird-engine/tests/no_media_path.rs`); `an_import_is_refused_while_no_media_path_exists` (`crates/bowerbird-compare/tests/no_media_path.rs`)
   - Code: `no_media_path_at_all`, `unplaceable_of` (`bowerbird-library/src/media_path_storage.rs`); `Shared::refuse_with_no_media_path` (`bowerbird-compare/src/import/operations.rs`); `AddDialog` (`ui/src/search.tsx`)
@@ -300,7 +309,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - what is deleted, and the button then reads Save and delete
   - which downloads stop
   - which settings change, with the tags a new match brings
-  - what the page says each edit does, such as Looks for larger files for 3 episodes once saved, or Searches 8 missing episodes on a season
+  - what the page says each edit does, such as Larger files wanted for 3 episodes once saved, or Searches 8 missing episodes on a season
 
   The page and Preview say only what the request will look for once saved. A held season you do not want is not counted. Smaller or larger is said only of files at the profile's top level. Any other file is looked for as better, and so is one that already meets the profile when the save searches for it (3.3). When nothing can be searched, they say why instead, such as No Tracker.
 
@@ -311,7 +320,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   The save makes the match first and searches once, at the end. A save that asks for nothing more searches for nothing.
   - Tests: `a_plan_says_what_a_save_does_and_changes_nothing`, `a_save_makes_every_change_and_searches_once`, `a_refused_save_changes_nothing`, `taking_out_a_season_still_airing_stops_new_episodes_and_a_finished_one_does_not`, `a_match_goes_first_so_the_seasons_are_the_new_entrys`, `a_download_is_canceled_with_its_season_until_it_moves_into_the_library`, `a_save_takes_a_release_for_each_of_two_seasons`, `a_plan_looks_for_better_only_over_what_stays_wanted`, `a_file_seeks_a_size_only_at_the_top_level`, `a_plan_says_when_nothing_can_be_searched` (`crates/bowerbird-engine/tests/title_update.rs`); `ui/scripts/title-draft.test.ts`, `ui/scripts/words.test.ts`
   - Code: `TitleUpdate`, `Engine::save_title`, `looks` (`bowerbird-engine/src/title_update.rs`); `HeldJudgment::seeks` (`bowerbird-engine/src/engine.rs`); `soughtWords`, `releaseWords` (`ui/src/words.ts`); `Scope::with_seasons` (`bowerbird-core/src/want.rs`)
-- **1.41** You can delete the files of a season you do not want. You name each season, and it happens in the same save as your other changes (1.40). The setting that deletes the files of removed films and shows (8.5) does not matter here, because you named the season.
+- **1.41** You can delete the files of a season. On the page of a show, Delete also takes out the season's tick. An agent names each season, and it happens in the same save as your other changes (1.40). The setting that deletes the files of removed films and shows (8.5) does not matter here, because the season was named.
 
   A file that also holds an episode of another season stays. The delete is refused in these cases:
   - The season is still wanted once saved.
@@ -381,7 +390,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Prefer HDR is off unless you set it. The 2160p levels of a new install have it on. At such a level, HDR adds points (4.3), but the level still takes a release without HDR. HDR here means HDR10, HDR10+, HLG or Dolby Vision. At a level without Prefer HDR, HDR changes nothing.
 
-  Outside the Tuner, a chosen profile shows its levels below it: name, smallest, target and largest. The name includes the compression and "prefer HDR". Beside a film with a known running time, the numbers are sizes for that film. The page of a film or show gives only a short form, such as "1080p near 3 GB/h". Setup's Import gives only the name.
+  Outside the Tuner, a chosen profile shows its levels below it: name, smallest, target and largest. The name includes the compression and "prefer HDR". Beside a film with a known running time, the numbers are sizes for that film. The page of a film or show gives only a short form with the size for it, such as "1080p, 2.5 GB an episode". Setup's Import gives only the name.
   - Tests: `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers`, `a_target_is_left_out_or_from_the_smallest_to_the_largest`, `an_older_profile_reads_in_this_shape` (`crates/bowerbird-core/src/profile.rs`); "sizes out of order are refused as the engine refuses them", "a Profile with no Level is refused as the engine refuses it" (`ui/scripts/tuner.test.ts`); `a_cinema_recording_is_always_refused`; `a_level_without_a_target_has_no_on_target_zone`; `a_held_file_counts_as_a_level_of_its_resolution_by_its_size_on_target`, `any_stops_wanting_better_once_it_holds_a_file` (`crates/bowerbird-profiles/src/compiled_profile.rs`); `hdr_scores_where_the_level_prefers_it_and_its_base_scores_nothing` (`crates/bowerbird-engine/src/decide/choice.rs`)
   - Waits on #14: a local run, by hand
   - Code: `CompiledProfile::fit` (`bowerbird-profiles/src/compiled_profile.rs`); `Profile::validate`, `Level::prefer_hdr` (`bowerbird-core/src/profile.rs`); `LevelResolution::takes`, `rewrite_older` (`bowerbird-core/src/profile.rs`); `LevelRow` (`ui/src/pages/Tuner.tsx`); `levelRefusals` (`ui/src/tuner.ts`); `ProfileLevels`, `levelBrief` (`ui/src/profile-levels.tsx`); `ProfileSelect` (`ui/src/profile-select.tsx`); `pre_release`, `CompiledProfile::fit` (`bowerbird-profiles/src/compiled_profile.rs`)
@@ -483,7 +492,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - To stop searching for a missing film, turn off Wanted (1.5).
 
   Three things still replace a file:
-  - You pick a release yourself (4.8). Pick Release works as it does on any other film or show, and gives no warning about the Lock.
+  - You pick a release yourself (4.8). Choose works as it does on any other film or show, and gives no warning about the Lock.
   - The file is broken, such as a download that never finished. It counts as missing (8.1).
   - You mark the file Replace in Library Doctor (8.48).
 
@@ -635,7 +644,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Bowerbird starts
 
   You can switch a tracker's feed off. Bowerbird then does not monitor that tracker. It asks it only in these searches:
-  - one that you or an agent start: a search, Pick Release or a new profile
+  - one that you or an agent start: a search, Choose or a new profile
   - the first search for a film or episode you want, when you ask for it or when it comes out
 
   No other search asks it: not the search for what is missing (3.2), and not the search for another release after one from a feed is refused. So a tracker that reads Not answering reads so until the next search that asks it (7.4).
@@ -687,7 +696,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   The episodes a season search leaves missing are not searched for one by one. They wait for a feed, or for a search you ask for.
 
   A search for one episode may find no release at all on a tracker. Bowerbird then asks that tracker once more, for the whole season, because the episode may be there only inside a pack. Such a pack is taken only when it is worth it, or already in qBittorrent (4.5). For example, after `S02E05` it asks for `S02`. That costs one more call, on that tracker only. It is not made when:
-  - the tracker answered a search for that season in the last 24 hours; the job's step then reads `season asked lately`. Pick Release, the Tuner and a Library search ask anyway.
+  - the tracker answered a search for that season in the last 24 hours; the job's step then reads `season asked lately`. Choose, the Tuner and a Library search ask anyway.
   - the tracker answered with any release, or failed
   - the show is searched by air date, as anime or by a year season (3.35)
 
@@ -843,7 +852,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   For example, `Nora Quill: What's in a Lantern?` is sent as `Nora Quill Whats in a Lantern`.
 
-  A search says what it came to at each tracker, one row for each, the same in Pick Release, the request's Last search row, the job's steps in Activity and Compare, and a film's or show's search in the Tuner. The row gives:
+  A search says what it came to at each tracker, one row for each, the same in Choose, the request's Last search row, the job's steps in Activity and Compare, and a film's or show's search in the Tuner. The row gives:
   - A check and the releases its queries brought together, or a cross and why it failed. A tracker failed when it answered none of its queries.
   - What it was asked, in the words sent. With more than one query, each has its own count or failure: `imdbid=tt0000042` · 0 Releases. So you can tell a site that has nothing from a query the site does not understand.
 
@@ -917,7 +926,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   For example, one show has ten season searches at a tracker that allows one search a minute. Another film's search there waits one minute, not ten. Its searches at other trackers are answered at once.
 
-  A release is chosen only once every tracker asked has answered or failed, or is held back by its limits (3.38). While a search waits, other searches, downloads and feed finds go on. Each tracker's rate limit and daily quota still hold. Pick Release does not wait in line.
+  A release is chosen only once every tracker asked has answered or failed, or is held back by its limits (3.38). While a search waits, other searches, downloads and feed finds go on. Each tracker's rate limit and daily quota still hold. Choose does not wait in line.
   - Tests: `tinker_comets_seasons_at_a_paced_tracker_hold_no_other_titles_choice`, `the_paced_tracker_gets_one_search_a_minute_across_all_jobs`, `a_feed_poll_is_chosen_while_a_search_waits_at_a_paced_tracker` (`crates/bowerbird-engine/tests/tracker_lines.rs`); `the_turn_goes_round_the_titles_and_a_dropped_search_passes_it_on` (`crates/bowerbird-engine/src/tracker_line.rs`)
   - Code: `TrackerLines` (`bowerbird-engine/src/tracker_line.rs`); `Engine::search_apart`, `Asking::ask`, `Engine::search_on` (`bowerbird-engine/src/engine.rs`)
 - **3.38** A tracker's limits can hold a search back. The limits are:
@@ -1071,7 +1080,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_pack_is_taken_for_two_missing_episodes_and_singles_for_the_rest`; `singles_of_a_higher_level_beat_a_pack_of_a_lower`; `a_pack_waits_for_every_episode_to_be_out_and_is_never_taken_over_one_left_out`; `a_search_for_better_takes_the_pack_once`; `a_season_dropped_at_once_takes_the_pack_once`, `a_season_arriving_one_by_one_takes_the_pack_once`; `a_pack_taking_an_episode_keeps_the_feeds_release_for_it` (`crates/bowerbird-engine/tests/season_packs.rs`); `a_pack_worse_than_every_held_file_is_not_chosen`, `a_pack_judged_again_worse_than_every_held_file_ends`, `a_pack_is_taken_for_what_it_fills_or_betters_and_keeps_the_better_held_files` (`crates/bowerbird-engine/tests/pack_against_held.rs`); `a_pack_of_several_seasons_filling_one_episode_in_each_is_refused`, `a_pack_of_several_seasons_is_taken_when_one_season_lacks_two`, `a_pack_in_the_client_is_taken_for_any_missing_episode`, `a_torrent_with_no_hash_or_id_is_told_by_its_name_and_size`, `a_locked_titles_missing_episodes_are_filled_by_a_pack_of_several_seasons`; `tinker_comet_takes_the_season_5_pack_and_not_the_ten_season_pack`, `a_larger_pack_of_several_seasons_loses_to_a_narrower_one_at_its_level`, `a_show_out_only_as_a_complete_pack_is_fetched_as_that_pack`, `a_pack_of_several_seasons_a_level_above_every_narrower_one_is_taken`, `a_pack_of_several_seasons_needed_for_one_season_is_taken_alone_for_both` (`crates/bowerbird-engine/src/decide.rs`); `a_pack_of_two_seasons_is_taken_once_for_each_season_that_has_not_chosen` (`crates/bowerbird-engine/tests/packs_across_seasons.rs`); `a_season_of_an_anime_is_one_search_by_name_and_each_file_is_placed_on_its_episode` (`crates/bowerbird-engine/tests/anime.rs`); `a_double_episode_file_serves_both_parts` (`crates/bowerbird-engine/tests/show_life.rs`); `a_release_is_in_the_client_while_its_job_holds_its_download` (`crates/bowerbird-engine/src/job.rs`)
   - Code: `decide::fill`, `PackParts`, `any_season_takes_two`, `narrower_first`, `served_by_a_needed_pack`, `Holder::Unsearched` (`decide.rs`); `job::unsearched_beside`, `job::in_client`, `Transition::waits_with` (`job.rs`); `decide::held` (`bowerbird-engine/src/decide.rs`); `counts_toward_done` (`bowerbird-core/src/want.rs`); `job::take_from` takes the episodes from Jobs that have not chosen; `let_go_starts` (`bowerbird-engine/src/engine.rs`)
 - **4.6** A search chooses at once among what it finds. Only a release from a feed waits, so that something better can appear. Bowerbird waits `scoring.wait_for_better`, counted from when the first better release was published. That is one hour unless you set it, and one number serves every profile. It collects what else appears, then chooses among all of it. A release published longer ago than that is chosen at once. A wait survives a restart.
-  - A search you ask for ends the wait, and so does a profile change. Search now stays on during the wait. Bowerbird then judges what the feed brought together with what the search finds.
+  - A search you ask for ends the wait, and so does a profile change. Search stays on during the wait. Bowerbird then judges what the feed brought together with what the search finds.
   - A search Bowerbird starts by itself never ends a wait.
   - A season pack taken for other episodes also takes an episode that waits (4.5).
   - A feed may bring a release for something whose own search has not run yet. That search keeps the release, also through a restart. It judges the release with what it finds and chooses at once.
@@ -1142,7 +1151,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A season is asked by each season that the other order spreads it over.
   - Each different number costs one call to that tracker. So an episode that three orders number three ways costs at most three calls. The extra calls of 3.4 come on top.
   - What such a search finds is judged by 4.13, and a season pack by 4.15 and 4.41. A matching number alone takes nothing.
-  - Pick Release asks the same way, for an episode, for a season, and for a show not added yet.
+  - Choose asks the same way, for an episode, for a season, and for a show not added yet.
   - A list for one episode asks by episode number. It shows season packs only from a tracker that ignores the episode number, or one that had nothing for the episode and was then asked for its season (3.4). The season's own list shows season packs.
   - Tests: `an_episode_is_found_by_another_orders_number` (`crates/bowerbird-engine/tests/readings.rs`); `a_season_is_asked_by_each_season_another_order_gives_it`; `a_season_is_asked_by_another_orders_season_after_the_aired_one` (`crates/bowerbird-engine/tests/readings.rs`); `an_episode_three_orders_number_apart_is_asked_three_times_at_most` (`crates/bowerbird-engine/tests/readings.rs`); `an_episodes_list_asks_another_orders_number_after_the_aired_one` (`crates/bowerbird-engine/tests/readings.rs`); `a_magnet_let_through_waits_for_a_pick` (`crates/bowerbird-engine/tests/readings.rs`)
   - Code: `queries_after`, `any_held`, `Engine::gather` (`bowerbird-engine/src/engine.rs`); `Orders::numbers_of` (`bowerbird-core/src/reading.rs`); `Engine::gather` (`bowerbird-engine/src/engine.rs`); `Engine::ask_trackers` (`bowerbird-engine/src/pick.rs`)
@@ -1187,14 +1196,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **4.51** A release for another film or show reads Other Title, whatever its size. The search, the release list and the request all say so, and never that it is outside the profile. Bowerbird never names such a release as the closest one a request has seen. When nothing else was seen, the request names no closest release. A release that fits more than one film or show (4.2) reads Same name, whatever its size.
   - Tests: `another_shows_releases_are_never_the_closest_and_never_pickable` (`crates/bowerbird-engine/tests/other_titles.rs`); `another_titles_release_with_no_level_reads_its_title_rule` (`crates/bowerbird-profiles/src/release_explain.rs`); `a_film_naming_another_year_is_refused_and_one_naming_none_passes` (`crates/bowerbird-engine/src/decide/choice.rs`)
   - Code: `decide::judge` reads `title_match` first, and `same_named` before the Levels; `decide::missed`
-- **4.52** A search, the Pick Release list, an agent's `release_explain` and a profile's Check (`profile_check`) judge a release by one rule. Given the same facts, each gives the same verdict and the same reason.
+- **4.52** A search, the Choose list, an agent's `release_explain` and a profile's Check (`profile_check`) judge a release by one rule. Given the same facts, each gives the same verdict and the same reason.
   - `release_explain` can name a film or show in the library. It then matches the release by the alternative titles, year and ids of that film or show, as a search does. It judges each release as a pick of that name would be judged, against the files held.
   - A held file counts by its stored quality and by the HDR in its headers, not by its name. The file's tracker counts. A picked file, a file of a Locked film or show, and a shared file are kept as in a search. The release is measured over the stored running time.
   - When given, a release's publish time helps to read its episode number (4.13), and its tracker ids settle which film or show it is (4.2). A row on the Compare page carries those ids.
   - A release refused for its language names every language it holds: `Italian, German audio`.
   - The Check applies only the rules that read the name alone: language, burned-in subtitles, 3D, extras and disc images.
   - The Check judges the language when you name the film or show, or give its own languages. Without them, it judges the language only when the name and category state none and `engine.languages` takes the original. A bare `MULTi` states none. In every other case its answer says the language was not judged.
-  - Given the film or show, the Check judges the language as Pick Release does. Given the tracker's added dub too, it reads a name with only that dub as 4.12 says.
+  - Given the film or show, the Check judges the language as Choose does. Given the tracker's added dub too, it reads a name with only that dub as 4.12 says.
   - Tests: `every_reader_gives_one_verdict_and_reason`, `release_explain_matches_a_release_to_a_title_as_decide_does`, `profile_check_given_a_title_judges_its_language_as_pick_release_does` (`crates/bowerbird-engine/tests/readers_agree.rs`); `every_reader_compares_with_the_held_file_as_it_is_stored` (`crates/bowerbird-engine/tests/held_side.rs`); `a_held_films_facts_read_the_same_in_every_reader`, `a_held_episode_a_double_may_not_replace_reads_why_in_every_reader` (`crates/bowerbird-engine/tests/explained_as_decided.rs`), `a_single_is_the_episode_its_date_or_its_number_alone_points_at` (`crates/bowerbird-engine/tests/readings.rs`)
   - Code: `ProfileCheck::rule_reason` through `release_explain::judge` (`bowerbird-profiles/src/profile_check.rs`)
 - **4.53** A release named as a pack of extras holds no film and no episode. It fills no request under any profile, and you cannot pick it. Its reason says "extras, names no episode". This check is always on.
@@ -1338,11 +1347,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   It may still get a release's torrent file from the tracker, to tell whether the release is the file held (2.21).
 
-  Compare shows the choice. You can pick any release that Pick Release lists, as in Active, the choice too. Your pick takes the choice's place, and is yours as in 4.9. The film, episode and request read as they would without the choice, so a missing film reads Missing. A held file stays.
+  Compare shows the choice. You can pick any release that Choose lists, as in Active, the choice too. Your pick takes the choice's place, and is yours as in 4.9. The film, episode and request read as they would without the choice, so a missing film reads Missing. A held file stays.
 
   A choice is recorded once and then waits:
   - A better release found later is recorded as a new choice in its place, but not in place of your pick (4.9).
-  - Search now asks the trackers, for a choice you picked too. The choice waits until they answer, and only a better release takes its place.
+  - Search asks the trackers, for a choice you picked too. The choice waits until they answer, and only a better release takes its place.
   - Search in Organize Library (8.40) asks the trackers for a waiting choice in the same way, but not for one you picked. So does a save on the Tuner that starts its searches (2.20).
   - Once a new file is on disk for everything the choice was for, the choice is dropped. The film or show is then treated like any other with that file, upgrades included.
   - When Bowerbird starts in Active, it drops each choice, chooses again, and then downloads.
@@ -1425,11 +1434,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   When no media path takes the film or show, nothing moves. The film or show then reads No place, and the download can still be canceled. The same goes while its media path is not loaded (8.4), and it then reads Not loaded.
 
-  The confirm names the tracker and how much came down so far. It also says when the cancel is likely a hit and run (5.47). It offers two choices, Cancel and remove and Select different Release. Both stop the download and remove it from qBittorrent with its files. The exception is a download that another job or seeding rule still holds. Select different Release then opens Pick Release.
+  The confirm names the tracker and how much came down so far. It also says when the cancel is likely a hit and run (5.47). It offers two choices, Cancel and remove and Choose another. Both stop the download and remove it from qBittorrent with its files. The exception is a download that another job or seeding rule still holds. Choose another then opens Choose.
 
   Nothing in the library is touched, so a held file stays as it was.
 
-  Nothing takes the download's place at once. The release is blocked for that film or show: Bowerbird never chooses it again, from a feed or from any search. Pick Release still lists it. It reads Blocked there, with the reason `canceled · download stopped by hand`. You and your agents can still pick it (4.8). It is also in the Refused list, where Forget lets Bowerbird choose it again (7.11). A release you had picked no longer counts as your pick.
+  Nothing takes the download's place at once. The release is blocked for that film or show: Bowerbird never chooses it again, from a feed or from any search. Choose still lists it. It reads Blocked there, with the reason `canceled · download stopped by hand`. You and your agents can still pick it (4.8). It is also in the Refused list, where Forget lets Bowerbird choose it again (7.11). A release you had picked no longer counts as your pick.
 
   Picking another release over a running download blocks the old one in the same way (1.24). These block nothing:
   - Bowerbird stops a download for a better release (3.3).
@@ -1487,9 +1496,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Bowerbird made no choice for it in the day before their grab, or since.
   - At their grab, Bowerbird held no file for it, or wanted a better one.
 
-  The search asks each tracker used for that film or show once, within its limits, as Pick Release does. It judges against the file held at their grab.
+  The search asks each tracker used for that film or show once, within its limits, as Choose does. It judges against the file held at their grab.
 
-  The release Best Release would take becomes Bowerbird's line and reads Would take. The row then reads Matched or Differed. If Bowerbird itself chose that release, its own choice shows instead.
+  The release Best would take becomes Bowerbird's line and reads Would take. The row then reads Matched or Differed. If Bowerbird itself chose that release, its own choice shows instead.
 
   When the search would take nothing, Bowerbird's side stays empty and says why:
   - Ruled out, with the reason, when a tracker listed their release.
@@ -1703,7 +1712,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - An episode with no air date is out once a later episode of its season is out, because it must have aired before that one. With no later episode out, it stays Not out yet. This does not apply to specials, because they are not numbered in airing order.
   - A film or episode, specials included, that Bowerbird holds, is downloading or is already looking for counts as out, whatever its dates say.
   - A release seen on a tracker does not make a film out.
-  - The add dialog, Pick Release and the page of a film or show always agree on what is out.
+  - The add dialog, Choose and the page of a film or show always agree on what is out.
   - A film that is out with nothing acceptable found then waits for a feed, or for a search you ask for (3.2).
   - Tests: `a_film_is_out_at_its_earliest_date`, `a_film_with_no_dates_is_out_once_its_year_ends` (`crates/bowerbird-upstream/src/metadata_types/metadata.rs`); `a_film_with_no_dates_and_this_years_year_reads_not_out_yet`, `a_film_with_no_dates_and_no_year_reads_not_out_yet` (`crates/bowerbird-wants/src/want.rs`); `a_film_whose_only_date_is_a_cinema_date_of_yesterday_is_out`, `a_film_whose_cinema_date_is_tomorrow_is_not_out`, `a_digital_date_earlier_than_the_cinema_date_decides` (`crates/bowerbird-core/src/part.rs`); `a_film_is_searched_once_its_premiere_or_its_year_is_past`, `a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once` (`crates/bowerbird-engine/tests/want_life.rs`); `an_episode_is_out_the_day_after_it_airs`; `a_stored_part_is_out_whatever_its_dates_unless_unreleased_or_skipped`; `otherwise_its_dates_decide`; `a_special_follows_the_same_rule`; `an_undated_episode_is_out_with_the_first_later_one_of_its_season`; `an_undated_episode_goes_missing_once_a_later_one_is_out`; `an_undated_episode_before_an_aired_one_is_added_missing`; `a_pack_waits_for_every_episode_to_be_out_and_is_never_taken_over_one_left_out` (`crates/bowerbird-engine/tests/season_packs.rs`); `a_part_is_out_by_its_dates_or_its_state_on_every_page` (`crates/bowerbird-engine/tests/out_rule.rs`)
   - Code: `ReleaseDates::out_day`, `ReleaseDates::film_year`; `part::is_out` (`bowerbird-core/src/part.rs`); `Movie::into_metadata`, its primary-date fallback (`bowerbird-upstream/src/tmdb.rs`); `part::out_day` (`bowerbird-core/src/part.rs`); `want::add_part`, `want::mark_out` (`bowerbird-wants/src/want.rs`)
@@ -1868,7 +1877,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `hard_errors`, `system_info` (`crates/bowerbird/src/system.rs`); `scan_refusal::absent_by_refusal`; `HardErrors` (`ui/src/hard-errors.tsx`), `App` (`ui/src/App.tsx`)
 - **7.10** A Warning shows what you can do about it on its own row.
   - A media path that is not loaded (8.4) offers Scan. When its folder reads but holds none of its files, it offers The files are really gone instead. That asks you to confirm, and then marks them gone.
-  - A file that is incomplete, too short or unreadable offers Pick Release for its film or episode, beside Want it again (8.38).
+  - A file that is incomplete, too short or unreadable offers Choose for its film or episode, beside Want it again (8.38).
   - A Warning fixed on another page has a button that opens it. This covers a download client with no address, files not imported, password sign-in, OIDC that allows no one, and a setting that is needed (9.12).
   - The Warning about an unreadable file reads Unreadable, the word its card uses.
   - The page of a film or show shows a gone or incomplete file too. A gone file links to its Warning, and an incomplete one offers Want it again when it can be asked for.
@@ -2155,7 +2164,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Picking a match puts it among the page's changes, and the save applies it (1.40).
 
-  What the old match's searches found is dropped, and the new match is searched at once, as a new request is. Until that search ends, the request shows no last search. The old searches stay in History. Pick Release searches again.
+  What the old match's searches found is dropped, and the new match is searched at once, as a new request is. Until that search ends, the request shows no last search. The old searches stay in History. Choose searches again.
 
   Each film in the results shows its listed running time beside the held file's. One more than a tenth off reads Shorter or Longer. Where the source's search lists no running time, Bowerbird looks up the first 8 films, one lookup each. A film whose lookup fails shows no time. No other search makes these lookups.
   - Tests: `a_matched_show_is_matched_again_and_keeps_its_files_and_want`; `a_change_of_match_drops_the_old_searches_and_searches_again`; `a_change_of_match_wakes_the_worker` (`crates/bowerbird-engine/tests/change_of_match.rs`); `ui/scripts/rematch.test.ts`; `a_running_search_looks_up_the_first_8_films_and_a_failed_lookup_leaves_one_out`, `a_search_not_for_matching_a_file_looks_nothing_up` (`crates/bowerbird-metadata/tests/running.rs`)
@@ -2620,7 +2629,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A value you must give has an asterisk after its name, on every page. While it is empty, Save stays off. The field says Required once you leave it. The pages before the app show no asterisk, because every field there must be given: sign-in, the first account, and your name. The Sign in button stays on, and an empty field says Required when you press it.
   - A Torznab tracker's API key must be given, unless No API key under it is on.
   - Add Tracker shows one Add and one Cancel.
-  - Escape closes the dialogs Pick Release, Change match and Move to, wherever the cursor is.
+  - Escape closes the dialogs Choose, Change match and Move to, wherever the cursor is.
   - If you type `/` and some letters before the page has drawn the search bar, the letters are in the search box once it appears.
   - Tests: `a_save_with_the_unchanged_form_of_a_secret_keeps_it`; `errors_name_the_nested_key_in_the_fields_words`; `ui/scripts/cancel-off.test.ts`
   - Waits on #14: a local run, by hand
