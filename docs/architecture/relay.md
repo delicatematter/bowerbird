@@ -53,7 +53,7 @@ There is one container, because the budgets toward the sources live in its memor
 | A newer or upcoming one, or one with no date | 30 days |
 | A search | 24 hours |
 | Which film or show an IMDb or TMDB id names | 7 days |
-| Not found, or an error from the source | 5 minutes, in the container's memory |
+| Not found, or an error the source answered | 5 minutes, in the container's memory |
 
 `Cache-Control` gives the time the row has left, so an edge copy ends with its row. There is no old answer to fall back on: when a source fails and no row is left, the request is refused.
 **Over:** a lifetime per source in the config; asking a source whether its answer changed; an old copy sent when the source fails.
@@ -62,9 +62,9 @@ There is one container, because the budgets toward the sources live in its memor
 
 ### Change feeds end a stored answer early
 **Chose:** once an hour the relay reads what changed: TMDB's `/movie/changes` and `/tv/changes`, and TheTVDB's `/updates`. A changed title with a row loses it, and the next request asks the source. A changed title with no row costs nothing.
-- A show's row lists its TheTVDB season and episode ids. A change to one of them ends the show's row.
-- A row asked for after the change stays.
-- An alarm of the Durable Object starts the run, and wakes the container for it.
+- The store knows each show's TheTVDB season and episode ids. A change to one of them ends the show's row.
+- TheTVDB gives each change a time, and a row asked for more than 5 minutes after it stays. TMDB gives only a day, so a row for a film on that day's list goes at each run.
+- An alarm of the Durable Object starts the run, and wakes the container for it. The next alarm is set before the run, which may take 12 minutes. Cloudflare ends an alarm after 15.
 - The run draws on the budget share of long builds, so lookups keep theirs.
 
 **Over:** asking for each changed title at once; a shorter lifetime without feeds.
@@ -75,7 +75,7 @@ TMDB's feed does not report a new rating or vote count. A film's rating is as ol
 
 ### The feed's position moves on only after the purge
 **Chose:** SQLite holds how far each feed is read. That moves on only when every edge copy is purged. A run that fails is read again from the same place.
-- Each run starts 10 minutes before the last one ended. TMDB names days without a time, so its open day is read again each hour.
+- Each run reads from 10 minutes before the last one began. TMDB's open day is read again each hour, until noon UTC of the next day, because TMDB does not say in which time zone its days are.
 - After a gap longer than a feed reaches back, every row ends within a day and the whole edge is purged. The limits are 12 days for TMDB, which keeps 14, and 89 for TheTVDB, which keeps 90. A first run does the same.
 - `/about` serves each feed's position and last run.
 
@@ -86,11 +86,11 @@ TMDB's feed does not report a new rating or vote count. A film's rating is as ol
 ### Edge copies are purged by title
 **Chose:** each answer carries a `Cache-Tag` for each title it holds, a search one per result. When a row goes, its tag waits in SQLite until `ctx.cache.purge` reports success. Each minute allows 5 calls of 100 tags. The purge runs in the Worker's default entrypoint.
 **Over:** `cache.delete()`; a cap of an hour on edge copies.
-**Because:** `cache.delete()` clears one data center. A purge by tag clears all of them, and the searches that list the title too. Cloudflare purges only the copies of the entrypoint that calls it.
+**Because:** `cache.delete()` clears one data center. A purge by tag clears all of them. A search that lists the title leaves the edge too, but its row stands for the rest of its 24 hours. Cloudflare purges only the copies of the entrypoint that calls it.
 **Revisit if:** changes wait longer than an hour for their purge.
 
 ### Ended rows are deleted once a day
-**Chose:** the first run of each UTC day deletes the rows past their end and purges their tags.
+**Chose:** the first run of each UTC day deletes the rows past their end and purges the tags of the titles. An ended search has no copy left to purge.
 **Over:** a delete at each read; an alarm per row.
 **Because:** a read already skips an ended row, so the delete only frees space.
 **Revisit if:** a day of ended searches takes too much space.

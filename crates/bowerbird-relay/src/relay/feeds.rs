@@ -25,6 +25,10 @@ const DAY: u64 = 86_400;
 const TMDB_REACH: u64 = 12 * DAY;
 const TVDB_REACH: u64 = 89 * DAY;
 
+/// TMDB does not say in which time zone its days are, so a day is read until noon UTC of the
+/// next one.
+const TMDB_DAY_ENDS: u64 = DAY / 2;
+
 /// Changes sent to the store at once.
 const BATCH: usize = 5_000;
 /// One feed's pages in one run at most: a feed that never ends must not hold the run.
@@ -175,7 +179,7 @@ impl Handler {
             ("/movie/changes", film as fn(u64) -> String),
             ("/tv/changes", tmdb_show),
         ] {
-            for start in from / DAY..=now / DAY {
+            for start in from.saturating_sub(TMDB_DAY_ENDS) / DAY..=now / DAY {
                 let days = format!("start_date={}&end_date={}", day(start), day(start + 1));
                 for page in 1..=MAX_PAGES {
                     let query = format!("{days}&page={page}");

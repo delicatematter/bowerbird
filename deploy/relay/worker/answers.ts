@@ -28,9 +28,9 @@ export class Answers {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS answers (key TEXT PRIMARY KEY, tags TEXT NOT NULL, asked_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, names TEXT, body BLOB NOT NULL) WITHOUT ROWID",
     );
-    // Which show a TheTVDB id is part of. Kept when the show's answer goes, so building it again
-    // writes only what is new.
-    for (const part of ["seasons", "episodes"]) sql.exec(`CREATE TABLE IF NOT EXISTS ${part} (id INTEGER PRIMARY KEY, show TEXT NOT NULL)`);
+    // Which shows a TheTVDB id is or was part of: one that moved must still end the show it left.
+    // Kept when a show's answer goes, so building it again writes only what is new.
+    for (const part of ["seasons", "episodes"]) sql.exec(`CREATE TABLE IF NOT EXISTS ${part} (id INTEGER NOT NULL, show TEXT NOT NULL, PRIMARY KEY (id, show)) WITHOUT ROWID`);
     sql.exec("CREATE TABLE IF NOT EXISTS purges (tag TEXT PRIMARY KEY) WITHOUT ROWID");
     // `next_*` waits for the purges.
     sql.exec("CREATE TABLE IF NOT EXISTS feeds (name TEXT PRIMARY KEY, through INTEGER, ran_at INTEGER, next_through INTEGER, next_ran_at INTEGER) WITHOUT ROWID");
@@ -105,7 +105,7 @@ export class Answers {
     for (const [part, ids] of Object.entries({ seasons, episodes })) {
       if (!ids?.length) continue;
       this.#sql.exec(
-        `INSERT INTO ${part} (id, show) SELECT value, ? FROM json_each(?) WHERE true ON CONFLICT (id) DO UPDATE SET show = excluded.show WHERE show <> excluded.show`,
+        `INSERT OR IGNORE INTO ${part} (id, show) SELECT value, ? FROM json_each(?)`,
         key,
         JSON.stringify(ids),
       );

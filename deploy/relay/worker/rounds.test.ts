@@ -9,13 +9,20 @@ function alarms() {
   const stored = new Map<string, unknown>();
   const kv = { get: (key: string) => stored.get(key), put: (key: string, value: number) => stored.set(key, value) };
   const did: string[] = [];
-  const state = { now: START, pending: false, fails: false };
+  const state = { now: START, pending: false, fails: false, alarm: 0 };
   const step = async (name: string) => {
+    assert.equal(state.alarm, state.now + RUN_MS, `an alarm is set before the ${name}`);
     did.push(name);
     if (state.fails) throw new Error(name);
   };
   const answers = { purge: () => step("purge"), pending: () => state.pending } as unknown as Answers;
-  const fire = () => round(answers, kv, async () => ({ success: true }), () => step("run"), () => state.now);
+  const setAlarm = async (at: number) => {
+    state.alarm = at;
+  };
+  const fire = async () => {
+    await round(answers, kv, async () => ({ success: true }), () => step("run"), setAlarm, () => state.now);
+    return state.alarm;
+  };
   return { did, state, fire };
 }
 

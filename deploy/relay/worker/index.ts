@@ -3,7 +3,7 @@ import { Answers, type Purge } from "./answers.ts";
 import { IDLE_MS, METRICS_PORT, OneContainer, PORT, STORE_HOST, type Keys } from "./container.ts";
 import { forward, INSTANCE } from "./forward.ts";
 import { forwarded, Installs } from "./installs.ts";
-import { PURGE_MS, round } from "./rounds.ts";
+import { PURGE_MS, round, RUN_LIMIT_MS } from "./rounds.ts";
 
 type Env = Keys & { RELAY: DurableObjectNamespace<Relay> };
 
@@ -69,14 +69,13 @@ export class Relay extends DurableObject<Env> {
 
   async alarm(): Promise<void> {
     const purge: Purge = (options) => this.ctx.exports.default.purge(options);
-    const next = await round(this.#answers, this.ctx.storage.kv, purge, () => this.#run(), Date.now);
-    await this.ctx.storage.setAlarm(next);
+    await round(this.#answers, this.ctx.storage.kv, purge, () => this.#run(), (at) => this.ctx.storage.setAlarm(at), Date.now);
   }
 
   /** Wakes the container, which holds the source keys, to read the change feeds. */
   async #run(): Promise<void> {
     await this.#one.running();
-    const ran = await this.ctx.container.getTcpPort(METRICS_PORT).fetch("http://relay/run", { method: "POST" });
+    const ran = await this.ctx.container.getTcpPort(METRICS_PORT).fetch("http://relay/run", { method: "POST", signal: AbortSignal.timeout(RUN_LIMIT_MS) });
     // The relay's own log says what failed; the next run reads it again.
     if (!ran.ok) console.error("the feed run answered", ran.status, await ran.text());
   }

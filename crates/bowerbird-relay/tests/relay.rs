@@ -261,6 +261,8 @@ async fn a_path_off_the_allowlist_is_404_without_an_upstream_call() {
 #[tokio::test]
 async fn an_upstream_error_is_cached_briefly() {
     let setup = Setup::new(Options::default()).await;
+    let broken = "/3/movie/9100500";
+    setup.tmdb.route(broken, 500, "not-found.json").await;
     let clock = clock();
     let relay = setup.relay(clock.clone()).await;
 
@@ -272,12 +274,18 @@ async fn an_upstream_error_is_cached_briefly() {
         );
     }
     assert_eq!(setup.tmdb.calls(), 1, "asked once");
+    for _ in 0..3 {
+        let got = relay.get("/film/tmdb/9100500").await;
+        assert_eq!(got.status, 502, "a server error, in the own format");
+    }
+    assert_eq!(setup.tmdb.calls(), 2, "asked once too");
 
     clock.advance(Duration::from_secs(301));
     relay.get("/tmdb/movie/9100404").await;
+    relay.get("/film/tmdb/9100500").await;
     assert_eq!(
         setup.tmdb.calls(),
-        2,
+        4,
         "asked again after the error lifetime"
     );
 }

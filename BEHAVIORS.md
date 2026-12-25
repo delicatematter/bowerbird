@@ -1774,7 +1774,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A search goes out in lower case, with its spaces collapsed, at most 200 characters long.
   - An answer Bowerbird cannot read counts as the relay failing that call. It is never kept, so the next call asks again.
   - The relay answers in JSON with gzip.
-  - A film or show from a relay may be up to 180 days old there, or 30 when it came out in the last 30 days, is still to come or has no date. When TMDB or TheTVDB reports a change to it, the relay asks again within about an hour. TMDB reports no change of rating, so a film's rating may be that old.
+  - A film or show from a relay may be up to 180 days old there, or 30 when it came out in the last 30 days, is still to come or has no date. When TMDB or TheTVDB reports a change to it, the relay drops its copy within about an hour, and the next look-up brings the change. TMDB reports no change of rating, so a film's rating may be that old.
   - The five months of 6.15 count from the day Bowerbird fetched the film or show, however old it was at the relay.
   - A search result holds its ids, kind, name, year, poster, other names, a show's network and what ranks it. It holds no overview. A search with your own key gives the same.
   - The search bar and a pick list show a result's poster, name and year. Its details come when you open it.

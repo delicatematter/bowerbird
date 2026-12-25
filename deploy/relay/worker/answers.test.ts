@@ -66,6 +66,19 @@ test("a stored title a feed names goes with its edge copies, and one not stored 
   assert.deepEqual(await Promise.all(["/film/tmdb/1", "/film/tmdb/2", "/show/tvdb/3", "/show/tvdb/4"].map(holds)), [false, true, false, false]);
 });
 
+test("an episode that moved to another show ends the show it left, and later the new one", async () => {
+  const { row, holds, drop } = memory();
+  await row("/show/tvdb/1", { episodes: [9] });
+  await row("/show/tvdb/2", { episodes: [9], asked_at: 3000 });
+
+  await drop({ episodes: { 9: 3000 } });
+  assert.equal(await holds("/show/tvdb/1"), false);
+  assert.equal(await holds("/show/tvdb/2"), true, "asked for since");
+
+  await drop({ episodes: { 9: 3001 } });
+  assert.equal(await holds("/show/tvdb/2"), false);
+});
+
 test("a feed's position moves on only once every purge before it succeeded", async () => {
   const { answers, call, row, drop, positions } = memory();
   const { asked, state, purge } = edge();
@@ -99,7 +112,7 @@ test("a round purges no more than Cloudflare allows in a minute, and the next go
   assert.equal(answers.pending(), false);
 });
 
-test("the daily pass deletes what ended and purges its titles; a gap ends every row and copy", async () => {
+test("the daily pass deletes what ended and purges its titles", async () => {
   const { answers, call, row } = memory();
   const { asked, purge } = edge();
   await row("/film/tmdb/1", { expires_at: 2000 });
@@ -111,12 +124,19 @@ test("the daily pass deletes what ended and purges its titles; a gap ends every 
   await answers.purge(purge);
   assert.deepEqual(asked, [{ tags: ["/film/tmdb/1"] }]);
   assert.notEqual(await kept(2000), null);
+});
+
+test("a gap ends every row and copy", async () => {
+  const { answers, call, row } = memory();
+  const { asked, purge } = edge();
+  await row("/film/tmdb/2", { expires_at: 2001 });
 
   await call("/shorten", { until: 1500 });
   await answers.purge(purge);
-  assert.deepEqual(asked[1], { purgeEverything: true });
+
+  assert.deepEqual(asked, [{ purgeEverything: true }]);
   assert.equal(answers.pending(), false);
-  assert.equal(await kept(1500), null);
+  assert.equal(await call("/read", { key: "/film/tmdb/2", now: 1500 }), null);
 });
 
 // Cloudflare bills each row written: 50 million a month are included.

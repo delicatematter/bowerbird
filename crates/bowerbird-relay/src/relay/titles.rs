@@ -352,6 +352,14 @@ impl Unfinished {
     }
 }
 
+/// The upstream answered, with an error or with what does not read.
+fn bad_answer() -> Failed {
+    Failed {
+        refusal: refused(StatusCode::BAD_GATEWAY, "upstream_error", None),
+        remember: ERROR_LIFETIME,
+    }
+}
+
 /// A build that could not end in time. Its pages are kept, so asking again goes on from them.
 fn unfinished(wait: Duration) -> Failed {
     refused(StatusCode::SERVICE_UNAVAILABLE, "unfinished", Some(wait)).into()
@@ -425,7 +433,8 @@ impl Handler {
         let asked_at = build.asked_at.as_secs();
         let head = Head {
             key: key.as_str().to_owned(),
-            tags: vec![key.as_str().to_owned()],
+            // `through` adds its own to the Title's.
+            tags: Vec::new(),
             asked_at,
             expires_at: asked_at + ID_LIFETIME,
             names: Some(own.key().as_str().to_owned()),
@@ -688,7 +697,7 @@ impl Handler {
                 "upstream {}: answered status {}",
                 upstream.name, fetched.status
             ));
-            return Err(refused(StatusCode::BAD_GATEWAY, "upstream_error", None).into());
+            return Err(bad_answer());
         }
         if let Some(key) = key {
             let page = KeptPage {
@@ -715,7 +724,7 @@ impl Handler {
                 "upstream {}: an answer did not read as expected",
                 upstream.name
             ));
-            refused(StatusCode::BAD_GATEWAY, "upstream_error", None).into()
+            bad_answer()
         })
     }
 

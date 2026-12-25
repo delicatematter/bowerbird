@@ -339,6 +339,13 @@ mod tests {
         assert_eq!(config.upstreams.len(), 2, "both upstreams");
     }
 
+    #[test]
+    fn a_config_for_an_older_relay_still_starts() {
+        let upstream = "[[upstream]]\nname = \"u\"\nbase = \"https://example.org\"\nkey_file = \"/k\"\nattach = { mode = \"bearer\" }\npaths = []\ncalls_per_second = 1.0\n";
+        let older = "lifetime_secs = 86400\nmax_stale_secs = 604800\n";
+        Startup::from_toml(&with(&format!("{upstream}{older}"))).unwrap();
+    }
+
     /// The hosted config is a second file only because Cloudflare mounts nothing: its path
     /// rules, budgets and credits must not drift from the example's.
     #[test]

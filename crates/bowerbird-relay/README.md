@@ -179,7 +179,7 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 | A newer or upcoming one, or one with no date | 30 days |
 | A search | 24 hours |
 | Which film or show an IMDb or TMDB id names | 7 days |
-| Not found, or another error from the upstream | 5 minutes, in memory |
+| Not found, or another error the upstream answered | 5 minutes, in memory |
 | A pass-through answer | Not kept. `Cache-Control` lets a client or an edge cache keep it 24 hours. |
 
 `Cache-Control` says how long the stored answer has left. `Cache-Tag` names each title in the answer.

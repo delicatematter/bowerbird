@@ -94,6 +94,15 @@ async fn a_film_the_feed_names_is_asked_for_again_and_another_is_not() {
         3,
         "the open day again"
     );
+
+    // From 11:00 UTC the next day: a run after noon no longer reads the day before.
+    for (hours, asks) in [(25, 4), (1, 5), (1, 6), (1, 6)] {
+        clock.advance(HOUR * hours);
+        assert!(relay.relay.run().await);
+        relay.get("/film/tmdb/1").await;
+        let seen = asked(&setup.tmdb, "/3/movie/1?").len();
+        assert_eq!(seen, asks, "{hours} more hours on");
+    }
 }
 
 /// TheTVDB names a season or a translated episode by its own id, without the show.
@@ -239,7 +248,7 @@ async fn past_a_feeds_reach_every_row_ends_within_a_day() {
     clock.advance(HOUR);
     assert!(relay.relay.run().await);
     let read = asked(&setup.tmdb, "/3/movie/changes").len();
-    assert_eq!(read, feed_calls + 1, "the feed is followed again");
+    assert_eq!(read, feed_calls + 2, "yesterday and today are read again");
 }
 
 #[tokio::test]

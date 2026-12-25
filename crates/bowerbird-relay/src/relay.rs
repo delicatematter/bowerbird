@@ -107,17 +107,17 @@ pub(crate) struct Refused {
     retry_after: Option<u64>,
 }
 
-/// A failed call, and whether it would fail the same way again at once.
+/// A failed call, and how long it is answered from memory.
 struct Failed {
     refusal: Refused,
-    remember: bool,
+    remember: Duration,
 }
 
 impl From<Refused> for Failed {
     fn from(refusal: Refused) -> Self {
         Self {
             refusal,
-            remember: false,
+            remember: Duration::ZERO,
         }
     }
 }
@@ -549,10 +549,12 @@ impl Handler {
                     _ => (StatusCode::BAD_GATEWAY, "upstream_error"),
                 };
                 // Each would fail the same way again at once, at the cost of a call and bytes.
-                let remember = matches!(
-                    e,
-                    FetchError::Timeout | FetchError::TooLarge(_) | FetchError::Unreachable(_)
-                );
+                let remember = match e {
+                    FetchError::Timeout | FetchError::TooLarge(_) | FetchError::Unreachable(_) => {
+                        self.failure_memory
+                    }
+                    _ => Duration::ZERO,
+                };
                 refuse(status, reason, remember, &e.to_string())
             })?;
         let plain = match fetched.content_encoding {
@@ -565,21 +567,27 @@ impl Handler {
                 Unpack::TooLarge => "too_large",
             };
             let why = format!("a gzip answer was refused: {reason}");
-            let large = matches!(e, Unpack::TooLarge);
-            refuse(StatusCode::BAD_GATEWAY, reason, large, &why)
+            let remember = match e {
+                Unpack::Damaged => Duration::ZERO,
+                Unpack::TooLarge => self.failure_memory,
+            };
+            refuse(StatusCode::BAD_GATEWAY, reason, remember, &why)
         })?;
         if upstream.secrets().await.iter().any(|s| holds(&plain, s)) {
             let why = "an answer carried the key and was refused";
-            return Err(refuse(StatusCode::BAD_GATEWAY, "key_in_answer", false, why));
+            return Err(refuse(
+                StatusCode::BAD_GATEWAY,
+                "key_in_answer",
+                Duration::ZERO,
+                why,
+            ));
         }
         Ok((fetched, plain))
     }
 
     fn fail(&self, key: &CacheKey, failed: Failed) -> Outcome {
         let outcome = Outcome::Refused(failed.refusal);
-        if failed.remember {
-            self.remember(key, outcome.clone(), self.failure_memory);
-        }
+        self.remember(key, outcome.clone(), failed.remember);
         outcome
     }
 
