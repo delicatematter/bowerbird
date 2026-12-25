@@ -12,8 +12,8 @@ use bowerbird_core::id::{JobId, MediaPathId, TaskId, TitleId};
 use bowerbird_core::plugin::{DestinationPath, PlacementMethod, Placer, SourcePath};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    ErrorKind, Event, Library, LibraryPath, LoggedEvent, OperationError, Title, confined, date,
-    words,
+    ErrorKind, Event, Library, LibraryPath, LoggedEvent, NO_SAFE_MOVE, OperationError, Title,
+    confined, date, words,
 };
 use bowerbird_library::guard::{self, Clearance, Guard, Identity};
 use bowerbird_library::{in_flight, media_file, media_path_choice, media_path_storage};
@@ -454,7 +454,10 @@ impl Engine {
             transaction.commit()?;
             if let Err(error) = guard::move_file(guard, &from, &moved.to, &moved.path) {
                 in_flight::forget(c, moved.task_id.as_str())?;
-                return Ok(Err(format!("renaming {}: {error}", moved.path)));
+                return Ok(Err(match error.kind() {
+                    io::ErrorKind::Unsupported => NO_SAFE_MOVE.to_owned(),
+                    _ => format!("renaming {}: {error}", moved.path),
+                }));
             }
             record(c, &moved).map(Ok)
         })

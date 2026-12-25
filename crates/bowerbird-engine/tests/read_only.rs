@@ -41,6 +41,7 @@ fn probe(read_only: bool) -> StorageProbe {
         fell_back: Vec::new(),
         read_only,
         denied: None,
+        cannot_move: None,
     }
 }
 

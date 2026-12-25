@@ -94,6 +94,22 @@ impl From<&std::io::Error> for DiskFault {
     }
 }
 
+/// Why Move to cannot put a file on a disk [`no_safe_rename`] is true of: a failed Task's
+/// reason, and a Media path's check.
+pub const NO_SAFE_MOVE: &str = "no_safe_move · This disk's file system cannot move files safely";
+
+/// The filesystem, or kernel, has no rename that refuses to replace: EINVAL on Linux for a
+/// filesystem without `RENAME_NOREPLACE`, ENOSYS before 3.15, ENOTSUP on macOS.
+pub fn no_safe_rename(error: &std::io::Error) -> bool {
+    use rustix::io::Errno;
+    use std::io::ErrorKind;
+    matches!(
+        error.kind(),
+        ErrorKind::Unsupported | ErrorKind::InvalidInput
+    ) || Errno::from_io_error(error)
+        .is_some_and(|errno| [Errno::OPNOTSUPP, Errno::NOSYS, Errno::NOTSUP].contains(&errno))
+}
+
 /// The one error every surface renders. `hint` is the suggested fix, for agents.
 #[derive(Debug, Clone, thiserror::Error, Serialize, JsonSchema)]
 #[error("{kind}: {message}")]

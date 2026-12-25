@@ -4255,6 +4255,8 @@ export type StepResult = {
 
 /** What a probe of a directory found. */
 export type StorageProbe = {
+  /** Why Move to cannot put a file here; placing a Download still works. */
+  cannot_move?: string | null;
   /**
    * Who owns it and whom Bowerbird runs as, when that is why it is `read_only`: not a
    * read-only mount.

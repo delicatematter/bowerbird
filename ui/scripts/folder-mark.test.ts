@@ -34,6 +34,12 @@ test("a folder that is missing, read-only or not checked has a cross with its re
   }
 });
 
+test("a folder on a disk that cannot move files safely passes with an attention mark", () => {
+  const check = { ...found, found: { ...probe, cannot_move: "no_safe_move · why" } };
+  const asked = folderAsked("/media", check, false);
+  assert.ok(typeof asked === "object" && asked.ok && asked.attention);
+});
+
 test("an overlap is a cross whose reason the field says, and a saved folder is not held against itself", () => {
   assert.deepEqual(folderAsked("/media", { folder: true, copies: false, overlaps: "overlaps films" }, false), { ok: false });
   assert.equal(ok({ folder: true, copies: false, overlaps: "overlaps films" }, true), true);

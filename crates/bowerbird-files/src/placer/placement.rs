@@ -12,7 +12,9 @@ use bowerbird_core::plugin::{
     DestinationPath, Fallback, Placed, PlacedAs, PlacementMethod, Placer, Retire, SourcePath,
     StorageProbe, is_placing_name,
 };
-use bowerbird_core::{DiskFault, ErrorKind, OperationError, confined};
+use bowerbird_core::{
+    DiskFault, ErrorKind, NO_SAFE_MOVE, OperationError, confined, no_safe_rename,
+};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
@@ -85,6 +87,13 @@ impl Placer for FilePlacer {
 /// `read_only`, not an error. Files a crashed
 /// probe left are removed first: only names [`is_probe_file`] gives.
 pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
+    probe_with(dir, rename_noreplace)
+}
+
+fn probe_with(
+    dir: &Path,
+    rename: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<StorageProbe> {
     let filesystem = crate::placer::filesystem::filesystem(dir);
     let read_only = || StorageProbe {
         filesystem: filesystem.clone(),
@@ -92,6 +101,7 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
         fell_back: Vec::new(),
         read_only: true,
         denied: None,
+        cannot_move: None,
     };
     let flags = rustix::fs::statvfs(dir).map_err(io::Error::from)?.f_flag;
     if flags.contains(rustix::fs::StatVfsMountFlags::RDONLY) {
@@ -131,6 +141,11 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
         }
         let _ = confined::remove_file(dir, &temp);
     }
+    let renamed = probe_path(dir);
+    let cannot_move = rename(&source, &renamed)
+        .is_err_and(|error| no_safe_rename(&error))
+        .then(|| NO_SAFE_MOVE.to_owned());
+    let _ = confined::remove_file(dir, &renamed);
     let _ = confined::remove_file(dir, &source);
     let zfs = filesystem == "zfs";
     if !zfs
@@ -151,6 +166,7 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
         fell_back,
         read_only: false,
         denied: None,
+        cannot_move,
     })
 }
 
@@ -546,13 +562,11 @@ fn publish(
     link: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
     match rename(temp, destination) {
-        Err(error) if rename_unsupported(&error) => {}
+        Err(error) if no_safe_rename(&error) => {}
         done => return done.or_else(|error| already_there(temp, destination, error)),
     }
     match link(temp, destination) {
-        Err(error)
-            if rename_unsupported(&error) || falls_back(PlacementMethod::Hardlink, &error) =>
-        {
+        Err(error) if no_safe_rename(&error) || falls_back(PlacementMethod::Hardlink, &error) => {
             claim(destination)?;
             take_claimed(temp, destination)
         }
@@ -608,29 +622,6 @@ fn already_there(temp: &Path, destination: &Path, error: io::Error) -> io::Resul
 pub(super) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
-}
-
-/// The filesystem, or kernel, has no rename that refuses to replace: EINVAL on Linux for a
-/// filesystem without `RENAME_NOREPLACE`, ENOSYS before 3.15, ENOTSUP on macOS.
-fn rename_unsupported(error: &io::Error) -> bool {
-    use rustix::io::Errno;
-    matches!(
-        error.kind(),
-        io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
-    ) || matches!(
-        Errno::from_io_error(error),
-        Some(Errno::OPNOTSUPP | Errno::NOSYS)
-    ) || is_notsup(error)
-}
-
-#[cfg(target_vendor = "apple")]
-fn is_notsup(error: &io::Error) -> bool {
-    rustix::io::Errno::from_io_error(error) == Some(rustix::io::Errno::NOTSUP)
-}
-
-#[cfg(not(target_vendor = "apple"))]
-fn is_notsup(_: &io::Error) -> bool {
-    false
 }
 
 #[allow(
@@ -1399,6 +1390,27 @@ mod tests {
         let left: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
         assert!(left.is_empty(), "{left:?}");
         assert!(super::probe(&dir.path().join("absent")).is_err());
+    }
+
+    /// Only a disk without the rename is said to have none, and nothing is left there.
+    #[test]
+    fn a_probe_says_a_disk_cannot_move_files_only_without_a_noreplace_rename() {
+        use rustix::io::Errno;
+        for (errno, says) in [
+            (Errno::NOTSUP, true),
+            (Errno::INVAL, true),
+            (Errno::NOSYS, true),
+            (Errno::IO, false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let probe = probe_with(dir.path(), |_, _| Err(errno.into())).unwrap();
+            assert_eq!(probe.cannot_move.is_some(), says, "{errno}");
+            assert!(!probe.read_only, "{errno}");
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0, "{errno}");
+        }
+        // The temp folder's filesystem has it.
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(probe(dir.path()).unwrap().cannot_move, None);
     }
 
     #[test]
