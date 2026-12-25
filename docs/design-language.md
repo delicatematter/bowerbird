@@ -413,11 +413,12 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-Three steps of setup, one page, four tables, three dialogs and one cover break a rule by design, and nothing else may cite them:
+Three steps of setup, two pages, four tables, three dialogs and one cover break a rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
+- **A Title's page** (first rule 5) ends its left column with one line that credits TMDB and TheTVDB, since TheTVDB asks that its credit be shown to people viewing its data.
 - **Switch to Active** (first rule 12, rules 34 and 36) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. All three buttons switch, as the page's name says, so each names only what it does with the Titles listed: the third reads Do nothing. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
 - **The table of each Tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. A row reads a check and `2 Releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the Tracker was asked is in the words sent, an id among them.
 - **The comparison table** (first rule 0) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.

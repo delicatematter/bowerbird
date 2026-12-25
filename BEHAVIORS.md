@@ -1766,7 +1766,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A relay that does not serve TMDB or TheTVDB counts as refusing. Its refusal never makes a film or show read as not found.
   - No key of yours and no sign-in goes to a relay.
   - With the address empty, the relay cannot be used. Set your own keys and pick TMDB or TheTVDB instead.
-  - Settings > Metadata ends with a credit and the logo of each source in use. The last step of setup shows the logos of TMDB and TheTVDB. No other page or dialog shows a credit. A relayed source gets the credit the relay gives for it.
+  - Settings > Metadata ends with a credit and the logo of each source in use. The last step of setup shows the logos of TMDB and TheTVDB. The page of a film or show has one line, which names both and links to them. No other page or dialog shows a credit. A relayed source gets the credit the relay gives for it.
   - Settings > Metadata has one Relay switch, on by default. It is on when films or shows use the relay.
   - Turned on, both use the relay, and the page shows its address and not the key boxes.
   - Turned off, films use TMDB and shows use TheTVDB. The page then shows a box for each key, saved as Secrets, and not the relay's address.
