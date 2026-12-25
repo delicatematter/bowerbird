@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use bowerbird_core::confined;
 use bowerbird_core::plugin::{Blame, DownloadFile, Processed, Processor, Unread, cannot_read};
-use bowerbird_core::{ErrorKind, OperationError, Size};
+use bowerbird_core::{DiskFault, ErrorKind, OperationError, Size};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use rars::filename::LegacyNameEncoding;
@@ -42,13 +42,16 @@ impl Processor for Unpack {
         let dir = into.to_path_buf();
         let archives = taken.to_vec();
         async move {
-            let Unpacked { made, unread } =
-                tokio::task::spawn_blocking(move || unpack(&dir, &archives))
-                    .await
-                    .map_err(|error| {
-                        OperationError::new(ErrorKind::Internal, format!("unpacking: {error}"))
-                    })??;
-            Ok(Processed::Done { made, unread })
+            let unpacked = tokio::task::spawn_blocking(move || unpack(&dir, &archives, free_bytes))
+                .await
+                .map_err(|error| {
+                    OperationError::new(ErrorKind::Internal, format!("unpacking: {error}"))
+                })?;
+            match unpacked {
+                Ok(Unpacked { made, unread }) => Ok(Processed::Done { made, unread }),
+                Err(Stopped::NoRoom { needs }) => Ok(Processed::NoRoom { needs }),
+                Err(Stopped::Failed(error)) => Err(error),
+            }
         }
         .boxed()
     }
@@ -86,15 +89,36 @@ fn wanted(name: &str) -> bool {
         || matches!(archive(path), Some(Archive::Rar | Archive::Zip))
 }
 
+/// Why nothing was unpacked: a person's to fix, never the Release's.
+#[derive(Debug)]
+enum Stopped {
+    /// The disk needs this much free, the spare and what the run wrote before included.
+    NoRoom {
+        needs: u64,
+    },
+    Failed(OperationError),
+}
+
+impl From<OperationError> for Stopped {
+    fn from(error: OperationError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// How the free space of a folder's disk is read.
+type FreeBytes = fn(&Path) -> Result<u64, OperationError>;
+
 /// What a run wrote, and the archives it left unread.
+#[derive(Debug)]
 struct Unpacked {
     made: Vec<DownloadFile>,
     unread: Vec<Unread>,
 }
 
-fn unpack(dir: &Path, archives: &[DownloadFile]) -> Result<Unpacked, OperationError> {
+fn unpack(dir: &Path, archives: &[DownloadFile], free: FreeBytes) -> Result<Unpacked, Stopped> {
     let mut room = most_unpacked(total(archives.iter().map(|file| file.bytes)));
-    let outer = unpack_level(dir, archives, &mut room)?;
+    let outer = unpack_level(dir, archives, &mut room, free)?;
+    let written = total(outer.made.iter().map(|file| file.bytes));
     let (nested, mut videos): (Vec<DownloadFile>, Vec<DownloadFile>) = outer
         .made
         .into_iter()
@@ -106,7 +130,12 @@ fn unpack(dir: &Path, archives: &[DownloadFile]) -> Result<Unpacked, OperationEr
             unread,
         });
     }
-    let inner = unpack_level(dir, &nested, &mut room)?;
+    let inner = unpack_level(dir, &nested, &mut room, free).map_err(|stopped| match stopped {
+        Stopped::NoRoom { needs } => Stopped::NoRoom {
+            needs: needs.saturating_add(written),
+        },
+        failed @ Stopped::Failed(_) => failed,
+    })?;
     remove(dir, nested.iter().map(|file| &file.path));
     // One level only: an archive in a nested archive is left out.
     videos.extend(
@@ -131,7 +160,8 @@ fn unpack_level(
     dir: &Path,
     archives: &[DownloadFile],
     room: &mut u64,
-) -> Result<Unpacked, OperationError> {
+    free: FreeBytes,
+) -> Result<Unpacked, Stopped> {
     let mut sets = Vec::new();
     let mut unread = Vec::new();
     let mut with_first = Vec::new();
@@ -149,14 +179,14 @@ fn unpack_level(
                 }
                 Err(Extract::Unread(reason)) => Err(format!("{name}: {reason}")),
                 Err(Extract::CannotRead(error) | Extract::Io(error)) => {
-                    return Err(cannot_read_at(path, &error));
+                    return Err(cannot_read_at(path, &error).into());
                 }
             },
             Some(Archive::Zip) => match open_zip(path) {
                 Ok(set) => Ok(set),
                 Err(Extract::Unread(reason)) => Err(format!("{name}: {reason}")),
                 Err(Extract::CannotRead(error) | Extract::Io(error)) => {
-                    return Err(cannot_read_at(path, &error));
+                    return Err(cannot_read_at(path, &error).into());
                 }
             },
             Some(Archive::SevenZip) => Err(format!("{name}: 7z archive, not unpacked")),
@@ -210,20 +240,14 @@ fn unpack_level(
             unread,
         });
     }
-    std::fs::create_dir_all(dir).map_err(|error| unavailable("creating", dir, &error))?;
-    let free = free_bytes(dir)?;
-    if let Some(spare) = short_of_room(free, needed) {
-        return Err(OperationError::new(
-            ErrorKind::Unavailable,
-            format!(
-                "{} has {} free; unpacking needs {} and leaves {} spare",
-                dir.display(),
-                Size::measured(free),
-                Size::measured(needed),
-                Size::measured(spare)
-            ),
-        )
-        .with_hint("free space on the Media path's disk, then search again"));
+    let needs = room_to_write(needed);
+    let stopped = |doing, path: &Path, error: io::Error| match DiskFault::from(&error) {
+        DiskFault::Full => Stopped::NoRoom { needs },
+        _ => unavailable(doing, path, &error).into(),
+    };
+    std::fs::create_dir_all(dir).map_err(|error| stopped("creating", dir, error))?;
+    if free(dir)? < needs {
+        return Err(Stopped::NoRoom { needs });
     }
     let mut made = Vec::new();
     'sets: for (path, name, bytes, mut set) in sets {
@@ -240,21 +264,21 @@ fn unpack_level(
                 Err(error) if names_clash(&error) => {
                     Some(("its name cannot be created".to_owned(), None))
                 }
-                Err(error) => return Err(unavailable("creating", &target, &error)),
+                Err(error) => return Err(stopped("creating", &target, error)),
                 Ok(out) => {
                     let mut out = BufWriter::new(out);
                     match set.reader.extract(member.index, &mut out) {
                         Ok(()) => {
                             out.flush()
-                                .map_err(|error| unavailable("writing", &target, &error))?;
+                                .map_err(|error| stopped("writing", &target, error))?;
                             None
                         }
                         Err(Extract::Unread(reason)) => Some((reason, Some(&target))),
                         Err(Extract::CannotRead(error)) => {
-                            return Err(cannot_read_at(path, &error));
+                            return Err(cannot_read_at(path, &error).into());
                         }
                         Err(Extract::Io(error)) => {
-                            return Err(unavailable("writing", &target, &error));
+                            return Err(stopped("writing", &target, error));
                         }
                     }
                 }
@@ -295,11 +319,10 @@ fn most_unpacked(archive_bytes: u64) -> u64 {
     archive_bytes.saturating_mul(MAX_GROWTH).max(SMALL)
 }
 
-/// The spare to leave when `free` is too little to write `needed`: as much again, up to
-/// [`HEADROOM`], so a few KB of nested subtitles never ask for a GiB.
-fn short_of_room(free: u64, needed: u64) -> Option<u64> {
-    let spare = needed.min(HEADROOM);
-    (free < needed.saturating_add(spare)).then_some(spare)
+/// What has to be free to write `needed`: as much again is left spare, up to [`HEADROOM`], so
+/// a few KB of nested subtitles never ask for a GiB.
+fn room_to_write(needed: u64) -> u64 {
+    needed.saturating_add(needed.min(HEADROOM))
 }
 
 /// Which set a volume belongs to: its folder and its name without the volume part, so
@@ -884,7 +907,7 @@ mod tests {
         let seeding = tempfile::tempdir().unwrap();
         let unpacked_into = tempfile::tempdir().unwrap();
         let files = lay_out(seeding.path(), &download);
-        let unpacked = unpack(unpacked_into.path(), &files).unwrap();
+        let unpacked = unpack(unpacked_into.path(), &files, free_bytes).unwrap();
         let mut made: Vec<String> = unpacked
             .made
             .iter()
@@ -1122,7 +1145,7 @@ mod tests {
             ],
         );
         let into = files[0].path.join("unpack");
-        let unpacked = unpack(&into, &files).unwrap();
+        let unpacked = unpack(&into, &files, free_bytes).unwrap();
         assert!(unpacked.made.is_empty());
         assert_eq!(unpacked.unread.len(), 1);
     }
@@ -1130,20 +1153,33 @@ mod tests {
     #[test]
     fn room_is_what_is_written_and_as_much_again_up_to_a_gib() {
         const KB: u64 = 1 << 10;
-        const MIB: u64 = 1 << 20;
-        for (free, needed, short) in [
-            (10 * MIB, 4 * KB, None),
-            (8 * KB, 4 * KB, None),
-            (7 * KB, 4 * KB, Some(4 * KB)),
-            (2 * HEADROOM, HEADROOM, None),
-            (5 * HEADROOM, 4 * HEADROOM, None),
-            (5 * HEADROOM - 1, 4 * HEADROOM, Some(HEADROOM)),
+        for (needed, room) in [
+            (4 * KB, 8 * KB),
+            (HEADROOM, 2 * HEADROOM),
+            (4 * HEADROOM, 5 * HEADROOM),
         ] {
-            assert_eq!(
-                short_of_room(free, needed),
-                short,
-                "{free} free, {needed} needed"
-            );
+            assert_eq!(room_to_write(needed), room, "{needed} needed");
+        }
+    }
+
+    /// The room an archive in an archive asks for has the outer one's files in it, which are
+    /// removed before the next try.
+    #[test]
+    fn no_room_says_what_the_whole_run_needs() {
+        let seeding = tempfile::tempdir().unwrap();
+        let inner = zip_of(&[("film.mkv", &[0; 1000])]);
+        let outer = zip_of(&[("film.zip", &inner)]);
+        let held = inner.len() as u64;
+        for (name, bytes, free, needs) in [
+            ("flat.zip", &inner, (|_| Ok(1999)) as FreeBytes, 2000),
+            ("nested.zip", &outer, |_| Ok(1999), held + 2000),
+        ] {
+            let files = lay_out(seeding.path(), &vec![(name.to_owned(), bytes.clone())]);
+            let into = tempfile::tempdir().unwrap();
+            match unpack(&into.path().join("unpack"), &files, free) {
+                Err(Stopped::NoRoom { needs: said }) => assert_eq!(said, needs, "{name}"),
+                other => panic!("{name}: {other:?}"),
+            }
         }
     }
 
@@ -1175,7 +1211,9 @@ mod tests {
             if File::open(&file.path).is_ok() {
                 continue;
             }
-            let Err(error) = unpack(into.path(), std::slice::from_ref(file)) else {
+            let Err(Stopped::Failed(error)) =
+                unpack(into.path(), std::slice::from_ref(file), free_bytes)
+            else {
                 panic!("{} was unpacked", file.path.display());
             };
             assert_eq!(
@@ -1198,7 +1236,7 @@ mod tests {
             seeding.path(),
             &vec![("cut.zip".to_owned(), zip[..zip.len() / 2].to_vec())],
         );
-        let Ok(unpacked) = unpack(into.path(), &cut_short) else {
+        let Ok(unpacked) = unpack(into.path(), &cut_short, free_bytes) else {
             panic!("a zip cut short is the Release's");
         };
         assert_eq!(unpacked.unread.len(), 1, "a zip cut short is left unread");
@@ -1354,9 +1392,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let files = lay_out(dir.path(), &vec![("film.rar".to_owned(), RAR.to_vec())]);
         let mut room = VIDEO.len() as u64;
-        let first = unpack_level(&dir.path().join("a"), &files, &mut room).unwrap();
+        let first = unpack_level(&dir.path().join("a"), &files, &mut room, free_bytes).unwrap();
         assert_eq!((first.made.len(), room), (1, 0), "takes what is left");
-        let second = unpack_level(&dir.path().join("b"), &files, &mut room).unwrap();
+        let second = unpack_level(&dir.path().join("b"), &files, &mut room, free_bytes).unwrap();
         assert_eq!(
             (second.made.len(), second.unread.len()),
             (0, 1),
@@ -1609,7 +1647,7 @@ mod tests {
             let seeding = tempfile::tempdir().unwrap();
             let into = tempfile::tempdir().unwrap();
             let files = lay_out(seeding.path(), &download);
-            let unpacked = unpack(into.path(), &files).unwrap();
+            let unpacked = unpack(into.path(), &files, free_bytes).unwrap();
             let reasons: Vec<_> = unpacked.unread.iter().map(|u| &u.reason).collect();
             assert!(reasons.is_empty(), "{format}: {reasons:?}");
             let placed = into.path().join(video);

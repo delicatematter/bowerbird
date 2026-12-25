@@ -25,6 +25,9 @@ pub trait Processor: Send + Sync {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Processed {
+    /// The Media path has no room: `needs` bytes have to be free. Nobody's fault, so the
+    /// Download is kept and tried again once they are.
+    NoRoom { needs: u64 },
     Done {
         /// The files it made, below the Unpack folder.
         made: Vec<DownloadFile>,
