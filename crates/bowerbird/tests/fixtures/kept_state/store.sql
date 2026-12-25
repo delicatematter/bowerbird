@@ -384,6 +384,12 @@ CREATE TABLE compare_began (
 ) STRICT;
 INSERT INTO compare_began VALUES('sonarr','2026-12-10T07:00:00Z');
 INSERT INTO compare_began VALUES('radarr','2026-12-12T10:00:00Z');
+CREATE TABLE compare_from (
+    source TEXT PRIMARY KEY,
+    compared_from TEXT NOT NULL
+) STRICT;
+INSERT INTO compare_from VALUES('sonarr','2026-12-10T07:00:00Z');
+INSERT INTO compare_from VALUES('radarr','2026-12-12T10:00:00Z');
 CREATE TABLE import_profile (
     source TEXT NOT NULL,
     name TEXT NOT NULL,

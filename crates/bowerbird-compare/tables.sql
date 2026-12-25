@@ -38,11 +38,17 @@ CREATE TABLE IF NOT EXISTS compare_cutoff_read (
     read_at TEXT NOT NULL
 ) STRICT;
 
--- When each source's history was first read. The first read goes back 30 days, but a grab
--- before this is never searched for.
+-- No longer read or written: `compare_from` replaced it. Kept so a store that holds it opens.
 CREATE TABLE IF NOT EXISTS compare_began (
     source TEXT PRIMARY KEY,
     began_at TEXT NOT NULL
+) STRICT;
+
+-- From when each source's grabs are compared, set once: its import was in and a Feed was read. A
+-- grab before it is no row and is never searched for.
+CREATE TABLE IF NOT EXISTS compare_from (
+    source TEXT PRIMARY KEY,
+    compared_from TEXT NOT NULL
 ) STRICT;
 
 -- Compare's own search for a grab of theirs, keyed by the grab's record; `body` is its

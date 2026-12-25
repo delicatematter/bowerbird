@@ -324,6 +324,32 @@ impl World {
             .collect()
     }
 
+    /// Bowerbird's one Tracker answered a poll of its Feed.
+    pub async fn feed_read(&self) {
+        let body = serde_json::json!({
+            "indexer_id": "tracker", "failing": null, "failed_at": null, "failing_cause": null,
+            "row": {
+                "cursor": null, "polled_at": "2026-12-16T14:49:28Z", "error": null,
+                "succeeded_at": "2026-12-16T14:49:28Z", "seen": 0, "matched": 0, "dropped": {},
+                "gap_opened_at": null,
+            },
+        });
+        let call = move |c: &mut rusqlite::Connection| {
+            let insert = "INSERT INTO feed (indexer_id, body) VALUES ('tracker', ?1)";
+            Ok(c.execute(insert, [body.to_string()]).map(drop)?)
+        };
+        self.store.call(call).await.unwrap();
+    }
+
+    /// Whether `source`'s grabs are compared from some moment on.
+    pub async fn compares(&self, source: ImportSource) -> bool {
+        let call = move |c: &mut rusqlite::Connection| {
+            let sql = "SELECT EXISTS (SELECT 1 FROM compare_from WHERE source = ?1)";
+            Ok(c.query_row(sql, [source.as_str()], |row| row.get(0))?)
+        };
+        self.store.call(call).await.unwrap()
+    }
+
     /// Runs `update` with `?1` two polls and a minute ago.
     pub async fn back_date(&self, update: &'static str) {
         let back = date::timestamp(date::now_seconds() - 31 * 60);

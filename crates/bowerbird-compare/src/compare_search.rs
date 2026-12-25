@@ -11,10 +11,11 @@ use bowerbird_engine::{TitleListReleasesInput, TitleListReleasesOutput};
 use bowerbird_library::media_file;
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
-use rusqlite::{Connection, OptionalExtension as _};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::compare_list::{LOOKBACK, shadow_choices};
+use crate::compare_record::compared_from;
 use crate::{CompareRecord, ComparedPart};
 
 /// A grab is searched for only in the day after it. Past that, what the Trackers list has
@@ -86,7 +87,7 @@ pub(crate) struct Due {
 /// season.
 type Grab = (ImportSource, String, u64, Option<u32>);
 
-/// The grabs to search for at `now`: made since reading began and within a day, not
+/// The grabs to search for at `now`: made since their source is compared and within a day, not
 /// searched for before, of Parts Bowerbird holds a file for, wants better than the file
 /// held at the grab, and has no Shadow choice for. A Part still to get, or being got, is
 /// left to the engine's own search; a Title not matched yet waits for a later poll.
@@ -97,11 +98,8 @@ pub(crate) fn due(
 ) -> Result<Vec<Due>, StoreError> {
     let mut grabs: BTreeMap<Grab, Vec<(i64, CompareRecord)>> = BTreeMap::new();
     for (source, id, grab) in unsearched(connection, now - SEARCH_WITHIN)? {
-        // The first read goes back 30 days: a grab before reading began costs no Tracker call.
-        let Some(began) = began(connection, source)? else {
-            continue;
-        };
-        if grab.at < began {
+        // A grab before the source is compared costs no Tracker call.
+        if compared_from(connection, source)?.is_none_or(|from| grab.at < from) {
             continue;
         }
         let download =
@@ -255,18 +253,6 @@ fn unsearched(
         ));
     }
     Ok(grabs)
-}
-
-/// When `source`'s history was first read; none before.
-fn began(connection: &Connection, source: ImportSource) -> Result<Option<i64>, StoreError> {
-    let began: Option<String> = connection
-        .query_row(
-            "SELECT began_at FROM compare_began WHERE source = ?1",
-            [source.as_str()],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(began.as_deref().and_then(date::seconds))
 }
 
 /// Each Part a Shadow choice from `from` on names, with its newest choice's time.

@@ -236,7 +236,7 @@ impl TheirRecord {
 }
 
 /// Where `source`'s next read starts from, first set to `now`, and whether its history has
-/// answered before. The first call also marks when reading began.
+/// answered before.
 pub(crate) fn read_to(
     connection: &Connection,
     source: ImportSource,
@@ -244,10 +244,6 @@ pub(crate) fn read_to(
 ) -> Result<(i64, bool), StoreError> {
     connection.execute(
         "INSERT INTO compare_read (source, read_to) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-        (source.as_str(), date::timestamp(now)),
-    )?;
-    connection.execute(
-        "INSERT INTO compare_began (source, began_at) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
         (source.as_str(), date::timestamp(now)),
     )?;
     let read_to: String = connection.query_row(
@@ -322,6 +318,37 @@ pub(crate) fn last_read(
         at("SELECT read_at FROM compare_last_read WHERE source = ?1")?,
         at("SELECT read_to FROM compare_read WHERE source = ?1")?,
     ))
+}
+
+/// Compares `source` from `now` on, once an Import has read it whole and unless it is compared
+/// already. Whether it was set.
+pub(crate) fn compare_from(
+    connection: &Connection,
+    source: ImportSource,
+    now: i64,
+) -> Result<bool, StoreError> {
+    let set = connection.execute(
+        "INSERT INTO compare_from (source, compared_from)
+         SELECT source, ?2 FROM compare_cutoff_read WHERE source = ?1
+         ON CONFLICT DO NOTHING",
+        (source.as_str(), date::timestamp(now)),
+    )?;
+    Ok(set > 0)
+}
+
+/// From when `source`'s grabs are compared; none while Bowerbird cannot judge them yet.
+pub(crate) fn compared_from(
+    connection: &Connection,
+    source: ImportSource,
+) -> Result<Option<i64>, StoreError> {
+    let from: Option<String> = connection
+        .query_row(
+            "SELECT compared_from FROM compare_from WHERE source = ?1",
+            [source.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(from.as_deref().and_then(date::seconds))
 }
 
 /// Every record kept of `source`, by id.

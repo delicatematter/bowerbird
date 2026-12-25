@@ -26,8 +26,23 @@ The poller fills the store: their history, and one search for some of their grab
 ### The first read goes back 30 days
 **Chose:** a source with no `compare_last_read` row, one that never answered, starts its read 30 days back. A record kept without its size gains it when read again.
 **Over:** reading back at every start; a table marking the read back done; a setting; waiting for both sides to act on the same film or episode.
-**Because:** their history holds weeks of grabs, and judging their names costs no Tracker call. A read back at every start would fetch weeks of records, each with its show and episode attached. The last read already says that a source answered, in the transaction that keeps its records. To read a store back again, delete its `compare_last_read` rows.
+**Because:** a source's grabs before it is compared are no rows, but Compare must know of them. Without them, a choice of Bowerbird's for a film they had just grabbed would say that they chose nothing. A read back at every start would fetch weeks of records, each with its show and episode attached. The last read already says that a source answered, in the transaction that keeps its records. To read a store back again, delete its `compare_last_read` rows.
 **Revisit if:** 30 days of a large library nears the 256 MiB answer limit.
+
+### A source is compared from one stored moment
+**Chose:** `compare_from` holds one time per source, set once by the first poll that finds all of these:
+- an Import has read the source whole (`compare_cutoff_read`)
+- a Feed was read
+- no `media_path.scan` or `title.search_missing` Task waits or runs (`Engine::follows_releases`).
+
+A grab before it is no row and is not searched for. A film or episode whose only grabs are from before has no row either, whatever Bowerbird chose. A source with no time yet has no row at all.
+**Over:** when its history was first read; a mark on each record or Title; working the time out from the Event log at each call.
+**Because:** the history is read before the first Import has run, so weeks of grabs read Not wanted or Not seen, though Bowerbird was not there or did not know the Title. `compare_list` checks the time as it reads, so the records an older build kept need no change. The costs:
+- A store from before this begins at the first such poll after the update, so its older rows go.
+- With no Tracker whose Feed is read, Compare stays empty.
+- A large first search of what is missing, one a minute, holds Compare back until it ends.
+
+**Revisit if:** that search keeps Compare empty for days.
 
 ### The last read is stored
 **Chose:** each poll that answers writes its time to `compare_last_read`, in the transaction that moves `compare_read`. `compare_list` serves both, and `late` once the last read is over two polls old.
@@ -74,11 +89,11 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 - Bowerbird holds a file for it now.
 - Its Want looks for better than the file held at their grab, or no file was held then.
 - Bowerbird made no Shadow choice for it from a day before the grab on.
-- The grab came after reading began (`compare_began`), and within the last day.
+- The grab came after [the source is compared](#a-source-is-compared-from-one-stored-moment), and within the last day.
 
 The answer is kept per record in `compare_search`, so no grab is searched twice.
 **Over:** leaving it to the engine; a ranking of Compare's own; searching every grab Bowerbird chose nothing for.
-**Because:** a film added there is grabbed within a minute, and its file is often there before the next poll. The engine then never searches it, and Bowerbird's side has nothing to compare. A Part still missing is the engine's own to search: a Compare search there would ask the Trackers twice. A Title not matched yet has no episode Parts, so its grab waits for a later poll. Grabs from the first read's 30 days are left alone, since what the Trackers list has moved on.
+**Because:** a film added there is grabbed within a minute, and its file is often there before the next poll. The engine then never searches it, and Bowerbird's side has nothing to compare. A Part still missing is the engine's own to search: a Compare search there would ask the Trackers twice. A Title not matched yet has no episode Parts, so its grab waits for a later poll. Grabs from before that are no rows, so a search for them would be wasted.
 **Revisit if:** the engine is often slower than their download, so a missing film's row has neither side's choice.
 
 ### A search that takes nothing is why Bowerbird chose nothing
@@ -185,6 +200,11 @@ The first cause that holds is given. A kept search that would take nothing then 
 - A file that went missing before their grab and came back after loses its `gone_at`, so it reads as held at the grab.
 
 **Revisit if:** Radarr or Sonarr often upgrade a file in place under the same name.
+
+### A Title that came with their file was never turned away
+**Chose:** Not wanted is skipped when the Title was made after their grab and its file has the size that grab imported. The causes after it apply.
+**Over:** a cause of its own.
+**Because:** a film they do not monitor comes in Locked with its file. Bowerbird did not know it at the grab, so it had not decided anything.
 
 ### Refused and Ruled out come from what is stored
 **Chose:** `compare_list` looks up their grabbed Release by name, case aside, in the Part's Refusals and in its Jobs' `rule chain` steps. Then it looks in the Title's Feed rejects: first by their `guid` or info URL against ours, then by name. A Feed's match gives one of these reasons:

@@ -39,7 +39,7 @@ struct World {
 
 impl World {
     /// With both Sonarr and Radarr stored, or neither.
-    fn new(connected: bool) -> Self {
+    async fn new(connected: bool) -> Self {
         let store_dir = tempfile::tempdir().unwrap();
         let store = bowerbird_wants::testing::store(&store_dir);
         let (secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[]);
@@ -85,7 +85,7 @@ impl World {
             ),
         )
         .unwrap();
-        Self {
+        let world = Self {
             _dirs: (store_dir, secrets_dir, settings_dir),
             store,
             registry,
@@ -93,7 +93,23 @@ impl World {
             bytes: None,
             indexer: "Their Indexer",
             download_id: None,
-        }
+        };
+        world.compared_from("sonarr", 24.0 * 365.0).await;
+        world.compared_from("radarr", 24.0 * 365.0).await;
+        world
+    }
+
+    /// `source`'s grabs are compared from `hours` ago on.
+    async fn compared_from(&self, source: &'static str, hours: f64) {
+        let from = date::timestamp(self.ago(hours));
+        self.with(move |c| {
+            c.execute(
+                "INSERT OR REPLACE INTO compare_from (source, compared_from) VALUES (?1, ?2)",
+                (source, from),
+            )
+            .unwrap();
+        })
+        .await;
     }
 
     async fn list(&self, input: Value) -> Value {
@@ -583,7 +599,7 @@ fn word(row: &Value) -> String {
 
 #[tokio::test]
 async fn each_word_is_counted_newest_first() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (same, part) = world.film("Paper Lanterns", 1).await;
     world
         .choose(4.0, &same, &[part], "Paper.Lanterns.2024.1080p-GRP")
@@ -661,7 +677,7 @@ async fn each_word_is_counted_newest_first() {
 /// the Tracker and the size where both sides give them and they differ.
 #[tokio::test]
 async fn a_differed_row_lists_exactly_what_differs() {
-    let mut world = World::new(true);
+    let mut world = World::new(true).await;
     world.bytes = Some(4 * GB);
     world.indexer = "Tracker (Prowlarr)";
     let (title, part) = world.film("Amber Coast", 1).await;
@@ -726,7 +742,7 @@ async fn a_differed_row_lists_exactly_what_differs() {
 /// the HDR its name reads to.
 #[tokio::test]
 async fn an_hdr_choice_beside_their_sdr_grab_differs_by_hdr() {
-    let mut world = World::new(true);
+    let mut world = World::new(true).await;
     world.indexer = "Tracker";
     let (show, parts) = world.show("Lantern Road", 80, 2).await;
     world
@@ -801,7 +817,7 @@ async fn an_hdr_choice_beside_their_sdr_grab_differs_by_hdr() {
 
 #[tokio::test]
 async fn first_says_bowerbird_by_38m_when_its_choice_came_38_minutes_before_the_grab() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (title, part) = world.film("Paper Lanterns", 1).await;
     let job_id = world
         .choose(2.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
@@ -833,7 +849,7 @@ async fn first_says_bowerbird_by_38m_when_its_choice_came_38_minutes_before_the_
 
 #[tokio::test]
 async fn a_season_choice_against_ten_single_grabs_of_the_same_pack_is_one_row() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (show, parts) = world.show("Quiet Harbor", 70, 10).await;
     world
         .choose(5.0, &show, &parts, "Quiet.Harbor.S02.1080p-GRP")
@@ -860,7 +876,7 @@ async fn a_season_choice_against_ten_single_grabs_of_the_same_pack_is_one_row() 
 
 #[tokio::test]
 async fn named_says_what_numbers_each_name_carries_and_whether_it_is_another_episode() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     world.show("Harbor Lights", 71, 6).await;
     world
         .grab(5.0, episode(71, 3), "Harbor.Lights.S02E03.1080p-GRP")
@@ -900,7 +916,7 @@ async fn named_says_what_numbers_each_name_carries_and_whether_it_is_another_epi
 
 #[tokio::test]
 async fn named_is_absent_for_a_film() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     world
         .grab(1.0, film(9), "Blade.Hill.2049.2024.1080p-GRP")
         .await;
@@ -916,7 +932,7 @@ async fn named_is_absent_for_a_film() {
 
 #[tokio::test]
 async fn bowerbird_nothing_says_why_and_each_cause_is_counted() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     // Not wanted: no Title has the id.
     world
         .grab(9.0, film(10), "Salt.Meridian.2024.1080p-GRP")
@@ -1045,7 +1061,7 @@ async fn bowerbird_nothing_says_why_and_each_cause_is_counted() {
 
 #[tokio::test]
 async fn a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     // By name, case aside.
     let (named, _) = world.film("Long Tide", 20).await;
     world
@@ -1134,7 +1150,7 @@ async fn a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer(
 /// ruled out for that reason, as of when the Feed showed it, not not seen.
 #[tokio::test]
 async fn a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (title, _) = world.film("Glass Orchard", 24).await;
     let name = "Glass.Orchard.2024.1080p-GRP";
     world
@@ -1165,7 +1181,7 @@ async fn a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out() {
 /// the reason as it stood when the Feed showed it.
 #[tokio::test]
 async fn a_grab_a_feed_kept_as_not_listed_reads_ruled_out_for_that_reason() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (title, _) = world.show("Silver Reach", 76, 2).await;
     let name = "Silver.Reach.S02E02.1080p.WEB-DL-GRP";
     world
@@ -1194,7 +1210,7 @@ async fn a_grab_a_feed_kept_as_not_listed_reads_ruled_out_for_that_reason() {
 
 #[tokio::test]
 async fn a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     // 4 GB of 1080p for two hours: the 1080p Profile takes it today.
     let (taken, _) = world.film("Quiet Harbor", 30).await;
     world
@@ -1249,7 +1265,7 @@ async fn a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row() {
 /// A Release in the film's own language is `original`, as Decide reads it, not a dub.
 #[tokio::test]
 async fn a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (korean, _) = world.film("Quiet Harbor", 40).await;
     let id = korean.id.clone();
     world
@@ -1288,7 +1304,7 @@ async fn a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub() {
 /// Hungarian dub Decide turned down.
 #[tokio::test]
 async fn a_feed_rejects_category_language_gives_its_reason() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (title, _) = world.film("Quiet Harbor", 42).await;
     let name = "Quiet.Harbor.2024.1080p.WEB-DL-GRP";
     let link = "https://tracker.example/t/42";
@@ -1316,7 +1332,7 @@ async fn a_feed_rejects_category_language_gives_its_reason() {
 
 #[tokio::test]
 async fn a_feed_reject_in_the_films_second_own_language_is_not_explained_as_a_dub() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (title, _) = world.film("Quiet Harbor", 40).await;
     let id = title.id.clone();
     world
@@ -1342,7 +1358,7 @@ async fn a_feed_reject_in_the_films_second_own_language_is_not_explained_as_a_du
 
 #[tokio::test]
 async fn outcome_and_since_leave_rows_out() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (title, part) = world.film("Paper Lanterns", 1).await;
     world
         .choose(1.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
@@ -1378,7 +1394,7 @@ async fn outcome_and_since_leave_rows_out() {
 
 #[tokio::test]
 async fn with_no_connection_stored_every_row_is_bowerbirds_alone() {
-    let world = World::new(false);
+    let world = World::new(false).await;
     let (title, part) = world.film("Paper Lanterns", 1).await;
     world
         .choose(1.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
@@ -1439,7 +1455,7 @@ fn causes(list: &Value) -> Vec<&Value> {
 /// Bowerbird was not looking, so the row reads not wanted.
 #[tokio::test]
 async fn a_grab_for_a_canceled_held_film_reads_not_wanted() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (title, part) = world.film("Quiet Ember", 21).await;
     world
         .with(move |c| {
@@ -1471,7 +1487,7 @@ async fn a_grab_for_a_canceled_held_film_reads_not_wanted() {
 /// for.
 #[tokio::test]
 async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     // Held episodes of a canceled show.
     let (show, parts) = world.show("Iron Lake", 80, 2).await;
     world
@@ -1627,7 +1643,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
 /// upgrade differs, and our choice of their upgrade is Matched again.
 #[tokio::test]
 async fn a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_choices() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (regrab, part) = world.film("Paper Lanterns", 90).await;
     world
         .choose(6.0, &regrab, &[part], "Paper.Lanterns.2024.1080p-GRP")
@@ -1673,7 +1689,7 @@ async fn a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_choices() {
 /// only they grabbed by ours.
 #[tokio::test]
 async fn a_season_choice_beside_single_episodes_is_a_row_each() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (show, parts) = world.show("Quiet Harbor", 93, 4).await;
     world
         .choose(5.0, &show, &parts[..3], "Quiet.Harbor.S02.1080p-GRP")
@@ -1710,7 +1726,7 @@ async fn a_season_choice_beside_single_episodes_is_a_row_each() {
 /// listed, so the row does not read not wanted.
 #[tokio::test]
 async fn a_grab_of_an_episode_not_yet_listed_under_a_want_taking_later_ones_reads_not_listed() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (_, parts) = world.show("Silver Reach", 70, 2).await;
     world
         .with(move |c| parts.iter().for_each(|part| held(c, &part.id)))
@@ -1728,7 +1744,7 @@ async fn a_grab_of_an_episode_not_yet_listed_under_a_want_taking_later_ones_read
 /// episodes, another season, or a special outside `specials` leave it out.
 #[tokio::test]
 async fn not_listed_is_only_where_the_scope_takes_the_episode_once_listed() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let chosen = |seasons: &[u32], future| Scope {
         selection: bowerbird_core::want::Selection::Chosen {
             seasons: seasons.iter().copied().collect(),
@@ -1803,7 +1819,7 @@ const GB: u64 = 1_000_000_000;
 /// judged again, is no longer taken is gone.
 #[tokio::test]
 async fn a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_gone() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (film, part) = world.film("Low Tide", 21).await;
     world.file(&part, Resolution::P720, 4, 10.0).await;
     let release = "Low.Tide.2024.1080p.WEB-DL-GRP";
@@ -1860,7 +1876,7 @@ async fn a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_
 /// seven episodes, then judged again to hold only three.
 #[tokio::test]
 async fn a_pack_choice_shows_only_on_the_episodes_it_still_holds() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (show, parts) = world.show("Silo", 41, 10).await;
     let release = "Silo S03 2160p ATVP WEB-DL DDP5 1 Atmos H 265-playWEB";
     let chosen: Vec<Part> = (parts.iter())
@@ -1899,7 +1915,7 @@ async fn a_pack_choice_shows_only_on_the_episodes_it_still_holds() {
 /// Release. A kept line with no Job stays as it was read then.
 #[tokio::test]
 async fn a_kept_search_follows_bowerbirds_own_job_for_its_release() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (title, part) = world.film("The Long Way to Lantern Bay", 51).await;
     let theirs = "The.Long.Way.to.Lantern.Bay.2024.HDR.2160p.WEB.h265-THEM";
     let took = "The Long Way to Lantern Bay 2024 2160p AMZN WEB-DL DDP5 1 HDR H 265-OURS";
@@ -1941,7 +1957,7 @@ async fn a_kept_search_follows_bowerbirds_own_job_for_its_release() {
 /// held file, and with which Levels: the held one only in its Comparison.
 #[tokio::test]
 async fn a_bowerbird_choice_says_what_it_replaces() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     // 2 GB/h: the 1080p Profile's level 2.
     let (upgraded, part) = world.film("Low Tide", 21).await;
     world.file(&part, Resolution::P720, 4, 10.0).await;
@@ -2075,7 +2091,7 @@ async fn a_bowerbird_choice_says_what_it_replaces() {
 /// when the step held it at Level 2.
 #[tokio::test]
 async fn one_jobs_pack_rows_read_one_kind_that_agrees_with_its_comparison() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (show, parts) = world.show("Harbor Lights", 60, 3).await;
     // The 1080p files read Level 1 today, the 720p one below it.
     world.file(&parts[0], Resolution::P1080, 8, 10.0).await;
@@ -2115,7 +2131,7 @@ async fn one_jobs_pack_rows_read_one_kind_that_agrees_with_its_comparison() {
 /// A held file no comparison covers reads no kind, never Missing.
 #[tokio::test]
 async fn a_held_file_with_no_comparison_reads_no_kind() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (film, part) = world.film("Quiet Shore", 61).await;
     world.file(&part, Resolution::P1080, 8, 2.0).await;
     let release = "Quiet.Shore.2024.2160p.WEB-DL-GRP";
@@ -2150,7 +2166,7 @@ fn verdicts(list: &Value) -> Vec<(String, Value)> {
 /// Title's aliases and Tags and the file held at their grab, and each verdict is counted.
 #[tokio::test]
 async fn a_not_seen_grab_carries_bowerbirds_verdict() {
-    let mut world = World::new(true);
+    let mut world = World::new(true).await;
     // A two-hour film: 10 GB is 5 GB/h.
     world.bytes = Some(10 * GB);
     world.film("Kite Field", 31).await;
@@ -2306,7 +2322,7 @@ fn id_made_at(prefix: &str, seconds: i64) -> String {
 /// Not listed, not Not seen. A Title made after their grab is judged instead.
 #[tokio::test]
 async fn an_episode_listed_after_their_grab_reads_not_listed() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (_, parts) = world.show("Silver Reach", 41, 2).await;
     // Listed an hour after a grab half an hour from now.
     let part_id = parts[1].id.clone();
@@ -2340,7 +2356,7 @@ async fn an_episode_listed_after_their_grab_reads_not_listed() {
 async fn compare_list_pages_through_thousands_of_judged_rows() {
     const ROWS: u32 = 2000;
     const PAGE: u32 = 500;
-    let mut world = World::new(true);
+    let mut world = World::new(true).await;
     world.bytes = Some(2 * GB);
     world.show("Long Harbour", 51, ROWS).await;
     let now = world.now;
@@ -2430,7 +2446,7 @@ impl World {
 /// whole over one listed episode, the file would read 5.4 GB/h and theirs Takes.
 #[tokio::test]
 async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
-    let mut world = World::new(true);
+    let mut world = World::new(true).await;
     let (_, parts) = world.show("Twin Harbour", 61, 2).await;
     world.shared_file(&parts, 4, 10.0).await;
     world.bytes = Some(1_500_000_000);
@@ -2458,7 +2474,7 @@ async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
 /// one row judged for both: the files differ, the grab does not.
 #[tokio::test]
 async fn a_pack_grabbed_over_two_held_episodes_reads_one_judged_row() {
-    let mut world = World::new(true);
+    let mut world = World::new(true).await;
     let (_, parts) = world.show("Grey Harbour", 62, 2).await;
     // 1 and 2 GB over two hours each: far under the 3.3 GB/h target, so each is wanted better.
     world.file(&parts[0], Resolution::P1080, 1, 10.0).await;
@@ -2488,7 +2504,7 @@ async fn a_pack_grabbed_over_two_held_episodes_reads_one_judged_row() {
 /// A Not seen row whose Title's Profile is gone carries no verdict.
 #[tokio::test]
 async fn a_not_seen_row_with_no_profile_has_a_null_verdict() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (title, _) = world.film("Bare Field", 63).await;
     let id = title.id.clone();
     world
@@ -2517,7 +2533,7 @@ async fn a_not_seen_row_with_no_profile_has_a_null_verdict() {
 /// over its episodes: 2 GB an episode fits Level 1, so it Takes.
 #[tokio::test]
 async fn a_pack_grab_of_unknown_size_is_measured_by_the_files_it_imported() {
-    let mut world = World::new(true);
+    let mut world = World::new(true).await;
     world.show("Slate Harbour", 64, 6).await;
     world.download_id = Some("DOWNLOAD0001");
     for number in 1..=6 {
@@ -2557,7 +2573,7 @@ async fn a_pack_grab_of_unknown_size_is_measured_by_the_files_it_imported() {
 /// A grab with no size and no import reads Size unknown, not turned down by Level.
 #[tokio::test]
 async fn a_grab_of_unknown_size_with_no_import_reads_size_unknown() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     world.film("Dust Field", 65).await;
     world
         .grab(1.0, film(65), "Dust.Field.2024.1080p.WEB-DL.x264-GRP")
@@ -2576,7 +2592,7 @@ async fn a_grab_of_unknown_size_with_no_import_reads_size_unknown() {
 /// be either, so it is turned down as a search would; one naming its year Takes.
 #[tokio::test]
 async fn a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films() {
-    let mut world = World::new(true);
+    let mut world = World::new(true).await;
     world.bytes = Some(10 * GB);
     world.film("Ember Coast", 71).await;
     let (title, _) = world.film("Ember Coast", 72).await;
@@ -2629,7 +2645,7 @@ async fn a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films(
 /// agreeing id needs.
 #[tokio::test]
 async fn a_feed_reject_under_a_foreign_title_is_judged_by_its_tracker_ids() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let ids = |tmdb_id| ExternalIds {
         tmdb_id: Some(tmdb_id),
         ..ExternalIds::default()
@@ -2709,7 +2725,7 @@ async fn not_better(world: &World, part: &Part, release: &str) -> JobId {
 /// better than the file held. A Job that judged another name says nothing of it.
 #[tokio::test]
 async fn a_job_that_judged_their_name_as_no_better_matches_and_another_names_does_not() {
-    let world = World::new(true);
+    let world = World::new(true).await;
     let (_, part) = world.film("Long Tide", 30).await;
     world.file(&part, Resolution::P720, 4, 10.0).await;
     let job = not_better(&world, &part, "Long.Tide.2024.1080p-GRP").await;
@@ -2752,7 +2768,7 @@ async fn a_job_that_judged_their_name_as_no_better_matches_and_another_names_doe
 /// whose comparison is `held_incomplete` fills the film: it reads Missing.
 #[tokio::test]
 async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_missing() {
-    let mut world = World::new(true);
+    let mut world = World::new(true).await;
     world.bytes = Some(4 * GB);
     let (_, part) = world.film("Harbor of Glass", 64).await;
     world.file(&part, Resolution::P1080, 2, 10.0).await;
@@ -2820,7 +2836,7 @@ async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_mis
 /// The count is the header badge's, without dismissed Warnings.
 #[tokio::test]
 async fn warnings_count_those_not_dismissed() {
-    let world = World::new(false);
+    let world = World::new(false).await;
     world
         .with(|c| {
             let bus = EventBus::default();
@@ -2839,4 +2855,94 @@ async fn warnings_count_those_not_dismissed() {
         .await;
     let list = world.list(json!({})).await;
     assert_eq!(list["warnings"], 2, "{list}");
+}
+
+/// A grab from before its app is compared is no row and no count, also beside a choice of
+/// Bowerbird's: their side would read as nothing. An app not compared yet has no row at all, and
+/// the other app's rows stay.
+#[tokio::test]
+async fn only_grabs_from_when_their_app_is_compared_are_rows() {
+    let world = World::new(true).await;
+    world.compared_from("radarr", 2.0).await;
+    world.grab(3.0, film(1), "Long.Tide.2024.1080p-GRP").await;
+    let (chosen, part) = world.film("Copper Fields", 2).await;
+    world
+        .grab(3.0, film(2), "Copper.Fields.2024.1080p-GRP")
+        .await;
+    world
+        .choose(1.0, &chosen, &[part], "Copper.Fields.2024.1080p-GRP")
+        .await;
+    // Grabbed before and after: only the later grab is on the row.
+    world.film("Amber Coast", 3).await;
+    world.grab(3.0, film(3), "Amber.Coast.2024.720p-GRP").await;
+    world.grab(1.5, film(3), "Amber.Coast.2024.1080p-GRP").await;
+    let (show, parts) = world.show("Quiet Harbor", 70, 2).await;
+    world
+        .choose(1.0, &show, &parts[..1], "Quiet.Harbor.S02E01.1080p-GRP")
+        .await;
+    world
+        .choose(0.25, &show, &parts[1..], "Quiet.Harbor.S02E02.1080p-GRP")
+        .await;
+    world
+        .grab(0.5, episode(70, 1), "Quiet.Harbor.S02E01.1080p-GRP")
+        .await;
+
+    let list = world.list(json!({})).await;
+    assert_eq!(
+        words(&list),
+        [
+            ("Quiet Harbor".into(), "their_nothing".into()),
+            ("Quiet Harbor".into(), "matched".into()),
+            ("Amber Coast".into(), "bowerbird_nothing".into()),
+        ],
+        "{list}"
+    );
+    assert_eq!(list["counts"], json!({"matched": 1, "differed": 2}));
+    let lines = list["items"][2]["theirs"]["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 1, "{list}");
+
+    world
+        .with(|c| {
+            c.execute("DELETE FROM compare_from WHERE source = 'sonarr'", [])
+                .unwrap();
+        })
+        .await;
+    let list = world.list(json!({})).await;
+    assert_eq!(
+        words(&list),
+        [("Amber Coast".into(), "bowerbird_nothing".into())],
+        "{list}"
+    );
+}
+
+/// Bowerbird took in a film they do not monitor with the file they had just grabbed. It never
+/// turned that Release away. A film it holds another file of reads as before.
+#[tokio::test]
+async fn a_film_that_came_with_the_grabbed_file_never_reads_not_wanted() {
+    let mut world = World::new(true).await;
+    world.download_id = Some("DOWNLOAD1");
+    for (name, id, gb) in [("Glass Orchard", 1, 6), ("Iron Lake", 2, 4)] {
+        let (title, part) = world.film(name, id).await;
+        let release = format!("{}.2024.1080p-GRP", name.replace(' ', "."));
+        world.bytes = None;
+        #[allow(clippy::cast_precision_loss, reason = "two small ids")]
+        let hours = 2.0 + id as f64;
+        world.grab(hours, film(id), &release).await;
+        world.bytes = Some(6 * GB);
+        world
+            .theirs(
+                ImportSource::Radarr,
+                hours - 0.5,
+                RecordKind::Imported,
+                film(id),
+                &release,
+                None,
+            )
+            .await;
+        world.file(&part, Resolution::P1080, gb, 0.5).await;
+        world.with(move |c| cancel(c, &title)).await;
+    }
+
+    let list = world.list(json!({})).await;
+    assert_eq!(causes(&list), ["not_seen", "not_wanted"], "{list}");
 }

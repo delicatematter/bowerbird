@@ -641,6 +641,17 @@ struct Joined {
 }
 
 impl Joined {
+    /// The source that holds its Kind.
+    fn source(&self, key: &Key) -> Option<ImportSource> {
+        match key.ids() {
+            Some(part) => Some(their_nothing::source_of(&part)),
+            None => (self.title.as_ref()).map(|title| match title.kind {
+                Kind::Film => ImportSource::Radarr,
+                Kind::Show => ImportSource::Sonarr,
+            }),
+        }
+    }
+
     fn choices(&self) -> impl Iterator<Item = (i64, &str)> {
         self.bowerbird
             .iter()
@@ -821,6 +832,14 @@ fn compare(
     names: &NameReads,
 ) -> Result<Vec<(CompareRow, Pending)>, StoreError> {
     let from = date::timestamp(since - LOOKBACK);
+    let mut compared_from: HashMap<ImportSource, i64> = HashMap::new();
+    for source in sources {
+        if let Some(from) = compare_record::compared_from(connection, *source)? {
+            compared_from.insert(*source, from);
+        }
+    }
+    // What they grabbed before Bowerbird could judge it.
+    let mut grabbed_before: HashSet<Key> = HashSet::new();
     let mut joined: BTreeMap<Key, Joined> = BTreeMap::new();
     let choices = shadow_choices(connection, &from)?;
     let chose: Vec<(&JobId, &str)> = (choices.iter())
@@ -901,6 +920,12 @@ fn compare(
     }
     let searches = compare_search::kept(connection, &from)?;
     for (source, id, record) in their_records(connection, &from, sources)? {
+        if (compared_from.get(&source)).is_none_or(|from| record.at < *from) {
+            if record.kind == RecordKind::Grabbed {
+                grabbed_before.insert(Key::of(&record.part));
+            }
+            continue;
+        }
         let kind = match record.part {
             ComparedPart::Episode { .. } => Kind::Show,
             ComparedPart::Film { .. } => Kind::Film,
@@ -959,7 +984,13 @@ fn compare(
             },
         ));
     }
-    joined.retain(|_, entry| entry.chose_since(since));
+    joined.retain(|key, entry| {
+        let waits = (entry.source(key))
+            .is_some_and(|of| sources.contains(&of) && !compared_from.contains_key(&of));
+        // Beside Bowerbird's choice their side would read as nothing, and they did grab.
+        let theirs_before = grabbed_before.contains(key) && entry.grabs().next().is_none();
+        !waits && !theirs_before && entry.chose_since(since)
+    });
     let titles = titles(connection, joined.keys())?;
     for (key, entry) in &mut joined {
         let found = match key {
@@ -1653,6 +1684,14 @@ fn why_nothing(
             },
             (cause, _, _) => cause,
         };
+        let cause = match (cause, part, grab) {
+            (Some(BowerbirdNothing::NotWanted), Some(part), Some((at, grab)))
+                if came_with(connection, title, part, at, entry.imported(grab))? =>
+            {
+                None
+            }
+            (cause, _, _) => cause,
+        };
         match (cause, part, grab) {
             (Some(cause), _, _) => {
                 known(key, cause);
@@ -1716,6 +1755,22 @@ fn why_nothing(
         why.insert(it.key, cause);
     }
     Ok((why, sides))
+}
+
+/// The Title came in after their grab `at`, holding the file that grab brought, of `imported`
+/// bytes: Bowerbird did not know it then, so it did not turn it away.
+fn came_with(
+    connection: &Connection,
+    title: &Title,
+    part: &Wanted,
+    at: i64,
+    imported: Option<u64>,
+) -> Result<bool, StoreError> {
+    if imported.is_none() || title.id.made_at().is_none_or(|made| made <= at) {
+        return Ok(false);
+    }
+    let held = media_file::on_disk(connection, &part.part_id)?;
+    Ok(held.map(|file| file.bytes) == imported)
 }
 
 /// Bowerbird had the Title at their grab `at` but listed the Part only after: ids sort by
