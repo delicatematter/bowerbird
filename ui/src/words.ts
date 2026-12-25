@@ -1,6 +1,8 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  NameLeftOut,
   RuleLeftOut,
+  SourceNameKind,
   Compression,
   NotSearched,
   SearchFailure,
@@ -153,6 +155,31 @@ export const RULE_LEFT_OUT: Record<RuleLeftOut, string> = {
   monitored: "Not imported: tests the monitored state",
   runtime: "Not imported: tests the length",
   other: "Not imported: no Tag rule can say it",
+};
+
+/** Radarr's and Sonarr's names for folders and files. */
+export const SOURCE_NAME: Record<SourceNameKind, string> = {
+  film_folder: "Film folder",
+  film_file: "Film file",
+  show_folder: "Show folder",
+  season_folder: "Season folder",
+  specials_folder: "Specials folder",
+  episode_file: "Episode file",
+  daily_episode_file: "Daily episode file",
+  anime_episode_file: "Anime episode file",
+  colon: "Name with a colon",
+  several_episodes: "File of several episodes",
+};
+
+/** Why one of them is not brought in. */
+export const NAME_LEFT_OUT: Record<NameLeftOut, string> = {
+  renaming_off: "Not imported: renaming off",
+  no_setting: "Not imported: no setting for it",
+  spaces: "Not imported: no spaces",
+  no_title_year: "Not imported: no year after the name",
+  no_episode: "Not imported: no episode number",
+  no_season: "Not imported: not a season's name",
+  other: "Not imported: no such name here",
 };
 
 /** What the same button reads while its request runs. */

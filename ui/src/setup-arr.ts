@@ -18,6 +18,8 @@ export type Arr = {
   profiles: Record<Source, Record<string, string>>;
   /** Their Tag rules a person ticked or unticked, by name. */
   rules?: Partial<Record<Source, Record<string, boolean>>>;
+  /** Their names for folders and files a person ticked or unticked, by the setting. */
+  names?: Partial<Record<Source, Record<string, boolean>>>;
 };
 
 export const NO_ARR: Arr = {

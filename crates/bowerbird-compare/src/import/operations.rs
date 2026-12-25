@@ -31,6 +31,7 @@ use crate::import::library_compared::{LibraryCompared, library_compared};
 use crate::import::monitored::SourceItem;
 use crate::import::offered::ImportOffers;
 use crate::import::root_folder::{self, RootFolderFound, RootFolders};
+use crate::import::source_name::SourceName;
 use crate::import::source_profile::{self, Confirmed, ProfileMapped, SourceProfile};
 use crate::import::source_tag_rule::SourceTagRule;
 use crate::import::unseen::{FolderLooked, Looked, Read, Tried, UnseenFolder};
@@ -181,6 +182,7 @@ struct Incoming {
     /// By the source's own id.
     profiles: BTreeMap<u64, ProfileMapped>,
     tag_rules: Vec<SourceTagRule>,
+    names: Vec<SourceName>,
     items: Items,
 }
 
@@ -277,6 +279,10 @@ pub struct SourceFound {
     /// in by itself.
     #[serde(default)]
     pub tag_rules: Vec<SourceTagRule>,
+    /// Its names for folders and files, as formats to save under `naming`: none is brought in by
+    /// itself.
+    #[serde(default)]
+    pub names: Vec<SourceName>,
 }
 
 impl SourceFound {
@@ -632,6 +638,7 @@ impl Shared {
             source: source.arr.source(),
             profiles: self.mapped(&source, &listed, profile_id),
             tag_rules: listed.tag_rules(source.arr.source()),
+            names: listed.names(source.arr.source()),
             root_folders: source.root_folders,
             items: Items::Listed(Box::new(source.arr), listed),
         });
@@ -712,6 +719,7 @@ impl Shared {
                 source: one.source,
                 profiles: one.profiles,
                 tag_rules: one.tag_rules,
+                names: one.names,
             });
             reads.push(Read {
                 source: one.source,
@@ -1343,6 +1351,7 @@ fn incoming_of(waiting: Waiting) -> Vec<Incoming> {
         root_folders: read.root_folders,
         profiles: of.profiles,
         tag_rules: of.tag_rules,
+        names: of.names,
         items: Items::Read(read.items),
     })
     .collect()
@@ -1381,10 +1390,12 @@ impl Operation for ImportCheck {
             let listed = source.arr.list().await?;
             let profiles = self.0.mapped(&source, &listed, &profile_id);
             let tag_rules = listed.tag_rules(source.arr.source());
+            let names = listed.names(source.arr.source());
             let counted = listed.counted();
             let items = counted.iter().map(|(item, files)| (item, *files));
             let counts = SourceFound {
                 tag_rules,
+                names,
                 ..SourceFound::of(items, &source.root_folders, profiles)
             };
             found.set(source.arr.source(), counts);

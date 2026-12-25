@@ -1,6 +1,6 @@
 {
   "storage": {
-    "settings": ["storage.delete_files_of_removed_titles", "storage.allow_unchecked_files"],
+    "settings": ["storage.delete_files_of_removed_titles", "storage.allow_unchecked_files", "naming"],
     "config": ["library"]
   },
   "tuner": {

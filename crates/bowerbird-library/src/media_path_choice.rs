@@ -10,6 +10,7 @@ pub use bowerbird_wants::want::TitleMediaPaths;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::naming_settings::NamingSettings;
 use crate::own_folders::OwnFolders;
 
 /// Where a Title's files go, and why.
@@ -233,9 +234,29 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// [`ByRules`] for `title`: each Media path's [`Library::tags_for`] in order, then
+/// [`ByRules`] for `title`, its folder named by `naming`: each Media path's [`Library::tags_for`] in order, then
 /// [`Library::default_for`], as [`choose`] reads them.
-pub fn by_rules(library: &Library, title: &Title) -> ByRules {
+pub fn by_rules(library: &Library, naming: &NamingSettings, title: &Title) -> ByRules {
+    let found = steps(library, title);
+    let folder = found.lands.as_ref().and_then(|landing| {
+        let folder = crate::naming::new_folder(naming, title).ok()?;
+        Some(
+            library
+                .media_path(&landing.media_path_id)?
+                .path
+                .join(folder),
+        )
+    });
+    ByRules { folder, ..found }
+}
+
+/// Where [`by_rules`] ends.
+pub fn lands(library: &Library, title: &Title) -> Option<Landing> {
+    steps(library, title).lands
+}
+
+/// [`by_rules`] without its folder.
+fn steps(library: &Library, title: &Title) -> ByRules {
     let mut taken: Option<(&MediaPath, &[Tag])> = None;
     let mut steps = Vec::new();
     let fallback = library.default_for(title.kind);
@@ -274,10 +295,6 @@ pub fn by_rules(library: &Library, title: &Title) -> ByRules {
             .and_then(|id| library.media_path(id))
             .map(|media_path| (media_path, LandsBy::Default)),
     };
-    let folder = lands.and_then(|(media_path, _)| {
-        let folder = crate::naming::new_folder(title).ok()?;
-        Some(media_path.path.join(folder))
-    });
     ByRules {
         steps,
         default,
@@ -285,7 +302,7 @@ pub fn by_rules(library: &Library, title: &Title) -> ByRules {
             media_path_id: media_path.id.clone(),
             by,
         }),
-        folder,
+        folder: None,
     }
 }
 
@@ -298,7 +315,7 @@ pub fn suggested(
     current: Option<&MediaPathId>,
 ) -> Option<MediaPathId> {
     let current = current?;
-    let lands = by_rules(library, title).lands?;
+    let lands = lands(library, title)?;
     (lands.by == LandsBy::Tag && lands.media_path_id != *current).then_some(lands.media_path_id)
 }
 
@@ -617,7 +634,7 @@ media_paths:
             (Kind::Show, &[], LandsBy::Default),
         ] {
             let new = title(kind, tags);
-            let traced = by_rules(&library, &new);
+            let traced = by_rules(&library, &NamingSettings::default(), &new);
             let took: Vec<&MediaPathId> = traced
                 .steps
                 .iter()
@@ -635,14 +652,22 @@ media_paths:
         }
         let mut tagged = library.clone();
         tagged.media_paths[4].tags = vec![tags(&["film"])];
-        let untagged = by_rules(&tagged, &title(Kind::Film, &["film"]));
+        let untagged = by_rules(
+            &tagged,
+            &NamingSettings::default(),
+            &title(Kind::Film, &["film"]),
+        );
         let ends = untagged
             .steps
             .last()
             .map(|step| step.media_path_id.as_str());
         assert_eq!(ends, Some("movies"), "the last one is a step by its Tags");
         assert_eq!(untagged.lands.map(|landing| landing.by), Some(LandsBy::Tag));
-        let comedy = by_rules(&library, &title(Kind::Film, &["comedy"]));
+        let comedy = by_rules(
+            &library,
+            &NamingSettings::default(),
+            &title(Kind::Film, &["comedy"]),
+        );
         let lacks: Vec<(&str, Vec<&str>)> = comedy
             .steps
             .iter()

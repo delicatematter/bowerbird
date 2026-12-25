@@ -2971,6 +2971,9 @@ export type MoveRefusal = {
 /** Why Move to refuses. */
 export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap" | "taken" | "no_room" | "other_kind" | "shared_folder" | "loose" | "split" | "changed";
 
+/** Why one is not brought in. */
+export type NameLeftOut = "no_title_year" | "no_episode" | "no_season" | "renaming_off" | "no_setting" | "spaces" | "other";
+
 /**
  * Where the metadata source placed a Title among the results sharing its Kind, name and
  * year. A folder Bowerbird makes for any but the first carries the Title's id.
@@ -4096,6 +4099,11 @@ export type SourceFound = {
   files: number;
   /** Holding a file and not monitored: comes in Locked. */
   locked: number;
+  /**
+   * Its names for folders and files, as formats to save under `naming`: none is brought in by
+   * itself.
+   */
+  names: SourceName[];
   /** Its quality profiles in use, each with the Profile its items take. */
   profiles: ProfileMapped[];
   /** Its root folders by path. */
@@ -4110,6 +4118,21 @@ export type SourceFound = {
   /** Monitored: gets its one Want. */
   wanted: number;
 };
+
+/** One of a source's name settings, and what becomes of it here. */
+export type SourceName = {
+  /** The value for the setting `naming.<name>`; null while `left_out` is set. */
+  format: string | null;
+  left_out?: NameLeftOut | null;
+  name: SourceNameKind;
+  /** As the source has it. */
+  theirs: string;
+  /** The values in `theirs` that `format` does without, as Bowerbird has no value for them. */
+  without: string[];
+};
+
+/** What one of a source's name settings is about. */
+export type SourceNameKind = "film_folder" | "film_file" | "show_folder" | "season_folder" | "specials_folder" | "episode_file" | "daily_episode_file" | "anime_episode_file" | "colon" | "several_episodes";
 
 /** One of a source's rules, and why it stays there when a Tag rule cannot say it. */
 export type SourceTagRule = {

@@ -25,6 +25,7 @@ use crate::import::monitored::{
     EpisodeMonitoring, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
 };
 use crate::import::offered::Offered;
+use crate::import::source_name::{self, Naming, SourceName};
 use crate::import::source_profile::{ProfileMapped, SourceProfile};
 use crate::import::source_tag_rule::{self, AutoTag, SourceTagRule};
 
@@ -71,6 +72,7 @@ pub struct Listed {
     tags: HashMap<u64, String>,
     profiles: Vec<SourceProfile>,
     auto_tags: Vec<AutoTag>,
+    naming: Box<Naming>,
 }
 
 impl Listed {
@@ -114,6 +116,11 @@ impl Listed {
     /// The rules `source` gives its tags by.
     pub(crate) fn tag_rules(&self, source: ImportSource) -> Vec<SourceTagRule> {
         source_tag_rule::rules(source, self.auto_tags.clone(), &self.tags)
+    }
+
+    /// The names `source` gives folders and files.
+    pub(crate) fn names(&self, source: ImportSource) -> Vec<SourceName> {
+        source_name::names(source, &self.naming)
     }
 
     /// Each source profile by id with the Profile its items take; `titles` counts them.
@@ -174,8 +181,8 @@ impl Arr {
         self.source
     }
 
-    /// Every film or show, the tag labels, the quality profiles and the rules that give tags: four
-    /// calls at once, so an address that never answers fails within one call's timeout.
+    /// Every film or show, the tag labels, the quality profiles, the rules that give tags and the
+    /// names of folders and files: five calls at once, so an address that never answers fails within one call's timeout.
     pub async fn list(&self) -> Result<Listed, OperationError> {
         let titles = async {
             Ok(match self.source {
@@ -183,10 +190,11 @@ impl Arr {
                 ImportSource::Sonarr => (Vec::new(), self.get("/api/v3/series", &[]).await?),
             })
         };
-        let (tags, profiles, auto_tags, (films, series)) = tokio::try_join!(
+        let (tags, profiles, auto_tags, naming, (films, series)) = tokio::try_join!(
             self.get::<Vec<SourceTag>>("/api/v3/tag", &[]),
             self.get("/api/v3/qualityprofile", &[]),
-            self.auto_tags(),
+            self.newer("/api/v3/autotagging"),
+            self.newer("/api/v3/config/naming"),
             titles
         )?;
         let tags = tags.into_iter().map(|tag| (tag.id, tag.label)).collect();
@@ -196,15 +204,16 @@ impl Arr {
             tags,
             profiles,
             auto_tags,
+            naming: Box::new(naming),
         })
     }
 
-    /// None from a version older than the rules.
-    async fn auto_tags(&self) -> Result<Vec<AutoTag>, OperationError> {
-        match self.body("/api/v3/autotagging", &[]).await {
+    /// Nothing from a version older than the list at `path`.
+    async fn newer<T: DeserializeOwned + Default>(&self, path: &str) -> Result<T, OperationError> {
+        match self.body(path, &[]).await {
             Ok(body) => serde_json::from_slice(&body).map_err(|error| self.unreadable(&error)),
             Err(HttpError::Status { status, .. }) if status == StatusCode::NOT_FOUND => {
-                Ok(Vec::new())
+                Ok(T::default())
             }
             Err(error) => Err(self.error(error)),
         }

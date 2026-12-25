@@ -127,7 +127,7 @@ fn modifier(modifier: Modifier) -> &'static str {
     }
 }
 
-fn codec(codec: Codec) -> &'static str {
+pub fn codec(codec: Codec) -> &'static str {
     match codec {
         Codec::Xvid => "XviD",
         Codec::Divx => "DivX",
@@ -223,7 +223,7 @@ pub fn fact_cell(fact: Fact, side: &Facts) -> String {
     }
 }
 
-fn audio(audio: Audio) -> &'static str {
+pub fn audio(audio: Audio) -> &'static str {
     match audio {
         Audio::Aac => "AAC",
         Audio::Ac3 => "AC-3",

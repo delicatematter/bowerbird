@@ -261,6 +261,7 @@ fn app(
     let files = config.clone();
     let library_config = bowerbird_library::LibraryConfig::new(libraries.clone())
         .with_own_folders(own_folders)
+        .with_naming(settings.section()?)
         .with_on_disk(move || {
             // A folder that cannot be read does not say that no Library was set up.
             (files.ids_on_disk::<bowerbird_core::Library>()).map_or(true, |ids| !ids.is_empty())

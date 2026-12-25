@@ -55,6 +55,7 @@ Paths are under `ui/src/`.
 | Setting line | One setting of a Title's page, its buttons at the end of the line; `changed` marks an edit, `error` a refusal under it | `SettingLine` from `setting-line.tsx` | `--line-faint` `--pending` `--error` |
 | Plain row | A read-only fact in a group that is no setting (Version, Install ID, MCP) | `PlainRow` from `fields.tsx` | `--key-col` |
 | Error under a field | A refusal tied to one key; drawn, it turns off its form's Save (`FormHold`). `useRefusal` says when to draw one the page knows | `FieldError` from `fields.tsx`; `FormHold`, `useRefusal`, `SubmitButton` from `form-hold.tsx` | `--error` |
+| Example under a field | What a typed value gives, such as a file's name from its format; a refusal takes its place | `example` of `Access` in `fields.tsx` | `--faint` |
 | Required mark | A key that must be given | `RequiredMark` from `fields.tsx` | `--ink` |
 
 ## Choices and values

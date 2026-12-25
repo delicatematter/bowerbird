@@ -11,6 +11,7 @@ use bowerbird_core::plugin::{MetadataSource, Parser as _};
 use bowerbird_core::{CallContext, Caller, EventBus, Kind, Part, Registry, Title};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
+use bowerbird_library::NamingSettings;
 use bowerbird_library::naming::placed_path;
 use bowerbird_metadata::tmdb::{Tmdb, TmdbSettings};
 use bowerbird_settings::Live;
@@ -178,7 +179,15 @@ async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
     );
     let parsed =
         bowerbird_profiles::parser::ShowParser.parse("Cold.Reactor.S01E01.1080p.WEB-DL-GROUP");
-    let path = placed_path(&title, &[&parts[0]], &parsed, "mkv", None).unwrap();
+    let path = placed_path(
+        &NamingSettings::default(),
+        &title,
+        &[&parts[0]],
+        &parsed,
+        "mkv",
+        None,
+    )
+    .unwrap();
     assert!(
         path.as_str().starts_with("Cold Reactor (2018)/Season 01/"),
         "{path:?}"

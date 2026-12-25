@@ -387,6 +387,7 @@ dependencies = [
  "bowerbird-settings",
  "bowerbird-wants",
  "futures",
+ "regex",
  "reqwest",
  "rusqlite",
  "schemars",
@@ -538,6 +539,7 @@ version = "0.8.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-profiles",
+ "bowerbird-settings",
  "bowerbird-wants",
  "metrics",
  "regex",

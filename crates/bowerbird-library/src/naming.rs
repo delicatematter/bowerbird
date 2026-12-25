@@ -1,8 +1,9 @@
-//! Where a placed file goes inside its Library: what Jellyfin, Plex and Radarr's films on
-//! disk expect.
+//! Where a placed file goes inside its Library, by the formats of `naming`.
+
+use std::collections::BTreeMap;
 
 use bowerbird_core::{
-    Hdr, LibraryPath, Modifier, ParsedRelease, Part, Quality, Resolution, Source, Title,
+    Hdr, LibraryPath, Modifier, ParsedRelease, Part, Quality, Resolution, Source, Title, words,
 };
 
 use bowerbird_core::title::without_year;
@@ -10,6 +11,8 @@ use sha2::{Digest as _, Sha256};
 
 use crate::folder_id;
 use crate::library_scan::Joined;
+use crate::name_format::{self, NameKind, NameValue, Part as Written, Piece, season_text};
+use crate::naming_settings::NamingSettings;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
@@ -26,14 +29,14 @@ pub enum ExistingFolder {
     Show(LibraryPath),
 }
 
-/// `Title (Year)/Title (Year) [Quality][HDR].<extension>`, or for a Part with a season
-/// `Title (Year)/Season 01/Title - S01E05 [Quality][HDR].<extension>`; relative to its Media
-/// path. `parts` are the Parts the file holds, the first giving its season: two episodes
-/// are `S01E05-E06`. `parsed` is the placed file's Release, for its quality. Inside
-/// `existing` when the Title has a folder already; a folder made anew needs the Title's
-/// year. A missing value drops its brackets. A name too long is cut in its title and its episode
-/// list only, and ends in [`cut_mark`].
+/// Where a file goes below its Media path, by the formats of `naming`: a film's folder and file,
+/// or an episode's show, season and file. `parts` are the Parts the file holds, the first giving
+/// its season: two episodes are `S01E05-E06`. `parsed` is the placed file's Release, for its
+/// quality. Inside `existing` when the Title has a folder already; a folder made anew needs the
+/// Title's year. A name too long is cut in its episode names, its title and its episode list
+/// only, and ends in [`cut_mark`].
 pub fn placed_path(
+    naming: &NamingSettings,
     title: &Title,
     parts: &[&Part],
     parsed: &ParsedRelease,
@@ -43,41 +46,42 @@ pub fn placed_path(
     let Some(part) = parts.first() else {
         return Err(NamingError(format!("no Part of {} to name", title.name)));
     };
-    // An episode file carries no year, so it keeps the name whole.
-    let full = match part.season {
-        Some(_) => safe(&title.name),
-        None => safe(without_year(&title.name, title.year)),
+    let kind = match part.season {
+        Some(_) => NameKind::EpisodeFile,
+        None => NameKind::FilmFile,
     };
-    let year = title.year.map(|year| year.to_string()).unwrap_or_default();
-    // Only stated HDR: a disc image's source reading comes back from this name when parsed.
-    let quality = parsed.quality.as_file(None);
-    let hdr = quality.hdr.map(hdr_name).unwrap_or_default();
-    let quality = quality_name(quality).unwrap_or_default();
-    let padded = |n: Option<u32>| n.map(|n| format!("{n:02}")).unwrap_or_default();
-    let tidy = |text: &str| {
-        tidy(text).ok_or_else(|| NamingError(format!("{} gives an empty name", title.name)))
-    };
-    let named = |name: &str, episodes: &str| match part.season {
-        Some(_) => {
-            let season = padded(part.season);
-            format!("{name} - S{season}E{episodes} [{quality}][{hdr}]")
-        }
-        None => format!("{name} ({year}) [{quality}][{hdr}]"),
-    };
+    let format = format_parts(naming, kind)?;
+    let full = title_text(title, &format);
     let numbers = episode_numbers(parts);
-    let whole = named(&full, &all_numbers(&numbers));
+    let crossed = format
+        .windows(2)
+        .any(|pair| pair == [Written::Text("x"), Written::Value(NameValue::Episode)]);
+    let joint = if crossed { "-x" } else { "-E" };
+    let episode_names = episode_names(parts);
+    let mut texts = file_texts(title, parts, parsed);
+    texts.insert(NameValue::Title, full.clone());
+    texts.insert(NameValue::Episode, all_numbers(&numbers, joint));
+    texts.insert(NameValue::EpisodeName, episode_names.clone());
+    let whole = filled(&format, &texts);
+    let empty = || NamingError(format!("{} gives an empty name", title.name));
     let stem = if full.len() <= TITLE_BYTES && whole.len() <= STEM_BYTES {
-        tidy(&whole)?
+        tidy(&name(&format, &texts)).ok_or_else(empty)?
     } else {
         let mark = cut_mark(&whole);
         let room = STEM_BYTES.saturating_sub(mark.len());
-        let around = named("", &first_numbers(&numbers, 0)).len();
-        let name = clip(&full, room.saturating_sub(around).min(TITLE_BYTES));
-        let left = room.saturating_sub(named(name, "").len());
-        format!(
-            "{}{mark}",
-            tidy(&named(name, &first_numbers(&numbers, left)))?
-        )
+        let left = |texts: &Texts| room.saturating_sub(filled(&format, texts).len());
+        texts.insert(NameValue::Title, String::new());
+        texts.insert(NameValue::Episode, first_numbers(&numbers, 0, joint));
+        texts.insert(NameValue::EpisodeName, String::new());
+        let title = clip(&full, left(&texts).min(TITLE_BYTES)).to_owned();
+        texts.insert(NameValue::Title, title);
+        texts.insert(NameValue::Episode, String::new());
+        let list = first_numbers(&numbers, left(&texts), joint);
+        texts.insert(NameValue::Episode, list);
+        let names = clip(&episode_names, left(&texts)).to_owned();
+        texts.insert(NameValue::EpisodeName, names);
+        let stem = tidy(clip(&name(&format, &texts), room)).ok_or_else(empty)?;
+        format!("{stem}{mark}")
     };
     let file = format!("{stem}.{extension}");
     let folder = match existing {
@@ -88,30 +92,184 @@ pub fn placed_path(
             return Ok(LibraryPath::new(format!("{folder}/{file}")));
         }
         Some(ExistingFolder::Show(folder)) => folder.to_string(),
-        None => new_folder(title)?,
+        None => new_folder(naming, title)?,
     };
     if let Some(season) = part.season {
-        return Ok(LibraryPath::new(format!(
-            "{folder}/Season {season:02}/{file}"
-        )));
+        let season = season_name(naming, season)?;
+        return Ok(LibraryPath::new(format!("{folder}/{season}/{file}")));
     }
     Ok(LibraryPath::new(format!("{folder}/{file}")))
 }
 
-/// The folder Bowerbird makes for a Title with none in the Media path: `Title (Year)`, then the
-/// folder id when it is not the first of that name and year.
-pub fn new_folder(title: &Title) -> Result<String, NamingError> {
-    let Some(year) = title.year else {
+/// The folder Bowerbird makes for a Title with none in the Media path, by its format, then the
+/// folder id when it is not the first of that name and year and the format holds none.
+pub fn new_folder(naming: &NamingSettings, title: &Title) -> Result<String, NamingError> {
+    if title.year.is_none() {
         return Err(NamingError(format!(
             "{} has no year yet, and a folder Bowerbird makes always has one",
             title.name
         )));
+    }
+    let kind = if title.kind.is_show() {
+        NameKind::ShowFolder
+    } else {
+        NameKind::FilmFolder
     };
-    let bare = clip(&safe(without_year(&title.name, title.year)), TITLE_BYTES).to_owned();
-    let id = folder_id::suffix(title).unwrap_or_default();
-    let folder = tidy(&format!("{bare} ({year})"))
+    let format = format_parts(naming, kind)?;
+    let mut texts = title_texts(title);
+    let bare = clip(&title_text(title, &format), TITLE_BYTES).to_owned();
+    texts.insert(NameValue::Title, bare);
+    let folder = tidy(&name(&format, &texts))
         .ok_or_else(|| NamingError(format!("{} gives an empty name", title.name)))?;
+    let has_id = holds(&format, NameValue::Id) || holds(&format, NameValue::PlexId);
+    let id = (folder_id::suffix(title).filter(|_| !has_id)).unwrap_or_default();
     Ok(format!("{folder}{id}"))
+}
+
+fn season_name(naming: &NamingSettings, season: u32) -> Result<String, NamingError> {
+    let kind = if season == 0 {
+        NameKind::SpecialsFolder
+    } else {
+        NameKind::SeasonFolder
+    };
+    let format = format_parts(naming, kind)?;
+    let texts = [NameValue::Season, NameValue::SeasonShort]
+        .map(|value| (value, season_text(value, season)));
+    tidy(&name(&format, &texts.into()))
+        .ok_or_else(|| NamingError(format!("season {season} gives an empty name")))
+}
+
+/// What each value of a format holds; one left out or empty is missing.
+type Texts = BTreeMap<NameValue, String>;
+
+fn format_parts(naming: &NamingSettings, kind: NameKind) -> Result<Vec<Written<'_>>, NamingError> {
+    name_format::parts(naming.format(kind))
+        .ok_or_else(|| NamingError(format!("naming.{kind} does not read")))
+}
+
+fn holds(format: &[Written<'_>], value: NameValue) -> bool {
+    format.contains(&Written::Value(value))
+}
+
+/// The Title's name, without the year a source puts in it where the format has one.
+fn title_text(title: &Title, format: &[Written<'_>]) -> String {
+    if holds(format, NameValue::Year) {
+        safe(without_year(&title.name, title.year))
+    } else {
+        safe(&title.name)
+    }
+}
+
+/// The name `texts` give, a missing value gone with what stood around it.
+fn name(format: &[Written<'_>], texts: &Texts) -> String {
+    name_format::written(format.iter().map(|part| match part {
+        Written::Text(text) => Piece::Text(text),
+        Written::Value(value) => {
+            (texts.get(value)).map_or(Piece::Missing, |text| Piece::Held(text.clone()))
+        }
+    }))
+}
+
+/// Every part as it stands, what a missing value would take along included: the longest the name
+/// can be.
+fn filled(format: &[Written<'_>], texts: &Texts) -> String {
+    let each = format.iter().map(|part| match part {
+        Written::Text(text) => text,
+        Written::Value(value) => texts.get(value).map_or("", String::as_str),
+    });
+    each.collect()
+}
+
+/// What a Title gives a folder and a file alike.
+fn title_texts(title: &Title) -> Texts {
+    let year = title.year.map(|year| year.to_string());
+    let values = [
+        (NameValue::Year, year),
+        (NameValue::Id, folder_id::tag(title)),
+        (NameValue::PlexId, folder_id::plex_tag(title)),
+    ];
+    held(values)
+}
+
+fn held<const N: usize>(values: [(NameValue, Option<String>); N]) -> Texts {
+    (values.into_iter())
+        .filter_map(|(value, text)| Some((value, text?)))
+        .collect()
+}
+
+fn file_texts(title: &Title, parts: &[&Part], parsed: &ParsedRelease) -> Texts {
+    let part = parts.first();
+    // Only stated HDR: a disc image's source reading comes back from this name when parsed.
+    let quality = parsed.quality.as_file(None);
+    let revision = (parsed.revision.version > 1).then_some(if parsed.revision.repack {
+        "Repack"
+    } else {
+        "Proper"
+    });
+    // Outside text, so held to a length: the title's cut leaves room for it.
+    let outside = |text: &str| clip(&safe(text), OUTSIDE_BYTES).to_owned();
+    let edition = parsed.edition.as_deref().map(outside);
+    let season = part.and_then(|part| part.season);
+    let absolute: Vec<String> = (parts.iter())
+        .filter_map(|part| part.absolute)
+        .map(|number| format!("{number:03}"))
+        .collect();
+    let absolute = match absolute.as_slice() {
+        [first, .., last] => Some(format!("{first}-{last}")),
+        [one] => Some(one.clone()),
+        [] => None,
+    };
+    let mut texts = title_texts(title);
+    texts.extend(held([
+        (NameValue::Quality, quality_name(quality)),
+        (NameValue::Revision, revision.map(str::to_owned)),
+        (
+            NameValue::Hdr,
+            quality.hdr.map(|hdr| hdr_name(hdr).to_owned()),
+        ),
+        (
+            NameValue::Codec,
+            quality.codec.map(|codec| safe(words::codec(codec))),
+        ),
+        (
+            NameValue::Audio,
+            quality.audio.map(|audio| safe(words::audio(audio))),
+        ),
+        (
+            NameValue::PlexEdition,
+            edition
+                .as_ref()
+                .map(|edition| format!("{{edition-{edition}}}")),
+        ),
+        (NameValue::Edition, edition),
+        (NameValue::Group, parsed.group.as_deref().map(outside)),
+        (
+            NameValue::Season,
+            season.map(|season| season_text(NameValue::Season, season)),
+        ),
+        (
+            NameValue::SeasonShort,
+            season.map(|season| season_text(NameValue::SeasonShort, season)),
+        ),
+        (
+            NameValue::AirDate,
+            part.and_then(|part| part.release_dates.air.as_deref().map(safe)),
+        ),
+        (NameValue::Absolute, absolute),
+    ]));
+    texts
+}
+
+/// The names of the episodes in a file, each once.
+fn episode_names(parts: &[&Part]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for name in parts.iter().filter_map(|part| part.name.as_deref()) {
+        let name = safe(name);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.join(" & ")
 }
 
 /// A film's numbered piece: ` - cd2` or ` - part2` before the extension, as Jellyfin stacks
@@ -147,21 +305,22 @@ fn episode_numbers(parts: &[&Part]) -> Vec<u32> {
 }
 
 /// `05`, or `05-E06` for a multi-episode file: the run form Jellyfin and Plex read. A longer
-/// run is first to last (`05-E08`); numbers with a gap are each written (`01-E03-E05`).
-fn all_numbers(numbers: &[u32]) -> String {
+/// run is first to last (`05-E08`); numbers with a gap are each written (`01-E03-E05`). `joint` is
+/// what stands between: `-E`, or `-x` after `2x05`.
+fn all_numbers(numbers: &[u32], joint: &str) -> String {
     let run = numbers.windows(2).all(|pair| pair[1] == pair[0] + 1);
     let written: Vec<String> = match numbers {
         [first, .., last] if run => vec![format!("{first:02}"), format!("{last:02}")],
         _ => numbers.iter().map(|n| format!("{n:02}")).collect(),
     };
-    written.join("-E")
+    written.join(joint)
 }
 
 /// [`all_numbers`] when it fits `room` bytes, else as many first numbers as do and a count:
 /// `01-E03-E05 +97 more`. A first-to-last range would claim episodes the file lacks. The first
 /// number stays whatever `room` is.
-fn first_numbers(numbers: &[u32], room: usize) -> String {
-    let all = all_numbers(numbers);
+fn first_numbers(numbers: &[u32], room: usize, joint: &str) -> String {
+    let all = all_numbers(numbers, joint);
     if numbers.len() < 2 || all.len() <= room {
         return all;
     }
@@ -170,7 +329,7 @@ fn first_numbers(numbers: &[u32], room: usize) -> String {
         let written: Vec<String> = (numbers[..count].iter())
             .map(|n| format!("{n:02}"))
             .collect();
-        let cut = format!("{} +{} more", written.join("-E"), numbers.len() - count);
+        let cut = format!("{} +{} more", written.join(joint), numbers.len() - count);
         if count > 1 && cut.len() > room {
             break;
         }
@@ -247,6 +406,9 @@ fn safe(name: &str) -> String {
 /// episode and extension.
 const TITLE_BYTES: usize = 140;
 
+/// The most an edition and a Release group each take.
+const OUTSIDE_BYTES: usize = 40;
+
 /// The most a placed file's name holds before its extension: 255 bytes less the placing name's
 /// 33, a piece's ` - part99` and the extension.
 const STEM_BYTES: usize = 200;
@@ -260,14 +422,9 @@ fn clip(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
-/// Drops brackets a missing value left empty, then doubled spaces and edge spaces and
-/// dots: `Film () []` becomes `Film`. An empty name would make the path absolute, outside
-/// the Library.
+/// Drops doubled spaces, and edge spaces and dots. An empty name would make the path absolute,
+/// outside the Library.
 fn tidy(text: &str) -> Option<String> {
-    let mut text = text.to_owned();
-    for empty in ["()", "[]", "( )", "[ ]"] {
-        text = text.replace(empty, "");
-    }
     let words: Vec<&str> = text.split_whitespace().collect();
     let text = words.join(" ").trim_matches(['.', ' ']).to_owned();
     (!text.is_empty()).then_some(text)
@@ -281,6 +438,24 @@ mod tests {
     use bowerbird_profiles::parser::{FilmParser, ShowParser};
 
     use super::*;
+
+    /// By the names a new install has.
+    fn placed_path(
+        title: &Title,
+        parts: &[&Part],
+        parsed: &ParsedRelease,
+        extension: &str,
+        existing: Option<&ExistingFolder>,
+    ) -> Result<LibraryPath, NamingError> {
+        super::placed_path(
+            &NamingSettings::default(),
+            title,
+            parts,
+            parsed,
+            extension,
+            existing,
+        )
+    }
 
     fn title(name: &str, year: Option<u16>) -> Title {
         Title {
@@ -780,6 +955,247 @@ mod tests {
             let parsed = FilmParser.parse_file(&format!("Film (2020) [{name}].mkv"));
             assert_eq!(parsed.quality, quality, "{name}");
         }
+    }
+
+    fn formats(changed: &[(NameKind, &str)]) -> NamingSettings {
+        let mut naming = NamingSettings::default();
+        for (kind, format) in changed {
+            assert_eq!(kind.check(format), Ok(()), "{format}");
+            let slot = match kind {
+                NameKind::FilmFolder => &mut naming.film_folder,
+                NameKind::FilmFile => &mut naming.film_file,
+                NameKind::ShowFolder => &mut naming.show_folder,
+                NameKind::SeasonFolder => &mut naming.season_folder,
+                NameKind::SpecialsFolder => &mut naming.specials_folder,
+                NameKind::EpisodeFile => &mut naming.episode_file,
+            };
+            *slot = (*format).to_owned();
+        }
+        naming
+    }
+
+    /// The film and the episode `ui/src/naming.ts` shows.
+    fn samples() -> [(Title, Part, ParsedRelease); 2] {
+        let dune = Title {
+            ids: ExternalIds {
+                tmdb_id: Some(693_134),
+                ..ExternalIds::default()
+            },
+            ..title("Dune: Part Two", Some(2024))
+        };
+        let severance = Title {
+            kind: Kind::Show,
+            ids: ExternalIds {
+                tvdb_id: Some(371_980),
+                ..ExternalIds::default()
+            },
+            ..title("Severance", Some(2022))
+        };
+        let horse = Part {
+            name: Some("Trojan's Horse".to_owned()),
+            absolute: Some(14),
+            release_dates: ReleaseDates {
+                air: Some("2025-02-14".to_owned()),
+                ..ReleaseDates::default()
+            },
+            ..part(Some(2), Some(5))
+        };
+        [
+            (
+                dune,
+                part(None, None),
+                FilmParser.parse(
+                    "Dune.Part.Two.2024.IMAX.REPACK.2160p.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1-GROUP",
+                ),
+            ),
+            (
+                severance,
+                horse,
+                ShowParser.parse(
+                    "Severance.S02E05.PROPER.2160p.WEB-DL.DDP5.1.HDR10.H.265-GROUP",
+                ),
+            ),
+        ]
+    }
+
+    /// The example a person sees is what a file gets.
+    #[test]
+    fn an_example_is_what_a_file_gets() {
+        let cases: Vec<BTreeMap<String, String>> =
+            serde_json::from_str(include_str!("naming-example.cases.json")).unwrap();
+        for case in cases {
+            let kind: NameKind = case["name"].parse().unwrap();
+            let naming = formats(&[(kind, &case["format"])]);
+            let film = matches!(kind, NameKind::FilmFolder | NameKind::FilmFile);
+            let (title, part, parsed) = &samples()[usize::from(!film)];
+            let path = super::placed_path(&naming, title, &[part], parsed, "mkv", None).unwrap();
+            let names: Vec<_> = path.as_str().split('/').collect();
+            let given = match kind {
+                NameKind::FilmFolder | NameKind::ShowFolder => names[0],
+                NameKind::SeasonFolder => names[1],
+                _ => names[names.len() - 1],
+            };
+            assert_eq!(given, case["gives"], "{}", case["format"]);
+        }
+    }
+
+    #[test]
+    fn a_name_follows_its_format() {
+        let film = title("Heat", Some(1995));
+        let bare = FilmParser.parse("Heat.1995.1080p.BluRay.x264");
+        let none = FilmParser.parse("Heat 1995");
+        for (format, parsed, expected) in [
+            (
+                "{title} ({year}) [{edition}] {quality}",
+                &bare,
+                "Heat (1995) Bluray-1080p",
+            ),
+            (
+                "{title} ({year}) - {edition} - {quality}",
+                &bare,
+                "Heat (1995) - Bluray-1080p",
+            ),
+            (
+                "{title} ({year}) {plex_edition}[{quality}]",
+                &bare,
+                "Heat (1995) [Bluray-1080p]",
+            ),
+            (
+                "{title} ({year}) [{edition}]{hdr}{quality}",
+                &bare,
+                "Heat (1995) Bluray-1080p",
+            ),
+            (
+                "{title} ({year}) [{quality} {revision}]",
+                &bare,
+                "Heat (1995) [Bluray-1080p]",
+            ),
+            (
+                "{title} ({year}) [{revision} {quality}]",
+                &bare,
+                "Heat (1995) [Bluray-1080p]",
+            ),
+            (
+                "{title} ({year}) [{quality}][{hdr}]-{group}",
+                &bare,
+                "Heat (1995) [Bluray-1080p]",
+            ),
+            (
+                "{title} ({year}) [{quality} - {hdr}] cut",
+                &none,
+                "Heat (1995) cut",
+            ),
+            (
+                "{title}.{year}.{hdr}.{quality}",
+                &bare,
+                "Heat.1995.Bluray-1080p",
+            ),
+        ] {
+            let naming = formats(&[(NameKind::FilmFile, format)]);
+            let part = part(None, None);
+            let path = super::placed_path(&naming, &film, &[&part], parsed, "mkv", None).unwrap();
+            assert_eq!(
+                path.as_str(),
+                format!("Heat (1995)/{expected}.mkv"),
+                "{format}"
+            );
+        }
+
+        let naming = formats(&[(NameKind::SpecialsFolder, "Specials")]);
+        let [_, (show, _, parsed)] = &samples();
+        for (season, folder) in [(0, "Specials"), (1, "Season 01")] {
+            let part = part(Some(season), Some(1));
+            let path = super::placed_path(&naming, show, &[&part], parsed, "mkv", None).unwrap();
+            assert_eq!(path.as_str().split('/').nth(1), Some(folder));
+        }
+
+        // The format's id is the folder's one, for a later namesake too.
+        let naming = formats(&[(NameKind::FilmFolder, "{title} ({year}) {plex_id}")]);
+        let second = Title {
+            namesakes: Some(Namesakes { place: 2, of: 2 }),
+            ids: samples()[0].0.ids.clone(),
+            ..film
+        };
+        assert_eq!(
+            new_folder(&naming, &second).unwrap(),
+            "Heat (1995) {tmdb-693134}"
+        );
+    }
+
+    /// The shapes `NameKind::check` lets through, held to what a scan makes of them.
+    #[test]
+    fn names_read_back_whatever_the_format() {
+        let [(film, whole, film_release), (show, horse, episode_release)] = &samples();
+        for format in [
+            "{title} ({year}) {id} [{quality}][{hdr}][{audio}][{codec}]",
+            "{title} ({year}) {plex_id} {plex_edition} [{quality} {revision}] {codec}",
+            "{title}.{year}.{edition}.{quality}.{hdr}.{audio}.{codec}-{group}",
+            "{title} [{year}] {quality}",
+            "{title} - {year} - {quality} - {group}",
+        ] {
+            let naming = formats(&[(NameKind::FilmFile, format)]);
+            let path =
+                super::placed_path(&naming, film, &[whole], film_release, "mkv", None).unwrap();
+            let read = FilmParser.parse_file(path.as_str());
+            assert_eq!(read.year, Some(2024), "{path}");
+            assert_eq!(
+                read.title()
+                    .unwrap_or_default()
+                    .replace('-', " ")
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                "Dune Part Two",
+                "{path}"
+            );
+            assert_eq!(read.quality.source, film_release.quality.source, "{path}");
+            assert_eq!(
+                read.quality.resolution, film_release.quality.resolution,
+                "{path}"
+            );
+        }
+
+        let next = Part {
+            absolute: Some(15),
+            ..part(Some(2), Some(6))
+        };
+        for format in [
+            "{title} - S{season}E{episode} - {episode_name} [{quality}][{hdr}]",
+            "{title} ({year}) - s{season}e{episode} - {absolute} - {episode_name} [{quality} {revision}] {id}",
+            "{title} - {season_short}x{episode} - {episode_name} {quality}",
+            "{title} {plex_id} - {season}x{episode} [{audio} {codec}]-{group}",
+            "S{season}E{episode}",
+            "{season_short}x{episode} {episode_name}",
+            "{title} - S{season}E{episode} - {air_date} - {episode_name}",
+        ] {
+            let naming = formats(&[(NameKind::EpisodeFile, format)]);
+            for (parts, numbers) in [(vec![horse], vec![5]), (vec![horse, &next], vec![5, 6])] {
+                let path = super::placed_path(&naming, show, &parts, episode_release, "mkv", None)
+                    .unwrap();
+                let read = ShowParser.parse_file(path.as_str());
+                assert_eq!(read.seasons, [2], "{path}");
+                assert_eq!(read.numbers, numbers, "{path}");
+            }
+        }
+    }
+
+    /// Names of episodes give way first, and nothing a scan reads is lost.
+    #[test]
+    fn episode_names_are_cut_before_the_title() {
+        let naming = formats(&[(
+            NameKind::EpisodeFile,
+            "{title} - S{season}E{episode} - {episode_name} [{quality}]",
+        )]);
+        let [_, (show, horse, parsed)] = &samples();
+        let long = Part {
+            name: Some("Ю".repeat(300)),
+            ..horse.clone()
+        };
+        let path = super::placed_path(&naming, show, &[&long], parsed, "mkv", None).unwrap();
+        let file = path.as_str().rsplit('/').next().unwrap();
+        assert!(file.len() <= STEM_BYTES + ".mkv".len(), "{file}");
+        assert!(file.starts_with("Severance - S02E05 - ЮЮ"), "{file}");
+        assert!(file.contains(" [WEBDL-2160p]"), "{file}");
     }
 
     /// A scan reads placed pieces back as the set they were placed as.

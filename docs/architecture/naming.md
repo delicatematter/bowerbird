@@ -7,7 +7,7 @@ A media server finds a film by its folder and file name, and the next scan reads
   <img src="../diagrams/naming-light.svg" alt="How a placed file gets its path. If the Title already has a folder in the Media path, the file joins it. If not, Bowerbird makes a folder named Title (Year), with an id when another Title of that name and year is listed first; a Title without a year gets no folder and nothing is placed. The file name is then built from title, year or episode numbers, quality and HDR. A name that is too long has its title and episode list cut and ends in letters of its own.">
 </picture>
 
-A path has two parts. The folder is the Title's own when it has one, and is made only when it has none. The file name always follows our pattern:
+A path has two parts. The folder is the Title's own when it has one, and is made only when it has none. The file name always follows the formats of the setting `naming`. As shipped:
 
 | Kind | Path below the Media path |
 |---|---|
@@ -15,28 +15,28 @@ A path has two parts. The folder is the Title's own when it has one, and is made
 | Film in pieces | the same, with ` - cd1` or ` - part1` before the extension |
 | Episode | `Title (Year)/Season 01/Title - S01E05 [Quality][HDR].mkv` |
 
-A missing value drops its brackets. Characters that would add a folder or break an SMB share are replaced or dropped.
+A missing value drops its brackets, or the separator before it. Characters that would add a folder or break an SMB share are replaced or dropped.
 
 ## Folders
 
 ### What exists keeps its folder; what Bowerbird makes has the year
-**Chose:** a placed file joins the folder the Title's live files already have in that Media path: its Part's, else its season's, else the show's, with our season folder. Only a folder Bowerbird makes is `Title (Year)`, and a Title without a year gets none, so nothing is placed for it. The file is named by our pattern either way.
-**Over:** placing every file at the fixed path.
+**Chose:** a placed file joins the folder the Title's live files already have in that Media path: its Part's, else its season's, else the show's, with our season folder. Only a folder Bowerbird makes is named by its format, which starts with `{title} ({year})`, and a Title without a year gets none, so nothing is placed for it. The file is named by its format either way.
+**Over:** placing every file at the path its format gives.
 **Because:** never renaming or moving what exists also means not splitting a Title across a person's folder and ours on an upgrade (BEHAVIORS.md 8.11). The year keeps remakes apart.
-**Revisit if:** people want an operation that renames to the fixed names.
+**Revisit if:** people want an operation that renames to the formats.
 
 ### A namesake's folder carries its id
-**Chose:** when the Metadata source lists another Title of the same name and year first (`namesakes`), the folder Bowerbird makes ends in an id. A film gets ` [tmdbid-1]`. A show gets ` [tvdbid-1]`, or its TMDB id when it has no TVDB id. Either gets its IMDb id when it has nothing else. The place in that list is kept at the match, so the folder is decided when first made and later files join it. A Title matched without a place gets the plain folder.
-**Over:** an id on every folder; searching the source when the folder is made.
+**Chose:** when the Metadata source lists another Title of the same name and year first (`namesakes`), the folder Bowerbird makes ends in an id. A film gets ` [tmdbid-1]`. A show gets ` [tvdbid-1]`, or its TMDB id when it has no TVDB id. Either gets its IMDb id when it has nothing else. The place in that list is kept at the match, so the folder is decided when first made and later files join it. A Title matched without a place gets the plain folder. A format that holds an id writes it for every Title, and none is added.
+**Over:** an id on every folder as shipped; searching the source when the folder is made.
 **Because:** the plain name then means the source's first, as the scan reads it, so what Bowerbird writes reads back to the same Title. Ids on every folder would differ from the plain names already on disk.
 **Revisit if:** two Titles still meet in one folder.
 
 ## File names
 
-### Naming is fixed
-**Chose:** folder and file names are fixed in code (`naming::placed_path`).
-**Over:** editable templates with tokens and validation.
-**Because:** the names are what Jellyfin and Plex expect, and what Radarr already wrote on many disks.
+### Names are formats a person sets, held to what a scan reads back
+**Chose:** six formats under `naming`, text with values in braces (`name_format.rs`). There is no condition or option syntax: a missing value takes its brackets or the separator before it along. A save checks the shape of a format, never what the Parser makes of a name: a folder starts with title and year, a film's file too, an episode's file holds its numbers, and a season's folder is one `season_folder` reads. A new format names new folders and files only.
+**Over:** names fixed in code; a check through the Parser; renaming what is there.
+**Because:** a library brought over keeps the look it has. Settings are checked at each start, so a check through the Parser would let a change to the Parser refuse a format saved long before, and Bowerbird would not start. `names_read_back_whatever_the_format` holds the shapes to the Parser instead. The shipped formats are what Jellyfin and Plex expect.
 **Revisit if:** a media server needs another layout.
 
 ### Naming writes the quality as one short word
@@ -61,7 +61,7 @@ A scan reads a full name back to the same episodes. The rows hold every episode,
 **Revisit if:** a media server reads the run differently; a file holds episodes of two seasons (only the first season's numbers are written, since the file sits in its folder); or files with gaps turn up (Jellyfin reads `S02E01-E03-E05` as 1 to 5).
 
 ### A long title is cut, not the name around it
-**Chose:** the title in a name is at most 140 bytes, and less when the rest needs the room, cut on a character boundary. Year, quality and extension stay whole. A cut file name ends in 12 letters hashed from the whole name (`[qkzmwhtbxofa]`), so two names alike up to the cut stay apart.
+**Chose:** the names of episodes take only the room that is left. The title in a name is at most 140 bytes, and less when the rest needs the room, cut on a character boundary. Year, quality and extension stay whole. A cut file name ends in 12 letters hashed from the whole name (`[qkzmwhtbxofa]`), so two names alike up to the cut stay apart.
 **Over:** cutting the whole name to fit; refusing to place.
 **Because:** a file name holds 255 bytes, and the [placing name](file-safety.md#a-placing-file-is-named-for-its-job-and-recorded-before-it-is-written) adds about 33, so a long or non-Latin title made Place fail. The quality is what the Parser reads back on a rescan. The hash is letters only, because the Parser reads digits as numbers.
 **Revisit if:** placing names stop adding a suffix, or a filesystem with a shorter limit is supported.

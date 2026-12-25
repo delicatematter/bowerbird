@@ -208,9 +208,7 @@ fn shift(library: &Library, before: &Title, after: &Title, at: &TitleMediaPaths)
             ..MediaPathShift::default()
         };
     };
-    let lands = |title| {
-        (media_path_choice::by_rules(library, title).lands).map(|lands| lands.media_path_id)
-    };
+    let lands = |title| media_path_choice::lands(library, title).map(|lands| lands.media_path_id);
     let (was, new) = (lands(before), lands(after));
     let suggested = media_path_choice::suggested(library, after, Some(current));
     let sent = was != new && (was.as_ref() == Some(current) || suggested == new);

@@ -145,7 +145,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   |---|---|---|
   | Number | 7 digits, or `Not set` | A number, with its unit after it |
   | Text | 15rem | A name, an email, a user name, a password, a key, a Tag, and every menu |
-  | Long | 24rem | An address or a path |
+  | Long | 24rem | An address, a path, or the format of a file's or folder's name |
   | Search | 22rem | A search box, and a list's filter by name |
   | Filter | 10.75rem | A box or a menu in the row `Filters` opens, which holds six |
 

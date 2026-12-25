@@ -298,6 +298,7 @@ h3,
 .task-bar,
 .section-title select,
 .field-error,
+.field-example,
 .download,
 .download-words,
 .card-meta,
@@ -1522,6 +1523,20 @@ tr.current .kind-mark {
   flex-basis: 100%;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+/* What a value gives, where a refusal would stand. */
+.field-example {
+  color: var(--faint);
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* Whole on one line where it fits. */
+.name-run {
+  display: inline-block;
+  max-width: 100%;
 }
 
 /* A refusal in a table cell adds no width, so no column moves when it shows. */
@@ -4772,14 +4787,14 @@ select {
   flex: none;
 }
 
-/* A refusal under the input makes the row taller: the key stays level with the input. */
+/* A refusal or an example under the input makes the row taller: the key stays level with the input. */
 .field.invalid,
-.field:has(> .field-value > .field-error) {
+.field:has(> .field-value > :is(.field-error, .field-example)) {
   align-items: start;
 }
 
 .field.invalid .field-key,
-.field:has(> .field-value > .field-error) .field-key {
+.field:has(> .field-value > :is(.field-error, .field-example)) .field-key {
   padding-top: var(--space-5);
 }
 

@@ -1,8 +1,10 @@
 use std::sync::Arc;
 
 use bowerbird_core::{KindReceiver, Library};
+use bowerbird_settings::Live;
 
 use crate::absent::Looks;
+use crate::naming_settings::NamingSettings;
 use crate::own_folders::OwnFolders;
 
 /// One handle because the Guard needs the Library, the Own folders and the last look at each
@@ -10,6 +12,7 @@ use crate::own_folders::OwnFolders;
 #[derive(Clone)]
 pub struct LibraryConfig {
     libraries: KindReceiver<Library>,
+    naming: Option<Live<NamingSettings>>,
     own_folders: OwnFolders,
     looks: Looks,
     on_disk: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -19,9 +22,18 @@ impl LibraryConfig {
     pub fn new(libraries: KindReceiver<Library>) -> Self {
         Self {
             libraries,
+            naming: None,
             own_folders: OwnFolders::default(),
             looks: Looks::default(),
             on_disk: Arc::new(|| false),
+        }
+    }
+
+    /// The names a person sets; the shipped ones unless given.
+    pub fn with_naming(self, naming: Live<NamingSettings>) -> Self {
+        Self {
+            naming: Some(naming),
+            ..self
         }
     }
 
@@ -40,6 +52,11 @@ impl LibraryConfig {
             on_disk: Arc::new(on_disk),
             ..self
         }
+    }
+
+    /// The names in force now.
+    pub fn naming(&self) -> Arc<NamingSettings> {
+        (self.naming.as_ref()).map_or_else(Arc::default, Live::get)
     }
 
     pub fn own_folders(&self) -> &OwnFolders {

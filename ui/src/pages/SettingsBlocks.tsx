@@ -7,7 +7,7 @@ import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { AskDelete } from "../delete";
 import { useHold, useRefusal } from "../form-hold";
-import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
+import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When, withCode } from "../common";
 import { SWITCH_PATH } from "../compare";
 import { NotFound } from "../not-found";
 import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
@@ -21,6 +21,7 @@ import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, lastKey, same } from "../draft";
 import { storedOn, turned } from "../lets-encrypt";
+import { nameExample, nameValues } from "../naming";
 import { inShadow } from "../nav";
 import { DraftDialog, DraftPage } from "../form";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
@@ -185,22 +186,30 @@ function Values({ page, only, needs, title, add, after, under }: Parameters<type
       </SettingsGroup>
     );
   }
-  const sections = fields.filter(
+  const homed = fields.filter(
     (section) => !APART.includes(section.key) && homedOn(section, page) && section.fields.some((field) => !APART.includes(field.key) && homedOn(field, page)),
   );
+  // The one with no heading comes first: under another's fields it would read as part of them.
+  const sections = [...homed.filter(({ key }) => key === page), ...homed.filter(({ key }) => key !== page)];
   return (
     <>
       {sections.map((section, index) => (
         <Fragment key={section.key}>
           <SettingsGroup title={title ?? (section.key === page ? "" : groupWords(section.key))} add={index === 0 && draft.bar} data-section={section.key}>
             {draft.bar && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
-            {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
+            {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} reason={nameTip(field.key)} />))}
           </SettingsGroup>
           {under?.[section.key]}
         </Fragment>
       ))}
     </>
   );
+}
+
+/** What a name setting can hold, where hints.ts does not say more of it. */
+function nameTip(key: string): ReactNode {
+  const values = key.startsWith("naming.") && tipText(key) === undefined ? nameValues(key.slice("naming.".length)) : [];
+  return values.length > 0 ? withCode(`It can hold ${new Intl.ListFormat("en-US").format(values.map((value) => `\`${value}\``))}.`) : undefined;
 }
 
 /** How `page`'s fields read and write the draft of the settings. */
@@ -213,6 +222,10 @@ function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnTyp
   };
   return {
     read,
+    example: (field, value) => {
+      const name = field.key.startsWith("naming.") && typeof value === "string" ? nameExample(field.key.slice("naming.".length), value) : undefined;
+      return name && <span className="field-example">{name}</span>;
+    },
     // A key with no origin holds its default, so a reset of it is no change.
     write: (key, value) => draft.setSetting(key, value, value === undefined && !origins[key] ? undefined : at(values, key)),
     pinned: (key) => !!origins[key]?.startsWith("file ") && !(key in draft.settings),
