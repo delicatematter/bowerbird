@@ -55,7 +55,10 @@ async fn a_film_by_tmdb_id_is_the_mapping_as_json() {
         "the mapping"
     );
     assert_eq!(plain.header("content-type"), Some("application/json"));
-    assert_eq!(plain.header("cache-control"), Some("public, max-age=3600"));
+    assert_eq!(
+        plain.header("cache-control"),
+        Some("public, max-age=15552000, must-revalidate")
+    );
     assert_eq!(zipped.header("content-encoding"), Some("gzip"));
     assert_eq!(gunzip(&zipped.body), plain.body, "the same bytes");
     assert_eq!(

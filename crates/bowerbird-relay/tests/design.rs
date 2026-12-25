@@ -56,7 +56,6 @@ async fn a_gzip_answer_stays_gzip_for_a_client_that_takes_it() {
         Some("accept-encoding, user-agent"),
         "caches told"
     );
-    assert_eq!(setup.tmdb.calls(), 1, "one entry serves both");
 }
 
 #[tokio::test]
@@ -114,27 +113,23 @@ async fn past_the_soft_egress_cap_only_the_cache_answers() {
         ..Options::default()
     })
     .await;
-    setup
-        .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
-        .await;
-    setup
-        .tmdb
-        .route("/3/movie/9100002", 200, "movie.json")
-        .await;
+    for id in [9200001, 9200002] {
+        let path = format!("/3/movie/{id}");
+        setup.tmdb.route(&path, 200, "tmdb-movie.json").await;
+    }
     let relay = setup.relay(clock()).await;
 
     assert_eq!(
-        relay.get("/tmdb/movie/9100001").await.status,
+        relay.get("/film/tmdb/9200001").await.status,
         200,
         "under the cap"
     );
     assert_eq!(
-        relay.get("/tmdb/movie/9100001").await.status,
+        relay.get("/film/tmdb/9200001").await.status,
         200,
-        "past it, from the cache"
+        "past it, from its row"
     );
-    let miss = relay.get("/tmdb/movie/9100002").await;
+    let miss = relay.get("/film/tmdb/9200002").await;
 
     assert_eq!(miss.status, 503, "a miss is not asked upstream");
     assert_eq!(

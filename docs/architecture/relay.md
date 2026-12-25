@@ -1,15 +1,15 @@
 # Relay
 
-The relay is a cache in front of TMDB and TheTVDB, so an install needs no key of its own. This note holds the decisions behind the project's hosted relay: where it runs, how its keys reach it, how it is built and deployed, and what it counts. Read it before you change `deploy/relay/`, `relay.yml` or a header the edge reads. Mistakes here double the calls to a source, serve a stale answer to every install, or show a key.
+The relay is a cache in front of TMDB and TheTVDB, so an install needs no key of its own. This note holds the decisions behind the project's hosted relay: where it runs, what it keeps and for how long, how its keys reach it, how it is built and deployed, and what it counts. Read it before you change `deploy/relay/`, `relay.yml`, the relay's store or a header the edge reads. Mistakes here double the calls to a source, serve a stale answer to every install, or show a key.
 
 What the relay answers, and how to run your own, is in [its README](../../crates/bowerbird-relay/README.md). How Bowerbird asks a relay is in [metadata.md](metadata.md#the-relay-as-a-source).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/relay-dark.svg">
-  <img src="../diagrams/relay-light.svg" alt="A request from Bowerbird reaches Workers Cache, which answers a repeat at once. A miss goes to the Worker, then to the one Durable Object, which counts the install, removes its id and forwards to the one relay container. The container answers from its cache or asks TMDB or TheTVDB. A push to main computes the Relay build. A new build is made and published. When /about does not name the build, it is deployed, and the Durable Object replaces the container.">
+  <img src="../diagrams/relay-light.svg" alt="A request from Bowerbird reaches Workers Cache, which answers a repeat at once. A miss goes to the Worker, then to the one Durable Object, which counts the install, removes its id and forwards to the one relay container. The container asks the Durable Object's SQLite for a stored answer, and TMDB or TheTVDB when there is none. Every hour an alarm wakes the container, which reads what changed at both sources. A title that is not in SQLite costs nothing. For one that is, the row is deleted and its edge copies are purged. Only then does the feed's position move on, and the next run reads from there. A push to main computes the Relay build. A new build is made and published. When /about does not name the build, it is deployed, and the Durable Object replaces the container.">
 </picture>
 
-There is one container, because the budgets toward the sources live in its memory. Everything in front of it exists to keep requests away from it: Workers Cache answers repeats, and the Durable Object makes sure every miss reaches the same copy.
+There is one container, because the budgets toward the sources live in its memory. Workers Cache answers repeats before they reach it. The Durable Object makes sure every miss reaches the same container, and keeps its answers while it sleeps.
 
 ## Hosting
 
@@ -24,6 +24,88 @@ There is one container, because the budgets toward the sources live in its memor
 **Over:** a version check in the Worker.
 **Because:** Workers Cache keys on the path and query. Without this, a copy fetched by a current Bowerbird would reach one below `min_version`, which should get a 426. Bowerbird's `User-Agent` is fixed per version, so the cost is one edge copy per version.
 **Revisit if:** Bowerbird's `User-Agent` gains a part that differs per install.
+
+## What it keeps
+
+### Answers live in the Durable Object's SQLite
+**Chose:** the container reads and writes its answers through its Durable Object, which keeps them in its SQLite. The container keeps the source keys and the budgets, and makes every call to a source.
+- The container calls `http://store.relay`. The Worker catches that address on its way out, and nothing else reaches it.
+- The relay has one `Store` interface. `ObjectStore` speaks to the Durable Object, `FileStore` to a folder. `store-calls.json` holds one example of each call, and the tests of both sides read it.
+- A row is found by its key. No list of rows is loaded.
+- A read writes nothing.
+
+**Over:** the container's disk; R2; a list of all rows in the container's memory; a "last asked for" time on each row.
+**Because:** the container loses its disk when it sleeps, at a deploy and at a new key. SQLite outlives all three. Cloudflare counts rows written, so a write per read would spend that allowance on traffic.
+**Revisit if:** the rows near the 10 GB a Durable Object may hold.
+
+### Only answers in the relay's own format are stored
+**Chose:** one gzipped row per film, show, search or outside id. A source's own pages are never stored. A pass-through answer is kept by the edge alone, for 24 hours. The pages of a show too long for one request wait in memory for 5 minutes.
+**Over:** the source's pages, mapped again at each read.
+**Because:** a show is many pages at its source and one small row here. Bowerbird asks for a pass-through answer only where the own format has none.
+**Revisit if:** the format gains a field that stored rows must have before they end.
+
+### Each kind of answer has one lifetime, set when it is written
+**Chose:**
+
+| Answer | Kept |
+| --- | --- |
+| A film or show first out more than 30 days ago | 180 days |
+| A newer or upcoming one, or one with no date | 30 days |
+| A search | 24 hours |
+| Which film or show an IMDb or TMDB id names | 7 days |
+| Not found, or an error from the source | 5 minutes, in the container's memory |
+
+`Cache-Control` gives the time the row has left, so an edge copy ends with its row. There is no old answer to fall back on: when a source fails and no row is left, the request is refused.
+**Over:** a lifetime per source in the config; asking a source whether its answer changed; an old copy sent when the source fails.
+**Because:** TMDB's terms allow six months. The change feeds end a row sooner when its title changes. A new title gets its dates, ids and names in its first weeks, so it is asked for again sooner.
+**Revisit if:** a source without a change feed is added.
+
+### Change feeds end a stored answer early
+**Chose:** once an hour the relay reads what changed: TMDB's `/movie/changes` and `/tv/changes`, and TheTVDB's `/updates`. A changed title with a row loses it, and the next request asks the source. A changed title with no row costs nothing.
+- A show's row lists its TheTVDB season and episode ids. A change to one of them ends the show's row.
+- A row asked for after the change stays.
+- An alarm of the Durable Object starts the run, and wakes the container for it.
+- The run draws on the budget share of long builds, so lookups keep theirs.
+
+**Over:** asking for each changed title at once; a shorter lifetime without feeds.
+**Because:** the feeds name thousands of titles that no one asked this relay for.
+**Revisit if:** a feed goes away, or names less than what an answer holds.
+
+TMDB's feed does not report a new rating or vote count. A film's rating is as old as its row.
+
+### The feed's position moves on only after the purge
+**Chose:** SQLite holds how far each feed is read. That moves on only when every edge copy is purged. A run that fails is read again from the same place.
+- Each run starts 10 minutes before the last one ended. TMDB names days without a time, so its open day is read again each hour.
+- After a gap longer than a feed reaches back, every row ends within a day and the whole edge is purged. The limits are 12 days for TMDB, which keeps 14, and 89 for TheTVDB, which keeps 90. A first run does the same.
+- `/about` serves each feed's position and last run.
+
+**Over:** moving on when the feed is read; a full reload after a gap.
+**Because:** a change lost once would stay wrong for up to 180 days. Reading a change twice costs one lookup in SQLite.
+**Revisit if:** a source changes how far back its feed goes.
+
+### Edge copies are purged by title
+**Chose:** each answer carries a `Cache-Tag` for each title it holds, a search one per result. When a row goes, its tag waits in SQLite until `ctx.cache.purge` reports success. Each minute allows 5 calls of 100 tags. The purge runs in the Worker's default entrypoint.
+**Over:** `cache.delete()`; a cap of an hour on edge copies.
+**Because:** `cache.delete()` clears one data center. A purge by tag clears all of them, and the searches that list the title too. Cloudflare purges only the copies of the entrypoint that calls it.
+**Revisit if:** changes wait longer than an hour for their purge.
+
+### Ended rows are deleted once a day
+**Chose:** the first run of each UTC day deletes the rows past their end and purges their tags.
+**Over:** a delete at each read; an alarm per row.
+**Because:** a read already skips an ended row, so the delete only frees space.
+**Revisit if:** a day of ended searches takes too much space.
+
+### The relay's clock and Bowerbird's are separate
+**Chose:** an answer does not say when the relay asked for it. Bowerbird counts a Title's age from its own fetch, however old the relay's row is ([metadata.md](metadata.md#a-relayed-answer-starts-bowerbirds-own-clock)).
+**Over:** sending the row's age, and counting from it.
+**Because:** they are two caches, and each keeps to its own limit. A Title counted from the row's age would come due early and get the same row again.
+**Revisit if:** a source's terms count both together.
+
+### A relay on one server keeps files
+**Chose:** without `store_url`, `FileStore` keeps the same rows in `cache_dir`, and the relay's own hourly timer runs the same feeds and daily delete. It has no edge, so nothing is purged and the position moves on at once.
+**Over:** SQLite in the relay; feeds for the hosted relay alone.
+**Because:** a server's disk lasts, so files are enough. The lifetimes are only safe with the feeds.
+**Revisit if:** someone runs one behind an edge cache that honors `Cache-Control`. Its copies would outlive a change.
 
 ## Keys
 

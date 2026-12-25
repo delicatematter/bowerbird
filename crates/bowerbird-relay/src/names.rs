@@ -25,7 +25,8 @@ impl fmt::Display for UpstreamName {
     }
 }
 
-/// Upstream, path and normalized query: `tmdb /movie/1 a=1&b=2`. Never holds a key.
+/// One question, however it was spelled: an own path and query (`/film/tmdb/1`), or for an answer
+/// passed through the upstream first (`tmdb /movie/1 a=1&b=2`). Never holds a key.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CacheKey(String);
 
@@ -34,8 +35,8 @@ impl CacheKey {
         Self(format!("{upstream} {path} {query}"))
     }
 
-    pub(crate) fn from_stored(raw: String) -> Self {
-        Self(raw)
+    pub(crate) fn own(path_and_query: String) -> Self {
+        Self(path_and_query)
     }
 
     pub fn as_str(&self) -> &str {

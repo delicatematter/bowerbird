@@ -5,7 +5,7 @@ use std::time::Duration;
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper::{Request, Response, StatusCode};
+use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::TcpListener;
@@ -41,7 +41,7 @@ pub async fn serve(
     accept(listener, tls, Some(public), answer, stop, drain).await;
 }
 
-/// The private listener: `/metrics` only.
+/// The private listener: `/metrics`, and `POST /run`, which answers when the feed run ends.
 pub async fn serve_metrics(
     listener: TcpListener,
     relay: Arc<Handler>,
@@ -51,8 +51,15 @@ pub async fn serve_metrics(
     let answer = move |request: Request<Incoming>| {
         let relay = relay.clone();
         async move {
-            if request.uri().path() != "/metrics" {
-                return text(StatusCode::NOT_FOUND, "not found");
+            match (request.method(), request.uri().path()) {
+                (_, "/metrics") => {}
+                (&Method::POST, "/run") => {
+                    return match relay.run().await {
+                        true => text(StatusCode::OK, "ok"),
+                        false => text(StatusCode::BAD_GATEWAY, "not all of it ran"),
+                    };
+                }
+                _ => return text(StatusCode::NOT_FOUND, "not found"),
             }
             let mut response = Response::new(Body::from(relay.metrics_text()));
             response.headers_mut().insert(

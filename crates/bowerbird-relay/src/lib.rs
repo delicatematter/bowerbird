@@ -1,7 +1,7 @@
-//! A cache relay in front of TMDB and TheTVDB. It passes answers through byte for byte.
+//! A cache relay in front of TMDB and TheTVDB. It answers in one format of its own and stores
+//! those answers; the older pass-through paths go byte for byte.
 
 pub mod about;
-pub mod cache;
 pub mod clock;
 pub mod config;
 pub mod connections;
@@ -14,6 +14,7 @@ pub mod names;
 pub mod plaintext;
 pub mod relay;
 pub mod server;
+pub mod store;
 pub mod tls;
 pub mod unsent;
 pub mod upstream;

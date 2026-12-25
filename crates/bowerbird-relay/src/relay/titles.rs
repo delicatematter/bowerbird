@@ -2,9 +2,12 @@
 //! request, built from the upstream's JSON with `bowerbird-upstream` and stored
 //! gzipped. Clients read one format, whichever upstream it came from.
 
+use std::collections::HashMap;
 use std::io::Write as _;
+use std::sync::Mutex;
 use std::time::Duration;
 
+use bowerbird_upstream::metadata_types::date;
 use bowerbird_upstream::metadata_types::metadata::TitleMetadata;
 use bowerbird_upstream::metadata_types::title::Kind;
 use bowerbird_upstream::relay::{self, OWN_FILM_PATHS, OWN_SHOW_PATHS};
@@ -17,13 +20,23 @@ use hyper::body::Bytes;
 use serde::de::DeserializeOwned;
 
 use super::{
-    ERROR_LIFETIME, Handler, How, Outcome, Refused, answer, decode, encode, holds, refused,
+    Answer, ERROR_LIFETIME, Failed, Handler, How, Outcome, Refused, decode, encode, over_budget,
+    refused,
 };
-use crate::cache::{Entry, Meta};
-use crate::encoding::{Unpack, gunzip};
-use crate::metrics::add;
-use crate::names::{CacheKey, UpstreamName};
-use crate::upstream::{Budget, Conditional, FetchError, Share, Upstream};
+use crate::encoding::gunzip;
+use crate::names::CacheKey;
+use crate::store::{Head, Row};
+use crate::upstream::{Share, Upstream};
+
+const DAY: u64 = 86_400;
+const SEARCH_LIFETIME: u64 = DAY;
+/// TMDB's terms allow six months; a change feed ends a row sooner.
+const TITLE_LIFETIME: u64 = 180 * DAY;
+/// A Title out for no longer than [`RECENT_DAYS`], to come, or with no date.
+const RECENT_LIFETIME: u64 = 30 * DAY;
+const RECENT_DAYS: i64 = 30;
+/// Which Title an outside id names.
+const ID_LIFETIME: u64 = 7 * DAY;
 
 /// Pages of one episode order read at most. TheTVDB serves 500 episodes a page; the longest
 /// shows have a few thousand.
@@ -31,15 +44,11 @@ const MAX_PAGES: u32 = 40;
 
 pub const CONTENT_TYPE: &str = "application/json";
 
-/// Whether a stored key is one of these answers.
-pub fn is_own(key: &str) -> bool {
-    key.split(' ')
-        .nth(1)
-        .is_some_and(|path| path.starts_with('@'))
-}
-
-/// Outside ids remembered as the upstream's own at once; past it a new one is not.
-const MAX_IDS: usize = 100_000;
+/// How long the pages of a show that could not be built in time wait to be asked for again.
+/// Shorter than a feed run's overlap (`feeds::OVERLAP`), so no change to them is missed.
+const PAGES_LIFETIME: Duration = Duration::from_secs(300);
+/// What those pages may take in memory.
+const MAX_PAGE_BYTES: usize = 16 << 20;
 
 /// The upstream every show path reads: the mapping is TheTVDB's.
 pub const SHOWS: &str = "tvdb";
@@ -114,23 +123,44 @@ impl Ask {
         Some((SHOWS, show(id, query)))
     }
 
-    /// `@` keeps these apart from the pass-through keys, whose paths start with `/`.
-    fn key(&self, upstream: &UpstreamName) -> CacheKey {
+    /// The path and query it is asked by, in one spelling. A Title's is also its cache tag.
+    pub(super) fn key(&self) -> CacheKey {
         let searched = |path, q: &str, year: &Option<u32>| {
             let year = year.map(|y| format!("&year={y}")).unwrap_or_default();
-            CacheKey::new(upstream, path, &format!("q={}{year}", encode(q.as_bytes())))
+            format!("{path}?q={}{year}", encode(q.as_bytes()))
         };
-        let path = match self {
-            Self::SearchShow { q, year } => return searched("@/search/show", q, year),
-            Self::SearchFilm { q, year } => return searched("@/search/film", q, year),
-            Self::Show(ShowId::Tvdb(id)) => format!("@/show/tvdb/{id}"),
-            Self::Show(ShowId::Tmdb(id)) => format!("@/show/tmdb/{id}"),
-            Self::Show(ShowId::Imdb(id)) => format!("@/show/imdb/{id}"),
-            Self::Film(FilmId::Tmdb(id)) => format!("@/film/tmdb/{id}"),
-            Self::Film(FilmId::Imdb(id)) => format!("@/film/imdb/{id}"),
-        };
-        CacheKey::new(upstream, &path, "")
+        CacheKey::own(match self {
+            Self::SearchShow { q, year } => searched("/search/show", q, year),
+            Self::SearchFilm { q, year } => searched("/search/film", q, year),
+            Self::Show(ShowId::Tvdb(id)) => format!("/show/tvdb/{id}"),
+            Self::Show(ShowId::Tmdb(id)) => format!("/show/tmdb/{id}"),
+            Self::Show(ShowId::Imdb(id)) => format!("/show/imdb/{id}"),
+            Self::Film(FilmId::Tmdb(id)) => format!("/film/tmdb/{id}"),
+            Self::Film(FilmId::Imdb(id)) => format!("/film/imdb/{id}"),
+        })
     }
+}
+
+/// The tag of an answer passed through from `/movie/1`, `/tv/1` or `/series/1` and below.
+pub(super) fn passed_tag(upstream: &str, path: &str) -> Option<String> {
+    let mut parts = path.split('/').skip(1);
+    let (kind, id) = (parts.next()?, digits(parts.next()?)?.parse().ok()?);
+    let ask = match (upstream, kind) {
+        (FILMS, "movie") => Ask::Film(FilmId::Tmdb(id)),
+        (FILMS, "tv") => Ask::Show(ShowId::Tmdb(id)),
+        (SHOWS, "series") => Ask::Show(ShowId::Tvdb(id)),
+        _ => return None,
+    };
+    Some(ask.key().as_str().to_owned())
+}
+
+/// The key of the Title a result names.
+fn tag(title: &TitleMetadata) -> Option<String> {
+    let ask = match title.kind.is_show() {
+        true => Ask::Show(ShowId::Tvdb(title.ids.tvdb_id?)),
+        false => Ask::Film(FilmId::Tmdb(title.ids.tmdb_id?)),
+    };
+    Some(ask.key().as_str().to_owned())
 }
 
 fn not_found(reason: &'static str) -> Refused {
@@ -208,14 +238,45 @@ fn show(id: &str, query: &str) -> Result<Ask, Refused> {
 }
 
 enum Built {
-    Title(Box<TitleMetadata>),
+    Title {
+        title: Box<TitleMetadata>,
+        /// See [`Head`].
+        seasons: Vec<u64>,
+        episodes: Vec<u64>,
+    },
     Titles(Vec<TitleMetadata>),
+}
+
+impl Built {
+    fn film(title: TitleMetadata) -> Self {
+        Self::Title {
+            title: Box::new(title),
+            seasons: Vec::new(),
+            episodes: Vec::new(),
+        }
+    }
+
+    /// Seconds it is kept from `today`, in days since 1970.
+    fn lifetime(&self, today: i64) -> u64 {
+        let Self::Title { title, .. } = self else {
+            return SEARCH_LIFETIME;
+        };
+        let dates = title.parts.iter().map(|part| &part.release_dates);
+        let first = dates
+            .flat_map(|d| [&d.cinema, &d.digital, &d.physical, &d.air])
+            .filter_map(|date| date::days(date.as_deref()?))
+            .min();
+        match first {
+            Some(first) if first + RECENT_DAYS < today => TITLE_LIFETIME,
+            _ => RECENT_LIFETIME,
+        }
+    }
 }
 
 /// The one place the answer format is chosen: JSON, gzipped once.
 fn pack(built: &Built) -> std::io::Result<Vec<u8>> {
     let bytes = match built {
-        Built::Title(title) => relay::encode(title),
+        Built::Title { title, .. } => relay::encode(title),
         Built::Titles(titles) => relay::encode_search(titles),
     }
     .map_err(std::io::Error::other)?;
@@ -239,19 +300,54 @@ struct Build {
     end: Duration,
     steps: u32,
     turn: Option<tokio::sync::OwnedMutexGuard<()>>,
+    /// When the first of its pages was asked for.
+    asked_at: Duration,
+    /// Its pages in [`Unfinished`].
+    pages: Vec<CacheKey>,
 }
 
-/// A failed call, and whether it would fail the same way again at once.
-struct Failed {
-    refusal: Refused,
-    remember: bool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Call {
+    Search,
+    Lookup,
+    /// One of a show's many pages, kept until the show is built.
+    Page,
 }
 
-impl From<Refused> for Failed {
-    fn from(refusal: Refused) -> Self {
-        Self {
-            refusal,
-            remember: false,
+/// The pages of shows not built yet, as the upstream sent them.
+#[derive(Default)]
+pub(super) struct Unfinished(Mutex<HashMap<CacheKey, KeptPage>>);
+
+#[derive(Clone)]
+struct KeptPage {
+    body: Bytes,
+    gzip: bool,
+    asked_at: Duration,
+}
+
+impl Unfinished {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<CacheKey, KeptPage>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn get(&self, key: &CacheKey, now: Duration) -> Option<KeptPage> {
+        let mut pages = self.lock();
+        pages.retain(|_, page| now < page.asked_at + PAGES_LIFETIME);
+        pages.get(key).cloned()
+    }
+
+    fn keep(&self, key: CacheKey, page: KeptPage) {
+        let mut pages = self.lock();
+        let held: usize = pages.values().map(|page| page.body.len()).sum();
+        if held + page.body.len() <= MAX_PAGE_BYTES {
+            pages.insert(key, page);
+        }
+    }
+
+    fn forget(&self, keys: &[CacheKey]) {
+        let mut pages = self.lock();
+        for key in keys {
+            pages.remove(key);
         }
     }
 }
@@ -263,126 +359,99 @@ fn unfinished(wait: Duration) -> Failed {
 
 impl Handler {
     pub(super) async fn title(&self, ask: &Ask, upstream: &Upstream) -> Outcome {
-        let key = ask.key(&upstream.name);
-        // An outside id serves the answer kept under the upstream's own: one copy per title.
-        if let Some(own) = self.known(&key) {
-            return Box::pin(self.title(&own, upstream)).await;
-        }
-        if let Some(entry) = self.fresh(&key, upstream).await {
-            return answer(entry, How::Hit);
-        }
+        let key = ask.key();
         self.flights
             .share(&key, || self.assemble(&key, ask, upstream))
             .await
     }
 
     async fn assemble(&self, key: &CacheKey, ask: &Ask, upstream: &Upstream) -> Outcome {
-        if let Some(entry) = self.fresh(key, upstream).await {
-            return answer(entry, How::Hit);
-        }
         let now = self.deps.clock.now();
-        let fallback = self.stale(key, upstream).await.filter(|e| {
-            now.as_secs()
-                < e.meta
-                    .fresh_until
-                    .saturating_add(upstream.max_stale.as_secs())
-        });
-        let serve = |refusal: Refused| {
-            fallback
-                .clone()
-                .map_or(Outcome::Refused(refusal), |entry| answer(entry, How::Stale))
-        };
-        if let Some(refusal) = self.remembered(key, now) {
-            return serve(refusal);
+        if let Some(outcome) = self.remembered(key, now) {
+            return outcome;
+        }
+        if let Some(row) = self.read_row(key).await {
+            let Some(names) = &row.head.names else {
+                let until = Some(row.head.expires_at);
+                return built_answer(How::Hit, row, until);
+            };
+            if let Some((_, Ok(own))) = Ask::parse(names, None) {
+                let until = Some(row.head.expires_at);
+                return self.through(key, &own, until, upstream).await;
+            }
         }
         if let Some((_, wait)) = self.cap() {
-            return serve(refused(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "egress_soft_cap",
-                Some(wait),
-            ));
+            let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+            return Outcome::Refused(refused(unavailable, "egress_soft_cap", Some(wait)));
         }
-        // A second to pack and send the answer.
-        let end = now + self.request_timeout.saturating_sub(Duration::from_secs(1));
         let mut build = Build {
-            end,
+            // A second to pack and send the answer.
+            end: now + self.request_timeout.saturating_sub(Duration::from_secs(1)),
             steps: 0,
             turn: None,
+            asked_at: now,
+            pages: Vec::new(),
         };
         let build = &mut build;
-        let built = match ask {
-            Ask::SearchShow { q, year } => self.search_shows(build, upstream, q, *year).await,
-            Ask::Show(ShowId::Tvdb(id)) => self.show(build, upstream, *id).await,
-            Ask::SearchFilm { q, year } => self.search_films(build, upstream, q, *year).await,
-            Ask::Film(FilmId::Tmdb(id)) => self.film(build, upstream, *id).await,
-            Ask::Show(ShowId::Tmdb(id)) => {
-                let found = self.tvdb_id(build, upstream, &id.to_string()).await;
-                return self.through(key, upstream, found, &serve).await;
-            }
-            Ask::Show(ShowId::Imdb(id)) => {
-                let found = self.tvdb_id(build, upstream, id).await;
-                return self.through(key, upstream, found, &serve).await;
-            }
-            Ask::Film(FilmId::Imdb(id)) => {
-                let found = self.tmdb_film_id(build, upstream, id).await;
-                return self.through(key, upstream, found, &serve).await;
+        let found = match ask {
+            Ask::Show(ShowId::Tmdb(id)) => self.tvdb_id(build, upstream, &id.to_string()).await,
+            Ask::Show(ShowId::Imdb(id)) => self.tvdb_id(build, upstream, id).await,
+            Ask::Film(FilmId::Imdb(id)) => self.tmdb_film_id(build, upstream, id).await,
+            _ => {
+                let built = match ask {
+                    Ask::SearchShow { q, year } => {
+                        self.search_shows(build, upstream, q, *year).await
+                    }
+                    Ask::SearchFilm { q, year } => {
+                        self.search_films(build, upstream, q, *year).await
+                    }
+                    Ask::Show(ShowId::Tvdb(id)) => self.show(build, upstream, *id).await,
+                    Ask::Film(FilmId::Tmdb(id)) => self.film(build, upstream, *id).await,
+                    // Matched above.
+                    Ask::Show(_) | Ask::Film(_) => Ok(None),
+                };
+                return match built {
+                    Ok(Some(built)) => self.keep_built(key, build, built).await,
+                    Ok(None) => self.keep_not_found(key),
+                    Err(failed) => self.fail(key, failed),
+                };
             }
         };
-        match built {
-            Ok(Some(built)) => self
-                .keep_built(key, upstream, built)
-                .await
-                .unwrap_or_else(&serve),
-            Ok(None) => self.keep_not_found(key, upstream).await,
-            Err(failed) => {
-                if failed.remember {
-                    self.remember(key, &failed.refusal, now);
-                }
-                serve(failed.refusal)
-            }
-        }
+        let own = match found {
+            Ok(Some(own)) => own,
+            Ok(None) => return self.keep_not_found(key),
+            Err(failed) => return self.fail(key, failed),
+        };
+        let asked_at = build.asked_at.as_secs();
+        let head = Head {
+            key: key.as_str().to_owned(),
+            tags: vec![key.as_str().to_owned()],
+            asked_at,
+            expires_at: asked_at + ID_LIFETIME,
+            names: Some(own.key().as_str().to_owned()),
+            seasons: Vec::new(),
+            episodes: Vec::new(),
+            size: 0,
+        };
+        let body = Bytes::new();
+        let until = self.write_row(Row { head, body }).await;
+        self.through(key, &own, until, upstream).await
     }
 
-    /// A title by an outside id, once `found` names it by the upstream's own id.
+    /// The Title an outside id names, kept no longer than the id's own row.
     async fn through(
         &self,
         key: &CacheKey,
+        own: &Ask,
+        until: Option<u64>,
         upstream: &Upstream,
-        found: Result<Option<Ask>, Failed>,
-        serve: &(dyn Fn(Refused) -> Outcome + Sync),
     ) -> Outcome {
-        let own = match found {
-            Ok(Some(own)) => own,
-            Ok(None) => return self.keep_not_found(key, upstream).await,
-            Err(failed) => {
-                if failed.remember {
-                    self.remember(key, &failed.refusal, self.deps.clock.now());
-                }
-                return serve(failed.refusal);
-            }
-        };
-        self.know(key, &own, upstream);
-        Box::pin(self.title(&own, upstream)).await
-    }
-
-    fn known(&self, key: &CacheKey) -> Option<Ask> {
-        let now = self.deps.clock.now();
-        let ids = self.ids.lock().unwrap_or_else(|p| p.into_inner());
-        ids.get(key)
-            .filter(|(_, until)| now < *until)
-            .map(|(own, _)| own.clone())
-    }
-
-    /// Kept as long as an answer: an id moves between records rarely.
-    fn know(&self, key: &CacheKey, own: &Ask, upstream: &Upstream) {
-        let now = self.deps.clock.now();
-        let mut ids = self.ids.lock().unwrap_or_else(|p| p.into_inner());
-        if ids.len() >= MAX_IDS {
-            ids.retain(|_, (_, until)| now < *until);
+        let mut outcome = Box::pin(self.title(own, upstream)).await;
+        if let Outcome::Answer(answer) = &mut outcome {
+            answer.keep_until = answer.keep_until.zip(until).map(|(a, b)| a.min(b));
+            answer.tags.push(key.as_str().to_owned());
         }
-        if ids.len() < MAX_IDS {
-            ids.insert(key.clone(), (own.clone(), now + upstream.lifetime()));
-        }
+        outcome
     }
 
     async fn tvdb_id(
@@ -397,7 +466,7 @@ impl Handler {
                 upstream,
                 &format!("/search/remoteid/{remote}"),
                 "",
-                false,
+                Call::Lookup,
             )
             .await?;
         Ok(found
@@ -420,7 +489,7 @@ impl Handler {
                 upstream,
                 &format!("/find/{imdb}"),
                 "external_source=imdb_id",
-                false,
+                Call::Lookup,
             )
             .await?;
         Ok(found
@@ -438,7 +507,7 @@ impl Handler {
         let year = year.map(|y| format!("&year={y}")).unwrap_or_default();
         let query = format!("query={}{year}", encode(q.as_bytes()));
         let found: Option<SearchResponse<tmdb::SearchResult>> = self
-            .call(build, upstream, "/search/movie", &query, true)
+            .call(build, upstream, "/search/movie", &query, Call::Search)
             .await?;
         let titles = found
             .map(|found| found.results)
@@ -461,10 +530,10 @@ impl Handler {
                 upstream,
                 &format!("/movie/{id}"),
                 FILM_APPENDS,
-                false,
+                Call::Lookup,
             )
             .await?;
-        Ok(film.map(|film| Built::Title(Box::new(with_poster_url(film.into_metadata())))))
+        Ok(film.map(|film| Built::film(with_poster_url(film.into_metadata()))))
     }
 
     async fn search_shows(
@@ -476,8 +545,9 @@ impl Handler {
     ) -> Result<Option<Built>, Failed> {
         let year = year.map(|y| format!("&year={y}")).unwrap_or_default();
         let query = format!("query={}&type=series{year}", encode(q.as_bytes()));
-        let found: Option<Page<Option<Vec<SearchResult>>>> =
-            self.call(build, upstream, "/search", &query, true).await?;
+        let found: Option<Page<Option<Vec<SearchResult>>>> = self
+            .call(build, upstream, "/search", &query, Call::Search)
+            .await?;
         let titles = found
             .and_then(|page| page.data)
             .unwrap_or_default()
@@ -500,7 +570,7 @@ impl Handler {
                 upstream,
                 &format!("/series/{id}/extended"),
                 "meta=translations&short=true",
-                false,
+                Call::Page,
             )
             .await?;
         let Some(series) = series else {
@@ -519,8 +589,16 @@ impl Handler {
             let path = format!("/series/{id}/episodes/{}", season_type(order));
             orders.push((order, self.episodes(build, upstream, &path).await?));
         }
-        let title = series.into_metadata(Kind::Show, aired, orders);
-        Ok(Some(Built::Title(Box::new(title))))
+        let seasons = series.seasons.iter().filter_map(|s| s.id).collect();
+        let listed = aired.iter().chain(orders.iter().flat_map(|(_, e)| e));
+        let mut episodes: Vec<u64> = listed.map(|episode| episode.id).collect();
+        episodes.sort_unstable();
+        episodes.dedup();
+        Ok(Some(Built::Title {
+            title: Box::new(series.into_metadata(Kind::Show, aired, orders)),
+            seasons,
+            episodes,
+        }))
     }
 
     async fn episodes(
@@ -532,7 +610,7 @@ impl Handler {
         let mut episodes = Vec::new();
         for page in 0..MAX_PAGES {
             let answer: Option<Page<EpisodePage>> = self
-                .call(build, upstream, path, &format!("page={page}"), false)
+                .call(build, upstream, path, &format!("page={page}"), Call::Page)
                 .await?;
             let Some(answer) = answer else {
                 return Ok(episodes);
@@ -557,28 +635,31 @@ impl Handler {
         upstream: &Upstream,
         path: &str,
         query: &str,
-        search: bool,
+        call: Call,
     ) -> Result<Option<T>, Failed> {
-        // Kept under the pass-through key, so a build that fails or a later one reads a
-        // page once. Search results are kept only as the built answer.
-        let kept = (!search).then(|| CacheKey::new(&upstream.name, path, query));
-        if let Some(entry) = match &kept {
-            Some(key) => self.fresh(key, upstream).await,
-            None => None,
-        } {
-            build.steps += 1;
-            let encoded = entry.meta.content_encoding.is_some();
-            let body = self.unpacked(encoded, entry.body).await?;
-            return self.parsed(upstream, body).await.map(Some);
-        }
+        let key = (call == Call::Page).then(|| CacheKey::new(&upstream.name, path, query));
         let first = build.steps == 0;
+        build.steps += 1;
+        if let Some(key) = &key {
+            build.pages.push(key.clone());
+            if let Some(page) = self.unfinished.get(key, self.deps.clock.now()) {
+                build.asked_at = build.asked_at.min(page.asked_at);
+                let body = match page.gzip {
+                    true => gunzip(page.body, self.max_body).await.ok(),
+                    false => Some(page.body),
+                };
+                // It unpacked when it was kept.
+                let body = body.unwrap_or_default();
+                return self.parsed(upstream, body).await.map(Some);
+            }
+        }
         if !first && build.turn.is_none() {
             build.turn = Some(upstream.queue.clone().lock_owned().await);
         }
-        let share = match (search, first) {
-            (true, _) => Some(Share::Search),
-            (false, true) => None,
-            (false, false) => Some(Share::Build),
+        let share = match (call, first) {
+            (Call::Search, _) => Some(Share::Search),
+            (_, true) => None,
+            (_, false) => Some(Share::Build),
         };
         loop {
             let now = self.deps.clock.now();
@@ -589,55 +670,16 @@ impl Handler {
             let Err((budget, wait)) = upstream.admit(share, now) else {
                 break;
             };
-            if !first {
-                if late(wait) {
-                    return Err(unfinished(wait.max(Duration::from_secs(1))));
-                }
-                self.deps.clock.sleep(wait).await;
-                continue;
+            if first {
+                return Err(over_budget((budget, wait)).into());
             }
-            let reason = match budget {
-                Budget::Search => "search_budget",
-                Budget::All => "upstream_budget",
-            };
-            return Err(refused(StatusCode::SERVICE_UNAVAILABLE, reason, Some(wait)).into());
+            if late(wait) {
+                return Err(unfinished(wait.max(Duration::from_secs(1))));
+            }
+            self.deps.clock.sleep(wait).await;
         }
-        build.steps += 1;
-        let now = self.deps.clock.now();
-        let counters = self.metrics.of(Some(&upstream.name));
-        let on_call = || add(&counters.upstream_calls, 1);
-        let on_bytes = |bytes| self.egress.add(bytes, self.deps.clock.now());
-        let fetched = upstream
-            .fetch(
-                path,
-                query,
-                &Conditional::default(),
-                now,
-                &on_call,
-                &on_bytes,
-            )
-            .await;
-        let fetched = match fetched {
-            Ok(fetched) => fetched,
-            Err(e) => {
-                self.deps
-                    .log
-                    .line(&format!("upstream {}: {e}", upstream.name));
-                let remember = matches!(
-                    e,
-                    FetchError::Timeout | FetchError::TooLarge(_) | FetchError::Unreachable(_)
-                );
-                let (status, reason) = match e {
-                    FetchError::Timeout => (StatusCode::GATEWAY_TIMEOUT, "upstream_timeout"),
-                    FetchError::TooLarge(_) => (StatusCode::BAD_GATEWAY, "too_large"),
-                    _ => (StatusCode::BAD_GATEWAY, "upstream_error"),
-                };
-                return Err(Failed {
-                    refusal: refused(status, reason, None),
-                    remember,
-                });
-            }
-        };
+        let asked_at = self.deps.clock.now();
+        let (fetched, body) = self.ask(upstream, path, query).await?;
         if fetched.status == 404 {
             return Ok(None);
         }
@@ -648,49 +690,18 @@ impl Handler {
             ));
             return Err(refused(StatusCode::BAD_GATEWAY, "upstream_error", None).into());
         }
-        let encoded = fetched.content_encoding.is_some();
-        let body = self.unpacked(encoded, fetched.body.clone()).await?;
-        // As on the pass-through paths: the kept page may be served there.
-        if upstream.secrets().await.iter().any(|s| holds(&body, s)) {
-            self.deps.log.line(&format!(
-                "upstream {}: an answer carried the key and was refused",
-                upstream.name
-            ));
-            return Err(refused(StatusCode::BAD_GATEWAY, "key_in_answer", None).into());
-        }
-        if let Some(key) = kept {
-            let mut entry = self.entry(
-                &key,
-                upstream.lifetime(),
-                fetched.status,
-                "",
-                fetched.content_encoding.as_deref(),
-                fetched.body,
-            );
-            // As the pass-through stores it, so it can revalidate it there.
-            entry.meta.content_type = fetched.content_type;
-            entry.meta.etag = fetched.etag;
-            entry.meta.last_modified = fetched.last_modified;
-            self.store_entry(&entry).await;
+        if let Some(key) = key {
+            let page = KeptPage {
+                body: fetched.body,
+                gzip: fetched.content_encoding.is_some(),
+                asked_at,
+            };
+            self.unfinished.keep(key, page);
         }
         self.parsed(upstream, body).await.map(Some)
     }
 
-    async fn unpacked(&self, encoded: bool, body: Bytes) -> Result<Bytes, Failed> {
-        let body = match encoded {
-            true => gunzip(body, self.max_body).await,
-            false => Ok(body),
-        };
-        body.map_err(|e| match e {
-            Unpack::TooLarge => Failed {
-                refusal: refused(StatusCode::BAD_GATEWAY, "too_large", None),
-                remember: true,
-            },
-            Unpack::Damaged => refused(StatusCode::BAD_GATEWAY, "upstream_error", None).into(),
-        })
-    }
-
-    async fn parsed<T: DeserializeOwned + Send + 'static>(
+    pub(super) async fn parsed<T: DeserializeOwned + Send + 'static>(
         &self,
         upstream: &Upstream,
         body: Bytes,
@@ -708,63 +719,72 @@ impl Handler {
         })
     }
 
-    async fn keep_built(
-        &self,
-        key: &CacheKey,
-        upstream: &Upstream,
-        built: Built,
-    ) -> Result<Outcome, Refused> {
-        let body = tokio::task::spawn_blocking(move || pack(&built))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .ok_or_else(|| refused(StatusCode::INTERNAL_SERVER_ERROR, "encoding", None))?;
-        let entry = self.entry(
-            key,
-            upstream.lifetime(),
-            200,
-            CONTENT_TYPE,
-            Some("gzip"),
-            Bytes::from(body),
-        );
-        self.store_entry(&entry).await;
-        Ok(answer(entry, How::Miss))
-    }
-
-    /// Kept as briefly as an upstream error, so a missing id cannot hammer the upstream.
-    async fn keep_not_found(&self, key: &CacheKey, upstream: &Upstream) -> Outcome {
-        let body = Bytes::from_static(br#"{"error":"not_found"}"#);
-        let lifetime = ERROR_LIFETIME.min(upstream.lifetime());
-        let entry = self.entry(key, lifetime, 404, "application/json", None, body);
-        self.store_entry(&entry).await;
-        answer(entry, How::Miss)
-    }
-
-    fn entry(
-        &self,
-        key: &CacheKey,
-        lifetime: Duration,
-        status: u16,
-        content_type: &str,
-        content_encoding: Option<&str>,
-        body: Bytes,
-    ) -> Entry {
-        let secs = self.deps.clock.now().as_secs();
-        Entry {
-            meta: Meta {
+    async fn keep_built(&self, key: &CacheKey, build: &Build, built: Built) -> Outcome {
+        self.unfinished.forget(&build.pages);
+        let asked_at = build.asked_at.as_secs();
+        let today = i64::try_from(asked_at / DAY).unwrap_or(i64::MAX);
+        let expires_at = asked_at + built.lifetime(today);
+        let packed = tokio::task::spawn_blocking(move || pack(&built).map(|body| (body, built)));
+        let Some((body, built)) = packed.await.ok().and_then(Result::ok) else {
+            let failed = StatusCode::INTERNAL_SERVER_ERROR;
+            return Outcome::Refused(refused(failed, "encoding", None));
+        };
+        let (tags, seasons, episodes) = match built {
+            Built::Title {
+                seasons, episodes, ..
+            } => (vec![key.as_str().to_owned()], seasons, episodes),
+            Built::Titles(titles) => {
+                let tags = titles.iter().filter_map(tag).collect();
+                (tags, Vec::new(), Vec::new())
+            }
+        };
+        let row = Row {
+            head: Head {
                 key: key.as_str().to_owned(),
-                status,
-                content_type: Some(content_type.to_owned()),
-                content_encoding: content_encoding.map(str::to_owned),
-                etag: None,
-                last_modified: None,
-                stored_at: secs,
-                fresh_until: secs + lifetime.as_secs(),
+                tags,
+                asked_at,
+                expires_at,
+                names: None,
+                seasons,
+                episodes,
                 size: u64::try_from(body.len()).unwrap_or(u64::MAX),
             },
-            body,
-        }
+            body: Bytes::from(body),
+        };
+        let until = self.write_row(row.clone()).await;
+        built_answer(How::Miss, row, until)
     }
+
+    fn keep_not_found(&self, key: &CacheKey) -> Outcome {
+        let mut answer = Answer {
+            how: How::Hit,
+            status: 404,
+            content_type: Some(CONTENT_TYPE.to_owned()),
+            gzip: false,
+            etag: None,
+            last_modified: None,
+            body: Bytes::from_static(br#"{"error":"not_found"}"#),
+            keep_until: None,
+            tags: Vec::new(),
+        };
+        self.remember(key, Outcome::Answer(answer.clone()), ERROR_LIFETIME);
+        answer.how = How::Miss;
+        Outcome::Answer(answer)
+    }
+}
+
+fn built_answer(how: How, row: Row, keep_until: Option<u64>) -> Outcome {
+    Outcome::Answer(Answer {
+        how,
+        status: 200,
+        content_type: Some(CONTENT_TYPE.to_owned()),
+        gzip: true,
+        etag: None,
+        last_modified: None,
+        body: row.body,
+        keep_until,
+        tags: row.head.tags,
+    })
 }
 
 #[cfg(test)]
@@ -883,9 +903,8 @@ mod tests {
 
     #[test]
     fn spellings_of_one_search_share_a_key() {
-        let name = UpstreamName::parse("tvdb").unwrap();
         let key = |query| match Ask::parse("/search/show", Some(query)) {
-            Some((_, Ok(ask))) => ask.key(&name),
+            Some((_, Ok(ask))) => ask.key(),
             _ => panic!("{query}"),
         };
         assert_eq!(

@@ -1,24 +1,50 @@
-import { DurableObject } from "cloudflare:workers";
-import { IDLE_MS, OneContainer, PORT, type Keys } from "./container.ts";
-import type { Env as Forward } from "./forward.ts";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { Answers, type Purge } from "./answers.ts";
+import { IDLE_MS, METRICS_PORT, OneContainer, PORT, STORE_HOST, type Keys } from "./container.ts";
+import { forward, INSTANCE } from "./forward.ts";
 import { forwarded, Installs } from "./installs.ts";
+import { PURGE_MS, round } from "./rounds.ts";
 
-export { default } from "./forward.ts";
+type Env = Keys & { RELAY: DurableObjectNamespace<Relay> };
 
-type Env = Forward & Keys;
+export default class extends WorkerEntrypoint<Env> {
+  fetch(request: Request): Promise<Response> {
+    return forward(request, this.env);
+  }
+
+  /** Here, not in the Durable Object: a purge reaches only the copies of the entrypoint that calls it. */
+  purge(options: Parameters<Purge>[0]): ReturnType<Purge> {
+    return this.ctx.cache.purge(options);
+  }
+}
+
+/** `http://store.relay` as the container sees it. No address outside the container reaches it. */
+export class RelayStore extends WorkerEntrypoint<Env> {
+  async fetch(request: Request): Promise<Response> {
+    return this.env.RELAY.getByName(INSTANCE).store(new URL(request.url).pathname, await request.arrayBuffer());
+  }
+}
 
 export class Relay extends DurableObject<Env> {
   readonly #one: OneContainer;
   readonly #installs: Installs;
+  readonly #answers: Answers;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.#installs = new Installs(ctx.storage.sql, Date.now());
-    this.#one = new OneContainer(ctx.container, ctx.storage.kv, { TMDB_TOKEN: env.TMDB_TOKEN, TVDB_KEY: env.TVDB_KEY });
-    // A Durable Object restarted by a deploy starts without the timeout.
-    if (ctx.container.running) {
-      void ctx.blockConcurrencyWhile(() => ctx.container.setInactivityTimeout(IDLE_MS));
-    }
+    this.#answers = new Answers(ctx.storage.sql);
+    const reachStore = () => ctx.container.interceptOutboundHttp(STORE_HOST, ctx.exports.RelayStore);
+    this.#one = new OneContainer(ctx.container, ctx.storage.kv, { TMDB_TOKEN: env.TMDB_TOKEN, TVDB_KEY: env.TVDB_KEY }, reachStore);
+    void ctx.blockConcurrencyWhile(async () => {
+      // A Durable Object restarted by a deploy starts without the timeout, and the container
+      // still reaches the store through the Worker before it.
+      if (ctx.container.running) {
+        await ctx.container.setInactivityTimeout(IDLE_MS);
+        await reachStore();
+      }
+      if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + PURGE_MS);
+    });
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -35,5 +61,23 @@ export class Relay extends DurableObject<Env> {
       }
     }
     return answer;
+  }
+
+  store(path: string, body: ArrayBuffer): Response {
+    return this.#answers.answer(path, body);
+  }
+
+  async alarm(): Promise<void> {
+    const purge: Purge = (options) => this.ctx.exports.default.purge(options);
+    const next = await round(this.#answers, this.ctx.storage.kv, purge, () => this.#run(), Date.now);
+    await this.ctx.storage.setAlarm(next);
+  }
+
+  /** Wakes the container, which holds the source keys, to read the change feeds. */
+  async #run(): Promise<void> {
+    await this.#one.running();
+    const ran = await this.ctx.container.getTcpPort(METRICS_PORT).fetch("http://relay/run", { method: "POST" });
+    // The relay's own log says what failed; the next run reads it again.
+    if (!ran.ok) console.error("the feed run answered", ran.status, await ran.text());
   }
 }

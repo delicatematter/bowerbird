@@ -4,7 +4,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/relay-answer-dark.svg">
-  <img src="../../docs/diagrams/relay-answer-light.svg" alt="A request passes three checks: a Bowerbird version that is new enough, traffic under the hard cap, and an allowed path. Each failure is refused, with 426, 503 or 404. A fresh cached copy is then sent with no upstream call. Otherwise the relay checks its soft caps and upstream budget, asks TMDB or TheTVDB, stores the answer and sends it. When the budget is spent or the upstream fails, an old copy is sent if there is one, else 502, 503 or 504.">
+  <img src="../../docs/diagrams/relay-answer-light.svg" alt="A request passes three checks: a Bowerbird version that is new enough, traffic under the hard cap, and an allowed path. Each failure is refused, with 426, 503 or 404. A stored answer is then sent with no upstream call. Otherwise the relay checks its soft caps and upstream budget, asks TMDB or TheTVDB, builds one answer, stores it and sends it with how long to keep it. When the budget is spent the request is refused with 503, and when the source fails with 502 or 504.">
 </picture>
 
 It serves two kinds of path:
@@ -88,12 +88,12 @@ The relay refuses nobody by network address. An attacker has as many addresses a
 
 What a flood can do until that service stops it:
 
-- **Lookups with random ids** miss the cache every time and spend the upstream budget. Other clients then get old answers or 503.
+- **Lookups with random ids** miss the cache every time and spend the upstream budget. Other clients then get 503 for what is not stored.
 - **Many readers that never read** fill the limit on unread answers for up to `request_timeout_secs`. New answers are 503 meanwhile.
 - **Many silent connections** fill the connection limit for up to 20 seconds each. New connections are closed meanwhile.
 - **Plain volume** spends the day's and the month's traffic toward their caps.
 
-An edge cache in front is safe: refusals and errors carry `no-store`, and answers vary on `User-Agent`, so a client below `min_version` never gets a newer one's copy.
+An edge cache in front never mixes clients up: refusals and errors carry `no-store`, and answers vary on `User-Agent`, so a client below `min_version` never gets a newer one's copy. But it keeps a title for up to 180 days, and your relay purges nothing there when the title changes. Set a short limit in the edge cache, or purge by the `Cache-Tag` header.
 
 ## Config
 
@@ -102,16 +102,17 @@ An edge cache in front is safe: refusals and errors carry `no-store`, and answer
 | Key | Meaning |
 | --- | --- |
 | `listen` | Public address: the upstreams, `/about`, `/health`. |
-| `metrics_listen` | Private address: `/metrics`. |
-| `cache_dir` | Cache entries and the traffic count. |
-| `cache_max_bytes` | Cache size on disk. Default 1 GiB. The least recently used entries go first, also past 100,000 entries. |
+| `metrics_listen` | Private address: `/metrics`, and `POST /run`, which reads the change feeds now. |
+| `cache_dir` | The stored answers and the traffic count. |
+| `cache_max_bytes` | Size of the stored answers in `cache_dir`. Default 1 GiB. The least recently used go first, also past 100,000 answers. |
+| `store_url` | Only for the hosted relay: where its Durable Object takes the answers, in place of `cache_dir`. Leave it out. |
 | `max_body_bytes` | Largest upstream answer, compressed or not. Default 8 MiB. A larger one is refused with 502. |
 | `request_timeout_secs` | Longest a client waits for an answer, and the longest it may take to read one. Default 30. |
 | `failure_memory_secs` | How long a too-large answer, an upstream timeout or an unreachable upstream is answered from memory. Default 60; 0 remembers nothing. |
 | `min_version` | Lowest Bowerbird version served, `MAJOR.MINOR.PATCH`. Required. |
 | `keep_secs` | How long a client may keep `/about`. Default 3,600. |
 | `[pace]` | `per_second`, `burst`, `per_day`: the pace a client is asked to keep, served at `/about` and not enforced. Default 2, 20 and 50,000, so a first import of 20,000 films finishes in a day. |
-| `monthly_egress_soft_bytes` | Past it, answers come from the cache only: a miss gets an old answer or 503. |
+| `monthly_egress_soft_bytes` | Past it, only stored answers are sent. The rest is 503. |
 | `monthly_egress_hard_bytes` | Past it, everything but `/health` and `/about` is 503 until the month ends. |
 | `daily_egress_soft_bytes` | Like the monthly soft cap, until 00:00 UTC, so an early flood cannot spend the month. |
 | `[tls]` | `cert_file` and `key_file`, PEM. Without it, plain HTTP. |
@@ -129,11 +130,11 @@ Each `[[upstream]]`:
 | `key_file` | The file the key is read from at start. |
 | `attach` | How the key is sent: `{ mode = "bearer" }` for TMDB's v4 token, or `{ mode = "login", path = "/login", pin_file = "..." }` for TheTVDB. A key never goes in a URL. |
 | `paths` | The allowed paths, each `{ prefix, query, values, search }`; see below. |
-| `lifetime_secs` | How long an answer is fresh. TMDB's is at most 180 days whatever the config says. |
-| `max_stale_secs` | How long past its lifetime an old answer may stand in when the upstream cannot be asked. Default 7 days. |
 | `calls_per_second`, `burst` | The upstream budget. The relay never sends more. |
 | `timeout_secs` | Upstream timeout. Default 10. |
 | `attribution`, `terms`, `link` | Served at `/about` for clients to show. |
+
+`lifetime_secs` and `max_stale_secs` from an older config do nothing. The relay starts with them and logs a line that says to remove them.
 
 **Paths.** The longest `prefix` a path falls under decides which `query` names pass. `values` lists the allowed comma-separated items for a name; `season/*` takes digits in place of `*`. `search = true` marks free-text searches. Anything not listed, or a name given twice, is 404 with no upstream call. Only GET passes.
 
@@ -152,34 +153,46 @@ Each `[[upstream]]`:
 
 - **Format:** JSON of `TitleMetadata`, or a list of `SearchRow`, both from `bowerbird_upstream::metadata_types`. It is compressed once, when stored. A client that does not take gzip gets plain bytes. An episode holds no overview.
 - **Search text:** at most 200 characters. It is lowercased, its runs of spaces become one, and its ends are trimmed. That form is the cache key and what goes upstream.
-- **Outside ids:** the relay remembers which own id an IMDb or TMDB id names, for as long as an answer lasts and for at most 100,000 of them.
+- **Outside ids:** the relay remembers which own id an IMDb or TMDB id names for 7 days.
 - **Posters:** a whole URL. A TMDB poster gets the prefix `https://image.tmdb.org/t/p/w342`.
-- **Unknown title:** 404 `not_found`, kept 5 minutes.
+- **Unknown title:** 404 `not_found`, kept 5 minutes in memory.
 
 A long show can take up to 281 upstream calls. Such a build keeps to these rules:
 
 - Its first call is refused at once when the budget is empty. Later ones wait for the budget, and builds take turns, one at a time per upstream.
-- When it could not end in time, it is refused with 503 `unfinished` and a `Retry-After`. The pages read so far are kept, so asking again goes on from there.
+- When it could not end in time, it is refused with 503 `unfinished` and a `Retry-After`. The pages read so far are kept in memory for 5 minutes, so asking again goes on from there.
 - Clients asking for one title at once share one build.
 
 ## How it answers
 
-**`/about`** lists each upstream's attribution, terms, link, path rules and sign-in path, then `serves` (which upstream films and shows come from), `pace`, `min_version`, `keep_secs` and the relay's `version` ([release.md](../../docs/release.md)). The path rules are the ones the router uses; an own-format path is marked `"root": true`.
+**`/about`** lists each upstream's attribution, terms, link, path rules and sign-in path, then `serves` (which upstream films and shows come from), `pace`, `min_version`, `keep_secs` and the relay's `version` ([release.md](../../docs/release.md)). The path rules are the ones the router uses; an own-format path is marked `"root": true`. `feeds` gives each change feed's position (`through`) and last run (`ran_at`). `counts` gives each upstream's requests, hits and upstream calls since the relay started.
 
 **The client's version** is read from `User-Agent: bowerbird/MAJOR.MINOR.PATCH`. A suffix such as `-rc` orders with its release. A lower version than `min_version`, or none, gets 426 before any upstream call.
 
 **A pass-through client** swaps its base address: `https://api.themoviedb.org/3` becomes `http://relay:8080/tmdb`, and `https://api4.thetvdb.com/v4` becomes `http://relay:8080/tvdb`. Its own `api_key` and headers are dropped. A TheTVDB client may keep its `POST /login`: the relay answers with a placeholder token and signs in upstream itself.
 
-**The cache**
+**What a relay keeps, and for how long**
+
+| Answer | Kept |
+| --- | --- |
+| A film or show first out more than 30 days ago | 180 days |
+| A newer or upcoming one, or one with no date | 30 days |
+| A search | 24 hours |
+| Which film or show an IMDb or TMDB id names | 7 days |
+| Not found, or another error from the upstream | 5 minutes, in memory |
+| A pass-through answer | Not kept. `Cache-Control` lets a client or an edge cache keep it 24 hours. |
+
+`Cache-Control` says how long the stored answer has left. `Cache-Tag` names each title in the answer.
+
+**Changes.** Once an hour the relay reads what changed at TMDB and TheTVDB. It deletes the stored answers for those titles, and the next request asks again. TMDB does not report a new rating, so a film's rating is as old as its stored answer. When the relay was off for 12 days or more (TMDB) or 89 (TheTVDB), it cannot read all it missed, and every stored answer ends within a day. Once a day it deletes what has ended.
+
+**Misses**
 
 | Case | What happens |
 | --- | --- |
-| A fresh copy | Sent from disk, with no upstream call. `Cache-Control` says how long the client may keep it. |
-| An expired copy | Asked again with `If-None-Match` or `If-Modified-Since` when the upstream gave a validator. |
-| Many clients miss one entry | One upstream call serves them all. |
-| The budget or a soft cap is spent | An old copy within `max_stale_secs`, else 503 with `Retry-After`. |
-| The upstream fails | An old copy, else a refusal. |
-| The upstream answers an error | Kept 5 minutes, so a missing id cannot be used to flood it. |
+| Many clients miss one answer | One build serves them all. |
+| The budget or a soft cap is spent | 503 with `Retry-After`. |
+| The upstream fails | 502, or 504 when it timed out. |
 | Too large, timed out or unreachable | The refusal is answered from memory for `failure_memory_secs`. |
 | TheTVDB refuses the sign-in | No new sign-in for `failure_memory_secs`. Calls that need one get 502. |
 
@@ -207,9 +220,9 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 
 ## What it stores
 
-- **On disk:** upstream answers, keyed by upstream, path and query without the key, and the bytes counted toward the caps this month and day. The count is saved every minute and at shutdown.
-- **In memory:** each upstream's budget and TheTVDB's token.
-- **In `/metrics`:** counters only: requests, hits, misses, old answers, upstream calls, refusals by reason, requests per Bowerbird version, bytes, and the cap in force.
+- **On disk:** its own-format answers, each under its path and query, how far each change feed is read, and the bytes counted toward the caps this month and day. The count is saved every minute and at shutdown.
+- **In memory:** each upstream's budget, TheTVDB's token, recent errors, and the pages of shows not built yet.
+- **In `/metrics`:** counters only: requests, hits, misses, upstream calls, refusals by reason, requests per Bowerbird version, bytes, and the cap in force.
 - **Nothing about clients:** no network address is kept past its connection. There is no request log. A log line names an upstream and an error, never an address, path, query or key.
 
 Bowerbird also sends a random install id with each call. A relay on one server ignores it. The project's hosted relay counts active installs per version with it and stores no id ([relay.md](../../docs/architecture/relay.md#counting-installs)).
@@ -218,7 +231,7 @@ Bowerbird also sends a random install id with each call. A relay on one server i
 
 The terms are each source's own. Read them before you run a relay for others.
 
-- **[TMDB](https://www.themoviedb.org/api-terms-of-use):** content may be cached for at most 6 months. The relay holds to that as a constant and deletes older entries. Clients must show: "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."
+- **[TMDB](https://www.themoviedb.org/api-terms-of-use):** content may be cached for at most 6 months. The relay holds to that as a constant and deletes older answers. Clients must show: "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."
 - **[TheTVDB](https://thetvdb.com/tos):** clients must show attribution with a direct link to thetvdb.com. A relay that serves others needs a project license.
 
 Clients read these texts from `/about`, and Bowerbird shows them.
@@ -268,11 +281,11 @@ A Worker forwards every edge miss to one Durable Object, which runs the one cont
 | --- | --- | --- |
 | `TMDB_TOKEN` | Worker secret | TMDB's v4 read access token |
 | `TVDB_KEY` | Worker secret | TheTVDB's project key |
-| `RELAY` | Durable Object namespace, class `Relay` | the container; declared in `wrangler.jsonc` |
+| `RELAY` | Durable Object namespace, class `Relay` | the container, the stored answers and the hourly alarm; declared in `wrangler.jsonc` |
 
 - **First deploy:** `./release.sh laptop --secrets-file <file>`, with both secrets as `NAME=value` lines. Wrangler refuses a new Worker whose secrets are unset, and a secret cannot be set before the Worker exists. Keep the file at mode 0600 and delete it after.
 - **Address:** the Worker has no `workers.dev` or preview address, so every request comes through the custom domain and its rate limit rule.
-- **Size and sleep:** the `lite` instance, with 1/16 vCPU, 256 MiB of memory and 2 GB of disk. It sleeps after 10 idle minutes, and its disk is lost: the cache and the traffic count start again.
+- **Size and sleep:** the `lite` instance, with 1/16 vCPU, 256 MiB of memory and 2 GB of disk. It sleeps after 10 idle minutes, and its disk is lost: the traffic count starts again. The answers and the feeds' positions stay in the Durable Object. The hourly feed run wakes it.
 - **New image or key:** the next miss sends the old container SIGTERM, waits up to 40 seconds for its answers in flight, and starts the new one. A deploy also starts the edge with no copies.
 - **Logs:** `wrangler tail bowerbird-relay` shows the Worker's. The container's are in the Cloudflare dashboard.
 - **Install counts:** in the Cloudflare dashboard, open Durable Objects, the `Relay` namespace, Data Studio, the object named `relay`, and run `SELECT day, total, versions FROM installs ORDER BY day DESC`. Today's row is up to an hour behind.

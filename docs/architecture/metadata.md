@@ -153,6 +153,12 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Because:** a spent day must not hide a new `min_version`. The relay does not enforce its pace, so a restart that grants a fresh day costs it nothing it refuses.
 **Revisit if:** the relay enforces `per_day`.
 
+### A relayed answer starts Bowerbird's own clock
+**Chose:** a Title's age counts from the moment Bowerbird fetched it, from the relay as from a source. The relay does not say how old its row is. A row the relay has kept for 170 days still gives Bowerbird its full period.
+**Over:** counting from the day the relay asked the source.
+**Because:** the relay and Bowerbird are two caches with a timer each. The relay ends a row early when a source says the Title changed ([relay.md](relay.md#change-feeds-end-a-stored-answer-early)).
+**Revisit if:** a source's terms count both together.
+
 ### A relay's own refusal is told by its body
 **Chose:** a 4xx whose whole body is `{"error": "<reason>"}` is the relay refusing (`forbidden`), so the own key is asked. The relay's own 404 `not_found` means the Title does not exist there. Any other 4xx body came from the upstream.
 **Over:** a marker header; remembering which upstream an address lacks.

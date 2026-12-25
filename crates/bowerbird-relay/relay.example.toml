@@ -36,8 +36,6 @@ paths = [
   { prefix = "/tv/", query = ["append_to_response"], values = { append_to_response = ["external_ids", "alternative_titles", "keywords", "translations", "season/*"] } },
   { prefix = "/find/", query = ["external_source"], values = { external_source = ["imdb_id", "tvdb_id"] } },
 ]
-lifetime_secs = 86400
-max_stale_secs = 604800
 calls_per_second = 20.0
 burst = 20
 timeout_secs = 10
@@ -55,8 +53,6 @@ paths = [
   { prefix = "/search/remoteid/" },
   { prefix = "/series/", query = ["meta", "short", "page"], values = { meta = ["translations"], short = ["true"] } },
 ]
-lifetime_secs = 86400
-max_stale_secs = 604800
 calls_per_second = 10.0
 burst = 10
 attribution = "Metadata provided by TheTVDB."

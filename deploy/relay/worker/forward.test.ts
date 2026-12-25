@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import forward, { type Env } from "./forward.ts";
+import { forward, type Env } from "./forward.ts";
 
 test("every request reaches the one relay instance and its answer comes back unchanged", async () => {
   const names: string[] = [];
@@ -28,7 +28,7 @@ test("every request reaches the one relay instance and its answer comes back unc
     new Request("https://relay.example/tvdb/login", { method: "POST", body: "{}" }),
   ];
 
-  const got = await Promise.all(requests.map((request) => forward.fetch(request, env)));
+  const got = await Promise.all(requests.map((request) => forward(request, env)));
 
   assert.deepEqual(new Set(names), new Set(["relay"]), "one instance name");
   assert.equal(names.length, requests.length, "each request asked for it");

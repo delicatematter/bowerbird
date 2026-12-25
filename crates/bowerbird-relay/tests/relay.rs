@@ -7,8 +7,6 @@ use common::{
     Options, Setup, TMDB_KEY, TOKEN_PREFIX, TVDB_KEY, TVDB_PIN, clock, fixture_bytes, send,
 };
 
-const DAY: u64 = 86_400;
-
 #[tokio::test]
 async fn an_answer_passes_through_byte_for_byte() {
     let setup = Setup::new(Options::default()).await;
@@ -148,119 +146,29 @@ async fn no_answer_or_log_line_carries_a_key() {
 }
 
 #[tokio::test]
-async fn a_cached_answer_makes_no_upstream_call() {
+async fn an_answer_passed_through_is_the_edges_to_keep_and_never_stored() {
     let setup = Setup::new(Options::default()).await;
     setup
         .tmdb
-        .route("/3/search/movie", 200, "search.json")
+        .route("/3/movie/9100001", 200, "movie.json")
         .await;
     let relay = setup.relay(clock()).await;
 
-    let first = relay
-        .get("/tmdb/search/movie?query=example&year=2001")
-        .await;
-    let second = relay
-        .get("/tmdb/search/movie?year=2001&api_key=another-client&query=example")
-        .await;
-
-    assert_eq!(setup.tmdb.calls(), 1, "one upstream call for both");
-    assert_eq!(first.body, second.body, "the same answer");
-    assert_eq!(
-        second.header("cache-control"),
-        Some("max-age=3600"),
-        "the remaining lifetime, for the client's cache"
-    );
-    assert_eq!(
-        relay
-            .metric(r#"relay_cache_hits_total{upstream="tmdb"}"#)
-            .await,
-        1,
-        "counted as a hit"
-    );
-}
-
-#[tokio::test]
-async fn an_expired_answer_is_revalidated() {
-    let setup = Setup::new(Options::default()).await;
-    setup
-        .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
-        .await;
-    let clock = clock();
-    let relay = setup.relay(clock.clone()).await;
-
-    relay.get("/tmdb/movie/9100001").await;
-    clock.advance(Duration::from_secs(3599));
-    relay.get("/tmdb/movie/9100001").await;
-    assert_eq!(setup.tmdb.calls(), 1, "fresh within the lifetime");
-
-    clock.advance(Duration::from_secs(2));
     let got = relay.get("/tmdb/movie/9100001").await;
+    relay.get("/tmdb/movie/9100001").await;
 
-    let seen = setup.tmdb.seen();
-    assert_eq!(seen.len(), 2, "asked once more after the lifetime");
-    assert_eq!(
-        seen[1].header("if-none-match"),
-        Some("\"movie.json-v1\""),
-        "with the stored validator"
-    );
-    assert_eq!(got.status, 200, "the client gets the full answer");
-    assert_eq!(
-        got.body,
-        fixture_bytes("movie.json").await,
-        "from the cache"
-    );
     assert_eq!(
         got.header("cache-control"),
-        Some("max-age=3600"),
-        "fresh again"
+        Some("public, max-age=86400, must-revalidate"),
+        "a day"
     );
     assert_eq!(
-        relay
-            .metric(r#"relay_cache_revalidated_total{upstream="tmdb"}"#)
-            .await,
-        1,
-        "counted as revalidated"
+        got.header("cache-tag"),
+        Some("/film/tmdb/9100001"),
+        "purged with the film's own answer"
     );
-}
-
-#[tokio::test]
-async fn tmdb_answers_are_never_kept_past_six_months() {
-    let setup = Setup::new(Options {
-        tmdb_lifetime_secs: 400 * DAY,
-        tmdb_rate: 0.000_000_001,
-        tmdb_burst: 1,
-        ..Options::default()
-    })
-    .await;
-    setup
-        .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
-        .await;
-    let clock = clock();
-    let relay = setup.relay(clock.clone()).await;
-
-    let got = relay.get("/tmdb/movie/9100001").await;
-    assert_eq!(
-        got.header("cache-control"),
-        Some(format!("max-age={}", 180 * DAY).as_str()),
-        "config asked for 400 days; the terms allow 180"
-    );
-
-    clock.advance(Duration::from_secs(180 * DAY));
-    let past = relay.get("/tmdb/movie/9100001").await;
-    assert_eq!(
-        past.status, 503,
-        "the budget is empty and the old answer may not be served stale"
-    );
-    assert_eq!(setup.tmdb.calls(), 1, "no call: the budget is empty");
-
-    relay.relay.sweep().await;
-    assert_eq!(
-        relay.metric("relay_cache_bytes").await,
-        0,
-        "and it is gone from disk"
-    );
+    assert_eq!(setup.tmdb.calls(), 2, "each request that reaches the relay");
+    assert_eq!(relay.metric("relay_cache_bytes").await, 0, "no row");
 }
 
 #[tokio::test]
@@ -302,42 +210,25 @@ async fn concurrent_misses_make_one_upstream_call() {
 }
 
 #[tokio::test]
-async fn an_empty_budget_serves_stale_or_answers_503() {
+async fn an_empty_budget_still_answers_what_is_stored() {
     let setup = Setup::new(Options {
         tmdb_rate: 0.0001,
         tmdb_burst: 1,
         ..Options::default()
     })
     .await;
-    setup
-        .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
-        .await;
-    setup
-        .tmdb
-        .route("/3/movie/9100002", 200, "movie.json")
-        .await;
-    let clock = clock();
-    let relay = setup.relay(clock.clone()).await;
+    for id in [9200001, 9200002] {
+        let path = format!("/3/movie/{id}");
+        setup.tmdb.route(&path, 200, "tmdb-movie.json").await;
+    }
+    let relay = setup.relay(clock()).await;
 
-    relay.get("/tmdb/movie/9100001").await;
-    clock.advance(Duration::from_secs(3601));
+    relay.get("/film/tmdb/9200001").await;
+    let stored = relay.get("/film/tmdb/9200001").await;
+    let refused = relay.get("/film/tmdb/9200002").await;
 
-    let stale = relay.get("/tmdb/movie/9100001").await;
-    assert_eq!(stale.status, 200, "stale is better than nothing");
-    assert_eq!(
-        stale.body,
-        fixture_bytes("movie.json").await,
-        "the old answer"
-    );
-    assert_eq!(
-        stale.header("cache-control"),
-        Some("max-age=0"),
-        "marked stale"
-    );
-
-    let refused = relay.get("/tmdb/movie/9100002").await;
-    assert_eq!(refused.status, 503, "nothing cached to fall back on");
+    assert_eq!(stored.status, 200);
+    assert_eq!(refused.status, 503, "not stored");
     let wait: u64 = refused.header("retry-after").unwrap().parse().unwrap();
     assert!(
         (1..=10_000).contains(&wait),
@@ -440,26 +331,20 @@ async fn thetvdb_signs_in_once_and_again_when_refused() {
 }
 
 #[tokio::test]
-async fn a_restart_keeps_the_cache() {
+async fn a_restart_keeps_the_rows() {
     let setup = Setup::new(Options::default()).await;
-    setup
-        .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
-        .await;
+    let film = "/3/movie/9200001";
+    setup.tmdb.route(film, 200, "tmdb-movie.json").await;
     let clock = clock();
 
     let first = setup.relay(clock.clone()).await;
-    first.get("/tmdb/movie/9100001").await;
+    let before = first.get("/film/tmdb/9200001").await;
     drop(first);
 
     let second = setup.relay(clock).await;
-    let got = second.get("/tmdb/movie/9100001").await;
+    let after = second.get("/film/tmdb/9200001").await;
 
-    assert_eq!(
-        got.body,
-        fixture_bytes("movie.json").await,
-        "the stored answer"
-    );
+    assert_eq!(after.body, before.body, "the stored answer");
     assert_eq!(setup.tmdb.calls(), 1, "no upstream call after the restart");
 }
 
@@ -492,38 +377,6 @@ async fn about_lists_attribution_and_metrics_stay_private() {
     );
 }
 
-#[tokio::test]
-async fn a_stale_answer_stands_in_for_a_week_at_most() {
-    let setup = Setup::new(Options {
-        tmdb_rate: 0.000_000_001,
-        tmdb_burst: 1,
-        ..Options::default()
-    })
-    .await;
-    setup
-        .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
-        .await;
-    let clock = clock();
-    let relay = setup.relay(clock.clone()).await;
-
-    relay.get("/tmdb/movie/9100001").await;
-    clock.advance(Duration::from_secs(3600 + 7 * DAY - 1));
-    assert_eq!(
-        relay.get("/tmdb/movie/9100001").await.status,
-        200,
-        "stale within the week"
-    );
-
-    clock.advance(Duration::from_secs(1));
-    assert_eq!(
-        relay.get("/tmdb/movie/9100001").await.status,
-        503,
-        "too old to stand in"
-    );
-    assert_eq!(setup.tmdb.calls(), 1, "the budget stayed empty");
-}
-
 /// Sum of the cache files' sizes, as the disk sees them.
 fn disk_bytes(dir: &std::path::Path) -> u64 {
     std::fs::read_dir(dir.join("cache/entries"))
@@ -535,25 +388,23 @@ fn disk_bytes(dir: &std::path::Path) -> u64 {
 #[tokio::test]
 async fn the_cache_stays_under_its_size_on_disk() {
     let setup = Setup::new(Options {
-        cache_max_bytes: 16_384,
+        cache_max_bytes: 8_192,
         ..Options::default()
     })
     .await;
     let relay = setup.relay(clock()).await;
 
-    // Small error answers under long, client-chosen queries: the key, not the body, is the bulk.
-    let padding = "x".repeat(900);
-    for n in 0..20 {
-        relay
-            .get(&format!("/tmdb/search/movie?query={padding}{n}"))
-            .await;
+    for n in 0..40 {
+        let path = format!("/3/movie/{n}");
+        setup.tmdb.route(&path, 200, "tmdb-movie.json").await;
+        relay.get(&format!("/film/tmdb/{n}")).await;
     }
 
-    assert_eq!(setup.tmdb.calls(), 20, "each one a miss");
+    assert_eq!(setup.tmdb.calls(), 40, "each one a miss");
     let on_disk = disk_bytes(&setup.dir.0);
     assert!(
-        on_disk <= 16_384,
-        "{on_disk} bytes on disk past a 16 KiB cache"
+        (1..=8_192).contains(&on_disk),
+        "{on_disk} bytes on disk in an 8 KiB cache"
     );
     assert_eq!(
         relay.metric("relay_cache_bytes").await,
@@ -565,13 +416,11 @@ async fn the_cache_stays_under_its_size_on_disk() {
 #[tokio::test]
 async fn a_damaged_cache_directory_drops_the_bad_entries_and_starts() {
     let setup = Setup::new(Options::default()).await;
-    setup
-        .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
-        .await;
+    let film = "/3/movie/9200001";
+    setup.tmdb.route(film, 200, "tmdb-movie.json").await;
     let clock = clock();
     let first = setup.relay(clock.clone()).await;
-    first.get("/tmdb/movie/9100001").await;
+    first.get("/film/tmdb/9200001").await;
     drop(first);
 
     let entries = setup.dir.0.join("cache/entries");
@@ -581,10 +430,12 @@ async fn a_damaged_cache_directory_drops_the_bad_entries_and_starts() {
         .collect();
     assert_eq!(good.len(), 1, "one entry stored");
     let header = format!(
-        r#"{{"key":"tmdb /movie/2 ","status":200,"content_type":null,"etag":null,"last_modified":null,"stored_at":0,"fresh_until":0,"size":{}}}"#,
+        r#"{{"key":"/film/tmdb/2","tags":[],"asked_at":0,"expires_at":0,"size":{}}}"#,
         u64::MAX
     );
     std::fs::write(entries.join("00000000000000aa"), format!("{header}\nbody")).unwrap();
+    let older = r#"{"key":"tmdb /movie/2 ","status":200,"content_type":null,"etag":null,"last_modified":null,"stored_at":0,"fresh_until":0,"size":4}"#;
+    std::fs::write(entries.join("00000000000000ff"), format!("{older}\nbody")).unwrap();
     std::fs::write(entries.join("00000000000000bb"), b"not a header\n").unwrap();
     std::fs::write(entries.join("00000000000000cc"), b"").unwrap();
     std::fs::write(entries.join("00000000000000dd.tmp"), b"{\"key\":").unwrap();
@@ -594,7 +445,7 @@ async fn a_damaged_cache_directory_drops_the_bad_entries_and_starts() {
     std::fs::write(&truncated, &whole[..whole.len() - 1]).unwrap();
 
     let second = setup.relay(clock).await;
-    let got = second.get("/tmdb/movie/9100001").await;
+    let got = second.get("/film/tmdb/9200001").await;
 
     assert_eq!(got.status, 200, "the relay started and answers");
     assert_eq!(setup.tmdb.calls(), 1, "from the good entry");
@@ -603,6 +454,7 @@ async fn a_damaged_cache_directory_drops_the_bad_entries_and_starts() {
         "00000000000000bb",
         "00000000000000cc",
         "00000000000000dd.tmp",
+        "00000000000000ff",
     ] {
         assert!(!entries.join(bad).exists(), "{bad} is dropped");
     }
@@ -618,11 +470,11 @@ async fn an_answer_past_the_body_limit_is_refused_and_not_stored() {
     .await;
     setup
         .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
+        .route("/3/movie/9200001", 200, "tmdb-movie.json")
         .await;
     let relay = setup.relay(clock()).await;
 
-    let got = relay.get("/tmdb/movie/9100001").await;
+    let got = relay.get("/film/tmdb/9200001").await;
 
     assert_eq!(got.status, 502, "larger than 64 bytes");
     assert_eq!(relay.metric("relay_cache_bytes").await, 0, "nothing stored");
