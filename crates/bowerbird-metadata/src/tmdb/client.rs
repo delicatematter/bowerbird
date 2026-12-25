@@ -1,10 +1,9 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
-use bowerbird_http::cache::{CacheError, Caches, FileCache};
-use bowerbird_http::{HttpClient, MetadataClient, RateLimitKey, RelayAddress, SourceKey};
+use bowerbird_http::cache::{CacheError, Caches};
+use bowerbird_http::{HttpClient, MetadataClient, RateLimitKey, SourceKey};
 use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
 use bowerbird_settings::Live;
 use futures::FutureExt as _;
@@ -13,21 +12,20 @@ use serde::de::DeserializeOwned;
 
 use crate::tmdb::tmdb_settings::TmdbSettings;
 use bowerbird_upstream::tmdb::{
-    FindResponse, Movie, SearchResponse, SearchResult, Season, Show, ShowResult,
+    FILM_APPENDS, FindResponse, Movie, SHOW_APPENDS, SearchResponse, SearchResult, Show,
+    ShowResult, appended_seasons,
 };
 
 /// TMDB's API, unless a test points [`Tmdb::new`] elsewhere.
 pub const API: &str = "https://api.themoviedb.org/3";
 
-/// TMDB answers at most this many `append_to_response` items in one request.
-const APPEND_LIMIT: usize = 20;
-
 /// The Metadata source for films and shows.
 pub struct Tmdb {
     client: MetadataClient,
     image_url: String,
-    /// Where the key is read; `None` through a relay, which holds the key.
-    own: Option<(Live<TmdbSettings>, Secrets)>,
+    /// Where the key is read.
+    settings: Live<TmdbSettings>,
+    secrets: Secrets,
 }
 
 const NO_KEY_HINT: &str = "settings_save a Secret holding the key in `secrets` and name it \
@@ -59,17 +57,9 @@ impl Tmdb {
         Ok(Self {
             client,
             image_url: now.image_url.trim_end_matches('/').to_owned(),
-            own: Some((settings, secrets)),
+            settings,
+            secrets,
         })
-    }
-
-    /// TMDB through the relay at `address`, with no key. Posters stay on TMDB's image host.
-    pub fn relayed(cache: FileCache, address: Arc<RelayAddress>) -> Self {
-        Self {
-            client: MetadataClient::relayed(cache, address, Some(MetadataSourceName::Tmdb)),
-            image_url: TmdbSettings::default().image_url,
-            own: None,
-        }
     }
 
     async fn search_titles(
@@ -111,43 +101,25 @@ impl Tmdb {
         if kind.is_show() {
             return self.show(kind, tmdb_id).await;
         }
-        let params = [(
-            "append_to_response",
-            "release_dates,external_ids,alternative_titles,keywords,translations".to_owned(),
-        )];
+        let params = [("append_to_response", FILM_APPENDS.to_owned())];
         let movie: Movie = self.get(&format!("/movie/{tmdb_id}"), &params).await?;
         Ok(movie.into_metadata())
     }
 
-    /// The show with every season's episodes: one request for the season list, then one
-    /// per [`APPEND_LIMIT`] seasons rather than one per season.
+    /// The show with every season's episodes: one request for the season list, then its
+    /// seasons many to a request.
     async fn show(&self, kind: Kind, tmdb_id: u64) -> Result<TitleMetadata, OperationError> {
         let path = format!("/tv/{tmdb_id}");
         let show: Show = self
-            .get(
-                &path,
-                &[(
-                    "append_to_response",
-                    "external_ids,alternative_titles,keywords,translations".to_owned(),
-                )],
-            )
+            .get(&path, &[("append_to_response", SHOW_APPENDS.to_owned())])
             .await?;
-        let numbers: Vec<u32> = show.seasons.iter().map(|s| s.season_number).collect();
-        let mut seasons = Vec::with_capacity(numbers.len());
-        for chunk in numbers.chunks(APPEND_LIMIT) {
-            let keys: Vec<String> = chunk.iter().map(|n| format!("season/{n}")).collect();
-            let mut appended: HashMap<String, serde_json::Value> = self
-                .get(&path, &[("append_to_response", keys.join(","))])
+        let mut seasons = Vec::new();
+        for appends in show.season_appends() {
+            let appended: HashMap<String, serde_json::Value> = self
+                .get(&path, &[("append_to_response", appends.clone())])
                 .await?;
-            for key in keys {
-                // A season TMDB lists but cannot serve is left out, not the whole show.
-                let Some(season) = appended.remove(&key) else {
-                    continue;
-                };
-                let season = serde_json::from_value::<Season>(season)
-                    .map_err(|error| self.client.unreadable(error))?;
-                seasons.push(season);
-            }
+            let read = appended_seasons(appended, &appends);
+            seasons.extend(read.map_err(|error| self.client.unreadable(error))?);
         }
         Ok(show.into_metadata(kind, seasons))
     }
@@ -192,23 +164,20 @@ impl Tmdb {
         })
     }
 
-    /// `None` through a relay.
-    fn api_key(&self) -> Result<Option<Plaintext>, OperationError> {
-        let Some((settings, secrets)) = &self.own else {
-            return Ok(None);
-        };
-        let settings = settings.get();
+    fn api_key(&self) -> Result<Plaintext, OperationError> {
+        let settings = self.settings.get();
         let Some(name) = &settings.api_key else {
             return Err(
                 OperationError::new(ErrorKind::Unavailable, "no TMDB API key is set")
                     .with_hint(NO_KEY_HINT),
             );
         };
-        let key = secrets.get(name, SecretUse::part("tmdb")).ok_or_else(|| {
-            OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
-                .with_hint(format!("settings_save sets it in `secrets` as {name}"))
-        })?;
-        Ok(Some(key))
+        self.secrets
+            .get(name, SecretUse::part("tmdb"))
+            .ok_or_else(|| {
+                OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
+                    .with_hint(format!("settings_save sets it in `secrets` as {name}"))
+            })
     }
 
     /// TMDB's poster path, on TMDB's image host.
@@ -224,15 +193,13 @@ impl Tmdb {
         params: &[(&str, String)],
     ) -> Result<T, OperationError> {
         let api_key = self.api_key()?;
-        let credential = api_key.as_ref().map(|key| {
-            let key = key.expose();
-            if is_read_access_token(key) {
-                SourceKey::Bearer(key)
-            } else {
-                SourceKey::Query("api_key", key)
-            }
-        });
-        self.client.get(path, params, credential).await
+        let key = api_key.expose();
+        let credential = if is_read_access_token(key) {
+            SourceKey::Bearer(key)
+        } else {
+            SourceKey::Query("api_key", key)
+        };
+        self.client.get(path, params, Some(credential)).await
     }
 }
 
@@ -284,6 +251,13 @@ impl MetadataSource for Tmdb {
             Ok(title)
         }
         .boxed()
+    }
+
+    fn tmdb_show<'a>(
+        &'a self,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<Option<TitleMetadata>, OperationError>> {
+        async move { crate::sources::found(self.lookup(Kind::Show, ids).await) }.boxed()
     }
 
     fn requests_sent(&self) -> u64 {

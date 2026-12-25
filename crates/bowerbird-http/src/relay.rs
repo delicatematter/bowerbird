@@ -1,14 +1,11 @@
 //! One relay address: its served config document (`/about`), and
 //! what Bowerbird learned of the address since start.
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use bowerbird_core::build::Version;
-use bowerbird_core::plugin::MetadataSourceName;
-use bowerbird_core::{Frequency, Kind, Span};
-use bowerbird_upstream::relay::{OWN_FILM_PATHS, OWN_SHOW_PATHS};
+use bowerbird_core::{Frequency, Span};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -95,10 +92,6 @@ pub struct PathRule {
     pub prefix: String,
     #[serde(default)]
     pub query: Vec<String>,
-    /// Allowed values for some names: each comma-separated item listed, or under an item
-    /// ending in `*` with digits in its place.
-    #[serde(default)]
-    pub values: BTreeMap<String, Vec<String>>,
 }
 
 /// The pace an honest client keeps.
@@ -138,27 +131,16 @@ impl RelayConfig {
         served.is_some_and(|served| Version::parse(version).is_none_or(|own| own < served))
     }
 
-    /// `None` from a relay that serves no paths: Bowerbird's own are taken as served. With no
-    /// `upstream`, the relay's own paths, which each upstream lists beside its own.
-    fn paths(&self, upstream: Option<MetadataSourceName>) -> Option<Vec<&PathRule>> {
+    /// `None` from a relay that serves no paths: every path is taken as served.
+    fn paths(&self) -> Option<Vec<&PathRule>> {
         if self.upstreams.iter().all(|served| served.paths.is_none()) {
             return None;
         }
-        let served = (self.upstreams.iter())
-            .filter(|u| upstream.is_none_or(|upstream| u.name == upstream.as_str()));
-        Some(served.flat_map(|u| u.paths.iter().flatten()).collect())
-    }
-
-    /// Lists every one of the relay's own paths for `kind`.
-    fn lists_own(&self, kind: Kind) -> bool {
-        let own: &[&str] = if kind.is_show() {
-            &OWN_SHOW_PATHS
-        } else {
-            &OWN_FILM_PATHS
-        };
-        let rules = self.paths(None).unwrap_or_default();
-        own.iter()
-            .all(|prefix| rules.iter().any(|rule| rule.prefix == *prefix))
+        Some(
+            (self.upstreams.iter())
+                .flat_map(|u| u.paths.iter().flatten())
+                .collect(),
+        )
     }
 }
 
@@ -397,35 +379,19 @@ impl RelayAddress {
         });
     }
 
-    /// Whether the document held lists the relay's own paths for `kind`: then they are asked,
-    /// and its answers read as the relay's format.
-    pub fn serves_format(&self, kind: Kind) -> bool {
-        self.state().config.lists_own(kind)
-    }
-
-    /// Whether the relay serves `path` with `params`' names and values for `upstream`, or
-    /// among its own paths with none.
-    pub(crate) fn serves(
-        &self,
-        upstream: Option<MetadataSourceName>,
-        path: &str,
-        params: &[(&str, String)],
-    ) -> bool {
+    /// Whether the relay serves `path` with `params`' names.
+    pub(crate) fn serves(&self, path: &str, params: &[(&str, String)]) -> bool {
         let state = self.state();
-        let Some(rules) = state.config.paths(upstream) else {
+        let Some(rules) = state.config.paths() else {
             return true;
         };
         let rule = (rules.iter())
             .filter(|rule| under(path, &rule.prefix))
             .max_by_key(|rule| rule.prefix.len());
         rule.is_some_and(|rule| {
-            params.iter().all(|(name, value)| {
-                rule.query.iter().any(|served| served == name)
-                    && rule
-                        .values
-                        .get(*name)
-                        .is_none_or(|allowed| value.split(',').all(|item| listed(item, allowed)))
-            })
+            params
+                .iter()
+                .all(|(name, _)| rule.query.iter().any(|served| served == name))
         })
     }
 
@@ -458,16 +424,6 @@ fn under(path: &str, prefix: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || prefix.ends_with('/') || rest.starts_with('/'))
 }
 
-/// Listed as it is, or under an item ending in `*` with digits in its place.
-fn listed(item: &str, allowed: &[String]) -> bool {
-    allowed.iter().any(|a| match a.strip_suffix('*') {
-        Some(stem) => item
-            .strip_prefix(stem)
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
-        None => a == item,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -498,83 +454,37 @@ mod tests {
     }
 
     #[test]
-    fn a_served_path_takes_only_its_query_names_and_listed_values() {
-        let served = address(json!({"upstreams": [{"name": "tmdb", "paths": [
-            {"prefix": "/movie/", "query": ["append_to_response"],
-             "values": {"append_to_response": ["credits", "season/*"]}},
-            {"prefix": "/search/movie", "query": ["query", "year"]},
-        ]}]}));
-        let tmdb = MetadataSourceName::Tmdb;
+    fn a_served_path_takes_only_its_query_names() {
+        let served = address(json!({"upstreams": [
+            {"name": "tmdb", "paths": [
+                {"prefix": "/search/film", "query": ["q", "year"]},
+                {"prefix": "/film/tmdb/", "query": []},
+            ]},
+            {"name": "tvdb", "paths": [{"prefix": "/show/tvdb/"}]},
+        ]}));
         let take = |path: &str, params: &[(&str, &str)]| {
             let params: Vec<_> = params.iter().map(|(n, v)| (*n, (*v).to_owned())).collect();
-            served.serves(Some(tmdb), path, &params)
+            served.serves(path, &params)
         };
-        assert!(take("/movie/1", &[]), "under a slash prefix");
+        assert!(take("/film/tmdb/1", &[]), "under a slash prefix");
+        assert!(take("/show/tvdb/1", &[]), "whichever upstream lists it");
         assert!(
-            take("/movie/1", &[("append_to_response", "credits,season/2")]),
-            "listed"
-        );
-        assert!(
-            !take("/movie/1", &[("append_to_response", "videos")]),
-            "not listed"
-        );
-        assert!(
-            !take("/movie/1", &[("append_to_response", "season/x")]),
-            "not digits"
-        );
-        assert!(
-            !take("/movie/1", &[("language", "en")]),
-            "not a served name"
-        );
-        assert!(
-            take("/search/movie", &[("query", "a"), ("year", "2001")]),
+            take("/search/film", &[("q", "a"), ("year", "2001")]),
             "names served"
         );
-        assert!(!take("/search/movies", &[]), "not under a bare prefix");
-        assert!(!take("/tv/1", &[]), "no rule");
         assert!(
-            !served.serves(Some(MetadataSourceName::Tvdb), "/series/1", &[]),
-            "tvdb unlisted"
+            !take("/film/tmdb/1", &[("language", "en")]),
+            "not a served name"
         );
-    }
-
-    /// The relay's own paths, listed after each upstream's pass-through paths.
-    #[test]
-    fn the_own_paths_are_asked_only_where_the_document_lists_all_of_a_kinds() {
-        let rule = |prefix: &str| json!({"prefix": prefix, "query": []});
-        let film_paths = [
-            rule("/movie/"),
-            rule("/search/film"),
-            rule("/film/tmdb/"),
-            rule("/film/imdb/"),
-        ];
-        let show_paths = [
-            rule("/series/"),
-            rule("/search/show"),
-            rule("/show/tvdb/"),
-            rule("/show/tmdb/"),
-        ];
-        let both = address(json!({"upstreams": [
-            {"name": "tmdb", "paths": film_paths},
-            {"name": "tvdb", "paths": show_paths},
-        ]}));
-        assert!(both.serves_format(Kind::Film), "every film path");
-        assert!(!both.serves_format(Kind::Show), "no /show/imdb/");
-        assert!(
-            both.serves(None, "/search/film", &[]),
-            "an own path under no upstream's name"
-        );
-        let passed = address(json!({"upstreams": [{"name": "tmdb", "paths": [rule("/movie/")]}]}));
-        assert!(!passed.serves_format(Kind::Film), "pass-through paths only");
-        let unlisted = address(json!({"upstreams": [{"name": "tmdb"}]}));
-        assert!(!unlisted.serves_format(Kind::Film), "no paths at all");
+        assert!(!take("/search/films", &[]), "not under a bare prefix");
+        assert!(!take("/show/slug/a", &[]), "no rule");
     }
 
     /// `relay_about` serves the document's credit and nothing of its rules.
     #[test]
     fn the_document_serializes_as_its_credit_alone() {
         let served = address(json!({"upstreams": [{"name": "tmdb", "attribution": "A",
-            "terms": "T", "link": "L", "paths": [{"prefix": "/movie/"}]}],
+            "terms": "T", "link": "L", "paths": [{"prefix": "/film/tmdb/"}]}],
             "pace": {"per_second": 1.0, "burst": 1}, "min_version": "1.0.0", "keep_secs": 60,
             "serves": {"films": "tmdb"}}));
         assert_eq!(
@@ -589,11 +499,7 @@ mod tests {
         let old = address(json!({"upstreams": [{"name": "tmdb", "attribution": "",
             "terms": "", "link": ""}]}));
         assert!(
-            old.serves(
-                Some(MetadataSourceName::Tvdb),
-                "/series/1",
-                &[("page", "0".to_owned())]
-            ),
+            old.serves("/search/show", &[("q", "a".to_owned())]),
             "paths unknown"
         );
     }

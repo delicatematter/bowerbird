@@ -477,7 +477,6 @@ version = "0.7.0"
 dependencies = [
  "axum",
  "bowerbird-core",
- "bowerbird-upstream",
  "flate2",
  "futures",
  "getrandom 0.4.4",

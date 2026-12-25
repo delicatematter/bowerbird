@@ -150,6 +150,25 @@ async fn a_show_by_tmdb_or_imdb_id_is_found_through_tvdb() {
 }
 
 #[tokio::test]
+async fn a_show_by_its_tvdb_link_is_found_through_its_slug() {
+    let (setup, relay) = relay().await;
+    let record = br#"{"data":{"id":81001,"name":"The Swallows","slug":"the-swallows"}}"#;
+    let path = "/v4/series/slug/the-swallows";
+    setup.tvdb.body_route(path, record.to_vec()).await;
+
+    let by_slug = relay.get("/show/slug/the-swallows").await;
+    let again = relay.get("/show/slug/the-swallows").await;
+    let calls = setup.tvdb.calls();
+    let unknown = relay.get("/show/slug/no-such-show").await;
+
+    assert_eq!(decode(&by_slug.body).unwrap(), expected_show().await);
+    assert_eq!(again.body, by_slug.body);
+    assert_eq!(calls, 5, "the slug, one show; then the cache");
+    assert_eq!(unknown.status, 404);
+    assert_eq!(unknown.body, r#"{"error":"not_found"}"#);
+}
+
+#[tokio::test]
 async fn a_show_search_is_the_mapping_as_json() {
     let setup = Setup::new(Options::default()).await;
     setup
@@ -226,6 +245,7 @@ async fn a_bad_show_path_or_query_is_refused() {
         ("/show/tvdb/abc", 404, "unknown_path"),
         ("/show/imdb/0810010", 404, "unknown_path"),
         ("/show/tvdb/81001?x=1", 404, "query"),
+        ("/show/slug/The-Swallows", 404, "unknown_path"),
         ("/search/show", 404, "query"),
         ("/search/show?q=a&type=movie", 404, "query"),
     ];
@@ -297,13 +317,12 @@ async fn a_refused_sign_in_is_remembered_briefly() {
 
     let show = relay.get("/show/tvdb/81001").await;
     relay.get("/show/tvdb/81002").await;
-    relay.get("/tvdb/series/81003").await;
     let posted = setup.tvdb.logins();
     clock.advance(std::time::Duration::from_secs(60));
     relay.get("/show/tvdb/81004").await;
 
     assert_eq!(show.status, 502, "TheTVDB refused the relay");
-    assert_eq!(posted, 1, "one sign-in for three misses, pass-through too");
+    assert_eq!(posted, 1, "one sign-in for two misses");
     assert_eq!(setup.tvdb.logins(), 2, "tried again a minute on");
 }
 

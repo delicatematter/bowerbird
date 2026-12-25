@@ -3,64 +3,7 @@ use crate::common;
 
 use std::time::Duration;
 
-use common::{
-    Options, Setup, TMDB_KEY, TOKEN_PREFIX, TVDB_KEY, TVDB_PIN, clock, fixture_bytes, send,
-};
-
-#[tokio::test]
-async fn an_answer_passes_through_byte_for_byte() {
-    let setup = Setup::new(Options::default()).await;
-    setup
-        .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
-        .await;
-    let relay = setup.relay(clock()).await;
-
-    let got = relay
-        .get("/tmdb/movie/9100001?append_to_response=keywords")
-        .await;
-
-    assert_eq!(got.status, 200, "status");
-    assert_eq!(got.body, fixture_bytes("movie.json").await, "body");
-    assert_eq!(
-        got.header("content-type"),
-        Some("application/json;charset=utf-8"),
-        "the upstream's content type"
-    );
-    assert_eq!(
-        got.header("x-standin"),
-        None,
-        "other upstream headers stay behind"
-    );
-    assert_eq!(
-        got.header("etag"),
-        Some("\"movie.json-v1\""),
-        "the upstream's validator passes"
-    );
-    assert_eq!(
-        got.header("last-modified"),
-        Some("Wed, 01 Dec 2027 00:00:00 GMT"),
-        "and its date"
-    );
-    let seen = setup.tmdb.seen();
-    assert_eq!(
-        seen[0].target, "/3/movie/9100001?append_to_response=keywords",
-        "no key in the address"
-    );
-    assert_eq!(
-        seen[0].header("authorization"),
-        Some(format!("Bearer {TMDB_KEY}").as_str()),
-        "the relay's key in a header"
-    );
-
-    let missing = relay.get("/tmdb/movie/9100099").await;
-    assert_eq!(missing.status, 404, "an upstream refusal keeps its status");
-    assert_eq!(
-        missing.body,
-        fixture_bytes("not-found.json").await,
-        "and its body"
-    );
-}
+use common::{Options, Setup, TMDB_KEY, TOKEN_PREFIX, TVDB_KEY, TVDB_PIN, clock, send};
 
 #[tokio::test]
 async fn no_answer_or_log_line_carries_a_key() {
@@ -72,39 +15,28 @@ async fn no_answer_or_log_line_carries_a_key() {
     .await;
     setup
         .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
+        .route("/3/movie/9200001", 200, "tmdb-movie.json")
         .await;
     setup.tmdb.echo_route("/3/find/tt0000001").await;
-    setup
-        .tvdb
-        .route("/v4/series/8100001", 200, "series.json")
-        .await;
+    common::tvdb_show(&setup.tvdb).await;
     let relay = setup.relay(clock()).await;
     let client = common::client();
 
     let answers = vec![
         send(
             client
-                .get(relay.url("/tmdb/movie/9100001?api_key=client-own-key"))
+                .get(relay.url("/film/tmdb/9200001"))
                 .header("authorization", "Bearer client-own-token")
                 .header("cookie", "session=client-own-cookie"),
         )
         .await,
         // An upstream that repeats the address it was called with.
-        relay
-            .get("/tmdb/find/tt0000001?external_source=imdb_id")
-            .await,
-        relay.get("/tmdb/movie/9100002").await,
+        relay.get("/film/imdb/tt0000001").await,
+        relay.get("/film/tmdb/2").await,
         // The bucket is empty now: a refusal.
-        relay.get("/tmdb/movie/9100003").await,
-        relay.get("/tmdb/account/1").await,
-        relay.get("/tvdb/series/8100001").await,
-        send(
-            client
-                .post(relay.url("/tvdb/login"))
-                .body(r#"{"apikey":"client-own"}"#),
-        )
-        .await,
+        relay.get("/film/tmdb/3").await,
+        relay.get("/film/tmdb/9200001?api_key=client-own-key").await,
+        relay.get("/show/tvdb/81001").await,
         relay.get("/about").await,
     ];
     let metrics = relay.metrics().await;
@@ -146,43 +78,17 @@ async fn no_answer_or_log_line_carries_a_key() {
 }
 
 #[tokio::test]
-async fn an_answer_passed_through_is_the_edges_to_keep_and_never_stored() {
-    let setup = Setup::new(Options::default()).await;
-    setup
-        .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
-        .await;
-    let relay = setup.relay(clock()).await;
-
-    let got = relay.get("/tmdb/movie/9100001").await;
-    relay.get("/tmdb/movie/9100001").await;
-
-    assert_eq!(
-        got.header("cache-control"),
-        Some("public, max-age=86400, must-revalidate"),
-        "a day"
-    );
-    assert_eq!(
-        got.header("cache-tag"),
-        Some("/film/tmdb/9100001"),
-        "purged with the film's own answer"
-    );
-    assert_eq!(setup.tmdb.calls(), 2, "each request that reaches the relay");
-    assert_eq!(relay.metric("relay_cache_bytes").await, 0, "no row");
-}
-
-#[tokio::test]
 async fn concurrent_misses_make_one_upstream_call() {
     const CLIENTS: u64 = 8;
     let setup = Setup::new(Options::default()).await;
     setup
         .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
+        .route("/3/movie/9200001", 200, "tmdb-movie.json")
         .await;
     let relay = setup.relay(clock()).await;
     let gate = setup.tmdb.hold();
 
-    let url = relay.url("/tmdb/movie/9100001");
+    let url = relay.url("/film/tmdb/9200001");
     let asks: Vec<_> = (0..CLIENTS)
         .map(|_| tokio::spawn(send(common::client().get(url.clone()))))
         .collect();
@@ -196,11 +102,8 @@ async fn concurrent_misses_make_one_upstream_call() {
     }
     gate.add_permits(100);
 
-    let movie = fixture_bytes("movie.json").await;
     for ask in asks {
-        let got = ask.await.unwrap();
-        assert_eq!(got.status, 200, "every client answered");
-        assert_eq!(got.body, movie, "with the one answer");
+        assert_eq!(ask.await.unwrap().status, 200, "every client answered");
     }
     assert_eq!(
         setup.tmdb.calls(),
@@ -238,24 +141,26 @@ async fn an_empty_budget_still_answers_what_is_stored() {
 }
 
 #[tokio::test]
-async fn a_path_off_the_allowlist_is_404_without_an_upstream_call() {
+async fn a_path_that_is_not_the_relays_is_404_without_an_upstream_call() {
     let setup = Setup::new(Options::default()).await;
     let relay = setup.relay(clock()).await;
 
     for target in [
-        "/tmdb/account/1",
-        "/tmdb/movies",
-        "/tmdb/movie/../account/1",
-        "/tmdb/movie/%2e%2e/account/1",
-        "/tmdb/movie/1%2F..%2Faccount",
-        "/nothing/movie/1",
-        "/tmdb",
+        "/tmdb/movie/1",
+        "/tmdb/search/movie?query=a",
+        "/tvdb/series/1/extended",
+        "/film/tmdb/../account/1",
+        "/film/tmdb/1%2F..%2Faccount",
+        "/tmdb-show/slug/a",
     ] {
-        assert_eq!(relay.get(target).await.status, 404, "{target}");
+        let got = relay.get(target).await;
+        assert_eq!(got.status, 404, "{target}");
+        assert_eq!(got.body, r#"{"error":"unknown_path"}"#, "{target}");
     }
-    let posted = send(common::client().post(relay.url("/tmdb/movie/1"))).await;
+    let posted = send(common::client().post(relay.url("/film/tmdb/1"))).await;
     assert_eq!(posted.status, 405, "GET only");
-    assert!(setup.tmdb.seen().is_empty(), "nothing reached the upstream");
+    let seen = setup.tmdb.seen().len() + setup.tvdb.seen().len();
+    assert_eq!(seen, 0, "nothing reached an upstream");
 }
 
 #[tokio::test]
@@ -267,21 +172,17 @@ async fn an_upstream_error_is_cached_briefly() {
     let relay = setup.relay(clock.clone()).await;
 
     for _ in 0..3 {
-        assert_eq!(
-            relay.get("/tmdb/movie/9100404").await.status,
-            404,
-            "missing"
-        );
+        assert_eq!(relay.get("/film/tmdb/9100404").await.status, 404, "missing");
     }
     assert_eq!(setup.tmdb.calls(), 1, "asked once");
     for _ in 0..3 {
         let got = relay.get("/film/tmdb/9100500").await;
-        assert_eq!(got.status, 502, "a server error, in the own format");
+        assert_eq!(got.status, 502, "a server error");
     }
     assert_eq!(setup.tmdb.calls(), 2, "asked once too");
 
     clock.advance(Duration::from_secs(301));
-    relay.get("/tmdb/movie/9100404").await;
+    relay.get("/film/tmdb/9100404").await;
     relay.get("/film/tmdb/9100500").await;
     assert_eq!(
         setup.tmdb.calls(),
@@ -293,42 +194,19 @@ async fn an_upstream_error_is_cached_briefly() {
 #[tokio::test]
 async fn thetvdb_signs_in_once_and_again_when_refused() {
     let setup = Setup::new(Options::default()).await;
-    setup
-        .tvdb
-        .route("/v4/series/8100001", 200, "series.json")
-        .await;
-    setup
-        .tvdb
-        .route("/v4/series/8100002", 200, "series.json")
-        .await;
-    setup.tvdb.route("/v4/search", 200, "search.json").await;
+    common::tvdb_show(&setup.tvdb).await;
     let relay = setup.relay(clock()).await;
 
-    let signed_in = send(
-        common::client()
-            .post(relay.url("/tvdb/login"))
-            .body(r#"{"apikey":"anything"}"#),
-    )
-    .await;
-    assert_eq!(signed_in.status, 200, "the client's sign-in is answered");
-    assert_eq!(setup.tvdb.logins(), 0, "by the relay itself");
-
-    let first = relay.get("/tvdb/series/8100001").await;
-    relay.get("/tvdb/search?query=example").await;
-    assert_eq!(
-        first.body,
-        fixture_bytes("series.json").await,
-        "passed through"
-    );
-    assert_eq!(setup.tvdb.logins(), 1, "one sign-in for two calls");
+    assert_eq!(relay.get("/show/tvdb/81001").await.status, 200);
+    assert_eq!(setup.tvdb.logins(), 1, "one sign-in for four calls");
     let login = &setup.tvdb.seen()[0];
     let sent: serde_json::Value = serde_json::from_str(&login.body).unwrap();
     assert_eq!(sent["apikey"], TVDB_KEY, "the relay's key");
     assert_eq!(sent["pin"], TVDB_PIN, "and PIN");
 
     setup.tvdb.revoke_token();
-    let after = relay.get("/tvdb/series/8100002").await;
-    assert_eq!(after.status, 200, "a refused token is replaced");
+    let after = relay.get("/show/tvdb/81002").await;
+    assert_eq!(after.status, 404, "a refused token is replaced");
     assert_eq!(setup.tvdb.logins(), 2, "by one more sign-in");
     let last = setup.tvdb.seen().pop().unwrap();
     assert_eq!(
@@ -500,22 +378,22 @@ async fn a_search_the_budget_refuses_keeps_its_share() {
     for n in 0..4 {
         setup
             .tmdb
-            .route(&format!("/3/movie/{n}"), 200, "movie.json")
+            .route(&format!("/3/movie/{n}"), 200, "tmdb-movie.json")
             .await;
     }
     setup
         .tmdb
-        .route("/3/search/movie", 200, "search.json")
+        .route("/3/search/movie", 200, "tmdb-search-movie.json")
         .await;
     let clock = clock();
     let relay = setup.relay(clock.clone()).await;
 
     for n in 0..4 {
-        relay.get(&format!("/tmdb/movie/{n}")).await;
+        relay.get(&format!("/film/tmdb/{n}")).await;
     }
-    let refused = relay.get("/tmdb/search/movie?query=a").await;
+    let refused = relay.get("/search/film?q=a").await;
     clock.advance(Duration::from_secs(1));
-    let later = relay.get("/tmdb/search/movie?query=a").await;
+    let later = relay.get("/search/film?q=a").await;
 
     assert_eq!(refused.status, 503, "the budget is spent");
     assert_eq!(
@@ -526,44 +404,27 @@ async fn a_search_the_budget_refuses_keeps_its_share() {
 
 #[tokio::test]
 async fn an_answer_too_large_is_remembered_briefly() {
-    // movie.json is about 300 bytes.
     let setup = Setup::new(Options {
         max_body_bytes: 100,
         ..Options::default()
     })
     .await;
-    setup.tmdb.route("/3/movie/1", 200, "movie.json").await;
+    setup.tmdb.route("/3/movie/1", 200, "tmdb-movie.json").await;
     let clock = clock();
     let relay = setup.relay(clock.clone()).await;
 
     let mut statuses = Vec::new();
     for _ in 0..3 {
-        statuses.push(relay.get("/tmdb/movie/1").await.status);
+        statuses.push(relay.get("/film/tmdb/1").await.status);
     }
     let calls_at_first = setup.tmdb.calls();
     clock.advance(Duration::from_secs(60));
-    let later = relay.get("/tmdb/movie/1").await;
+    let later = relay.get("/film/tmdb/1").await;
 
     assert_eq!(statuses, [502, 502, 502], "too large each time");
     assert_eq!(calls_at_first, 1, "repeats answered from memory");
     assert_eq!(later.body, r#"{"error":"too_large"}"#, "asked again");
     assert_eq!(setup.tmdb.calls(), 2, "a minute on, one call more");
-}
-
-#[tokio::test]
-async fn a_path_or_query_too_long_is_refused_and_asks_no_upstream() {
-    let setup = Setup::new(Options::default()).await;
-    let relay = setup.relay(clock()).await;
-    let long = "a".repeat(1024);
-    for target in [
-        format!("/tmdb/movie/{long}"),
-        format!("/tmdb/search/movie?query={long}"),
-    ] {
-        let got = relay.get(&target).await;
-        assert_eq!(got.status, 414);
-        assert_eq!(&got.body[..], br#"{"error":"too_long"}"#);
-    }
-    assert_eq!(setup.tmdb.calls(), 0);
 }
 
 #[tokio::test]
@@ -573,7 +434,7 @@ async fn a_sign_in_answer_too_long_is_refused_and_not_asked_again() {
     setup.tvdb.lengthen_sign_ins();
     let relay = setup.relay(clock()).await;
     for id in [1, 2] {
-        assert_eq!(relay.get(&format!("/tvdb/series/{id}")).await.status, 502);
+        assert_eq!(relay.get(&format!("/show/tvdb/{id}")).await.status, 502);
     }
     assert_eq!(setup.tvdb.logins(), 1);
 }

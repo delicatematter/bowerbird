@@ -232,6 +232,27 @@ async fn a_show_tmdb_changed_is_looked_up_by_its_tmdb_id_again() {
 }
 
 #[tokio::test]
+async fn a_show_tmdb_changed_is_listed_again_as_tmdb_has_it() {
+    let (setup, clock, relay) = followed().await;
+    for id in [1, 2] {
+        let show = json!({"id": id, "name": "Harbor", "seasons": []});
+        answers(&setup.tmdb, &format!("/3/tv/{id}"), show).await;
+        relay.get(&format!("/tmdb-show/tmdb/{id}")).await;
+    }
+    let named = json!({"results": [{"id": 1}], "total_pages": 1});
+    answers(&setup.tmdb, "/3/tv/changes", named).await;
+
+    clock.advance(HOUR);
+    assert!(relay.relay.run().await);
+    for id in [1, 2] {
+        relay.get(&format!("/tmdb-show/tmdb/{id}")).await;
+    }
+
+    let asks = |id: u64| asked(&setup.tmdb, &format!("/3/tv/{id}?")).len();
+    assert_eq!((asks(1), asks(2)), (2, 1));
+}
+
+#[tokio::test]
 async fn a_feed_that_fails_is_read_again_from_the_same_place() {
     let (setup, clock, relay) = followed().await;
     setup.tvdb.route("/v4/updates", 500, "not-found.json").await;
@@ -349,12 +370,23 @@ async fn an_answer_is_tagged_with_each_title_it_holds() {
     setup.tvdb.route(lookup, 200, "tvdb-remoteid.json").await;
     let found = json!({"results": [{"id": 1, "title": "a"}, {"id": 2, "title": "b"}]});
     answers(&setup.tmdb, "/3/search/movie", found).await;
+    let slug = json!({"data": {"id": 81001}});
+    answers(&setup.tvdb, "/v4/series/slug/swallows", slug).await;
+    let listed = json!({"tv_results": [{"id": 5, "name": "Harbor"}]});
+    answers(&setup.tmdb, "/3/find/7", listed).await;
+    let show = json!({"id": 5, "name": "Harbor"});
+    answers(&setup.tmdb, "/3/tv/5", show).await;
     let relay = setup.relay(clock()).await;
 
     for (target, tags) in [
         ("/search/film?q=a", "/film/tmdb/1,/film/tmdb/2"),
         ("/show/tvdb/81001", "/show/tvdb/81001"),
         ("/show/tmdb/91001", "/show/tvdb/81001,/show/tmdb/91001"),
+        (
+            "/show/slug/swallows",
+            "/show/tvdb/81001,/show/slug/swallows",
+        ),
+        ("/tmdb-show/tvdb/7", "/tmdb-show/tmdb/5,/tmdb-show/tvdb/7"),
     ] {
         let first = relay.get(target).await;
         let stored = relay.get(target).await;

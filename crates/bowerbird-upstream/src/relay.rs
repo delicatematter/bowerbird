@@ -7,10 +7,17 @@ use crate::metadata_types::metadata::{
 };
 use serde_json::Value;
 
-/// The relay's own paths, whose answers are this format, as `/about` lists them. A prefix
-/// ending in `/` takes an id after it.
-pub const OWN_FILM_PATHS: [&str; 3] = ["/search/film", "/film/tmdb/", "/film/imdb/"];
-pub const OWN_SHOW_PATHS: [&str; 4] = ["/search/show", "/show/tvdb/", "/show/tmdb/", "/show/imdb/"];
+/// The relay's paths, as `/about` lists them. A prefix ending in `/` takes an id after it.
+pub const FILM_PATHS: [&str; 4] = ["/search/film", "/film/tmdb/", "/film/imdb/", "/film/tvdb/"];
+pub const SHOW_PATHS: [&str; 5] = [
+    "/search/show",
+    "/show/tvdb/",
+    "/show/tmdb/",
+    "/show/imdb/",
+    "/show/slug/",
+];
+/// A show as TMDB lists it, with TMDB's own numbering: [`SHOW_PATHS`] answer from TheTVDB.
+pub const TMDB_SHOW_PATHS: [&str; 3] = ["/tmdb-show/tmdb/", "/tmdb-show/imdb/", "/tmdb-show/tvdb/"];
 
 /// The longest search text the relay takes, in characters, once [`spelled`].
 pub const MAX_SEARCH: usize = 200;

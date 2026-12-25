@@ -1,11 +1,11 @@
 use std::fmt;
 
-/// An upstream's name, the first path segment clients call: `tmdb`, `tvdb`.
+/// An upstream's name: `tmdb`, `tvdb`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct UpstreamName(String);
 
 impl UpstreamName {
-    /// Lowercase letters, digits and `-`, since the name is a path segment and a label.
+    /// Lowercase letters, digits and `-`, since the name is a label.
     pub fn parse(raw: &str) -> Option<Self> {
         let ok = !raw.is_empty()
             && raw
@@ -25,8 +25,8 @@ impl fmt::Display for UpstreamName {
     }
 }
 
-/// One question, however it was spelled: an own path and query (`/film/tmdb/1`), or for an answer
-/// passed through the upstream first (`tmdb /movie/1 a=1&b=2`). Never holds a key.
+/// One question, however it was spelled: the relay's path and query (`/film/tmdb/1`), or for a
+/// page of a show the upstream first (`tvdb /series/1/extended a=1&b=2`). Never holds a key.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CacheKey(String);
 

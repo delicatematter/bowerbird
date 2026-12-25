@@ -11,4 +11,5 @@ mod relay;
 mod server;
 mod shows;
 mod store;
+mod tmdb_shows;
 mod unread;

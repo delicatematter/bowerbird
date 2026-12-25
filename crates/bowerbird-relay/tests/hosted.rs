@@ -24,7 +24,7 @@ fn config(dir: &Path) -> PathBuf {
         format!(
             "[[upstream]]\nname = \"{name}\"\nbase = \"http://127.0.0.1:9\"\n\
              key_file = \"{shown}/{name}.key\"\nattach = {{ mode = \"bearer\" }}\n\
-             paths = [{{ prefix = \"/movie/\" }}]\ncalls_per_second = 1.0\n"
+             calls_per_second = 1.0\n"
         )
     };
     let text = format!(

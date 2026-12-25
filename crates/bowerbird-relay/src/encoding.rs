@@ -1,5 +1,5 @@
-//! Gzip bodies are stored as the upstream sent them. They are unpacked only to check them
-//! for a key, and for a client that does not take gzip.
+//! Gzip: an upstream's answer is unpacked to be checked and read, a stored one for a client
+//! that does not take gzip.
 
 use std::io::Read as _;
 

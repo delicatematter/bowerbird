@@ -1,5 +1,4 @@
-//! A relay that serves its own paths is asked them, one answer per search, film or
-//! show. Each answer is read through Bowerbird's results, so these hold whatever the format.
+//! The relay is asked once for each search, film or show. Each answer is read through Bowerbird's results, so these hold whatever the format.
 
 use bowerbird_library::LibraryScanInput;
 use bowerbird_metadata::tvdb::testing::KEY;
@@ -18,16 +17,6 @@ pub(crate) fn own_keys() -> Value {
 fn through(relay: &TestRelay) -> Value {
     json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
         "metadata.relay_url": relay.url}})
-}
-
-/// Every call the relay saw was to one of its own paths.
-fn only_own_paths(relay: &TestRelay) {
-    for request in relay.seen() {
-        assert!(
-            !request.contains(" /tmdb/") && !request.contains(" /tvdb/"),
-            "passed through: {request}"
-        );
-    }
 }
 
 fn names_and_ids(found: &Value) -> Vec<(Value, Value)> {
@@ -83,7 +72,6 @@ async fn the_relays_own_answers_read_as_the_own_keys_read_the_same_fixture() {
         .collect();
     assert_eq!(ids, [json!(9300001), json!(900001)], "{found}");
 
-    only_own_paths(&relay);
     let seen = relay.seen();
     assert!(
         seen.iter()
@@ -152,7 +140,7 @@ async fn a_blank_search_asks_nothing_and_a_year_not_of_4_digits_is_left_off() {
 
 /// A show with its episode orders, as a Want: one refresh asks the relay once.
 #[tokio::test]
-async fn one_show_refresh_is_one_relay_call_where_the_relay_serves_its_own_paths() {
+async fn one_show_refresh_is_one_relay_call() {
     let (tmdb, _) = crate::relay_source::tmdb().await;
     let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
@@ -221,7 +209,7 @@ async fn a_special_thetvdb_has_no_number_for_is_found_in_tmdbs_list() {
     assert!(title_id.is_string(), "{listed}");
     let refresh = json!({"title_id": title_id});
     ok(&app, "title_refresh", refresh.clone()).await;
-    let asked_tmdb = || (relay.seen().iter()).any(|asked| asked.contains("/tmdb/tv/700001"));
+    let asked_tmdb = || (relay.seen().iter()).any(|asked| asked.contains(" /tmdb-show/"));
     assert!(!asked_tmdb(), "it holds no special: {:?}", relay.seen());
 
     let special = "Specials/Harbor Lights - S00E02.mkv";
@@ -282,5 +270,4 @@ async fn an_unknown_id_is_not_found_and_an_answer_that_does_not_read_is_never_ke
             .count();
         assert_eq!(asks, asked, "never kept, so asked again");
     }
-    only_own_paths(&relay);
 }

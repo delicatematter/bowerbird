@@ -1,40 +1,61 @@
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
-use bowerbird_core::{ExternalIds, Frequency, Kind, OperationError};
+use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_http::MetadataClient;
 use bowerbird_upstream::relay;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
-/// The relay's own paths: one answer per search, film or show, in the
-/// relay's format whichever upstream it came from.
+/// The relay's paths: one answer per search, film or show, in the relay's format whichever
+/// upstream it came from.
 pub struct RelayFormat {
     client: MetadataClient,
 }
 
 impl RelayFormat {
-    /// `client` asks the relay's own paths: `MetadataClient::relayed` with no upstream.
+    /// `client` is a `MetadataClient::relayed`.
     pub fn new(client: MetadataClient) -> Self {
         Self { client }
     }
 
-    /// The path for `ids`, or `None` when no own path takes them. Shows take the IMDb id
-    /// before TMDB's, as TheTVDB's own lookup does.
-    pub fn path(kind: Kind, ids: &ExternalIds) -> Option<String> {
-        let imdb = || (ids.imdb_id.as_deref()).and_then(bowerbird_core::title::imdb_id);
+    /// The path for `ids`, or `None` when there is none. Shows take the IMDb id before
+    /// TMDB's, as TheTVDB's own lookup does.
+    fn path(kind: Kind, ids: &ExternalIds) -> Option<String> {
         if kind.is_show() {
             if let Some(id) = ids.tvdb_id {
                 return Some(format!("/show/tvdb/{id}"));
             }
-            if let Some(id) = imdb() {
+            if let Some(id) = imdb(ids) {
                 return Some(format!("/show/imdb/{id}"));
             }
             return ids.tmdb_id.map(|id| format!("/show/tmdb/{id}"));
         }
-        if let Some(id) = ids.tmdb_id {
-            return Some(format!("/film/tmdb/{id}"));
-        }
-        imdb().map(|id| format!("/film/imdb/{id}"))
+        at_tmdb("film", ids)
     }
+
+    async fn title(&self, path: Option<String>) -> Result<TitleMetadata, OperationError> {
+        let path = path.ok_or_else(|| {
+            OperationError::new(
+                ErrorKind::InvalidInput,
+                "no id the relay looks a Title up by",
+            )
+        })?;
+        self.client.get_read(&path, &[], relay::decode).await
+    }
+}
+
+fn imdb(ids: &ExternalIds) -> Option<String> {
+    (ids.imdb_id.as_deref()).and_then(bowerbird_core::title::imdb_id)
+}
+
+/// A path that reads TMDB: its own id first, then the ids it finds a Title by.
+fn at_tmdb(kind: &str, ids: &ExternalIds) -> Option<String> {
+    if let Some(id) = ids.tmdb_id {
+        return Some(format!("/{kind}/tmdb/{id}"));
+    }
+    if let Some(id) = imdb(ids) {
+        return Some(format!("/{kind}/imdb/{id}"));
+    }
+    ids.tvdb_id.map(|id| format!("/{kind}/tvdb/{id}"))
 }
 
 /// As the relay keys a search, cut to the most it takes. Its edge caches by the literal URL.
@@ -73,17 +94,24 @@ impl MetadataSource for RelayFormat {
         kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        self.title(Self::path(kind, ids)).boxed()
+    }
+
+    fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
         async move {
-            // Unreached through `Relay::lookup`, which sends such ids to the pass-through clients.
-            let path = Self::path(kind, ids).ok_or_else(|| {
-                OperationError::new(
-                    bowerbird_core::ErrorKind::InvalidInput,
-                    format!("no id the relay looks a {kind} up by"),
-                )
-            })?;
-            self.client.get_read(&path, &[], relay::decode).await
+            let show = self.title(Some(format!("/show/slug/{slug}"))).await?;
+            show.ids
+                .tvdb_id
+                .ok_or_else(|| self.client.unreadable("a show with no TheTVDB id"))
         }
         .boxed()
+    }
+
+    fn tmdb_show<'a>(
+        &'a self,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<Option<TitleMetadata>, OperationError>> {
+        async move { crate::sources::found(self.title(at_tmdb("tmdb-show", ids)).await) }.boxed()
     }
 
     fn requests_sent(&self) -> u64 {
@@ -136,9 +164,8 @@ mod tests {
             Some("/show/tmdb/1")
         );
         assert_eq!(
-            path(Kind::Film, &ids(None, None, Some(3))),
-            None,
-            "no own path"
+            path(Kind::Film, &ids(None, None, Some(3))).as_deref(),
+            Some("/film/tvdb/3")
         );
         assert_eq!(
             path(Kind::Film, &ids(None, Some("1/2"), None)),
