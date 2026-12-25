@@ -9,24 +9,23 @@ use std::sync::Arc;
 use bowerbird_core::confined;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, Unchecked};
-use bowerbird_core::store::{StoreError, record};
+use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     Facts, HdrSeen, Incomplete, Language, Library, LibraryPath, LoggedEvent, MediaPath, PartState,
     Resolution, text_enum,
 };
 use bowerbird_profiles::parser::{FilmParser, ShowParser};
 use bowerbird_wants::{want, warning};
-use rusqlite::{Connection, OptionalExtension as _};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::film_matcher::Unmatchable;
 use crate::guard::{self, Clearance, Cleared, Guard, Identity};
 use crate::library_config::LibraryConfig;
-use crate::library_scan::MediaPathUnmatched;
-use crate::media_file::{self, Header, MediaFile, NewMediaFile};
+use crate::media_file::{self, MediaFile, NewMediaFile};
 use crate::recognize::FileRead;
-use crate::unmatched::check_path;
+use crate::unmatched::{self, check_path};
 
 text_enum! {
     /// What is wrong with a held file.
@@ -546,10 +545,7 @@ pub fn keep(
                 Clearance::Keep => {}
                 Clearance::Refused(reason) => return Ok(Err(reason)),
             }
-            connection.execute(
-                "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
-                (at.media_path_id.as_str(), at.path.as_str()),
-            )?;
+            unmatched::unlist(connection, &at.media_path_id, &at.path)?;
         }
     } else {
         for at in dropped {
@@ -575,10 +571,7 @@ pub fn keep(
         }
         let (media_path_id, path) = (&kept.media_path_id, &kept.path);
         media_file::fill_read(connection, media_path_id, path, &read.found, read.modified)?;
-        connection.execute(
-            "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
-            (kept.media_path_id.as_str(), kept.path.as_str()),
-        )?;
+        unmatched::unlist(connection, media_path_id, path)?;
     }
     let mut losers: Vec<TitleId> = Vec::new();
     for row in &dropped_rows {
@@ -638,22 +631,9 @@ fn kept_on_disk(library: &Library, kept: &FileAt) -> Result<Metadata, String> {
 /// The Parts holding the film or episode `at` was listed a second video of; empty when the
 /// last scan did not list it as one.
 fn listed_beside(connection: &Connection, at: &FileAt) -> Result<Vec<PartId>, StoreError> {
-    let body: Option<String> = connection
-        .query_row(
-            "SELECT body FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
-            (at.media_path_id.as_str(), at.path.as_str()),
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(body) = body else {
-        return Ok(Vec::new());
-    };
-    let listed: MediaPathUnmatched = record::decode("library_unmatched", at.path.as_str(), &body)?;
-    Ok(if listed.reason == Unmatchable::ExtraVideo {
-        listed.held_parts
-    } else {
-        Vec::new()
-    })
+    let listed = unmatched::listed_at(connection, &at.media_path_id, &at.path)?;
+    Ok((listed.filter(|row| row.reason == Unmatchable::ExtraVideo))
+        .map_or_else(Vec::new, |row| row.held_parts))
 }
 
 /// A video beside `part_id`'s file as that Part's, its quality from its name and `read`.
@@ -676,18 +656,12 @@ pub(crate) fn beside_file(
     } else {
         FilmParser.parse_file(name)
     };
-    Ok(NewMediaFile {
-        part_id: part_id.clone(),
-        media_path_id: at.media_path_id.clone(),
-        path: at.path.clone(),
+    Ok(NewMediaFile::on_disk(
+        part_id.clone(),
+        at.media_path_id.clone(),
+        at.path.clone(),
         bytes,
-        quality: parsed.quality,
-        resolution: media_file::resolution_read(read),
-        revision: parsed.revision,
-        unchecked: media_file::unchecked_on_disk(&at.path),
-        judged_bytes: None,
-        header: Header::default(),
-        tracks: None,
-        piece: None,
-    })
+        &parsed,
+        read,
+    ))
 }

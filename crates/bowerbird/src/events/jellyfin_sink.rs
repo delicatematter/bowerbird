@@ -13,7 +13,7 @@ use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
     ConfigKind, Event, EventBus, LoggedEvent, MediaPath, Reached, ValidationError, url_field,
 };
-use bowerbird_http::{HttpClient, MAX_BODY_BYTES, read_body, refuses_the_key};
+use bowerbird_http::{HttpClient, refuses_the_key};
 use bowerbird_secrets::{SecretName, Secrets};
 use reqwest::Method;
 use reqwest::header::AUTHORIZATION;
@@ -21,6 +21,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
+use crate::events::server_calls;
 use crate::events::sink::{SinkError, SinkName, secret};
 use crate::events::sink_runner::{self, BATCH, POLL};
 
@@ -316,26 +317,9 @@ impl Jellyfin {
     /// One `GET /System/Info` with the key, for a Test; `None` while the key's Secret is unset.
     pub(crate) async fn reach(&self) -> Option<Reached> {
         // `request` fails only on an unset key.
-        let Ok(request) = self.request(Method::GET, "/System/Info") else {
-            return None;
-        };
-        let Ok(response) = self.http.send(request).await else {
-            return Some(Reached::Down);
-        };
-        let status = response.status();
-        if refuses_the_key(status) {
-            return Some(Reached::Refused);
-        }
-        if !status.is_success() {
-            return Some(Reached::Down);
-        }
-        let Ok(body) = read_body(response, MAX_BODY_BYTES).await else {
-            return Some(Reached::Down);
-        };
-        Some(match serde_json::from_slice::<SystemInfo>(&body) {
-            Ok(info) if info.product_name == PRODUCT_NAME => Reached::Ready,
-            _ => Reached::WrongApp,
-        })
+        let request = self.request(Method::GET, "/System/Info").ok()?;
+        let is_jellyfin = |info: SystemInfo| info.product_name == PRODUCT_NAME;
+        Some(server_calls::reach(&self.http, request, is_jellyfin).await)
     }
 
     pub(crate) fn request(

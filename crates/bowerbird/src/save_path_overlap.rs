@@ -16,8 +16,11 @@ use bowerbird_library::{
 };
 use bowerbird_settings::SettingsSection;
 use bowerbird_settings::config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
+use bowerbird_wants::warning;
 use serde_json::{Map, Value};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
+
+use crate::warning_checks;
 
 /// `qbittorrent` as `values` holds it among every section.
 fn settings_in(values: &Map<String, Value>) -> QbittorrentSettings {
@@ -175,18 +178,10 @@ impl SavePathOverlap {
             found
         })
         .await?;
-        let logged = (self.store)
-            .call(move |connection| {
-                let transaction = connection.transaction()?;
-                let logged = bowerbird_wants::warning::save_path_overlaps(&transaction, &found)?;
-                transaction.commit()?;
-                Ok(logged)
-            })
-            .await?;
-        for event in logged {
-            self.bus.publish(event);
-        }
-        Ok(())
+        warning_checks::store_and_publish(&self.store, &self.bus, move |c| {
+            warning::save_path_overlaps(c, &found)
+        })
+        .await
     }
 
     /// Subscribes first, so a save or scan during the first check is checked again. A slow disk

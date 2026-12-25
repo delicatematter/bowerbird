@@ -8,6 +8,7 @@ mod live;
 mod operations;
 mod outlets;
 mod plex;
+mod server_calls;
 mod sink;
 mod sink_runner;
 mod watch_history;

@@ -14,8 +14,11 @@ use bowerbird_core::store::Store;
 use bowerbird_core::{Caller, Event, EventBus};
 use bowerbird_settings::SettingsSection;
 use bowerbird_settings::config::{Joint, JointCheck, JointSave, SaveFieldError};
+use bowerbird_wants::warning;
 use serde_json::{Map, Value};
 use tokio::sync::broadcast::error::RecvError;
+
+use crate::warning_checks;
 
 const KEY: &str = "auth.password.enabled";
 const OIDC_KEY: &str = "auth.oidc.enabled";
@@ -139,22 +142,12 @@ impl PasswordSignIn {
     pub(crate) async fn check(&self) -> anyhow::Result<()> {
         let no_one = self.auth.oidc_allows_no_one();
         let both = self.auth.oidc_running() && !no_one && self.auth.password_sign_in();
-        let logged = (self.store)
-            .call(move |connection| {
-                let transaction = connection.transaction()?;
-                let mut logged = bowerbird_wants::warning::password_sign_in(&transaction, both)?;
-                logged.extend(bowerbird_wants::warning::oidc_allows_no_one(
-                    &transaction,
-                    no_one,
-                )?);
-                transaction.commit()?;
-                Ok(logged)
-            })
-            .await?;
-        for event in logged {
-            self.bus.publish(event);
-        }
-        Ok(())
+        warning_checks::store_and_publish(&self.store, &self.bus, move |c| {
+            let mut logged = warning::password_sign_in(c, both)?;
+            logged.extend(warning::oidc_allows_no_one(c, no_one)?);
+            Ok(logged)
+        })
+        .await
     }
 
     /// A failed check is logged: it must not stop the start. Subscribes first, so a save

@@ -7,9 +7,11 @@ use std::sync::Arc;
 use bowerbird_core::store::Store;
 use bowerbird_core::{Event, EventBus};
 use bowerbird_settings::{Effective, SavedSettings};
+use bowerbird_wants::warning;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::password_sign_in::{auth_in, has_public_url};
+use crate::warning_checks;
 
 #[derive(Clone)]
 pub(crate) struct SettingsNeeded {
@@ -33,18 +35,10 @@ fn needed(settings: &Effective) -> BTreeSet<String> {
 impl SettingsNeeded {
     pub(crate) async fn check(&self) -> anyhow::Result<()> {
         let needed = needed(&self.saved.next()?);
-        let logged = (self.store)
-            .call(move |connection| {
-                let transaction = connection.transaction()?;
-                let logged = bowerbird_wants::warning::settings_needed(&transaction, &needed)?;
-                transaction.commit()?;
-                Ok(logged)
-            })
-            .await?;
-        for event in logged {
-            self.bus.publish(event);
-        }
-        Ok(())
+        warning_checks::store_and_publish(&self.store, &self.bus, move |c| {
+            warning::settings_needed(c, &needed)
+        })
+        .await
     }
 
     /// A failed check is logged: it must not stop the start. Subscribes first, so a save

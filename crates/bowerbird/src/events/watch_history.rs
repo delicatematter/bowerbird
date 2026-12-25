@@ -7,13 +7,12 @@ use std::collections::{BTreeMap, HashMap};
 
 use bowerbird_core::title::imdb_id;
 use bowerbird_core::{ExternalIds, WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow, date};
-use bowerbird_http::{MAX_BODY_BYTES, read_body};
 use reqwest::Method;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use url::form_urlencoded;
 
 use crate::events::jellyfin_sink::Jellyfin;
+use crate::events::server_calls;
 
 pub(crate) const PAGE: usize = 500;
 /// The quit rule: 100,000 items is past any one user's plays or any one section, so a
@@ -174,22 +173,8 @@ impl Jellyfin {
         path: &str,
         query: &[(&str, String)],
     ) -> Result<T, String> {
-        let pairs = form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(query)
-            .finish();
-        let address = match pairs {
-            pairs if pairs.is_empty() => path.to_owned(),
-            pairs => format!("{path}?{pairs}"),
-        };
-        let request = (self.request(Method::GET, &address)).map_err(|error| error.to_string())?;
-        let response = (self.http.send(request).await).map_err(|error| error.to_string())?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(format!("{path} answered {status}"));
-        }
-        let body = (read_body(response, MAX_BODY_BYTES).await)
-            .map_err(|error| format!("{path}: {error}"))?;
-        serde_json::from_slice(&body).map_err(|error| format!("{path}: {error}"))
+        let request = |address: &str| self.request(Method::GET, address);
+        server_calls::get(&self.http, path, query, request).await
     }
 }
 
