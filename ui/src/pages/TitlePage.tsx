@@ -441,7 +441,7 @@ function Unchecked({ files }: { files: TitleFile[] }) {
           {unchecked.map((file) => (
             <TableRow rowStyle="plain" key={file.id}>
               <td>
-                <code>{file.path}</code>
+                <PathName path={file.path} />
               </td>
               <td className="muted">{uncheckedLabel(file)}</td>
             </TableRow>
@@ -483,7 +483,7 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
           {skipped.map((unmatched) => (
             <TableRow rowStyle="plain" key={`${unmatched.media_path_id}/${unmatched.path}`}>
               <td>
-                <code>{unmatched.path}</code>
+                <PathName path={unmatched.path} />
               </td>
               <td className="muted">{UNMATCHABLE_SHORT[unmatched.reason]}</td>
             </TableRow>

@@ -1,6 +1,7 @@
 // Two files for one film or episode side by side, each with Keep this: Organize's duplicate and the
 // Import tab's extra video draw the same table.
 import { ButtonSecondary } from "./button";
+import { PathName } from "./common";
 import { atOf, sameAt } from "./file-keep";
 import { Help } from "./help";
 import { TableRow } from "./table-row";
@@ -11,7 +12,7 @@ import { HDR_SHORT, sizeLabel } from "./words";
 export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[]; kept?: FileAt; onKeep: (file: FileCopy) => void; disabled?: boolean }) {
   const places = new Set(files.map((file) => file.media_path_id)).size > 1;
   return (
-    <table className="file-copies">
+    <table className="file-copies stack">
       <thead>
         <TableRow rowStyle="head">
           <th>File</th>
@@ -32,15 +33,15 @@ export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[
           const on = sameAt(kept, atOf(file));
           return (
             <TableRow rowStyle="plain" key={`${file.media_path_id}/${file.path}`}>
-              <td className="file-copies-path">
-                <code title={file.path}>{file.path}</code>
+              <td>
+                <PathName path={file.path} />
                 {places && <span className="muted"> {file.media_path_id}</span>}
               </td>
-              <td className="num">{sizeLabel(file.bytes)}</td>
-              <td>{file.resolution ?? "?"}</td>
-              <td>{file.hdr ? HDR_SHORT[file.hdr] : ""}</td>
-              <td>{file.language ?? ""}</td>
-              <td className="num">{file.score ?? ""}</td>
+              <td data-label="Size" className="num">{sizeLabel(file.bytes)}</td>
+              <td data-label="Res">{file.resolution ?? "?"}</td>
+              <td data-label="HDR">{file.hdr ? HDR_SHORT[file.hdr] : ""}</td>
+              <td data-label="Language">{file.language ?? ""}</td>
+              <td data-label="Score" className="num">{file.score ?? ""}</td>
               <td>
                 <ButtonSecondary pending={on} disabled={disabled} onClick={() => onKeep(file)}>
                   Keep this

@@ -11,7 +11,7 @@ use std::time::Duration;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{LibraryId, MediaPathId};
 use bowerbird_core::plugin::{Container, ContainerReader, ReadFailure};
-use bowerbird_core::{Library, Mode, Nudge, PartState, Tag};
+use bowerbird_core::{Library, Mode, Nudge, PartState, Tag, WarningKind};
 use bowerbird_engine::Plugins;
 use bowerbird_library::{LibraryConfig, LibraryScanInput};
 use common::{World, library};
@@ -168,6 +168,38 @@ async fn a_start_scans_a_media_path_never_scanned() {
         engine.start();
         assert_eq!(next_scanned(&mut nudges).await, scanned);
     }
+}
+
+/// A Media path that never held a file, refused because its folder was missing: a start creates
+/// the folder first and scans after, so the Warning closes (BEHAVIORS.md 8.4).
+#[tokio::test(start_paused = true)]
+async fn a_start_creates_a_missing_folder_before_it_scans_it() {
+    let world = World::new();
+    let [films, shows] = ["films", "shows"].map(|name| world.path(name));
+    std::fs::create_dir_all(&shows).unwrap();
+    let both = library(&[("films", films.clone()), ("shows", shows.clone())]);
+    let (_config, receiver) = watch::channel(both);
+    let library_config = LibraryConfig::new(receiver);
+    let engine = world.engine_in(world.settings(), world.plugins(), library_config);
+    engine.scan_library().await.unwrap();
+    #[allow(clippy::disallowed_methods, reason = "the folder the test made")]
+    std::fs::remove_dir(&shows).unwrap();
+    engine.scan_library().await.unwrap();
+    let refused = world.open_warnings(WarningKind::ScanRefused).await;
+    assert_eq!(refused.len(), 1, "no folder");
+
+    let held = world.placer.hold_probe(films);
+    let mut nudges = world.bus.subscribe_nudges();
+    engine.start();
+    held.began.notified().await;
+    let early = async { while !matches!(nudges.recv().await.unwrap(), Nudge::Scan { .. }) {} };
+    let early = tokio::time::timeout(Duration::from_secs(5), early).await;
+    assert!(early.is_err(), "scanned before its folder is there");
+    held.end.notify_one();
+    assert_eq!(next_scanned(&mut nudges).await, "shows");
+    assert!(shows.is_dir(), "created");
+    let refused = world.open_warnings(WarningKind::ScanRefused).await;
+    assert_eq!(refused.len(), 0, "closed: {refused:?}");
 }
 
 /// Setup's Scan step asks for the scan of a Media path just saved while the worker still probes
