@@ -4,11 +4,13 @@ import { call } from "./api";
 import { AskingButton, ButtonSecondary } from "./button";
 import { ErrorBox, KindTag, PathName, ReleaseName, useAction, useLoad, useMediaPaths, Year } from "./common";
 import { FieldError } from "./fields";
+import { useHold } from "./form-hold";
 import { Help } from "./help";
 import { named } from "./live";
 import { MissedWords } from "./missed-words";
 import { TrackerAnswers } from "./tracker-answers-table";
 import { hasTag, TAG_MAX_CHARS, tagOf, tagTooLong, typedTag } from "./placement-rules";
+import { afterPress } from "./press";
 import type { PickAt } from "./release-pick";
 import { offersRematch } from "./rematch";
 import { Link } from "./router";
@@ -257,7 +259,7 @@ export function TagEditor({ of, listed, edits, onEdit }: { of: Pick<Title, "kind
   );
 }
 
-/** The Add Tag box: known Tags offered as it is typed, Enter adds. */
+/** The Add Tag box: known Tags offered as it is typed. Enter adds, and so does leaving the box, so no Save drops a typed Tag. */
 export function TagAdder({ has, onAdd }: { has: string[]; onAdd: (tag: string) => void }) {
   const [typed, setTyped] = useState("");
   // The box holds what a save will keep, as it is typed.
@@ -265,13 +267,14 @@ export function TagAdder({ has, onAdd }: { has: string[]; onAdd: (tag: string) =
   const tooLong = tagTooLong(form);
   const mediaPaths = useMediaPaths();
   const knownTags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
+  useHold(tooLong);
   const add = () => {
     if (!form || tooLong) return;
     onAdd(form);
     setTyped("");
   };
   return (
-    <div className="toolbar">
+    <div className="toolbar" onBlur={() => afterPress(add)}>
       <TagsBox
         label="Add Tag"
         placeholder="Add Tag"

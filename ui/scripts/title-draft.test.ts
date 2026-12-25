@@ -148,7 +148,7 @@ test("Preview says what is searched in one line", () => {
 test("Preview's settings show each as it is and as it will be", () => {
   const edits: TitleEdits = { newEpisodes: false, tags: { added: ["comedy"], removed: ["latenight"] }, seasons: { 12: { wanted: false, delete: true }, 11: { wanted: true }, 13: { release: { name: "Pack", sizeText: "9 GB" } } } };
   assert.deepEqual(settingsOf(show, edits, { title: { tags: ["comedy"] }, looks: null }), [
-    { name: "Tags", now: "Has latenight", after: "No latenight, has comedy" },
+    { name: "Tags", tags: { removed: ["latenight"], added: ["comedy"], kept: [] } },
     { name: "Season 12", now: "Wanted, 15 of 30", after: `Not wanted, 0 of 30 · ${seasonNote(half, { delete: true })}` },
     { name: "Season 11", now: "Not wanted, 30 of 30", after: "Wanted, 30 of 30" },
     { name: "New episodes", now: "On", after: "Off" },
@@ -159,7 +159,7 @@ test("Preview lists the Tags a new match brings, and counts a season not out yet
   const match = { name: "Juror #2", year: 2024 } as TitleEdits["match"];
   assert.deepEqual(settingsOf(film, { match }, { title: { tags: ["thriller", "2020s"] }, looks: null }), [
     { name: "Match", now: "Digger (2026)", after: "Juror #2 (2024)" },
-    { name: "Tags", now: "No 2020s, thriller", after: "Has 2020s, thriller" },
+    { name: "Tags", tags: { removed: [], added: ["thriller", "2020s"], kept: [] } },
   ]);
   const silo = { ...show, seasons: [season(4, { wanted: false, parts_available: 0, parts_out_all: 0, parts_total: 10 })] };
   const after = (group: TitleSeason, wanted: boolean) => settingsOf({ ...silo, seasons: [group] }, { seasons: { 4: { wanted } } }, { title: show.title, looks: null })[0].after;

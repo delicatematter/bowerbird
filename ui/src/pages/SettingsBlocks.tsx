@@ -1533,7 +1533,7 @@ function PathTagsRow({ tags, known, needed, told, changed, error, onChange }: { 
   const none = needed && tags.length === 0 ? LACKS.tags : undefined;
   const [refused, leave] = useRefusal(tooLong ? `at most ${TAG_MAX_CHARS} characters` : none, typed);
   const shown = refused ?? error ?? (told ? none : undefined);
-  // Left by a press on Save, the Tag is added after its click.
+  // Left by a press on Save, the Tag is added before its click.
   useHold(form.length > 0);
   const has = (entry: string[]) => tags.some((other) => same(other, entry));
   const add = () => {

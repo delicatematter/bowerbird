@@ -54,7 +54,7 @@ export function useTagPreview() {
 /** What a choice of the Preview adds to the save. */
 export const saveOf = ({ all, move }: TagSave): Pick<SettingsSaveInput, "retag" | "move_titles"> => (all ? { retag: true, move_titles: move } : {});
 
-const COLUMNS: Columns = { name: "tag-changes", widths: ["380px", null, null, "216px"], narrow: ["220px", null, null, "170px"] };
+const COLUMNS: Columns = { name: "tag-changes", widths: ["380px", null, "216px"], narrow: ["220px", null, "170px"] };
 /** Rows drawn at once; the rest follow as the list is scrolled. */
 const PAGE = 100;
 
@@ -109,8 +109,7 @@ export function TagPreviewDialog(props: { changes?: TagChange[]; error?: Operati
               <thead>
                 <TableRow rowStyle="head">
                   <th>Title</th>
-                  <th>Tags now</th>
-                  <th>Tags after</th>
+                  <th>Tags</th>
                   <Th tip="tag_rules.media_path">Media path</Th>
                 </TableRow>
               </thead>
@@ -143,7 +142,6 @@ export function TagPreviewDialog(props: { changes?: TagChange[]; error?: Operati
 }
 
 function ChangeRow({ one, moving }: { one: TagChange; moving: boolean }) {
-  const { removed, added, kept } = tagsMarked(one);
   return (
     <TableRow rowStyle={moving ? "current" : "plain"} data-title={one.title_id}>
       <td>
@@ -155,11 +153,8 @@ function ChangeRow({ one, moving }: { one: TagChange; moving: boolean }) {
           </span>
         </span>
       </td>
-      <td data-label="Tags now">
-        <TagLine marked={removed} rest={kept} struck />
-      </td>
-      <td data-label="Tags after">
-        <TagLine marked={added} rest={kept} />
+      <td data-label="Tags">
+        <TagLine {...tagsMarked(one)} />
       </td>
       <td data-label="Media path">
         <Shift one={one} />
@@ -168,14 +163,15 @@ function ChangeRow({ one, moving }: { one: TagChange; moving: boolean }) {
   );
 }
 
-const TagLine = ({ marked, rest, struck }: { marked: string[]; rest: string[]; struck?: boolean }) => (
+/** A Title's Tags as a save changes them: those that go struck, those that come marked, the rest plain. */
+export const TagLine = ({ removed, added, kept }: ReturnType<typeof tagsMarked>) => (
   <span className="media-line">
-    {marked.map((tag) => (
+    {[...removed, ...added].map((tag) => (
       <span key={tag} className="tag type-small edited">
-        {struck ? <s>{tag}</s> : tag}
+        {removed.includes(tag) ? <s>{tag}</s> : tag}
       </span>
     ))}
-    {rest.map((tag) => (
+    {kept.map((tag) => (
       <span key={tag} className="tag type-small">
         {tag}
       </span>
@@ -188,8 +184,9 @@ function Shift({ one }: { one: TagChange }) {
   if (!shifts(one)) return <span className="tone-info">{to ?? from}</span>;
   return (
     <span>
-      {from && <span className="tone-info">{from} → </span>}
-      {to}
+      <span className="tone-pending">
+        {from && <s>{from}</s>} {to}
+      </span>
       {refused && <span className="cell-note">{refused}</span>}
     </span>
   );
