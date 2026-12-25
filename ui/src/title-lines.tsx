@@ -17,7 +17,7 @@ import { Checkbox } from "./checkbox";
 import { useRoots } from "./title-dialogs";
 import { draftedWords, needsProfile, newEpisodesOn, type EditKey, type TitleEdits } from "./title-draft";
 import { ChangeMatch, MediaPathLine, SearchNow, TagEditor, canPick, missedLines, useAttempt, useSearchPlan, useTagOrder, type HeadPanel } from "./title-head";
-import { placesOf } from "./title-places";
+import { movingPlaces } from "./title-places";
 import { useNames } from "./tracker-names";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
 import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
@@ -291,7 +291,7 @@ function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLo
 /** Where its files are, struck, and where Save moves them; with none, the Media paths alone. */
 function Moved({ got, plan }: { got: TitleReadOutput; plan: TitleMoveOutput }) {
   const roots = useRoots();
-  const places = plan.folder === null ? [{ path: "" }] : placesOf(got.media_files, isShow(got.title.kind)).filter((one) => one.media_path_id === plan.from);
+  const places = plan.folder === null ? [{ path: "" }] : movingPlaces(got.media_files, isShow(got.title.kind), plan);
   const at = (id: string, path: string) => [roots.get(id) ?? id, path].filter(Boolean).join("/");
   return (
     <>

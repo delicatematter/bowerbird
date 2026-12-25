@@ -2296,10 +2296,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Confirming queues each change as a Task (8.39). A list of changes an agent queues starts no search. Cancel keeps every mark. A refused change is not queued. Its row reads Refused with the reason, and keeps its mark.
 
-  A row shows its Tasks while they wait or run, such as `Unlock queued`, or `Move 1 / 3` for several. It shows Failed after any fails. Once all are done it shows nothing, and the mark is gone.
+  A row shows its Tasks while they wait or run, such as `Unlock queued`, or `Move 1 / 3` for several. The word names the running one, or else the next in line, and the numbers count that kind alone, without what ended before these were queued. A search put off to a later time is named last. The row shows Failed after any fails, until that one is queued again. Once all are done it shows nothing, and the mark is gone.
 
   Library Doctor works in this table too (8.48).
-  - Tests: `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title` (`crates/bowerbird-engine/tests/tasks.rs`); `a_change_of_many_titles_with_its_searches_off_searches_nothing`, `an_agents_change_of_many_titles_starts_no_search`, `a_search_of_many_titles_searches_each_once_and_only_for_a_person` (`crates/bowerbird-engine/tests/profile_searches.rs`); picks, marks, Apply's list and the footer: `ui/scripts/organizer.test.ts`
+  - Tests: `a_titles_moves_are_counted_apart_from_a_search_put_off` (`crates/bowerbird-engine/src/task.rs`); `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title` (`crates/bowerbird-engine/tests/tasks.rs`); `a_change_of_many_titles_with_its_searches_off_searches_nothing`, `an_agents_change_of_many_titles_starts_no_search`, `a_search_of_many_titles_searches_each_once_and_only_for_a_person` (`crates/bowerbird-engine/tests/profile_searches.rs`); picks, marks, Apply's list and the footer: `ui/scripts/organizer.test.ts`
   - Code: `Library` (`ui/src/pages/Library.tsx`), `Organizer` (`ui/src/pages/Organizer.tsx`), `ui/src/organizer.ts`, the Organizer section of `ui/src/style.css`
 - **8.41** `title_list` gives these facts for each film and show, and the Library and the Organizer read them:
   - The media path it is listed under.

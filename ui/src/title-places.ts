@@ -13,3 +13,10 @@ export function placesOf(files: Place[], show: boolean): Place[] {
   }
   return [...places.values()];
 }
+
+/** The places a move from `from` to `to` takes along: the new ones once none is left in the old, before the saved move leaves the page. */
+export function movingPlaces(files: Place[], show: boolean, { from, to }: { from: string; to: string }): Place[] {
+  const places = placesOf(files, show);
+  const left = places.filter((one) => one.media_path_id === from);
+  return left.length > 0 ? left : places.filter((one) => one.media_path_id === to);
+}

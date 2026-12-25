@@ -351,7 +351,9 @@ pub struct TaskAdded {
     pub hit_and_run: Vec<String>,
 }
 
-/// A Title's Tasks in the newest run; canceled ones left out.
+/// A Title's Tasks in the newest run; canceled ones left out, and a failed one queued again.
+/// While `next` is set, `tasks` and `done` count its kind alone, and none that ended before
+/// those still open were queued: a row says `Move 1 / 3` beside a search put off for days.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct TitleTasks {
     pub title_id: TitleId,
@@ -360,8 +362,70 @@ pub struct TitleTasks {
     pub failed: u32,
     /// The last failed one's reason.
     pub reason: Option<String>,
-    /// The change of its first Task not ended, so a row names what waits: `Unlock`.
+    /// The change of its running Task, else of the first queued one, those put off last, so a
+    /// row names what waits: `Unlock`.
     pub next: Option<TaskChange>,
+}
+
+/// What a Task of a Title works on: a later one on the same is the first one queued again.
+fn works_on(task: &TaskRecord) -> (String, String) {
+    let on = match &task.file {
+        Some(file) => file.path.as_str().to_owned(),
+        // `file.replace` and the like name their file among their fields.
+        None if task.change.kind.starts_with("file.") => {
+            Value::Object(task.change.fields.clone()).to_string()
+        }
+        None => String::new(),
+    };
+    (task.change.kind.clone(), on)
+}
+
+/// Fills in what a Title's stored counts lack while one of its Tasks waits, runs or failed.
+fn count_open(
+    connection: &Connection,
+    kinds: &Kinds,
+    run: &TaskId,
+    title: &mut TitleTasks,
+    now: i64,
+) -> Result<(), StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.change.title_id') = ?2
+             AND json_extract(body, '$.state') <> 'canceled' AND {} ORDER BY id",
+        handled(3)
+    ))?;
+    let asked = params![run.as_str(), title.title_id.as_str(), kinds.handled];
+    let mut tasks: Vec<TaskRecord> = decoded(statement.query_map(asked, pair)?)?;
+    let queued_again: HashSet<TaskId> = {
+        let mut later = HashSet::new();
+        (tasks.iter().rev())
+            .filter(|task| !later.insert(works_on(task)) && task.state == TaskState::Failed)
+            .map(|task| task.id.clone())
+            .collect()
+    };
+    tasks.retain(|task| !queued_again.contains(&task.id));
+    let number = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let failed = |task: &&TaskRecord| task.state == TaskState::Failed;
+    title.failed = number(tasks.iter().filter(failed).count());
+    title.reason = (tasks.iter().rfind(failed)).and_then(|task| task.reason.clone());
+    let put_off = |task: &TaskRecord| {
+        (task.not_before.as_deref().and_then(date::seconds)).is_some_and(|at| at > now)
+    };
+    title.next = (tasks.iter())
+        .filter(|task| matches!(task.state, TaskState::Queued | TaskState::Running))
+        .min_by_key(|task| (task.state != TaskState::Running, put_off(task)))
+        .map(|task| task.change.clone());
+    if let Some(next) = &title.next {
+        tasks.retain(|task| task.change.kind == next.kind);
+        // RFC 3339 in UTC sorts as text. A run lasts as long as its last search is put off.
+        let since = (tasks.iter())
+            .filter(|task| matches!(task.state, TaskState::Queued | TaskState::Running))
+            .map(|task| task.queued_at.clone())
+            .min();
+        tasks.retain(|task| task.state != TaskState::Done || task.ended_at >= since);
+    }
+    title.tasks = number(tasks.len());
+    title.done = number((tasks.iter().filter(|task| task.state == TaskState::Done)).count());
+    Ok(())
 }
 
 /// The kinds that have a handler, as a JSON array for SQL's `json_each`. Every read of Tasks
@@ -1874,19 +1938,8 @@ fn list(
                 })
             })?
             .collect::<Result<_, _>>()?;
-        let mut next = connection.prepare(&format!(
-            "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.change.title_id') = ?2
-                 AND json_extract(body, '$.state') IN ('queued', 'running') AND {}
-             ORDER BY id LIMIT 1",
-            handled(3)
-        ))?;
-        for title in titles
-            .iter_mut()
-            .filter(|title| title.done + title.failed < title.tasks)
-        {
-            let asked = params![run.as_str(), title.title_id.as_str(), kinds.handled];
-            let found = decoded(next.query_map(asked, pair)?)?;
-            title.next = found.into_iter().next().map(|task| task.change);
+        for title in titles.iter_mut().filter(|title| title.done < title.tasks) {
+            count_open(connection, kinds, &run, title, now)?;
         }
         titles
     } else {
@@ -2256,6 +2309,76 @@ mod tests {
                 assert_eq!(read(c, now)?, None, "the last waits for tomorrow");
                 let tomorrow = now + 24 * 3600;
                 assert_eq!(read(c, tomorrow)?, Some((3, 4)), "nothing put off");
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Beside a search put off to tomorrow, a Title's row counts its moves alone, a failed one
+    /// only until it is queued again, and names the search once the moves are done.
+    #[tokio::test]
+    async fn a_titles_moves_are_counted_apart_from_a_search_put_off() {
+        let held = crate::moving::testing::held().await;
+        let kinds = held.engine.kinds();
+        let now = date::now_seconds();
+        (held.store)
+            .call(move |c| {
+                let new = want::NewWant {
+                    kind: bowerbird_core::Kind::Film,
+                    name: "Salt Meridian".into(),
+                    year: Some(2015),
+                    ids: bowerbird_core::ExternalIds::default(),
+                    scope: bowerbird_core::Scope::default(),
+                    profile_id: bowerbird_core::id::ProfileId::new("hd"),
+                };
+                let bus = bowerbird_core::EventBus::default();
+                let title_id = want::add(c, &bus, new, "local")?.title.id;
+                let task = |kind: &str, file: Option<&str>, queued: i64| {
+                    let change = TaskChange {
+                        kind: kind.into(),
+                        title_id: Some(title_id.clone()),
+                        fields: Map::new(),
+                    };
+                    let mut task = TaskRecord::new(change, "ada");
+                    task.queued_at = date::timestamp(now + queued);
+                    task.file = file.map(|path| TaskFile {
+                        path: LibraryPath::new(path),
+                        media_path_id: MediaPathId::new("films"),
+                        bytes: 1,
+                        identity: serde_json::from_value(json!({"dev": 1, "ino": 1})).unwrap(),
+                        method: MoveMethod::Rename,
+                        placed: None,
+                    });
+                    task
+                };
+                let mut search = task("title.search", None, -60);
+                search.not_before = Some(date::timestamp(now + 24 * 3600));
+                queue(c, &kinds, &[search])?;
+                let moves = ["1.mkv", "2.mkv"].map(|file| task("file.move", Some(file), -60));
+                queue(c, &kinds, &moves)?;
+                let read = |c: &mut Connection| {
+                    let one = Limit::try_from(1).unwrap();
+                    let mut listed = list(c, &kinds, Offset::default(), one, true, now)?;
+                    let row = listed.titles.remove(0);
+                    let next = row.next.map(|next| next.kind).unwrap_or_default();
+                    Ok::<_, StoreError>((next, row.done, row.tasks, row.failed))
+                };
+                let said = |next: &str, done, tasks, failed| (next.to_owned(), done, tasks, failed);
+                assert_eq!(read(c)?, said("file.move", 0, 2, 0));
+                let ends = |c: &mut Connection, how| {
+                    let taken = take_next(c, &kinds, now)?.unwrap();
+                    assert_eq!(read(c)?.0, "file.move", "while it runs");
+                    end(c, &taken.id, how)
+                };
+                ends(c, Ok(None))?;
+                assert_eq!(read(c)?, said("file.move", 1, 2, 0));
+                ends(c, Err("taken".to_owned()))?;
+                assert_eq!(read(c)?, said("title.search", 0, 1, 1), "one failed");
+                queue(c, &kinds, &[task("file.move", Some("2.mkv"), 60)])?;
+                assert_eq!(read(c)?, said("file.move", 0, 1, 0), "queued again");
+                ends(c, Ok(None))?;
+                assert_eq!(read(c)?, said("title.search", 0, 1, 0));
                 Ok(())
             })
             .await
