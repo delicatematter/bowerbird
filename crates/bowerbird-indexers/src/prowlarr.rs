@@ -7,8 +7,8 @@ use std::sync::Arc;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
-    CallContext, ConfigKind, ErrorKind, Kind, NoInput, Operation, OperationError, Reached,
-    Registry, RegistryError, ValidationError, url_field,
+    CallContext, ConfigKind, ErrorKind, Kind, Operation, OperationError, Reached, Registry,
+    RegistryError, ValidationError, url_field,
 };
 use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimit, RateLimitKey, read_body, refuses_the_key,
@@ -163,24 +163,28 @@ impl Prowlarr {
         Ok(refreshed)
     }
 
-    /// For a Test of the connection; `None` with none stored.
-    async fn reach(&self) -> Option<Reached> {
+    /// For a Test of the stored connection; `None` with none stored.
+    async fn reach_stored(&self) -> Option<Reached> {
+        let settings = self.settings.get();
+        let (url, name) = settings.given()?;
+        // Only a hand edit leaves the Secret unset (a save refuses it): nothing to ask with.
+        let key = self.key(name)?;
+        Some(self.reach(url, &key).await)
+    }
+
+    async fn reach(&self, url: &str, key: &Plaintext) -> Reached {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Status {
             app_name: String,
         }
-        let settings = self.settings.get();
-        let (url, name) = settings.given()?;
-        // Only a hand edit leaves the Secret unset (a save refuses it): nothing to ask with.
-        let key = self.key(name)?;
-        let status = self.get::<Status>(url, &key, "/api/v1/system/status").await;
-        Some(match status {
+        let status = self.get::<Status>(url, key, "/api/v1/system/status").await;
+        match status {
             Ok(status) if status.app_name == NAME => Reached::Ready,
             Ok(_) | Err(Failed::Unreadable) => Reached::WrongApp,
             Err(Failed::Refused) => Reached::Refused,
             Err(Failed::Http(_)) => Reached::Down,
-        })
+        }
     }
 
     fn key(&self, name: &SecretName) -> Option<Plaintext> {
@@ -507,6 +511,18 @@ pub fn register(registry: &mut Registry, prowlarr: &Prowlarr) -> Result<(), Regi
     Ok(())
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProwlarrTestInput {
+    /// An address to test in place of the stored one, with `api_key`; never saved.
+    #[serde(default)]
+    #[schemars(example = "http://127.0.0.1:9696")]
+    pub url: Option<String>,
+    /// The key for `url`; never saved.
+    #[serde(default)]
+    pub api_key: Option<Plaintext>,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ProwlarrTestOutput {
     /// Null for none stored, or one whose key Secret is unset.
@@ -517,15 +533,30 @@ struct ProwlarrTest(Prowlarr);
 
 impl Operation for ProwlarrTest {
     const NAME: &'static str = "prowlarr_test";
-    const DESCRIPTION: &'static str = "Tests the stored Prowlarr (settings `prowlarr`): `ready`, `down`, `refused`, `wrong_app`, or null.";
+    const DESCRIPTION: &'static str = "Tests the stored Prowlarr (settings `prowlarr`), or `url` with `api_key`, saving nothing: `ready`, `down`, `refused`, `wrong_app`, or null.";
     const READ_ONLY: bool = true;
-    type Input = NoInput;
+    type Input = ProwlarrTestInput;
     type Output = ProwlarrTestOutput;
 
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<ProwlarrTestOutput, OperationError> {
-        Ok(ProwlarrTestOutput {
-            prowlarr: self.0.reach().await,
-        })
+    async fn call(
+        &self,
+        _: CallContext,
+        given: ProwlarrTestInput,
+    ) -> Result<ProwlarrTestOutput, OperationError> {
+        let refuse = |message: String| OperationError::new(ErrorKind::InvalidInput, message);
+        let prowlarr = match (given.url, given.api_key) {
+            (None, None) => self.0.reach_stored().await,
+            (Some(url), Some(key)) => {
+                let url = url.trim().trim_end_matches('/');
+                if let Some(error) = url_field::check("url", url, Some("api_key")) {
+                    return Err(refuse(format!("url: {}", error.message)));
+                }
+                Some(self.0.reach(url, &key).await)
+            }
+            // The stored key goes to the stored address alone.
+            _ => return Err(refuse("give `url` and `api_key` together".to_owned())),
+        };
+        Ok(ProwlarrTestOutput { prowlarr })
     }
 }
 

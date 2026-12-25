@@ -7,6 +7,7 @@ mod arguments;
 mod asking;
 #[cfg(test)]
 mod caller_events;
+mod client_test;
 #[cfg(test)]
 mod debug_budget;
 #[cfg(test)]
@@ -510,8 +511,8 @@ fn app(
         plex_servers,
         store.clone(),
         bus.clone(),
-        http,
-        secrets,
+        http.clone(),
+        secrets.clone(),
     );
     let trackers_on = Arc::clone(&indexers);
     let schedules = Schedules::new(
@@ -595,6 +596,7 @@ fn app(
                 engine.clone(),
             ),
             schedule_work::prowlarr_saved(prowlarr, schedules.clone()),
+            client_test::joint_check(http.clone(), secrets.clone()),
         ],
     )?;
     let config_pointers = config.config_schema_pointers();

@@ -16,6 +16,9 @@ export function prowlarrUrl(values: unknown): string | undefined {
   return typeof url === "string" && url !== "" ? url : undefined;
 }
 
+/** The address and key a save would store, for `prowlarr_test`, which keeps neither. */
+export const prowlarrTyped = ({ values, secrets }: SettingsSaveInput) => ({ url: String(values?.[PROWLARR_KEYS[0]] ?? ""), api_key: secrets?.[String(values?.[PROWLARR_KEYS[1]])] });
+
 /** Null, not a reset: a key left out would take its Secret again while that is set. */
 export const PROWLARR_REMOVED: SettingsSaveInput = { values: Object.fromEntries(PROWLARR_KEYS.map((key) => [key, null])) };
 

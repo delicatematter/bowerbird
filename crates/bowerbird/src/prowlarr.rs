@@ -173,6 +173,69 @@ async fn a_passed_test_of_a_saved_tracker_clears_its_polls_failure() {
     assert_eq!(held().await, (Value::Null, 0));
 }
 
+/// A Test of typed values uses the typed key and keeps nothing: the saved Tracker still has its own.
+#[tokio::test]
+async fn a_test_of_a_trackers_typed_values_stores_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, prowlarr) = stand_in(dir.path()).await;
+    let app = crate::app_offline(dir.path());
+    save(&app, connection(&url, KEY)).await;
+    synced(&app).await;
+    let test = async |input: Value| {
+        let caller = Caller::User(UserId::generate());
+        (app.registry
+            .call(CallContext { caller }, "indexer_test", input)
+            .await)
+            .map_err(|e| e.message)
+    };
+    let saved_one = json!({"indexer_id": "lantern", "feed": true});
+    let typed_key = "made-up-second-key";
+    prowlarr.lock().unwrap().key = typed_key.to_owned();
+    test(saved_one.clone()).await.unwrap_err();
+    let state = async || {
+        (
+            call(&app, "config_list", json!({"kind": "tracker"})).await,
+            call(&app, "secret_list", json!({})).await,
+        )
+    };
+    let before = state().await;
+    let items = before.0["kinds"][0]["items"].as_array().unwrap().clone();
+    let mut typed = items.into_iter().find(|i| i["id"] == "lantern").unwrap()["item"].clone();
+    typed["name"] = json!("Typed name");
+    let input = json!({"indexer_id": "lantern", "feed": true, "tracker": typed,
+        "secrets": {"tracker.lantern.api_key": typed_key}});
+    let answer = test(input).await.unwrap();
+    assert_eq!(answer["releases"].as_array().unwrap().len(), 1, "{answer}");
+    assert_eq!(state().await, before);
+    assert_eq!(test(saved_one).await.unwrap_err(), UNAUTHORIZED);
+}
+
+/// A Test of a typed connection stores nothing, and the stored key goes to no typed address.
+#[tokio::test]
+async fn a_test_of_a_typed_prowlarr_stores_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _prowlarr) = stand_in(dir.path()).await;
+    let app = crate::app_offline(dir.path());
+    let test = async |input: Value| {
+        let caller = Caller::User(UserId::generate());
+        (app.registry
+            .call(CallContext { caller }, "prowlarr_test", input)
+            .await)
+            .map_err(|e| e.message)
+    };
+    let typed = |key: &str| json!({"url": format!("{url}/"), "api_key": key});
+    assert_eq!(test(typed(KEY)).await.unwrap()["prowlarr"], "ready");
+    assert_eq!(test(typed("other")).await.unwrap()["prowlarr"], "refused");
+    assert_eq!(test(json!({})).await.unwrap()["prowlarr"], Value::Null);
+    let secrets = call(&app, "secret_list", json!({})).await.to_string();
+    assert!(!secrets.contains("prowlarr"), "{secrets}");
+    assert_eq!(trackers(&app).await, Vec::<String>::new());
+
+    save(&app, connection(&url, KEY)).await;
+    let half = test(json!({"url": url})).await;
+    assert_eq!(half.unwrap_err(), "give `url` and `api_key` together");
+}
+
 /// A start without the address, which the environment set before, is no removal: the Trackers stay.
 #[tokio::test]
 async fn half_a_connection_removes_no_tracker() {

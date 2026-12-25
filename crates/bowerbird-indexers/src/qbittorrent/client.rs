@@ -38,7 +38,7 @@ pub const NOT_MAPPED: &str = "No path mapping gives this folder to qBittorrent";
 
 /// How long a refused username or password is believed before Bowerbird tries again:
 /// qBittorrent bans the address for an hour after five failures in a row.
-const REFUSED_FOR: Duration = Duration::from_secs(15 * 60);
+pub const REFUSED_FOR: Duration = Duration::from_secs(15 * 60);
 
 /// About 4 KB of URL: a reverse proxy in front of qBittorrent may refuse a request line
 /// past 8 KB (nginx's default), though qBittorrent itself read 2,001 hashes in one.
@@ -65,6 +65,9 @@ struct Built {
 struct LoginState {
     /// `name=value` as qBittorrent set it: qBittorrent 5 lets the cookie be renamed.
     cookie: Option<String>,
+    /// The password `cookie` was given for: a new one signs in again, so a wrong one never
+    /// hides behind the old session.
+    signed_in_with: Option<Plaintext>,
     /// The last refusal of the username or password, when, and the password refused: a
     /// new one is tried at once.
     refused: Option<(Instant, OperationError, Plaintext)>,
@@ -225,8 +228,13 @@ impl Qbittorrent {
             return Ok(None);
         };
         let mut session = self.session.lock().await;
+        let now = match secret {
+            Some(name) => self.secrets.peek(name),
+            None => Some(Plaintext::new(String::new())),
+        };
         if let Some(current) = session.cookie.as_deref()
             && Some(current) != stale
+            && session.signed_in_with == now
         {
             return Ok(Some(current.to_owned()));
         }
@@ -300,6 +308,7 @@ impl Qbittorrent {
             Ok(fresh) => {
                 *session = LoginState {
                     cookie: Some(fresh.clone()),
+                    signed_in_with: Some(password),
                     refused: None,
                 };
                 Ok(Some(fresh))

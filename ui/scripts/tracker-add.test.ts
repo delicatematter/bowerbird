@@ -2,7 +2,7 @@
 // BEHAVIORS.md 3.8: a Tracker is added by picking an Adapter and giving what it asks for.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, switchedAdapter, variableRows, variableValue } from "../src/tracker-add.ts";
+import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, secretsOf, switchedAdapter, variableRows, variableValue } from "../src/tracker-add.ts";
 import type { Field, ListedAdapter, Variable } from "../src/types.ts";
 
 const secret = (name: string, more: Partial<Variable> = {}): Variable => ({ name, label: name, secret: true, ...more });
@@ -103,4 +103,9 @@ test("a Tracker named after its Secrets were typed takes them along", () => {
   assert.deepEqual(renamedSecrets({ "tracker.key.api_key": "typed", "tracker.key-2.api_key": "other" }, "key", "mine"), [
     { from: "tracker.key.api_key", to: "tracker.mine.api_key", value: "typed" },
   ]);
+});
+
+test("a test of a Tracker takes the typed Secrets it names, and no other", () => {
+  const item = { adapter: "quay", api_key: "tracker.quay.api_key" };
+  assert.deepEqual(secretsOf(item, { "tracker.quay.api_key": "k", "tracker.quay.cookie": "c" }), { "tracker.quay.api_key": "k" });
 });

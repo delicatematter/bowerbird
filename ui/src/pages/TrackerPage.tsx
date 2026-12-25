@@ -20,7 +20,7 @@ import { readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from 
 import { Checkbox } from "../checkbox";
 import { ConnectButton } from "../connect-button";
 import { TagsBox } from "../tags-box";
-import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
+import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, secretsOf, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
 import { isPersons, PICKED_PROWLARR, PROWLARR, PROWLARR_KEYS, prowlarrUrl, throughProwlarr } from "../prowlarr";
 import SECTIONS from "../tracker-sections.json";
 import { at, withAt } from "../tree";
@@ -28,6 +28,7 @@ import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, Place
 import {
   holdWords,
   capitalized,
+  KEY_AGAIN,
   NO_API_KEY,
   NOT_SEARCHED,
   adapterSavedWords,
@@ -144,12 +145,13 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const side = !adding && (
     <ConnectButton
       name={title}
-      typed={[draft.items, draft.secrets]}
+      typed={edited ? [draft.items, draft.secrets] : undefined}
+      saving={draft.saving}
       // An edit may be what turns it on again, such as the key it lacks.
       form
       disabled={draft.saving || !(edited ? switchedOn(item) : trackerOn(state))}
       known={edited ? undefined : known}
-      connect={async () => (edited && !(await draft.save(true)) ? undefined : trackerAsked(id))}
+      connect={async () => (!edited ? trackerAsked(id) : (await draft.check()) ? trackerAsked(id, { tracker: item, secrets: secretsOf(item, draft.secrets) }) : undefined)}
     />
   );
   return (
@@ -271,8 +273,8 @@ function KeyRow({ row: { field, label, help }, access }: { row: VariableRow; acc
   );
 }
 
-/** A new Tracker's Site: its Adapter, then its name, its address and what the Adapter asks for. `picked`: the id it will have. */
-export function NewSite({ picked, focus = false, onPick }: { picked?: string; /** It is the first field of its page. */ focus?: boolean; onPick: (id: string) => void }) {
+/** A new Tracker's Site: its Adapter, then its name, its address and what the Adapter asks for. `picked`: the id it will have. `unsaved`: the ids of others waiting for the same save. */
+export function NewSite({ picked, unsaved = [], focus = false, onPick }: { picked?: string; unsaved?: string[]; /** It is the first field of its page. */ focus?: boolean; onPick: (id: string) => void }) {
   const listed = useAdapterList();
   const configured = useConfigList("tracker");
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
@@ -281,7 +283,7 @@ export function NewSite({ picked, focus = false, onPick }: { picked?: string; /*
   const draft = useDraft();
   const adapters = listed.status === "ready" ? listed.value.adapters : [];
   const connecting = picked === PICKED_PROWLARR;
-  // Saved by Connect and not answering: it stays here to be put right.
+  // Saved, until its page opens.
   const file = configured.status === "ready" ? configured.value.kinds[0]?.items.find((item) => item.id === picked) : undefined;
   const own = useItemAccess({ kind: "tracker", id: connecting ? "" : (picked ?? ""), file, base: BASE });
   const { item } = own;
@@ -289,8 +291,8 @@ export function NewSite({ picked, focus = false, onPick }: { picked?: string; /*
   const failed = [listed, configured, schema, secrets, settings].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || secrets.status !== "ready" || settings.status !== "ready") return <Loading />;
-  const taken = [...(configured.value.kinds[0]?.items ?? []).map((item) => item.id), ...idsWithSecrets(secrets.value.secrets.map((secret) => secret.name))];
-  const offersProwlarr = prowlarrUrl(settings.value.values) === undefined;
+  const taken = [...(configured.value.kinds[0]?.items ?? []).map((item) => item.id), ...idsWithSecrets(secrets.value.secrets.map((secret) => secret.name)), ...unsaved];
+  const offersProwlarr = prowlarrUrl(settings.value.values) === undefined && !unsaved.includes(PICKED_PROWLARR);
   const dropProwlarr = () => {
     for (const key of PROWLARR_KEYS) {
       draft.setSetting(key, undefined, undefined);
@@ -298,8 +300,7 @@ export function NewSite({ picked, focus = false, onPick }: { picked?: string; /*
     }
   };
   const pickProwlarr = () => {
-    if (file) draft.cancel();
-    else if (picked) {
+    if (picked) {
       draft.setItem("tracker", picked, null, null);
       for (const { from } of renamedSecrets(draft.secrets, picked, picked)) draft.setSecret(from, undefined);
     }
@@ -337,9 +338,8 @@ export function NewSite({ picked, focus = false, onPick }: { picked?: string; /*
     write: (key, value) => {
       const next = key === "adapter" && adapters.find((a) => a.id === value);
       if (key === "adapter" && value === PICKED_PROWLARR) pickProwlarr();
-      else if (next && file) own.replace(switchedAdapter(item, next, own.original));
       else if (next) pick(next);
-      else if (key === "name" && adapter && !file) put(withAt(item, "name", value), adapter.id, draft.secrets);
+      else if (key === "name" && adapter) put(withAt(item, "name", value), adapter.id, draft.secrets);
       else own.access.write(key, variableValue(key, value, adapter?.variables ?? []));
     },
   };
@@ -562,11 +562,14 @@ function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
   return saved ? <span className="adapter-saved muted">{saved}</span> : null;
 }
 
-/** Reads the saved Tracker's first Feed page under its Rate limit and quota: a real call to its site, so only a click makes it. */
-export const trackerAsked = (id: string): Promise<Asked> =>
-  call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true })
+/**
+ * Reads the Tracker's first Feed page under its Rate limit and quota: a real call to its site, so only a click makes it.
+ * `unsaved`: asked with these values, and nothing is saved.
+ */
+export const trackerAsked = (id: string, unsaved?: { tracker: unknown; secrets: Record<string, string> }): Promise<Asked> =>
+  call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true, ...unsaved })
     .then(
-      (): Asked => ({ ok: true }),
+      ({ errors }): Asked => (errors?.length ? { ok: false, reason: errors[0].message.includes(" not sent: ") ? KEY_AGAIN : errors[0].message } : { ok: true }),
       (error: unknown): Asked => ({ ok: false, reason: toOperationError(error).message }),
     )
     .finally(announceChange);

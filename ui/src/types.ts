@@ -667,6 +667,13 @@ export type ClientOffer = {
 /** Where the download client stands. */
 export type ClientState = "off" | "ready" | "down" | "refused" | "error";
 
+/** What the download client answered a save that only tests it. */
+export type ClientTest = {
+  /** Why, when it is not `ready`. */
+  error: string | null;
+  state: ClientState;
+};
+
 /** A video codec, as a Release's name or a file's headers state it. */
 export type Codec = "divx" | "mpeg1" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1" | "vp9" | "xvid" | "mpeg4_part2";
 
@@ -6279,6 +6286,8 @@ export type SettingsSaveOutput = {
    * nothing.
    */
   change: string | null;
+  /** With `test_client`; absent when a value was refused, since nothing was asked then. */
+  client?: ClientTest | null;
   /** The Config items written: they apply at once. An item saved as it was is left out. */
   config: Written[];
   /** Nothing was written while any are here. */
@@ -7416,7 +7425,12 @@ export type ProfileCheckInput = {
 
 export type ProfileListInput = Record<string, never>;
 
-export type ProwlarrTestInput = Record<string, never>;
+export type ProwlarrTestInput = {
+  /** The key for `url`; never saved. */
+  api_key?: string | null;
+  /** An address to test in place of the stored one, with `api_key`; never saved. */
+  url?: string | null;
+};
 
 export type RelayAboutInput = Record<string, never>;
 
@@ -7533,6 +7547,11 @@ export type SettingsSaveInput = {
    * Bowerbird's own Secrets are never set.
    */
   secrets?: Record<string, string>;
+  /**
+   * Ask the download client with these values and answer `client`. Implies `plan`: nothing
+   * is saved.
+   */
+  test_client?: boolean;
   /**
    * Dotted key to its new value, e.g. `{"pruning.keep_jobs": "30d"}`. A Secret's
    * field takes its name. A key no field names is refused.

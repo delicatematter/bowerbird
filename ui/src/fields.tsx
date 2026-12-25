@@ -79,6 +79,8 @@ type Draft = {
   failed?: OperationError;
   /** True once nothing refused it. With `stay`, a form's `onSaved` is not called: it stays open. */
   save: (stay?: boolean) => Promise<boolean>;
+  /** True when a save would refuse nothing, before a Connect tests what is typed: saves nothing, and what it refuses stands at its field. */
+  check: () => Promise<boolean>;
   /** Every field back to what is saved. */
   cancel: () => void;
   /** Its Save bar where a group's heading holds it, for the first group it saves to draw, with `failed` under it. */
@@ -359,6 +361,17 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, kee
       setSaving(false);
     }
   };
+  const check = async (): Promise<boolean> => {
+    setFailed(undefined);
+    try {
+      const passed = await saveValues(true);
+      if (!passed) setTimeout(() => stopAt() || setFailed((now) => now ?? unplaced.current));
+      return passed;
+    } catch (error: unknown) {
+      setFailed(toOperationError(error));
+      return false;
+    }
+  };
   const pageSaving = useSaving();
 
   const cancel = () => {
@@ -398,6 +411,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, kee
         saving,
         failed,
         save,
+        check,
         cancel,
         bar: inHead ? bar("head") : undefined,
         written,

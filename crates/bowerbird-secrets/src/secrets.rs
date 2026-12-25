@@ -89,7 +89,7 @@ impl NoKey {
 /// it is used, so one sealed by `bowerbird secret set` while `serve` runs is in force at
 /// once. Cheap to clone.
 #[derive(Clone)]
-pub struct Secrets(Arc<Inner>);
+pub struct Secrets(Arc<Inner>, Arc<BTreeMap<SecretName, Plaintext>>);
 
 struct Inner {
     folder: PathBuf,
@@ -159,7 +159,7 @@ impl Secrets {
             }
         })?;
         let age_files = found.age_files + usize::from(key_folder.join(AGE_KEY_FILE).exists());
-        let secrets = Self(Arc::new(Inner {
+        let inner = Inner {
             folder: folder.to_owned(),
             key_path,
             key,
@@ -168,11 +168,18 @@ impl Secrets {
             age_files,
             last_uses: Mutex::default(),
             clock,
-        }));
+        };
+        let secrets = Self(Arc::new(inner), Arc::default());
         for (name, path) in &found.sealed {
             secrets.open_file(name, path)?;
         }
         Ok(secrets)
+    }
+
+    /// These, with `given` read in place of what is stored: for a test of values nobody saved.
+    /// It lives in memory alone.
+    pub fn with_given(&self, given: BTreeMap<SecretName, Plaintext>) -> Self {
+        Self(Arc::clone(&self.0), Arc::new(given))
     }
 
     /// What opening found worth saying, said once logging is up: logging's own settings
@@ -197,6 +204,9 @@ impl Secrets {
     /// 1 KB, allowed in an `async fn` (rust.md).
     pub fn get(&self, name: &SecretName, by: SecretUse) -> Option<Plaintext> {
         let value = self.peek(name)?;
+        if self.1.contains_key(name) {
+            return Some(value);
+        }
         let used = LastUse {
             at: (self.0.clock)(),
             by,
@@ -213,6 +223,9 @@ impl Secrets {
     /// The Secret's value, read to compare and not to use: no [`LastUse`]. A file the key
     /// does not open reads as unset, logged by its path.
     pub fn peek(&self, name: &SecretName) -> Option<Plaintext> {
+        if let Some(given) = self.1.get(name) {
+            return Some(given.clone());
+        }
         let path = self.path(name);
         match self.open_file(name, &path) {
             Ok(value) => Some(value),
@@ -237,7 +250,7 @@ impl Secrets {
     }
 
     pub fn is_set(&self, name: &SecretName) -> bool {
-        fs::symlink_metadata(self.path(name)).is_ok()
+        self.1.contains_key(name) || fs::symlink_metadata(self.path(name)).is_ok()
     }
 
     /// Every Secret's name, from the folder.

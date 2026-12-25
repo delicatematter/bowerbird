@@ -27,13 +27,12 @@ export function ProwlarrFields() {
 }
 
 /** Takes the connection off, and with it its Trackers. */
-export function ProwlarrBin({ onDeleted }: { onDeleted?: () => void }) {
+export function ProwlarrBin() {
   return (
     <BinButton
       what={`${PROWLARR} connection`}
       onDelete={async () => {
         await saveSettings(PROWLARR_REMOVED);
-        onDeleted?.();
         announceChange();
       }}
     >

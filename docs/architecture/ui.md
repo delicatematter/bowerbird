@@ -340,7 +340,7 @@ The search is never narrower than its placeholder. A long account name gives way
 **Revisit if:** a save takes long enough to need its progress.
 
 ### A Connect or Check leaves a mark beside its button
-**Chose:** every place that saves and tests a thing at an address is a `ConnectButton` (`ui/src/connect-button.tsx`); a Check of a page's own content is a `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it runs, a spinner covers its word at the button's own size, and the button is busy, not disabled. Its answer is a check, or a cross with the reason: beside a Connect in words, behind a `?` for a Check. A Connect's mark follows what the page itself knows (`known`), also before any click, and goes when what is typed (`typed`) changes. It is then the one place the state shows.
+**Chose:** every place that tests a thing at an address is a `ConnectButton` (`ui/src/connect-button.tsx`); a Check of a page's own content is a `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it runs, a spinner covers its word at the button's own size, and the button is busy, not disabled. Its answer is a check, or a cross with the reason: beside a Connect in words, behind a `?` for a Check. A Connect's mark follows what the page itself knows (`known`), also before any click, and goes when what is typed (`typed`) changes. It is then the one place the state shows.
 **Over:** the row's state word alone; a pop-up message; the word changing to Testing.
 **Because:** an answer often comes too fast to see, and an unchanged state word reads as if nothing happened. A longer word would resize the button. A disabled button looks unavailable.
 **Revisit if:** an answer needs more than passed or failed.

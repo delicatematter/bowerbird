@@ -2,7 +2,8 @@
 // BEHAVIORS.md 8.12: setup's Download client and Trackers steps start with what Radarr and Sonarr use.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clientFilled, connectsItself, isComplete, offerRows, offerSave, type OfferTyped } from "../src/import-offers.ts";
+import { clientFilled, connectsItself, isComplete, listedWith, offerRows, offerSave, saveOfAll, type OfferTyped, type Unsaved } from "../src/import-offers.ts";
+import { PICKED_PROWLARR, prowlarrTyped } from "../src/prowlarr.ts";
 import type { ImportOffers, ListedAdapter } from "../src/types.ts";
 
 const OFFERS: ImportOffers = {
@@ -65,7 +66,7 @@ test("a found line is complete with its key, or once it says it has none, and ke
   });
 });
 
-test("a found line connects by itself while it has all it needs as found, and never once typed in or saved", () => {
+test("a found line connects by itself while it has all it needs as found, and never once typed in or tested", () => {
   const [prowlarr, quay, lantern] = offerRows(OFFERS, {}, [], []);
   const cases: [string, typeof quay, OfferTyped | undefined, boolean, boolean][] = [
     ["a site with no key", lantern, undefined, false, true],
@@ -73,7 +74,20 @@ test("a found line connects by itself while it has all it needs as found, and ne
     ["a Prowlarr, whose key is to type", prowlarr, undefined, false, false],
     ["its key was typed", quay, { api_key: "k" }, false, false],
     ["its address was changed", lantern, { url: "https://other.example" }, false, false],
-    ["saved, whatever it answered", lantern, undefined, true, false],
+    ["tested, whatever it answered", lantern, undefined, true, false],
   ];
   for (const [name, row, typed, saved, itself] of cases) assert.equal(connectsItself(row, typed, saved), itself, name);
+});
+
+test("one save takes the whole list, and what is tested again replaces itself", () => {
+  const [prowlarr, quay, lantern] = offerRows(OFFERS, {}, [], []);
+  const tested = (row: typeof quay, id: string, api_key?: string) => ({ id, line: row.key, input: offerSave(row, api_key ? { api_key } : undefined, id, TORZNAB) });
+  const all = [tested(prowlarr, PICKED_PROWLARR, "p"), tested(quay, "quay", "wrong"), tested(lantern, "lantern"), tested(quay, "quay", "k")].reduce(listedWith, [] as Unsaved[]);
+  const save = saveOfAll(all);
+  assert.deepEqual(save.config?.map(({ id }) => id), ["lantern", "quay"]);
+  assert.deepEqual(save.secrets, { "prowlarr.api_key": "p", "tracker.quay.api_key": "k" });
+  assert.deepEqual(save.values, { "prowlarr.url": prowlarr.url, "prowlarr.api_key": "prowlarr.api_key" });
+  assert.deepEqual(prowlarrTyped(save), { url: prowlarr.url, api_key: "p" });
+  const other = { id: PICKED_PROWLARR, input: {} };
+  assert.deepEqual(listedWith(all, other).filter(({ id }) => id === PICKED_PROWLARR), [other], "one Prowlarr, from a line or the form");
 });

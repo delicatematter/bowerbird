@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::{Field, NO_SUCH_SETTING, Prepared, SavedSettings};
 use bowerbird_core::config::ChangedValue;
 use bowerbird_core::id::{ConfigItemId, MediaPathId, TitleId};
+use bowerbird_core::plugin::ClientState;
 use bowerbird_core::{
     CallContext, Caller, Kind, Operation, OperationError, Registry, RegistryError, Tag,
 };
@@ -59,6 +60,8 @@ pub struct JointSave {
     pub retag: bool,
     /// Their Titles are to move to their new Media paths.
     pub move_titles: bool,
+    /// The download client of `after` is to be asked, always with `plan`.
+    pub test_client: bool,
 }
 
 /// What a [`JointCheck`] says of a save.
@@ -79,8 +82,18 @@ pub struct Joint {
     pub tag_changes: Vec<TagChange>,
     /// [`SettingsSaveOutput::without_facts`].
     pub without_facts: u32,
+    /// [`SettingsSaveOutput::client`].
+    pub client: Option<ClientTest>,
     /// Run once the save is written; never for a plan or a refused save.
     pub then: Vec<Pin<Box<dyn Future<Output = ()> + Send>>>,
+}
+
+/// What the download client answered a save that only tests it.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ClientTest {
+    pub state: ClientState,
+    /// Why, when it is not `ready`.
+    pub error: Option<String>,
 }
 
 pub struct ItemNote {
@@ -270,6 +283,10 @@ pub struct SettingsSaveInput {
     /// With `retag`: move each Title in `tag_changes` with files to its new Media path.
     #[serde(default)]
     pub move_titles: bool,
+    /// Ask the download client with these values and answer `client`. Implies `plan`: nothing
+    /// is saved.
+    #[serde(default)]
+    pub test_client: bool,
 }
 
 /// Why one value was refused: a setting, a Config item's field or a Secret.
@@ -401,6 +418,9 @@ pub struct SettingsSaveOutput {
     /// itself, within a day or so.
     #[serde(skip_serializing_if = "is_zero")]
     pub without_facts: u32,
+    /// With `test_client`; absent when a value was refused, since nothing was asked then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client: Option<ClientTest>,
 }
 
 fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String> {
@@ -477,6 +497,7 @@ impl Operation for SettingsSave {
         context: CallContext,
         mut input: SettingsSaveInput,
     ) -> Result<SettingsSaveOutput, OperationError> {
+        input.plan |= input.test_client;
         let Uses {
             config,
             settings,
@@ -579,11 +600,13 @@ impl Operation for SettingsSave {
         let (mut searches, mut unknown) = (0_u32, 0_u32);
         let mut replacements = Vec::new();
         let (mut tag_changes, mut without_facts) = (Vec::new(), 0_u32);
+        let mut client = None;
         if prepared.is_some()
             || !input.config.is_empty()
             || !setting.is_empty()
             || input.retag
             || input.move_titles
+            || input.test_client
         {
             let after = prepared.as_ref().map_or(&view.values, Prepared::values);
             let save = JointSave {
@@ -597,6 +620,7 @@ impl Operation for SettingsSave {
                 search: input.search,
                 retag: input.retag,
                 move_titles: input.move_titles,
+                test_client: input.test_client,
             };
             for joint in joints {
                 let Joint {
@@ -607,6 +631,7 @@ impl Operation for SettingsSave {
                     unknown: unsearched,
                     tag_changes: retagged,
                     without_facts: unread,
+                    client: tested,
                     then: after,
                 } = joint(save.clone()).await?;
                 searches = searches.saturating_add(queues);
@@ -615,6 +640,7 @@ impl Operation for SettingsSave {
                 tag_changes.extend(retagged);
                 without_facts = without_facts.saturating_add(unread);
                 then.extend(after);
+                client = client.or(tested);
                 for refusal in refused {
                     let item = refusal
                         .kind
@@ -684,6 +710,7 @@ impl Operation for SettingsSave {
             ruled_out: if counted { ruled_out } else { 0 },
             tag_changes: if counted { tag_changes } else { Vec::new() },
             without_facts: if counted { without_facts } else { 0 },
+            client,
         })
     }
 }
