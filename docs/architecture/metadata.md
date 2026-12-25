@@ -73,7 +73,8 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Chose:** a Title is found by any id the two sources share, then by Kind, comparable name and year. A refresh from the new source adds its ids and reads the episodes again by season and number.
 - A held Part keeps its file where its number still exists.
 - A held Part the new source does not list stays. One `parts_unlisted` Warning per Title names those episodes and counts their files. It says "no longer lists" only of a Part an earlier match or refresh listed, and "does not list" of the rest.
-- Answering `keep` marks those Parts, so later refreshes stop asking.
+- Answering `keep` marks those Parts, so later refreshes stop asking. A refresh that finds some listed takes them off the Warning in place, and the last one closes it.
+- The Warning's `paths` are read with it, not stored, so one raised by an older build names its files too.
 
 **Over:** a second Title per source; deleting Parts the new source lacks; matching episodes by name.
 **Because:** Wants, Jobs and files hang off Title and Part ids. Episode names differ in punctuation between sources ("2000" and "2,000" in *Attack on Titan*), so only numbers can join them.

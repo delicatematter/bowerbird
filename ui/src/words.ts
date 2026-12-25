@@ -1638,6 +1638,16 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   hardlink_refused: "Refused",
 };
 
+/** What was found, for a Warning that names no reason, Title, Release or file. */
+export const WARNING_FOUND_LABEL: Partial<Record<WarningKind, string>> = {
+  still_wanted: "No Release found",
+  read_only: "Takes no new files",
+  client_unavailable: "No downloads start",
+  unknown_key: "Left out at start",
+  password_sign_in: "On along with OIDC",
+  oidc_allows_no_one: "No allowed emails or domains",
+};
+
 /** A Library Doctor finding's word, the one the same file's Warning has. */
 const FINDING_WORDS: Record<Finding["kind"], string> = {
   short: LENGTH_LABEL.shorter,
@@ -1948,7 +1958,8 @@ export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
 export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): string {
   if (answer !== "keep") return WARNING_ANSWER_LABEL[answer];
   if (kind === "read_only") return "Keep read-only";
-  return kind === "videos_beside" || kind === "parts_unlisted" ? "Keep them" : WARNING_ANSWER_LABEL.keep;
+  if (kind === "parts_unlisted") return "Never warn again";
+  return kind === "videos_beside" ? "Keep them" : WARNING_ANSWER_LABEL.keep;
 }
 
 /** A Job's one word and its tone: a running one's Stage, or in Fetch its `download`'s word; an ended one's outcome. */

@@ -2922,32 +2922,56 @@ fn merge_parts(
     Ok(refreshed)
 }
 
-/// Raises a `parts_unlisted` Warning naming `unlisted`, in the caller's transaction, unless
-/// an open one already names them all; it replaces any other open one. A source switch or
-/// renumbering must not drop a held file's link without saying so.
+/// Keeps the Title's one `parts_unlisted` Warning naming `unlisted`, in the caller's
+/// transaction. A Part joining raises it anew; ones the source lists by now leave it in
+/// place, the dismissal kept, and the last closes it. A source switch or renumbering must
+/// not drop a held file's link without saying so.
 fn warn_unlisted(
     connection: &Connection,
     title_id: &TitleId,
     want_id: Option<&WantId>,
     unlisted: &[PartId],
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    if unlisted.is_empty() {
-        return Ok(Vec::new());
-    }
-    let asked: BTreeSet<&PartId> = unlisted.iter().collect();
     let subject = warning::Subject::Title(title_id.clone());
     let open = warning::open_about(connection, &subject, WarningKind::PartsUnlisted)?;
-    let covers = |warning: &bowerbird_core::Warning| {
-        let named: BTreeSet<&PartId> = warning.parts.iter().map(|part| &part.id).collect();
-        asked.is_subset(&named)
+    let covers = |warning: &&bowerbird_core::Warning| {
+        (unlisted.iter()).all(|id| warning.parts.iter().any(|part| &part.id == id))
     };
-    if open.iter().any(covers) {
+    if !unlisted.is_empty()
+        && let Some(warning) = open.iter().find(covers)
+    {
+        if warning.parts.len() > unlisted.len() {
+            let message = unlisted_message(connection, unlisted)?;
+            warning::narrow(connection, &warning.id, unlisted.to_vec(), message)?;
+        }
         return Ok(Vec::new());
     }
-    let mut logged = open
-        .iter()
+    let mut logged = (open.iter())
         .map(|warning| warning::close(connection, &warning.id))
         .collect::<Result<Vec<_>, _>>()?;
+    if unlisted.is_empty() {
+        return Ok(logged);
+    }
+    logged.push(warning::raise(
+        connection,
+        &warning::NewWarning {
+            kind: WarningKind::PartsUnlisted,
+            subject,
+            want_id: want_id.cloned(),
+            part_ids: unlisted.to_vec(),
+            // `warning::get` reads them from the Parts, for Warnings already stored too.
+            paths: Vec::new(),
+            reason: None,
+            client: None,
+            release_id: None,
+            release_name: None,
+            message: unlisted_message(connection, unlisted)?,
+        },
+    )?);
+    Ok(logged)
+}
+
+fn unlisted_message(connection: &Connection, unlisted: &[PartId]) -> Result<String, StoreError> {
     let mut never = Unlisted::default();
     let mut dropped = Unlisted::default();
     for id in unlisted {
@@ -2959,30 +2983,29 @@ fn warn_unlisted(
         };
         group.add(connection, record.part)?;
     }
-    let message = [
+    Ok([
         never.said("the source does not list"),
         dropped.said("the source no longer lists"),
     ]
     .into_iter()
     .flatten()
     .collect::<Vec<_>>()
-    .join(". ");
-    logged.push(warning::raise(
-        connection,
-        &warning::NewWarning {
-            kind: WarningKind::PartsUnlisted,
-            subject,
-            want_id: want_id.cloned(),
-            part_ids: unlisted.to_vec(),
-            paths: Vec::new(),
-            reason: None,
-            client: None,
-            release_id: None,
-            release_name: None,
-            message,
-        },
-    )?);
-    Ok(logged)
+    .join(". "))
+}
+
+/// A Part's files on disk: each one's Media path and its path there.
+pub(crate) fn live_files(
+    connection: &Connection,
+    id: &PartId,
+) -> Result<Vec<(String, String)>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT media_path_id, path FROM media_file WHERE part_id = ?1
+             AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+         ORDER BY path",
+    )?;
+    let rows = statement.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Unlisted Parts of one wording, and the files holding them.
@@ -2997,19 +3020,11 @@ impl Unlisted {
     const SHOWN: usize = 10;
 
     fn add(&mut self, connection: &Connection, part: Part) -> Result<(), StoreError> {
+        self.files.extend(live_files(connection, &part.id)?);
         self.names.push(match (part.season, part.number) {
             (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
             _ => part.name.unwrap_or_else(|| part.id.to_string()),
         });
-        let mut statement = connection.prepare(
-            "SELECT media_path_id, path FROM media_file WHERE part_id = ?1
-                 AND json_extract(body, '$.replaced_by') IS NULL
-                 AND json_extract(body, '$.gone_at') IS NULL",
-        )?;
-        let rows = statement.query_map([&part.id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        for row in rows {
-            self.files.insert(row?);
-        }
         Ok(())
     }
 
@@ -9259,6 +9274,33 @@ mod tests {
                 "2 files the source does not list: S00E300, S00E301. \
                  1 file the source no longer lists: S01E01"
             );
+            assert_eq!(
+                later[0].paths,
+                [
+                    "Lantern Hollow/2.mkv",
+                    "Lantern Hollow/3.mkv",
+                    "Lantern Hollow/1.mkv"
+                ],
+                "in the Parts' order"
+            );
+
+            // Some listed since: they leave it, and a person's dismissal stands.
+            warning::dismiss(connection, &bus, Some(&later[0].id), false, "local")?;
+            let listed = [
+                episode(1, 1, "2024-03-01"),
+                episode(0, 300, "2024-04-01"),
+                episode(0, 301, "2024-04-02"),
+            ];
+            metadata.parts.extend(listed[..2].iter().cloned());
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            let left = open(connection)?;
+            assert_eq!(left.len(), 1);
+            assert_eq!(left[0].paths, ["Lantern Hollow/3.mkv"]);
+            assert!(left[0].dismissed.is_some());
+
+            metadata.parts.extend(listed[2..].iter().cloned());
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert!(open(connection)?.is_empty(), "all listed: nothing to ask");
             Ok(())
         })
         .await;

@@ -142,6 +142,9 @@ export const HINTS: Record<string, string> = {
   "storage.only": "No other Media path takes {kinds}.",
   "storage.order": "A film or show goes to the first Media path in this order whose Tags it has. The last one for films and the last one for shows take the rest: Any.",
 
+  // Warnings
+  "warning.parts_unlisted": "The files stay, and Dismiss only sets this aside.",
+
   // Ranking
   "profile.tolerance": "How far from the target size a file may be.",
   "tuner.trackers": "Extra points for every Release from this Tracker.",
