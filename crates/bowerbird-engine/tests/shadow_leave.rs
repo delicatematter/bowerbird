@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::TitleId;
-use bowerbird_core::{Mode, PartState, date};
+use bowerbird_core::{ErrorKind, Mode, PartState, date};
 use bowerbird_wants::want;
 use common::{DAY, GB, Rig, World, now, release_gb};
 use serde_json::{Value, json};
@@ -260,6 +260,35 @@ async fn queue_lock_and_skip_leave_active_the_missing_and_their_own_share_of_the
             "{choice}: a Feed's better Release, {film} {show}"
         );
     }
+}
+
+/// Locked is refused while a better file is moving into the Library (BEHAVIORS.md 5.15), and then
+/// none of the Titles listed is Locked and no choice is dropped.
+#[tokio::test]
+async fn lock_changes_nothing_while_a_title_listed_is_moving_in() {
+    let library = Library::new();
+    library.film("Even Keel", Some((GB, SMALL))).await;
+    let moving = library.film("Low Tide", Some((GB, SMALL))).await;
+    library.tracker.publish([release_gb(FILM, 6)]);
+    library.run(now()).await;
+    library.run(now() + 60).await;
+    assert_eq!(library.choices().await, [FILM]);
+    (library.store)
+        .call(move |c| {
+            let sql = "UPDATE job SET body = json_set(body, '$.stage', 'process',
+                 '$.client_download_id', 'hash') WHERE title_id = ?1";
+            assert_eq!(c.execute(sql, [&moving])?, 1, "one running Job");
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let lock = json!({ "upgrades": "lock" });
+    let refused = library.try_call("shadow_leave", lock).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict);
+    let titles = library.call("title_list", json!({ "locked": true })).await;
+    assert_eq!(titles["total"], 0, "{titles}");
+    assert_eq!(library.choices().await, [FILM]);
 }
 
 /// Ten a day, the first at once, each Title once however often Queue is pressed. One Locked or

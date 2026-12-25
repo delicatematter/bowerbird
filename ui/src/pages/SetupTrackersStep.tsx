@@ -58,9 +58,12 @@ export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: 
   const ask = async (id: string): Promise<Asked> => {
     setAnswers((was) => ({ ...was, [id]: "asking" }));
     const asked = await (id === PICKED_PROWLARR ? prowlarrAsked() : trackerAsked(id));
-    setAnswers((was) => ({ ...was, [id]: asked }));
+    // Deleted meanwhile, it has no answer to keep.
+    setAnswers((was) => (was[id] === "asking" ? { ...was, [id]: asked } : was));
     return asked;
   };
+  /** One added again under the name of one deleted is asked itself. */
+  const forget = (ids: string[]) => setAnswers((was) => Object.fromEntries(Object.entries(was).filter(([id]) => !ids.includes(id))));
   const trackersWork = async () => {
     if (tracker.current.typed && !(await tracker.current.save())) return false;
     if (tracker.current.prowlarr && !(await ask(PICKED_PROWLARR)).ok) return false;
@@ -103,7 +106,7 @@ export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: 
         }
       />
       <DraftProvider inHead onSaved={() => undefined}>
-        <Trackers answers={answers} ask={ask} half={tracker} onTyped={() => setLacks(undefined)} onGiven={setGiven} offers={imported.status === "ready" ? imported.value.offers : undefined} loading={asking} />
+        <Trackers answers={answers} ask={ask} forget={forget} half={tracker} onTyped={() => setLacks(undefined)} onGiven={setGiven} offers={imported.status === "ready" ? imported.value.offers : undefined} loading={asking} />
       </DraftProvider>
       {lacks && (
         <ErrorBox>
@@ -191,11 +194,13 @@ function useFound(offers: ImportOffers | null | undefined, saved: ConfigListOutp
   };
   const saveAll = async () => unsaved.length === 0 || !!(await save(unsaved));
   const keyLabel = torznab?.variables.find((one) => one.name === "api_key")?.label ?? "";
-  return { rows: all, adapter: torznab?.name, typed, kept, edited, keyLabel, refused, saving, unsaved, type, drop, save, saveAll, guard };
+  /** What goes with the Prowlarr once it is deleted. */
+  const ofProwlarr = (saved ?? []).filter((file) => throughProwlarr(file.item)).map((file) => file.id);
+  return { rows: all, ofProwlarr, adapter: torznab?.name, typed, kept, edited, keyLabel, refused, saving, unsaved, type, drop, save, saveAll, guard };
 }
 
 type Found = ReturnType<typeof useFound>;
-type Asking = { answers: Answers; ask: (id: string) => Promise<Asked> };
+type Asking = { answers: Answers; ask: (id: string) => Promise<Asked>; forget: (ids: string[]) => void };
 
 function FoundTrackers({ found, ...asking }: { found: Found } & Asking) {
   return (
@@ -227,7 +232,7 @@ function FoundTrackers({ found, ...asking }: { found: Found } & Asking) {
   );
 }
 
-function FoundLine({ row, found, answers, ask }: { row: OfferRow; found: Found } & Asking) {
+function FoundLine({ row, found, answers, ask, forget }: { row: OfferRow; found: Found } & Asking) {
   const typed = found.typed[row.key];
   const url = typed?.url ?? row.url;
   const key = typed?.api_key ?? "";
@@ -276,11 +281,17 @@ function FoundLine({ row, found, answers, ask }: { row: OfferRow; found: Found }
               what={`Tracker ${row.name}`}
               onDelete={async () => {
                 await saveSettings({ config: [{ kind: "tracker", id, item: null }] });
+                forget([id]);
                 found.drop(row);
               }}
             />
           ) : (
-            <ProwlarrBin onDeleted={() => found.drop(row)} />
+            <ProwlarrBin
+              onDeleted={() => {
+                forget([id, ...found.ofProwlarr]);
+                found.drop(row);
+              }}
+            />
           )}
         </ConnectButton>
       </td>
@@ -289,7 +300,7 @@ function FoundLine({ row, found, answers, ask }: { row: OfferRow; found: Found }
 }
 
 /** Each Tracker saved, those Radarr and Sonarr use, then Settings > Trackers' Site form for one more: Connect saves it, and one that answers joins the list. */
-function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask }: { half: RefObject<Typed>; onTyped: () => void; /** Whether there is a Tracker to test. */ onGiven: (given: boolean) => void; offers?: ImportOffers | null; loading: boolean } & Asking) {
+function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask, forget }: { half: RefObject<Typed>; onTyped: () => void; /** Whether there is a Tracker to test. */ onGiven: (given: boolean) => void; offers?: ImportOffers | null; loading: boolean } & Asking) {
   const listed = useTrackerList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
@@ -358,7 +369,7 @@ function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask }: { h
                           <StateWord file={file} listed={tracker} feed={feed} />
                         </span>
                       )}
-                      {throughProwlarr(file.item) ? <BinButton what={`Tracker ${name}`} onDelete={() => undefined} disabled /> : <RemoveItem kind="tracker" id={file.id} name={name} />}
+                      {throughProwlarr(file.item) ? <BinButton what={`Tracker ${name}`} onDelete={() => undefined} disabled /> : <RemoveItem kind="tracker" id={file.id} name={name} onDeleted={() => forget([file.id])} />}
                     </ConnectButton>
                   </td>
                 </TableRow>
@@ -369,7 +380,7 @@ function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask }: { h
       )}
       {loading && <Loading />}
       {found.guard}
-      {found.rows.length > 0 && <FoundTrackers found={found} answers={answers} ask={ask} />}
+      {found.rows.length > 0 && <FoundTrackers found={found} answers={answers} ask={ask} forget={forget} />}
       <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>
         <HintScope value="tracker.">
           <div className="panel settings-form">

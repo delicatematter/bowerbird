@@ -30,6 +30,7 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<MediaP
     let engine = world.engine_in(world.settings(), world.plugins(), library_config);
     let mut nudges = world.bus.subscribe_nudges();
     engine.start();
+    assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
 
     config.send_replace(library(&[films, shows]));
     tokio::time::timeout(wait, async {
@@ -47,8 +48,8 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<MediaP
     .ok()
 }
 
-/// The poll is 30 seconds; the scan comes at the change, and only of the added path, in a
-/// Library never scanned before. In Shadow too: a scan writes nothing to the library (BEHAVIORS.md 8.2).
+/// The poll is 30 seconds; the scan comes at the change, and only of the added path.
+/// In Shadow too: a scan writes nothing to the library (BEHAVIORS.md 8.2).
 #[tokio::test(start_paused = true)]
 async fn a_media_path_added_is_scanned_at_once() {
     for mode in [Mode::Active, Mode::Shadow] {
@@ -122,6 +123,7 @@ async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() 
 
     let mut nudges = world.bus.subscribe_nudges();
     engine.start();
+    assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
     let two = library(&[("films", films.clone()), ("shows", shows.clone())]);
     config.send_replace(two);
     assert_eq!(next_scanned(&mut nudges).await, "shows", "added");
@@ -150,6 +152,24 @@ async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() 
     assert_eq!(feed.pages_read(), Vec::<u32>::new(), "no Feed read");
 }
 
+/// A Media path whose first scan a restart came before is scanned at the start, and one scanned
+/// before is not.
+#[tokio::test(start_paused = true)]
+async fn a_start_scans_a_media_path_never_scanned() {
+    let world = World::new();
+    let [films, shows] = ["films", "shows"].map(|name| (name, world.path(name)));
+    std::fs::create_dir_all(&shows.1).unwrap();
+    let one = library(std::slice::from_ref(&films));
+    for (configured, scanned) in [(one, "films"), (library(&[films, shows]), "shows")] {
+        let (_config, receiver) = watch::channel(configured);
+        let library_config = LibraryConfig::new(receiver);
+        let engine = world.engine_in(world.settings(), world.plugins(), library_config);
+        let mut nudges = world.bus.subscribe_nudges();
+        engine.start();
+        assert_eq!(next_scanned(&mut nudges).await, scanned);
+    }
+}
+
 /// Setup's Scan step asks for the scan of a Media path just saved while the worker still probes
 /// it. A small one is scanned by the time the probe ends, and is not scanned again.
 #[tokio::test(start_paused = true)]
@@ -165,6 +185,7 @@ async fn an_added_media_path_scanned_while_it_is_probed_is_scanned_once() {
     let engine = world.engine_in(world.settings(), world.plugins(), library_config);
     let mut nudges = world.bus.subscribe_nudges();
     engine.start();
+    assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
     let two = [("films", films), ("shows", shows)];
     config.send_replace(library(&two));
     held.began.notified().await;
@@ -200,6 +221,7 @@ async fn a_removed_media_path_takes_its_listed_files() {
     let engine = world.engine_in(world.settings(), world.plugins(), library_config);
     let mut nudges = world.bus.subscribe_nudges();
     engine.start();
+    assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
     config.send_replace(library(&[("films", films), ("more", more)]));
     assert_eq!(next_scanned(&mut nudges).await, "more");
     const LISTED: &str = "SELECT count(*) FROM library_unmatched";
@@ -291,5 +313,6 @@ async fn a_removed_media_paths_scans_are_canceled_or_end_as_done() {
     config.send_replace(one);
     ended("canceled", 1).await;
     end.add_permits(REMOVED.len());
-    ended("done", 8).await;
+    // `films`, never scanned, is too.
+    ended("done", 9).await;
 }

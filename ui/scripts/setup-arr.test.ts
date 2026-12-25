@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, connectionLacks, carriesArr, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scannedSince, scansToStart, shownFound, titlesNotFound, typedOver, unseenAnswered, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, withRead, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, connectionLacks, carriesArr, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scannedSince, scansToAsk, scansToStart, shownFound, titlesNotFound, typedOver, unseenAnswered, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, withRead, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -283,5 +283,20 @@ test("a refused scan asked again is waited for until it answers anew, also while
   assert.equal(scannedSince([{ ...one, refused: refused("2026-12-24T21:16:55Z") }], since), false, "queued");
   assert.equal(scannedSince([{ ...one, scanning: true, refused: null }], since), false, "running");
   assert.equal(scannedSince([{ ...one, refused: refused("2026-12-24T21:17:02Z") }], since), true, "refused again");
-  assert.equal(scannedSince([{ ...one, refused: null }], since), true, "worked");
+  const last_scan = { ...({} as NonNullable<Parameters<typeof scannedSince>[0][number]["last_scan"]>), files: 3 };
+  assert.equal(scannedSince([{ ...one, last_scan, refused: null }], since), true, "worked");
+  assert.equal(scannedSince([{ ...one, refused: null }], since), false, "its first scan, queued");
+});
+
+test("Next asks again for a scan refused and for one whose first call failed, and for no other", () => {
+  const last_scan = { ...({} as NonNullable<Parameters<typeof scansToAsk>[0][number]["last_scan"]>), files: 3 };
+  const refused = { at: "2026-12-24T21:16:55Z", cause: "missing" as const, reason: "", hint: "" };
+  const path = { scanning: false, last_scan: null, refused: null };
+  const paths = [
+    { ...path, media_path_id: "films", last_scan },
+    { ...path, media_path_id: "standup", refused },
+    { ...path, media_path_id: "shows" },
+    { ...path, media_path_id: "anime", scanning: true },
+  ];
+  assert.deepEqual(scansToAsk(paths), { refused: ["standup"], first: ["shows"] });
 });

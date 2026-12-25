@@ -9,7 +9,7 @@ use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{Library, MediaPath, Nudge, TitleFlag};
 use bowerbird_library::{
-    Absent, LibraryScanInput, Looks, STANDS_TO_START, absent_by_refusal, media_file,
+    Absent, LibraryScanInput, Looks, STANDS_TO_START, absent_by_refusal, gauges, media_file,
     media_path_storage,
 };
 use bowerbird_wants::want::{self, Unplaceable};
@@ -184,6 +184,18 @@ impl Engine {
                 Ok(())
             })
             .await
+    }
+
+    /// `library` without the Media paths where no scan ever ended; whole when that cannot be read.
+    pub(crate) async fn scanned_before(&self, library: Option<Library>) -> Option<Library> {
+        let mut library = library?;
+        let of = library.clone();
+        let scanned = (self.inner.store).read(move |c| gauges::scanned_since(c, &of, i64::MIN));
+        match scanned.await {
+            Ok(scanned) => library.media_paths.retain(|one| scanned.contains(&one.id)),
+            Err(error) => tracing::error!(%error, "reading which Media paths were scanned"),
+        }
+        Some(library)
     }
 
     /// At a start: a scan of each Media path kept as not loaded, which closes its Warning if it

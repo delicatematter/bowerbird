@@ -12,7 +12,7 @@ import { importWaits, readUntil } from "../onboarding";
 import { ListHead } from "../page-head";
 import { platesFor } from "../plate-colors";
 import { refusalLabel, refusalWords, useScanProgress } from "../scan";
-import { allScanned, broughtIn, entriesOf, posterMix, scanShown, scanSucceeded, scannedSince, scansToStart, titlesNotFound, type SavedPath } from "../setup-arr";
+import { allScanned, broughtIn, entriesOf, posterMix, scanShown, scanSucceeded, scannedSince, scansToAsk, scansToStart, titlesNotFound, type SavedPath } from "../setup-arr";
 import { cardsOnce } from "../setup-cards";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TitleCard } from "../title-card";
@@ -245,17 +245,18 @@ export function ScanStep(props: {
   const pause = () => after(ASK_MS);
   /** What went wrong is tried again. What that brings to this page is looked at before the next press. */
   const apply = async (): Promise<boolean> => {
-    const refused = paths.filter((one) => one.refused);
-    if (refused.length > 0) {
+    const { refused, first } = scansToAsk(paths);
+    const ids = [...refused, ...first];
+    if (ids.length > 0) {
       seen.current.scan = true;
       let since = "";
       const asked = await work.run(async () => {
-        since = (await Promise.all(refused.map((one) => scan(one.media_path_id)))).map((one) => one.started_at).sort()[0] ?? "";
+        since = (await Promise.all([...refused.map(scan), ...first.map(scanFirst)])).map((one) => one.started_at).sort()[0] ?? "";
       });
       if (!asked) return false;
       const done = await readUntil(
         listsPaths,
-        ({ media_paths }) => scannedSince(media_paths.filter((one) => refused.some((was) => was.media_path_id === one.media_path_id)), since),
+        ({ media_paths }) => scannedSince(media_paths.filter((one) => ids.includes(one.media_path_id)), since),
         next.stands,
         pause,
       );
@@ -322,7 +323,7 @@ export function ScanStep(props: {
         {error && <ErrorBox error={error} />}
         {work.error && <ErrorBox error={work.error} />}
       </div>
-      <StepButtons next={next} busy={running || !ended || done} now={{ given: true, asking: checking }} onNext={() => next.press(apply)} skip={skip} />
+      <StepButtons next={next} busy={running || (!ended && !work.error) || done} now={{ given: true, asking: checking }} onNext={() => next.press(apply)} skip={skip} />
     </>
   );
 }

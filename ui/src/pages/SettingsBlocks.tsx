@@ -719,12 +719,13 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; addres
 }
 
 /** Delete for a Config item on disk, in its row; its own page has `RemovePageItem`. */
-export function RemoveItem({ kind, id, name }: { kind: string; id: string; name?: string }) {
+export function RemoveItem({ kind, id, name, onDeleted }: { kind: string; id: string; name?: string; onDeleted?: () => void }) {
   return (
     <BinButton
       what={`${configKindOne(kind) ?? kind} ${name ?? id}`}
       onDelete={async () => {
         await saveSettings({ config: [{ kind, id, item: null }] });
+        onDeleted?.();
       }}
     />
   );
@@ -880,6 +881,9 @@ export type SaidOfPath = { failed?: ReactNode; refused?: Refused[]; copies?: boo
 export const errorsAt = (errors: { field: string; message: string }[], id: string): Refused[] =>
   errors.filter(({ field }) => field === `media_paths.${id}` || field.startsWith(`media_paths.${id}.`)).map(({ field, message }) => ({ key: field.split(".")[2] ?? "", why: message }));
 
+/** A Media path as the folder check takes it. */
+const checkedAs = (entry: unknown) => ({ id: idOf(entry), path: folderOf(String(at(entry, "path") ?? "")), download_folder: folderOf(String(at(entry, DOWNLOAD_FOLDER) ?? "")) });
+
 /** The folder the Library gives a Media path. */
 const folderIn = (item: unknown, id?: string): string | undefined => {
   const path = at(mediaPathList(at(item, "media_paths"))?.find((entry) => idOf(entry) === id), "path");
@@ -923,7 +927,7 @@ export function MediaPaths(props: {
   }, [list.status === "ready" ? list.value : undefined]);
   const ready = loaded.status === "ready" && list.status === "ready";
   const inOrder = mediaPathList(at(held?.item ?? sent ?? savedItem?.item, "media_paths")) ?? [];
-  const folders = useFolderCheck([...new Set(inOrder.map((entry) => folderOf(String(at(entry, DOWNLOAD_FOLDER) ?? ""))))], () => undefined, true);
+  const folders = useFolderCheck([...new Set(inOrder.map((entry) => folderOf(String(at(entry, DOWNLOAD_FOLDER) ?? ""))))], inOrder.map(checkedAs), () => undefined, true);
   useEffect(() => {
     if (shown) document.querySelector(`[data-media-path="${CSS.escape(shown)}"]`)?.scrollIntoView({ block: "start" });
   }, [shown, ready]);
@@ -1354,7 +1358,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
         <>
           <Input field={input.field} value={input.value} disabled={input.disabled} label={input.field.key} describedBy={input.describedBy} errors={input.errors} onChange={input.onChange} />
           <BrowseFolder folder={downloads} label={input.field.key} disabled={input.disabled} onPick={input.onChange} />
-          <CheckedMark asked={downloadsAsked(downloads, downloadCheck.checks[downloads], copied)} />
+          <CheckedMark asked={downloadsAsked(downloads, downloadCheck.fresh[downloads], copied)} />
         </>
       ) : undefined,
   };
@@ -1390,15 +1394,16 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const folder = folderOf(typeof typedFolder === "string" ? typedFolder : "");
   const typedDownloads = at(value, DOWNLOAD_FOLDER);
   const downloads = folderOf(typeof typedDownloads === "string" ? typedDownloads : "");
-  const { checks, check, copiesInto } = useFolderCheck([folder], () => (adding ? undefined : id), false, () => downloads);
-  const downloadCheck = useFolderCheck([downloads], () => undefined, true);
-  const downloadOverlaps = overlapOf(downloadCheck.checks[downloads], false);
+  const around = others.map(checkedAs);
+  const { fresh: checks, check, copiesInto } = useFolderCheck([folder], around, () => (adding ? undefined : id), false, () => downloads);
+  const downloadCheck = useFolderCheck([downloads], id === "" ? around : [...around, { id, path: folder }], () => undefined, true);
+  const downloadOverlaps = overlapOf(downloadCheck.fresh[downloads], false);
   const savedHere = folder !== "" && folder === props.folder;
   const overlaps = overlapOf(checks[folder], savedHere);
   // A path that is no folder is its own field's to say.
   const copied = folder === "" || overlaps || checks[folder]?.folder === false ? false : copiesInto(folder);
   // One left as saved keeps, though its drive is off now.
-  const downloadsReady = downloads === "" || downloads === folderOf(String(at(before, DOWNLOAD_FOLDER) ?? "")) || (downloadCheck.checks[downloads]?.folder === true && !downloadOverlaps);
+  const downloadsReady = downloads === "" || downloads === folderOf(String(at(before, DOWNLOAD_FOLDER) ?? "")) || (downloadCheck.fresh[downloads]?.folder === true && !downloadOverlaps);
   // As onboarding's step: a folder is added or moved only once it is found and overlaps nothing (BEHAVIORS 8.10).
   const folderReady = folder !== "" && (savedHere || (checks[folder]?.folder === true && !overlaps));
   return (

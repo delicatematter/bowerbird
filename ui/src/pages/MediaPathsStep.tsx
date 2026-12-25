@@ -47,7 +47,7 @@ function Paths({ arr, saved, downloads, asked, onSaved, onNext, onRemoved, skip 
   const paths = entriesOf(edited ?? filledIn);
   const ids = paths.map((one) => one.id);
   const at = (folder: string) => paths.find((one) => one.path === folder);
-  const { checks, recheck, copiesInto } = useFolderCheck(paths.map((one) => one.path), (folder) => at(folder)?.id, false, (folder) => at(folder)?.downloads ?? "");
+  const { checks, recheck, copiesInto } = useFolderCheck(paths.map((one) => one.path), paths.map(({ id, path, downloads }) => ({ id, path, download_folder: downloads })), (folder) => at(folder)?.id, false, (folder) => at(folder)?.downloads ?? "");
   const item = edited ?? filledIn;
   const lacks = new Map((Array.isArray(item.media_paths) ? item.media_paths : []).map((one) => [one?.id, lacking(item, one ?? {}, asked)]));
   const held = edited || filled ? { item, from: filledIn, onChange: (now: Record<string, unknown>) => (setRefused([]), setEdited(now)) } : undefined;

@@ -16,6 +16,7 @@ use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::import::arr::{ApiKey, Arr, ArrAccess, Listed};
 use crate::import::import_item::{
@@ -81,13 +82,43 @@ impl Importer {
     }
 
     /// Goes on with the setup's run a restart stopped, once it had read its sources: it waits for
-    /// its folders again, or brings in the rest. Called once, before anything else can start one.
+    /// its folders again, or brings in the rest. From here on, one that waits goes on by itself once
+    /// setup has ended and there is a Media path. Called once, before anything else can start one.
     pub async fn resume(&self) -> Result<(), OperationError> {
+        self.watch();
         let Some(waiting) = self.0.stopped().await? else {
             return Ok(());
         };
         Arc::clone(&self.0).take_up(waiting).await;
         Ok(())
+    }
+
+    /// Setup's Scan step goes on with a run that waits; after setup, a change of the Library or
+    /// setup's end does.
+    fn watch(&self) {
+        let shared = Arc::downgrade(&self.0);
+        let mut changes = self.0.library_config.config().clone();
+        let mut events = self.0.bus.subscribe();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    changed = changes.changed() => if changed.is_err() {
+                        return;
+                    },
+                    event = events.recv() => match event {
+                        Ok(logged) if !matches!(logged.event, Event::OnboardingSkipped { .. }) => continue,
+                        Ok(_) | Err(RecvError::Lagged(_)) => {}
+                        Err(RecvError::Closed) => return,
+                    },
+                }
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                if let Err(error) = shared.goes_on_after_setup().await {
+                    tracing::error!(%error, "the import that waits cannot go on");
+                }
+            }
+        });
     }
 
     /// Runs it to the end as Bowerbird, naming no one; refused while one runs, or in setup while
@@ -482,6 +513,22 @@ impl Shared {
         *held = None;
         drop(held);
         Ok(Some(self.take_up(waiting).await))
+    }
+
+    /// Goes on with the run that waits, if one does, once setup asks no more and there is a Media
+    /// path.
+    async fn goes_on_after_setup(self: Arc<Self>) -> Result<(), OperationError> {
+        let mut held = self.waiting.lock().await;
+        if held.is_none() || self.pathless() || self.in_setup().await? {
+            return Ok(());
+        }
+        let Some(waiting) = self.stopped().await? else {
+            return Ok(());
+        };
+        *held = None;
+        drop(held);
+        self.take_up(waiting).await;
+        Ok(())
     }
 
     /// Goes on with a run whose sources are read already.

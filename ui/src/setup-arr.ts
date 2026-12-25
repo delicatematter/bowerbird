@@ -257,8 +257,14 @@ export const scanSucceeded = ({ scanning, last_scan, refused }: Scan) => !scanni
 /** The scans Scan starts by itself when it opens: never one that ended, well or refused. */
 export const scansToStart = (paths: Scan[]): string[] => paths.filter(({ scanning, last_scan, refused }) => !scanning && !last_scan && !refused).map((path) => path.media_path_id);
 
-/** Whether each Media path asked to scan again at `since` has its answer. One queued is not `scanning` yet: it shows its last refusal. */
-export const scannedSince = (paths: Scan[], since: string): boolean => paths.every(({ scanning, refused }) => !scanning && (!refused || refused.at >= since));
+/** The Media paths Next asks to scan: each refused, and each whose first call failed. */
+export const scansToAsk = (paths: Scan[]): { refused: string[]; first: string[] } => ({
+  refused: paths.filter((one) => one.refused && !one.scanning).map((one) => one.media_path_id),
+  first: scansToStart(paths),
+});
+
+/** Whether each Media path asked to scan at `since` has its answer. One queued is not `scanning` yet: it shows its last refusal, or nothing. */
+export const scannedSince = (paths: Scan[], since: string): boolean => paths.every(({ scanning, last_scan, refused }) => !scanning && (refused ? refused.at >= since : !!last_scan));
 
 /** Whether every Media path's scan succeeded. One of `saved` not listed yet is waited for; with none at all nothing was scanned. */
 export const allScanned = (paths: Scan[], saved: string[] = []) =>

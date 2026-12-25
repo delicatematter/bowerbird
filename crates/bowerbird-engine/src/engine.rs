@@ -753,12 +753,14 @@ impl Engine {
 
     /// Whether `path` is a folder and, outside Shadow, what placing a file there can do: the
     /// probe `media_path_list` serves, recorded nowhere. Its files are removed after it.
-    /// `own`: its `download_folder`, when it has one.
+    /// `own`: its `download_folder`, when it has one. `edited`: the Library in place of the one
+    /// saved.
     pub async fn check_folder(
         &self,
         path: PathBuf,
         moving: Option<MediaPathId>,
         own: Option<PathBuf>,
+        edited: Option<Library>,
     ) -> FolderCheck {
         if !path.is_absolute() {
             return FolderCheck {
@@ -769,7 +771,7 @@ impl Engine {
                 ..FolderCheck::default()
             };
         }
-        let (overlaps, save_path_unknown) = match self.overlaps(&path, moving).await {
+        let (overlaps, save_path_unknown) = match self.overlaps(&path, moving, edited).await {
             Ok(overlaps) => (overlaps, None),
             Err(error) => (None, Some(error.message)),
         };
@@ -902,15 +904,19 @@ impl Engine {
     }
 
     /// Whether `folder`, a Media path's `download_folder`, is a folder here and apart from every
-    /// Media path. Writes nothing.
-    pub async fn check_download_folder(&self, folder: PathBuf) -> FolderCheck {
+    /// Media path, of `edited` in place of the Library saved. Writes nothing.
+    pub async fn check_download_folder(
+        &self,
+        folder: PathBuf,
+        edited: Option<Library>,
+    ) -> FolderCheck {
         if !folder.is_absolute() {
             return FolderCheck {
                 error: Some("an absolute path, like /downloads/films".to_owned()),
                 ..FolderCheck::default()
             };
         }
-        let library = self.inner.library_config.library();
+        let library = edited.or_else(|| self.inner.library_config.library());
         let looked = folder.clone();
         let overlaps = tokio::task::spawn_blocking(move || {
             bowerbird_library::media_path_in_the_way(&library?, &looked)
@@ -935,16 +941,16 @@ impl Engine {
         &self,
         path: &Path,
         moving: Option<MediaPathId>,
+        edited: Option<Library>,
     ) -> Result<Option<String>, OperationError> {
         let library_config = self.inner.library_config.clone();
-        let typed = path.to_owned();
+        let library = edited.or_else(|| library_config.library());
+        let (typed, among) = (path.to_owned(), library.clone());
         let moved = moving.clone();
         let clash = tokio::task::spawn_blocking(move || {
-            library_config.library().and_then(|library| {
-                library_config
-                    .own_folders()
-                    .refusal(&library, &typed, moved.as_ref())
-            })
+            library_config
+                .own_folders()
+                .refusal(&among?, &typed, moved.as_ref())
         })
         .await
         .ok()
@@ -953,7 +959,6 @@ impl Engine {
         else {
             return Ok(clash);
         };
-        let library = self.inner.library_config.library();
         let mut folders = Vec::new();
         let mut unnamed = false;
         for media_path in library.iter().flat_map(|library| &library.media_paths) {
@@ -991,12 +996,14 @@ impl Engine {
         let library = self.clone();
         let mut changes = self.inner.library_config.config().clone();
         // Read now: a path added from here on is one to scan.
-        let mut probes = MediaPathProbes {
-            library: self.inner.library_config.library(),
-            ..MediaPathProbes::default()
-        };
+        let known = self.inner.library_config.library();
         tokio::spawn(async move {
             let mut starting = true;
+            // So is one a stop came before the first scan of.
+            let mut probes = MediaPathProbes {
+                library: library.scanned_before(known).await,
+                ..MediaPathProbes::default()
+            };
             if let Err(error) = library.scan_not_loaded().await {
                 tracing::error!(%error, "scanning the Media paths not loaded");
             }
@@ -1990,7 +1997,7 @@ impl Engine {
         })
     }
 
-    /// `ended`, a Job that failed with nothing placed, lets go of its Download:
+    /// `ended`, a Job that failed with nothing or only some placed, lets go of its Download:
     /// it seeds out under its Tracker's rule, as one `let_go` keeps does. The client is not
     /// asked, as it may be what failed, so one perhaps unfinished counts as complete: an early
     /// removal would be a hit-and-run. With `unplaced` it stays while its files may still be
@@ -7614,6 +7621,10 @@ impl Engine {
         };
         match placing {
             Placing::Canceled | Placing::NotLoaded => None,
+            // Some Parts placed and the rest not: the Download stays for those too.
+            Placing::Done(transition) if transition.state == JobState::Failed => {
+                Some(self.seed_out_ended(job, release, with_placed(transition), true))
+            }
             Placing::Done(transition) => Some(with_placed(transition)),
             Placing::Failed(steps) => {
                 let failed = ended(Stage::Place, JobState::Failed, PartState::Missing, steps);
