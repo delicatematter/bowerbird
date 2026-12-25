@@ -59,6 +59,7 @@ mod secrets_left_out;
 mod serve;
 #[cfg(test)]
 mod settings_homes;
+mod settings_needed;
 #[cfg(test)]
 mod settings_save;
 mod setup_mode;
@@ -133,6 +134,7 @@ struct App {
     secrets_left_out: secrets_left_out::SecretsLeftOut,
     save_path_overlap: save_path_overlap::SavePathOverlap,
     password_sign_in: password_sign_in::PasswordSignIn,
+    settings_needed: settings_needed::SettingsNeeded,
     lets_encrypt: lets_encrypt::LetsEncrypt,
 }
 
@@ -589,6 +591,11 @@ fn app(
         store: store.clone(),
         bus: bus.clone(),
     };
+    let settings_needed = settings_needed::SettingsNeeded {
+        saved: Arc::clone(&saved),
+        store: store.clone(),
+        bus: bus.clone(),
+    };
     let secrets_left_out = secrets_left_out::SecretsLeftOut {
         saved: Arc::clone(&saved),
         store: store.clone(),
@@ -609,6 +616,7 @@ fn app(
         secrets_left_out,
         save_path_overlap,
         password_sign_in,
+        settings_needed,
         lets_encrypt,
     })
 }
@@ -885,6 +893,7 @@ async fn run() -> anyhow::Result<Exit> {
         secrets_left_out,
         save_path_overlap,
         password_sign_in,
+        settings_needed,
         lets_encrypt,
     } = tokio::task::spawn_blocking({
         let server = server.clone();
@@ -904,6 +913,7 @@ async fn run() -> anyhow::Result<Exit> {
     secrets_left_out.start().await;
     save_path_overlap.start();
     password_sign_in.start().await;
+    settings_needed.start().await;
     // Before Shadow's poller, which leaves it alone.
     if let Err(error) = importer.resume().await {
         tracing::error!(%error, "the import a restart stopped cannot go on");

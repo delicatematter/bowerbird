@@ -173,6 +173,23 @@ async fn a_passed_test_of_a_saved_tracker_clears_its_polls_failure() {
     assert_eq!(held().await, (Value::Null, 0));
 }
 
+/// A start without the address, which the environment set before, is no removal: the Trackers stay.
+#[tokio::test]
+async fn half_a_connection_removes_no_tracker() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _prowlarr) = stand_in(dir.path()).await;
+    let app = crate::app_offline(dir.path());
+    save(&app, connection(&url, KEY)).await;
+    synced(&app).await;
+    drop(app);
+    let file = dir.path().join("state/settings.yaml");
+    std::fs::write(file, "prowlarr: {api_key: prowlarr.api_key}\n").unwrap();
+    let app = crate::app_offline(dir.path());
+    let run = sync(&app).await;
+    assert_eq!(run["failed"], true, "{run}");
+    assert_eq!(trackers(&app).await, ["Harbor", "Lantern"]);
+}
+
 /// From the connection to its removal; each step reads the state the last one left.
 #[tokio::test]
 async fn trackers_follow_the_prowlarr_connected() {

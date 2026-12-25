@@ -23,5 +23,5 @@ pub use saved::{
     rewrite_section_before_load, seconds_until,
 };
 pub use settings::{
-    Effective, Live, Origin, SETTINGS_FILE, Settings, SettingsError, SettingsSection,
+    Effective, Live, Need, Origin, SETTINGS_FILE, Settings, SettingsError, SettingsSection,
 };

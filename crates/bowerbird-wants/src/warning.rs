@@ -51,7 +51,8 @@ pub enum Subject {
     Library,
     /// A `history_unreadable`'s: its `reason` is `sonarr` or `radarr`.
     History,
-    /// An `unknown_key`'s: its `reason` is where the key is set, and the key.
+    /// An `unknown_key`'s: its `reason` is where the key is set, and the key. A
+    /// `setting_needed`'s: its `reason` is the key.
     Settings,
 }
 
@@ -1010,9 +1011,28 @@ pub fn unknown_keys(
     connection: &Connection,
     found: &BTreeSet<String>,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
+    let message = |key: &str| format!("{key}: unknown key, left out");
+    about_keys(connection, WarningKind::UnknownKey, found, message)
+}
+
+/// Keeps one `setting_needed` open for each key of `needed`, as [`unknown_keys`] does.
+pub fn settings_needed(
+    connection: &Connection,
+    needed: &BTreeSet<String>,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let message = |key: &str| format!("{key}: not set, so what needs it is off");
+    about_keys(connection, WarningKind::SettingNeeded, needed, message)
+}
+
+fn about_keys(
+    connection: &Connection,
+    kind: WarningKind,
+    found: &BTreeSet<String>,
+    message: impl Fn(&str) -> String,
+) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut logged = Vec::new();
     let mut open = BTreeSet::new();
-    for id in open_ids(connection, &Subject::Settings, WarningKind::UnknownKey)? {
+    for id in open_ids(connection, &Subject::Settings, kind)? {
         let reason = read(connection, &id)?.reason.unwrap_or_default();
         if found.contains(&reason) {
             open.insert(reason);
@@ -1022,7 +1042,7 @@ pub fn unknown_keys(
     }
     for key in found.difference(&open) {
         let new = NewWarning {
-            kind: WarningKind::UnknownKey,
+            kind,
             subject: Subject::Settings,
             want_id: None,
             part_ids: Vec::new(),
@@ -1031,7 +1051,7 @@ pub fn unknown_keys(
             client: None,
             release_id: None,
             release_name: None,
-            message: format!("{key}: unknown key, left out"),
+            message: message(key),
         };
         logged.push(insert(connection, &new, Vec::new())?);
     }

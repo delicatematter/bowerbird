@@ -152,17 +152,12 @@ impl Auth {
             .map(Url::parse)
             .transpose()
             .map_err(|error| AuthError::Settings(format!("public_url: {error}")))?;
-        let oidc = match (start.oidc.as_ref().filter(|oidc| oidc.enabled), &public_url) {
-            (None, _) => None,
-            (Some(oidc), Some(public_url)) => {
-                Some(Oidc::new(oidc.clone(), public_url, secrets.clone())?)
-            }
-            (Some(_), None) => {
-                return Err(AuthError::Settings(
-                    "auth.oidc needs server.public_url, to build its Redirect URL".into(),
-                ));
-            }
-        };
+        // Lacking a setting it needs, OIDC stays off and the start goes on: a `setting_needed`
+        // Warning names the setting.
+        let oidc = (start.oidc.as_ref().filter(|oidc| oidc.runs()))
+            .zip(public_url.as_ref())
+            .map(|(oidc, public_url)| Oidc::new(oidc.clone(), public_url, secrets.clone()))
+            .transpose()?;
         let mcp_login = public_url.as_ref().map(McpLogin::new).transpose()?;
         let key = SigningKey::load_or_create(&secrets)?;
         Ok(Self {
@@ -198,9 +193,10 @@ impl Auth {
         self.inner.mcp_login.as_ref()
     }
 
-    /// Whether a password signs in, and may be set.
+    /// Whether a password signs in, and may be set. Turned off, it still does while OIDC does not
+    /// run: else nobody could sign in.
     pub fn password_sign_in(&self) -> bool {
-        self.inner.settings.get().password.enabled
+        self.inner.settings.get().password.enabled || !self.oidc_running()
     }
 
     /// Whether OIDC sign-in runs: set at start.

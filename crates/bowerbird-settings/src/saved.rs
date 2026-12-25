@@ -136,6 +136,12 @@ impl SavedSettings {
         &self.running
     }
 
+    /// The settings as the last save left them: what the next start reads.
+    pub fn next(&self) -> Result<Effective, SaveError> {
+        let next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
+        Ok(next.clone())
+    }
+
     pub fn view(&self) -> Result<SettingsView, SaveError> {
         let next = self.next.lock().map_err(|_| SaveError::Poisoned)?.clone();
         Ok(SettingsView {
@@ -243,6 +249,14 @@ impl SavedSettings {
             }
             next.with_file(file).map_err(by_key)?
         };
+        // One there before the save refuses no save about something else.
+        let caused: Vec<ValidationError> = (built.needs.iter())
+            .filter(|need| !next.needs.contains(need))
+            .map(|need| need.refusal.clone())
+            .collect();
+        if !caused.is_empty() {
+            return Err(caused);
+        }
         // A value the file already holds, or a reset of a key it lacks, changes nothing.
         let keys: Vec<String> = keys
             .into_iter()

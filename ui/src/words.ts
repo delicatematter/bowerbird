@@ -1629,6 +1629,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   save_path_overlap: "Overlap",
   password_sign_in: "On",
   oidc_allows_no_one: "No one allowed",
+  setting_needed: "Needed",
   no_match: NO_MATCH_LABEL,
   file_longer: LENGTH_LABEL.longer,
   media_path_full: "Full",
@@ -1691,12 +1692,30 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   // Its pill, "On", names no Warning beside "closed".
   password_sign_in: "Warning closed",
   oidc_allows_no_one: "closed",
+  setting_needed: "closed",
   no_match: "matched",
   file_longer: "closed",
   media_path_full: "no longer full",
   files_copied: "no longer copied",
   hardlink_refused: "closed",
 };
+
+/** A `setting_needed`'s subject: each key `SettingsSection::needs` names, in words. */
+const NEEDED_WORDS: Record<string, string> = {
+  "auth.oidc.enabled": "OIDC sign-in",
+  "auth.oidc.issuer": "OIDC issuer",
+  "auth.oidc.client_id": "OIDC client ID",
+  "server.public_url": "DNS name",
+  "server.lets_encrypt_email": "Let's Encrypt email",
+  "prowlarr.url": "Prowlarr address",
+  "prowlarr.api_key": "Prowlarr API key",
+  "compare.sonarr.url": "Sonarr address",
+  "compare.sonarr.api_key": "Sonarr API key",
+  "compare.radarr.url": "Radarr address",
+  "compare.radarr.api_key": "Radarr API key",
+};
+
+export const neededWords = (warning: Pick<Warning, "reason">) => NEEDED_WORDS[warning.reason ?? ""] ?? warning.reason ?? "";
 
 /** What follows a closed Warning's subject: " matched", or ": No Media path closed" where its word alone would not say which Warning it was. */
 export function warningClosedWords(warning: Pick<Warning, "kind" | "client" | "reason">): string {

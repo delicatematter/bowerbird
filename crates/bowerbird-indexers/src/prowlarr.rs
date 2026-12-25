@@ -15,7 +15,7 @@ use bowerbird_http::{
 };
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use bowerbird_settings::config::{Change, Config};
-use bowerbird_settings::{Live, SettingsSection};
+use bowerbird_settings::{Live, Need, SettingsSection};
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -30,6 +30,8 @@ const LIMIT_KEY: RateLimitKey = RateLimitKey::Import(NAME);
 const RATE_LIMIT: RateLimit = RateLimit::per_minute(60, 20);
 const ADAPTER: &str = "torznab";
 const LONGEST_NAME: usize = 100;
+const URL: &str = "prowlarr.url";
+const API_KEY: &str = "prowlarr.api_key";
 
 /// The Prowlarr whose indexers Bowerbird uses as Trackers. Both set, or both
 /// null.
@@ -61,21 +63,19 @@ impl SettingsSection for ProwlarrSettings {
     const KEY: &'static str = "prowlarr";
 
     fn validate(&self) -> Vec<ValidationError> {
-        const URL: &str = "prowlarr.url";
-        const API_KEY: &str = "prowlarr.api_key";
-        let error = match (self.url(), &self.api_key) {
-            (Some(url), Some(_)) => url_field::check(URL, url, Some(API_KEY)),
-            (Some(_), None) => Some(ValidationError::new(
-                API_KEY,
-                "Enter the API key for this address.",
-            )),
-            (None, Some(_)) => Some(ValidationError::new(
-                URL,
-                "Enter the address for this API key.",
-            )),
-            (None, None) => None,
+        (self.url())
+            .and_then(|url| url_field::check(URL, url, Some(API_KEY)))
+            .into_iter()
+            .collect()
+    }
+
+    fn needs(&self) -> Vec<Need> {
+        let need = match (self.url(), &self.api_key) {
+            (Some(_), None) => Need::new(API_KEY, "Enter the API key for this address."),
+            (None, Some(_)) => Need::new(URL, "Enter the address for this API key."),
+            _ => return Vec::new(),
         };
-        error.into_iter().collect()
+        vec![need]
     }
 }
 
@@ -134,7 +134,14 @@ impl Prowlarr {
                 let listed = self.get::<Vec<Listed>>(url, &key, "/api/v1/indexer").await;
                 (url, Some(key), listed.map_err(Failed::told)?)
             }
-            None => ("", None, Vec::new()),
+            None => {
+                // Half a connection is not one a person removed: its Trackers stay.
+                if let Some(need) = settings.needs().first() {
+                    let message = format!("{}: not set", need.key);
+                    return Err(OperationError::new(ErrorKind::InvalidInput, message));
+                }
+                ("", None, Vec::new())
+            }
         };
         let config = self.config.clone();
         let held = tokio::task::spawn_blocking(move || config.list(Some(Tracker::KEY)))

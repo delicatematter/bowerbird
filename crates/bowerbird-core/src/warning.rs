@@ -204,6 +204,10 @@ text_enum! {
         /// through it: one at a time. It takes no answer: one of them filled in, or OIDC off,
         /// closes it.
         OidcAllowsNoOne = "oidc_allows_no_one",
+        /// A setting a feature needs is not set, so the feature is off (`reason`: the setting's
+        /// key): one per setting, checked at start and after a save. It takes no answer: the
+        /// setting filled in, or the feature turned off, closes it.
+        SettingNeeded = "setting_needed",
         /// A Want's ids found nothing at the Metadata source three tries in a row: one per Want,
         /// `reason` naming the ids tried. It takes no answer: a match closes it.
         NoMatch = "no_match",
@@ -274,6 +278,7 @@ impl WarningKind {
             | Self::SavePathOverlap
             | Self::PasswordSignIn
             | Self::OidcAllowsNoOne
+            | Self::SettingNeeded
             | Self::NoMatch
             | Self::FileLonger
             | Self::MediaPathFull

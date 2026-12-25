@@ -34,6 +34,7 @@ import { ColumnTable, type Columns } from "../columns";
 import { TableRow } from "../table-row";
 import { TitlePick } from "../title-pick";
 import { type Names, TrackerName, useNames } from "../tracker-names";
+import { homeOf } from "./SettingsBlocks";
 import { trackerPage, useConfigList } from "./Trackers";
 import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
 import {
@@ -49,6 +50,7 @@ import {
   capitalized,
   episodesLabel,
   nameAndYear,
+  neededWords,
   partNumbers,
   warningAnswerLabel,
   warningWord,
@@ -323,10 +325,14 @@ export function WarningSubject({ warning }: { warning: Warning }) {
     );
   }
   if (warning.kind === "oidc_allows_no_one") return <Link to={`/settings/account?key=${ALLOWED_EMAILS}`}>{OIDC_SIGN_IN}</Link>;
+  if (warning.kind === "setting_needed") return <Link to={settingPage(warning.reason ?? "")}>{neededWords(warning)}</Link>;
   if (warning.kind === "files_copied") return <Link to="/settings/storage">{warning.paths.join(", ")}</Link>;
   if (warning.kind === "not_imported") return <Link to={IMPORT_TAB}>{notImportedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
+
+/** The page `key` is set on, at that setting. */
+const settingPage = (key: string) => `/settings/${homeOf(key) ?? "advanced"}?key=${key}`;
 
 /** An `oidc_allows_no_one`'s subject. */
 const OIDC_SIGN_IN = "OIDC sign-in";
@@ -463,7 +469,7 @@ export function WarningItem({ warning }: { warning: WarningDetail }) {
 }
 
 // A client that is off says so in its pill.
-const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "unknown_key"].includes(warning.kind) && warning.client !== "off";
+const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "unknown_key", "setting_needed"].includes(warning.kind) && warning.client !== "off";
 
 function ReasonValue({ warning }: { warning: Warning }) {
   const reason = warning.reason ?? "";
@@ -482,6 +488,7 @@ function nextStep(warning: Warning): { label: string; to: string } | undefined {
   if (warning.kind === "not_imported") return { label: "Import", to: IMPORT_TAB };
   if (warning.kind === "password_sign_in") return { label: "Turn off", to: `/settings/account?key=${PASSWORD_ENABLED}` };
   if (warning.kind === "oidc_allows_no_one") return { label: "Set allowed emails or domains", to: `/settings/account?key=${ALLOWED_EMAILS}` };
+  if (warning.kind === "setting_needed") return { label: "Set", to: settingPage(warning.reason ?? "") };
   return undefined;
 }
 
@@ -671,6 +678,7 @@ function aboutWords(warning: Warning, names: Names): string {
   if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return DOWNLOAD_CLIENT_NAME;
   if (warning.kind === "history_unreadable") return historySource(warning);
   if (warning.kind === "unknown_key") return warning.reason ?? "";
+  if (warning.kind === "setting_needed") return neededWords(warning);
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;
   if (warning.kind === "files_copied") return warning.paths.join(", ");
