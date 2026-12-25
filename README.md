@@ -36,6 +36,8 @@ mkdir state secrets cache key
 sudo chown -R 1000:1000 state secrets cache key
 ```
 
+The download folder, where qBittorrent saves, must be mounted into Bowerbird's container, and qBittorrent must see it at the same path. Keep it beside your library folders, like `/media/incoming`: one mount then holds both, and Bowerbird can hardlink. If it is on another disk, mount it too, and Bowerbird copies each file. In setup, each media path names its download folder.
+
 Docker Compose, in the same place:
 
 ```yaml
@@ -63,11 +65,14 @@ services:
       - ./cache:/cache
       # The key that opens the secrets. Back it up apart from them.
       - ./key:/key
-      # Your films and shows, and qBittorrent's folder. qBittorrent must see it at the same path.
+      # Your library folders and the download folder, like /media/incoming. Both are required.
+      # qBittorrent must see the download folder at the same path.
       - /path/to/media:/media
+      # Only if the download folder is on another disk: mount it too.
+      # - /path/to/incoming:/incoming
 ```
 
-Or `docker run`:
+Or `docker run`. Add `-v /path/to/incoming:/incoming` if the download folder is on another disk, not in `/path/to/media`.
 
 ```sh
 docker run -d --name bowerbird --restart unless-stopped \
@@ -86,9 +91,7 @@ docker run -d --name bowerbird --restart unless-stopped \
 
 There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.5`. A single release, like `v0.5.0`, is kept for 90 days only.
 
-qBittorrent must already run beside it. Bowerbird must see qBittorrent's folder at the same path qBittorrent uses. The simplest is a folder in your media, like `/media/incoming`, outside the library folders. If it is somewhere else, mount it too. Each media path names its `download_folder`, the folder its downloads are saved in.
-
-Bowerbird must be able to write every folder you give it: its own four, each media path and qBittorrent's folder. The simplest is one user that owns your media and runs qBittorrent too.
+qBittorrent must already run beside it. Bowerbird must be able to write every folder you give it: its own four, each media path and each download folder. The simplest is one user that owns your media and runs qBittorrent too.
 
 Then open `http://<machine>:7979`, create your account and walk through setup.
 
