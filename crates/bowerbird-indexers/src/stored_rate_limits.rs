@@ -2,7 +2,7 @@ use bowerbird_core::id::IndexerId;
 use bowerbird_core::store::{Store, StoreError, Tables, record};
 use bowerbird_http::{RateLimitState, RateLimitStore};
 use futures::future::BoxFuture;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 pub const TABLES: Tables = Tables {
@@ -91,24 +91,19 @@ impl RateLimitStore for StoredRateLimits {
 }
 
 fn read(c: &Connection, indexer: &IndexerId) -> Result<Option<RateLimitState>, StoreError> {
-    c.query_row(
-        "SELECT body FROM indexer_rate_limit WHERE indexer_id = ?1",
-        [indexer.as_str()],
-        |row| row.get::<_, String>(0),
-    )
-    .optional()?
-    .map(|body| record::decode::<RateLimitRecord>("indexer_rate_limit", indexer.as_str(), &body))
-    .transpose()
-    .map(|stored| stored.map(|stored| stored.state))
+    let stored: Option<RateLimitRecord> =
+        record::get(c, "indexer_rate_limit", "indexer_id", indexer.as_str())?;
+    Ok(stored.map(|stored| stored.state))
 }
 
 fn write(c: &Connection, stored: &RateLimitRecord) -> Result<(), StoreError> {
-    c.execute(
-        "INSERT INTO indexer_rate_limit (indexer_id, body) VALUES (?1, ?2)
-         ON CONFLICT (indexer_id) DO UPDATE SET body = excluded.body",
-        params![stored.indexer_id.as_str(), record::encode(stored)?],
-    )?;
-    Ok(())
+    record::put(
+        c,
+        "indexer_rate_limit",
+        "indexer_id",
+        stored.indexer_id.as_str(),
+        stored,
+    )
 }
 
 #[cfg(test)]

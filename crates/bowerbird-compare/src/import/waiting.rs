@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::store::StoreError;
+use bowerbird_core::store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -121,11 +121,7 @@ pub(crate) fn keep_found(connection: &Connection, found: &ImportFound) -> Result
     ];
     for (source, found) in each {
         if let Some(found) = found {
-            connection.execute(
-                "INSERT INTO import_found (source, body) VALUES (?1, ?2)
-                 ON CONFLICT (source) DO UPDATE SET body = excluded.body",
-                (source.as_str(), serde_json::to_string(found)?),
-            )?;
+            record::put(connection, "import_found", "source", source.as_str(), found)?;
         }
     }
     Ok(())
@@ -136,14 +132,7 @@ pub(crate) fn found(
     connection: &Connection,
     source: ImportSource,
 ) -> Result<Option<SourceFound>, StoreError> {
-    let body = connection
-        .query_row(
-            "SELECT body FROM import_found WHERE source = ?1",
-            [source.as_str()],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?;
-    Ok(body.map(|body| serde_json::from_str(&body)).transpose()?)
+    record::get(connection, "import_found", "source", source.as_str())
 }
 
 /// Keeps all of a run but its items, which never change.

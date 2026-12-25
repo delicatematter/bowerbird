@@ -4,9 +4,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use bowerbird_core::{
-    CallContext, Comparison, DownloadLink, ErrorKind, ExternalIds, Kind, Language, LanguagePoints,
-    Languages, Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Score,
-    Size, Span, Tag, Title, words,
+    CallContext, Comparison, DownloadLink, ExternalIds, Kind, Language, LanguagePoints, Languages,
+    Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Score, Size, Span,
+    Tag, Title, words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -257,7 +257,7 @@ impl Operation for ReleaseExplain {
             None => (named_title(&input)?, Vec::new(), on_disk(&input)),
         };
         // Parses and judges every Release: CPU work.
-        tokio::task::spawn_blocking(move || {
+        bowerbird_core::blocking(move || {
             let title = (&title, &same_named[..]);
             let releases = judge(
                 &compiled,
@@ -272,8 +272,7 @@ impl Operation for ReleaseExplain {
                 releases,
             })
         })
-        .await
-        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?
+        .await?
     }
 }
 

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use bowerbird::server_settings::ServerSettings;
 use bowerbird_auth::{Auth, AuthSettings};
+use bowerbird_core::config::changed_values;
 use bowerbird_core::store::Store;
 use bowerbird_core::{Caller, Event, EventBus};
 use bowerbird_settings::SettingsSection;
@@ -46,31 +47,17 @@ const PERSONS: [&str; 4] = [
 
 /// The keys at or under `key` whose value a save changes; a block added or dropped is one key.
 fn changed(before: &Map<String, Value>, after: &Map<String, Value>, key: &str) -> Vec<String> {
-    fn at<'a>(values: &'a Map<String, Value>, key: &str) -> &'a Value {
-        let mut path = key.split('.');
-        let first = path.next().and_then(|section| values.get(section));
-        path.fold(first.unwrap_or(&Value::Null), |value, key| &value[key])
-    }
-    fn walk(before: &Value, after: &Value, key: String, found: &mut Vec<String>) {
-        match (before, after) {
-            (Value::Object(was), Value::Object(is)) => {
-                let keys: BTreeSet<&String> = was.keys().chain(is.keys()).collect();
-                for inner in keys {
-                    walk(
-                        &before[inner],
-                        &after[inner],
-                        format!("{key}.{inner}"),
-                        found,
-                    );
-                }
-            }
-            _ if before != after => found.push(key),
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    walk(at(before, key), at(after, key), key.to_owned(), &mut found);
-    found
+    let at = |values: &Map<String, Value>| {
+        let pointer = format!("/{}", key.replace('.', "/"));
+        Value::Object(values.clone()).pointer(&pointer).cloned()
+    };
+    let (from, to) = (
+        at(before).unwrap_or_default(),
+        at(after).unwrap_or_default(),
+    );
+    (changed_values(key, &from, &to, &[]).into_iter())
+        .map(|changed| changed.key)
+        .collect()
 }
 
 /// OIDC needs `server.public_url`, and someone its lists let in. A way to sign in is never turned off by a Session made with

@@ -9,9 +9,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::Store;
-use bowerbird_core::{
-    ConfigKind, ErrorKind, Event, EventBus, Library, LoggedEvent, MediaPath, OperationError,
-};
+use bowerbird_core::{ConfigKind, Event, EventBus, Library, LoggedEvent, MediaPath};
 use bowerbird_indexers::qbittorrent::{NOT_MAPPED, QbittorrentSettings};
 use bowerbird_library::{
     LibraryConfig, Overlap, download_folder_of, save_path_refusal, save_path_warning,
@@ -36,11 +34,10 @@ pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
         let library = library.clone();
         Box::pin(async move {
             // Blocks on file I/O.
-            let refused = tokio::task::spawn_blocking(move || {
+            let refused = bowerbird_core::blocking(move || {
                 download_folder_refusals(&library, &settings_in(&save.after), &save.changes)
             })
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+            .await?;
             Ok(Joint {
                 refused,
                 ..Joint::default()

@@ -9,7 +9,7 @@ use bowerbird_core::id::{IndexerId, ScheduleId, ScheduleRunId};
 use bowerbird_core::schedule::{self, RunCause, ScheduleName};
 use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
@@ -845,14 +845,7 @@ fn write_schedule(c: &Connection, schedule: &ScheduleRecord) -> Result<(), Store
 }
 
 fn read_schedule(c: &Connection, id: &ScheduleId) -> Result<Option<ScheduleRecord>, StoreError> {
-    c.query_row(
-        "SELECT body FROM schedule WHERE id = ?1",
-        [id.as_str()],
-        |r| r.get::<_, String>(0),
-    )
-    .optional()?
-    .map(|body| record::decode("schedule", id.as_str(), &body))
-    .transpose()
+    record::get(c, "schedule", "id", id.as_str())
 }
 
 /// By the parsed name: a Store keeps the word an older build stored.
@@ -899,14 +892,7 @@ fn write_run(c: &Connection, run: &ScheduleRun) -> Result<(), StoreError> {
 
 #[cfg(feature = "testing")]
 fn read_run(c: &Connection, id: &ScheduleRunId) -> Result<Option<ScheduleRun>, StoreError> {
-    c.query_row(
-        "SELECT body FROM schedule_run WHERE id = ?1",
-        [id.as_str()],
-        |r| r.get::<_, String>(0),
-    )
-    .optional()?
-    .map(|body| record::decode("schedule_run", id.as_str(), &body))
-    .transpose()
+    record::get(c, "schedule_run", "id", id.as_str())
 }
 
 /// Every run of the Schedule, newest first: at most [`KEEP_RUNS`], the last Run now and the one

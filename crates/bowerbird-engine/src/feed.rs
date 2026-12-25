@@ -7,7 +7,7 @@ use bowerbird_core::date;
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{Dropped, FailingCause};
 use bowerbird_core::store::{StoreError, record};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -215,38 +215,30 @@ const TEXT_TIME: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch')";
 /// The one write of a Feed. Callers read, change and write the body outside a
 /// transaction: safe only while the store runs calls one at a time on one connection.
 fn write(connection: &Connection, feed: &FeedRecord) -> Result<(), StoreError> {
-    connection.execute(
-        "INSERT INTO feed (indexer_id, body) VALUES (?1, ?2)
-         ON CONFLICT (indexer_id) DO UPDATE SET body = excluded.body",
-        (feed.indexer_id.as_str(), record::encode(feed)?),
-    )?;
-    Ok(())
+    record::put(
+        connection,
+        "feed",
+        "indexer_id",
+        feed.indexer_id.as_str(),
+        feed,
+    )
 }
 
 pub(crate) fn get(
     connection: &Connection,
     indexer_id: &IndexerId,
 ) -> Result<FeedRecord, StoreError> {
-    let body: Option<String> = connection
-        .query_row(
-            "SELECT body FROM feed WHERE indexer_id = ?1",
-            [indexer_id.as_str()],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match body {
-        Some(body) => record::decode("feed", indexer_id.as_str(), &body),
-        None => Ok(FeedRecord {
-            indexer_id: indexer_id.clone(),
-            row: FeedRow::default(),
-            failing: None,
-            failed_at: None,
-            failing_cause: None,
-            unanswered_since: None,
-            refused_since: None,
-            worked_at: None,
-        }),
-    }
+    let stored = record::get(connection, "feed", "indexer_id", indexer_id.as_str())?;
+    Ok(stored.unwrap_or_else(|| FeedRecord {
+        indexer_id: indexer_id.clone(),
+        row: FeedRow::default(),
+        failing: None,
+        failed_at: None,
+        failing_cause: None,
+        unanswered_since: None,
+        refused_since: None,
+        worked_at: None,
+    }))
 }
 
 /// Records a call at `now` that went unanswered. Returns since when none has answered.
@@ -345,10 +337,7 @@ pub(crate) fn removed(connection: &Connection, indexer_id: &IndexerId) -> Result
 /// Deletes the feed's row, so a Tracker added again under its name is a new one: the first read
 /// of its feed starts the search of everything missing (BEHAVIORS.md 3.2).
 pub fn forget_feed(connection: &Connection, indexer_id: &IndexerId) -> Result<(), StoreError> {
-    connection.execute(
-        "DELETE FROM feed WHERE indexer_id = ?1",
-        [indexer_id.as_str()],
-    )?;
+    record::delete(connection, "feed", "indexer_id", indexer_id.as_str())?;
     Ok(())
 }
 

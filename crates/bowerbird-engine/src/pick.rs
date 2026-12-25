@@ -835,8 +835,7 @@ pub fn decide_of(
             };
             // Parses and judges every Release: CPU work.
             let judging = move || explained(subject, &profile, &order, at, offered);
-            (tokio::task::spawn_blocking(judging).await)
-                .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
+            bowerbird_core::blocking(judging).await
         })
     })
 }

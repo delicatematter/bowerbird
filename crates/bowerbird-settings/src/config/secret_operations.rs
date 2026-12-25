@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config::items::{Config, ConfigError};
-use crate::config::operations::blocking;
 use crate::config::secret_fields::secret_fields;
 
 /// Who uses which Secret: Config items, settings, and Bowerbird's own.
@@ -83,7 +82,7 @@ impl Operation for SecretList {
 
     async fn call(&self, _: CallContext, _: NoInput) -> Result<SecretListOutput, OperationError> {
         let uses = self.0.clone();
-        let all = blocking(move || uses.all()).await?;
+        let all = bowerbird_core::blocking(move || uses.all()).await??;
         let secrets = self.0.config.secrets();
         Ok(SecretListOutput {
             secrets: all
@@ -121,7 +120,7 @@ impl Operation for SecretRemove {
         input: SecretRemoveInput,
     ) -> Result<(), OperationError> {
         let uses = self.0.clone();
-        let all = blocking(move || uses.all()).await?;
+        let all = bowerbird_core::blocking(move || uses.all()).await??;
         if let Some(users) = all.get(&input.name).filter(|users| !users.is_empty()) {
             // Bowerbird's own use has no field to rename, so no hint.
             let named_in_field = users.iter().any(|user| user.field.is_some());
@@ -140,6 +139,6 @@ impl Operation for SecretRemove {
             .remove_secret(input.name, &context.caller)
             .await?;
         let config = self.0.config.clone();
-        blocking(move || config.refresh()).await
+        Ok(bowerbird_core::blocking(move || config.refresh()).await??)
     }
 }

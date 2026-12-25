@@ -6,7 +6,7 @@ use bowerbird_core::plugin::FailingCause;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{Access, ErrorKind, OperationError, date};
 use bowerbird_secrets::hashed;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -76,7 +76,12 @@ impl SignInHoldRecord {
     ) -> Result<Self, OperationError> {
         let input = access.hash_input();
         let hashed =
-            blocking(move || hashed::hash(&input).map_err(|error| error.to_string())).await?;
+            (bowerbird_core::blocking(move || hashed::hash(&input)).await?).map_err(|error| {
+                OperationError::new(
+                    ErrorKind::Internal,
+                    format!("a Sign-in hold's hash: {error}"),
+                )
+            })?;
         Ok(Self {
             indexer_id: indexer_id.clone(),
             since: hold.since,
@@ -91,7 +96,7 @@ impl SignInHoldRecord {
 
     pub(crate) async fn made_with(&self, access: &Access) -> Result<bool, OperationError> {
         let (input, stored) = (access.hash_input(), self.access.clone());
-        blocking(move || Ok(hashed::verify(&input, &stored))).await
+        bowerbird_core::blocking(move || hashed::verify(&input, &stored)).await
     }
 
     pub(crate) fn hold(&self) -> Hold {
@@ -106,48 +111,24 @@ impl SignInHoldRecord {
     }
 }
 
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, OperationError> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|error| error.to_string())
-        .flatten()
-        .map_err(|error| {
-            OperationError::new(
-                ErrorKind::Internal,
-                format!("a Sign-in hold's hash: {error}"),
-            )
-        })
-}
-
 pub(crate) fn read(
     c: &Connection,
     indexer: &IndexerId,
 ) -> Result<Option<SignInHoldRecord>, StoreError> {
-    c.query_row(
-        "SELECT body FROM indexer_sign_in_hold WHERE indexer_id = ?1",
-        [indexer.as_str()],
-        |row| row.get::<_, String>(0),
-    )
-    .optional()?
-    .map(|body| record::decode("indexer_sign_in_hold", indexer.as_str(), &body))
-    .transpose()
+    record::get(c, "indexer_sign_in_hold", "indexer_id", indexer.as_str())
 }
 
 pub(crate) fn write(c: &Connection, stored: &SignInHoldRecord) -> Result<(), StoreError> {
-    c.execute(
-        "INSERT INTO indexer_sign_in_hold (indexer_id, body) VALUES (?1, ?2)
-         ON CONFLICT (indexer_id) DO UPDATE SET body = excluded.body",
-        params![stored.indexer_id.as_str(), record::encode(stored)?],
-    )?;
-    Ok(())
+    record::put(
+        c,
+        "indexer_sign_in_hold",
+        "indexer_id",
+        stored.indexer_id.as_str(),
+        stored,
+    )
 }
 
 pub(crate) fn delete(c: &Connection, indexer: &IndexerId) -> Result<(), StoreError> {
-    c.execute(
-        "DELETE FROM indexer_sign_in_hold WHERE indexer_id = ?1",
-        [indexer.as_str()],
-    )?;
+    record::delete(c, "indexer_sign_in_hold", "indexer_id", indexer.as_str())?;
     Ok(())
 }

@@ -158,9 +158,8 @@ impl Operation for InstallRotate {
         _: NoInput,
     ) -> Result<InstallRotateOutput, OperationError> {
         let (state, install) = (self.state.clone(), self.install.clone());
-        tokio::task::spawn_blocking(move || crate::install_id::rotate(&state, &install))
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?
+        bowerbird_core::blocking(move || crate::install_id::rotate(&state, &install))
+            .await?
             .map_err(|error| OperationError::new(ErrorKind::Internal, format!("{error:#}")))?;
         Ok(InstallRotateOutput {
             install_id: self.install.get(),
@@ -246,9 +245,7 @@ impl SystemInfo {
     /// Every Config file as on disk; `None` when they cannot be read.
     async fn config_files(&self) -> Result<Option<Vec<KindItems>>, OperationError> {
         let config = self.config.clone();
-        let files = tokio::task::spawn_blocking(move || config.list(None))
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        let files = bowerbird_core::blocking(move || config.list(None)).await?;
         Ok(files
             .inspect_err(|error| tracing::warn!(%error, "config files unreadable"))
             .ok())

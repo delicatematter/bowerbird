@@ -70,16 +70,11 @@ pub fn write_rule_set(
     id: &TagRuleSetId,
     set: &TagRuleSet,
 ) -> Result<(), StoreError> {
-    connection.execute(
-        "INSERT INTO tag_rule_set (id, body) VALUES (?1, ?2)
-         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
-        (id.as_str(), record::encode(set)?),
-    )?;
-    Ok(())
+    record::put(connection, "tag_rule_set", "id", id.as_str(), set)
 }
 
 pub fn delete_rule_set(connection: &Connection, id: &TagRuleSetId) -> Result<(), StoreError> {
-    connection.execute("DELETE FROM tag_rule_set WHERE id = ?1", [id.as_str()])?;
+    record::delete(connection, "tag_rule_set", "id", id.as_str())?;
     Ok(())
 }
 

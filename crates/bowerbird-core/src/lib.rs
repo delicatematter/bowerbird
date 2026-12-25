@@ -73,7 +73,7 @@ pub use missed::{BestMissed, JobOutcome, MissCause, Missed, RuledOut, SearchFail
 pub use mode::Mode;
 pub use operation::{
     CallContext, Caller, DiskFault, ErrorKind, NO_SAFE_MOVE, NoInput, Operation, OperationError,
-    OperationSpec, Registry, RegistryError, Reply, no_safe_rename,
+    OperationSpec, Registry, RegistryError, Reply, blocking, no_safe_rename,
 };
 pub use page::{Limit, Offset, Page};
 pub use parsed_release::{

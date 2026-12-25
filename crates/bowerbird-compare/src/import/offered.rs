@@ -6,10 +6,10 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv6Addr;
 
-use bowerbird_core::store::StoreError;
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::url_field;
 use reqwest::Url;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -170,23 +170,20 @@ impl Offered {
     }
 
     pub fn keep(&self, connection: &Connection, source: ImportSource) -> Result<(), StoreError> {
-        connection.execute(
-            "INSERT INTO import_offered (source, body) VALUES (?1, ?2)
-             ON CONFLICT (source) DO UPDATE SET body = excluded.body",
-            (source.as_str(), serde_json::to_string(self)?),
-        )?;
-        Ok(())
+        record::put(
+            connection,
+            "import_offered",
+            "source",
+            source.as_str(),
+            self,
+        )
     }
 
     fn kept(connection: &Connection, source: ImportSource) -> Result<Self, StoreError> {
-        let read = "SELECT body FROM import_offered WHERE source = ?1";
-        let body: Option<String> = connection
-            .query_row(read, [source.as_str()], |row| row.get(0))
-            .optional()?;
-        Ok(match body {
-            Some(body) => serde_json::from_str(&body)?,
-            None => Self::default(),
-        })
+        Ok(
+            record::get(connection, "import_offered", "source", source.as_str())?
+                .unwrap_or_default(),
+        )
     }
 }
 

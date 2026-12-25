@@ -76,11 +76,9 @@ impl Operation for FolderList {
         }
         let (read, until) = (path.clone(), Instant::now() + ANSWERS_WITHIN);
         let own = self.library_config.own_folders().clone();
-        let reading = tokio::task::spawn_blocking(move || folders_in(&read, &own, until));
+        let reading = bowerbird_core::blocking(move || folders_in(&read, &own, until));
         let folders = match tokio::time::timeout(ANSWERS_WITHIN, reading).await {
-            Ok(read) => {
-                read.map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
-            }
+            Ok(read) => read?,
             Err(_) => Err(too_slow()),
         };
         let (folders, error) = match folders {

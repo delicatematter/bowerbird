@@ -535,7 +535,7 @@ impl Qbittorrent {
         }
         let files: Vec<TorrentContentEntry> = parse(self.check(response)?).await?;
         let root = self.map_path(info.files_root());
-        tokio::task::spawn_blocking(move || {
+        bowerbird_core::blocking(move || {
             let files = files
                 .into_iter()
                 .map(|file| {
@@ -554,8 +554,7 @@ impl Qbittorrent {
                 files,
             })
         })
-        .await
-        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?
+        .await?
     }
 
     async fn delete(

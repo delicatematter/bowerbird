@@ -7,18 +7,17 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::StorageProbe;
-use bowerbird_core::store::record::{decode, encode};
-use bowerbird_core::store::{Store, StoreError};
+use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::{
-    CallContext, ErrorKind, Kind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError,
-    Size, Tag, Title, WarningKind, date,
+    CallContext, Kind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError, Size, Tag,
+    Title, WarningKind, date,
 };
 use bowerbird_wants::tag;
 use bowerbird_wants::want::{
     self, NoMediaPath, NotLoadedMediaPath, ReadOnlyMediaPath, Unplaceable, UnplaceableOf,
 };
 use bowerbird_wants::warning::{self, KeepReadOnly, NewWarning, Subject};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -360,27 +359,25 @@ pub fn keep_read_only() -> KeepReadOnly {
 
 /// The one write of a probe; its column is a copy from `probe`.
 fn write(connection: &Connection, probe: &MediaPathProbe) -> Result<(), StoreError> {
-    connection.execute(
-        "INSERT INTO media_path_storage (media_path_id, body) VALUES (?1, ?2)
-         ON CONFLICT (media_path_id) DO UPDATE SET body = excluded.body",
-        (probe.media_path_id.as_str(), encode(probe)?),
-    )?;
-    Ok(())
+    record::put(
+        connection,
+        "media_path_storage",
+        "media_path_id",
+        probe.media_path_id.as_str(),
+        probe,
+    )
 }
 
 pub fn get(
     connection: &Connection,
     media_path_id: &MediaPathId,
 ) -> Result<Option<MediaPathProbe>, StoreError> {
-    connection
-        .query_row(
-            "SELECT body FROM media_path_storage WHERE media_path_id = ?1",
-            [media_path_id.as_str()],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-        .map(|body| decode("media_path_storage", media_path_id.as_str(), &body))
-        .transpose()
+    record::get(
+        connection,
+        "media_path_storage",
+        "media_path_id",
+        media_path_id.as_str(),
+    )
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -553,9 +550,7 @@ impl Operation for MediaPathList {
         let mut spaces = crate::gauges::spaces(&library, &self.statting).await;
         let mut overlaps = {
             let (own, library) = (self.library_config.own_folders().clone(), library.clone());
-            tokio::task::spawn_blocking(move || own.overlaps(&library))
-                .await
-                .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
+            bowerbird_core::blocking(move || own.overlaps(&library)).await?
         };
         let mut media_paths = Vec::new();
         for (probe, id) in probes {

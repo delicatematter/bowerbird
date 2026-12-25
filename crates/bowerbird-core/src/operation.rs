@@ -110,6 +110,14 @@ pub fn no_safe_rename(error: &std::io::Error) -> bool {
         .is_some_and(|errno| [Errno::OPNOTSUPP, Errno::NOSYS, Errno::NOTSUP].contains(&errno))
 }
 
+/// Runs filesystem or CPU `work` off the async runtime; a panic in it is `internal`.
+pub async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, OperationError> {
+    (tokio::task::spawn_blocking(work).await)
+        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
+}
+
 /// The one error every surface renders. `hint` is the suggested fix, for agents.
 #[derive(Debug, Clone, thiserror::Error, Serialize, JsonSchema)]
 #[error("{kind}: {message}")]

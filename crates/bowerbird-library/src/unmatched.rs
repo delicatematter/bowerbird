@@ -199,12 +199,11 @@ impl LibraryAdopt {
     ) -> Result<LibraryAdoptOutput, OperationError> {
         let file = media_path.join(input.path.as_str());
         let folder = media_path.clone();
-        let (found, outside) = tokio::task::spawn_blocking(move || {
+        let (found, outside) = bowerbird_core::blocking(move || {
             let outside = confined::leads_outside(&folder, &file);
             (std::fs::metadata(&file), outside)
         })
-        .await
-        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        .await?;
         if outside {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
@@ -352,7 +351,7 @@ impl LibraryAdopt {
         mut stored: StoredFound,
     ) -> Result<LibraryAdoptOutput, OperationError> {
         let paths: Vec<LibraryPath> = stored.paths().cloned().collect();
-        let sizes: HashMap<LibraryPath, u64> = tokio::task::spawn_blocking(move || {
+        let sizes: HashMap<LibraryPath, u64> = bowerbird_core::blocking(move || {
             (paths.into_iter())
                 .filter_map(|path| {
                     let file = media_path.join(path.as_str());
@@ -362,8 +361,7 @@ impl LibraryAdopt {
                 })
                 .collect()
         })
-        .await
-        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        .await?;
         stored.still_there(|path| sizes.get(path).copied());
         if stored.paths().next().is_none() {
             return Err(OperationError::new(
@@ -775,7 +773,7 @@ pub async fn judge_again(
             )
         })
         .await?;
-    let rows = tokio::task::spawn_blocking(move || {
+    let rows = bowerbird_core::blocking(move || {
         (rows.into_iter())
             .filter_map(|row| {
                 let folder = &library.media_path(&row.media_path_id)?.path;
@@ -788,8 +786,7 @@ pub async fn judge_again(
             })
             .collect::<Vec<_>>()
     })
-    .await
-    .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+    .await?;
     for some in rows.chunks(JUDGED_AT_ONCE) {
         let some = some.to_vec();
         store

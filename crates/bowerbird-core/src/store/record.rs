@@ -1,12 +1,13 @@
 //! A record is the serde form of its kind's struct, stored whole in the `body` column.
 //! Each kind keeps its own read and write function; the write copies the fixed columns
-//! from the struct, so they never disagree with the body.
+//! from the struct, so they never disagree with the body. A table of one key column and
+//! `body` writes through [`put`].
 
 use std::error::Error;
 use std::str::FromStr;
 
-use rusqlite::Row;
 use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension, Row};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -26,6 +27,46 @@ pub fn decode<T: DeserializeOwned>(
         id: id.to_owned(),
         source,
     })
+}
+
+/// The record in `table` whose column `key` is `id`.
+pub fn get<T: DeserializeOwned>(
+    connection: &Connection,
+    table: &'static str,
+    key: &'static str,
+    id: &str,
+) -> Result<Option<T>, StoreError> {
+    let sql = format!("SELECT body FROM {table} WHERE {key} = ?1");
+    let body: Option<String> = (connection.query_row(&sql, [id], |row| row.get(0))).optional()?;
+    body.map(|body| decode(table, id, &body)).transpose()
+}
+
+/// Writes `record` as the row of `table` whose column `key` is `id`, over the one there. For a
+/// table with no other column but `body`.
+pub fn put<T: Serialize>(
+    connection: &Connection,
+    table: &'static str,
+    key: &'static str,
+    id: &str,
+    record: &T,
+) -> Result<(), StoreError> {
+    let sql = format!(
+        "INSERT INTO {table} ({key}, body) VALUES (?1, ?2)
+         ON CONFLICT ({key}) DO UPDATE SET body = excluded.body"
+    );
+    connection.execute(&sql, (id, encode(record)?))?;
+    Ok(())
+}
+
+/// Deletes the row of `table` whose column `key` is `id`; false when there was none.
+pub fn delete(
+    connection: &Connection,
+    table: &'static str,
+    key: &'static str,
+    id: &str,
+) -> Result<bool, StoreError> {
+    let sql = format!("DELETE FROM {table} WHERE {key} = ?1");
+    Ok(connection.execute(&sql, [id])? > 0)
 }
 
 /// `decode` for one row of a list: one that cannot be read is logged by table and id and

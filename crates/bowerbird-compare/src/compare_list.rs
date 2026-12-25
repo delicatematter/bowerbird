@@ -523,9 +523,8 @@ impl Operation for CompareList {
             .await?;
         // Parses and judges every Not seen row: CPU work, off the store.
         let profiles = profiles.clone();
-        let found = tokio::task::spawn_blocking(move || judge_unseen(&profiles, &chain, found))
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        let found =
+            bowerbird_core::blocking(move || judge_unseen(&profiles, &chain, found)).await?;
         let mut counts = CompareCounts::default();
         for (row, _) in &found {
             *match row.outcome {

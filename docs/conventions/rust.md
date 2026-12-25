@@ -100,7 +100,7 @@ A key of a Config item that is renamed: its kind's `ConfigKind::rename_old_keys`
 
 ## Code shape
 
-- One runtime, tokio. Never block inside an `async fn`: filesystem and CPU work go through `spawn_blocking`. One exception: `Secrets::get`, `is_set` and `names` read a file under 1 KB or list one folder. That takes microseconds, and sync code calls them too ([secrets.md](../architecture/secrets.md)).
+- One runtime, tokio. Never block inside an `async fn`: filesystem and CPU work go through `spawn_blocking`, in an operation through `bowerbird_core::blocking`. One exception: `Secrets::get`, `is_set` and `names` read a file under 1 KB or list one folder. That takes microseconds, and sync code calls them too ([secrets.md](../architecture/secrets.md)).
 - No glob imports except `use super::*` in test modules (`clippy::wildcard_imports`): readers find where a name came from.
 - Call free functions through their module (`fs::read`), use types unqualified (`PathBuf`): lowercase bare names stay local.
 - Name a file after its primary item; non-leaf modules hold only `mod` and `pub use`.

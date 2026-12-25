@@ -6,7 +6,7 @@ use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{EventBus, date};
 use bowerbird_wants::want;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::pick::NoMatch;
@@ -54,21 +54,8 @@ pub fn record_attempt(
     now: i64,
 ) -> Result<MatchAttemptRecord, StoreError> {
     let candidates = &miss.candidates[..miss.candidates.len().min(MAX_CANDIDATES)];
-    let before: Option<String> = connection
-        .query_row(
-            "SELECT body FROM match_attempt WHERE title_id = ?1",
-            [title_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let before = match before {
-        Some(body) => Some(record::decode::<MatchAttemptRecord>(
-            "match_attempt",
-            title_id.as_str(),
-            &body,
-        )?),
-        None => None,
-    };
+    let before: Option<MatchAttemptRecord> =
+        record::get(connection, "match_attempt", "title_id", title_id.as_str())?;
     let (attempts, not_found_in_row) = before.map_or((0, 0), |b| (b.attempts, b.not_found_in_row));
     let refused_until = miss.refused_until(now);
     let attempt = MatchAttemptRecord {
@@ -93,17 +80,19 @@ pub fn record_attempt(
         },
         ids_tried: miss.ids_tried.clone(),
     };
-    connection.execute(
-        "INSERT INTO match_attempt (title_id, body) VALUES (?1, ?2)
-         ON CONFLICT (title_id) DO UPDATE SET body = excluded.body",
-        (title_id, record::encode(&attempt)?),
+    record::put(
+        connection,
+        "match_attempt",
+        "title_id",
+        title_id.as_str(),
+        &attempt,
     )?;
     Ok(attempt)
 }
 
 /// Forgets the Title's last try, so the worker tries it again at once.
 pub fn clear_attempt(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
-    connection.execute("DELETE FROM match_attempt WHERE title_id = ?1", [title_id])?;
+    record::delete(connection, "match_attempt", "title_id", title_id.as_str())?;
     Ok(())
 }
 

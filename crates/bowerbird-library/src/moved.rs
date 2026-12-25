@@ -13,7 +13,7 @@ use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::plugin::Parser as _;
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{ErrorKind, EventBus, Library, LibraryPath, OperationError, Part, Title};
+use bowerbird_core::{EventBus, Library, LibraryPath, OperationError, Part, Title};
 use bowerbird_profiles::parser::ShowParser;
 use bowerbird_wants::{want, warning};
 use rusqlite::Connection;
@@ -118,7 +118,7 @@ pub(crate) async fn follow(
             Ok(loaded)
         })
         .await?;
-    let (mut present, lost, mut not_loaded) = tokio::task::spawn_blocking(move || {
+    let (mut present, lost, mut not_loaded) = bowerbird_core::blocking(move || {
         let mut present = BTreeMap::new();
         let mut lost = Vec::new();
         let mut not_loaded = BTreeSet::new();
@@ -147,8 +147,7 @@ pub(crate) async fn follow(
         }
         (present, lost, not_loaded)
     })
-    .await
-    .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+    .await?;
     if lost.is_empty() && not_loaded.is_empty() {
         return Ok(Followed::default());
     }
@@ -297,13 +296,12 @@ async fn list(
         return Ok(Vec::new());
     }
     let (root, reads) = (media_path.root.clone(), reads.clone());
-    let found = tokio::task::spawn_blocking(move || {
+    let found = bowerbird_core::blocking(move || {
         let mut found = Vec::new();
         videos(&root, "", &mut found, &reads);
         found
     })
-    .await
-    .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+    .await?;
     let listed: Vec<Unrecorded> = found
         .into_iter()
         .filter(|(path, _)| !media_path.recorded.contains(path))
