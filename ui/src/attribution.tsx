@@ -15,10 +15,10 @@ const NOTICE = "This product uses TMDB and the TMDB APIs but is not endorsed, ce
 
 const TVDB_CREDIT = "Metadata provided by TheTVDB.";
 
-const HOME: Partial<Record<MetadataSourceName, string>> = {
+const HOME = {
   tmdb: "https://www.themoviedb.org/",
   tvdb: "https://thetvdb.com/",
-};
+} satisfies Partial<Record<MetadataSourceName, string>>;
 
 const LOGO: Partial<Record<MetadataSourceName, string>> = {
   tmdb: "/tmdb-logo.svg",
@@ -60,7 +60,7 @@ const credited = (credit: Credit) => (credit.href ? <Link href={credit.href}>{cr
 function fallback(upstream: MetadataSourceName): Credit {
   if (upstream === "tmdb") return { source: upstream, text: NOTICE, href: HOME.tmdb };
   if (upstream === "tvdb") return { source: upstream, text: TVDB_CREDIT, href: HOME.tvdb };
-  return { source: upstream, text: METADATA_SOURCE_LABEL[upstream], href: HOME[upstream] };
+  return { source: upstream, text: METADATA_SOURCE_LABEL[upstream] };
 }
 
 function RelayNotices({ sources, relayed, shown }: { sources: Sources; relayed: SourceKind[]; shown: Shown }) {
@@ -109,6 +109,15 @@ export function MetadataCredits() {
       {relayed.length > 0 && <RelayNotices sources={sources} relayed={relayed} shown={line} />}
       {direct.map(fallback).map((credit) => line(credit.text, credited(credit), credit.source))}
     </>
+  );
+}
+
+/** The last line of a Title's page: both sources, whichever is asked. */
+export function MetadataProvided() {
+  return (
+    <p className="type-small muted">
+      Metadata provided by <Link href={HOME.tmdb}>TMDB</Link> and <Link href={HOME.tvdb}>TheTVDB</Link>
+    </p>
   );
 }
 

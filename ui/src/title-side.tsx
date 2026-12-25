@@ -1,5 +1,6 @@
 // The left column of a Title's page: its poster, its state and what its file is. Nothing here is set.
 import { Fragment, type ReactNode } from "react";
+import { MetadataProvided } from "./attribution";
 import { Poster, ReleaseName } from "./common";
 import { Help } from "./help";
 import { liveDownload, useNow } from "./live";
@@ -53,6 +54,7 @@ export function TitleSide({ got }: { got: TitleReadOutput }) {
           </Fragment>
         ))}
       </dl>
+      <MetadataProvided />
     </aside>
   );
 }
