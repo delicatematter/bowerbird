@@ -562,8 +562,6 @@ export const HDR_SHORT: Record<HdrSeen, string> = {
 
 /** A running Task waiting until no search of its Title runs. */
 export const SEARCHING = "Searching";
-/** Before the time a Task put off to later starts. */
-export const STARTS = "Starts";
 
 export const TASK_WORDS: Record<TaskState, string> = {
   queued: "Queued",

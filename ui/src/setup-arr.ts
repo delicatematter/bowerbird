@@ -249,8 +249,11 @@ export function scanShown(path: Scan & Pick<MediaPathStatus, "progress" | "held"
   if (!path.scanning) return { words: "Queued" };
   const { files, done } = live ?? path.progress ?? { files: 0 };
   if (done === undefined || done === null) return { share: 0, words: files > 0 ? `${wholeCountOf(files, "file")} so far` : "Scanning" };
-  return { share: files > 0 ? done / files : 0, words: `${wholeNumber(done)} of ${wholeCountOf(files, "file")}` };
+  return scanFar(files, done);
 }
+
+/** How far a scan that has listed its folders is. */
+export const scanFar = (files: number, done: number): { share: number; words: string } => ({ share: files > 0 ? done / files : 0, words: `${wholeNumber(done)} of ${wholeCountOf(files, "file")}` });
 
 type Scan = Pick<MediaPathStatus, "media_path_id" | "scanning" | "last_scan" | "refused">;
 

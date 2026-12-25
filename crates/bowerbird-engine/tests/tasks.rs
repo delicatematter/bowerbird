@@ -17,7 +17,7 @@ use bowerbird_core::id::{JobId, PartId, TitleId};
 use bowerbird_core::plugin::{
     DestinationPath, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_core::{LoggedEvent, Mode, OperationError, PartState};
+use bowerbird_core::{ErrorKind, LoggedEvent, Mode, OperationError, PartState};
 use bowerbird_files::placer::FilePlacer;
 use common::{Across, Rig, World, levels, read};
 use futures::FutureExt;
@@ -367,6 +367,12 @@ async fn a_queued_task_canceled_never_runs_and_its_run_is_deleted_after_30_days(
     );
     let refused = lib.try_call("task_cancel", task(0)).await.unwrap_err();
     assert!(refused.message.contains("done"), "cancel: {refused:?}");
+    let mut both = task(0);
+    both["all"] = json!(true);
+    for input in [json!({}), both] {
+        let refused = lib.try_call("task_cancel", input).await.unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::InvalidInput, "one of the two");
+    }
 
     let now = common::now();
     lib.engine.prune_tasks(now + 29 * common::DAY).await;

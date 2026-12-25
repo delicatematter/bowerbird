@@ -988,8 +988,8 @@ button[aria-busy="true"] {
   border-radius: 0 0 var(--radius) var(--radius);
 }
 
-.task-progress,
-.task-progress:hover {
+.task-strip,
+.task-strip:hover {
   display: flex;
   justify-content: flex-start;
   align-items: center;
@@ -1005,13 +1005,16 @@ button[aria-busy="true"] {
   text-align: left;
 }
 
-.task-progress .bar {
-  flex: 0 1 120px;
+.task-strip .import-reels {
+  display: inline-flex;
+  gap: var(--space-3);
+  margin-left: var(--space-3);
+  vertical-align: middle;
 }
 
-.task-count {
-  flex: none;
-  font-variant-numeric: tabular-nums;
+.task-strip .reels {
+  width: 63px;
+  height: 22px;
 }
 
 .task-names {
@@ -1034,7 +1037,7 @@ button[aria-busy="true"] {
   background: var(--chevron) center / 10px 6px no-repeat;
 }
 
-.task-progress[aria-expanded="true"] .task-chevron {
+.task-strip[aria-expanded="true"] .task-chevron {
   transform: rotate(180deg);
 }
 
@@ -1065,6 +1068,11 @@ button[aria-busy="true"] {
   white-space: nowrap;
 }
 
+/* Why Run now or Cancel was refused, whole. */
+.task-list td.tone-error {
+  white-space: normal;
+}
+
 .task-end {
   display: flex;
   flex: 1;
@@ -1077,10 +1085,13 @@ button[aria-busy="true"] {
   text-overflow: ellipsis;
 }
 
-.task-cancel {
-  flex: none;
+.task-days {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.task-days .row-actions button {
   min-height: var(--control-xs);
-  margin-left: auto;
   padding: 0 var(--space-4);
 }
 
@@ -6153,6 +6164,15 @@ li.skipped .setup-step-word {
 
   /* A comparison inside it stays a table: its columns say which side a value is of. */
   .stack thead:not(:where(.comparison-table *)) {
+    display: none;
+  }
+
+  /* A day's table keeps its day. */
+  .task-days .stack thead {
+    display: block;
+  }
+
+  .task-days .stack th:not(:first-child) {
     display: none;
   }
 
