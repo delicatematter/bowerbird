@@ -145,9 +145,7 @@ impl MetadataSource for Sources {
     ) -> BoxFuture<'a, Result<Option<TitleMetadata>, OperationError>> {
         match self.routing.shows() {
             MetadataSourceName::Relay => self.relay.tmdb_show(ids),
-            MetadataSourceName::Tvdb if self.tmdb.unusable().is_none() => {
-                async move { found(self.tmdb.lookup(Kind::Show, ids).await) }.boxed()
-            }
+            MetadataSourceName::Tvdb if self.tmdb.unusable().is_none() => self.tmdb.tmdb_show(ids),
             MetadataSourceName::Tvdb | MetadataSourceName::Tmdb => {
                 std::future::ready(Ok(None)).boxed()
             }

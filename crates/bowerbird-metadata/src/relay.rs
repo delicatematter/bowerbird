@@ -12,32 +12,14 @@ use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::RelayFormat;
 use crate::metadata_settings::MetadataSettings;
 
-/// One relay address's clients: TMDB's for films, TheTVDB's for shows, the relay's own
-/// paths, and its config document.
+/// One relay address's clients: its answers and its config document.
 pub struct Through {
-    pub films: Arc<dyn MetadataSource>,
-    pub shows: Arc<dyn MetadataSource>,
-    /// [`RelayFormat`].
+    /// [`RelayFormat`](crate::RelayFormat).
     pub format: Arc<dyn MetadataSource>,
     pub about: MetadataClient,
     pub address: Arc<RelayAddress>,
-}
-
-impl Through {
-    /// The relay's own paths where its document lists them for `kind` and they `take` the
-    /// call; else the upstream's, passed through.
-    fn source(&self, kind: Kind, take: bool) -> &Arc<dyn MetadataSource> {
-        if take && self.address.serves_format(kind) {
-            &self.format
-        } else if kind.is_show() {
-            &self.shows
-        } else {
-            &self.films
-        }
-    }
 }
 
 /// Makes an address's clients.
@@ -131,13 +113,7 @@ impl Relay {
 
     /// The relay's answer, not found included. A refusal or no answer goes on to the own key,
     /// and the sooner Retry-After of the two stands. The document is read when due.
-    /// `in_format`: the relay's own paths take the call.
-    async fn first_answer<T, F, Fut>(
-        &self,
-        kind: Kind,
-        in_format: bool,
-        call: F,
-    ) -> Result<T, OperationError>
+    async fn first_answer<T, F, Fut>(&self, kind: Kind, call: F) -> Result<T, OperationError>
     where
         F: Fn(Arc<dyn MetadataSource>) -> Fut,
         Fut: Future<Output = Result<T, OperationError>>,
@@ -147,7 +123,7 @@ impl Relay {
             let address = through.address.address();
             tracing::debug!(%address, %error, "the relay's config document was not fetched");
         }
-        let refused = match call(Arc::clone(through.source(kind, in_format))).await {
+        let refused = match call(Arc::clone(&through.format)).await {
             // Any refusal, a 400 included: the own key may answer.
             Err(error) if refusal(&error) => error,
             answer => return answer,
@@ -202,7 +178,7 @@ impl MetadataSource for Relay {
         &'a self,
         query: &'a TitleQuery,
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
-        self.first_answer(query.kind, true, move |source| async move {
+        self.first_answer(query.kind, move |source| async move {
             source.search(query).await
         })
         .boxed()
@@ -213,16 +189,15 @@ impl MetadataSource for Relay {
         kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
-        let in_format = RelayFormat::path(kind, ids).is_some();
-        self.first_answer(kind, in_format, move |source| async move {
-            source.lookup(kind, ids).await
-        })
+        self.first_answer(
+            kind,
+            move |source| async move { source.lookup(kind, ids).await },
+        )
         .boxed()
     }
 
     fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
-        // The relay's own paths read no slug.
-        self.first_answer(Kind::Show, false, move |source| async move {
+        self.first_answer(Kind::Show, move |source| async move {
             source.tvdb_id_by_slug(slug).await
         })
         .boxed()
@@ -232,11 +207,11 @@ impl MetadataSource for Relay {
         &'a self,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<Option<TitleMetadata>, OperationError>> {
-        // `Film` names TMDB's clients: the relay's own show paths answer from TheTVDB.
-        let asked = self.first_answer(Kind::Film, false, move |source| async move {
-            source.lookup(Kind::Show, ids).await
-        });
-        async move { crate::sources::found(asked.await) }.boxed()
+        // `Film` names the own key for TMDB.
+        self.first_answer(Kind::Film, move |source| async move {
+            source.tmdb_show(ids).await
+        })
+        .boxed()
     }
 
     /// Through the relay only: the own sources count their own.
@@ -246,12 +221,7 @@ impl MetadataSource for Relay {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         (connected.iter())
-            .map(|(_, through)| {
-                through.films.requests_sent()
-                    + through.shows.requests_sent()
-                    + through.format.requests_sent()
-                    + through.about.requests_sent()
-            })
+            .map(|(_, through)| through.format.requests_sent() + through.about.requests_sent())
             .sum()
     }
 
@@ -260,7 +230,7 @@ impl MetadataSource for Relay {
     }
 
     fn calls_allowed(&self) -> Option<Frequency> {
-        self.through().ok()?.films.calls_allowed()
+        self.through().ok()?.format.calls_allowed()
     }
 
     fn too_old(&self) -> bool {

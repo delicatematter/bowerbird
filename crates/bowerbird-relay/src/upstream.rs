@@ -3,11 +3,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hyper::body::Bytes;
-use reqwest::header::{
-    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, ETAG, LAST_MODIFIED,
-};
+use reqwest::header::{ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE};
 
-use crate::config::{Attach, PathRule, UpstreamConfig};
+use crate::config::{Attach, UpstreamConfig};
 use crate::limit::RateLimit;
 use crate::names::UpstreamName;
 use crate::plaintext::Plaintext;
@@ -44,11 +42,8 @@ pub enum FetchError {
 
 pub struct Fetched {
     pub status: u16,
-    pub content_type: Option<String>,
-    /// `gzip` or none. The body is stored as the upstream sent it.
+    /// `gzip` or none: the body is as the upstream sent it.
     pub content_encoding: Option<String>,
-    pub etag: Option<String>,
-    pub last_modified: Option<String>,
     pub body: Bytes,
 }
 
@@ -111,7 +106,6 @@ pub struct Upstream {
     base: String,
     key: Plaintext,
     attach: KeyAttach,
-    paths: Vec<PathRule>,
     bucket: Mutex<RateLimit>,
     searches: Mutex<RateLimit>,
     builds: Mutex<RateLimit>,
@@ -157,7 +151,6 @@ impl Upstream {
             base: config.base.trim_end_matches('/').to_owned(),
             key,
             attach,
-            paths: config.paths.clone(),
             bucket: Mutex::new(RateLimit::new(config.calls_per_second, config.burst, now)),
             searches: Mutex::new(RateLimit::new(
                 config.calls_per_second * SEARCH_SHARE,
@@ -178,36 +171,6 @@ impl Upstream {
             client,
             name,
         })
-    }
-
-    /// The longest allowlisted prefix the path is under. A path with a segment that could
-    /// climb out of the prefix once decoded upstream has none.
-    pub fn rule(&self, path: &str) -> Option<&PathRule> {
-        let lower = path.to_ascii_lowercase();
-        let unsafe_path = lower.contains("%2f")
-            || lower.contains("%5c")
-            || lower.contains("%2e")
-            || lower.contains('\\')
-            || path.split('/').any(|s| s == "." || s == "..");
-        if unsafe_path {
-            return None;
-        }
-        self.paths
-            .iter()
-            .filter(|rule| under(path, &rule.prefix))
-            .max_by_key(|rule| rule.prefix.len())
-    }
-
-    pub fn paths(&self) -> &[PathRule] {
-        &self.paths
-    }
-
-    /// TheTVDB clients post their key here first; the relay answers that itself.
-    pub fn login_path(&self) -> Option<&str> {
-        match &self.attach {
-            KeyAttach::Login { path, .. } => Some(path),
-            _ => None,
-        }
     }
 
     /// One call from the upstream budget, or which budget is spent and how long until it is
@@ -406,41 +369,25 @@ impl Upstream {
         if status.is_redirection() {
             return Err(FetchError::Redirect);
         }
-        let header = |name| {
-            response
-                .headers()
-                .get(name)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned)
-        };
-        let content_type = header(CONTENT_TYPE);
-        let content_encoding =
-            header(CONTENT_ENCODING).filter(|e| !e.eq_ignore_ascii_case("identity"));
+        let content_encoding = response
+            .headers()
+            .get(CONTENT_ENCODING)
+            .and_then(|v| v.to_str().ok())
+            .filter(|e| !e.eq_ignore_ascii_case("identity"))
+            .map(str::to_owned);
         if content_encoding
             .as_deref()
             .is_some_and(|e| !e.eq_ignore_ascii_case("gzip"))
         {
             return Err(FetchError::Encoding);
         }
-        let etag = header(ETAG);
-        let last_modified = header(LAST_MODIFIED);
         let body = read(response, self.max_body, on_bytes).await?;
         Ok(Fetched {
             status: status.as_u16(),
-            content_type,
             content_encoding,
-            etag,
-            last_modified,
             body: Bytes::from(body),
         })
     }
-}
-
-/// `prefix` itself, or a path under it: `/movie/` takes `/movie/1`, `/find` takes `/find/x`
-/// but not `/finder`.
-fn under(path: &str, prefix: &str) -> bool {
-    path.strip_prefix(prefix)
-        .is_some_and(|rest| rest.is_empty() || prefix.ends_with('/') || rest.starts_with('/'))
 }
 
 fn len(bytes: &[u8]) -> u64 {
@@ -488,18 +435,4 @@ async fn read_secret(upstream: &UpstreamName, file: &Path) -> Result<Plaintext, 
         return Err(KeyError::Empty { upstream });
     }
     Ok(Plaintext::new(value))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_prefix_takes_itself_and_paths_under_it() {
-        assert!(under("/find", "/find"), "itself");
-        assert!(under("/find/tt1", "/find"), "under");
-        assert!(!under("/finder", "/find"), "a longer word");
-        assert!(under("/movie/1", "/movie/"), "slash prefix");
-        assert!(!under("/movies", "/movie/"), "not under a slash prefix");
-    }
 }

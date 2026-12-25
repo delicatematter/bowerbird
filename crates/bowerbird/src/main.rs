@@ -754,20 +754,11 @@ fn metadata_source(
             relay_clock.clone(),
             install.clone(),
         )?);
-        let cache = || relay_cache.clone();
         Ok(Through {
-            films: Arc::new(bowerbird_metadata::tmdb::Tmdb::relayed(
-                cache(),
-                address.clone(),
-            )),
-            shows: Arc::new(bowerbird_metadata::tvdb::Tvdb::relayed(
-                cache(),
-                address.clone(),
-            )),
             format: Arc::new(bowerbird_metadata::RelayFormat::new(
-                bowerbird_http::MetadataClient::relayed(cache(), address.clone(), None),
+                bowerbird_http::MetadataClient::relayed(relay_cache.clone(), address.clone()),
             )),
-            about: bowerbird_http::MetadataClient::relayed(cache(), address.clone(), None),
+            about: bowerbird_http::MetadataClient::relayed(relay_cache.clone(), address.clone()),
             address,
         })
     };

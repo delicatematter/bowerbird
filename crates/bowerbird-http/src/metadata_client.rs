@@ -38,8 +38,8 @@ pub struct MetadataClient {
 
 enum Via {
     Direct,
-    /// A relay, which holds the upstream keys, and the upstream behind it.
-    Relay(Arc<RelayAddress>, Option<MetadataSourceName>),
+    /// A relay, which holds the upstream keys.
+    Relay(Arc<RelayAddress>),
 }
 
 /// The relay's config document.
@@ -75,29 +75,23 @@ impl MetadataClient {
         })
     }
 
-    /// Calls to the relay at `address`, under `upstream`'s path there (`/tmdb`), or the
-    /// relay's own paths with none. Each address has its own Rate limit, so a pause at one
+    /// Calls to the relay at `address`. Each address has its own Rate limit, so a pause at one
     /// leaves the next free. Every relayed client shares the one `cache`.
-    pub fn relayed(
-        cache: FileCache,
-        address: Arc<RelayAddress>,
-        upstream: Option<MetadataSourceName>,
-    ) -> Self {
+    pub fn relayed(cache: FileCache, address: Arc<RelayAddress>) -> Self {
         let key = RateLimitKey::Relay(address.address().to_owned());
         let http = address.pooled.clone();
         // The address's other clients may have set its served pace already.
         if http.rate_limit_keys().iter().all(|known| *known != key) {
             http.set_rate_limit(&key, Some(RELAY_RATE_LIMIT));
         }
-        let path = upstream.map(|name| format!("/{name}")).unwrap_or_default();
         Self {
             name: MetadataSourceName::Relay,
             http,
             cache,
-            url: format!("{}{path}", address.address()),
+            url: address.address().to_owned(),
             key,
             sent: AtomicU64::new(0),
-            via: Via::Relay(address, upstream),
+            via: Via::Relay(address),
         }
     }
 
@@ -122,7 +116,7 @@ impl MetadataClient {
         let url = self.url(DOCUMENT, &[])?;
         self.sent.fetch_add(1, Ordering::Relaxed);
         let mut request = self.http.request(Method::GET, url.as_str());
-        if let Via::Relay(address, _) = &self.via {
+        if let Via::Relay(address) = &self.via {
             request = address.marked(request);
         }
         let fetched = match self.http.send(request).await {
@@ -226,27 +220,21 @@ impl MetadataClient {
     /// too old, a path or query it does not serve, any call after an edge page, or the kind
     /// of call it is busy with.
     fn may_ask(&self, path: &str, params: &[(&str, String)]) -> Result<(), OperationError> {
-        let Via::Relay(address, upstream) = &self.via else {
+        let Via::Relay(address) = &self.via else {
             return Ok(());
         };
         if address.too_old() {
             return Err(too_old(address.host()));
         }
         if address.behind_an_edge() {
-            return Err(edge_page(*upstream, address.host()));
+            return Err(edge_page(address.host()));
         }
         let call = RelayCall::of(path);
         if let Some(wait) = address.busy(call) {
             return Err(busy(address.host(), call, wait));
         }
-        if !address.serves(*upstream, path, params) {
-            return Err(relay_refused(
-                *upstream,
-                address.host(),
-                None,
-                "unknown_path",
-                path,
-            ));
+        if !address.serves(path, params) {
+            return Err(relay_refused(address.host(), None, "unknown_path", path));
         }
         Ok(())
     }
@@ -330,7 +318,7 @@ impl MetadataClient {
     ) -> Result<Vec<u8>, OperationError> {
         let sent = match &self.via {
             Via::Direct => self.send_on(path, request(&self.http)).await,
-            Via::Relay(address, _) => match self
+            Via::Relay(address) => match self
                 .send_on(path, address.marked(request(address.http())))
                 .await
             {
@@ -364,14 +352,12 @@ impl MetadataClient {
         let status = response.status();
         if !status.is_success() {
             let error = HttpError::answered(&response);
-            if let Via::Relay(address, upstream) = &self.via {
+            if let Via::Relay(address) = &self.via {
                 if status == StatusCode::UPGRADE_REQUIRED {
                     address.refused_as_too_old();
                     return Err(Failed::Error(too_old(address.host())));
                 }
-                let failed = self
-                    .relay_failed(address, *upstream, path, response, error)
-                    .await;
+                let failed = self.relay_failed(address, path, response, error).await;
                 return Err(Failed::Error(failed));
             }
             return Err(Failed::Error(self.failed(error, path)));
@@ -387,7 +373,6 @@ impl MetadataClient {
     async fn relay_failed(
         &self,
         address: &RelayAddress,
-        upstream: Option<MetadataSourceName>,
         path: &str,
         response: reqwest::Response,
         error: HttpError,
@@ -403,7 +388,7 @@ impl MetadataClient {
         {
             tracing::warn!(address = address.address(), %status, "an edge page came from a relay address");
             address.answered_as_an_edge();
-            return edge_page(upstream, &host);
+            return edge_page(&host);
         }
         match wait {
             Some(Duration::ZERO) => {}
@@ -418,16 +403,16 @@ impl MetadataClient {
             _ => {}
         }
         match answer {
-            // An id the relay's own paths do not know: the Title's absence.
+            // An id the relay does not know: the Title's absence.
             RelayAnswer::Refusal(refusal)
                 if status == StatusCode::NOT_FOUND && refusal.error == "not_found" =>
             {
                 self.failed(error, path)
             }
             RelayAnswer::Refusal(refusal) => {
-                relay_refused(upstream, &host, Some(status), &refusal.error, path)
+                relay_refused(&host, Some(status), &refusal.error, path)
             }
-            RelayAnswer::Passed | RelayAnswer::Edge => self.failed(error, path),
+            RelayAnswer::Other | RelayAnswer::Edge => self.failed(error, path),
         }
     }
 
@@ -465,46 +450,45 @@ impl MetadataClient {
     }
 }
 
-/// A refusal the relay makes itself. Upstream answers pass through byte for byte, and
-/// neither TMDB's nor TheTVDB's error body is this one field alone.
+/// A refusal the relay makes itself: this one field alone.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RelayRefusal {
     error: String,
 }
 
-/// Far more than any error body of the relay's or an upstream's.
+/// Far more than any error body of the relay's.
 const ERROR_BYTES: usize = 64 * 1024;
 
 /// Whose a relay address's error answer is.
 enum RelayAnswer {
     Refusal(RelayRefusal),
-    /// JSON: an upstream's answer passed through, or a body that could not be read.
-    Passed,
+    /// Other JSON, or a body that could not be read.
+    Other,
     /// Neither: an HTML page or no body, from an edge in front of the relay. Never shown.
     Edge,
 }
 
 async fn relay_answer(response: reqwest::Response) -> RelayAnswer {
     let Ok(body) = read_body(response, ERROR_BYTES).await else {
-        return RelayAnswer::Passed;
+        return RelayAnswer::Other;
     };
     if let Ok(refusal) = serde_json::from_slice(&body) {
         return RelayAnswer::Refusal(refusal);
     }
     match serde_json::from_slice::<serde::de::IgnoredAny>(&body) {
-        Ok(_) => RelayAnswer::Passed,
+        Ok(_) => RelayAnswer::Other,
         Err(_) => RelayAnswer::Edge,
     }
 }
 
 /// A page from in front of the relay: the address is held a day. The page is not shown.
-fn edge_page(upstream: Option<MetadataSourceName>, host: &str) -> OperationError {
+fn edge_page(host: &str) -> OperationError {
     OperationError::new(
         ErrorKind::Forbidden,
         format!("{host} answered with a page that is not the relay's; it is left alone for a day"),
     )
-    .with_hint(relay_hint(upstream))
+    .with_hint(RELAY_HINT)
 }
 
 /// The relay's 503 with Retry-After, for `call`s alone.
@@ -521,12 +505,7 @@ fn busy(host: &str, call: RelayCall, wait: Duration) -> OperationError {
     busy
 }
 
-fn relay_hint(upstream: Option<MetadataSourceName>) -> String {
-    match upstream {
-        Some(upstream) => format!("check metadata.relay_url, or set {upstream}.api_key"),
-        None => "check metadata.relay_url".to_owned(),
-    }
-}
+const RELAY_HINT: &str = "check metadata.relay_url";
 
 /// The relay's 426 `client_too_old`, or a served `min_version` above this Bowerbird.
 fn too_old(host: &str) -> OperationError {
@@ -537,27 +516,22 @@ fn too_old(host: &str) -> OperationError {
     .with_hint(TOO_OLD_HINT)
 }
 
-/// The relay turned the call down without asking `upstream`, or would by its document
+/// The relay turned the call down without asking its source, or would by its document
 /// (no `status`): never a Title's absence, so the own key is asked. Its
 /// 429 and 5xx pause, or hold the address, instead: they get here only with a zero Retry-After.
 fn relay_refused(
-    upstream: Option<MetadataSourceName>,
     host: &str,
     status: Option<StatusCode>,
     reason: &str,
     path: &str,
 ) -> OperationError {
-    let at = match upstream {
-        Some(upstream) => format!("{} {path}", upstream.label()),
-        None => path.to_owned(),
-    };
     let message = match (reason, status) {
-        ("unknown_path", _) => format!("{host} does not serve {at}"),
-        ("query", _) => format!("{host} does not take Bowerbird's query for {at}"),
-        (_, Some(status)) => format!("{host} refused {at}: {} {reason}", status.as_str()),
-        (_, None) => format!("{host} refused {at}: {reason}"),
+        ("unknown_path", _) => format!("{host} does not serve {path}"),
+        ("query", _) => format!("{host} does not take Bowerbird's query for {path}"),
+        (_, Some(status)) => format!("{host} refused {path}: {} {reason}", status.as_str()),
+        (_, None) => format!("{host} refused {path}: {reason}"),
     };
-    OperationError::new(ErrorKind::Forbidden, message).with_hint(relay_hint(upstream))
+    OperationError::new(ErrorKind::Forbidden, message).with_hint(RELAY_HINT)
 }
 
 #[cfg(test)]
@@ -756,8 +730,7 @@ mod tests {
         let clock: crate::Clock = Arc::new(|| 0);
         let address =
             RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install()).unwrap();
-        let client =
-            MetadataClient::relayed(cache, Arc::new(address), Some(MetadataSourceName::Tmdb));
+        let client = MetadataClient::relayed(cache, Arc::new(address));
 
         for id in 1..=4 {
             let path = format!("/movie/{id}");
@@ -804,8 +777,7 @@ mod tests {
         let http = HttpClient::new().unwrap();
         let address =
             RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install()).unwrap();
-        let client =
-            MetadataClient::relayed(cache, Arc::new(address), Some(MetadataSourceName::Tmdb));
+        let client = MetadataClient::relayed(cache, Arc::new(address));
 
         let year_first = [("year", "2001".to_owned()), ("query", "Made Up".to_owned())];
         let query_first = [year_first[1].clone(), year_first[0].clone()];
@@ -859,7 +831,7 @@ mod tests {
         let clock: crate::Clock = Arc::new(|| 0);
         let address = RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install());
         let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
-        let relayed = MetadataClient::relayed(cache, Arc::new(address.unwrap()), None);
+        let relayed = MetadataClient::relayed(cache, Arc::new(address.unwrap()));
         let rate = RateLimit::per_minute(60, 10);
         let direct =
             MetadataClient::new(MetadataSourceName::Tmdb, http, &caches, &url, 1, rate).unwrap();

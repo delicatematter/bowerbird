@@ -76,33 +76,29 @@ async fn a_film_by_tmdb_id_is_the_mapping_as_json() {
 }
 
 #[tokio::test]
-async fn a_film_by_imdb_id_is_found_through_tmdb() {
+async fn a_film_by_imdb_or_tvdb_id_is_found_through_tmdb() {
     let setup = Setup::new(Options::default()).await;
     setup.tmdb.route(FILM, 200, "tmdb-movie.json").await;
-    setup
-        .tmdb
-        .route("/3/find/tt0920001", 200, "tmdb-find.json")
-        .await;
+    for find in [
+        "/3/find/tt0920001?external_source=imdb_id",
+        "/3/find/8301?external_source=tvdb_id",
+    ] {
+        setup.tmdb.route(find, 200, "tmdb-find.json").await;
+    }
     let relay = setup.relay(clock()).await;
 
     let by_imdb = relay.get("/film/imdb/tt0920001").await;
     let again = relay.get("/film/imdb/tt0920001").await;
     let by_tmdb = relay.get("/film/tmdb/9200001").await;
+    let by_tvdb = relay.get("/film/tvdb/8301").await;
 
     assert_eq!(decode(&by_imdb.body).unwrap(), expected_film().await);
     assert_eq!(
         (again.body.clone(), by_tmdb.body.clone()),
         (by_imdb.body.clone(), by_imdb.body)
     );
-    assert_eq!(setup.tmdb.calls(), 2, "the find, the film; then the cache");
-    assert!(
-        setup
-            .tmdb
-            .seen()
-            .iter()
-            .any(|r| r.target == "/3/find/tt0920001?external_source=imdb_id"),
-        "TMDB's find by IMDb id"
-    );
+    assert_eq!(by_tvdb.body, by_tmdb.body);
+    assert_eq!(setup.tmdb.calls(), 3, "two finds, one film; then the cache");
 }
 
 #[tokio::test]

@@ -11,9 +11,9 @@ use std::time::Duration;
 use bowerbird_core::plugin::{MetadataSource as _, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind};
 use bowerbird_http::cache::Caches;
-use bowerbird_http::{Clock, HttpClient, MetadataClient, RelayAddress, RelayConfig};
+use bowerbird_http::{Clock, HttpClient, MetadataClient, RelayAddress};
 use bowerbird_metadata::RelayFormat;
-use bowerbird_upstream::relay::{OWN_FILM_PATHS, OWN_SHOW_PATHS};
+use bowerbird_upstream::relay::{FILM_PATHS, SHOW_PATHS, TMDB_SHOW_PATHS};
 use common::{Options, Setup, clock, send};
 use serde_json::Value;
 
@@ -60,13 +60,15 @@ async fn about_serves_the_pace_paths_minimum_version_and_how_long_to_keep_it() {
         document["version"],
         bowerbird_upstream::metadata_types::build::version()
     );
-    assert_eq!(tmdb["paths"][0]["prefix"], "/movie/", "the router's rules");
-    assert_eq!(
-        tmdb["paths"][0]["values"]["append_to_response"][0], "release_dates",
-        "with their values"
-    );
-    assert_eq!(tmdb["login"], Value::Null, "TMDB has no sign-in");
-    assert_eq!(tvdb["login"], "/login", "TheTVDB's sign-in path");
+    let prefixes = |upstream: &Value| -> Vec<String> {
+        let paths = upstream["paths"].as_array().unwrap();
+        let prefix = |rule: &Value| rule["prefix"].as_str().unwrap().to_owned();
+        paths.iter().map(prefix).collect()
+    };
+    let films = [FILM_PATHS.as_slice(), &TMDB_SHOW_PATHS].concat();
+    assert_eq!(prefixes(tmdb), films, "all that TMDB answers");
+    assert_eq!(prefixes(tvdb), SHOW_PATHS, "and TheTVDB");
+    assert_eq!(tmdb["paths"][0]["query"], serde_json::json!(["q", "year"]));
 }
 
 #[tokio::test]
@@ -77,7 +79,6 @@ async fn every_served_path_with_its_served_query_passes_the_router() {
 
     let mut tried = 0;
     for upstream in document["upstreams"].as_array().unwrap() {
-        let name = upstream["name"].as_str().unwrap();
         for rule in upstream["paths"].as_array().unwrap() {
             let prefix = rule["prefix"].as_str().unwrap();
             // A prefix ending in `/` takes an id after it.
@@ -92,26 +93,15 @@ async fn every_served_path_with_its_served_query_passes_the_router() {
                 .iter()
                 .map(|q| {
                     let q = q.as_str().unwrap();
-                    let value = match rule["values"][q][0].as_str() {
-                        Some(v) => v.replace('*', "1"),
-                        None if q == "year" => "2001".to_owned(),
-                        None => "x".to_owned(),
-                    };
+                    let value = if q == "year" { "2001" } else { "x" };
                     format!("{q}={value}")
                 })
                 .collect();
-            let own = rule["root"] == true;
-            let mount = if own {
-                String::new()
-            } else {
-                format!("/{name}")
+            let path = match path.contains("/imdb/") {
+                true => path.replace('1', "tt1"),
+                false => path,
             };
-            let path = if own && path.contains("/imdb/") {
-                path.replace('1', "tt1")
-            } else {
-                path
-            };
-            let target = format!("{mount}{path}?{}", query.join("&"));
+            let target = format!("{path}?{}", query.join("&"));
             let got = relay.get(&target).await;
             let body = String::from_utf8_lossy(&got.body);
             assert!(
@@ -121,26 +111,26 @@ async fn every_served_path_with_its_served_query_passes_the_router() {
             tried += 1;
         }
     }
-    assert_eq!(tried, 12, "every rule of both upstreams, 7 of them own");
+    assert_eq!(tried, 12, "every rule of both upstreams");
 }
 
 #[tokio::test]
 async fn a_client_older_than_the_minimum_or_naming_none_is_refused_with_426() {
     let setup = Setup::new(Options::default()).await;
-    setup.tmdb.route("/3/movie/1", 200, "movie.json").await;
+    setup.tmdb.route("/3/movie/1", 200, "tmdb-movie.json").await;
     let relay = setup.relay(clock()).await;
     let older = Some("bowerbird/0.9.9 (+https://example.org)");
 
-    let old = send(as_agent(&relay, "/tmdb/movie/1", older)).await;
-    let none = send(as_agent(&relay, "/tmdb/movie/1", None)).await;
-    let other = send(as_agent(&relay, "/tmdb/movie/1", Some("curl/8.0"))).await;
+    let old = send(as_agent(&relay, "/film/tmdb/1", older)).await;
+    let none = send(as_agent(&relay, "/film/tmdb/1", None)).await;
+    let other = send(as_agent(&relay, "/film/tmdb/1", Some("curl/8.0"))).await;
     let old_about = send(as_agent(&relay, "/about", older)).await;
     let old_health = send(as_agent(&relay, "/health", None)).await;
     let calls_while_refused = setup.tmdb.calls();
-    let at_minimum = send(as_agent(&relay, "/tmdb/movie/1", Some("bowerbird/1.0.0"))).await;
+    let at_minimum = send(as_agent(&relay, "/film/tmdb/1", Some("bowerbird/1.0.0"))).await;
     let newer = send(as_agent(
         &relay,
-        "/tmdb/movie/1",
+        "/film/tmdb/1",
         Some("bowerbird/1.10.0-dev (x)"),
     ))
     .await;
@@ -179,7 +169,7 @@ async fn made_up_versions_cannot_crowd_out_a_real_one() {
     }
     send(as_agent(&relay, "/about", None)).await;
     send(as_agent(&relay, "/about", Some("bowerbird/1.2.3 (+x)"))).await;
-    send(as_agent(&relay, "/tmdb/movie/1", Some("bowerbird/1.2.3"))).await;
+    send(as_agent(&relay, "/film/tmdb/1", Some("bowerbird/1.2.3"))).await;
     let metrics = relay.metrics().await;
     let labels: Vec<&str> = metrics
         .lines()
@@ -220,28 +210,6 @@ async fn past_64_served_versions_the_rest_count_as_other() {
     );
 }
 
-#[test]
-fn the_served_path_fields_are_listed_by_name() {
-    // A config field joins the contract only through `about::ServedPath`, whose `From`
-    // names every `PathRule` field: adding one without a choice there does not compile.
-    let rule: bowerbird_relay::config::PathRule = toml::from_str(
-        r#"
-prefix = "/movie/"
-query = ["a"]
-values = { a = ["b"] }
-search = true
-"#,
-    )
-    .unwrap();
-    let served = serde_json::to_value(bowerbird_relay::about::served_path(&rule)).unwrap();
-
-    assert_eq!(
-        served,
-        serde_json::json!({ "prefix": "/movie/", "query": ["a"], "values": { "a": ["b"] } }),
-        "search stays back"
-    );
-}
-
 #[tokio::test]
 async fn about_leaves_out_what_a_disabled_upstream_would_serve() {
     let setup = Setup::new(Options {
@@ -265,74 +233,6 @@ async fn about_leaves_out_what_a_disabled_upstream_would_serve() {
     assert_eq!(names, ["tmdb"], "no show paths either");
 }
 
-#[tokio::test]
-async fn no_pass_through_path_is_under_an_own_one() {
-    // A released client reads every rule as a pass-through one and takes the longest prefix
-    // a path is under: a pass-through path under a longer own prefix would change its answer.
-    let setup = Setup::new(Options::default()).await;
-    let relay = setup.relay(clock()).await;
-    let (_, document) = about(&relay).await;
-    // Bowerbird's `under`: the prefix itself, or a path under it.
-    let under = |path: &str, prefix: &str| {
-        path.strip_prefix(prefix)
-            .is_some_and(|rest| rest.is_empty() || prefix.ends_with('/') || rest.starts_with('/'))
-    };
-
-    for upstream in document["upstreams"].as_array().unwrap() {
-        let rules = upstream["paths"].as_array().unwrap();
-        let prefixes = |root: bool| -> Vec<&str> {
-            rules
-                .iter()
-                .filter(|rule| (rule["root"] == true) == root)
-                .map(|rule| rule["prefix"].as_str().unwrap())
-                .collect()
-        };
-        let (own, passed) = (prefixes(true), prefixes(false));
-        assert_eq!(
-            own.len() + passed.len(),
-            rules.len(),
-            "root is true or absent"
-        );
-        assert!(!own.is_empty() && !passed.is_empty(), "{rules:?}");
-        for own in &own {
-            for passed in &passed {
-                let path = format!("{passed}1");
-                let asked = if passed.ends_with('/') {
-                    &path
-                } else {
-                    *passed
-                };
-                assert!(!under(asked, own), "{asked} is under {own}");
-            }
-        }
-    }
-}
-
-#[tokio::test]
-async fn only_the_own_paths_are_marked_as_called_at_the_root() {
-    let setup = Setup::new(Options::default()).await;
-    let relay = setup.relay(clock()).await;
-    let (_, document) = about(&relay).await;
-
-    let marked: Vec<(&str, &Value)> = document["upstreams"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|u| u["paths"].as_array().unwrap())
-        .filter_map(|rule| Some((rule["prefix"].as_str()?, rule.get("root")?)))
-        .collect();
-    let mut prefixes: Vec<&str> = marked.iter().map(|(prefix, _)| *prefix).collect();
-    prefixes.sort_unstable();
-    let mut expected: Vec<&str> = OWN_FILM_PATHS
-        .iter()
-        .chain(&OWN_SHOW_PATHS)
-        .copied()
-        .collect();
-    expected.sort_unstable();
-    assert_eq!(prefixes, expected, "absent on every pass-through rule");
-    assert!(marked.iter().all(|(_, root)| **root == true));
-}
-
 /// Bowerbird's own relay client, built as `main` builds it, pointed at `relay`.
 fn bowerbird_client(relay: &common::TestRelay, cache_dir: PathBuf) -> RelayFormat {
     let http = HttpClient::new().unwrap();
@@ -343,7 +243,6 @@ fn bowerbird_client(relay: &common::TestRelay, cache_dir: PathBuf) -> RelayForma
     RelayFormat::new(MetadataClient::relayed(
         cache.unwrap(),
         Arc::new(address.unwrap()),
-        None,
     ))
 }
 
@@ -368,16 +267,6 @@ async fn the_merged_client_asks_and_reads_as_the_relay_serves() {
         .route("/v4/search/remoteid/tt0810010", 200, "tvdb-remoteid.json")
         .await;
     let relay = setup.relay(clock()).await;
-
-    // `/about` read as the client reads it lists every own path.
-    let about: RelayConfig = serde_json::from_slice(&relay.get("/about").await.body).unwrap();
-    let listed: Vec<&str> = (about.upstreams.iter())
-        .flat_map(|upstream| upstream.paths.iter().flatten())
-        .map(|rule| rule.prefix.as_str())
-        .collect();
-    for own in OWN_FILM_PATHS.iter().chain(&OWN_SHOW_PATHS) {
-        assert!(listed.contains(own), "{own}");
-    }
 
     let client = bowerbird_client(&relay, setup.dir.0.join("bowerbird"));
     // Searches as the client spells them, one too long for the relay to take whole.
@@ -409,6 +298,28 @@ async fn the_merged_client_asks_and_reads_as_the_relay_serves() {
         let show = client.lookup(Kind::Show, &asked).await.unwrap();
         assert_eq!(show.ids.tvdb_id, Some(81001), "{asked:?}");
     }
+
+    let slug = br#"{"data":{"id":81001}}"#.to_vec();
+    let path = "/v4/series/slug/the-swallows";
+    setup.tvdb.body_route(path, slug).await;
+    let named = client.tvdb_id_by_slug("the-swallows").await;
+    assert_eq!(named.unwrap(), 81001);
+    let find = "/3/find/8301?external_source=tvdb_id";
+    setup.tmdb.route(find, 200, "tmdb-find.json").await;
+    let film = "/3/movie/9200001";
+    setup.tmdb.route(film, 200, "tmdb-movie.json").await;
+    let film = client.lookup(Kind::Film, &ids(Some(8301), None)).await;
+    assert_eq!(film.unwrap().ids.tmdb_id, Some(9200001));
+    let listed = br#"{"id":91001,"name":"The Swallows"}"#.to_vec();
+    setup.tmdb.body_route("/3/tv/91001", listed).await;
+    let by_tmdb = ExternalIds {
+        tmdb_id: Some(91001),
+        ..ExternalIds::default()
+    };
+    let listed = client.tmdb_show(&by_tmdb).await.unwrap().unwrap();
+    assert_eq!(listed.name, "The Swallows");
+    let unlisted = client.tmdb_show(&ids(Some(81999), None)).await.unwrap();
+    assert_eq!(unlisted, None, "not found is an answer");
 
     // The relay's 404 `not_found` is the title's absence to the client.
     let missing = client.lookup(Kind::Show, &ids(Some(81999), None)).await;

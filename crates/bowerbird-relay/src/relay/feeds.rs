@@ -9,7 +9,7 @@ use bowerbird_upstream::tvdb::Answer as Page;
 use hyper::StatusCode;
 use serde::Deserialize;
 
-use super::titles::{Ask, FILMS, FilmId, SHOWS, ShowId};
+use super::titles::{Ask, AtTmdb, FILMS, SHOWS, ShowId};
 use super::{Failed, Handler, refused};
 use crate::store::{Changes, Position, StoreError};
 use crate::upstream::{Share, Upstream};
@@ -82,13 +82,13 @@ impl From<Failed> for RunError {
     }
 }
 
-fn film(id: u64) -> String {
-    Ask::Film(FilmId::Tmdb(id)).key().as_str().to_owned()
+fn film(id: u64) -> Vec<Ask> {
+    vec![Ask::Film(AtTmdb::Tmdb(id))]
 }
 
-/// The row that says which show TMDB's id names; the show itself is TheTVDB's.
-fn tmdb_show(id: u64) -> String {
-    Ask::Show(ShowId::Tmdb(id)).key().as_str().to_owned()
+/// The show as TMDB lists it, and the row that says which of TheTVDB's shows TMDB's id names.
+fn tmdb_show(id: u64) -> Vec<Ask> {
+    vec![Ask::TmdbShow(AtTmdb::Tmdb(id)), Ask::Show(ShowId::Tmdb(id))]
 }
 
 fn show(id: u64) -> String {
@@ -175,8 +175,8 @@ impl Handler {
     async fn follow_tmdb(&self, upstream: &Upstream, from: u64, now: u64) -> Result<(), RunError> {
         let mut changes = Changes::default();
         let day = |day: u64| date::date(i64::try_from(day).unwrap_or(i64::MAX));
-        for (path, key) in [
-            ("/movie/changes", film as fn(u64) -> String),
+        for (path, asks) in [
+            ("/movie/changes", film as fn(u64) -> Vec<Ask>),
             ("/tv/changes", tmdb_show),
         ] {
             for start in from.saturating_sub(TMDB_DAY_ENDS) / DAY..=now / DAY {
@@ -185,7 +185,9 @@ impl Handler {
                     let query = format!("{days}&page={page}");
                     let read: TmdbPage = self.feed_page(upstream, path, &query).await?;
                     for change in read.results {
-                        changes.titles.insert(key(change.id), now);
+                        for ask in asks(change.id) {
+                            changes.titles.insert(ask.key().as_str().to_owned(), now);
+                        }
                     }
                     self.drop_batch(&mut changes, BATCH).await?;
                     if page >= read.total_pages {

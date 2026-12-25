@@ -25,13 +25,6 @@ name = "tmdb"
 base = "https://api.themoviedb.org/3"
 key_file = "/secrets/tmdb.token"   # TMDB's v4 read access token, not the short v3 key
 attach = { mode = "bearer" }
-paths = [
-  { prefix = "/search/movie", query = ["query", "year"], search = true },
-  { prefix = "/search/tv", query = ["query", "first_air_date_year"], search = true },
-  { prefix = "/movie/", query = ["append_to_response"], values = { append_to_response = ["release_dates", "external_ids", "alternative_titles", "keywords", "translations"] } },
-  { prefix = "/tv/", query = ["append_to_response"], values = { append_to_response = ["external_ids", "alternative_titles", "keywords", "translations", "season/*"] } },
-  { prefix = "/find/", query = ["external_source"], values = { external_source = ["imdb_id", "tvdb_id"] } },
-]
 calls_per_second = 20.0
 burst = 20
 timeout_secs = 10
@@ -44,11 +37,6 @@ name = "tvdb"
 base = "https://api4.thetvdb.com/v4"
 key_file = "/secrets/tvdb.key"
 attach = { mode = "login", path = "/login" }
-paths = [
-  { prefix = "/search", query = ["query", "type", "year"], values = { type = ["series"] }, search = true },
-  { prefix = "/search/remoteid/" },
-  { prefix = "/series/", query = ["meta", "short", "page"], values = { meta = ["translations"], short = ["true"] } },
-]
 calls_per_second = 10.0
 burst = 10
 attribution = "Metadata provided by TheTVDB."

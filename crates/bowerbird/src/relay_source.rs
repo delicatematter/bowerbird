@@ -910,7 +910,7 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     for failed in [&searched, &looked] {
         assert!(!failed.contains("NotFound"), "{failed}");
         assert!(!failed.contains("name and year"), "{failed}");
-        let said = format!("{host} does not serve TMDB");
+        let said = format!("{host} does not serve /");
         assert!(failed.contains(&said), "{failed}");
     }
     assert!(!refusing.seen().is_empty(), "the relay was asked");
@@ -919,7 +919,7 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     assert_eq!(warnings[0]["metadata_source"], "relay");
     let message = warnings[0]["message"].as_str().unwrap_or_default();
     assert!(message.contains(host), "{message}");
-    assert!(message.contains("does not serve TMDB"), "{message}");
+    assert!(message.contains("does not serve /"), "{message}");
 
     let own = json!({"secrets": {"tmdb.api_key": OWN_TMDB_KEY},
         "values": {"tmdb.api_key": "tmdb.api_key"}});

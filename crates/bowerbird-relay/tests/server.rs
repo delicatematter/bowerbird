@@ -8,7 +8,7 @@ use std::time::Duration;
 use bowerbird_relay::config::{Startup, Tls};
 use bowerbird_relay::connections;
 use bowerbird_relay::{Deps, Handler, server, tls};
-use common::{Captured, Options, Setup, TempDir, clock, fixture_bytes};
+use common::{Captured, Options, Setup, TempDir, clock};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -32,7 +32,7 @@ async fn a_stop_finishes_the_answer_in_flight_and_takes_no_new_connection() {
     let setup = Setup::new(Options::default()).await;
     setup
         .tmdb
-        .route("/3/movie/9100001", 200, "movie.json")
+        .route("/3/movie/9200001", 200, "tmdb-movie.json")
         .await;
     let gate = setup.tmdb.hold();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -49,7 +49,7 @@ async fn a_stop_finishes_the_answer_in_flight_and_takes_no_new_connection() {
 
     let in_flight = tokio::spawn(
         common::client()
-            .get(format!("http://{addr}/tmdb/movie/9100001"))
+            .get(format!("http://{addr}/film/tmdb/9200001"))
             .send(),
     );
     setup.tmdb.arrived().await;
@@ -66,11 +66,8 @@ async fn a_stop_finishes_the_answer_in_flight_and_takes_no_new_connection() {
     gate.add_permits(1);
     let got = in_flight.await.unwrap().unwrap();
     assert_eq!(got.status(), 200, "the answer in flight is sent");
-    assert_eq!(
-        got.bytes().await.unwrap(),
-        fixture_bytes("movie.json").await,
-        "whole"
-    );
+    let film = bowerbird_upstream::relay::decode(&got.bytes().await.unwrap()).unwrap();
+    assert_eq!(film.name, "The Lighthouse Keeper", "whole");
     (&mut serving).await.unwrap();
 }
 

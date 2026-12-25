@@ -1,5 +1,5 @@
-//! A cache relay in front of TMDB and TheTVDB. It answers in one format of its own and stores
-//! those answers; the older pass-through paths go byte for byte.
+//! A cache relay in front of TMDB and TheTVDB. Every answer is in one format of its own, and
+//! those answers are what it stores.
 
 pub mod about;
 pub mod clock;

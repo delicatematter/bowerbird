@@ -6,31 +6,19 @@ use crate::common;
 
 use std::time::Duration;
 
-use common::{Options, Setup, TestRelay, clock, gzip_bytes, send};
+use common::{Options, Setup, TestRelay, clock, send};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpSocket, TcpStream};
 
 const UNSENT: &str = "relay_unsent_bytes";
 
-/// Bytes gzip cannot shrink, from a fixed xorshift seed.
-fn noise(len: usize) -> Vec<u8> {
-    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
-    (0..len)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state.to_le_bytes()[0]
-        })
-        .collect()
-}
-
-/// A route whose answer, taken as gzip, is about `len` bytes.
-async fn big(setup: &Setup, len: usize) -> u64 {
-    let body = gzip_bytes(&noise(len));
-    let size = u64::try_from(body.len()).unwrap();
-    setup.tmdb.labelled_gzip_route("/3/movie/1", body).await;
-    size
+/// Film 1 answers `len` characters that gzip hardly shrinks: the size of its answer, now stored.
+async fn big(setup: &Setup, relay: &TestRelay, len: usize) -> u64 {
+    let film = common::long_film(len);
+    setup.tmdb.body_route("/3/movie/1", film).await;
+    let got = send(gzip(relay)).await;
+    assert_eq!(got.status, 200, "the film is built");
+    u64::try_from(got.body.len()).unwrap()
 }
 
 /// Asks for the big answer with a tiny receive window and never reads.
@@ -39,7 +27,7 @@ async fn stalled(relay: &TestRelay) -> TcpStream {
     socket.set_recv_buffer_size(4096).unwrap();
     let mut stream = socket.connect(relay.addr).await.unwrap();
     stream
-        .write_all(b"GET /tmdb/movie/1 HTTP/1.1\r\nhost: relay\r\nuser-agent: bowerbird/1.0.0\r\naccept-encoding: gzip\r\n\r\n")
+        .write_all(b"GET /film/tmdb/1 HTTP/1.1\r\nhost: relay\r\nuser-agent: bowerbird/1.0.0\r\naccept-encoding: gzip\r\n\r\n")
         .await
         .unwrap();
     stream
@@ -58,9 +46,9 @@ async fn until_held(relay: &TestRelay, bytes: u64) {
 #[tokio::test]
 async fn an_answer_not_read_by_its_deadline_is_cut_and_its_memory_freed() {
     let setup = Setup::new(Options::default()).await;
-    let size = big(&setup, 4 << 20).await;
     let clock = clock();
     let relay = setup.relay(clock.clone()).await;
+    let size = big(&setup, &relay, 4 << 20).await;
 
     let mut reader = stalled(&relay).await;
     until_held(&relay, size).await;
@@ -102,9 +90,9 @@ async fn unread_answers_together_stay_under_their_bound() {
         ..Options::default()
     })
     .await;
-    let size = big(&setup, 4 << 20).await;
     let clock = clock();
     let relay = setup.relay(clock.clone()).await;
+    let size = big(&setup, &relay, 4 << 20).await;
     let fit = (320 << 20) / size;
 
     let mut held = Vec::new();
@@ -132,6 +120,6 @@ async fn unread_answers_together_stay_under_their_bound() {
 
 fn gzip(relay: &TestRelay) -> reqwest::RequestBuilder {
     common::client()
-        .get(relay.url("/tmdb/movie/1"))
+        .get(relay.url("/film/tmdb/1"))
         .header("accept-encoding", "gzip")
 }

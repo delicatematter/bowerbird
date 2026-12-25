@@ -16,7 +16,6 @@ async fn every_refusal_and_error_answer_is_no_store() {
         ..Options::default()
     })
     .await;
-    setup.tmdb.route("/3/movie/1", 404, "movie.json").await;
     setup
         .tmdb
         .body_route("/3/movie/2", vec![b' '; 2 << 10])
@@ -27,31 +26,28 @@ async fn every_refusal_and_error_answer_is_no_store() {
         .await;
     setup
         .tmdb
-        .route("/3/search/movie", 200, "search.json")
+        .route("/3/search/movie", 200, "tmdb-search-movie.json")
         .await;
     let relay = setup.relay(clock()).await;
     let bare = reqwest::Client::builder().no_gzip().build().unwrap();
 
     let answers = [
         ("unknown_path", relay.get("/nowhere/1").await),
-        ("query", relay.get("/tmdb/movie/1?nope=1").await),
+        ("query", relay.get("/film/tmdb/1?nope=1").await),
         (
             "method",
-            send(common::client().post(relay.url("/tmdb/movie/1"))).await,
+            send(common::client().post(relay.url("/film/tmdb/1"))).await,
         ),
         (
             "client_too_old",
-            send(bare.get(relay.url("/tmdb/movie/1"))).await,
+            send(bare.get(relay.url("/film/tmdb/1"))).await,
         ),
-        ("an upstream 404", relay.get("/tmdb/movie/1").await),
-        ("too_large", relay.get("/tmdb/movie/2").await),
-        ("upstream_error", relay.get("/tmdb/movie/3").await),
-        ("search", relay.get("/tmdb/search/movie?query=a").await),
-        (
-            "search_budget",
-            relay.get("/tmdb/search/movie?query=b").await,
-        ),
-        ("upstream_budget", relay.get("/tmdb/movie/4").await),
+        ("not_found", relay.get("/film/tmdb/1").await),
+        ("too_large", relay.get("/film/tmdb/2").await),
+        ("upstream_error", relay.get("/film/tmdb/3").await),
+        ("search", relay.get("/search/film?q=a").await),
+        ("search_budget", relay.get("/search/film?q=b").await),
+        ("upstream_budget", relay.get("/film/tmdb/4").await),
     ];
 
     let statuses: Vec<(&str, u16)> = answers.iter().map(|(w, g)| (*w, g.status)).collect();
@@ -62,7 +58,7 @@ async fn every_refusal_and_error_answer_is_no_store() {
             ("query", 404),
             ("method", 405),
             ("client_too_old", 426),
-            ("an upstream 404", 404),
+            ("not_found", 404),
             ("too_large", 502),
             ("upstream_error", 502),
             ("search", 200),

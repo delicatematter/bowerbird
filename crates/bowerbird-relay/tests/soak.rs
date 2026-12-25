@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_relay::clock::Clock as _;
-use common::{Options, Setup, TestRelay, clock, fixture_bytes, gzip_bytes};
+use common::{Options, Setup, TestRelay, clock, fixture_bytes, gzip_bytes, noise};
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::{TcpSocket, TcpStream};
 use tokio::sync::Semaphore;
@@ -35,16 +35,6 @@ async fn start(setup: &Setup) -> TestRelay {
     setup.relay(clock()).await
 }
 
-/// Movie ids `0..count`, each answering `movie.json`.
-async fn movies(setup: &Setup, count: usize) {
-    for n in 0..count {
-        setup
-            .tmdb
-            .route(&format!("/3/movie/{n}"), 200, "movie.json")
-            .await;
-    }
-}
-
 /// Film ids `0..count`, each answering `tmdb-movie.json`.
 async fn films(setup: &Setup, count: usize) {
     for n in 0..count {
@@ -59,25 +49,9 @@ async fn fire(
     requests: Vec<String>,
     concurrency: usize,
 ) -> BTreeMap<u16, usize> {
-    fire_with(
-        relay,
-        requests,
-        concurrency,
-        reqwest::header::HeaderMap::new(),
-    )
-    .await
-}
-
-async fn fire_with(
-    relay: &TestRelay,
-    requests: Vec<String>,
-    concurrency: usize,
-    headers: reqwest::header::HeaderMap,
-) -> BTreeMap<u16, usize> {
     let client = reqwest::Client::builder()
         .no_gzip()
         .user_agent(common::AGENT)
-        .default_headers(headers)
         .build()
         .unwrap();
     let gate = Arc::new(Semaphore::new(concurrency));
@@ -158,7 +132,7 @@ async fn an_unfinished_head_is_closed_at_its_deadline() {
     for _ in 0..heads {
         let mut sender = TcpStream::connect(relay.addr).await.unwrap();
         sender
-            .write_all(b"GET /tmdb/movie/2 HTTP/1.1\r\nuser-agent: bowerbird/1.0.0\r\nho")
+            .write_all(b"GET /film/tmdb/2 HTTP/1.1\r\nuser-agent: bowerbird/1.0.0\r\nho")
             .await
             .unwrap();
         held.push(sender);
@@ -228,19 +202,17 @@ async fn a_search_flood_leaves_lookups_their_budget() {
         ..Options::default()
     })
     .await;
-    movies(&setup, refreshes).await;
+    films(&setup, refreshes).await;
     setup
         .tmdb
-        .route("/3/search/movie", 200, "search.json")
+        .route("/3/search/movie", 200, "tmdb-search-movie.json")
         .await;
     let relay = start(&setup).await;
 
     // A random query misses the cache every time.
-    let searches = (0..flood)
-        .map(|i| format!("/tmdb/search/movie?query=r{i}"))
-        .collect();
+    let searches = (0..flood).map(|i| format!("/search/film?q=r{i}")).collect();
     let flooded = fire(&relay, searches, CONCURRENCY).await;
-    let lookups = (0..refreshes).map(|i| format!("/tmdb/movie/{i}")).collect();
+    let lookups = (0..refreshes).map(|i| format!("/film/tmdb/{i}")).collect();
     let refreshed = fire(&relay, lookups, CONCURRENCY).await;
     let mut statuses = flooded.clone();
     for (code, n) in &refreshed {
@@ -267,11 +239,11 @@ async fn many_clients_stop_at_the_upstream_budget() {
         ..Options::default()
     })
     .await;
-    movies(&setup, clients * 10).await;
+    films(&setup, clients * 10).await;
     let relay = start(&setup).await;
 
     let requests = (0..clients * 10)
-        .map(|i| format!("/tmdb/movie/{i}"))
+        .map(|i| format!("/film/tmdb/{i}"))
         .collect();
     let statuses = fire(&relay, requests, CONCURRENCY).await;
     let report = Report::new(
@@ -338,53 +310,41 @@ async fn varying_the_query_does_not_bust_the_cache() {
     assert_eq!(fresh.status(503), n - 4, "search share spent");
 }
 
-/// Bytes gzip cannot shrink, from a fixed xorshift seed.
-fn noise(len: usize) -> Vec<u8> {
-    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
-    (0..len)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state.to_le_bytes()[0]
-        })
-        .collect()
-}
-
 #[tokio::test]
 async fn slow_readers_hold_memory_up_to_the_bound_and_are_cut() {
-    // max_body_bytes of 5 MiB: a bound of 64 × 5 MiB, so 79 answers of 4 MB fit. Not scaled:
-    // past the bound every reader is refused alike.
-    let readers = 85;
+    // max_body_bytes of 5 MiB: a bound of 64 × 5 MiB. Not scaled: past the bound every reader
+    // is refused alike.
     let setup = Setup::new(Options {
         max_body_bytes: 5 << 20,
         ..Options::default()
     })
     .await;
-    let big = gzip_bytes(&noise(4 << 20));
-    let big_len = u64::try_from(big.len()).unwrap();
-    setup.tmdb.labelled_gzip_route("/3/movie/1", big).await;
-    setup.tmdb.route("/3/movie/2", 200, "movie.json").await;
+    let film = common::long_film(4 << 20);
+    setup.tmdb.body_route("/3/movie/1", film).await;
+    setup.tmdb.route("/3/movie/2", 200, "tmdb-movie.json").await;
     let clock = clock();
     let relay = setup.relay(clock.clone()).await;
+    let big = relay.get_gzip("/film/tmdb/1").await;
+    let big_len = u64::try_from(big.body.len()).unwrap();
     let fit = (320 << 20) / big_len;
+    let over = 6;
+    let readers = fit + over;
 
     let mut held = Vec::new();
     for _ in 0..readers {
-        // Asks for 4 MB with a 4 KB window and never reads it.
+        // Asks for 3 MB with a 4 KB window and never reads it.
         let socket = TcpSocket::new_v4().unwrap();
         socket.set_recv_buffer_size(4096).unwrap();
         let mut reader = socket.connect(relay.addr).await.unwrap();
         reader
             .write_all(
-                b"GET /tmdb/movie/1 HTTP/1.1\r\nhost: relay\r\nuser-agent: bowerbird/1.0.0\r\naccept-encoding: gzip\r\n\r\n",
+                b"GET /film/tmdb/1 HTTP/1.1\r\nhost: relay\r\nuser-agent: bowerbird/1.0.0\r\naccept-encoding: gzip\r\n\r\n",
             )
             .await
             .unwrap();
         held.push(reader);
     }
     let refused = r#"relay_refusals_total{upstream="tmdb",reason="unread_answers"}"#;
-    let over = u64::try_from(readers).unwrap() - fit;
     // Bounded, so a bug fails the asserts below instead of hanging.
     for _ in 0..100_000 {
         if relay.metric(UNSENT).await >= fit * big_len && relay.metric(refused).await >= over {
@@ -395,7 +355,7 @@ async fn slow_readers_hold_memory_up_to_the_bound_and_are_cut() {
     let unsent = relay.metric(UNSENT).await;
     let others = fire(
         &relay,
-        vec!["/tmdb/movie/2".to_owned(), "/health".to_owned()],
+        vec!["/film/tmdb/2".to_owned(), "/health".to_owned()],
         2,
     )
     .await;
@@ -438,12 +398,8 @@ async fn oversized_answers_are_refused_within_the_budget() {
         .await;
     let relay = start(&setup).await;
 
-    let requests = vec!["/tmdb/movie/1".to_owned(); n];
-    // Gzip passes through untouched, so the upstream-side size checks are what refuse it, not
-    // the relay's own gunzip for a client that cannot take gzip.
-    let mut gzip = reqwest::header::HeaderMap::new();
-    gzip.insert("accept-encoding", "gzip".parse().unwrap());
-    let statuses = fire_with(&relay, requests, CONCURRENCY, gzip).await;
+    let requests = vec!["/film/tmdb/1".to_owned(); n];
+    let statuses = fire(&relay, requests, CONCURRENCY).await;
     let report = Report::new("oversized answers", &relay, setup.tmdb.calls(), statuses).await;
     report.print();
 
@@ -696,7 +652,7 @@ async fn a_long_build_leaves_lookups_their_budget() {
 
     let show = relay.get("/show/tvdb/82000").await;
     // At once, on the frozen clock: what the build left.
-    let lookups = (1..=4).map(|n| format!("/tvdb/series/{n}")).collect();
+    let lookups = (1..=4).map(|n| format!("/show/tvdb/{n}")).collect();
     let looked = fire(&relay, lookups, 4).await;
     let statuses = merged(looked.clone(), [(show.status, 1)].into());
     let report = Report::new(
@@ -788,40 +744,4 @@ async fn long_builds_at_once_take_turns_and_keep_their_pages() {
     assert_eq!(first.get(&200), Some(&3), "three in turn");
     assert_eq!(again.get(&200), Some(&4), "the fourth went on");
     assert_eq!(report.upstream_calls, 4 * 41, "no page fetched twice");
-}
-
-#[tokio::test]
-async fn a_film_search_flood_draws_on_the_search_share() {
-    let flood = 500 * scale();
-    let setup = Setup::new(Options {
-        tmdb_burst: 40,
-        ..Options::default()
-    })
-    .await;
-    setup
-        .tmdb
-        .route("/3/search/movie", 200, "tmdb-search-movie.json")
-        .await;
-    setup
-        .tmdb
-        .route("/3/movie/9200001", 200, "tmdb-movie.json")
-        .await;
-    let relay = start(&setup).await;
-
-    // A burst of 40 gives searches 10; the frozen clock refills nothing.
-    let searches = (0..flood).map(|i| format!("/search/film?q=r{i}")).collect();
-    let flooded = fire(&relay, searches, CONCURRENCY).await;
-    let film = relay.get("/film/tmdb/9200001").await;
-    let report = Report::new(
-        "film search flood",
-        &relay,
-        setup.tmdb.calls(),
-        flooded.clone(),
-    )
-    .await;
-    report.print();
-
-    assert_eq!(flooded.get(&200), Some(&10), "the search share");
-    assert_eq!(flooded.get(&503), Some(&(flood - 10)), "the rest refused");
-    assert_eq!(film.status, 200, "a film still has the budget");
 }

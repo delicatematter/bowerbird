@@ -131,8 +131,8 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 
 ## The relay as a source
 
-### `relay` reuses the TMDB and TheTVDB clients
-**Chose:** `Relay` holds a TMDB and a TheTVDB client pointed at the one address in `metadata.relay_url`, with no key and no sign-in. The default address is `PROJECT_RELAY`.
+### `relay` has one client and one address
+**Chose:** `Relay` asks the one address in `metadata.relay_url` through `RelayFormat`, with no key and no sign-in. The default address is `PROJECT_RELAY`.
 - When the relay refuses or does not answer, the own key for that Kind is asked if it is set: TMDB for films, TheTVDB for shows. With no key, the refusal stands.
 - The address has its own Rate limit and one `relay` File cache. A failed connection pauses nothing.
 - An empty address makes `relay` unusable, like TMDB without a key.
@@ -141,11 +141,11 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Because:** a person either uses the default relay, runs their own, or goes direct with their own keys. One address covers all three. TheTVDB as the fallback keeps the episode numbers the relay gave.
 **Revisit if:** a relay that hangs makes every lookup wait for its timeout.
 
-### The relay's own paths are asked where its `/about` lists them
-**Chose:** `RelayFormat` asks the relay's own paths for films when `/about` lists every one of them for films, and likewise for shows. Otherwise the pass-through clients ask. An id no own path takes, and a TheTVDB slug, always pass through. An answer that does not decode is `unavailable` and never cached.
-**Over:** a setting or a version check that picks the format; one switch for both Kinds.
-**Because:** the document says what the relay serves now, and it can change. A relay without TheTVDB still serves films its own way. An own path turns a show's several calls into one.
-**Revisit if:** the relay drops the pass-through paths, or serves slugs itself.
+### A relay is asked only in its own format
+**Chose:** `RelayFormat` asks for every search, film, show, TheTVDB slug and TMDB list of a show's specials. A path `/about` does not list is refused with no call, and the own key answers if set. An answer that does not decode is `unavailable` and never cached.
+**Over:** the TMDB and TheTVDB clients pointed at the relay; a version check that picks the paths.
+**Because:** the relay reads each source once for everyone, and a show's several calls become one. A relay without TheTVDB still serves films.
+**Revisit if:** old relays must be supported.
 
 ### `/about` is kept in the File cache; its pace in memory
 **Chose:** `/about` is fetched outside the Rate limit and kept in the File cache. When the relay does not answer, the kept copy holds. The day's count and a "too old" refusal (426) stay in memory.

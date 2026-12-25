@@ -169,10 +169,7 @@ async fn a_tvdb_link_by_slug_finds_its_show_by_its_id_never_by_name() {
     assert_eq!(only(&found)["title"]["ids"]["tvdb_id"], 900001);
     assert_eq!(only(&found)["title"]["parts"], json!([]));
     let asked = asked(&relay);
-    assert!(
-        asked[0].contains("/tvdb/series/slug/harbor-lights"),
-        "{asked:?}"
-    );
+    assert!(asked[0].contains(" /show/slug/harbor-lights"), "{asked:?}");
     assert!(
         (asked[1..].iter())
             .all(|request| request.contains("900001") && !request.contains("search")),
@@ -227,8 +224,5 @@ async fn a_held_show_is_found_by_its_slug_with_one_call() {
     assert_eq!(only(&found)["known"]["want_id"], added["id"], "{found}");
     let asked = asked(&relay);
     assert_eq!(asked.len(), 1, "{asked:?}");
-    assert!(
-        asked[0].contains("/tvdb/series/slug/harbor-lights"),
-        "{asked:?}"
-    );
+    assert!(asked[0].contains(" /show/slug/harbor-lights"), "{asked:?}");
 }

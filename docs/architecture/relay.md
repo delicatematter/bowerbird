@@ -20,7 +20,7 @@ There is one container, because the budgets toward the sources live in its memor
 **Revisit if:** the Worker ever needs a second name.
 
 ### Answers vary on `User-Agent`
-**Chose:** `Vary: accept-encoding, user-agent` on every upstream and own-format answer.
+**Chose:** `Vary: accept-encoding, user-agent` on every answer.
 **Over:** a version check in the Worker.
 **Because:** Workers Cache keys on the path and query. Without this, a copy fetched by a current Bowerbird would reach one below `min_version`, which should get a 426. Bowerbird's `User-Agent` is fixed per version, so the cost is one edge copy per version.
 **Revisit if:** Bowerbird's `User-Agent` gains a part that differs per install.
@@ -38,10 +38,10 @@ There is one container, because the budgets toward the sources live in its memor
 **Because:** the container loses its disk when it sleeps, at a deploy and at a new key. SQLite outlives all three. Cloudflare counts rows written, so a write per read would spend that allowance on traffic.
 **Revisit if:** the rows near the 10 GB a Durable Object may hold.
 
-### Only answers in the relay's own format are stored
-**Chose:** one gzipped row per film, show, search or outside id. A source's own pages are never stored. A pass-through answer is kept by the edge alone, for 24 hours. The pages of a show too long for one request wait in memory for 5 minutes.
-**Over:** the source's pages, mapped again at each read.
-**Because:** a show is many pages at its source and one small row here. Bowerbird asks for a pass-through answer only where the own format has none.
+### Every answer is in the relay's own format
+**Chose:** one gzipped row per film, show, search, outside id or slug. A source's own pages are never sent or stored. The pages of a show too long for one request wait in memory for 5 minutes.
+**Over:** the source's pages, mapped again at each read; forwarding a source's calls as they are.
+**Because:** a show is many pages at its source and one small row here. One format means one thing to read, store and purge.
 **Revisit if:** the format gains a field that stored rows must have before they end.
 
 ### Each kind of answer has one lifetime, set when it is written
@@ -52,7 +52,7 @@ There is one container, because the budgets toward the sources live in its memor
 | A film or show first out more than 30 days ago | 180 days |
 | A newer or upcoming one, or one with no date | 30 days |
 | A search | 24 hours |
-| Which film or show an IMDb or TMDB id names | 7 days |
+| Which film or show an outside id or a slug names | 7 days |
 | Not found, or an error the source answered | 5 minutes, in the container's memory |
 
 `Cache-Control` gives the time the row has left, so an edge copy ends with its row. There is no old answer to fall back on: when a source fails and no row is left, the request is refused.

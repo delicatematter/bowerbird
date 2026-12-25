@@ -9,7 +9,6 @@ license.workspace = true
 [dependencies]
 axum.workspace = true
 bowerbird-core.workspace = true
-bowerbird-upstream.workspace = true
 futures.workspace = true
 getrandom.workspace = true
 jiff.workspace = true

@@ -1,8 +1,9 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use crate::names::UpstreamName;
 use bowerbird_upstream::metadata_types::build::Version;
@@ -21,8 +22,6 @@ pub enum StartupError {
     Duplicate(String),
     #[error("upstream {0}: base must start with http:// or https://")]
     Base(String),
-    #[error("upstream {0}: path {1:?} must start with /")]
-    Path(String, String),
     #[error("upstream {0}: calls_per_second must be a number above 0")]
     Rate(String),
     #[error("listen and metrics_listen must differ: /metrics stays off the public address")]
@@ -87,24 +86,6 @@ pub struct Tls {
     pub key_file: PathBuf,
 }
 
-/// An allowed path prefix and the query it may carry. The longest matching prefix decides.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PathRule {
-    pub prefix: String,
-    /// Allowed parameter names. Any other is 404.
-    #[serde(default)]
-    pub query: Vec<String>,
-    /// Allowed values for some of them: each comma-separated item must be listed.
-    /// An item ending in `*` takes digits in its place: `season/*`.
-    #[serde(default)]
-    pub values: BTreeMap<String, Vec<String>>,
-    /// Free-text searches: a random query misses the cache every time, so they draw on a
-    /// share of the upstream budget of their own.
-    #[serde(default)]
-    pub search: bool,
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpstreamConfig {
@@ -117,10 +98,9 @@ pub struct UpstreamConfig {
     /// reports.
     pub key_file: PathBuf,
     pub attach: Attach,
-    /// A prefix matches itself and paths under it.
-    pub paths: Vec<PathRule>,
-    /// This and the next do nothing: an answer's kind sets its lifetime. A config written for an
-    /// older relay still starts.
+    /// This and the next two do nothing: the relay's paths and lifetimes are built in. A config
+    /// written for an older relay still starts.
+    pub paths: Option<IgnoredAny>,
     pub lifetime_secs: Option<u64>,
     pub max_stale_secs: Option<u64>,
     pub calls_per_second: f64,
@@ -196,9 +176,6 @@ impl Startup {
             }
             if !(upstream.base.starts_with("http://") || upstream.base.starts_with("https://")) {
                 return Err(StartupError::Base(name.clone()));
-            }
-            if let Some(bad) = upstream.paths.iter().find(|p| !p.prefix.starts_with('/')) {
-                return Err(StartupError::Path(name.clone(), bad.prefix.clone()));
             }
             if !positive(upstream.calls_per_second) {
                 return Err(StartupError::Rate(name.clone()));
@@ -276,9 +253,6 @@ const KEYS: &[&str] = &[
     "path",
     "pin_file",
     "paths",
-    "prefix",
-    "query",
-    "values",
     "lifetime_secs",
     "max_stale_secs",
     "calls_per_second",
@@ -341,13 +315,13 @@ mod tests {
 
     #[test]
     fn a_config_for_an_older_relay_still_starts() {
-        let upstream = "[[upstream]]\nname = \"u\"\nbase = \"https://example.org\"\nkey_file = \"/k\"\nattach = { mode = \"bearer\" }\npaths = []\ncalls_per_second = 1.0\n";
-        let older = "lifetime_secs = 86400\nmax_stale_secs = 604800\n";
+        let upstream = "[[upstream]]\nname = \"u\"\nbase = \"https://example.org\"\nkey_file = \"/k\"\nattach = { mode = \"bearer\" }\ncalls_per_second = 1.0\n";
+        let older = "paths = [{ prefix = \"/a/\", query = [\"b\"] }]\nlifetime_secs = 86400\nmax_stale_secs = 604800\n";
         Startup::from_toml(&with(&format!("{upstream}{older}"))).unwrap();
     }
 
-    /// The hosted config is a second file only because Cloudflare mounts nothing: its path
-    /// rules, budgets and credits must not drift from the example's.
+    /// The hosted config is a second file only because Cloudflare mounts nothing: its
+    /// budgets and credits must not drift from the example's.
     #[test]
     fn the_hosted_config_takes_the_examples_upstreams() {
         let hosted_text = include_str!("../../../deploy/relay/cloudflare.toml");
@@ -433,7 +407,7 @@ mod tests {
 
     #[test]
     fn a_zero_that_would_stop_the_relay_is_refused() {
-        let upstream = "[[upstream]]\nname = \"u\"\nbase = \"https://example.org\"\nkey_file = \"/k\"\nattach = { mode = \"bearer\" }\npaths = []\ncalls_per_second = 1.0\n";
+        let upstream = "[[upstream]]\nname = \"u\"\nbase = \"https://example.org\"\nkey_file = \"/k\"\nattach = { mode = \"bearer\" }\ncalls_per_second = 1.0\n";
         for (extra, key) in [
             ("request_timeout_secs = 0", "request_timeout_secs"),
             ("max_body_bytes = 0", "max_body_bytes"),

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
-use crate::config::{Pace, PathRule, Startup};
+use crate::config::{Pace, Startup};
 use crate::metrics::Counters;
 use crate::relay::titles::{FILMS, SHOWS, paths};
 use crate::store::Position;
@@ -35,29 +35,19 @@ struct Source<'a> {
     attribution: &'a str,
     terms: &'a str,
     link: &'a str,
-    /// The router's own rules, so a client cannot ask for what it would refuse: the
-    /// pass-through ones, under `/{name}`, then the relay's own paths, at the root. No
-    /// pass-through path is under an own prefix, so a released client, which reads every rule
-    /// as a pass-through one, decides as before.
-    paths: Vec<ServedPath<'a>>,
-    login: Option<&'a str>,
+    /// Every path read from this upstream, so a client asks for no other.
+    paths: Vec<ServedPath>,
 }
 
 #[derive(Serialize)]
-struct ServedPath<'a> {
-    prefix: &'a str,
-    query: Vec<&'a str>,
-    values: &'a BTreeMap<String, Vec<String>>,
-    /// `true` on the relay's own paths, called at its root; absent on a pass-through path,
-    /// called under `/{name}`. Absent, so a released client reads the old rules as before.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    root: bool,
+struct ServedPath {
+    prefix: &'static str,
+    /// The names its query may carry.
+    query: &'static [&'static str],
 }
 
 /// Set by `deploy/relay/release.sh`; a plain `cargo build` has none.
 pub const BUILD: Option<&str> = option_env!("BOWERBIRD_RELAY_BUILD");
-
-static NO_VALUES: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
 #[derive(Serialize)]
 struct Serves {
@@ -72,39 +62,11 @@ struct ServedPace {
     per_day: u64,
 }
 
-impl<'a> From<&'a PathRule> for ServedPath<'a> {
-    fn from(rule: &'a PathRule) -> Self {
-        // No `..`: a new field must be served here or named as kept back.
-        let PathRule {
-            prefix,
-            query,
-            values,
-            search: _,
-        } = rule;
-        Self {
-            prefix,
-            query: query.iter().map(String::as_str).collect(),
-            values,
-            root: false,
-        }
-    }
-}
-
-/// The relay's own paths an upstream serves.
-fn own<'a>(name: &'a str) -> impl Iterator<Item = ServedPath<'a>> + 'a {
+fn paths_of(name: &str) -> Vec<ServedPath> {
     paths()
-        .filter(move |(_, _, upstream)| *upstream == name)
-        .map(|(prefix, query, _)| ServedPath {
-            prefix,
-            query: query.to_vec(),
-            values: &NO_VALUES,
-            root: true,
-        })
-}
-
-/// One path rule as clients see it.
-pub fn served_path(rule: &PathRule) -> impl Serialize + '_ {
-    ServedPath::from(rule)
+        .filter(|(_, _, upstream)| *upstream == name)
+        .map(|(prefix, query, _)| ServedPath { prefix, query })
+        .collect()
 }
 
 impl From<&Pace> for ServedPace {
@@ -141,13 +103,7 @@ impl<'a> Document<'a> {
                     attribution: &u.about.attribution,
                     terms: &u.about.terms,
                     link: &u.about.link,
-                    paths: u
-                        .paths()
-                        .iter()
-                        .map(ServedPath::from)
-                        .chain(own(u.name.as_str()))
-                        .collect(),
-                    login: u.login_path(),
+                    paths: paths_of(u.name.as_str()),
                 })
                 .collect(),
             pace: ServedPace::from(&config.pace),

@@ -379,6 +379,31 @@ pub async fn tvdb_show(tvdb: &StandIn) {
         .await;
 }
 
+/// Bytes gzip cannot shrink, from a fixed xorshift seed.
+pub fn noise(len: usize) -> Vec<u8> {
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
+
+/// A film whose answer is about three quarters of `len` as gzip.
+pub fn long_film(len: usize) -> Vec<u8> {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let overview: String = noise(len)
+        .into_iter()
+        .map(|byte| char::from(LETTERS[usize::from(byte % 64)]))
+        .collect();
+    serde_json::json!({"id": 1, "title": "Keeper", "overview": overview})
+        .to_string()
+        .into_bytes()
+}
+
 pub fn gzip_bytes(plain: &[u8]) -> Vec<u8> {
     use std::io::Write as _;
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -506,11 +531,6 @@ name = "tmdb"
 base = "http://{tmdb}/3"
 key_file = "{dir}/tmdb.key"
 attach = {{ mode = "bearer" }}
-paths = [
-  {{ prefix = "/movie/", query = ["append_to_response"], values = {{ append_to_response = ["release_dates", "external_ids", "alternative_titles", "keywords", "translations"] }} }},
-  {{ prefix = "/search/movie", query = ["query", "year"], search = true }},
-  {{ prefix = "/find/", query = ["external_source"], values = {{ external_source = ["imdb_id", "tvdb_id"] }} }},
-]
 calls_per_second = {tmdb_rate:?}
 burst = {tmdb_burst}
 attribution = "This product uses the TMDB API but is not endorsed or certified by TMDB."
@@ -523,10 +543,6 @@ enabled = {tvdb_enabled}
 base = "http://{tvdb}/v4"
 key_file = "{dir}/tvdb.key"
 attach = {{ mode = "login", path = "/login", pin_file = "{dir}/tvdb.pin" }}
-paths = [
-  {{ prefix = "/series/", query = ["meta", "short", "page"] }},
-  {{ prefix = "/search", query = ["query", "type", "year"], search = true }},
-]
 calls_per_second = {tvdb_rate:?}
 attribution = "Metadata provided by TheTVDB."
 terms = "https://thetvdb.com/tos"

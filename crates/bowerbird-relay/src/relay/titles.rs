@@ -10,10 +10,13 @@ use std::time::Duration;
 use bowerbird_upstream::metadata_types::date;
 use bowerbird_upstream::metadata_types::metadata::TitleMetadata;
 use bowerbird_upstream::metadata_types::title::Kind;
-use bowerbird_upstream::relay::{self, OWN_FILM_PATHS, OWN_SHOW_PATHS};
-use bowerbird_upstream::tmdb::{self, FindResponse, Movie, SearchResponse};
+use bowerbird_upstream::relay::{self, FILM_PATHS, SHOW_PATHS, TMDB_SHOW_PATHS};
+use bowerbird_upstream::tmdb::{
+    self, FILM_APPENDS, FindResponse, Movie, SHOW_APPENDS, SearchResponse, Show,
+};
 use bowerbird_upstream::tvdb::{
-    Answer as Page, ByRemoteId, ENGLISH, Episode, EpisodePage, SearchResult, Series, season_type,
+    Answer as Page, ByRemoteId, ENGLISH, Episode, EpisodePage, SearchResult, Series, SeriesId,
+    season_type,
 };
 use hyper::StatusCode;
 use hyper::body::Bytes;
@@ -42,24 +45,26 @@ const ID_LIFETIME: u64 = 7 * DAY;
 /// shows have a few thousand.
 const MAX_PAGES: u32 = 40;
 
-pub const CONTENT_TYPE: &str = "application/json";
-
 /// How long the pages of a show that could not be built in time wait to be asked for again.
 /// Shorter than a feed run's overlap (`feeds::OVERLAP`), so no change to them is missed.
 const PAGES_LIFETIME: Duration = Duration::from_secs(300);
 /// What those pages may take in memory.
 const MAX_PAGE_BYTES: usize = 16 << 20;
 
-/// The upstream every show path reads: the mapping is TheTVDB's.
+/// The longest slug read; TheTVDB's own are far shorter.
+const MAX_SLUG: usize = 200;
+
+/// TheTVDB, which every `/show/` path reads.
 pub const SHOWS: &str = "tvdb";
-/// The upstream every film path reads.
+/// TMDB, which every `/film/` and `/tmdb-show/` path reads.
 pub const FILMS: &str = "tmdb";
 
 /// Every path `Ask::parse` takes, as `/about` rules: the prefix, its query names and the
 /// upstream that serves it.
 pub fn paths() -> impl Iterator<Item = (&'static str, &'static [&'static str], &'static str)> {
-    let films = OWN_FILM_PATHS.iter().map(|prefix| (*prefix, FILMS));
-    let shows = OWN_SHOW_PATHS.iter().map(|prefix| (*prefix, SHOWS));
+    let tmdb = FILM_PATHS.iter().chain(&TMDB_SHOW_PATHS);
+    let films = tmdb.map(|prefix| (*prefix, FILMS));
+    let shows = SHOW_PATHS.iter().map(|prefix| (*prefix, SHOWS));
     films.chain(shows).map(|(prefix, upstream)| {
         let query: &'static [&'static str] = match prefix.starts_with("/search/") {
             true => &["q", "year"],
@@ -73,23 +78,29 @@ pub fn paths() -> impl Iterator<Item = (&'static str, &'static [&'static str], &
 /// host and size Bowerbird uses with its own key.
 const TMDB_IMAGES: &str = "https://image.tmdb.org/t/p/w342";
 
-/// What a film record appends: the fields the mapping reads, in one call.
-const FILM_APPENDS: &str =
-    "append_to_response=release_dates,external_ids,alternative_titles,keywords,translations";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    SearchShow { q: String, year: Option<u32> },
+    SearchShow {
+        q: String,
+        year: Option<u32>,
+    },
     Show(ShowId),
-    SearchFilm { q: String, year: Option<u32> },
-    Film(FilmId),
+    SearchFilm {
+        q: String,
+        year: Option<u32>,
+    },
+    Film(AtTmdb),
+    /// The show as TMDB lists it.
+    TmdbShow(AtTmdb),
 }
 
+/// An id TMDB takes, for a film or a show.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FilmId {
+pub enum AtTmdb {
     Tmdb(u64),
     /// `tt` and digits.
     Imdb(String),
+    Tvdb(u64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +109,8 @@ pub enum ShowId {
     Tmdb(u64),
     /// `tt` and digits.
     Imdb(String),
+    /// From a TheTVDB link.
+    Slug(String),
 }
 
 impl Ask {
@@ -117,10 +130,13 @@ impl Ask {
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/film/") {
-            return Some((FILMS, film(id, query)));
+            return Some((FILMS, by_id(id, query, tmdb_takes).map(Self::Film)));
+        }
+        if let Some(id) = path.strip_prefix("/tmdb-show/") {
+            return Some((FILMS, by_id(id, query, tmdb_takes).map(Self::TmdbShow)));
         }
         let id = path.strip_prefix("/show/")?;
-        Some((SHOWS, show(id, query)))
+        Some((SHOWS, by_id(id, query, show_id).map(Self::Show)))
     }
 
     /// The path and query it is asked by, in one spelling. A Title's is also its cache tag.
@@ -129,36 +145,29 @@ impl Ask {
             let year = year.map(|y| format!("&year={y}")).unwrap_or_default();
             format!("{path}?q={}{year}", encode(q.as_bytes()))
         };
+        let taken = |kind, id: &AtTmdb| match id {
+            AtTmdb::Tmdb(id) => format!("/{kind}/tmdb/{id}"),
+            AtTmdb::Imdb(id) => format!("/{kind}/imdb/{id}"),
+            AtTmdb::Tvdb(id) => format!("/{kind}/tvdb/{id}"),
+        };
         CacheKey::own(match self {
             Self::SearchShow { q, year } => searched("/search/show", q, year),
             Self::SearchFilm { q, year } => searched("/search/film", q, year),
             Self::Show(ShowId::Tvdb(id)) => format!("/show/tvdb/{id}"),
             Self::Show(ShowId::Tmdb(id)) => format!("/show/tmdb/{id}"),
             Self::Show(ShowId::Imdb(id)) => format!("/show/imdb/{id}"),
-            Self::Film(FilmId::Tmdb(id)) => format!("/film/tmdb/{id}"),
-            Self::Film(FilmId::Imdb(id)) => format!("/film/imdb/{id}"),
+            Self::Show(ShowId::Slug(slug)) => format!("/show/slug/{slug}"),
+            Self::Film(id) => taken("film", id),
+            Self::TmdbShow(id) => taken("tmdb-show", id),
         })
     }
-}
-
-/// The tag of an answer passed through from `/movie/1`, `/tv/1` or `/series/1` and below.
-pub(super) fn passed_tag(upstream: &str, path: &str) -> Option<String> {
-    let mut parts = path.split('/').skip(1);
-    let (kind, id) = (parts.next()?, digits(parts.next()?)?.parse().ok()?);
-    let ask = match (upstream, kind) {
-        (FILMS, "movie") => Ask::Film(FilmId::Tmdb(id)),
-        (FILMS, "tv") => Ask::Show(ShowId::Tmdb(id)),
-        (SHOWS, "series") => Ask::Show(ShowId::Tvdb(id)),
-        _ => return None,
-    };
-    Some(ask.key().as_str().to_owned())
 }
 
 /// The key of the Title a result names.
 fn tag(title: &TitleMetadata) -> Option<String> {
     let ask = match title.kind.is_show() {
         true => Ask::Show(ShowId::Tvdb(title.ids.tvdb_id?)),
-        false => Ask::Film(FilmId::Tmdb(title.ids.tmdb_id?)),
+        false => Ask::Film(AtTmdb::Tmdb(title.ids.tmdb_id?)),
     };
     Some(ask.key().as_str().to_owned())
 }
@@ -204,37 +213,48 @@ fn imdb(id: &str) -> Option<String> {
         .map(|_| id.to_owned())
 }
 
-fn film(id: &str, query: &str) -> Result<Ask, Refused> {
-    let (source, id) = id
-        .split_once('/')
-        .ok_or_else(|| not_found("unknown_path"))?;
-    let found = match source {
-        "tmdb" => digits(id).and_then(|d| d.parse().ok()).map(FilmId::Tmdb),
-        "imdb" => imdb(id).map(FilmId::Imdb),
-        _ => None,
-    };
-    let found = found.ok_or_else(|| not_found("unknown_path"))?;
-    if !query.is_empty() {
-        return Err(not_found("query"));
-    }
-    Ok(Ask::Film(found))
+fn number(id: &str) -> Option<u64> {
+    digits(id)?.parse().ok()
 }
 
-fn show(id: &str, query: &str) -> Result<Ask, Refused> {
-    let (source, id) = id
-        .split_once('/')
-        .ok_or_else(|| not_found("unknown_path"))?;
-    let found = match source {
-        "tvdb" => digits(id).and_then(|d| d.parse().ok()).map(ShowId::Tvdb),
-        "tmdb" => digits(id).and_then(|d| d.parse().ok()).map(ShowId::Tmdb),
-        "imdb" => imdb(id).map(ShowId::Imdb),
+fn slug(slug: &str) -> Option<String> {
+    let fits = slug.len() <= MAX_SLUG
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && slug.bytes().any(|b| b != b'-');
+    fits.then(|| slug.to_owned())
+}
+
+fn tmdb_takes(source: &str, id: &str) -> Option<AtTmdb> {
+    match source {
+        "tmdb" => number(id).map(AtTmdb::Tmdb),
+        "imdb" => imdb(id).map(AtTmdb::Imdb),
+        "tvdb" => number(id).map(AtTmdb::Tvdb),
         _ => None,
-    };
-    let found = found.ok_or_else(|| not_found("unknown_path"))?;
+    }
+}
+
+fn show_id(source: &str, id: &str) -> Option<ShowId> {
+    match source {
+        "tvdb" => number(id).map(ShowId::Tvdb),
+        "tmdb" => number(id).map(ShowId::Tmdb),
+        "imdb" => imdb(id).map(ShowId::Imdb),
+        "slug" => slug(id).map(ShowId::Slug),
+        _ => None,
+    }
+}
+
+/// `path` is a source and its id: `tmdb/1`.
+fn by_id<T>(path: &str, query: &str, read: fn(&str, &str) -> Option<T>) -> Result<T, Refused> {
+    let found = path
+        .split_once('/')
+        .and_then(|(source, id)| read(source, id))
+        .ok_or_else(|| not_found("unknown_path"))?;
     if !query.is_empty() {
         return Err(not_found("query"));
     }
-    Ok(Ask::Show(found))
+    Ok(found)
 }
 
 enum Built {
@@ -248,9 +268,10 @@ enum Built {
 }
 
 impl Built {
-    fn film(title: TitleMetadata) -> Self {
+    /// TMDB's, whose feed names no season or episode.
+    fn tmdb(title: TitleMetadata) -> Self {
         Self::Title {
-            title: Box::new(title),
+            title: Box::new(with_poster_url(title)),
             seasons: Vec::new(),
             episodes: Vec::new(),
         }
@@ -404,7 +425,23 @@ impl Handler {
         let found = match ask {
             Ask::Show(ShowId::Tmdb(id)) => self.tvdb_id(build, upstream, &id.to_string()).await,
             Ask::Show(ShowId::Imdb(id)) => self.tvdb_id(build, upstream, id).await,
-            Ask::Film(FilmId::Imdb(id)) => self.tmdb_film_id(build, upstream, id).await,
+            Ask::Show(ShowId::Slug(slug)) => self.tvdb_id_of_slug(build, upstream, slug).await,
+            Ask::Film(AtTmdb::Imdb(id)) => {
+                let found = self.find(build, upstream, id, "imdb_id").await;
+                found.map(film_found)
+            }
+            Ask::Film(AtTmdb::Tvdb(id)) => {
+                let found = self.find(build, upstream, &id.to_string(), "tvdb_id").await;
+                found.map(film_found)
+            }
+            Ask::TmdbShow(AtTmdb::Imdb(id)) => {
+                let found = self.find(build, upstream, id, "imdb_id").await;
+                found.map(show_found)
+            }
+            Ask::TmdbShow(AtTmdb::Tvdb(id)) => {
+                let found = self.find(build, upstream, &id.to_string(), "tvdb_id").await;
+                found.map(show_found)
+            }
             _ => {
                 let built = match ask {
                     Ask::SearchShow { q, year } => {
@@ -414,9 +451,10 @@ impl Handler {
                         self.search_films(build, upstream, q, *year).await
                     }
                     Ask::Show(ShowId::Tvdb(id)) => self.show(build, upstream, *id).await,
-                    Ask::Film(FilmId::Tmdb(id)) => self.film(build, upstream, *id).await,
+                    Ask::Film(AtTmdb::Tmdb(id)) => self.film(build, upstream, *id).await,
+                    Ask::TmdbShow(AtTmdb::Tmdb(id)) => self.tmdb_show(build, upstream, *id).await,
                     // Matched above.
-                    Ask::Show(_) | Ask::Film(_) => Ok(None),
+                    Ask::Show(_) | Ask::Film(_) | Ask::TmdbShow(_) => Ok(None),
                 };
                 return match built {
                     Ok(Some(built)) => self.keep_built(key, build, built).await,
@@ -486,24 +524,35 @@ impl Handler {
             .map(|series| Ask::Show(ShowId::Tvdb(series.id))))
     }
 
-    async fn tmdb_film_id(
+    async fn tvdb_id_of_slug(
         &self,
         build: &mut Build,
         upstream: &Upstream,
-        imdb: &str,
+        slug: &str,
     ) -> Result<Option<Ask>, Failed> {
-        let found: Option<FindResponse> = self
-            .call(
-                build,
-                upstream,
-                &format!("/find/{imdb}"),
-                "external_source=imdb_id",
-                Call::Lookup,
-            )
-            .await?;
-        Ok(found
-            .and_then(|found| found.movie_results.into_iter().next())
-            .map(|film| Ask::Film(FilmId::Tmdb(film.id))))
+        let path = format!("/series/slug/{slug}");
+        let found: Option<Page<SeriesId>> =
+            self.call(build, upstream, &path, "", Call::Lookup).await?;
+        Ok(found.map(|page| Ask::Show(ShowId::Tvdb(page.data.id))))
+    }
+
+    /// What TMDB has under another source's id.
+    async fn find(
+        &self,
+        build: &mut Build,
+        upstream: &Upstream,
+        id: &str,
+        source: &str,
+    ) -> Result<Option<FindResponse>, Failed> {
+        let query = format!("external_source={source}");
+        self.call(
+            build,
+            upstream,
+            &format!("/find/{id}"),
+            &query,
+            Call::Lookup,
+        )
+        .await
     }
 
     async fn search_films(
@@ -538,11 +587,37 @@ impl Handler {
                 build,
                 upstream,
                 &format!("/movie/{id}"),
-                FILM_APPENDS,
+                &format!("append_to_response={FILM_APPENDS}"),
                 Call::Lookup,
             )
             .await?;
-        Ok(film.map(|film| Built::film(with_poster_url(film.into_metadata()))))
+        Ok(film.map(|film| Built::tmdb(film.into_metadata())))
+    }
+
+    /// The show as TMDB lists it: its record, then its seasons many to a call.
+    async fn tmdb_show(
+        &self,
+        build: &mut Build,
+        upstream: &Upstream,
+        id: u64,
+    ) -> Result<Option<Built>, Failed> {
+        let path = format!("/tv/{id}");
+        let query = |appends: &str| format!("append_to_response={appends}");
+        let show: Option<Show> = self
+            .call(build, upstream, &path, &query(SHOW_APPENDS), Call::Page)
+            .await?;
+        let Some(show) = show else {
+            return Ok(None);
+        };
+        let mut seasons = Vec::new();
+        for appends in show.season_appends() {
+            let appended: Option<HashMap<String, serde_json::Value>> = self
+                .call(build, upstream, &path, &query(&appends), Call::Page)
+                .await?;
+            let read = tmdb::appended_seasons(appended.unwrap_or_default(), &appends);
+            seasons.extend(read.map_err(|_| self.unread(upstream))?);
+        }
+        Ok(Some(Built::tmdb(show.into_metadata(Kind::Show, seasons))))
     }
 
     async fn search_shows(
@@ -719,13 +794,15 @@ impl Handler {
             .await
             .ok()
             .flatten();
-        parsed.ok_or_else(|| {
-            self.deps.log.line(&format!(
-                "upstream {}: an answer did not read as expected",
-                upstream.name
-            ));
-            bad_answer()
-        })
+        parsed.ok_or_else(|| self.unread(upstream))
+    }
+
+    fn unread(&self, upstream: &Upstream) -> Failed {
+        self.deps.log.line(&format!(
+            "upstream {}: an answer did not read as expected",
+            upstream.name
+        ));
+        bad_answer()
     }
 
     async fn keep_built(&self, key: &CacheKey, build: &Build, built: Built) -> Outcome {
@@ -768,10 +845,7 @@ impl Handler {
         let mut answer = Answer {
             how: How::Hit,
             status: 404,
-            content_type: Some(CONTENT_TYPE.to_owned()),
             gzip: false,
-            etag: None,
-            last_modified: None,
             body: Bytes::from_static(br#"{"error":"not_found"}"#),
             keep_until: None,
             tags: Vec::new(),
@@ -782,14 +856,21 @@ impl Handler {
     }
 }
 
+fn film_found(found: Option<FindResponse>) -> Option<Ask> {
+    let film = found?.movie_results.into_iter().next()?;
+    Some(Ask::Film(AtTmdb::Tmdb(film.id)))
+}
+
+fn show_found(found: Option<FindResponse>) -> Option<Ask> {
+    let show = found?.tv_results.into_iter().next()?;
+    Some(Ask::TmdbShow(AtTmdb::Tmdb(show.id)))
+}
+
 fn built_answer(how: How, row: Row, keep_until: Option<u64>) -> Outcome {
     Outcome::Answer(Answer {
         how,
         status: 200,
-        content_type: Some(CONTENT_TYPE.to_owned()),
         gzip: true,
-        etag: None,
-        last_modified: None,
         body: row.body,
         keep_until,
         tags: row.head.tags,
@@ -803,7 +884,7 @@ mod tests {
     #[test]
     fn a_path_reads_as_its_ask_or_its_refusal() {
         let ask = |path, query| Ask::parse(path, query).map(|(_, ask)| ask.map_err(|r| r.reason));
-        assert_eq!(ask("/tvdb/series/1", None), None, "a pass-through path");
+        assert_eq!(ask("/tvdb/series/1", None), None, "no path of the relay's");
         assert_eq!(
             ask("/search/show", Some("q=The%20%20Swallows&year=2019")),
             Some(Ok(Ask::SearchShow {
@@ -878,17 +959,34 @@ mod tests {
         );
         assert_eq!(
             ask("/film/tmdb/9200001", None),
-            Some(Ok(Ask::Film(FilmId::Tmdb(9200001))))
+            Some(Ok(Ask::Film(AtTmdb::Tmdb(9200001))))
         );
         assert_eq!(
             ask("/film/imdb/tt0920001", None),
-            Some(Ok(Ask::Film(FilmId::Imdb("tt0920001".to_owned()))))
+            Some(Ok(Ask::Film(AtTmdb::Imdb("tt0920001".to_owned()))))
         );
         assert_eq!(
             ask("/film/tvdb/1", None),
-            Some(Err("unknown_path")),
-            "films are TMDB's"
+            Some(Ok(Ask::Film(AtTmdb::Tvdb(1))))
         );
+        assert_eq!(
+            ask("/tmdb-show/imdb/tt0810010", None),
+            Some(Ok(Ask::TmdbShow(AtTmdb::Imdb("tt0810010".to_owned()))))
+        );
+        assert_eq!(
+            ask("/show/slug/9-1-1", None),
+            Some(Ok(Ask::Show(ShowId::Slug("9-1-1".to_owned()))))
+        );
+        for path in [
+            "/show/slug/",
+            "/show/slug/-",
+            "/show/slug/The-Swallows",
+            "/show/slug/a/b",
+            "/show/slug/..",
+            "/show/slug/a%2Fb",
+        ] {
+            assert_eq!(ask(path, None), Some(Err("unknown_path")), "{path}");
+        }
     }
 
     #[test]

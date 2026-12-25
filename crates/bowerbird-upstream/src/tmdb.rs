@@ -9,6 +9,18 @@ use crate::metadata_types::title::{
     ExternalIds, Kind, LanguageName, aliases, language_names, non_empty, original_name as original,
 };
 use serde::Deserialize;
+use serde_json::Value;
+use std::collections::HashMap;
+
+/// TMDB answers at most this many `append_to_response` items in one request.
+const APPEND_LIMIT: usize = 20;
+
+/// What a film's record appends: the fields [`Movie`] reads, in one call.
+pub const FILM_APPENDS: &str =
+    "release_dates,external_ids,alternative_titles,keywords,translations";
+
+/// What a show's record appends for [`Show`]; its seasons are [`Show::season_appends`].
+pub const SHOW_APPENDS: &str = "external_ids,alternative_titles,keywords,translations";
 
 /// `GET /search/movie` with [`SearchResult`], `GET /search/tv` with [`ShowResult`].
 #[derive(Debug, Deserialize)]
@@ -243,6 +255,19 @@ pub struct Season {
     pub episodes: Vec<Episode>,
 }
 
+/// The seasons one of [`Show::season_appends`] asked for. One TMDB lists but cannot serve is
+/// left out, not the whole show.
+pub fn appended_seasons(
+    mut answer: HashMap<String, Value>,
+    appends: &str,
+) -> Result<Vec<Season>, serde_json::Error> {
+    appends
+        .split(',')
+        .filter_map(|key| answer.remove(key))
+        .map(serde_json::from_value)
+        .collect()
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Episode {
     pub season_number: u32,
@@ -433,6 +458,20 @@ impl ShowResult {
 }
 
 impl Show {
+    /// The `append_to_response` of each further request that reads its seasons.
+    pub fn season_appends(&self) -> Vec<String> {
+        self.seasons
+            .chunks(APPEND_LIMIT)
+            .map(|chunk| {
+                let keys: Vec<String> = chunk
+                    .iter()
+                    .map(|season| format!("season/{}", season.season_number))
+                    .collect();
+                keys.join(",")
+            })
+            .collect()
+    }
+
     /// One Part per episode in `seasons`, in season and episode order, with the air
     /// date as its release date. Specials are season 0, as TMDB numbers them.
     pub fn into_metadata(self, kind: Kind, seasons: Vec<Season>) -> TitleMetadata {

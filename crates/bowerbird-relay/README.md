@@ -7,10 +7,7 @@
   <img src="../../docs/diagrams/relay-answer-light.svg" alt="A request passes three checks: a Bowerbird version that is new enough, traffic under the hard cap, and an allowed path. Each failure is refused, with 426, 503 or 404. A stored answer is then sent with no upstream call. Otherwise the relay checks its soft caps and upstream budget, asks TMDB or TheTVDB, builds one answer, stores it and sends it with how long to keep it. When the budget is spent the request is refused with 503, and when the source fails with 502 or 504.">
 </picture>
 
-It serves two kinds of path:
-
-- **Its own format** (`/film/...`, `/show/...`, `/search/...`): one gzip JSON answer per film, show or search. The answer has the same shape whichever upstream it came from.
-- **Pass-through** (`/tmdb/...`, `/tvdb/...`): allowed calls are forwarded, and the answers come back byte for byte. Bowerbird uses these for what the own format does not take, such as a TheTVDB slug.
+It answers in one format of its own: one gzip JSON answer per film, show or search, with the same shape whichever upstream it came from. An upstream's own answer is never forwarded.
 
 ## Run your own
 
@@ -124,36 +121,38 @@ Each `[[upstream]]`:
 
 | Key | Meaning |
 | --- | --- |
-| `name` | First path segment: `/tmdb/...`. The own format reads the ones named `tmdb` and `tvdb`. |
+| `name` | `tmdb` for films or `tvdb` for shows. |
 | `enabled` | `false` answers 404 for it. Default `true`. |
 | `base` | The upstream address the path is appended to. |
 | `key_file` | The file the key is read from at start. |
 | `attach` | How the key is sent: `{ mode = "bearer" }` for TMDB's v4 token, or `{ mode = "login", path = "/login", pin_file = "..." }` for TheTVDB. A key never goes in a URL. |
-| `paths` | The allowed paths, each `{ prefix, query, values, search }`; see below. |
 | `calls_per_second`, `burst` | The upstream budget. The relay never sends more. |
 | `timeout_secs` | Upstream timeout. Default 10. |
 | `attribution`, `terms`, `link` | Served at `/about` for clients to show. |
 
-`lifetime_secs` and `max_stale_secs` from an older config do nothing. The relay starts with them and logs a line that says to remove them.
+`paths`, `lifetime_secs` and `max_stale_secs` from an older config do nothing. The relay starts with them and logs a line that says to remove them.
 
-**Paths.** The longest `prefix` a path falls under decides which `query` names pass. `values` lists the allowed comma-separated items for a name; `season/*` takes digits in place of `*`. `search = true` marks free-text searches. Anything not listed, or a name given twice, is 404 with no upstream call. Only GET passes.
+**Shares of the budget.** Searches may use a quarter of it, and a long build of an answer half. A flood of searches then leaves the rest to lookups.
 
-**Shares of the budget.** Searches may use a quarter of it, and a long build of an own-format answer half. A flood of searches then leaves the rest to lookups.
-
-## Own-format paths
+## Paths
 
 | Path | Answer | Upstream calls on a miss |
 | --- | --- | --- |
 | `GET /search/film?q=&year=` | a list of search rows | TMDB `/search/movie` |
 | `GET /film/tmdb/{id}` | the film | TMDB `/movie/{id}`, with its dates, ids, other titles and keywords appended |
-| `GET /film/imdb/{id}` | the film | TMDB `/find/{id}`, then as above |
+| `GET /film/imdb/{id}`, `/film/tvdb/{id}` | the film | TMDB `/find/{id}`, then as above |
 | `GET /search/show?q=&year=` | a list of search rows | TheTVDB `/search` |
 | `GET /show/tvdb/{id}` | the show, with every episode and order | TheTVDB's record, then every page of each episode order |
 | `GET /show/tmdb/{id}`, `/show/imdb/{id}` | the show | TheTVDB `/search/remoteid`, then as above |
+| `GET /show/slug/{slug}` | the show a TheTVDB link names | TheTVDB `/series/slug/{slug}`, then as above |
+| `GET /tmdb-show/tmdb/{id}` | the show as TMDB lists it, to place a special TheTVDB does not list | TMDB `/tv/{id}` with its seasons appended, 20 to a call |
+| `GET /tmdb-show/imdb/{id}`, `/tmdb-show/tvdb/{id}` | the same | TMDB `/find/{id}`, then as above |
+
+Any other path, or a query name not listed here or given twice, is 404 with no upstream call.
 
 - **Format:** JSON of `TitleMetadata`, or a list of `SearchRow`, both from `bowerbird_upstream::metadata_types`. It is compressed once, when stored. A client that does not take gzip gets plain bytes. An episode holds no overview.
 - **Search text:** at most 200 characters. It is lowercased, its runs of spaces become one, and its ends are trimmed. That form is the cache key and what goes upstream.
-- **Outside ids:** the relay remembers which own id an IMDb or TMDB id names for 7 days.
+- **Outside ids:** the relay remembers for 7 days which film or show an outside id or a slug names.
 - **Posters:** a whole URL. A TMDB poster gets the prefix `https://image.tmdb.org/t/p/w342`.
 - **Unknown title:** 404 `not_found`, kept 5 minutes in memory.
 
@@ -165,11 +164,9 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 
 ## How it answers
 
-**`/about`** lists each upstream's attribution, terms, link, path rules and sign-in path, then `serves` (which upstream films and shows come from), `pace`, `min_version`, `keep_secs` and the relay's `version` ([release.md](../../docs/release.md)). The path rules are the ones the router uses; an own-format path is marked `"root": true`. `feeds` gives each change feed's position (`through`) and last run (`ran_at`). `counts` gives each upstream's requests, hits and upstream calls since the relay started.
+**`/about`** lists each upstream's attribution, terms, link and paths, then `serves` (which upstream films and shows come from), `pace`, `min_version`, `keep_secs` and the relay's `version` ([release.md](../../docs/release.md)). `feeds` gives each change feed's position (`through`) and last run (`ran_at`). `counts` gives each upstream's requests, hits and upstream calls since the relay started.
 
 **The client's version** is read from `User-Agent: bowerbird/MAJOR.MINOR.PATCH`. A suffix such as `-rc` orders with its release. A lower version than `min_version`, or none, gets 426 before any upstream call.
-
-**A pass-through client** swaps its base address: `https://api.themoviedb.org/3` becomes `http://relay:8080/tmdb`, and `https://api4.thetvdb.com/v4` becomes `http://relay:8080/tvdb`. Its own `api_key` and headers are dropped. A TheTVDB client may keep its `POST /login`: the relay answers with a placeholder token and signs in upstream itself.
 
 **What a relay keeps, and for how long**
 
@@ -178,9 +175,8 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 | A film or show first out more than 30 days ago | 180 days |
 | A newer or upcoming one, or one with no date | 30 days |
 | A search | 24 hours |
-| Which film or show an IMDb or TMDB id names | 7 days |
+| Which film or show an outside id or a slug names | 7 days |
 | Not found, or another error the upstream answered | 5 minutes, in memory |
-| A pass-through answer | Not kept. `Cache-Control` lets a client or an edge cache keep it 24 hours. |
 
 `Cache-Control` says how long the stored answer has left. `Cache-Tag` names each title in the answer.
 
@@ -203,7 +199,6 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 | 400 | `query_too_long`: a search text over 200 characters |
 | 404 | `unknown_path` (a bad id too), `query` (an unknown, repeated or missing name, or a year not of 4 digits), `not_found` |
 | 405 | `method` |
-| 414 | `too_long`: a pass-through path and query over 1,024 bytes |
 | 426 | `client_too_old` |
 | 502 | `upstream_error`, `too_large`, `key_in_answer` (an answer that contained the key) |
 | 503 | `search_budget`, `upstream_budget`, `egress_soft_cap`, `egress_hard_cap`, `unread_answers`, `unfinished` |
@@ -220,7 +215,7 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 
 ## What it stores
 
-- **On disk:** its own-format answers, each under its path and query, how far each change feed is read, and the bytes counted toward the caps this month and day. The count is saved every minute and at shutdown.
+- **On disk:** its answers, each under its path and query, how far each change feed is read, and the bytes counted toward the caps this month and day. The count is saved every minute and at shutdown.
 - **In memory:** each upstream's budget, TheTVDB's token, recent errors, and the pages of shows not built yet.
 - **In `/metrics`:** counters only: requests, hits, misses, upstream calls, refusals by reason, requests per Bowerbird version, bytes, and the cap in force.
 - **Nothing about clients:** no network address is kept past its connection. There is no request log. A log line names an upstream and an error, never an address, path, query or key.
@@ -240,7 +235,7 @@ Clients read these texts from `/about`, and Bowerbird shows them.
 
 - No test calls a real upstream. Tests run against stand-ins that serve `tests/fixtures`, and time comes from an injected clock.
 - Never log a key or a token, and never put one in an answer, a file name or an argument.
-- Pass-through answers go through byte for byte.
+- Every answer is in the relay's own format.
 - Collect nothing about clients.
 - Each source's terms decide what is cached and for how long. A rule from the terms is a constant with the rule cited beside it.
 

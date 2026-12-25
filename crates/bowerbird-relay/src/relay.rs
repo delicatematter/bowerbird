@@ -5,8 +5,8 @@ use std::time::Duration;
 use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::header::{
-    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, HeaderName, HeaderValue,
-    LAST_MODIFIED, RETRY_AFTER, USER_AGENT, VARY,
+    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, HeaderName, HeaderValue,
+    RETRY_AFTER, USER_AGENT, VARY,
 };
 use hyper::http::request::Parts;
 use hyper::{Method, Response, StatusCode};
@@ -14,7 +14,7 @@ use tokio::sync::{OnceCell, Semaphore};
 
 use crate::about;
 use crate::clock::{Clock, next_day_start, next_month_start};
-use crate::config::{PathRule, Startup, UpstreamConfig};
+use crate::config::{Startup, UpstreamConfig};
 use crate::encoding::{Unpack, accepts_gzip, gunzip};
 use crate::limit::{Cap, Egress, retry_after_secs};
 use crate::log::Log;
@@ -25,7 +25,7 @@ use crate::store::files::FileStore;
 use crate::store::object::ObjectStore;
 use crate::store::{Row, Store};
 use crate::unsent::{Handover, Unsent};
-use crate::upstream::{Budget, FetchError, Fetched, KeyError, Share, Upstream};
+use crate::upstream::{Budget, FetchError, Fetched, KeyError, Upstream};
 use bowerbird_upstream::metadata_types::build::Version;
 
 pub type Body = Full<Bytes>;
@@ -36,22 +36,11 @@ pub(crate) mod titles;
 /// Cloudflare reads it, purges by it and takes it off what a client gets.
 const CACHE_TAG: HeaderName = HeaderName::from_static("cache-tag");
 
-/// A client's own key, dropped from every query.
-const CLIENT_KEY_PARAM: &str = "api_key";
-
 /// An upstream error or a missing title is remembered this long, so a missing id cannot be used
 /// to hammer the upstream. In memory: it is shorter than the hosted container's idle time.
 const ERROR_LIFETIME: Duration = Duration::from_secs(300);
 /// Failures remembered at once; past it a new one is not, and costs a call again.
 const MAX_FAILURES: usize = 10_000;
-/// A longer error body is not remembered, so the memory above stays small.
-const MAX_ERROR_BODY: usize = 4096;
-
-/// How long a client and an edge may keep an answer passed through. The relay stores none.
-const PASSED_LIFETIME: Duration = Duration::from_secs(86_400);
-
-/// The longest pass-through key; an honest one is far shorter.
-const MAX_KEY: usize = 1024;
 
 pub struct Deps {
     /// `connections::TOTAL` permits outside tests: one per open connection.
@@ -82,11 +71,8 @@ enum How {
 struct Answer {
     how: How,
     status: u16,
-    content_type: Option<String>,
     /// The body is stored compressed.
     gzip: bool,
-    etag: Option<String>,
-    last_modified: Option<String>,
     body: Bytes,
     /// Unix seconds; `None` may not be kept by anyone.
     keep_until: Option<u64>,
@@ -200,8 +186,8 @@ pub struct Handler {
 impl Handler {
     pub async fn start(config: &Startup, deps: Deps) -> Result<Self, StartError> {
         let now = deps.clock.now();
-        // Answers pass through as they came: never unpacked, whatever reqwest features
-        // another workspace member turns on.
+        // The relay unpacks an answer itself, whatever reqwest features another workspace
+        // member turns on.
         let client = reqwest::Client::builder()
             .no_gzip()
             .redirect(reqwest::redirect::Policy::none())
@@ -244,10 +230,13 @@ impl Handler {
             deps.log
                 .line("egress.json is damaged: the month's egress counts from zero");
         }
-        let ignored = |u: &UpstreamConfig| u.lifetime_secs.is_some() || u.max_stale_secs.is_some();
+        let ignored = |u: &UpstreamConfig| {
+            u.paths.is_some() || u.lifetime_secs.is_some() || u.max_stale_secs.is_some()
+        };
         if config.upstreams.iter().any(ignored) {
-            deps.log
-                .line("config: lifetime_secs and max_stale_secs do nothing now, remove them");
+            deps.log.line(
+                "config: paths, lifetime_secs and max_stale_secs do nothing now, remove them",
+            );
         }
         Ok(Self {
             metrics: Metrics::new(upstreams.keys().cloned()),
@@ -363,57 +352,11 @@ impl Handler {
             return self.refuse(None, refusal);
         }
         let path = parts.uri.path();
-        if let Some((serving, ask)) = titles::Ask::parse(path, parts.uri.query()) {
-            let serving = self.enabled(serving);
-            return self.own(&parts, ask, serving).await;
-        }
-        let (name, sub) = path
-            .strip_prefix('/')
-            .and_then(|rest| rest.find('/').map(|i| rest.split_at(i)))
-            .unwrap_or_default();
-        let upstream = self.enabled(name);
-        let label = upstream.map(|up| &up.name);
-        let counters = self.metrics.of(label);
-        add(&counters.requests, 1);
-        let Some(upstream) = upstream else {
+        let Some((serving, ask)) = titles::Ask::parse(path, parts.uri.query()) else {
+            add(&self.metrics.of(None).requests, 1);
             return self.refuse(None, refused(StatusCode::NOT_FOUND, "unknown_path", None));
         };
-        if parts.method == Method::POST && upstream.login_path() == Some(sub) {
-            // Clients keep their sign-in step; the relay's own token never leaves it.
-            let body = r#"{"status":"success","data":{"token":"bowerbird-relay"}}"#;
-            return json(StatusCode::OK, Bytes::from_static(body.as_bytes()));
-        }
-        if parts.method != Method::GET {
-            return self.refuse(
-                label,
-                refused(StatusCode::METHOD_NOT_ALLOWED, "method", None),
-            );
-        }
-        let Some(rule) = upstream.rule(sub) else {
-            return self.refuse(label, refused(StatusCode::NOT_FOUND, "unknown_path", None));
-        };
-        let Some(query) = normalize(parts.uri.query(), rule) else {
-            return self.refuse(label, refused(StatusCode::NOT_FOUND, "query", None));
-        };
-        let key = CacheKey::new(&upstream.name, sub, &query);
-        if key.as_str().len() > MAX_KEY {
-            return self.refuse(label, refused(StatusCode::URI_TOO_LONG, "too_long", None));
-        }
-
-        let outcome = self
-            .flights
-            .share(&key, || self.fill(&key, upstream, sub, &query))
-            .await;
-        self.deliver(&parts, label, outcome).await
-    }
-
-    /// The relay's own format: see `titles`.
-    async fn own(
-        &self,
-        parts: &Parts,
-        ask: Result<titles::Ask, Refused>,
-        serving: Option<&Upstream>,
-    ) -> Response<Body> {
+        let serving = self.enabled(serving);
         let label = serving.map(|up| &up.name);
         add(&self.metrics.of(label).requests, 1);
         let Some(upstream) = serving else {
@@ -430,7 +373,7 @@ impl Handler {
             Err(refusal) => return self.refuse(label, refusal),
         };
         let outcome = self.title(&ask, upstream).await;
-        self.deliver(parts, label, outcome).await
+        self.deliver(&parts, label, outcome).await
     }
 
     async fn deliver(
@@ -477,46 +420,6 @@ impl Handler {
         UpstreamName::parse(name)
             .and_then(|name| self.upstreams.get(&name))
             .filter(|up| up.enabled)
-    }
-
-    /// An answer passed through, which is not stored: each miss at the edge is a call.
-    async fn fill(&self, key: &CacheKey, upstream: &Upstream, sub: &str, query: &str) -> Outcome {
-        let now = self.deps.clock.now();
-        if let Some(outcome) = self.remembered(key, now) {
-            return outcome;
-        }
-        if let Some((_, wait)) = self.cap() {
-            let unavailable = StatusCode::SERVICE_UNAVAILABLE;
-            return Outcome::Refused(refused(unavailable, "egress_soft_cap", Some(wait)));
-        }
-        let search = upstream.rule(sub).is_some_and(|rule| rule.search);
-        if let Err(spent) = upstream.admit(search.then_some(Share::Search), now) {
-            return Outcome::Refused(over_budget(spent));
-        }
-        let fetched = match self.ask(upstream, sub, query).await {
-            Ok((fetched, _)) => fetched,
-            Err(failed) => return self.fail(key, failed),
-        };
-        let ok = (200..300).contains(&fetched.status);
-        let mut answer = Answer {
-            how: How::Miss,
-            status: fetched.status,
-            content_type: fetched.content_type,
-            gzip: fetched.content_encoding.is_some(),
-            etag: fetched.etag,
-            last_modified: fetched.last_modified,
-            body: fetched.body,
-            keep_until: ok.then(|| (now + PASSED_LIFETIME).as_secs()),
-            tags: titles::passed_tag(upstream.name.as_str(), sub)
-                .into_iter()
-                .collect(),
-        };
-        if !ok && answer.body.len() <= MAX_ERROR_BODY {
-            answer.how = How::Hit;
-            self.remember(key, Outcome::Answer(answer.clone()), ERROR_LIFETIME);
-            answer.how = How::Miss;
-        }
-        Outcome::Answer(answer)
     }
 
     /// One call to `upstream`, under a budget already taken: what it answered and the body
@@ -672,13 +575,8 @@ impl Handler {
             _ => "no-store".to_owned(),
         };
         let tags = (!answer.tags.is_empty()).then(|| answer.tags.join(","));
-        for (name, value) in [
-            (CONTENT_TYPE, answer.content_type),
-            (ETAG, answer.etag),
-            (LAST_MODIFIED, answer.last_modified),
-            (CACHE_CONTROL, Some(cache_control)),
-            (CACHE_TAG, tags),
-        ] {
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        for (name, value) in [(CACHE_CONTROL, Some(cache_control)), (CACHE_TAG, tags)] {
             if let Some(value) = value.and_then(|v| HeaderValue::from_str(&v).ok()) {
                 headers.insert(name, value);
             }
@@ -736,55 +634,6 @@ fn refused(status: StatusCode, reason: &'static str, wait: Option<Duration>) -> 
 fn holds(body: &[u8], secret: &Plaintext) -> bool {
     let needle = secret.expose().as_bytes();
     !needle.is_empty() && body.windows(needle.len()).any(|w| w == needle)
-}
-
-/// The query as the cache key and the upstream see it, or `None` when the rule refuses it.
-/// Each pair is decoded and encoded again and the pairs are sorted, so every spelling of one
-/// question is one entry. A repeated name is refused: sorting would change which value wins.
-fn normalize(query: Option<&str>, rule: &PathRule) -> Option<String> {
-    let mut pairs = Vec::new();
-    for pair in query
-        .unwrap_or_default()
-        .split('&')
-        .filter(|p| !p.is_empty())
-    {
-        let (raw_name, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
-        let name = decode(raw_name);
-        if name.eq_ignore_ascii_case(CLIENT_KEY_PARAM.as_bytes()) {
-            continue;
-        }
-        let name = String::from_utf8(name).ok()?;
-        if !rule.query.contains(&name) {
-            return None;
-        }
-        let value = decode(raw_value);
-        if let Some(allowed) = rule.values.get(&name) {
-            let items = std::str::from_utf8(&value).ok()?;
-            if !items.split(',').all(|item| listed(item, allowed)) {
-                return None;
-            }
-        }
-        pairs.push((name, value));
-    }
-    pairs.sort_unstable();
-    if pairs.windows(2).any(|w| w[0].0 == w[1].0) {
-        return None;
-    }
-    let encoded: Vec<String> = pairs
-        .iter()
-        .map(|(name, value)| format!("{}={}", encode(name.as_bytes()), encode(value)))
-        .collect();
-    Some(encoded.join("&"))
-}
-
-/// Listed as it is, or under an item ending in `*` with digits in its place.
-fn listed(item: &str, allowed: &[String]) -> bool {
-    allowed.iter().any(|a| match a.strip_suffix('*') {
-        Some(stem) => item
-            .strip_prefix(stem)
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
-        None => a == item,
-    })
 }
 
 fn decode(raw: &str) -> Vec<u8> {
@@ -865,74 +714,6 @@ fn no_store_errors(mut response: Response<Body>) -> Response<Body> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn rule(query: &[&str], values: &[(&str, &[&str])]) -> PathRule {
-        PathRule {
-            prefix: "/".to_owned(),
-            query: query.iter().map(|q| (*q).to_owned()).collect(),
-            values: values
-                .iter()
-                .map(|(n, v)| ((*n).to_owned(), v.iter().map(|x| (*x).to_owned()).collect()))
-                .collect(),
-            search: false,
-        }
-    }
-
-    #[test]
-    fn a_query_loses_its_key_and_is_sorted() {
-        let rule = rule(&["query", "page"], &[]);
-        assert_eq!(
-            normalize(Some("query=b&api_key=secret&page=1&API%5Fkey=x"), &rule).as_deref(),
-            Some("page=1&query=b"),
-            "both spellings of the key go"
-        );
-        assert_eq!(normalize(None, &rule).as_deref(), Some(""), "no query");
-        assert_eq!(normalize(Some("region=x"), &rule), None, "an unlisted name");
-    }
-
-    #[test]
-    fn one_meaning_is_one_query() {
-        let rule = rule(
-            &["query", "append_to_response"],
-            &[("append_to_response", &["keywords", "season/*"])],
-        );
-        let key = |q| normalize(Some(q), &rule);
-        let spellings = [
-            (
-                "append_to_response=keywords,season/1",
-                "append_to_response=keywords%2Cseason%2F1",
-            ),
-            ("query=a b", "query=a+b"),
-            ("query=a+b", "query=a%20b"),
-            ("query=x", "%71uery=x"),
-            ("query", "query="),
-        ];
-        for (a, b) in spellings {
-            assert_eq!(key(a), key(b), "{a} and {b}");
-        }
-        assert_eq!(key("query=a&query=b"), None, "a name twice");
-        assert_eq!(key("query=%FF").as_deref(), Some("query=%FF"), "bytes kept");
-    }
-
-    #[test]
-    fn listed_values_hold_for_each_comma_item() {
-        let rule = rule(
-            &["append_to_response"],
-            &[("append_to_response", &["keywords", "season/*"])],
-        );
-        let ok = |q| normalize(Some(q), &rule).is_some();
-        assert!(
-            ok("append_to_response=keywords,season/0,season/19"),
-            "listed"
-        );
-        assert!(ok("append_to_response=keywords%2Cseason%2F3"), "encoded");
-        assert!(
-            !ok("append_to_response=keywords,credits"),
-            "one item unlisted"
-        );
-        assert!(!ok("append_to_response=season/x"), "not digits");
-        assert!(!ok("append_to_response=season/"), "no digits");
-    }
 
     fn landed() -> Outcome {
         Outcome::Refused(refused(StatusCode::NOT_FOUND, "landed", None))
