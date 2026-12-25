@@ -1,0 +1,57 @@
+# Bowerbird as a systemd service. The deb and rpm packages install it. The archive has it with
+# /usr/local/bin, for /etc/systemd/system/. Media folders go in a drop-in: `systemctl edit bowerbird` (README.md, Install).
+#   /var/lib/bowerbird/state     the database and the settings
+#   /var/lib/bowerbird/secrets   passwords and API keys, encrypted
+#   /var/lib/bowerbird/key       the key that opens the secrets
+#   /var/cache/bowerbird         copies of answers from other services
+
+[Unit]
+Description=Bowerbird, a media library manager
+Documentation=https://bowerbird.sh
+Wants=network-online.target
+# remote-fs: media on a network share is mounted by then.
+After=network-online.target remote-fs.target
+
+[Service]
+# `systemctl start` then fails if the program did not start.
+Type=exec
+ExecStart=/usr/bin/bowerbird \
+  --state-folder /var/lib/bowerbird/state \
+  --secrets-folder /var/lib/bowerbird/secrets \
+  --key-folder /var/lib/bowerbird/key \
+  --cache-folder /var/cache/bowerbird
+Environment=BOWERBIRD_SERVER__LISTEN=0.0.0.0:7979
+User=bowerbird
+Group=bowerbird
+# At a start systemd makes these four and gives them to User=, also after a drop-in changes it.
+StateDirectory=bowerbird/state bowerbird/secrets bowerbird/key
+StateDirectoryMode=0700
+CacheDirectory=bowerbird
+CacheDirectoryMode=0700
+Restart=on-failure
+# Slower than systemd's limit of 5 starts in 10 s, so it keeps trying.
+RestartSec=5
+
+# Only the folders above and those a drop-in names can be written. It names the folder that holds
+# every library folder and download folder: a hardlink works only inside one line.
+#   BindPaths=/mnt
+# A disk mounted later stays hidden from it, so its [Unit] section also has
+#   RequiresMountsFor=/mnt/films /mnt/shows /mnt/downloads
+# ReadWritePaths= cannot name a folder in /home, which is hidden.
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

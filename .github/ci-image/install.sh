@@ -10,6 +10,10 @@ DENY_VERSION=0.22.3
 # Assembles and pushes images without Docker (image.yml, release.sh).
 CRANE_VERSION=v0.22.1
 ZIG_VERSION=0.17.1
+# Checks who built an image (release.sh).
+GH_VERSION=v2.108.0
+# Builds the deb and the rpm (packages.sh).
+NFPM_VERSION=v2.49.2
 # Docker's default seccomp profile, for image.yml's hardened-restart job.
 SECCOMP_VERSION=v0.3.0
 SECCOMP_SHA256=6416b47770785a41ac59073cdc77d9fe98517df2799dc83ef207e622de3053f6
@@ -17,18 +21,22 @@ SECCOMP_SHA256=6416b47770785a41ac59073cdc77d9fe98517df2799dc83ef207e622de3053f6
 arch=$(uname -m)
 case $arch in
   x86_64)
-    node_arch=x64 crane_arch=x86_64
+    node_arch=x64 crane_arch=x86_64 nfpm_arch=x86_64 gh_arch=amd64
     NODE_SHA256=1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd
     RUSTUP_SHA256=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
     DENY_SHA256=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
     CRANE_SHA256=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+    NFPM_SHA256=494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
+    GH_SHA256=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
     ;;
   aarch64)
-    node_arch=arm64 crane_arch=arm64
+    node_arch=arm64 crane_arch=arm64 nfpm_arch=arm64 gh_arch=arm64
     NODE_SHA256=445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5
     RUSTUP_SHA256=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125
     DENY_SHA256=7058ed596d0c395c793f8b9da2a5f9c1701bcf80988bead0e3774b30fc15b68d
     CRANE_SHA256=898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
+    NFPM_SHA256=c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde
+    GH_SHA256=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
     ZIG_SHA256=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
     ;;
   *) echo "no tools pinned for $arch"; exit 1 ;;
@@ -43,7 +51,8 @@ fetch() { # fetch <url> <sha256> <file>
 # gcc + libc6-dev: host build scripts and proc-macros link with `cc`.
 # musl-tools: musl-gcc, which cc-rs uses for the native musl target's C code.
 # uidmap: newuidmap, so rootless runc can map the image's user (hardened-restart.sh).
-packages=(gcc libc6-dev musl-tools binutils file jq xz-utils uidmap)
+# rpm, createrepo-c: sign the rpm files and write the list that dnf reads (sign-packages.sh).
+packages=(gcc libc6-dev musl-tools binutils file jq xz-utils uidmap createrepo-c rpm)
 # clang, lld: link x86_64 binaries. qemu: runs one's --version.
 [ "$arch" = x86_64 ] || packages+=(clang lld qemu-user-static)
 apt-get update -qq
@@ -86,6 +95,12 @@ tar -xzf "$tmp/deny.tgz" -C "$CARGO_HOME/bin" --strip-components=1 --no-same-own
 
 fetch "https://github.com/google/go-containerregistry/releases/download/$CRANE_VERSION/go-containerregistry_Linux_$crane_arch.tar.gz" "$CRANE_SHA256" "$tmp/crane.tgz"
 tar -xzf "$tmp/crane.tgz" -C /usr/local/bin --no-same-owner crane
+
+fetch "https://github.com/goreleaser/nfpm/releases/download/$NFPM_VERSION/nfpm_${NFPM_VERSION#v}_Linux_$nfpm_arch.tar.gz" "$NFPM_SHA256" "$tmp/nfpm.tgz"
+tar -xzf "$tmp/nfpm.tgz" -C /usr/local/bin --no-same-owner nfpm
+
+fetch "https://github.com/cli/cli/releases/download/$GH_VERSION/gh_${GH_VERSION#v}_linux_$gh_arch.tar.gz" "$GH_SHA256" "$tmp/gh.tgz"
+tar -xzf "$tmp/gh.tgz" -C /usr/local/bin --strip-components=2 --no-same-owner "gh_${GH_VERSION#v}_linux_$gh_arch/bin/gh"
 
 mkdir -p /usr/local/share/seccomp
 fetch "https://raw.githubusercontent.com/moby/profiles/seccomp/$SECCOMP_VERSION/seccomp/default.json" "$SECCOMP_SHA256" /usr/local/share/seccomp/default.json

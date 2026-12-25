@@ -15,14 +15,46 @@ Nobody writes the full version anywhere. `Cargo.toml` holds `X.Y.0`, and CI coun
 
 1. It takes the image `main` names, the newest that passed its checks. If its commit is not newer than the last `v` tag, it does nothing.
 2. It takes the version that image is stamped with. So release numbers can skip: `v0.4.3`, then `v0.4.15`.
-3. It takes the `bowerbird` binary and its `THIRD-PARTY-NOTICES` out of the image, for linux amd64 and arm64, and writes `SHA256SUMS`.
-4. It makes the release `v<version>`, with the titles of the pull requests merged since the last one.
-5. It gives that same image, by digest, its release tags.
+3. It checks GitHub's record that `image.yml` built that image from that commit on `main`.
+4. It takes the `bowerbird` binary and its `THIRD-PARTY-NOTICES` out of the image, for linux amd64 and arm64. It packs each as an archive, a deb and an rpm. A second job signs them ([Packages](#packages)). No file has the version in its name, so `releases/latest/download/<name>` is always the newest.
+5. It makes the release `v<version>`, with `SHA256SUMS` and the titles of the pull requests merged since the last one.
+6. It gives that same image, by digest, its release tags.
+
+A dry run on `main` signs too, and publishes nothing. On another branch it stops before the signing.
 
 The workflow pushes the tag with a deploy key, whose private half is the secret `RELEASE_TAG_KEY` of the `release` environment. Without that secret, publishing the release makes the tag.
 To make or replace the key, an admin runs `deploy/linux/tagkey.sh`.
 
 The relay has no releases.
+
+## Packages
+
+The deb and the rpm hold the binary, [the systemd unit](../deploy/linux/bowerbird.service) and the `bowerbird` user it runs as until a drop-in names another. `deploy/linux/nfpm.yaml` says what goes in them, and `.github/packages.sh` builds them.
+
+- A first install starts nothing, because the unit needs the media folder first.
+- An upgrade restarts Bowerbird if it runs.
+- A removal stops it and leaves the data, the drop-in and the user.
+
+`.github/sign-packages.sh` signs the rpm files, and writes and signs the lists that apt and dnf read to find new versions. It fails without the signing key.
+
+| For | Its address | Holds |
+| --- | --- | --- |
+| apt | `https://github.com/delicatematter/bowerbird/releases/latest/download/` | `InRelease` and `Packages`, which name the deb files of the release's tag |
+| dnf | `https://bowerbird.sh/rpm/` | `repodata`, which names the rpm files of the release's tag |
+| both | `bowerbird.asc`, in the release | the public key |
+
+apt gets everything from the release. dnf wants its list in a folder, which a release cannot have, so `pages.yml` puts it on the site. `release.sh` starts `pages.yml` after each release.
+
+After a change to the install steps, the packages or the unit, run `deploy/linux/test-installs.sh local <folder>`. It runs the README's Linux steps in Docker, on each kind of system, with packages built from your tree. `latest` runs them against what is published.
+
+## The signing key
+
+`deploy/linux/bowerbird.asc` is the whole public key: a root key, which signs nothing but subkeys, and each subkey that has not expired. The root's private part is in 1Password alone, and its fingerprint is `03509942658A152152446CDD6FE828CAF7320FA5`. A subkey signs the packages and lasts 2 years. Its private part is in 1Password and in the secret `PACKAGE_SIGNING_KEY` of the `release` environment, which only `main` can use.
+
+- `deploy/linux/initkey.sh` made the root key, once.
+- `deploy/linux/rekey.sh` makes a subkey, once a year. Merge the `bowerbird.asc` it writes.
+
+The packages hold `bowerbird.asc`, so an update brings a machine the next subkey. A release is signed with the oldest subkey that has 30 days left, so a new one signs only after machines have had it for 11 months. A machine that was not updated in that time needs the install steps again.
 
 ## Image tags
 
@@ -32,17 +64,17 @@ The relay has no releases.
 | --- | --- | --- | --- |
 | `latest` | the newest release | each release | always |
 | `v0` | the newest release of a major version | each release of it | always |
-| `v0.6` | the newest release of a minor version | each release of it | always |
-| `v0.6.0` | one release | never | 90 days |
+| `v0.7` | the newest release of a minor version | each release of it | always |
+| `v0.7.0` | one release | never | 90 days |
 | `main` | the newest merge that passed its checks, to try before its release | each merge | always |
 
-- Someone who does not use `latest` should stay on `v0` or `v0.6`.
+- Someone who does not use `latest` should stay on `v0` or `v0.7`.
 
 ### How long an image stays
 
 `prune-images.yml` deletes old images each day, scheduled half an hour after the release. You can also run it by hand: that is a dry run unless you turn `dry_run` off. It logs each one. The numbers are at the top of the workflow.
 
-- **A patch release** goes 90 days after its build, unless `latest`, `v0`, `v0.6` or `main` still names it. Pulling it then fails with `manifest unknown`, by digest too. A container that already has the image keeps running. The GitHub release and its binaries stay.
+- **A patch release** goes 90 days after its build, unless `latest`, `v0`, `v0.7` or `main` still names it. Pulling it then fails with `manifest unknown`, by digest too. A container that already has the image keeps running. The GitHub release and its binaries stay.
 - **An image `main` has left**, never released, goes 2 days after its build. A deploy that pins `main` by digest has that long to move on.
 - **`bowerbird-ci` and `bowerbird-relay`**, both private, keep their 10 newest tagged images, the pinned CI image and the relay's `main`.
 
@@ -61,6 +93,12 @@ gh attestation verify oci://ghcr.io/delicatematter/bowerbird:latest \
 ```
 
 It fails if the image was not built here. For a release's binary, unpack the archive and give the path of `bowerbird` in place of `oci://…`.
+
+GitHub also signs which files a release has. For a file you downloaded:
+
+```sh
+gh release verify-asset v0.7.0 bowerbird-linux-amd64.deb -R delicatematter/bowerbird
+```
 
 What the image contains is signed too, as a CycloneDX list:
 

@@ -48,6 +48,22 @@
     },
     {
       "customType": "regex",
+      "description": "nfpm in the CI image",
+      "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
+      "matchStrings": ["NFPM_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "goreleaser/nfpm",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "gh in the CI image",
+      "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
+      "matchStrings": ["GH_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "cli/cli",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
       "description": "Docker's seccomp profile in the CI image",
       "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
       "matchStrings": ["SECCOMP_VERSION=(?<currentValue>\\S+)"],

@@ -96,7 +96,7 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 - In a Kubernetes pod a step ends only once its output closes. A background process left running hangs the job.
 
 ### A token only where it is used
-**Chose:** no job that compiles or runs dependencies' code gets a token that can delete caches. That is why `prune` is its own job. In image.yml and relay.yml only the job that pushes may write packages, and it compiles nothing. In relay.yml that job alone gets the Cloudflare secrets, from the `relay` environment, and it installs wrangler without install scripts. Every checkout sets `persist-credentials: false`, and `check-runs-on.sh` fails one that does not.
+**Chose:** no job that compiles or runs dependencies' code gets a token that can delete caches. That is why `prune` is its own job. In image.yml and relay.yml only the job that pushes may write packages, and it compiles nothing. In relay.yml that job alone gets the Cloudflare secrets, from the `relay` environment, and it installs wrangler without install scripts. In release.yml only the `sign` step gets the package signing key, from the `release` environment, and no program it starts has the key in its environment. Every checkout sets `persist-credentials: false`, and `check-runs-on.sh` fails one that does not.
 **Over:** one set of permissions per workflow, with the token left in `.git/config` for every later step.
 **Because:** a hijacked crate's build script runs in those jobs and could otherwise push an image.
 
@@ -173,6 +173,15 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 **Chose:** image.yml pushes the image by digest with no tag. Its last job moves `:main` once the image is signed and the hardened restart passed. `release.sh` releases what `:main` names.
 **Over:** a tag per commit, which fills a public package with tags nobody should use; moving `:main` at the push, where a build that then fails its checks could be released.
 **Because:** the release needs no list of finished runs, and what is released is what people could try as `:main`.
+
+### Packages come from GitHub alone
+**Chose:** a release holds the deb and rpm files and apt's list of them. The site holds only dnf's list, which points at the release ([release.md](../release.md#packages)).
+**Over:** the package files on the site, about 110 MB in every deploy and against GitHub Pages' monthly traffic limit; a package host, which is one more account to keep safe.
+**Because:** `releases/latest/download/` works as an apt source as it is.
+**Watch for:**
+- apt's list names the deb files by the release's tag. Under `latest`, a list from yesterday would not match today's file.
+- The dnf source has `repo_gpgcheck=1` and `gpgcheck=0`: the signed list holds each package's checksum. With `gpgcheck=1`, dnf 4 refuses packages signed with a new subkey, because rpm keeps the root key as it first saw it.
+- dnf keeps its own copy of the public key, so `after-install.sh` renews that too.
 
 ### Old images are deleted by a rule of our own
 **Chose:** `.github/prune-images.sh`, each day in prune-images.yml. `image-keep.jq` holds the rule, and `image-keep-test.sh` tests it. [release.md](../release.md#how-long-an-image-stays) says what stays.

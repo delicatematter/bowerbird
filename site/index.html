@@ -102,22 +102,32 @@
 
       <h2 id="install">Install</h2>
       <!-- The code blocks are the README's, letter for letter (.github/site-test.sh). .github/site-build.sh colors them. -->
-      <p>
-        Make four folders for Bowerbird first, then give them to the user that owns your media. Change
-        <code>1000:1000</code> to that user's ids, which <code>id</code> prints, here and in <code>user:</code> or
-        <code>--user</code> below.
-      </p>
-      <pre tabindex="0"><code>mkdir state secrets cache key
+      <fieldset class="tabs">
+        <legend>Run it on</legend>
+        <label><input type="radio" name="system" id="docker" checked />Docker</label>
+        <label><input type="radio" name="system" id="linux" />Linux</label>
+        <label><input type="radio" name="system" id="windows" />Windows</label>
+        <label><input type="radio" name="system" id="macos" />macOS</label>
+      </fieldset>
+      <section class="docker">
+        <p>
+          Make four folders for Bowerbird first, then give them to the user that owns your media. Change
+          <code>1000:1000</code> to that user's ids, which <code>id</code> prints, here and in <code>user:</code> or
+          <code>--user</code> below.
+        </p>
+        <pre tabindex="0"><code>mkdir state secrets cache key
 sudo chown -R 1000:1000 state secrets cache key
 </code></pre>
-      <p>
-        The download folder, where qBittorrent saves, must be mounted into Bowerbird's container, and qBittorrent must
-        see it at the same path. Keep it beside your library folders, like <code>/media/incoming</code>: one mount then
-        holds both, and Bowerbird can hardlink. If it is on another disk, mount it too, and Bowerbird copies each file.
-        In setup, each media path names its download folder.
-      </p>
-      <p>Docker Compose, in the same place:</p>
-      <pre tabindex="0"><code>services:
+        <p>
+          Bowerbird needs every library folder and every download folder, where qBittorrent saves. In these steps films
+          are in <code>/mnt/films</code>, shows in <code>/mnt/shows</code> and downloads in <code>/mnt/downloads</code>,
+          so one mount of <code>/mnt</code> gives it all three and lets it hardlink. From one mount to another it copies
+          each file. qBittorrent must see its download folder at the same path. In setup, each media path names its
+          download folder.
+        </p>
+        <h3>Docker Compose</h3>
+        <p>Put this in <code>compose.yaml</code>, in the same place, and run <code>docker compose up -d</code>:</p>
+        <pre tabindex="0"><code>services:
   bowerbird:
     image: ghcr.io/delicatematter/bowerbird:latest
     # The user and group Bowerbird runs as: the ones that own your media.
@@ -141,17 +151,13 @@ sudo chown -R 1000:1000 state secrets cache key
       - ./cache:/cache
       # The key that opens the secrets. Back it up apart from them.
       - ./key:/key
-      # Your library folders and the download folder, like /media/incoming. Both are required.
-      # qBittorrent must see the download folder at the same path.
-      - /path/to/media:/media
-      # Only if the download folder is on another disk: mount it too.
-      # - /path/to/incoming:/incoming
+      # The folder that holds /mnt/films, /mnt/shows and /mnt/downloads. Bowerbird hardlinks inside one
+      # mount.
+      - /mnt:/mnt
 </code></pre>
-      <p>
-        Or <code>docker run</code>. Add <code>-v /path/to/incoming:/incoming</code> if the download folder is on another
-        disk, not in <code>/path/to/media</code>.
-      </p>
-      <pre tabindex="0"><code>docker run -d --name bowerbird --restart unless-stopped \
+        <p>To update, run <code>docker compose pull</code> and <code>docker compose up -d</code>.</p>
+        <h3>docker run</h3>
+        <pre tabindex="0"><code>docker run -d --name bowerbird --restart unless-stopped \
   --user 1000:1000 \
   --read-only \
   --cap-drop ALL \
@@ -161,18 +167,127 @@ sudo chown -R 1000:1000 state secrets cache key
   -v "$PWD/secrets:/secrets" \
   -v "$PWD/cache:/cache" \
   -v "$PWD/key:/key" \
-  -v /path/to/media:/media \
+  -v /mnt:/mnt \
   ghcr.io/delicatematter/bowerbird:latest
 </code></pre>
+        <p>
+          To update, run <code>docker pull ghcr.io/delicatematter/bowerbird:latest</code>,
+          <code>docker stop bowerbird</code> and <code>docker rm bowerbird</code>, then the command above again.
+        </p>
+        <p>
+          There is a release a day. Instead of <code>latest</code> you can stay on a major version with <code>v0</code>,
+          or on a minor one with <code>v0.7</code>. A single release, like <code>v0.7.0</code>, is kept for 90 days
+          only.
+        </p>
+      </section>
+      <section class="linux">
+        <p>
+          For a system with systemd. Install Bowerbird, then name your folders and start it.
+        </p>
+        <h3>Debian and Ubuntu</h3>
+        <pre tabindex="0"><code>sudo curl -fLo /usr/share/keyrings/bowerbird.asc \
+  https://github.com/delicatematter/bowerbird/releases/latest/download/bowerbird.asc
+sudo tee /etc/apt/sources.list.d/bowerbird.sources &lt;&lt;'END'
+Types: deb
+URIs: https://github.com/delicatematter/bowerbird/releases/
+Suites: latest/download/
+Signed-By: /usr/share/keyrings/bowerbird.asc
+END
+sudo apt update
+sudo apt install bowerbird
+</code></pre>
+        <p>
+          <code>apt upgrade</code> then updates it with everything else. For nightly updates by
+          <code>unattended-upgrades</code>, also run:
+        </p>
+        <pre tabindex="0"><code>sudo tee /etc/apt/apt.conf.d/52bowerbird &lt;&lt;'END'
+Unattended-Upgrade::Origins-Pattern { "origin=Bowerbird"; };
+END
+</code></pre>
+        <h3>Fedora, and RHEL 9 and later</h3>
+        <pre tabindex="0"><code>sudo curl -fLo /etc/pki/rpm-gpg/RPM-GPG-KEY-bowerbird \
+  https://github.com/delicatematter/bowerbird/releases/latest/download/bowerbird.asc
+sudo tee /etc/yum.repos.d/bowerbird.repo &lt;&lt;'END'
+[bowerbird]
+name=Bowerbird
+baseurl=https://bowerbird.sh/rpm/
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-bowerbird
+# The list of packages is signed, and holds the checksum of each.
+repo_gpgcheck=1
+gpgcheck=0
+END
+sudo dnf install bowerbird
+</code></pre>
+        <p><code>dnf upgrade</code> then updates it with everything else, and so does <code>dnf-automatic</code>.</p>
+        <h3>Other systems</h3>
+        <p>On an ARM machine, change <code>amd64</code> to <code>arm64</code>.</p>
+        <pre tabindex="0"><code>curl -fLO \
+  https://github.com/delicatematter/bowerbird/releases/latest/download/bowerbird-linux-amd64.tgz
+tar -xzf bowerbird-linux-amd64.tgz
+sudo install bowerbird /usr/local/bin/
+sudo install -m 644 bowerbird.service /etc/systemd/system/
+sudo useradd --system --shell /usr/sbin/nologin bowerbird
+</code></pre>
+        <p>
+          To update, run it again without <code>useradd</code>, then <code>sudo systemctl daemon-reload</code> and
+          <code>sudo systemctl restart bowerbird</code>.
+        </p>
+        <h3>Name your folders and start it</h3>
+        <p>
+          Bowerbird needs every library folder and every download folder, where qBittorrent saves. In these steps films
+          are in <code>/mnt/films</code>, shows in <code>/mnt/shows</code> and downloads in <code>/mnt/downloads</code>,
+          so the line <code>BindPaths=/mnt</code> gives it all three and lets it hardlink. From one
+          <code>BindPaths</code> line to another it copies each file. It can change only the folders named there and its
+          own. In setup, each media path names its download folder.
+        </p>
+        <p>
+          Run <code>sudo systemctl edit bowerbird</code> and add this. Change <code>1000</code> to the ids of the user
+          that owns your media, which <code>id</code> prints.
+        </p>
+        <pre tabindex="0"><code>[Unit]
+# These are mounted before Bowerbird starts.
+RequiresMountsFor=/mnt/films /mnt/shows /mnt/downloads
+
+[Service]
+# The user and group Bowerbird runs as: the ones that own your media.
+User=1000
+Group=1000
+# The folder that holds /mnt/films, /mnt/shows and /mnt/downloads. Bowerbird hardlinks inside
+# one line.
+BindPaths=/mnt
+# Only to change where it listens. On a server on the internet, 127.0.0.1:7979 with an SSH tunnel
+# or Tailscale.
+# Environment=BOWERBIRD_SERVER__LISTEN=0.0.0.0:7979
+</code></pre>
+        <p>Then start it, now and at each boot:</p>
+        <pre tabindex="0"><code>sudo systemctl enable --now bowerbird
+</code></pre>
+        <p>Bowerbird's own four folders stay when you update it or remove it:</p>
+        <ul>
+          <li><code>/var/lib/bowerbird/state</code>: the database and your settings. Back it up.</li>
+          <li><code>/var/lib/bowerbird/secrets</code>: your passwords and API keys, encrypted. Back it up.</li>
+          <li><code>/var/cache/bowerbird</code>: copies of answers from other services. Safe to delete.</li>
+          <li><code>/var/lib/bowerbird/key</code>: the key that opens the secrets. Back it up apart from them.</li>
+        </ul>
+      </section>
+      <section class="windows">
+        <p>
+          There is no Windows version. Run Bowerbird in Docker: follow the Docker steps in a WSL terminal. Let Docker
+          start with Windows, and Bowerbird starts with it.
+        </p>
+      </section>
+      <section class="macos">
+        <p>
+          There is no macOS version. Run Bowerbird in Docker: follow the Docker steps in Terminal. The first user of a
+          Mac has the ids <code>501:20</code>. Let Docker open at login, and Bowerbird starts with it.
+        </p>
+      </section>
       <p>
-        There is a release a day. Instead of <code>latest</code> you can stay on a major version with <code>v0</code>, or
-        on a minor one with <code>v0.6</code>. A single release, like <code>v0.6.0</code>, is kept for 90 days only.
+        qBittorrent must already run beside Bowerbird. Bowerbird must be able to write every folder you give it: its own
+        four, each media path and each download folder. The simplest is one user that owns your media and runs
+        qBittorrent too.
       </p>
-      <p>
-        qBittorrent must already run beside it. Bowerbird must be able to write every folder you give it: its own four,
-        each media path and each download folder. The simplest is one user that owns your media and runs qBittorrent
-        too.
-      </p>
+      <p>Then open <code>http://&lt;machine&gt;:7979</code>, create your account and walk through setup.</p>
     </main>
   </body>
 </html>

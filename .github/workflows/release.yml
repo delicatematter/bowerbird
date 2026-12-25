@@ -20,31 +20,74 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: release
+  pack:
+    name: pack
     # A real release comes from main only.
     if: github.ref == 'refs/heads/main' || inputs.dry_run
     runs-on: catflap-linux
     timeout-minutes: 15
-    # Only main may use it, so a dry run goes without.
-    environment: ${{ !inputs.dry_run && 'release' || '' }}
-    container:
-      image: ghcr.io/delicatematter/bowerbird-ci:f7ec28785be03a63@sha256:ca21ee42138e83d356dc682866812ab6952d5d3b534e2a692fe3798e40577df4
+    container: &ci
+      image: ghcr.io/delicatematter/bowerbird-ci:70db3173847fa247@sha256:005700cfa021af985576014212e9fcdf4e5394dd81a09ef2ed86a8eee7311981
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     permissions:
-      contents: write # the tag and the release
-      packages: write # the image tags
+      contents: read
+      packages: read # the CI image and the released one
+      attestations: read # who built the image
+    outputs:
+      tag: ${{ steps.pack.outputs.tag }} # empty if there is nothing to release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0 # release.sh reads main's commits and the tags
 
-      - name: release
+      - id: pack
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/release.sh pack "$RUNNER_TEMP/release"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.pack.outputs.tag
+        with:
+          name: packed
+          path: ${{ runner.temp }}/release
+          retention-days: 1
+
+  # The environment refuses other branches, so their dry runs end with pack.
+  release:
+    name: release
+    needs: pack
+    if: needs.pack.outputs.tag && github.ref == 'refs/heads/main'
+    runs-on: catflap-linux
+    timeout-minutes: 15
+    container: *ci
+    permissions:
+      contents: write # the tag and the release
+      packages: write # the image tags
+      actions: write # starts pages.yml
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # push-tag.sh needs the commit
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packed
+          path: ${{ runner.temp }}/release
+
+      - name: sign
+        env:
+          PACKAGE_SIGNING_KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}
+          TAG: ${{ needs.pack.outputs.tag }}
+        run: .github/sign-packages.sh "$TAG" "$RUNNER_TEMP/release/assets"
+
+      - name: publish
+        if: ${{ !inputs.dry_run }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG_KEY: ${{ secrets.RELEASE_TAG_KEY }} # without it the built-in token makes the tag
-          MODE: ${{ inputs.dry_run && 'dry-run' || 'publish' }}
-        run: .github/release.sh "$MODE"
+        run: .github/release.sh publish "$RUNNER_TEMP/release"
