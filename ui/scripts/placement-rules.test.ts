@@ -87,6 +87,7 @@ test("typed Tags are split, normalized and kept once", () => {
 
 test("suggestions keep what is typed and skip Tags already in it", () => {
   assert.deepEqual(tagSuggestions("comedy, h", ["comedy", "horror", "history", "film"]), ["comedy, horror", "comedy, history"]);
+  assert.deepEqual(tagSuggestions("sh", ["film", "show"]), ["show"], "a Kind a rule gave is a Tag like any other");
   assert.deepEqual(tagSuggestions("talk s", ["talk-show", "comedy"]), ["talk show"]);
 });
 
