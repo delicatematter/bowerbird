@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
-import type { Frame } from "./frames";
 import { type LiveMessage, configApplied, emit, liveDownload, onChange, useNow } from "./live";
+import { Progress } from "./progress";
 import { Link } from "./router";
 import { STATES, type Said, type State } from "./states";
 import type {
@@ -343,28 +343,12 @@ export function DownloadBar(props: { download: DownloadShown; stated?: boolean; 
   const now = useNow();
   // A `download_list` row was drawn over the stream by `liveSummary`.
   const download = streamed(props.download) ? liveDownload(props.download) : props.download;
-  const queued = download.state === "queued";
   const { lead, rest } = downloadWords(download, now, props.stated);
   const reported = download.reported_at;
   const age = reported ? reportAgeLabel(reported, now) : null;
   return (
     <div className="download">
-      {props.bar !== false && (
-        <div
-          className="bar"
-          data-mark="track"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(download.progress * 100)}
-        >
-          <div
-            className={queued ? "bar-fill queued" : "bar-fill fetching"}
-            data-mark={queued ? "queued" : "fetching"}
-            style={{ width: `${download.progress * 100}%` }}
-          />
-        </div>
-      )}
+      {props.bar !== false && <Progress value={download.progress} queued={download.state === "queued"} />}
       <span className="download-words">
         <Joined parts={lead} />
         <ClientWord download={download} />
@@ -704,30 +688,3 @@ export function PathName({ path }: { path: string }) {
     </code>
   );
 }
-
-/** Past MAX_FRAMES: `held` and `fetching` are shares of the whole. */
-export function Bar({ held, fetching }: { held: number; fetching: number }) {
-  return (
-    <div className="bar" data-mark="track" aria-hidden="true">
-      <div className="bar-fill" data-mark="held" style={{ width: `${held * 100}%` }} />
-      {fetching > 0 && <div className="bar-fill fetching" data-mark="fetching" style={{ width: `${Math.min(fetching, 1 - held) * 100}%` }} />}
-    </div>
-  );
-}
-
-/** One cell per frame; `done` is how far the fetching frames are filled, when known. */
-export function Frames({ frames, done }: { frames: Frame[]; done?: number }) {
-  return (
-    <span className="frames" data-mark="track" aria-hidden="true">
-      {frames.map((frame, at) => (
-        <i
-          key={at}
-          className={`frame-${frame}`}
-          data-mark={frame}
-          style={frame === "fetching" && done !== undefined ? ({ "--done": `${done * 100}%` } as CSSProperties) : undefined}
-        />
-      ))}
-    </span>
-  );
-}
-

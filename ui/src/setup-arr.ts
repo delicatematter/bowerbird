@@ -1,9 +1,10 @@
 // What setup read from Radarr and Sonarr, kept while the page is open, and the Media paths it fills in.
 import type { Given, Source } from "./compare-connection";
 import { lastPriority, TAG_RULE_SET, type SetOf, type TagRuleSet } from "./tag-rules.ts";
+import { doneOf } from "./scan-progress.ts";
 import { RULE_KINDS, kindSwitched, takes, withEveryKind } from "./placement-rules.ts";
 import type { DownloadFolderListOutput, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, SettingsSaveInput, SourceTagRule, UnseenFolder } from "./types";
-import { SCANNED_LABEL, typedName, wholeCountOf, wholeNumber } from "./words.ts";
+import { SCANNED_LABEL, typedName, wholeCountOf } from "./words.ts";
 
 type ConfigItemSave = NonNullable<SettingsSaveInput["config"]>[number];
 
@@ -274,17 +275,20 @@ export function broughtIn({ found, films, shows }: { found: number; films: numbe
   return `Imported ${[films > 0 && wholeCountOf(films, "film"), shows > 0 && wholeCountOf(shows, "show")].filter(Boolean).join(" · ")}`;
 }
 
-/** How far a Media path's scan is; `live` is newer than its own numbers. `share` is absent until it starts, and 0 with no total known. */
-export function scanShown(path: Scan & Pick<MediaPathStatus, "progress" | "held">, live?: ScanProgress): { share?: number; words: string } {
-  if (scanSucceeded(path)) return { share: 1, words: `${SCANNED_LABEL} · ${wholeCountOf(path.last_scan?.files ?? path.held.files, "file")}` };
-  if (!path.scanning) return { words: "Queued" };
+/** How far a Media path's scan is; `live` is newer than its own numbers. `value` is absent until it starts, and 0 with no total known. */
+export function scanShown(path: Scan & Pick<MediaPathStatus, "progress" | "held">, live?: ScanProgress): Partial<Far> & Pick<Far, "label"> {
+  if (scanSucceeded(path)) return { value: 1, total: 1, label: `${SCANNED_LABEL} · ${wholeCountOf(path.last_scan?.files ?? path.held.files, "file")}` };
+  if (!path.scanning) return { label: "Queued" };
   const { files, done } = live ?? path.progress ?? { files: 0 };
-  if (done === undefined || done === null) return { share: 0, words: files > 0 ? `${wholeCountOf(files, "file")} so far` : "Scanning" };
+  if (done === undefined || done === null) return { value: 0, total: 1, label: files > 0 ? `${wholeCountOf(files, "file")} so far` : "Scanning" };
   return scanFar(files, done);
 }
 
+/** As `Progress` takes it. */
+export type Far = { value: number; total: number; label: string };
+
 /** How far a scan that has listed its folders is. */
-export const scanFar = (files: number, done: number): { share: number; words: string } => ({ share: files > 0 ? done / files : 0, words: `${wholeNumber(done)} of ${wholeCountOf(files, "file")}` });
+export const scanFar = (files: number, done: number): Far => ({ value: done, total: files, label: doneOf(done, files, "file") });
 
 type Scan = Pick<MediaPathStatus, "media_path_id" | "scanning" | "last_scan" | "refused">;
 

@@ -5,18 +5,20 @@ import { openLibraryBehind } from "../blackout";
 import { ButtonLink, ButtonSecondary } from "../button";
 import { FROM_SETUP } from "../compare";
 import { ColumnTable, type Columns } from "../columns";
-import { ErrorBox, KindMark, Loading, Spinner, Year, toOperationError, useLoad } from "../common";
+import { ErrorBox, KindMark, Spinner, Year, toOperationError, useLoad } from "../common";
 import { FieldError } from "../fields";
+import { leastWait } from "../least-wait";
 import { restarted } from "../live";
 import { PageHead } from "../page-head";
 import { ProfileSelect } from "../profile-select";
+import { Progress } from "../progress";
 import { Link, navigate, redirect, useLocation } from "../router";
 import { SaveButton, useSaving } from "../save-cancel";
 import { saveSettings } from "../settings-save";
 import { choicesOf, leadWords, missingWords, qualityWords, rowsNow, type Judged } from "../switch-active";
 import { TableRow } from "../table-row";
 import type { LeaveUpgrades, OperationError, ShadowLeaveOutput, ShadowPlanInput, ShadowPlanOutput, TitleUpdateOutput, UnmetTitle } from "../types";
-import { CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCHING_TO_ACTIVE, SWITCH_TO_ACTIVE, shownError, sizeLabel, withoutYear } from "../words";
+import { CHECKING_LABEL, CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCHING_TO_ACTIVE, SWITCH_TO_ACTIVE, shownError, sizeLabel, withoutYear } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const askPlan = (input: ShadowPlanInput) => call<ShadowPlanOutput>("shadow_plan", input);
@@ -32,7 +34,7 @@ export function SwitchToActive() {
     "shadow_plan",
     async () => {
       const began = Date.now();
-      return { began, plan: await askPlan({}) };
+      return { began, plan: await leastWait(askPlan({})) };
     },
     (change) => change.kind === "event" && change.event.name === "release_shadowed",
   );
@@ -42,7 +44,13 @@ export function SwitchToActive() {
   const [judged, setJudged] = useState<ReadonlyMap<string, Judged>>(new Map());
   const [leaving, setLeaving] = useState<LeaveUpgrades>();
   const [refused, setRefused] = useState<{ upgrades: LeaveUpgrades; error: OperationError }>();
-  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "loading")
+    return (
+      <section className="switch-page">
+        <PageHead title={SWITCH_TO_ACTIVE} />
+        <Progress style="film" label={CHECKING_LABEL} />
+      </section>
+    );
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { plan, began } = loaded.value;
   const rows = rowsNow(plan, began, judged);

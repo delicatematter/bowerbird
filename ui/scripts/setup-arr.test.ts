@@ -131,8 +131,8 @@ test("a scan's reels wind only against a known total, and stand once it starts",
   ];
   for (const [name, given, share, numbers] of cases) {
     const shown = scanShown(...given);
-    assert.equal(shown.share, share, name);
-    assert.deepEqual((shown.words.replaceAll(",", "").match(/\d+/g) ?? []).map(Number), numbers, name);
+    assert.equal(shown.value !== undefined && shown.total ? shown.value / shown.total : shown.value, share, name);
+    assert.deepEqual((shown.label.replaceAll(",", "").match(/\d+/g) ?? []).map(Number), numbers, name);
   }
 });
 

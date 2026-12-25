@@ -4,11 +4,11 @@ import { ButtonPrimary } from "./button";
 import { ActionList } from "./action-list";
 import type { OperationError } from "./api";
 import { ErrorBox, ReleaseName, toOperationError, When } from "./common";
-import { Calculating } from "./film";
 import { Help, tipText } from "./help";
 import { leastWait } from "./least-wait";
 import { Modal } from "./modal";
 import { previewRows, startsSomething, type LikelyReplacement, type Plan } from "./preview";
+import { Progress } from "./progress";
 import { refusedFields, saveSettings } from "./settings-save";
 import { StartSearches } from "./start-searches";
 import { TableRow } from "./table-row";
@@ -93,7 +93,7 @@ export function PreviewDialog({ plan, error, onSave, onCancel }: { plan?: Plan; 
         ) : error ? (
           <ErrorBox error={error} />
         ) : (
-          <Calculating />
+          <Progress style="film" label={PREVIEW_WORDS.calculating} />
         )}
         {replacements.length > 0 && <Replacements replacements={replacements} />}
         {starts && <StartSearches on={search} onChange={setSearch} />}

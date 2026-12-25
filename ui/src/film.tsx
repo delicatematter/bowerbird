@@ -1,7 +1,6 @@
-// The two film drawings that move while work goes on: the reels of a scan or an import and the strip of a Preview.
+// The two drawings of `Progress` that move while work goes on: the reels and the strip.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { eased } from "./film-ease";
-import { PREVIEW_WORDS, wholeCountOf, wholeNumber } from "./words";
 
 /** Draws the share done, and says whether more is to move. `way`: how far the film went since the last drawing, `run` in all; `dt` in seconds. */
 type Draw = (share: number, way: number, run: number, dt: number) => boolean;
@@ -128,7 +127,7 @@ function drawReels(svg: SVGSVGElement): Draw {
 const SPOKES = [0, 1, 2, 3, 4].map((i) => ((i * 72 - 90) * Math.PI) / 180);
 
 /** Two film reels: the full one winds onto the empty one as `share` goes from 0 to 1, then a check stands on it. */
-function Reels({ share }: { share: number }) {
+export function Reels({ share }: { share: number }) {
   const svg = useFilm(share, drawReels);
   return (
     <svg ref={svg} className="reels" viewBox="0 0 148 56" aria-hidden="true">
@@ -161,21 +160,6 @@ function Reels({ share }: { share: number }) {
       </g>
     </svg>
   );
-}
-
-/** How far counted work is: the reels, then its count. Near the middle both reels look alike, so the count always stands there. */
-export function CountedReels({ share, words }: { share: number; words: string }) {
-  return (
-    <span className="import-reels">
-      <Reels share={share} />
-      <span className="figure">{words}</span>
-    </span>
-  );
-}
-
-/** How far a running import is. */
-export function ImportReels({ done, of, unit }: { done: number; of: number; /** What is counted, where its place does not say it. */ unit?: "Title" }) {
-  return <CountedReels share={Math.min(1, done / Math.max(1, of))} words={`${wholeNumber(done)} of ${unit ? wholeCountOf(of, unit) : wholeNumber(of)}`} />;
 }
 
 const FRAMES = 10;
@@ -236,15 +220,5 @@ export function FilmStrip({ share }: { share?: number }) {
         ))}
       </g>
     </svg>
-  );
-}
-
-/** What every Preview shows until it knows what the change will do; its answer goes through `leastWait`. */
-export function Calculating({ share }: { share?: number }) {
-  return (
-    <p className="calculating" role="status">
-      <FilmStrip share={share} />
-      {PREVIEW_WORDS.calculating}
-    </p>
   );
 }

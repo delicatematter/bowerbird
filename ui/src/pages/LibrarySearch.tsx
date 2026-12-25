@@ -2,10 +2,11 @@
 import { Fragment, useEffect, useState } from "react";
 import { ActionList } from "../action-list";
 import { ButtonPrimary, ButtonSecondary } from "../button";
-import { Bar, ErrorBox, Loading, useAction } from "../common";
+import { ErrorBox, Loading, useAction } from "../common";
 import { actOnSearch, searchActive, useLibrarySearch } from "../library-search";
 import { useNow } from "../live";
 import { PageHead } from "../page-head";
+import { Progress } from "../progress";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { Link, navigate, redirect } from "../router";
 import { TableRow } from "../table-row";
@@ -58,7 +59,7 @@ function Searched({ search }: { search: LibrarySearchGetOutput }) {
       />
       {action.error && <ErrorBox error={action.error} />}
       <div className="search-progress">
-        <Bar held={titles > 0 ? searched / titles : 1} fetching={0} />
+        <Progress value={titles > 0 ? searched : 1} total={titles || 1} />
         <span>
           {searched - missed} of {countOf(titles, "Title")} searched
         </span>

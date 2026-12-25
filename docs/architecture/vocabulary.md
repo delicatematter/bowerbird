@@ -649,7 +649,7 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Search row | `SearchRow` | | One result of a search by name, as the relay serves it. It has no overview; the rest comes with the Title's lookup. |
 | Column table | `ColumnTable`, `Columns` (UI) | | A list's table whose columns keep set widths, so every table of one kind lines up. |
 | Page head | `PageHead`, `ListHead` (UI), `ui/src/page-head.tsx` | | The top of a list, settings or form page: heading, one summary, actions, tabs below. Not a Title's or Want's poster head. |
-| Frame | `Frame`, `Frames`, `Bar`, `MAX_FRAMES` (UI) | | One cell per Part on a Library card and a season's strip. Not a video frame. |
+| Frame | `Frame`, `Progress`, `MAX_FRAMES` (UI) | | One cell per Part on a Library card and a season's strip. Not a video frame. |
 | Title card | `TitleCard` (UI) | | A Title drawn as its poster with its facts, state word and Frames, the same on the Library and Wants. |
 | Kind mark | `KindMark`, `KindTag` (UI) | | A film's clapperboard or a show's television, in no color of its own. `KindTag` adds the word. |
 | Type scale | `--type-*` (`style.css`) | | The font sizes a page may use. |

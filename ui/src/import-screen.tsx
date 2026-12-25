@@ -4,17 +4,18 @@ import { call, MAX_PAGE } from "./api";
 import { ButtonPrimary, ButtonSecondary } from "./button";
 import { Checkbox } from "./checkbox";
 import { ColumnTable, Th, type Columns } from "./columns";
-import { announceChange, Bar, Empty, ErrorBox, KindMark, Loading, Spinner, toOperationError, useAction, useChoices, useLoad } from "./common";
+import { announceChange, Empty, ErrorBox, KindMark, Loading, Spinner, toOperationError, useAction, useChoices, useLoad } from "./common";
 import { FieldError } from "./fields";
 import { FileCopies } from "./file-copies";
 import { keepChange } from "./file-keep";
-import { ImportReels } from "./film";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { forgetMatches, useMatches, withHeld } from "./import-matches";
 import { adoptInput, heldAt, importNameOf, inOrder, isImportable, isTicked, keptOrder, noneUnticks, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, withImportName, withSeason, type Ask, type Match, type Order } from "./import-rows";
 import type { LiveMessage } from "./live";
 import { MoreOnScroll, TextFilter } from "./paged-list";
+import { Progress } from "./progress";
+import { doneOf } from "./scan-progress";
 import { Link, redirect, useLocation } from "./router";
 import { offersNewEpisodes } from "./scope";
 import { SettingLine } from "./setting-line";
@@ -169,7 +170,7 @@ export function ImportScreen({ setup, also, onListed }: { setup?: { onTaking: (n
               {run ? (
                 <span className="import-progress" role="status">
                   <span className="tone-info">Importing</span>
-                  <ImportReels done={run.done} of={run.total} />
+                  <Progress style="reel" value={run.done} total={run.total} label={doneOf(run.done, run.total)} />
                 </span>
               ) : (
                 <>
@@ -178,7 +179,7 @@ export function ImportScreen({ setup, also, onListed }: { setup?: { onTaking: (n
                   </span>
                   <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => match(row).title), true))}>All</ButtonSecondary>
                   <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => noneUnticks(match(row))), false))}>None</ButtonSecondary>
-                  {suggested.left > 0 && !suggested.error && <Progress label="Matching" done={rows.length - suggested.left} total={rows.length} />}
+                  {suggested.left > 0 && !suggested.error && <Matching done={rows.length - suggested.left} total={rows.length} />}
                   <select
                     className="import-bulk"
                     aria-label="Profile for every ticked row"
@@ -294,14 +295,14 @@ function Counted({ n, of }: { n: number; of: number }) {
   );
 }
 
-function Progress({ label, done, total }: { label: string; done: number; total: number }) {
+function Matching({ done, total }: { done: number; total: number }) {
   return (
-    <span className="import-progress" role="status" aria-label={`${label} ${done} of ${total}`}>
-      <span className="tone-info">{label}</span>
+    <span className="import-progress" role="status" aria-label={`Matching ${done} of ${total}`}>
+      <span className="tone-info">Matching</span>
       <span className="organizer-count">
         <b>{done}</b>/{total}
       </span>
-      <Bar held={done / total} fetching={1 / total} />
+      <Progress value={done} total={total} />
     </span>
   );
 }

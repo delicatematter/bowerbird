@@ -8,13 +8,14 @@ import { ErrorBox, fieldOf, Loading, StatePill, toOperationError, useAction, use
 import { ADDRESS_PLACEHOLDER, connectionTyped, connectionsSave, keptConnection, urlShown, type Source } from "../compare-connection";
 import { ConnectAnswer } from "../connect-button";
 import { useSecretList } from "../fields";
-import { ImportReels } from "../film";
 import { Help } from "../help";
 import { restarted, type LiveMessage } from "../live";
 import { enterStays } from "../modal";
 import { inShadow } from "../nav";
 import { importDone, importGiven, importShare, modeAfterImport, readUntil } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
+import { Progress } from "../progress";
+import { doneOf } from "../scan-progress";
 import { reachedAsked } from "../reach";
 import { SecretBox } from "../secret-box";
 import { atFields, saveSettings } from "../settings-save";
@@ -319,7 +320,7 @@ export function ImportStep(props: {
               <legend>
                 {name}
                 <span className="app-mark">
-                  {share ? <ImportReels {...share} /> : imported && <StatePill state={{ word: IMPORTED_LABEL }} />}
+                  {share ? <Progress style="reel" value={share.done} total={share.of} label={doneOf(share.done, share.of)} /> : imported && <StatePill state={{ word: IMPORTED_LABEL }} />}
                 </span>
               </legend>
               <ConnectionField fields={fields} setting={`compare.${source}.url`} leaf="url" typed={url} changed={stored && url !== stored.url} required={!!stored || given[source].api_key !== ""} refusal={lacks.url ? REQUIRED : undefined} error={refusedAt(`compare.${source}.url`)}>
