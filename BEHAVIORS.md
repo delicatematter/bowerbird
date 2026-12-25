@@ -2695,8 +2695,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **9.27** Bowerbird serves its metrics at `/metrics`, unless `server.metrics.enabled` is off. Turned off, that address answers Not found. A change applies at the next read.
   - A monitoring tool must sign in like everyone else, by sending a token.
   - A person makes a metrics token for that tool on Settings > Sign-in and Tokens. The token can only read `/metrics`.
-  - The token is shown once. It lasts until it is revoked on that page or the person who made it is removed. A new password does not end it.
-  - Tests: `the_metrics_take_a_session_or_a_token`; `no_operation_is_reachable_without_signing_in`; `the_metrics_switch_turns_the_endpoint_off_and_on`; `a_live_key_saved_restarts_nothing`; `a_metrics_token_reads_the_metrics_and_nothing_else`; `a_metrics_token_lasts_until_it_is_removed`
+  - The token is shown once. It never expires, unless the person gives it a lifetime when they make it. A lifetime cannot be changed later. Once it is over, the token is refused as an unknown one is, and it leaves the list of tokens.
+  - The list says when each token ends, or Never.
+  - A metrics token also ends when it is revoked on that page or the person who made it is removed. A new password does not end it.
+  - Tests: `the_metrics_take_a_session_or_a_token`; `no_operation_is_reachable_without_signing_in`; `the_metrics_switch_turns_the_endpoint_off_and_on`; `a_live_key_saved_restarts_nothing`; `a_metrics_token_reads_the_metrics_and_nothing_else`; `a_metrics_token_lasts_until_it_is_removed`; `a_metrics_token_given_a_lifetime_ends_after_it`; `ui/scripts/token-lifetime.test.ts`
   - Code: `metrics_router` (`bowerbird/src/observability/exporter.rs`)
 - **9.29** A refused value looks the same on every form: on a settings page, in a dialog and at sign-in. The reason stands under the field, in red, and starts with a capital letter.
   - The reason says what the field takes. For example: an absolute path, like /media/films.

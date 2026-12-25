@@ -2,7 +2,7 @@ use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, NoInput, Operation, OperationError, Registry,
-    RegistryError,
+    RegistryError, Span,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -419,6 +419,8 @@ impl Operation for TokenList {
 pub struct TokenAddInput {
     /// What the list and Activity call it, like the scraper's name.
     pub name: String,
+    /// How long it lasts, like `90d`. Never ends when left out.
+    pub lifetime: Option<Span>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -436,7 +438,7 @@ pub struct TokenAdd {
 impl Operation for TokenAdd {
     const NAME: &'static str = "token_add";
     const DESCRIPTION: &'static str = "Make a Token that only reads /metrics, for a Prometheus \
-        scraper. It lasts until token_remove. `value` is answered this once. A person's \
+        scraper. It lasts for `lifetime`, else until token_remove. `value` is answered this once. A person's \
         Session only: an agent's Token is refused.";
     type Input = TokenAddInput;
     type Output = TokenAddOutput;
@@ -448,8 +450,17 @@ impl Operation for TokenAdd {
     ) -> Result<TokenAddOutput, OperationError> {
         by_a_person(&context, "make a Token")?;
         let name = short_name("name", &input.name)?;
+        if input.lifetime.is_some_and(Span::is_zero) {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "lifetime takes a length of time over 0s, like 90d",
+            ));
+        }
         let user = context.caller.user_id().clone();
-        let (token, value) = self.auth.start_metrics_token(user, name).await?;
+        let (token, value) = self
+            .auth
+            .start_metrics_token(user, name, input.lifetime)
+            .await?;
         Ok(TokenAddOutput {
             token,
             value: value.into_exposed(),

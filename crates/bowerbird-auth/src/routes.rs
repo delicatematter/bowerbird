@@ -635,7 +635,7 @@ mod tests {
     use axum::extract::Extension;
     use axum::middleware;
     use bowerbird_core::Registry;
-    use bowerbird_core::date::now_seconds;
+    use bowerbird_core::date::{self, now_seconds};
     use bowerbird_core::id::{SessionId, UserId};
     use bowerbird_core::store::{Store, event_log};
     use bowerbird_core::{Caller, EventBus};
@@ -1916,6 +1916,49 @@ mod tests {
             login.clock.load(Ordering::Relaxed),
             "retention forgets it in time"
         );
+    }
+
+    /// Its end is listed, a password change leaves it, and once over it is refused and gone
+    /// from the list.
+    #[tokio::test]
+    async fn a_metrics_token_given_a_lifetime_ends_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let add = |lifetime: &str| {
+            let input = json!({"name": "Prometheus", "lifetime": lifetime});
+            login.operation("token_add", &login.session, input)
+        };
+        for refused in ["0s", "soon"] {
+            let status = add(refused).await.status;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        }
+        let start = login.clock.load(Ordering::Relaxed);
+        let made = add("7d").await;
+        assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+        let value = made.json()["value"].as_str().unwrap().to_owned();
+        let scrape = || send(&login.app, "GET", "/metrics", Some(&value), None);
+
+        let password = json!({"password": "new white horse"});
+        let changed = login.operation("user_set", &login.session, password).await;
+        assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+        let input = json!({"email": ADA, "password": "new white horse"});
+        let session = send(&login.app, "POST", SIGN_IN_PATH, None, Some(input))
+            .await
+            .session();
+        let listed = || async {
+            let reply = login.operation("token_list", &session, json!({})).await;
+            reply.json()["tokens"].clone()
+        };
+        let before = listed().await;
+        assert_eq!(before[0]["metrics_only"], json!(true), "{before}");
+        let ends = date::timestamp(start + 7 * 86_400);
+        assert_eq!(before[0]["expires_at"], json!(ends), "{before}");
+
+        login.clock.fetch_add(7 * 86_400 - 1, Ordering::Relaxed);
+        assert_eq!(scrape().await.status, StatusCode::OK, "within its lifetime");
+        login.clock.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(scrape().await.status, StatusCode::UNAUTHORIZED, "over");
+        assert_eq!(listed().await, json!([]));
     }
 
     #[tokio::test]

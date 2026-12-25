@@ -21,7 +21,7 @@ pub struct Token {
     pub user: Email,
     /// RFC 3339, UTC.
     pub added_at: String,
-    /// RFC 3339, UTC. MCP login runs again after it. None for a metrics Token, which lasts
+    /// RFC 3339, UTC. MCP login runs again after it. None for a metrics Token that lasts
     /// until it is removed.
     pub expires_at: Option<String>,
     /// It only reads `/metrics`; no operation takes it.
@@ -30,8 +30,9 @@ pub struct Token {
 
 /// Tokens not revoked, with their user's email.
 const SELECT: &str = "SELECT credential.id, credential.name, user.email, credential.added_at,
-        credential.expires_at
+        credential.expires_at, metrics_token.id IS NOT NULL
     FROM credential JOIN user ON user.id = credential.user_id
+    LEFT JOIN metrics_token ON metrics_token.id = credential.id
     WHERE credential.kind = 'token' AND NOT credential.revoked";
 
 fn read(row: &Row<'_>) -> rusqlite::Result<Token> {
@@ -42,7 +43,8 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Token> {
         user: Email::from_stored(row.get(2)?),
         added_at: date::timestamp(row.get(3)?),
         expires_at: (expires_at != NEVER).then(|| date::timestamp(expires_at)),
-        metrics_only: expires_at == NEVER,
+        // One from before the `metrics_token` table has no row there and never ends.
+        metrics_only: row.get(5)? || expires_at == NEVER,
     })
 }
 
@@ -80,17 +82,20 @@ pub fn add(
     Ok(record(connection, &claims, id, name, now)?.1)
 }
 
-/// Records a Token that only reads `/metrics`, made by `user`, and logs `token_added`.
+/// Records a Token that only reads `/metrics`, made by `user`, and logs `token_added`. It
+/// never ends without an `expires_at`.
 pub fn add_metrics(
     connection: &mut Connection,
     id: &TokenId,
     user: &UserId,
     name: &str,
     now: i64,
+    expires_at: Option<i64>,
 ) -> Result<(Token, LoggedEvent), StoreError> {
     let claims = Claims::Metrics {
         sub: user.clone(),
         jti: id.clone(),
+        exp: expires_at,
     };
     record(connection, &claims, id, name, now)
 }
@@ -104,6 +109,9 @@ fn record(
 ) -> Result<(Token, LoggedEvent), StoreError> {
     let transaction = connection.transaction()?;
     credential::add(&transaction, claims, Some(name), now)?;
+    if matches!(claims, Claims::Metrics { .. }) {
+        transaction.execute("INSERT INTO metrics_token (id) VALUES (?1)", [id])?;
+    }
     let token = get(&transaction, id)?;
     let logged = event_log::append(
         &transaction,
@@ -159,14 +167,14 @@ pub fn revoke_all(
     now: i64,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut statement = connection.prepare(&format!(
-        "{SELECT} AND credential.user_id = ?1 AND credential.expires_at > ?2
-         AND credential.expires_at <> {NEVER}"
+        "{SELECT} AND credential.user_id = ?1 AND credential.expires_at > ?2"
     ))?;
     let tokens = statement
         .query_map((user, now), read)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     tokens
         .iter()
+        .filter(|token| !token.metrics_only)
         .map(|token| mark_revoked(connection, token, &by.to_string(), now))
         .collect()
 }

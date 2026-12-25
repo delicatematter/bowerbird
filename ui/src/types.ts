@@ -4904,7 +4904,7 @@ export type Token = {
   /** RFC 3339, UTC. */
   added_at: string;
   /**
-   * RFC 3339, UTC. MCP login runs again after it. None for a metrics Token, which lasts
+   * RFC 3339, UTC. MCP login runs again after it. None for a metrics Token that lasts
    * until it is removed.
    */
   expires_at: string | null;
@@ -6816,7 +6816,7 @@ export type TokenRemoveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   /**
-   * RFC 3339, UTC. MCP login runs again after it. None for a metrics Token, which lasts
+   * RFC 3339, UTC. MCP login runs again after it. None for a metrics Token that lasts
    * until it is removed.
    */
   expires_at: string | null;
@@ -7852,6 +7852,8 @@ export type TitleUpdateInput = {
 };
 
 export type TokenAddInput = {
+  /** How long it lasts, like `90d`. Never ends when left out. */
+  lifetime?: Span | null;
   /** What the list and Activity call it, like the scraper's name. */
   name: string;
 };

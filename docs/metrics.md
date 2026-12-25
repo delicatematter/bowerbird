@@ -11,7 +11,7 @@ What Bowerbird's `/metrics` serves, how to scrape it, and alerts to start from. 
 
 ## Set up a scraper
 
-A scraper signs in with a metrics Token. On Settings > Sign-in and Tokens, press Add under Tokens. The Token only reads `/metrics`, is shown once, and lasts until you revoke it there. Save it in a file that Prometheus can read:
+A scraper signs in with a metrics Token. On Settings > Sign-in and Tokens, press Add under Tokens. The Token only reads `/metrics`, is shown once, and lasts until you revoke it there or until the lifetime you gave it is over. Save it in a file that Prometheus can read:
 
 ```yaml
 scrape_configs:

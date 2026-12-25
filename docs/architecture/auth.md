@@ -199,7 +199,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 
 ### HS256 is written by hand on `hmac` and `sha2`
 **Chose:** one 256-bit key and HMAC-SHA256, about 40 lines. The only header accepted is `{"alg":"HS256","typ":"JWT"}`, compared byte for byte before the payload is read. The signature is compared in constant time.
-- The claims are `sub`, `jti`, `aud` and `exp`. A metrics Token has no `exp`, and a Session made by OIDC also has `by_oidc`. Any other claim is refused.
+- The claims are `sub`, `jti`, `aud` and `exp`. A metrics Token that never ends has no `exp`, and a Session made by OIDC also has `by_oidc`. Any other claim is refused.
 - `aud` is `ui` for a Session, `mcp` for an agent's Token and `metrics` for a metrics Token. The row must match the user and the kind, so one never reads as the other.
 
 **Over:** a JWT crate.
@@ -212,8 +212,8 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Because:** a restart must keep everyone signed in, and as a Secret the key is encrypted at rest ([secrets.md](secrets.md)). Deleting its file signs everyone out.
 
 ### A metrics Token only reads `/metrics`
-**Chose:** `token_add` makes a named Token for a scraper, shown once. It never ends until it is revoked. Its JWT has `aud` `metrics`, and `Auth::verify` answers no Caller for it, so REST, the Live stream and MCP refuse it. Only `authenticate_metrics` takes it. It needs no `server.public_url`. Its row ends on 9999-12-31, because the column takes no empty value.
-**Over:** an agent's Token, which ends and may call everything; a role on every Token; a third `credential` kind, which the stored table's CHECK refuses.
+**Chose:** `token_add` makes a named Token for a scraper, shown once. It never ends until it is revoked, unless `token_add` gives it a `lifetime`. Its JWT has `aud` `metrics`, and `Auth::verify` answers no Caller for it, so REST, the Live stream and MCP refuse it. Only `authenticate_metrics` takes it. It needs no `server.public_url`. One that never ends has a row ending on 9999-12-31, because the column takes no empty value. A row in `metrics_token` marks it as a metrics Token. One made before that table has none, and is known by the 9999-12-31.
+**Over:** an agent's Token, which ends and may call everything; a role on every Token; a third `credential` kind, which the stored table's CHECK refuses; a column on `credential`, which an older store lacks and open refuses.
 **Because:** a scraper should not have to log in again, and a leaked metrics Token shows only counts and names from Config.
 
 ## MCP login

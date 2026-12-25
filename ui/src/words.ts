@@ -1282,6 +1282,14 @@ export function everyError(typed: string): string | undefined {
   return seconds > LONGEST_EVERY ? `At most ${timeAmount(365, "d")}` : undefined;
 }
 
+/** Why `typed` cannot be a metrics Token's lifetime, if it cannot. Left empty, the Token never ends. */
+export function lifetimeProblem(typed: string | undefined): string | undefined {
+  if (typed === undefined) return undefined;
+  const seconds = spanSeconds(typed);
+  if (seconds === null) return A_NUMBER;
+  return seconds === 0 ? `At least ${timeAmount(1, "s")}` : undefined;
+}
+
 /**
  * The one way a moment reads (ui.md, "A moment reads one way"): "just now", "40 secs ago", "3 hrs ago"
  * within the last day; "in 40 secs", "in 5 mins" within the next hour; else as `dayTimeLabel`.

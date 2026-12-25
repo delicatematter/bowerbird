@@ -757,6 +757,8 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     // `schedule_ran`.
     schedules_settled(&bowerbird).await;
     // So is the end of a `scan_refused` Warning: the first scan may look before start made the folder.
+    // A scan still queued refuses this one.
+    tasks_settled(&bowerbird).await;
     bowerbird
         .call("library_scan", json!({"media_path_id": "standup"}))
         .await;
@@ -1105,10 +1107,28 @@ async fn a_newer_build_reads_every_kept_row() {
         "Users: {users}"
     );
     let tokens = bowerbird.call("token_list", json!({})).await;
+    let read: Vec<_> = tokens["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|token| (&token["name"], &token["metrics_only"], &token["expires_at"]))
+        .collect();
     assert_eq!(
-        tokens["tokens"].as_array().unwrap().len(),
-        1,
-        "Tokens: {tokens}"
+        read,
+        [
+            (
+                &json!("Example scraper with an end"),
+                &json!(true),
+                &json!("2100-01-01T00:00:00Z")
+            ),
+            (&json!("Example scraper"), &json!(true), &json!(null)),
+            (
+                &json!("Example agent"),
+                &json!(false),
+                &json!("2027-12-13T20:46:39Z")
+            ),
+        ],
+        "Tokens"
     );
     for (operation, input) in [
         ("feed_list", json!({})),
