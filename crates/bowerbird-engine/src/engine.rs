@@ -963,12 +963,14 @@ impl Engine {
                 library: library.scanned_before(known).await,
                 ..MediaPathProbes::default()
             };
+            library.forget_removed_media_paths().await;
+            library.probe_media_paths(&mut probes, probing).await;
+            // After the probe, which creates a missing folder: a scan before it is refused, and
+            // the Warning stays until the next one.
             if let Err(error) = library.scan_not_loaded().await {
                 tracing::error!(%error, "scanning the Media paths not loaded");
             }
-            library.forget_removed_media_paths().await;
             loop {
-                library.probe_media_paths(&mut probes, probing).await;
                 match library.check_copies(starting).await {
                     Ok(()) => starting = false,
                     Err(error) => tracing::error!(%error, "checking whether files are copied"),
@@ -980,6 +982,7 @@ impl Engine {
                     Ok(()) = changes.changed() => {}
                     () = tokio::time::sleep(poll) => {}
                 }
+                library.probe_media_paths(&mut probes, probing).await;
             }
         });
         // Apart too, every second: a large library fills in at the budget's pace, not one

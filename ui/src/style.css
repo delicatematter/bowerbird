@@ -2756,6 +2756,7 @@ td .field-error {
 
 /* A long name wraps here, where nothing beside it needs its column. */
 .title-main code.path > span,
+.file-copies code.path > span,
 .dialog:is(.move-dialog, .remove-dialog, .title-preview) code.path > span {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -7205,15 +7206,9 @@ button.link.organizer-planned,
   height: auto;
 }
 
-/* Two files for one film or episode (file-copies.tsx): a long path ends in an ellipsis. */
+/* Two files for one film or episode (file-copies.tsx): only the path wraps. */
 table.file-copies td {
   white-space: nowrap;
-}
-
-table.file-copies .file-copies-path {
-  max-width: 560px;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .organizer-row > .organizer-kind {

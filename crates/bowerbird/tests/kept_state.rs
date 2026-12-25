@@ -989,10 +989,8 @@ async fn a_newer_build_reads_every_kept_row() {
         .call("job_list", json!({"state": "running"}))
         .await;
 
-    // One goes: the start scans the Media path kept as not loaded, and finds it loaded.
-    tasks_settled(&bowerbird).await;
-    let warnings = bowerbird.call("warning_list", json!({})).await;
-    let warnings = warnings["items"].as_array().unwrap();
+    // One goes: the start creates the folder of the Media path kept as not loaded, then scans it.
+    let warnings = scan_refusal_closed(&bowerbird).await;
     assert_eq!(
         warnings.len() + 1,
         count(&store, "warning"),
@@ -1227,6 +1225,21 @@ async fn schedules_settled(bowerbird: &Bowerbird) {
         }
     }
     panic!("a Schedule still running or due after 30 s");
+}
+
+/// The open Warnings once no Media path's scan is refused: the start queues that scan only after
+/// its probes, so no Task at first does not mean it ran.
+async fn scan_refusal_closed(bowerbird: &Bowerbird) -> Vec<Value> {
+    let mut every = tokio::time::interval(std::time::Duration::from_millis(100));
+    for _ in 0..300 {
+        every.tick().await;
+        let warnings = bowerbird.call("warning_list", json!({})).await;
+        let warnings = warnings["items"].as_array().unwrap();
+        if warnings.iter().all(|open| open["kind"] != "scan_refused") {
+            return warnings.clone();
+        }
+    }
+    panic!("a scan still refused after 30 s");
 }
 
 /// Waits until no Task is queued or running.
