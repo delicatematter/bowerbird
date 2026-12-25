@@ -1,12 +1,11 @@
 import { Segment, Segmented } from "../segmented";
 import { call } from "../api";
-import { KindMark, WantPill, When, Year, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, remember, remembered } from "../common";
+import { Empty, ErrorBox, Loading, NoMatches, remember, remembered } from "../common";
 import { type LiveMessage, wordChanged } from "../live";
 import { Choice, FilterBar, FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
-import { Link, redirect, useLocation } from "../router";
+import { redirect, useLocation } from "../router";
 import { SearchButton } from "../search";
-import { ColumnTable, type Columns } from "../columns";
-import { TableRow } from "../table-row";
+import { TitleCard } from "../title-card";
 import { STATES, WANT_STATES } from "../states";
 import type {
   DownloadProgress,
@@ -17,14 +16,7 @@ import type {
 } from "../types";
 import { SORTS, TAB_OF, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
 import { PageHead } from "../page-head";
-import {
-  ATTEMPT_OUTCOME_LABEL,
-  countOf,
-  countOfWhole,
-  sizeLabel,
-  withoutYear,
-  YOUR_FILES,
-} from "../words";
+import { countOf, countOfWhole } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
@@ -98,7 +90,13 @@ export function Wants() {
           </Empty>
         ))}
       {list.loading && wants.length === 0 && <Loading />}
-      {wants.length > 0 && <WantTable wants={wants} />}
+      {wants.length > 0 && (
+        <ul className="grid">
+          {wants.map((want) => (
+            <TitleCard key={want.id} summary={want.summary} want={want} />
+          ))}
+        </ul>
+      )}
       {wants.length > 0 && <MoreOnScroll list={list.scroll} />}
     </section>
   );
@@ -150,73 +148,5 @@ function StateCounts({ counts, shown, onShow }: { counts: Counts; shown: Shown; 
         </Segment>
       ))}
     </Segmented>
-  );
-}
-
-const WANT_COLUMNS: Columns = { name: "wants", widths: [null, "160px", "165px", "120px", "240px", "130px"], narrow: [null, "19%", "12%", "13%", "18%", "17.5%"] };
-
-/** A row per Want, the columns a person sorts and scans by; a running Download on a line of its own under it. */
-function WantTable({ wants }: { wants: ListedWant[] }) {
-  return (
-    <ColumnTable columns={WANT_COLUMNS} className="stack">
-      <thead>
-        <TableRow rowStyle="head">
-          <th>Title</th>
-          <th>State</th>
-          <th>Profile</th>
-          <th className="num">{YOUR_FILES}</th>
-          <th>Last try</th>
-          <th>Next try</th>
-        </TableRow>
-      </thead>
-      <tbody>
-        {wants.map((want) => (
-          <WantRow key={want.id} want={want} />
-        ))}
-      </tbody>
-    </ColumnTable>
-  );
-}
-
-function WantRow({ want }: { want: ListedWant }) {
-  const { title, summary, last_attempt: attempt } = want;
-  // A search, or a match while it is not matched yet.
-  const last = attempt?.at ?? want.searched_at;
-  const next = want.matched ? want.search_at : want.match_at;
-  return (
-    <>
-      <TableRow rowStyle="plain" opens>
-        <td className="row-name">
-          <KindMark kind={title.kind} /> <Link to={`/titles/${title.id}`}>{withoutYear(title.name, title.year)}</Link>{" "}
-          <span className="muted">
-            <Year year={title.year} />
-          </span>
-        </td>
-        <td data-label="State">
-          <WantPill state={want.state} kind={title.kind} />
-        </td>
-        <td data-label="Profile">{title.profile_id}</td>
-        <td className="num" data-label={YOUR_FILES}>
-          {summary.bytes > 0 && sizeLabel(summary.bytes)}
-        </td>
-        <td className="muted" data-label="Last try">
-          {last && <Joined parts={[<When at={last} />, ...(attempt && attempt.outcome !== "shadowed" ? [ATTEMPT_OUTCOME_LABEL[attempt.outcome]] : [])]} />}
-        </td>
-        <td className="muted nowrap" data-label="Next try">
-          {next && <When at={next} due />}
-        </td>
-      </TableRow>
-      {summary.downloads.length > 0 && (
-        <TableRow rowStyle="more">
-          <td colSpan={6}>
-            {summary.downloads.map((download) => (
-              <div key={download.client_download_id} className="job-download">
-                <DownloadBar download={download} />
-              </div>
-            ))}
-          </td>
-        </TableRow>
-      )}
-    </>
   );
 }

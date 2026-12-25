@@ -349,8 +349,8 @@ export const seeksBetter = (title: Pick<TitleReadOutput["title"], "locked">, fil
 
 /**
  * A Title page's Release line with no Download: what is looked for. `fits`: its files against their target, as the size
- * panel draws them. `last`: the Want's last search, as its card words it; null for none, undefined until read. `barred`:
- * why nothing can be searched.
+ * panel draws them. `last`: the Want's last search, null for none, undefined until read. `barred`: why nothing can be
+ * searched.
  */
 export function releaseWords(
   got: Pick<TitleReadOutput, "title" | "want" | "want_state" | "media_files">,
@@ -2093,6 +2093,12 @@ export function titleState(
     return notWhole(summary) ?? STATES.available;
   }
   return STATES.missing;
+}
+
+/** A Want's state on its card, the word its tab on Wants has; while it downloads, with how far. */
+export function wantCardState(state: WantState, downloads: DownloadProgress[]): Said {
+  const word = state === "downloading" ? downloadsLabel(downloads) : undefined;
+  return word ? { word } : STATES[state];
 }
 
 /** A Download as a page draws it: the client's figures, with the stream's age when it has one. */
