@@ -22,8 +22,8 @@ const LISTED = {
   "tin-harbour": [
     ["Mild", uhd(9.3), "KITE", 412, 5],
     ["Mild", hd(4.1), "FERN", 208, 6],
-    ["The Cable", uhd(9.8), "KITE", 187, 9, 1],
-    ["The Cable", hd(3.6), "FERN", 96, 9, 1],
+    ["Yellow Subcommittee", uhd(9.8), "KITE", 187, 9],
+    ["Yellow Subcommittee", hd(3.6), "FERN", 96, 9],
     ["The Velvet Locksmith", uhd(9.1), "KITE", 301, 5],
     ["Red Dune Parallel", uhd(9.4), "KITE", 264, 9],
     ["Foxglove Protocol", uhd(8.9), "KITE", 190, 12],
@@ -39,7 +39,7 @@ const LISTED = {
     ["Halden & Crow", hd(4.4), "FERN", 54, 14, [3, 6]],
     ["The Glacier Clerk", uhd(9.1), "KITE", 71, 20],
     ["Mild", uhd(17.5, "hdr10"), "OWL", 77, 4],
-    ["The Cable", uhd(14.2, "hdr10"), "OWL", 41, 8, 1],
+    ["Yellow Subcommittee", uhd(14.2, "hdr10"), "OWL", 41, 8],
   ],
 };
 
