@@ -89,7 +89,7 @@ docker run -d --name bowerbird --restart unless-stopped \
   ghcr.io/delicatematter/bowerbird:latest
 ```
 
-There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.5`. A single release, like `v0.5.0`, is kept for 90 days only.
+There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.6`. A single release, like `v0.6.0`, is kept for 90 days only.
 
 qBittorrent must already run beside it. Bowerbird must be able to write every folder you give it: its own four, each media path and each download folder. The simplest is one user that owns your media and runs qBittorrent too.
 
