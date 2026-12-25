@@ -1069,11 +1069,33 @@ function troubleOf(status?: MediaPathStatus): string | undefined {
 /** Whether the order decides anything: two Media paths share a Kind. */
 const isOrdered = (paths: Parameters<typeof takes>[0][]) => paths.some((one, index) => paths.slice(index + 1).some((other) => sharedKinds(one, other).length > 0));
 
-/** Percentages, so Name, Path, Download folder and Tags share the room of a wider page. */
-const pathColumns = (ordered: boolean, split: boolean): Columns => ({
-  name: "media-paths",
-  widths: ordered ? ["60px", "13.5%", null, "24%", "19%", "168px"] : split ? ["13.5%", null, "27%", "19%", "112px"] : ["14%", null, "40%", "72px"],
-});
+/** Both sides of a cell. */
+const CELL_PADDING = 24;
+
+/** The width of one character of a folder's name: every one is 0.6 em in `--mono`. */
+const MONO_CHAR = "0.6 * var(--type-s)";
+
+/** The characters of the longest folder, and of its longer line once it takes two, broken at a slash as `PathName` does. */
+function folderChars(folders: string[]): { whole: number; two: number } {
+  const two = (folder: string) => Math.min(folder.length, ...[...folder.matchAll(/\/(?=.)/g)].map(({ index }) => Math.max(index + 1, folder.length - index - 1)));
+  // The least holds the head of the column.
+  return { whole: Math.max(16, ...folders.map((folder) => folder.length)), two: Math.max(16, ...folders.map(two)) };
+}
+
+/**
+ * Path and Download folder are as wide as their longest folder, and Tags takes the rest. Where a row has many Tags, that
+ * is the room for `TAGS_SHOWN` of them on two lines, and the folders share what is left, on two lines themselves. A narrow
+ * window leaves the folders at least 190px.
+ */
+function pathColumns(ordered: boolean, split: boolean, placed: Placed[]): Columns {
+  const name = "media-paths";
+  if (!split) return { name, widths: ["14%", null, "40%", "72px"] };
+  const [path, downloads] = [folderChars(placed.map((one) => one.path ?? "")), folderChars(placed.map((one) => one.downloads ?? ""))];
+  const tags = placed.some((one) => one.tags.length > 3) ? 380 : 190;
+  const others = (ordered ? 60 + 156 : 100) + tags + 2 * CELL_PADDING;
+  const width = ({ whole, two }: typeof path) => `calc(${CELL_PADDING}px + min(${whole} * ${MONO_CHAR} + 2px, max(190px, 86.5cqi - ${others}px) * ${two / (path.two + downloads.two)}))`;
+  return { name, widths: [...(ordered ? ["60px"] : []), "13.5%", width(path), width(downloads), null, ordered ? "156px" : "100px"] };
+}
 
 /** Every Media path, a row each: in the order they are matched where that decides something, else with no number and no arrows. */
 function PathTable(props: {
@@ -1091,83 +1113,85 @@ function PathTable(props: {
   // The only Media path takes everything: nothing to tell apart.
   const split = !(alone && RULE_KINDS.every((kind) => takes(placed[0], kind)));
   return (
-    <ColumnTable columns={pathColumns(ordered, split)} className={ordered ? "stack media-paths in-order" : "stack media-paths"}>
-      <thead>
-        <TableRow rowStyle="head">
-          {ordered && <th>Order</th>}
-          <th>Name</th>
-          <th>Path</th>
-          <th>Download folder</th>
-          {split && <th>Tags</th>}
-          <th />
-        </TableRow>
-      </thead>
-      <tbody>
-        {placed.map((one, index) => {
-          const { id, editable, changed, copies } = one;
-          const trouble = troubleShown(one);
-          const setup = one.said !== undefined;
-          const folder = one.refused.filter(({ key }) => key === DOWNLOAD_FOLDER);
-          const tags = one.refused.filter(({ key }) => split && ["films", "shows", "tags"].includes(key));
-          const path = one.refused.filter((why) => !folder.includes(why) && !tags.includes(why));
-          const rowStyle: RowStyle = trouble || one.refused.length > 0 ? "invalid" : changed ? "changed" : "plain";
-          const edit = editable ? () => props.onEdit(id) : undefined;
-          return (
-            <TableRow key={id} rowStyle={rowStyle} data-media-path={id} opens={edit}>
-              {ordered && <td className="media-order figure">{index + 1}</td>}
-              <td className="media-name">
-                {split && (
-                  <span className="media-kinds">
-                    {RULE_KINDS.filter((kind) => takes(one, kind)).map((kind) => (
-                      <KindMark key={kind} kind={kind} />
-                    ))}
+    <div className="media-paths-room">
+      <ColumnTable columns={pathColumns(ordered, split, placed)} className={ordered ? "stack media-paths in-order" : "stack media-paths"}>
+        <thead>
+          <TableRow rowStyle="head">
+            {ordered && <th>Order</th>}
+            <th>Name</th>
+            <th>Path</th>
+            <th>Download folder</th>
+            {split && <th>Tags</th>}
+            <th />
+          </TableRow>
+        </thead>
+        <tbody>
+          {placed.map((one, index) => {
+            const { id, editable, changed, copies } = one;
+            const trouble = troubleShown(one);
+            const setup = one.said !== undefined;
+            const folder = one.refused.filter(({ key }) => key === DOWNLOAD_FOLDER);
+            const tags = one.refused.filter(({ key }) => split && ["films", "shows", "tags"].includes(key));
+            const path = one.refused.filter((why) => !folder.includes(why) && !tags.includes(why));
+            const rowStyle: RowStyle = trouble || one.refused.length > 0 ? "invalid" : changed ? "changed" : "plain";
+            const edit = editable ? () => props.onEdit(id) : undefined;
+            return (
+              <TableRow key={id} rowStyle={rowStyle} data-media-path={id} opens={edit}>
+                {ordered && <td className="media-order figure">{index + 1}</td>}
+                <td className="media-name">
+                  {split && (
+                    <span className="media-kinds">
+                      {RULE_KINDS.filter((kind) => takes(one, kind)).map((kind) => (
+                        <KindMark key={kind} kind={kind} />
+                      ))}
+                    </span>
+                  )}
+                  <span className={changed ? "row-name tone-pending" : "row-name"}>
+                    {id}
+                    {changed && <span className="visually-hidden"> changed</span>}
                   </span>
-                )}
-                <span className={changed ? "row-name tone-pending" : "row-name"}>
-                  {id}
-                  {changed && <span className="visually-hidden"> changed</span>}
-                </span>
-              </td>
-              <td>
-                <span className="media-line">
-                  {one.path && <PathName path={one.path} />}
-                  {trouble}
-                </span>
-                <Reasons of={path} setup={setup} />
-              </td>
-              <td className="media-folder">
-                {(one.downloads || folder.length > 0) && (
-                  <span className="media-line" data-label="Downloads">
-                    {one.downloads && <PathName path={one.downloads} />}
-                    {copies && (
-                      <span className="tone-attention type-small nowrap">
-                        <Help tip="storage.copies" about={`${FILES_COPIED}: ${id}`} head={FILES_COPIED} />
-                      </span>
-                    )}
-                  </span>
-                )}
-                <Reasons of={folder} setup={setup} />
-              </td>
-              {split && (
-                <td>
-                  <PathTags one={one} last={RULE_KINDS.filter((kind) => lastFor(placed, kind) === one)} />
-                  <Reasons of={tags} setup={setup} />
                 </td>
-              )}
-              <td className="row-actions">
-                {ordered && <MoveArrows name={id} movable={editable} up={props.move(one, -1)} down={props.move(one, 1)} moved={props.moving?.id === id ? props.moving : undefined} onFocused={props.onFocused} />}
-                {edit && (
-                  <button type="button" aria-label={`Edit Media path ${id}`} onClick={edit}>
-                    Edit
-                  </button>
+                <td>
+                  <span className="media-line">
+                    {one.path && <PathName path={one.path} />}
+                    {trouble}
+                  </span>
+                  <Reasons of={path} setup={setup} />
+                </td>
+                <td className="media-folder">
+                  {(one.downloads || folder.length > 0) && (
+                    <span className="media-line" data-label="Downloads">
+                      {one.downloads && <PathName path={one.downloads} />}
+                      {copies && (
+                        <span className="tone-attention type-small nowrap">
+                          <Help tip="storage.copies" about={`${FILES_COPIED}: ${id}`} head={FILES_COPIED} />
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  <Reasons of={folder} setup={setup} />
+                </td>
+                {split && (
+                  <td>
+                    <PathTags one={one} last={RULE_KINDS.filter((kind) => lastFor(placed, kind) === one)} />
+                    <Reasons of={tags} setup={setup} />
+                  </td>
                 )}
-                {editable && !alone && props.remove(one)}
-              </td>
-            </TableRow>
-          );
-        })}
-      </tbody>
-    </ColumnTable>
+                <td className="row-actions">
+                  {ordered && <MoveArrows name={id} movable={editable} up={props.move(one, -1)} down={props.move(one, 1)} moved={props.moving?.id === id ? props.moving : undefined} onFocused={props.onFocused} />}
+                  {edit && (
+                    <button type="button" aria-label={`Edit Media path ${id}`} onClick={edit}>
+                      Edit
+                    </button>
+                  )}
+                  {editable && !alone && props.remove(one)}
+                </td>
+              </TableRow>
+            );
+          })}
+        </tbody>
+      </ColumnTable>
+    </div>
   );
 }
 
