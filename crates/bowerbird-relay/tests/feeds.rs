@@ -35,7 +35,7 @@ async fn followed() -> (Setup, Arc<ManualClock>, TestRelay) {
     quiet(&setup).await;
     let clock = clock();
     let relay = setup.relay(clock.clone()).await;
-    assert!(relay.relay.run().await);
+    assert!(relay.relay.run().await, "a feed run failed");
     (setup, clock, relay)
 }
 

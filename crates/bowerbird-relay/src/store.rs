@@ -68,12 +68,6 @@ pub struct Changes {
     pub episodes: BTreeMap<u64, u64>,
 }
 
-impl Changes {
-    pub fn is_empty(&self) -> bool {
-        self.titles.is_empty() && self.seasons.is_empty() && self.episodes.is_empty()
-    }
-}
-
 /// How far one upstream's change feed is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Position {

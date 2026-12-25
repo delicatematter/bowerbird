@@ -819,7 +819,7 @@ const GUARDS: &[&str] = &[
     // The rename into the Library, after the Guard's `destination`, and hardlinking.
     "crates/bowerbird-files/src/placer/placement.rs",
     // The relay binary's own cache and traffic count; it has no Library.
-    "crates/bowerbird-relay/src/cache.rs",
+    "crates/bowerbird-relay/src/store/files.rs",
     "crates/bowerbird-relay/src/limit.rs",
 ];
 
