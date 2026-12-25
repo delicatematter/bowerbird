@@ -20,7 +20,7 @@ use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
 use bowerbird_library::media_file::{self, MediaFile};
-use bowerbird_library::{file_longer, in_flight};
+use bowerbird_library::{file_warnings, in_flight};
 use bowerbird_profiles::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
@@ -1718,7 +1718,7 @@ pub(crate) fn apply(
         .collect();
     if !placed.is_empty() {
         events.extend(warning::close_placed(transaction, &job.title_id, &placed)?);
-        events.extend(file_longer::warn_placed(
+        events.extend(file_warnings::warn_placed(
             transaction,
             &job.title_id,
             &placed,

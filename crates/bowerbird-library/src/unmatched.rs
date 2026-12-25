@@ -294,20 +294,14 @@ impl LibraryAdopt {
                     want::hold_part(&transaction, &part_id, Announced::Before)?;
                     let media_file_id = record(
                         &transaction,
-                        &NewMediaFile {
-                            part_id: part_id.clone(),
-                            media_path_id: media_path_id.clone(),
-                            path: input.path.clone(),
+                        &NewMediaFile::on_disk(
+                            part_id.clone(),
+                            media_path_id.clone(),
+                            input.path.clone(),
                             bytes,
-                            quality: parsed.quality,
-                            resolution: media_file::resolution_read(&read.found),
-                            revision: parsed.revision,
-                            unchecked: media_file::unchecked_on_disk(&input.path),
-                            judged_bytes: None,
-                            header: Default::default(),
-                            tracks: None,
-                            piece: None,
-                        },
+                            &parsed,
+                            &read.found,
+                        ),
                     )?;
                     adopted.push(Adopted {
                         path: input.path.clone(),
@@ -520,18 +514,40 @@ pub fn warn_not_imported(connection: &Connection) -> Result<Vec<LoggedEvent>, St
     warning::not_imported(connection, paths.collect::<Result<_, _>>()?)
 }
 
+/// The row at exactly `path`, not one over or under it.
+pub(crate) fn listed_at(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<Option<MediaPathUnmatched>, StoreError> {
+    let listed = read_unmatched(
+        connection,
+        "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
+        (media_path_id.as_str(), path.as_str()),
+    )?;
+    Ok(listed.into_iter().next())
+}
+
+/// Takes the row at exactly `path` off the list; [`settle`] takes those under it too.
+pub(crate) fn unlist(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
+        (media_path_id.as_str(), path.as_str()),
+    )?;
+    Ok(())
+}
+
 /// What a scan stored of the film or show it listed at `path`.
 fn stored_at(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
 ) -> Result<Option<StoredFound>, StoreError> {
-    let listed = read_unmatched(
-        connection,
-        "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
-        (media_path_id.as_str(), path.as_str()),
-    )?;
-    Ok(listed.into_iter().find_map(|row| row.stored))
+    Ok(listed_at(connection, media_path_id, path)?.and_then(|row| row.stored))
 }
 
 /// Records a file whose Title and Parts are already known, as Radarr or Sonarr recorded
@@ -561,20 +577,14 @@ pub fn adopt_known(
         want::hold_part(connection, part_id, Announced::Before)?;
         recorded.push(media_file::record(
             connection,
-            &NewMediaFile {
-                part_id: part_id.clone(),
-                media_path_id: media_path_id.clone(),
-                path: path.clone(),
+            &NewMediaFile::on_disk(
+                part_id.clone(),
+                media_path_id.clone(),
+                path.clone(),
                 bytes,
-                quality: parsed.quality,
-                resolution: media_file::resolution_read(&read.found),
-                revision: parsed.revision,
-                unchecked: media_file::unchecked_on_disk(path),
-                judged_bytes: None,
-                header: Default::default(),
-                tracks: None,
-                piece: None,
-            },
+                &parsed,
+                &read.found,
+            ),
         )?);
     }
     media_file::fill_read(connection, media_path_id, path, &read.found, read.modified)?;
@@ -617,21 +627,13 @@ pub(crate) fn list_beside(
     path: &LibraryPath,
     mut held_parts: Vec<PartId>,
 ) -> Result<(), StoreError> {
-    let at = (media_path_id.as_str(), path.as_str());
-    let listed = read_unmatched(
-        connection,
-        "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
-        at,
-    )?;
+    let listed = listed_at(connection, media_path_id, path)?;
     for part_id in listed.into_iter().flat_map(|row| row.held_parts) {
         if !held_parts.contains(&part_id) {
             held_parts.push(part_id);
         }
     }
-    connection.execute(
-        "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
-        at,
-    )?;
+    unlist(connection, media_path_id, path)?;
     let extra = Unmatched {
         path: path.clone(),
         reason: Unmatchable::ExtraVideo,
@@ -861,10 +863,7 @@ pub(crate) fn settle(
             continue;
         };
         let empty = stored.take_out(path);
-        connection.execute(
-            "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
-            (media_path_id.as_str(), row.path.as_str()),
-        )?;
+        unlist(connection, media_path_id, &row.path)?;
         if !empty {
             write_unmatched(connection, &row)?;
         }

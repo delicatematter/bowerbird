@@ -77,6 +77,7 @@ mod tuning_save;
 mod tvdb_source;
 #[cfg(test)]
 mod ui_types;
+mod warning_checks;
 #[cfg(test)]
 mod writes;
 

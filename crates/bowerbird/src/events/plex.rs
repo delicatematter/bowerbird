@@ -8,20 +8,19 @@ use std::collections::BTreeMap;
 
 use bowerbird_core::id::PlexServerId;
 use bowerbird_core::title::imdb_id;
-use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     ConfigKind, ExternalIds, Reached, ValidationError, WatchHistory, WatchedEpisode, WatchedFilm,
     WatchedShow, url_field,
 };
-use bowerbird_http::{HttpClient, MAX_BODY_BYTES, read_body, refuses_the_key};
+use bowerbird_http::HttpClient;
 use bowerbird_secrets::{SecretName, SecretUse, Secrets};
 use reqwest::header::ACCEPT;
 use reqwest::{Method, RequestBuilder};
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use url::form_urlencoded;
 
+use crate::events::server_calls;
 use crate::events::watch_history::{MAX_PAGES, PAGE, SHOWS_PER_CALL};
 
 /// A Plex server Bowerbird reads, defined in `config/plex_servers/<id>.yaml`.
@@ -158,29 +157,10 @@ impl Plex {
     /// One `GET /` with the token, for a Test; `None` while the token's Secret is unset.
     pub(crate) async fn reach(&self) -> Option<Reached> {
         let request = self.request("/").ok()?;
-        let Ok(response) = self.http.send(request).await else {
-            return Some(Reached::Down);
+        let is_plex = |root: Answer<Root>| {
+            (root.container.machine_identifier).is_some_and(|id| !id.is_empty())
         };
-        let status = response.status();
-        if refuses_the_key(status) {
-            return Some(Reached::Refused);
-        }
-        if !status.is_success() {
-            return Some(Reached::Down);
-        }
-        let Ok(body) = read_body(response, MAX_BODY_BYTES).await else {
-            return Some(Reached::Down);
-        };
-        let plex = serde_json::from_slice::<Answer<Root>>(&body).is_ok_and(|root| {
-            root.container
-                .machine_identifier
-                .is_some_and(|id| !id.is_empty())
-        });
-        Some(if plex {
-            Reached::Ready
-        } else {
-            Reached::WrongApp
-        })
+        Some(server_calls::reach(&self.http, request, is_plex).await)
     }
 
     /// Adds the token account's played films and episodes, of every film and show section,
@@ -271,26 +251,8 @@ impl Plex {
         path: &str,
         query: &[(&str, String)],
     ) -> Result<T, String> {
-        let pairs = form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(query)
-            .finish();
-        let address = match pairs {
-            pairs if pairs.is_empty() => path.to_owned(),
-            pairs => format!("{path}?{pairs}"),
-        };
-        let request = self.request(&address)?;
-        let response = (self.http.send(request).await).map_err(|error| error.to_string())?;
-        let status = response.status();
-        if refuses_the_key(status) {
-            return Err(UNAUTHORIZED.to_owned());
-        }
-        if !status.is_success() {
-            return Err(format!("{path} answered {status}"));
-        }
-        let body = (read_body(response, MAX_BODY_BYTES).await)
-            .map_err(|error| format!("{path}: {error}"))?;
-        let answer: Answer<T> =
-            serde_json::from_slice(&body).map_err(|error| format!("{path}: {error}"))?;
+        let request = |address: &str| self.request(address);
+        let answer: Answer<T> = server_calls::get(&self.http, path, query, request).await?;
         Ok(answer.container)
     }
 }

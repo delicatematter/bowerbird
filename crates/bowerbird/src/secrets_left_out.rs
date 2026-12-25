@@ -8,6 +8,9 @@ use std::sync::Arc;
 use bowerbird_core::EventBus;
 use bowerbird_core::store::Store;
 use bowerbird_settings::SavedSettings;
+use bowerbird_wants::warning;
+
+use crate::warning_checks;
 
 #[derive(Clone)]
 pub(crate) struct SecretsLeftOut {
@@ -24,18 +27,10 @@ impl SecretsLeftOut {
         let found: BTreeSet<String> = (running.secrets_in_environment.keys())
             .map(|key| format!("environment: {key}"))
             .collect();
-        let logged = (self.store)
-            .call(move |connection| {
-                let transaction = connection.transaction()?;
-                let logged = bowerbird_wants::warning::unknown_keys(&transaction, &found)?;
-                transaction.commit()?;
-                Ok(logged)
-            })
-            .await?;
-        for event in logged {
-            self.bus.publish(event);
-        }
-        Ok(())
+        warning_checks::store_and_publish(&self.store, &self.bus, move |c| {
+            warning::unknown_keys(c, &found)
+        })
+        .await
     }
 
     /// A failed check is logged: it must not stop the start.

@@ -16,7 +16,7 @@ use bowerbird_core::store::{StoreError, Tables};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     Announced, ExternalIds, Incomplete, InfoHash, Kind, Language, LibraryPath, Longer, Numbering,
-    Part, PartState, Quality, Release, Resolution, Revision, Title, date, text_enum,
+    ParsedRelease, Part, PartState, Quality, Release, Resolution, Revision, Title, date, text_enum,
 };
 use bowerbird_profiles::parser::ShowParser;
 use bowerbird_wants::want;
@@ -1791,6 +1791,33 @@ pub struct NewMediaFile {
     pub tracks: Option<Tracks>,
     /// See [`MediaFile::piece`].
     pub piece: Option<u32>,
+}
+
+impl NewMediaFile {
+    /// A file on disk taken in as it is: its quality from its name, its picture from `read`.
+    pub fn on_disk(
+        part_id: PartId,
+        media_path_id: MediaPathId,
+        path: LibraryPath,
+        bytes: u64,
+        parsed: &ParsedRelease,
+        read: &Result<Option<Container>, ReadFailure>,
+    ) -> Self {
+        Self {
+            part_id,
+            media_path_id,
+            bytes,
+            quality: parsed.quality,
+            resolution: resolution_read(read),
+            revision: parsed.revision,
+            unchecked: unchecked_on_disk(&path),
+            path,
+            judged_bytes: None,
+            header: Header::default(),
+            tracks: None,
+            piece: None,
+        }
+    }
 }
 
 #[cfg(any(test, feature = "testing"))]

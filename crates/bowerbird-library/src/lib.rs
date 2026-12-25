@@ -6,7 +6,7 @@ mod absent;
 pub mod copy_checks;
 pub mod doctor;
 mod episode_matcher;
-pub mod file_longer;
+pub mod file_warnings;
 mod files_name;
 mod film_matcher;
 pub mod folder_id;
