@@ -207,6 +207,8 @@ impl Store for FileStore {
             self.remove(|head| {
                 let old = |at: Option<&u64>| at.is_some_and(|at| head.asked_at < *at);
                 old(changes.titles.get(&head.key))
+                    // The titles a search lists.
+                    || (head.tags.iter()).any(|title| old(changes.titles.get(title)))
                     || (head.seasons.iter()).any(|id| old(changes.seasons.get(id)))
                     || (head.episodes.iter()).any(|id| old(changes.episodes.get(id)))
             })

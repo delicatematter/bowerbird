@@ -105,6 +105,31 @@ async fn a_film_the_feed_names_is_asked_for_again_and_another_is_not() {
     }
 }
 
+#[tokio::test]
+async fn a_search_is_asked_again_once_a_feed_names_a_title_it_lists() {
+    let (setup, clock, relay) = followed().await;
+    let lists = |id: u64| json!({"results": [{"id": id, "title": "Keeper"}]});
+    for (q, id) in [("one", 1), ("two", 2)] {
+        answers(
+            &setup.tmdb,
+            &format!("/3/search/movie?query={q}"),
+            lists(id),
+        )
+        .await;
+        relay.get(&format!("/search/film?q={q}")).await;
+    }
+    let named = json!({"results": [{"id": 1}], "total_pages": 1});
+    answers(&setup.tmdb, "/3/movie/changes", named).await;
+
+    clock.advance(HOUR);
+    assert!(relay.relay.run().await);
+    relay.get("/search/film?q=one").await;
+    relay.get("/search/film?q=two").await;
+
+    let asks = |q: &str| asked(&setup.tmdb, &format!("/3/search/movie?query={q}")).len();
+    assert_eq!((asks("one"), asks("two")), (2, 1));
+}
+
 /// TheTVDB names a season or a translated episode by its own id, without the show.
 #[tokio::test]
 async fn every_record_a_show_is_made_of_drops_it() {

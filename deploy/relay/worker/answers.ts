@@ -127,6 +127,23 @@ export class Answers {
       JSON.stringify(episodes),
     );
     this.#toPurge(gone.toArray().map((row) => String(row.key)));
+    this.#dropSearches(titles);
+  }
+
+  /** The searches that list a changed title: few, as each ends in a day, so all are read. The
+   * title's own tag purges their edge copies. */
+  #dropSearches(titles: Record<string, number>): void {
+    const listed = this.#sql
+      .exec(
+        `WITH f AS MATERIALIZED (SELECT key, value FROM json_each(?))
+        SELECT a.key, f.key AS title FROM answers AS a CROSS JOIN json_each(a.tags) AS t CROSS JOIN f ON f.key = t.value
+        WHERE a.key >= '/search/' AND a.key < '/search0' AND a.asked_at < f.value`,
+        JSON.stringify(titles),
+      )
+      .toArray();
+    if (listed.length === 0) return;
+    this.#sql.exec("DELETE FROM answers WHERE key IN (SELECT value FROM json_each(?))", JSON.stringify(listed.map((row) => row.key)));
+    this.#toPurge(listed.map((row) => String(row.title)));
   }
 
   #sweep({ now }: { now: number }): void {

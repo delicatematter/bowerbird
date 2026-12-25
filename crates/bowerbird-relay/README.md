@@ -184,7 +184,7 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 
 `Cache-Control` says how long the stored answer has left. `Cache-Tag` names each title in the answer.
 
-**Changes.** Once an hour the relay reads what changed at TMDB and TheTVDB. It deletes the stored answers for those titles, and the next request asks again. TMDB does not report a new rating, so a film's rating is as old as its stored answer. When the relay was off for 12 days or more (TMDB) or 89 (TheTVDB), it cannot read all it missed, and every stored answer ends within a day. Once a day it deletes what has ended.
+**Changes.** Once an hour the relay reads what changed at TMDB and TheTVDB. It deletes the stored answers for those titles and the stored searches that list them, and the next request asks again. TMDB does not report a new rating, so a film's rating is as old as its stored answer. When the relay was off for 12 days or more (TMDB) or 89 (TheTVDB), it cannot read all it missed, and every stored answer ends within a day. Once a day it deletes what has ended.
 
 **Misses**
 

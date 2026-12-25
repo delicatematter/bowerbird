@@ -6,7 +6,7 @@ What the relay answers, and how to run your own, is in [its README](../../crates
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/relay-dark.svg">
-  <img src="../diagrams/relay-light.svg" alt="A request from Bowerbird reaches Workers Cache, which answers a repeat at once. A miss goes to the Worker, then to the one Durable Object, which counts the install, removes its id and forwards to the one relay container. The container asks the Durable Object's SQLite for a stored answer, and TMDB or TheTVDB when there is none. Every hour an alarm wakes the container, which reads what changed at both sources. A title that is not in SQLite costs nothing. For one that is, the row is deleted and its edge copies are purged. Only then does the feed's position move on, and the next run reads from there. A push to main computes the Relay build. A new build is made and published. When /about does not name the build, it is deployed, and the Durable Object replaces the container.">
+  <img src="../diagrams/relay-light.svg" alt="A request from Bowerbird reaches Workers Cache, which answers a repeat at once. A miss goes to the Worker, then to the one Durable Object, which counts the install, removes its id and forwards to the one relay container. The container asks the Durable Object's SQLite for a stored answer, and TMDB or TheTVDB when there is none. Every hour an alarm wakes the container, which reads what changed at both sources. A title that is not in SQLite costs nothing. For one that is, its row and the searches that list it are deleted, and their edge copies are purged. Only then does the feed's position move on, and the next run reads from there. A push to main computes the Relay build. A new build is made and published. When /about does not name the build, it is deployed, and the Durable Object replaces the container.">
 </picture>
 
 There is one container, because the budgets toward the sources live in its memory. Workers Cache answers repeats before they reach it. The Durable Object makes sure every miss reaches the same container, and keeps its answers while it sleeps.
@@ -61,7 +61,8 @@ There is one container, because the budgets toward the sources live in its memor
 **Revisit if:** a source without a change feed is added.
 
 ### Change feeds end a stored answer early
-**Chose:** once an hour the relay reads what changed: TMDB's `/movie/changes` and `/tv/changes`, and TheTVDB's `/updates`. A changed title with a row loses it, and the next request asks the source. A changed title with no row costs nothing.
+**Chose:** once an hour the relay reads what changed: TMDB's `/movie/changes` and `/tv/changes`, and TheTVDB's `/updates`. A changed title with a row loses it, and so does each stored search that lists the title. The next request asks the source. A changed title that is in no row costs nothing.
+- The searches are found by reading the titles of every search row. There is no table from title to search, because a search lasts a day and a table would write a row for each result.
 - The store knows each show's TheTVDB season and episode ids. A change to one of them ends the show's row.
 - TheTVDB gives each change a time, and a row asked for more than 5 minutes after it stays. TMDB gives only a day, so a row for a film on that day's list goes at each run.
 - An alarm of the Durable Object starts the run, and wakes the container for it. The next alarm is set before the run, which may take 12 minutes. Cloudflare ends an alarm after 15.
@@ -86,7 +87,7 @@ TMDB's feed does not report a new rating or vote count. A film's rating is as ol
 ### Edge copies are purged by title
 **Chose:** each answer carries a `Cache-Tag` for each title it holds, a search one per result. When a row goes, its tag waits in SQLite until `ctx.cache.purge` reports success. Each minute allows 5 calls of 100 tags. The purge runs in the Worker's default entrypoint.
 **Over:** `cache.delete()`; a cap of an hour on edge copies.
-**Because:** `cache.delete()` clears one data center. A purge by tag clears all of them. A search that lists the title leaves the edge too, but its row stands for the rest of its 24 hours. Cloudflare purges only the copies of the entrypoint that calls it.
+**Because:** `cache.delete()` clears one data center. A purge by tag clears all of them. It clears the searches that list the title too. Cloudflare purges only the copies of the entrypoint that calls it.
 **Revisit if:** changes wait longer than an hour for their purge.
 
 ### Ended rows are deleted once a day
