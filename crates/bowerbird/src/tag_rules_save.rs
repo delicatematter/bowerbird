@@ -319,8 +319,8 @@ mod tests {
         let anime = show(&app, "Ember Blade", 1, "Anime").await;
         show(&app, "Quiet Harbor", 2, "Drama").await;
         let before = tags(&app, &anime).await;
-        assert_eq!(before, ["2010s", "animation", "anime", "show"]);
-        let ruled = ["2010s", "anime", "manga", "show"];
+        assert_eq!(before, ["2010s", "animation", "anime"]);
+        let ruled = ["2010s", "anime", "manga"];
 
         let is_anime = json!({"fact": "tag", "test": "is", "values": ["anime"]});
         let rule = json!({"name": "Manga", "conditions": [is_anime], "add": ["manga"], "remove": ["animation"]});

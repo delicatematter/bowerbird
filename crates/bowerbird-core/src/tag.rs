@@ -87,7 +87,7 @@ impl Tag {
         Ok(())
     }
 
-    /// `film` or `show`: the built-in rules give every Title one of them, so any other Tag is
+    /// `film` or `show`: the first Classifier gave every Title one of them, so any other Tag is
     /// narrower.
     pub fn is_broad(&self) -> bool {
         Self::broad().contains(self)

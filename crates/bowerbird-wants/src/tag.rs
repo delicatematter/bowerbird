@@ -376,7 +376,6 @@ mod tests {
             title.tags,
             BTreeMap::from([
                 (tag("2010s"), TagOrigin::Rule),
-                (tag("show"), TagOrigin::Rule),
                 (tag("daily"), TagOrigin::Added),
             ])
         );

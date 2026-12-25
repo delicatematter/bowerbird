@@ -1299,12 +1299,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   In Shadow, Bowerbird does not test for writing, and counts no media path as read-only. A film or show there is searched and chosen for like any other.
   - Tests: `each_method_is_tried_in_order_and_the_first_that_works_places`; `a_clone_of_a_file_not_on_disk_yet_is_tried_again`; `a_clone_never_ready_goes_on_to_copy_file_range`; `between_datasets_of_one_pool_copy_file_range_places_it`; `a_pool_it_cannot_name_is_tried`; `a_real_placement_takes_the_hard_link`; `with_neither_it_is_placed_and_still_never_replaces`; `a_media_path_saved_with_its_filesystem_loads_and_its_file_is_left_as_it_is`; `what_an_older_build_warned_of_and_nothing_raises_now_is_closed`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_path`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `in_shadow_the_folder_check_does_not_probe_and_leaves_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
 - **5.7** The built-in tag rules (5.50) tag each film and show. They give these tags:
-  - Film or show, each genre, the original language and the decade.
+  - Each genre, the original language and the decade.
   - The show type, when it is a miniseries, talk show, news, reality or documentary.
   - `standup`, `documentary`, `animation` or `kids`, when a genre or keyword names it. A close word counts too, such as `family` for kids or `animated` for animation.
   - `daily` for a talk or news show, and `anime` for a show with the genre or keyword anime. These two change how a show is searched (3.35).
 
-  No built-in rule makes a country, studio or network a tag. When the built-in rules are off, none of these tags are given.
+  No built-in rule gives a tag for film or show, or for a country, studio or network. A rule of yours can (5.50). When the built-in rules are off, none of these tags are given.
 
   Tags are compared by their letters and digits alone. `stand-up`, `standup` and `stand up` are one tag everywhere: in the tags of a media path, a tracker's tags, filters, and when you add or remove one. A film or show keeps the spelling it got first.
 
@@ -1684,7 +1684,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **5.50** A tag rule adds or removes tags when its conditions hold for a film or show. Rules come in rule sets, which Settings > Metadata lists first.
   - A condition tests one fact: film or show, genre, keyword, studio, network, country, original language, show type, status, year, rating, number of votes, or a tag that an earlier rule gave. A rule needs all of its conditions, or any one of them, as you choose. A rule with no condition holds for every film and show.
   - A fact the source does not give meets only a condition that says "is not".
-  - A rule adds the tags you name, or a fact as a tag, such as each genre.
+  - A rule adds the tags you name, or a fact as a tag, such as each genre, or `film` or `show`.
   - The built-in rules run first, then your sets from the lowest priority number to the highest. Inside a set, rules run from top to bottom. The last one has the last word.
   - A tag you added or removed on a film or show stays as you left it, whatever a rule says.
   - The rules run when a film or show is matched and each time it is looked up again.

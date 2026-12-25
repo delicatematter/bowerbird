@@ -28,7 +28,7 @@ function id(entity, time = now - 40 * DAY) {
 }
 
 const tagsOf = (title) => {
-  const tags = [title.kind, `${Math.floor(title.year / 10) * 10}s`, title.genre.toLowerCase().replace(/ /g, "-"), title.media_path === "anime" ? "japanese" : "english"];
+  const tags = [`${Math.floor(title.year / 10) * 10}s`, title.genre.toLowerCase().replace(/ /g, "-"), title.media_path === "anime" ? "japanese" : "english"];
   if (title.media_path === "kids") tags.push("kids");
   return { ...Object.fromEntries(tags.map((tag) => [tag, "classifier"])), ...(title.media_path === "anime" ? { anime: "added" } : {}) };
 };

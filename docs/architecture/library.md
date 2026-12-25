@@ -398,9 +398,9 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Revisit if:** Tags need history.
 
 ### Tags say what a Title is, not where it comes from or who made it
-**Chose:** no built-in rule tags a country, studio or network. A person's rule can.
+**Chose:** no built-in rule tags a country, studio, network or Kind. A person's rule can.
 **Over:** showing them apart.
-**Because:** beside `documentary` or `standup`, `us` and a studio name read as noise.
+**Because:** beside `documentary` or `standup`, `us` and a studio name read as noise. A Media path and a Tracker already tell films from shows by their Kind.
 **Revisit if:** many people write a Tag rule for the same network or country.
 
 ### A field a Title gains from the source fills at its next refresh
