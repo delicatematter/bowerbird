@@ -276,6 +276,8 @@ async fn a_search_with_one_tracker_held_asks_only_that_one_later() {
         assert_eq!(job.state, JobState::Failed, "{steps:#?}");
         let got = h.want(&want).await;
         assert_eq!(got["missed"][0]["unsearched"], json!(["tracker-1"]));
+        let held = json!({"indexer_id": "tracker-1", "terms": null, "releases": 0, "failed": "rate_limited"});
+        assert_eq!(got["missed"][0]["terms"][1], held);
         h.restart().await;
         h.work(120).await;
         assert_eq!(h.states().await, ["queued"]);
@@ -296,6 +298,7 @@ async fn a_search_with_one_tracker_held_asks_only_that_one_later() {
         } else {
             assert_eq!(h.jobs_made().await, 1, "nothing to judge");
             assert_eq!(got["missed"][0]["unsearched"], json!([]));
+            assert_eq!(got["missed"][0]["terms"].as_array().unwrap().len(), 1);
         }
     }
 }

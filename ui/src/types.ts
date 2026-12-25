@@ -3822,7 +3822,12 @@ export type SearchFailed = {
   error: OperationError;
   /** The Trackers that failed; empty when the search could not run. */
   indexer_ids: IndexerId[];
+  /** What each search asked, and how many Releases it brought or why it failed. */
+  terms: SearchTerms[];
 };
+
+/** Why a Tracker's search failed. */
+export type SearchFailure = "quota_spent" | "failed" | "refused" | "unanswered" | "rate_limited" | "unreadable";
 
 /**
  * What the Search stage asks every Indexer. A protocol uses the ids when its Indexer
@@ -3842,13 +3847,18 @@ export type SearchQuery = {
   year?: number | null;
 };
 
-/** The Search terms one Tracker was sent. */
+/** One search of one Tracker. A Tracker failed when each of its searches did. */
 export type SearchTerms = {
+  /** Absent when it was answered. */
+  failed?: SearchFailure | null;
   indexer_id: IndexerId;
   /** The Releases it brought. */
   releases: number;
-  /** The words or filter the search sent: `Made Up Show S01E07`. */
-  terms: string;
+  /**
+   * The words or filter the search sent: `Made Up Show S01E07`. Null when its Adapter names
+   * none.
+   */
+  terms: string | null;
 };
 
 export type SeasonDeletion = {
@@ -4116,6 +4126,8 @@ export type StateCount = {
  * was chosen without parsing `reason`.
  */
 export type StepDetail = {
+  /** Why the search failed; absent on a Step stored by an older build. */
+  failed?: SearchFailure | null;
   feed: boolean;
   indexer_ids: IndexerId[];
   name: "searched";
@@ -4750,6 +4762,8 @@ export type TitleMetadata = {
 
 export type TitleNotSearched = {
   reason: string;
+  /** When Trackers did not answer: what each was asked, and why it failed. */
+  terms: SearchTerms[];
   title: string;
   title_id: TitleId;
 };
@@ -6550,7 +6564,7 @@ export type TitleListReleasesOutput = {
   releases: ListedRelease[];
   /** The Release a running Download holds everything asked for with: a pick replaces it. */
   running_release: string | null;
-  /** What each search asked and how many Releases it brought. */
+  /** What each search asked, and how many Releases it brought or why it failed. */
   terms: SearchTerms[];
   /** Trackers whose search failed: what they have is not listed. */
   unsearched: IndexerId[];

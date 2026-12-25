@@ -12,8 +12,8 @@ use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
     Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, LoggedEvent, Missed,
-    OperationError, PartState, Quality, Release, ReplacedFile, Score, Title, TitleFlag, Word, date,
-    text_enum,
+    OperationError, PartState, Quality, Release, ReplacedFile, Score, SearchFailure, Title,
+    TitleFlag, Word, date, text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison, Library};
 use bowerbird_library::LibraryConfig;
@@ -552,6 +552,9 @@ pub enum StepDetail {
         /// The Search terms the search sent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terms: Option<String>,
+        /// Why the search failed; absent on a Step stored by an older build.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed: Option<SearchFailure>,
     },
     /// One Release Decide judged.
     Judged {
@@ -1988,6 +1991,7 @@ pub(crate) fn answered_later(
         let named = missed.unsearched.len();
         missed.unsearched.retain(|id| !trackers.contains(id));
         missed.asked += named - missed.unsearched.len();
+        (missed.terms).retain(|one| one.failed.is_none() || !trackers.contains(&one.indexer_id));
         missed.write_words();
     }
     connection.execute(
@@ -3995,6 +3999,7 @@ mod tests {
                     releases: 1,
                     feed: false,
                     terms: None,
+                    failed: None,
                 }));
                 let mut choose =
                     NewStepResult::new(Stage::Decide, "choose", StepOutcome::Accepted, "best");

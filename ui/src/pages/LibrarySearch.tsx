@@ -14,7 +14,7 @@ import { useNames } from "../tracker-names";
 import { TUNER_PATH } from "../tuner";
 import type { FoundRelease, LibrarySearchGetOutput, RankedRelease } from "../types";
 import { STATES } from "../states";
-import { LIBRARY_SEARCH_WORDS, NEW_FILES, RELEASE_ROW_LABEL, YOUR_FILES, capitalized, countOf, dotJoined, reasonWords, sizeLabel, timeLeftLabel, waitingUntilLabel } from "../words";
+import { LIBRARY_SEARCH_WORDS, NEW_FILES, RELEASE_ROW_LABEL, YOUR_FILES, capitalized, countOf, dotJoined, failedWords, reasonWords, sizeLabel, timeLeftLabel, waitingUntilLabel } from "../words";
 
 export function LibrarySearch() {
   const loaded = useLibrarySearch(true);
@@ -87,7 +87,7 @@ function Searched({ search }: { search: LibrarySearchGetOutput }) {
               head: LIBRARY_SEARCH_WORDS.notSearched,
               figures: [String(not_searched.length)],
               open: done,
-              lines: not_searched.map(({ title_id, title, reason }) => ({ key: title_id, name: <Link to={`/titles/${title_id}`}>{title}</Link>, detail: reason })),
+              lines: not_searched.map(({ title_id, title, reason, terms }) => ({ key: title_id, name: <Link to={`/titles/${title_id}`}>{title}</Link>, detail: failedWords(terms, names.tracker) || reason })),
             },
           ]}
         />

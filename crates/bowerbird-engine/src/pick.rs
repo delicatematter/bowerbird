@@ -180,7 +180,7 @@ pub struct TitleListReleasesOutput {
     pub releases: Vec<ListedRelease>,
     /// Trackers whose search failed: what they have is not listed.
     pub unsearched: Vec<IndexerId>,
-    /// What each search asked and how many Releases it brought.
+    /// What each search asked, and how many Releases it brought or why it failed.
     pub terms: Vec<SearchTerms>,
     /// False when nothing asked for is out yet: no Tracker was asked, and there is nothing
     /// to pick.
@@ -1660,11 +1660,11 @@ impl Engine {
 
     /// A Tuner search, asked as `title_list_releases` asks: a film whole, a show by its
     /// newest season with an episode out; none when nothing is out. The Trackers whose search
-    /// failed.
+    /// failed, and each search.
     pub(crate) async fn tuner_answers(
         &self,
         title_id: TitleId,
-    ) -> Result<Vec<IndexerId>, OperationError> {
+    ) -> Result<(Vec<IndexerId>, Vec<SearchTerms>), OperationError> {
         let mut subject = self.stored(title_id).await?;
         let season = if subject.title.kind.is_show() {
             let newest = (subject.parts.iter())
@@ -1672,7 +1672,7 @@ impl Engine {
                 .filter_map(|part| part.season)
                 .max();
             if newest.is_none() {
-                return Ok(Vec::new());
+                return Ok((Vec::new(), Vec::new()));
             }
             newest
         } else {
@@ -1680,10 +1680,11 @@ impl Engine {
         };
         let asked = asked(&subject.title, &subject.parts, season, None)?;
         if !any_out(&subject, &asked) {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
         subject.unskip_asked(&asked);
-        Ok(self.ask_trackers(&subject, &asked).await?.unsearched)
+        let answers = self.ask_trackers(&subject, &asked).await?;
+        Ok((answers.unsearched, answers.terms))
     }
 
     /// Every Tracker's answer for the Parts `asked`, asked as a Job's search asks (4.14, 4.29); and

@@ -11,7 +11,7 @@ use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     Access, Caller, DownloadLink, ErrorKind, Languages, Nudge, OperationError, Profile, Quality,
-    Release, RuledOut, Score, date,
+    Release, RuledOut, Score, SearchTerms, date,
 };
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -88,6 +88,8 @@ pub struct ReleaseRankOutput {
 pub struct SearchFailed {
     /// The Trackers that failed; empty when the search could not run.
     pub indexer_ids: Vec<IndexerId>,
+    /// What each search asked, and how many Releases it brought or why it failed.
+    pub terms: Vec<SearchTerms>,
     pub error: OperationError,
 }
 
@@ -437,6 +439,7 @@ impl Engine {
                 .unwrap_or_else(|panicked| {
                     Err(SearchFailed {
                         indexer_ids: Vec::new(),
+                        terms: Vec::new(),
                         error: OperationError::new(ErrorKind::Internal, panicked.to_string()),
                     })
                 });
@@ -455,10 +458,12 @@ impl Engine {
 
     /// Asks the Trackers, whose answers are kept as every search's.
     async fn tuner_search(&self, title_id: &TitleId) -> Result<(), SearchFailed> {
-        let unsearched = (self.tuner_answers(title_id.clone()).await).map_err(|error| {
-            let indexer_ids = Vec::new();
-            SearchFailed { indexer_ids, error }
-        })?;
+        let (unsearched, terms) =
+            (self.tuner_answers(title_id.clone()).await).map_err(|error| SearchFailed {
+                indexer_ids: Vec::new(),
+                terms: Vec::new(),
+                error,
+            })?;
         if unsearched.is_empty() {
             return Ok(());
         }
@@ -469,6 +474,7 @@ impl Engine {
         );
         Err(SearchFailed {
             indexer_ids: unsearched,
+            terms,
             error,
         })
     }

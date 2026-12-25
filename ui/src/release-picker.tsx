@@ -2,9 +2,10 @@
 import { useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
-import { type Loaded, sameRelease, useLoad } from "./common";
+import { type Loaded, useLoad } from "./common";
 import { Comparisons } from "./comparison";
-import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
+import { TrackerAnswers } from "./tracker-answers-table";
+import { TrackerName } from "./tracker-names";
 import { STATES } from "./states";
 import type { ExternalIds, Kind, ListedRelease, RankedRelease, TitleListReleasesOutput, Tag } from "./types";
 import { JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, capitalized, reasonWords, sizeLabel, sizeTextLabel } from "./words";
@@ -37,16 +38,13 @@ const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_ou
 /** Ruled out by the rules, not only no better than the held file, which alone comes with its comparison: the Tuner's line. */
 const isRefused = (release: ListedRelease) => isRuledOut(release) && !release.compared?.length;
 
-/** Pick Release's head in a word or two: nothing out, nothing found, or none that fits. */
+/** Why Pick Release lists nothing, in a word or two; null over a list, whose rows say it all. */
 export function headWords(list: TitleListReleases): string | null {
   if (list.loaded.status !== "ready" || !list.loaded.value) return null;
-  const { out, releases, running_release, singles } = list.loaded.value;
+  const { out, releases, singles } = list.loaded.value;
   if (!out) return STATES.unreleased.word;
-  if (releases.length === 0 && singles) return "No season pack";
-  if (releases.length === 0) return JOB_OUTCOME_LABEL.nothing_found;
-  const fits = (release: ListedRelease) =>
-    release.best || (release.pickable && !isRuledOut(release)) || sameRelease(release.name, running_release);
-  return releases.some(fits) ? null : JOB_OUTCOME_LABEL.none_fit;
+  if (releases.length > 0) return null;
+  return singles ? "No season pack" : JOB_OUTCOME_LABEL.nothing_found;
 }
 
 /** The Releases to pick from, by score, the held file among them. A click picks one and opens how it compares. */
@@ -71,12 +69,7 @@ export function ReleasePicker({ list, picked, onPick }: { list: TitleListRelease
     <div className="release-pick">
       {releases.length > 0 && <ReleaseTable quality score picks rows={shown} />}
       {shown.length < rows.length && <ButtonSecondary onClick={() => setAll(true)}>Show all {rows.length}</ButtonSecondary>}
-      {releases.length === 0 && terms.length > 0 && (
-        <p className="muted">
-          Asked <AskedTerms terms={terms} />
-        </p>
-      )}
-      {unsearched.length > 0 && <p className="trouble">Search failed: <TrackerNames ids={unsearched} /></p>}
+      <TrackerAnswers terms={terms} unsearched={unsearched} />
     </div>
   );
 }

@@ -187,7 +187,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Each release shows one score, and the highest score comes first. Against a file you hold, the score is the one that comparison gives. It leaves out the points that never count against a file (2.3). The list starts with ten rows, and the held and the recommended release are always among them. Show all opens the rest.
 
   Some rows carry a word:
-  - Recommended: the release Bowerbird would take. When it would take none, the list says None fits.
+  - Recommended: the release Bowerbird would take. When it would take none, no row says Recommended.
   - Your file: the release your file came from. When Bowerbird does not know it, the file has a row of its own.
   - A reason, in a word or two: the release is ruled out. A language reason names the audio, such as Hungarian audio. Opening the row gives the reason in full.
   - Running: a running download already holds that episode (1.24).
@@ -198,7 +198,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   For a whole season the list shows only season packs. It says No season pack when the trackers have only single episodes. On a show's page you can choose one episode instead. Picking a release of one episode asks for its whole season.
 
-  When the list is empty, it names each tracker asked, the words it was sent and how many releases it brought. When Bowerbird cannot list releases at all, the reason stands in full in a red box.
+  Over a list with releases stands no verdict. With none, it says Nothing found, No season pack or Unreleased. Under either, each tracker asked has a row with its answer (3.23). When Bowerbird cannot list releases at all, the reason stands in full in a red box.
 
   On a film's or show's page the list opens as a dialog. You pick a row and press Choose, and the pick waits for your save (1.40). From a warning, Choose takes the release at once. When it opens for a whole show, as after Select different Release (5.15), it starts at the first season with a wanted episode that is out and that you do not hold. Specials come last. A season with only one of its episodes wanted opens at that episode. A warning about one season opens at that season. Two things cannot be chosen there:
   - A release that may not be picked, or that is already downloading.
@@ -214,7 +214,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Pick Release stays on when you change what you ask for. Add works like this while it is on:
   - While the list loads, or shows releases and you have picked none, Add is off.
   - While you ask for no season or for more than one, Add is off and says why, such as Too many.
-  - When the list has nothing you could pick, it says Nothing found or None fits. Add then works, and Bowerbird chooses.
+  - When the list has nothing you could pick, Add works, and Bowerbird chooses.
 
   On its page, a film offers Pick Release, and so does each season you want. Files you hold do not matter. It is not offered in these cases:
   - Nothing of the film or season is out yet.
@@ -575,7 +575,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The search asks every tracker used for that film or show whose Adapter has a search, at each tracker's pace. It covers a film whole, or a show's newest season with an episode out.
   - A second ask joins the search under way. The search goes on when the page closes. A restart ends it.
   - A spinner shows meanwhile, and the ranking updates when the search ends.
-  - A search that cannot run shows its error. When a tracker fails, the page says Not searched with the tracker's name. The next ask then searches again.
+  - A search that cannot run shows its error. When a tracker fails, each tracker's answer shows (3.23). The next ask then searches again.
 
   What an open film or show lists:
   - It lists the ten best scores, highest first. The held file and the pick always have a row among them.
@@ -843,9 +843,19 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   For example, `Nora Quill: What's in a Lantern?` is sent as `Nora Quill Whats in a Lantern`.
 
-  The request's Last search row and Pick Release show what each tracker was asked, in the words sent, and how many releases each query brought: `imdbid=tt0000042` · 0 Releases. So you can tell a site that has nothing from a query the site does not understand.
-  - Tests: `nothing_on_offer_says_what_each_tracker_was_asked`; `the_search_terms_are_the_words_sent`; `an_episode_is_asked_by_its_shows_name_and_tag` (`crates/bowerbird-indexers/tests/fixtures.rs`); `a_film_not_found_by_id_is_found_by_name`, `a_tracker_with_nothing_more_to_ask_is_asked_once` (`crates/bowerbird-engine/tests/name_after_id.rs`); `a_film_with_punctuation_is_found_by_its_release_spelling`, `a_show_is_asked_by_its_release_spelling` (`crates/bowerbird-engine/tests/name_search_words.rs`); `a_name_is_sent_as_release_names_spell_it` (`crates/bowerbird-upstream/src/metadata_types/title.rs`); `each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for` (`crates/bowerbird-engine/tests/pick_scope.rs`)
-  - Code: `IndexerProtocol::search_terms`, `SiteRequest::terms`, `Missed::write_words`, `engine::asked_terms`; `queries_after`, `Engine::gather` (`bowerbird-engine/src/engine.rs`); `release_spelling` (`bowerbird-upstream/src/metadata_types/title.rs`), `search_query` (`bowerbird-engine/src/engine.rs`)
+  A search says what it came to at each tracker, one row for each, the same in Pick Release, the request's Last search row, the job's steps in Activity and Compare, and a film's or show's search in the Tuner. The row gives:
+  - A check and the releases its queries brought together, or a cross and why it failed. A tracker failed when it answered none of its queries.
+  - What it was asked, in the words sent. With more than one query, each has its own count or failure: `imdbid=tt0000042` · 0 Releases. So you can tell a site that has nothing from a query the site does not understand.
+
+  The reason a search failed is one of these, and agents get its code:
+  - Unauthorized: the site refused the key or the sign-in.
+  - Not answering: the site gave no answer.
+  - Paused: the tracker's limits, or a pause the site asked for, hold the search back.
+  - Quota spent: its daily quota is used up.
+  - Answer not understood: the site answered, and the Adapter could not read it.
+  - Failed: anything else, or a search an older Bowerbird stored with no reason.
+  - Tests: `a_failed_search_gives_one_reason` (`crates/bowerbird-engine/src/engine.rs`); `ui/scripts/tracker-answers.test.ts`; `nothing_on_offer_says_what_each_tracker_was_asked`; `the_search_terms_are_the_words_sent`; `an_episode_is_asked_by_its_shows_name_and_tag` (`crates/bowerbird-indexers/tests/fixtures.rs`); `a_film_not_found_by_id_is_found_by_name`, `a_tracker_with_nothing_more_to_ask_is_asked_once` (`crates/bowerbird-engine/tests/name_after_id.rs`); `a_film_with_punctuation_is_found_by_its_release_spelling`, `a_show_is_asked_by_its_release_spelling` (`crates/bowerbird-engine/tests/name_search_words.rs`); `a_name_is_sent_as_release_names_spell_it` (`crates/bowerbird-upstream/src/metadata_types/title.rs`); `each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for` (`crates/bowerbird-engine/tests/pick_scope.rs`)
+  - Code: `IndexerProtocol::search_terms`, `SiteRequest::terms`, `Missed::write_words`, `engine::asked_terms`; `engine::search_failure`, `queries_after`, `Engine::gather` (`bowerbird-engine/src/engine.rs`); `TrackerAnswers` (`ui/src/tracker-answers-table.tsx`), `trackerAnswers` (`ui/src/tracker-answers.ts`), `SEARCH_FAILURE_WORDS` (`ui/src/words.ts`); `release_spelling` (`bowerbird-upstream/src/metadata_types/title.rs`), `search_query` (`bowerbird-engine/src/engine.rs`)
 - **3.25** A tracker's page has a Connect button. Connect saves the page's changes, then reads the first page of the tracker's feed once, under its rate limit and daily quota. It runs only when you click it, and opening the page calls no tracker. A check then stands beside it, or a cross with the reason.
 
   When it works, it counts as a feed check that worked. The tracker stops reading Failing at once, and its Warning closes. When it fails, it records no failure.
@@ -960,7 +970,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - It downloads nothing by itself. It judges what it finds as any search does (2.3).
   - Each better release, or release for something missing, gets a row with the reason, the sizes and the scores. A row opens to the releases compared.
   - It says for how many films and shows it found a replacement, and for how many something missing.
-  - What it could not search is listed under Not searched, with the reason.
+  - What it could not search is listed under Not searched, with the reason. For a tracker that failed, that is its name and why (3.23).
 
   Apply starts the downloads with the releases found, and searches nothing again. You can press it once everything is searched, or while a tracker's limit holds the rest back. The rest then keep their files and wait for a feed. Apply takes nothing found over 12 hours ago, and replaces no file you locked meanwhile (2.10).
 

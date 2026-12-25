@@ -474,11 +474,16 @@ async fn a_torznab_site_is_searched_by_what_it_says_it_finds_by() {
         },
         ..mecanajje()
     };
+    let mut terms = Vec::new();
     for query in [film, show] {
         // Built anew, as each save does.
         let indexer = (run.indexers).adapter_indexer(&IndexerId::new("keyed"), &tracker);
-        indexer.unwrap().search(&query).await.unwrap();
+        let indexer = indexer.unwrap();
+        indexer.search(&query).await.unwrap();
+        terms.extend(indexer.search_terms(&query).await);
     }
+    assert_eq!(terms[0], "imdbid=tt0000003");
+    assert!(terms[1].starts_with("tvdbid=900010 "), "{terms:?}");
     let asked = run.asked.lock().unwrap().clone();
     let by: Vec<[Option<&str>; 3]> = (asked.iter())
         .map(|(_, query, _)| {

@@ -26,8 +26,8 @@ use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
     FileFacts, Frequency, Incomplete, Kind, LanguagePoints, Languages, Library, LibraryPath,
     MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
-    Percent, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken,
-    Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
+    Percent, Profile, Quality, RefusalCause, Release, SearchFailure, SearchTerms, SeedingRule,
+    Size, Spoken, Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::copy_checks::CopyCheck;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
@@ -5109,7 +5109,7 @@ impl Engine {
         &self,
         id: &IndexerId,
         indexer: &dyn IndexerProtocol,
-        (query, terms): (&SearchQuery, Option<String>),
+        query: &SearchQuery,
         (step, line): (&str, Option<&TitleId>),
         steps: &mut Vec<NewStepResult>,
         now: i64,
@@ -5120,6 +5120,8 @@ impl Engine {
         };
         let searched = indexer.search(query).await;
         drop(turn);
+        // After it: the first search of a day asks the site what it finds by.
+        let terms = indexer.search_terms(query).await;
         match searched {
             Ok(releases) => {
                 count_search(id);
@@ -5130,6 +5132,7 @@ impl Engine {
                     releases: releases.len(),
                     feed: false,
                     terms,
+                    failed: None,
                 }));
                 steps.push(step);
                 self.indexer_worked(id, Worked::Read, now).await;
@@ -5155,12 +5158,14 @@ impl Engine {
                         _ => {}
                     }
                 }
+                let failed = Some(search_failure(&error, wait.as_ref()));
                 let mut step = NewStepResult::failed(Stage::Search, step, error);
                 step.detail = Some(Box::new(StepDetail::Searched {
                     indexer_ids: vec![id.clone()],
                     releases: 0,
                     feed: false,
-                    terms: None,
+                    terms,
+                    failed,
                 }));
                 steps.push(step);
                 Err(wait)
@@ -9821,6 +9826,22 @@ pub(crate) fn failing_cause(error: &OperationError) -> Option<FailingCause> {
     error.indexer_failing
 }
 
+/// Why a search failed, as a page says it; `wait` when a limit held it back.
+fn search_failure(error: &OperationError, wait: Option<&SearchWait>) -> SearchFailure {
+    if let Some(wait) = wait {
+        return match wait.why {
+            NotSearched::QuotaSpent => SearchFailure::QuotaSpent,
+            _ => SearchFailure::RateLimited,
+        };
+    }
+    match failing_cause(error) {
+        Some(FailingCause::LinkRefused | FailingCause::Refused) => SearchFailure::Refused,
+        Some(FailingCause::Changed | FailingCause::MostlyDropped) => SearchFailure::Unreadable,
+        None if error.unanswered() => SearchFailure::Unanswered,
+        None => SearchFailure::Failed,
+    }
+}
+
 /// Parts the chosen Release leaves out start one Job on the other accepted Releases, with
 /// no new search. One group, unlike the replace path's one per Part, so two Jobs
 /// never take the same double. `None` when `chosen` holds every Part, or nothing else
@@ -9842,19 +9863,23 @@ fn let_go_starts(job_parts: &[PartId], chosen: &Judged, judged: &[Judged]) -> Op
     })
 }
 
-/// Each search a Tracker answered, with the Search terms it was sent.
+/// Each search of a Tracker, with the Search terms it was sent.
 pub(crate) fn asked_terms(steps: &[NewStepResult]) -> Vec<SearchTerms> {
     (steps.iter())
+        // Not the Releases another Job found: no Tracker was asked for them.
+        .filter(|step| step.step.starts_with("indexer "))
         .filter_map(|step| match step.detail.as_deref() {
             Some(StepDetail::Searched {
                 indexer_ids,
-                terms: Some(terms),
+                terms,
                 releases,
-                ..
+                feed: false,
+                failed,
             }) => Some(SearchTerms {
                 indexer_id: indexer_ids.first()?.clone(),
                 terms: terms.clone(),
                 releases: *releases,
+                failed: *failed,
             }),
             _ => None,
         })
@@ -9885,6 +9910,7 @@ fn offered_step(offered: &[Release], found_by: Option<&JobId>) -> NewStepResult 
         releases: offered.len(),
         feed: found_by.is_none(),
         terms: None,
+        failed: None,
     }));
     step
 }
@@ -10135,12 +10161,11 @@ impl Asking<'_> {
     ) -> (Vec<NewStepResult>, Option<Vec<Release>>, Option<SearchWait>) {
         let mut steps = Vec::new();
         let step = format!("indexer {id}");
-        let terms = indexer.search_terms(self.query).await;
         let first = engine
             .search_on(
                 id,
                 indexer,
-                (self.query, terms.clone()),
+                self.query,
                 (&step, self.line),
                 &mut steps,
                 self.now,
@@ -10151,6 +10176,7 @@ impl Asking<'_> {
             Err(wait) => return (steps, None, wait),
         };
         let mut held_back = None;
+        let terms = indexer.search_terms(self.query).await;
         // Each later query only while nothing found yet holds the Parts. A failed query
         // leaves the Tracker counted as searched: it answered. An episode it answered
         // with no Release is asked as its season last, unless it answered that season
@@ -10171,23 +10197,15 @@ impl Asking<'_> {
             if any_held(title, held, parts, self.episode_orders, &releases).await {
                 break;
             }
-            let asked_terms = indexer.search_terms(asked).await;
             // Only where the Adapter names other words: one that ignores ids would send
             // the same request again.
             let by_name = asked.ids.is_empty() && !self.query.ids.is_empty();
-            if by_name && asked_terms == terms {
+            if by_name && indexer.search_terms(asked).await == terms {
                 continue;
             }
             let step = format!("indexer {id} ({label})");
             let more = engine
-                .search_on(
-                    id,
-                    indexer,
-                    (asked, asked_terms),
-                    (&step, self.line),
-                    &mut steps,
-                    self.now,
-                )
+                .search_on(id, indexer, asked, (&step, self.line), &mut steps, self.now)
                 .await;
             let mut more = more.unwrap_or_else(|wait| {
                 held_back = held_back.or(wait);
@@ -11911,6 +11929,48 @@ mod tests {
     use bowerbird_core::tag::Tag;
 
     use super::*;
+
+    /// Each way a search fails has its one reason; a limit that held it back comes first.
+    #[test]
+    fn a_failed_search_gives_one_reason() {
+        let error = |kind| OperationError::new(kind, "");
+        let down = || error(ErrorKind::Unavailable);
+        let mut asked_to_wait = down();
+        asked_to_wait.retry_after = Some(Duration::from_secs(5));
+        let held = |why| Some(SearchWait { why, until: 0 });
+        for (error, wait, reason) in [
+            (error(ErrorKind::Forbidden), None, SearchFailure::Refused),
+            (
+                down().indexer_failing(FailingCause::Refused),
+                None,
+                SearchFailure::Refused,
+            ),
+            (
+                down().indexer_failing(FailingCause::Changed),
+                None,
+                SearchFailure::Unreadable,
+            ),
+            (
+                down().indexer_failing(FailingCause::MostlyDropped),
+                None,
+                SearchFailure::Unreadable,
+            ),
+            (down(), None, SearchFailure::Unanswered),
+            (error(ErrorKind::Internal), None, SearchFailure::Failed),
+            (
+                asked_to_wait.clone(),
+                held(NotSearched::RateLimited),
+                SearchFailure::RateLimited,
+            ),
+            (
+                asked_to_wait,
+                held(NotSearched::QuotaSpent),
+                SearchFailure::QuotaSpent,
+            ),
+        ] {
+            assert_eq!(search_failure(&error, wait.as_ref()), reason, "{error:?}");
+        }
+    }
 
     /// 5.49: a Download underway takes what is left of it where it is saved, and its size again
     /// where it is copied to, from each folder on the same disk and from no other.

@@ -6,7 +6,8 @@ import { ErrorBox, KindTag, PathName, ReleaseName, useAction, useLoad, useMediaP
 import { FieldError } from "./fields";
 import { Help } from "./help";
 import { named } from "./live";
-import { MissedWords, missedMore } from "./missed-words";
+import { MissedWords } from "./missed-words";
+import { TrackerAnswers } from "./tracker-answers-table";
 import { hasTag, TAG_MAX_CHARS, tagOf, tagTooLong, typedTag } from "./placement-rules";
 import type { PickAt } from "./release-pick";
 import { offersRematch } from "./rematch";
@@ -174,13 +175,14 @@ export function missedLines(want: WantDetail, parts: Part[]): ReactNode[] {
       </span>,
     ];
   }
-  // The row's word says Nothing found yet; a miss's lead would say it twice.
-  const leadSaid = (missed: Missed) => want.last_attempt?.outcome === "nothing_found_yet" && missed.outcome === "nothing_found";
+  // The row's word says Nothing found yet; a miss's lead would say it twice. Where no Tracker answered, the lead names those the table lists.
+  const leadSaid = (missed: Missed) =>
+    (want.last_attempt?.outcome === "nothing_found_yet" && missed.outcome === "nothing_found") || (missed.asked === 0 && missed.releases === 0 && missed.unsearched.length > 0);
   return want.missed.flatMap((missed) => {
     const which = label(missed.part_ids);
-    const more = !leadSaid(missed) || missedMore(missed);
+    const more = !leadSaid(missed) || !!missed.best;
     // A show's line still names which episodes found nothing.
-    if (!more && !which) return [];
+    if (!more && !which && missed.terms.length + missed.unsearched.length === 0) return [];
     return [
       <span key={missed.job_id}>
         {which}
@@ -188,6 +190,7 @@ export function missedLines(want: WantDetail, parts: Part[]): ReactNode[] {
         {more && <MissedWords missed={missed} leadSaid={leadSaid(missed)} />}
         {/* A block of its own: a " · " before it would end the line above. */}
         {missed.best && <ReleaseName name={missed.best.release_name} />}
+        <TrackerAnswers terms={missed.terms} unsearched={missed.unsearched} />
       </span>,
     ];
   });

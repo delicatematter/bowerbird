@@ -436,6 +436,7 @@ async fn a_failed_search_is_not_kept() {
     let failed = h.rank_searched().await;
     assert_eq!(failed["searching"], false);
     assert_eq!(failed["search_failed"]["indexer_ids"], json!(["t"]));
+    assert_eq!(failed["search_failed"]["terms"][0]["failed"], "unanswered");
     let message = &failed["search_failed"]["error"]["message"];
     assert_eq!(message, "not searched: t");
     assert_eq!(h.tracker.searches(), 1);

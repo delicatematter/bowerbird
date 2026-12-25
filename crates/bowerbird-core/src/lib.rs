@@ -69,7 +69,7 @@ pub use incomplete::Incomplete;
 pub use language::{Language, LanguagePoints, Languages, Spoken, language_words, languages_words};
 pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
 pub use longer::Longer;
-pub use missed::{BestMissed, JobOutcome, MissCause, Missed, RuledOut, SearchTerms};
+pub use missed::{BestMissed, JobOutcome, MissCause, Missed, RuledOut, SearchFailure, SearchTerms};
 pub use mode::Mode;
 pub use operation::{
     CallContext, Caller, DiskFault, ErrorKind, NO_SAFE_MOVE, NoInput, Operation, OperationError,

@@ -445,7 +445,8 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | HTML node | `HtmlNode` | `html()` | One node of a parsed HTML page in an Adapter, read with a small set of selectors. |
 | Hosts | `Hosts` | `hosts` | The only hosts an Adapter's requests and links may reach. |
 | Site request, Site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What an Adapter asks Bowerbird to send, and what came back. Secrets stand as markers in both; the user name does not in the one a Script reads. |
-| Search terms | `SearchTerms`, `IndexerProtocol::search_terms`, `SiteRequest::terms`, `engine::asked_terms`, `release_spelling` | `terms` | The words or filter a search sends a Tracker, served with the Releases it brought. |
+| Search failure | `SearchFailure`, `engine::search_failure`, `SEARCH_FAILURE_WORDS` (ui) | `failed`, `refused`, `unanswered`, `rate_limited`, `quota_spent`, `unreadable` | Why one search of a Tracker failed. Pages show it by `TrackerAnswers`: Unauthorized, Not answering, Paused, Quota spent, Answer not understood, Failed. |
+| Search terms | `SearchTerms`, `IndexerProtocol::search_terms`, `SiteRequest::terms`, `engine::asked_terms`, `release_spelling` | `terms` | The words or filter a search sends a Tracker, served with the Releases it brought or its Search failure. |
 | Page token | `PageToken`, `FeedPage` | `next` | Where the next Feed page starts, as the site said. |
 | Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `changed`, `challenge` | What an Adapter throws to say why a page or sign-in failed. |
 | Challenge | `bowerbird_http::is_challenge`, `HttpError::Challenge` | `challenge` | A second factor, CAPTCHA or browser check a site puts in front. Bowerbird never answers one. |

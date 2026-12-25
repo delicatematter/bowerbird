@@ -3134,8 +3134,9 @@ mod tests {
         let profile = older("4k-bluray");
         let terms = |indexer: &str| SearchTerms {
             indexer_id: IndexerId::new(indexer),
-            terms: "Made Up Show S01E07".to_owned(),
+            terms: Some("Made Up Show S01E07".to_owned()),
             releases: 0,
+            failed: None,
         };
         let both = vec![terms("a"), terms("b")];
         let miss = missed(

@@ -9,13 +9,14 @@ import { Help } from "./help";
 import { MissedWords } from "./missed-words";
 import { ReleaseTable } from "./release-table";
 import { TableRow } from "./table-row";
-import { TrackerNames, useNames } from "./tracker-names";
+import { searchesOf } from "./tracker-answers";
+import { TrackerAnswers } from "./tracker-answers-table";
+import { TrackerNames } from "./tracker-names";
 import { STATES } from "./states";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
   chosenWords,
   countOf,
-  listWords,
   pointsLabel,
   scoreParts,
   sizeLabel,
@@ -182,13 +183,11 @@ const perHourWords = (judged: Judged) =>
 
 function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; held: string[]; counted?: number }) {
   const { steps, offered, picked, held, counted } = props;
-  const names = useNames();
   const searched = steps.flatMap((step) => (step.detail?.name === "searched" ? [{ step, detail: step.detail }] : []));
   if (searched.length === 0 && offered.length === 0) return null;
   const ok = searched.filter(({ step }) => step.outcome === "ok");
   const total = foundCount(offered.length, counted, ok.reduce((sum, { detail }) => sum + detail.releases, 0));
   const feed = ok.some(({ detail }) => detail.feed);
-  const failed = searched.filter(({ step }) => step.outcome !== "ok");
   const table = (
     <div className="table-scroll">
       <ReleaseTable
@@ -219,11 +218,6 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
       <h4>
         Found <span className="muted">{countOf(total, "Release")}{feed && " · Feed"}</span>
       </h4>
-      {failed.map(({ step, detail }) => (
-        <p key={detail.indexer_ids.join()} className="trouble">
-          Search failed on {listWords(detail.indexer_ids.map(names.tracker))} · {shownError(step.reason)}
-        </p>
-      ))}
       {offered.length > SEEN_OPEN ? (
         <details>
           <summary>{offered.length} Releases</summary>
@@ -232,6 +226,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
       ) : (
         offered.length > 0 && table
       )}
+      <TrackerAnswers terms={searchesOf(steps)} />
     </>
   );
 }
