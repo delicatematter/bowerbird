@@ -5836,11 +5836,6 @@ export type MediaPathCheckOutput = {
    * download folder, the Media path it would overlap.
    */
   overlaps?: string | null;
-  /**
-   * Why qBittorrent did not say where it saves downloads: whether the folder overlaps that
-   * is not known.
-   */
-  save_path_unknown?: string | null;
 };
 
 export type MediaPathListOutput = {
@@ -6167,11 +6162,6 @@ export type SettingsSaveOutput = {
    * reset of one it lacks, is left out.
    */
   settings: string[];
-  /**
-   * Saved, but this could not be checked: qBittorrent did not say where it saves downloads,
-   * so they may land in a Media path.
-   */
-  unchecked?: string | null;
   /** With `plan`, those of `searches` never searched. */
   unknown?: number;
   /** `settings` with their values before and after. */

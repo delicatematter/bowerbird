@@ -51,11 +51,6 @@ pub struct Qbittorrent {
     base: String,
     settings: QbittorrentSettings,
     secrets: Secrets,
-    /// Used in place of the saved Secret.
-    typed_secret: Option<Plaintext>,
-    tried: Tried,
-    /// Leaves its sign-in in `tried`; every other client takes one from there.
-    trial: bool,
     /// Held across a login, so parallel calls log in once.
     session: Mutex<LoginState>,
 }
@@ -73,40 +68,6 @@ struct LoginState {
     /// The last refusal of the username or password, when, and the password refused: a
     /// new one is tried at once.
     refused: Option<(Instant, OperationError, Plaintext)>,
-}
-
-/// What a sign-in was made with.
-#[derive(PartialEq)]
-struct SignIn {
-    base: String,
-    username: String,
-    password: Plaintext,
-}
-
-/// How the last sign-in of a [`Qbittorrent::trial`] went, for the client its settings become:
-/// a save signs in once, so a wrong password counts once toward qBittorrent's ban.
-#[derive(Clone, Default)]
-pub struct Tried(Arc<std::sync::Mutex<Option<(SignIn, LoginState)>>>);
-
-impl Tried {
-    fn leave(&self, of: SignIn, state: LoginState) {
-        // No answer is no sign-in.
-        if state.cookie.is_none() && state.refused.is_none() {
-            return;
-        }
-        // Poisoned, it is only one more sign-in.
-        if let Ok(mut held) = self.0.lock() {
-            *held = Some((of, state));
-        }
-    }
-
-    fn take(&self, of: &SignIn) -> Option<LoginState> {
-        let mut held = self.0.lock().ok()?;
-        let (_, state) = held.take_if(|(tried, _)| tried == of)?;
-        Some(state).filter(|state| {
-            (state.refused.as_ref()).is_none_or(|(at, _, _)| at.elapsed() < REFUSED_FOR)
-        })
-    }
 }
 
 /// `torrents/add`'s JSON answer from qBittorrent 5.2 (Web API 2.14.0) on.
@@ -133,23 +94,8 @@ impl Qbittorrent {
             base: url.trim_end_matches('/').to_owned(),
             settings,
             secrets,
-            typed_secret: None,
-            tried: Tried::default(),
-            trial: false,
             session: Mutex::default(),
         }))
-    }
-
-    /// For settings not saved yet: signs in with `secret`, typed in the same save, and leaves
-    /// how that went in `tried` for the client those settings become.
-    #[must_use]
-    pub fn trial(self, secret: Option<Plaintext>, tried: Tried) -> Self {
-        Self {
-            typed_secret: secret,
-            tried,
-            trial: true,
-            ..self
-        }
     }
 
     /// The client `live` names now, `None` while `url` is unset. A changed value builds a new
@@ -159,14 +105,12 @@ impl Qbittorrent {
         live: Live<QbittorrentSettings>,
         http: HttpClient,
         secrets: Secrets,
-        tried: Tried,
     ) -> Result<impl Fn() -> Option<Arc<dyn DownloadClient>> + Send + Sync, QbittorrentError> {
         let build = move |settings: &QbittorrentSettings| {
             let client = Self::new(settings.clone(), http.clone(), secrets.clone())?;
-            Ok::<_, QbittorrentError>(client.map(|client| {
-                let tried = tried.clone();
-                Arc::new(Self { tried, ..client }) as Arc<dyn DownloadClient>
-            }))
+            Ok::<_, QbittorrentError>(
+                client.map(|client| Arc::new(client) as Arc<dyn DownloadClient>),
+            )
         };
         let settings = live.get();
         let client = build(&settings)?;
@@ -297,38 +241,15 @@ impl Qbittorrent {
             return Err(error.clone());
         }
         session.cookie = None;
-        let of = SignIn {
-            base: self.base.clone(),
-            username: username.to_owned(),
-            password: password.clone(),
-        };
-        if !self.trial
-            && let Some(tried) = self.tried.take(&of)
-        {
-            *session = tried;
-            if let Some((_, error, _)) = &session.refused {
-                return Err(error.clone());
-            }
-            if session.cookie.as_deref() != stale {
-                return Ok(session.cookie.clone());
-            }
-            session.cookie = None;
-        }
-        let answer = self.log_in(&mut session, username, password).await;
-        if self.trial {
-            self.tried.leave(of, session.clone());
-        }
-        answer
+        self.log_in(&mut session, username, password).await
     }
 
     fn secret(&self, name: &SecretName, hint: &str) -> Result<Plaintext, OperationError> {
-        (self.typed_secret.clone())
-            .or_else(|| self.secrets.get(name, SecretUse::part("qbittorrent")))
-            .ok_or_else(|| {
-                OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
-                    .with_hint(hint)
-                    .client_state(ClientState::Off)
-            })
+        (self.secrets.get(name, SecretUse::part("qbittorrent"))).ok_or_else(|| {
+            OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
+                .with_hint(hint)
+                .client_state(ClientState::Off)
+        })
     }
 
     /// Every request carries the key, and none signs in. qBittorrent counts no refused key
@@ -502,9 +423,9 @@ impl Qbittorrent {
     async fn add_fetched(
         &self,
         upload: FetchedLink,
-        folder: Option<&Path>,
+        folder: &Path,
     ) -> Result<ClientDownloadId, OperationError> {
-        let folder = folder.map(|folder| self.theirs(folder)).transpose()?;
+        let folder = self.theirs(folder)?;
         let id = match &upload {
             // Each line of `urls` is a download of its own.
             FetchedLink::Magnet(magnet) if magnet.expose().contains(char::is_control) => {
@@ -525,7 +446,7 @@ impl Qbittorrent {
         let response = self
             .send_unchecked(|c| {
                 c.request(Method::POST, "torrents/add")
-                    .multipart(c.add_form(&id, &upload, folder.as_deref()))
+                    .multipart(c.add_form(&id, &upload, &folder))
             })
             .await?;
         // 5.2 on answers 409 when nothing was added.
@@ -579,23 +500,19 @@ impl Qbittorrent {
         Ok(())
     }
 
-    /// `folder`, as qBittorrent sees it; `None` leaves it to qBittorrent.
-    fn add_form(&self, id: &ClientDownloadId, upload: &FetchedLink, folder: Option<&Path>) -> Form {
-        let mut form = Form::new().text("category", self.settings.category.clone());
-        form = match upload {
+    /// `folder`, as qBittorrent sees it.
+    fn add_form(&self, id: &ClientDownloadId, upload: &FetchedLink, folder: &Path) -> Form {
+        let form = Form::new().text("category", self.settings.category.clone());
+        let form = match upload {
             FetchedLink::Torrent(torrent) => form.part(
                 "torrents",
                 Part::bytes(torrent.0.clone()).file_name(format!("{id}.torrent")),
             ),
             FetchedLink::Magnet(magnet) => form.text("urls", magnet.expose().to_owned()),
         };
-        if let Some(save_path) = folder {
-            // Under automatic management the category's path would win.
-            form = form
-                .text("savepath", save_path.to_string_lossy().into_owned())
-                .text("autoTMM", "false");
-        }
-        form
+        // Under automatic management the category's path would win.
+        form.text("savepath", folder.to_string_lossy().into_owned())
+            .text("autoTMM", "false")
     }
 
     async fn download_files(&self, id: &ClientDownloadId) -> Result<DownloadFiles, OperationError> {
@@ -760,7 +677,7 @@ impl DownloadClient for Qbittorrent {
         &'a self,
         _: &'a Release,
         fetched: FetchedLink,
-        folder: Option<&'a Path>,
+        folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         self.add_fetched(fetched, folder).boxed()
     }

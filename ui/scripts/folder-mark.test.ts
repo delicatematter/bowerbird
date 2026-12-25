@@ -28,7 +28,6 @@ test("a folder that is missing, read-only or not checked has a cross with its re
     { folder: false, copies: false, failed: true, error: "no answer" },
     { folder: true, copies: false, error: "disk fault" },
     { folder: true, copies: false, found: { ...probe, read_only: true } },
-    { folder: true, copies: false, save_path_unknown: "no answer" },
   ]) {
     assert.equal(ok(check), false, JSON.stringify(check));
     assert.ok(reasoned(check), JSON.stringify(check));
@@ -38,7 +37,6 @@ test("a folder that is missing, read-only or not checked has a cross with its re
 test("an overlap is a cross whose reason the field says, and a saved folder is not held against itself", () => {
   assert.deepEqual(folderAsked("/media", { folder: true, copies: false, overlaps: "overlaps films" }, false), { ok: false });
   assert.equal(ok({ folder: true, copies: false, overlaps: "overlaps films" }, true), true);
-  assert.equal(ok({ folder: true, copies: false, save_path_unknown: "no answer" }, true), true);
 });
 
 test("a folder said to be one of Radarr's has a check only once it is looked at and nothing refused it", () => {

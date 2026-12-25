@@ -71,8 +71,6 @@ pub struct Joint {
     pub replacements: Vec<LikelyReplacement>,
     /// For a plan: [`SettingsSaveOutput::unknown`].
     pub unknown: u32,
-    /// [`SettingsSaveOutput::unchecked`].
-    pub unchecked: Option<String>,
     /// Run once the save is written; never for a plan or a refused save.
     pub then: Vec<Pin<Box<dyn Future<Output = ()> + Send>>>,
 }
@@ -361,10 +359,6 @@ pub struct SettingsSaveOutput {
     /// Running Downloads its Profiles rule out, each replaced once another that fits is found.
     #[serde(skip_serializing_if = "is_zero")]
     pub ruled_out: u32,
-    /// Saved, but this could not be checked: qBittorrent did not say where it saves downloads,
-    /// so they may land in a Media path.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unchecked: Option<String>,
 }
 
 fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String> {
@@ -540,7 +534,6 @@ impl Operation for SettingsSave {
         let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());
         let (mut searches, mut unknown) = (0_u32, 0_u32);
         let mut replacements = Vec::new();
-        let mut unchecked = None;
         if prepared.is_some() || !input.config.is_empty() || !setting.is_empty() {
             let after = prepared.as_ref().map_or(&view.values, Prepared::values);
             let save = JointSave {
@@ -560,14 +553,12 @@ impl Operation for SettingsSave {
                     searches: queues,
                     replacements: replaces,
                     unknown: unsearched,
-                    unchecked: unasked,
                     then: after,
                 } = joint(save.clone()).await?;
                 searches = searches.saturating_add(queues);
                 replacements.extend(replaces);
                 unknown = unknown.saturating_add(unsearched);
                 then.extend(after);
-                unchecked = unchecked.or(unasked);
                 for refusal in refused {
                     let item = refusal
                         .kind
@@ -635,7 +626,6 @@ impl Operation for SettingsSave {
             replacements,
             unknown,
             ruled_out: if counted { ruled_out } else { 0 },
-            unchecked: unchecked.filter(|_| writes),
         })
     }
 }

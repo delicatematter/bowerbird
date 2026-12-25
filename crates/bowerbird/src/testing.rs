@@ -4,6 +4,9 @@ use bowerbird_core::id::UserId;
 use bowerbird_core::{CallContext, Caller, Registry};
 use serde_json::Value;
 
+/// A Media path's `download_folder`: there on every machine, and apart from every test's own.
+pub(crate) const DOWNLOADS: &str = "/dev";
+
 /// What `name` answers a signed-in person; a refusal fails the test.
 pub(crate) async fn call(app: &crate::App, name: &str, input: Value) -> Value {
     call_on(&app.registry, name, input).await

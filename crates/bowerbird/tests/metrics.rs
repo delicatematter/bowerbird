@@ -107,7 +107,7 @@ async fn small_run() -> Run {
     // machine. No Feed: its first poll runs beside the scrape and holds a call of the quota
     // until it fails.
     let library = json!({"kind": "library", "id": "library", "item": {
-        "media_paths": [{"id": "films", "path": media, "films": true}],
+        "media_paths": [{"id": "films", "path": media, "download_folder": "/dev", "films": true}],
     }});
     let indexer = json!({"kind": "tracker", "id": "alpha", "item": {
         "name": "Alpha", "adapter": "example-key", "variables": {"key_header": "X-Api-Key"},

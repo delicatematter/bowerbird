@@ -1160,10 +1160,10 @@ pub(crate) mod tests {
             (
                 "library",
                 KindCase {
-                    item: json!({"media_paths": [{"id": "films", "path": films}]}),
+                    item: json!({"media_paths": [{"id": "films", "path": films, "download_folder": crate::testing::DOWNLOADS}]}),
                     secrets: json!({}),
-                    edit: json!({"media_paths": [{"id": "films", "path": films, "films": true, "shows": true, "tags": [["standup"]]}]}),
-                    mistake: json!({"media_paths": [{"id": "films", "path": missing}]}),
+                    edit: json!({"media_paths": [{"id": "films", "path": films, "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true, "tags": [["standup"]]}]}),
+                    mistake: json!({"media_paths": [{"id": "films", "path": missing, "download_folder": crate::testing::DOWNLOADS}]}),
                     field: "media_paths.films.path",
                     typed: missing,
                 },

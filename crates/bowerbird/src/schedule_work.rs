@@ -383,7 +383,7 @@ mod tests {
         let saved = call(
             registry,
             "settings_save",
-            library(json!([{"id": "media", "path": media}])),
+            library(json!([{"id": "media", "path": media, "download_folder": crate::testing::DOWNLOADS}])),
         )
         .await;
         assert_eq!(saved["errors"], json!([]), "{saved}");
@@ -420,8 +420,8 @@ mod tests {
         assert_eq!(found["total"], 1, "the scan listed it: {found}");
 
         let inside = library(json!([
-            {"id": "media", "path": media},
-            {"id": "inside", "path": film},
+            {"id": "media", "path": media, "download_folder": crate::testing::DOWNLOADS},
+            {"id": "inside", "path": film, "download_folder": crate::testing::DOWNLOADS},
         ]));
         let refused = call(registry, "settings_save", inside).await;
         assert_eq!(
@@ -440,7 +440,7 @@ mod tests {
         let media = dir.path().join("media");
         std::fs::create_dir_all(&media).unwrap();
         let library = json!({"config": [{"kind": "library", "id": "library", "item": {
-            "media_paths": [{"id": "media", "path": media}]}}]});
+            "media_paths": [{"id": "media", "path": media, "download_folder": crate::testing::DOWNLOADS}]}}]});
         let saved = call(&app.registry, "settings_save", library).await;
         assert_eq!(saved["errors"], json!([]), "{saved}");
         let input = json!({"kind": "film", "name": "Harbor Film", "year": 2000,

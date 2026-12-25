@@ -112,13 +112,11 @@ function homedOn(field: Field, page: SettingsPage): boolean {
 
 export const useSettings = () => useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), saved);
 
-/** The folders a Media path's `download_folder` is filled in with, none while the client does not say. `asked`: a client is set, so each Media path needs one. */
-export function useDownloadFolders(): { known: boolean; asked: boolean; folders?: DownloadFolderListOutput } {
-  const settings = useSettings();
+/** The folders a Media path's `download_folder` is filled in with, none while the client does not say. */
+export function useDownloadFolders(): { known: boolean; folders?: DownloadFolderListOutput } {
   const loaded = useLoad("download_folder_list", () => call<DownloadFolderListOutput>("download_folder_list"), saved);
   return {
-    known: settings.status !== "loading" && loaded.status !== "loading",
-    asked: settings.status === "ready" && !!at(settings.value.values, "qbittorrent.url"),
+    known: loaded.status !== "loading",
     folders: loaded.status === "ready" ? loaded.value : undefined,
   };
 }
@@ -953,7 +951,7 @@ export function MediaPaths(props: {
       const downloads = folderOf(String(at(entry, DOWNLOAD_FOLDER) ?? ""));
       const downloadsNow = folderAsked(downloads, folders.checks[downloads], !said);
       const refused = [
-        ...(entry ? lacking(item, entry, held !== undefined && client.asked).map((key) => ({ key: key === "kind" ? "tags" : key, why: LACKS[key] })) : []),
+        ...(entry ? lacking(item, entry).map((key) => ({ key: key === "kind" ? "tags" : key, why: LACKS[key] })) : []),
         ...(said?.refused ?? []),
         ...errorsAt(savedItem?.errors ?? [], id),
         ...(typeof downloadsNow === "object" && !downloadsNow.ok ? [{ key: DOWNLOAD_FOLDER, why: downloadsNow.reason ?? overlapOf(folders.checks[downloads], false) ?? "" }] : []),
@@ -1344,7 +1342,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
     write: (key, next) => write(withAt(value, key, next) as Record<string, unknown>),
     pinned: (key) => at(value, key) !== undefined,
     fresh: adding,
-    given: (key) => (key === DOWNLOAD_FOLDER && props.downloads.asked ? downloads !== "" : undefined),
+    given: (key) => (key === DOWNLOAD_FOLDER ? downloads !== "" : undefined),
     ...lookup,
     errorOf: (key) => lookup.errorOf(key) ?? (key === "path" ? overlaps : key === DOWNLOAD_FOLDER ? downloadOverlaps : undefined),
     input: (input) =>
@@ -1403,7 +1401,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   // A path that is no folder is its own field's to say.
   const copied = folder === "" || overlaps || checks[folder]?.folder === false ? false : copiesInto(folder);
   // One left as saved keeps, though its drive is off now.
-  const downloadsReady = downloads === "" || downloads === folderOf(String(at(before, DOWNLOAD_FOLDER) ?? "")) || (downloadCheck.fresh[downloads]?.folder === true && !downloadOverlaps);
+  const downloadsReady = downloads === folderOf(String(at(before, DOWNLOAD_FOLDER) ?? "")) || (downloadCheck.fresh[downloads]?.folder === true && !downloadOverlaps);
   // As onboarding's step: a folder is added or moved only once it is found and overlaps nothing (BEHAVIORS 8.10).
   const folderReady = folder !== "" && (savedHere || (checks[folder]?.folder === true && !overlaps));
   return (
@@ -1411,7 +1409,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
       label={adding ? "Add Media path" : id}
       dirty={adding ? !same(added, blank) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}
-      ready={id !== "" && folderReady && downloadsReady && lacking(current, value ?? {}, props.downloads.asked).length === 0}
+      ready={id !== "" && folderReady && downloadsReady && lacking(current, value ?? {}).length === 0}
       onClose={() => props.onDone(false)}
     >
       <HintScope value="library.media_paths.">
@@ -1460,7 +1458,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
               </div>
             ) : child.key === DOWNLOAD_FOLDER ? (
               <div key={child.key} onBlur={() => (downloadCheck.check(downloads), check(folder))}>
-                <FieldEditor field={{ ...child, required: props.downloads.asked }} access={access} />
+                <FieldEditor field={{ ...child, required: true }} access={access} />
               </div>
             ) : (
               <FieldEditor key={child.key} field={child} access={access} />
