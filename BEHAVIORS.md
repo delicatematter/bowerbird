@@ -596,10 +596,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_tried_number_or_profile_ranks_as_it_does_once_saved`, `a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours`, `asks_answer_before_their_one_search_ends_and_it_outlives_them`, `a_failed_search_is_not_kept`, `only_a_jobs_search_stands_when_a_tracker_failed`, `a_search_stands_without_a_tracker_that_has_no_search`, `a_pick_moved_to_the_same_name_on_another_tracker_differs`, `every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own` (`crates/bowerbird-engine/tests/release_rank.rs`); "a list shows ten by score, the held and the recommended among them where their scores put them" (`ui/scripts/release-pick.test.ts`)
   - Code: `Engine::rank_releases`, `Engine::tuner_search`, `Engine::start_tuner_search` (`bowerbird-engine/src/release_rank.rs`); `last_search::of_title` (`bowerbird-engine/src/last_search.rs`); `Engine::tuner_answers` (`bowerbird-engine/src/pick.rs`); table `last_search_result`; `RankedBy`, `judge` (`bowerbird-engine/src/pick.rs`); `TitleSort::Added` (`bowerbird-wants/src/want.rs`); `rankInput` (`ui/src/tuner.ts`); `topRows` (`ui/src/release-pick.ts`)
 - **2.20** The Tuner saves through its Preview dialog, which first shows what the save would lead to. The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. A film's or show's Preview (1.40), and Apply and Search in Organize (8.40) wait the same way. Then the Tuner's Preview shows:
-  - about how many films and shows are searched
-  - about how many films and shows those searches replace a file of. Each file is listed beside the release that would likely replace it, with both sizes, both scores and the date of that search.
-  - how many films and shows were never searched, so the estimate leaves them out
   - how many running downloads the save rules out (2.13)
+  - about how many films and shows the save's searches replace a file of. Each file is listed beside the release that would likely replace it, with both sizes, both scores and the date of that search.
+  - about how many films and shows are searched
+  - how many films and shows were never searched, so the estimate leaves them out
 
   When there is nothing to show, it says Nothing is searched or replaced. The estimate uses the last search of each film and show, however old (3.42). It asks no tracker.
 
@@ -608,7 +608,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A refused value shows its reason at its field, and nothing is saved. A refusal with no field on the page shows at the top. Leaving the page with unsaved changes asks Leave without saving? first.
 
   No other Settings page has a Preview. Their forms save at once.
-  - Tests: `a_number_offers_only_the_films_whose_file_it_lets_be_replaced`, `a_profile_save_searches_nothing_and_offers_each_title_under_it_once`, `a_plan_lists_the_replacements_the_last_searches_hold`, `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not` (`crates/bowerbird/src/tuning_save.rs`); "a plan reads as estimates, the Titles never searched apart, and an empty one has no rows", "the switch that starts the searches shows only for a save that searches or rules out a download" (`ui/scripts/preview.test.ts`)
+  - Tests: `a_number_offers_only_the_films_whose_file_it_lets_be_replaced`, `a_profile_save_searches_nothing_and_offers_each_title_under_it_once`, `a_plan_lists_the_replacements_the_last_searches_hold`, `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not` (`crates/bowerbird/src/tuning_save.rs`); "a plan reads as estimates, the Titles never searched apart, what is hardest to undo first, and an empty one has no rows", "the switch that starts the searches shows only for a save that searches or rules out a download" (`ui/scripts/preview.test.ts`)
   - Code: `SettingsSaveInput::plan`, `Joint` (`bowerbird-settings/src/config/operations.rs`); `Engine::tuning_work`, `Engine::estimate` (`bowerbird-engine/src/tuning.rs`); `tuning_save::joint_check` (`bowerbird/src/tuning_save.rs`); `previewed`, `PreviewDialog` (`ui/src/preview-dialog.tsx`)
 - **2.21** A release that is the very file you hold never replaces it, whatever its score or tracker. Bowerbird checks this before any score. So a file is not downloaded again only because a tracker you prefer has it too. A different release from that tracker is judged by its score as usual (2.3).
 
@@ -2394,7 +2394,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The line under the table says what Apply will do, in counts, such as 3 Profiles · 1 lock · 2 moves. It also shows each profile whose count changes and each media path whose used space changes, before and after. A removal changes the used space only while it deletes files.
 
-  Apply opens one list of every change, in groups, with one confirmation that also covers the removals:
+  Apply opens one list of every change, in groups, with one confirmation that also covers the removals. The hardest to undo comes first: Removals, Keep, Replace, Moves, Profiles, Locked, Ignore.
   - Profiles and Locked each say how many searches they start, as the server plans them.
   - When the changes start a search, the switch Start searches and replacements stands under the list, with the count of all searches. It is on when the list opens. With it off, every change is made and nothing is searched.
   - Moves gives the size, and names why a move is refused.

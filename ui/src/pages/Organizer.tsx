@@ -836,7 +836,7 @@ const searchesOf = (items: TaskAdded[]) => items.reduce((sum, item) => sum + (it
 
 const searchCount = (items: TaskAdded[] | undefined) => items && countOf(searchesOf(items), "search", "searches");
 
-/** The one list of everything Apply does, in groups, and the one confirmation, which covers the removals. */
+/** The one list of everything Apply does, in groups, the hardest to undo first, and the one confirmation, which covers the removals. */
 function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting: boolean; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
   const saving = useSaving();
   const busy = saving.now === "running";
@@ -869,20 +869,22 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   const removalFiles = removalFilesWords(bytesWhere(true), bytesWhere(false));
   return (
     <Modal label="Apply" className="organizer-dialog" busy={busy || calculating} onClose={onClose}>
-      <h2>Apply</h2>
+      <div className="dialog-head">
+        <h2>Apply</h2>
+      </div>
       <div className="dialog-scroll">
         {calculating ? (
           <Progress style="film" label={PREVIEW_WORDS.calculating} />
         ) : (
           <ActionList
             groups={[
+              ...groupOf(deletesSome ? "Deletions" : "Removals", [removalFiles], plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])),
+              ...groupOf("Keep", [], plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])),
+              ...groupOf("Replace", [], plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])),
+              ...groupOf("Moves", [sizeLabel(moved)], plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])),
               ...groupOf("Profiles", [searchCount(planned?.profiles)], plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])),
               ...groupOf("Locked", [searchCount(planned?.locks)], plan.locks.map(({ row, to }) => [row, to ? "Lock" : "Unlock"])),
-              ...groupOf("Moves", [sizeLabel(moved)], plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])),
-              ...groupOf(deletesSome ? "Deletions" : "Removals", [removalFiles], plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])),
-              ...groupOf("Replace", [], plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])),
               ...groupOf("Ignore", [], plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])),
-              ...groupOf("Keep", [], plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])),
             ]}
           />
         )}
@@ -947,7 +949,9 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
   });
   return (
     <Modal label="Search" className="organizer-dialog" busy={busy || (!planned && !error)} onClose={onClose}>
-      <h2>Search</h2>
+      <div className="dialog-head">
+        <h2>Search</h2>
+      </div>
       <div className="dialog-scroll">
         {planned ? (
           <ActionList groups={[...groupOf("Searches", [], searched.map((row) => [row, ""])), ...groupOf("Not searched", [], left)]} />

@@ -199,7 +199,7 @@ export function queued(marks: Marks, changes: AddedChange[], titles: TitleId[], 
 const keepsWithout = (keeps: Record<MediaFileId, FileAt> | undefined, at: FileAt) =>
   Object.fromEntries(Object.entries(keeps ?? {}).filter(([, kept]) => !sameAt(kept, at)));
 
-/** What Apply would do, each group in the list's order. A removal makes the row's other marks moot. */
+/** What Apply would do, each group in the order of `changesOf`. A removal makes the row's other marks moot. */
 export type Plan = {
   profiles: { row: ListedTitle; to: ProfileId }[];
   locks: { row: ListedTitle; to: boolean }[];

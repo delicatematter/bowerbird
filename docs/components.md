@@ -116,7 +116,7 @@ Paths are under `ui/src/`.
 | Two copies | Two files for one film or episode, each with `Keep this` | `FileCopies` from `file-copies.tsx` | as Table; `--pending` on the kept one |
 | Toolbar | Search box, sort, `Filters` | `FilterBar`, `Choice`, `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |
 | Open and close list | A list with a chevron that opens over the page, eight rows then scroll | `TaskBar` from `task-bar.tsx`; `Tasks` is every Task, a tab of Activity | `--chevron` `--row-height` `--line-strong` `--shadow-dialog` `--layer-popover` |
-| What an action will do | Groups, each with its figures, opening to its lines; plain rows for totals; a line that will not be done says why | `ActionList` from `action-list.tsx` | `--line-strong` `--line-faint` `--row` `--row-alt` |
+| What an action will do | Groups, the hardest to undo first, so a delete leads; each is a table head with its figures, opening to its lines as table rows; plain rows for totals; a line that will not be done says why | `ActionList` from `action-list.tsx` | as Table |
 
 ## Titles and names
 
