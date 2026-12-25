@@ -741,8 +741,8 @@ export function reasonWords(line: string): string {
   });
 }
 
-/** What a row of a Release list is, where the list says it in a word too: the held file, and the one Decide takes. */
-export const RELEASE_ROW_LABEL = { held: YOUR_FILE, maybe: "Same file?", best: "Recommended" } as const;
+/** What a row of a Release list is, where the list says it in a word too. */
+export const RELEASE_ROW_LABEL = { held: YOUR_FILE, same: COMPARISON_WORDS.same_file, maybe: "Same file?", best: "Recommended", chosen: "Chosen" } as const;
 
 /** What told that an adopted file is a Release's. */
 export const RECOGNIZED_BY: Record<RecognizedBy, string> = { size: "Inferred · size", file_list: "Inferred · file list" };

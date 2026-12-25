@@ -217,7 +217,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `TableRow` for a table, `GridRow` for the Organizer and the Compare list (`table-row.tsx`): `rowStyle` is required and typed by `row-styles.ts`. Checked: a `<tr>` drawn anywhere else fails, and so does a look given to `tr` that is no row style.
 - **37. A click anywhere on a row opens or selects it,** and does nothing more. An action is a labeled button inside. No mark stays after a row is unselected.
   Code: `opens` on `TableRow` and `GridRow` (`table-row.tsx`): the row presses its own first link or chevron, or runs the function it is given. A link, button, field or tick inside keeps its own click.
-- **47. A list to choose from marks the current one and the recommended one by the row's color.** It has no column for that.
+- **47. A list to choose from marks the chosen one and the recommended one by the row's color.** It has no column for that. What is held is the first line, under the column heads and gray like them (`held`): a line to compare with, never one to choose. A second click on the chosen row unchooses it.
   Code: `ReleaseTable` (`release-table.tsx`).
 - **48. A ruled-out row always shows its reason,** a `.tone-bad` tag. One ruled out for a number shows that number red in its column too.
   Code: `ReleaseTable`: the Seeders column.
@@ -232,7 +232,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 - **12. Only a thing that can be clicked has a border, a fill or a pill shape.**
   Code: `KindTag` and `.pill` (`common.tsx`) are plain text. Checked.
-- **49. Selected has one look everywhere: `--selected`.** Held, current, active and picked are selected. `--selected` fills only a selected row, button or menu item. `--beam` is light: progress, the focus ring, a lit edge. Neither is ever a text color.
+- **49. Selected has one look everywhere: `--selected`.** Current, active and picked are selected. A file held is selected on a card and a frame; in a list to choose from it has its own row style (rule 47). `--selected` fills only a selected row, button or menu item. `--beam` is light: progress, the focus ring, a lit edge. Neither is ever a text color.
   Code: `--selected` and `--selected-ink` (`style.css`). Checked: a text color that reads `--selected` or `--beam` fails.
 - **50. What Bowerbird recommends has one look: `--recommended`.**
   Code: `--recommended` and `--recommended-ink` (`style.css`).
@@ -334,7 +334,8 @@ From ui/src/row-styles.ts, which `TableRow`'s type comes from. Rule 63.
 |---|---|
 | `head` | The column heads |
 | `plain` | A row with nothing to say about itself |
-| `current` | Held, picked or active now |
+| `held` | The file held, over the Releases to choose from |
+| `current` | Picked or active now |
 | `recommended` | Recommended by Bowerbird |
 | `changed` | Edited, not saved |
 | `invalid` | Refused, or missing something it needs |
@@ -413,20 +414,21 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-Three steps of setup, two pages, four tables, four dialogs and one cover break a rule by design, and nothing else may cite them:
+Three steps of setup, two pages, four tables, five dialogs and one cover break a rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
 - **A Title's page** (first rule 5) ends its left column with one line that credits TMDB and TheTVDB, since TheTVDB asks that its credit be shown to people viewing its data.
 - **Switch to Active** (first rule 12, rules 34 and 36) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. All three buttons switch, as the page's name says, so each names only what it does with the Titles listed: the third reads Do nothing. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
-- **The table of each Tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. A row reads a check and `2 Releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the Tracker was asked is in the words sent, an id among them.
+- **The table of each Tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. Choose has `TrackerLine` instead, a mark and a name for each on one line. A row reads a check and `2 Releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the Tracker was asked is in the words sent, an id among them.
 - **The comparison table** (first rule 0) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
 - **The Media paths table** (first rule 0, rules 8, 10, 15, 30, 32, 36 and 60) shows only what decides something. Name, Path and Download folder are as wide as what they hold, and Tags takes the rest: as many Tags as fit on one line, then a count whose tip has the others. A first Tag too long for the line is cut, and its tip has the whole Tag; with no room for that, the count stands alone, such as 3 Tags. With one Media path there is no Tags column and no Remove, and with no two that share a kind there is no Order and no arrow. The `?` beside its name says in two sentences how the order works. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a Media path in need of a Tag opens its dialog, and Cancel there undoes the move. One that takes neither kind says Films, shows or both among its Tags, where there is room for it. On a phone the download folder is labeled Downloads, so its path stays on the same line.
 - **The waiting Tasks** (rule 73) stand in one table for each day, whose first head is the day, such as Tomorrow, in place of Name. Only the first table names the other columns, since all of them line up.
 - **The Preview of Tag rules** (rule 34) brings the Titles whose files move to the top and highlights them when Move is turned on, since a list of hundreds would hide which ones they are.
 - **The Media path dialog** (rule 22) names the setting `tags` as Tags, the word the table has over the same Tags.
 - **The name dialog of every other show or film** (rule 15) holds a single field, so that every row of Names of new files is edited one way, beside the values a name can hold and its example.
+- **Choose** (first rule 10, rules 34 and 48) lights no held row under the pointer, since that row cannot be chosen. It puts Chosen before the name of the row clicked, where Recommended stands, so a name that filled its line takes a second one. A Release that is only no better than the file held can be chosen, so it is not ruled out there and shows no reason; when none is recommended, the line over the list says why.
 - **The folder picker** (first rule 0, rules 32 and 34) cuts a long name in a column, so that three columns fit and every row has one height; the path line, the button and the tooltip have the whole name. An empty folder and a refusal are plain text in their column, since a box there would read as a fourth column. The path line keeps its room while no folder is selected, so the first click moves no column. A path too long for its line wraps at any width, in the path line, the button and the message that names a missing folder: a path is never cut there, and what is under it moves.
 - **The cover on the way to the Library** (first rule 5, rules 41, 53 and 75) turns the whole window to the page's own black over 1 second, with a few words and the one emoji of the UI. It stands for 2 seconds or until the Library is drawn, whichever is later. It stands in place of the spinner, so nothing half drawn shows while Bowerbird restarts.
 

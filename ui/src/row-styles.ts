@@ -5,7 +5,8 @@
 export const ROW_STYLES = {
   head: "The column heads",
   plain: "A row with nothing to say about itself",
-  current: "Held, picked or active now",
+  held: "The file held, over the Releases to choose from",
+  current: "Picked or active now",
   recommended: "Recommended by Bowerbird",
   changed: "Edited, not saved",
   invalid: "Refused, or missing something it needs",

@@ -5004,7 +5004,7 @@ impl Engine {
                     let asked = match asker {
                         Asker::Owed(trackers) | Asker::Preview(trackers) => trackers.contains(id),
                         Asker::FollowedJob => reached(indexer.as_ref(), Asks::Followed),
-                        Asker::Job | Asker::PickRelease => true,
+                        Asker::Job | Asker::PickRelease(_) => true,
                     };
                     asked && indexer.searched_for(title)
                 })
@@ -5034,11 +5034,19 @@ impl Engine {
             queries: &queries,
             season: season.as_ref(),
             now,
-            line: (asker != Asker::PickRelease).then_some(&title.id),
+            line: (!matches!(asker, Asker::PickRelease(_))).then_some(&title.id),
         };
         // Every Tracker at once: a search waits only for the Trackers it asks.
-        let asked = (indexers.iter())
-            .map(|(id, indexer)| asking.ask(self, id, indexer.as_ref(), season_asked.contains(id)));
+        let asked = (indexers.iter()).map(|(id, indexer)| {
+            let asked = asking.ask(self, id, indexer.as_ref(), season_asked.contains(id));
+            async move {
+                let answer = asked.await;
+                if let Asker::PickRelease(Some(list)) = asker {
+                    self.tracker_answered(list, id, &answer.0).await;
+                }
+                answer
+            }
+        });
         let asked = futures::future::join_all(asked).await;
         for (id, (tracker_steps, releases, wait)) in indexers.keys().zip(asked) {
             steps.extend(tracker_steps);
@@ -10176,7 +10184,8 @@ pub(crate) enum Asker<'a> {
     FollowedJob,
     /// The search a Job owes these Trackers, whose limits held it back.
     Owed(&'a [IndexerId]),
-    PickRelease,
+    /// Choose, which tells the open list it names of each Tracker's answer.
+    PickRelease(Option<u64>),
     /// The search of the Library after a tuning save, of these Trackers (library_search.rs).
     Preview(&'a [IndexerId]),
 }

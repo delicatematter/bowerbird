@@ -2,7 +2,7 @@
 //! and takes one Release in place of the one Bowerbird would choose. The pick starts its
 //! Job at Fetch, as if Decide had chosen it: there is no second way to choose.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,8 +14,8 @@ use bowerbird_core::store::Store;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::tag_rule::{evaluate, shown};
 use bowerbird_core::{
-    Caller, Comparison, ErrorKind, ExternalIds, Kind, Languages, OperationError, Part, PartNumber,
-    PartState, Quality, Release, SearchTerms, Size, Tag, Title, date, languages_words,
+    Caller, Comparison, ErrorKind, ExternalIds, Kind, Languages, Nudge, OperationError, Part,
+    PartNumber, PartState, Quality, Release, SearchTerms, Size, Tag, Title, date, languages_words,
 };
 use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_profiles::{
@@ -95,24 +95,115 @@ impl ListOf {
     }
 }
 
-/// The lists the Engine keeps for picks, newest last.
+/// A list asked for with `progress` whose Trackers are still asked.
+struct Open {
+    list: u64,
+    of: ListOf,
+    asked: Vec<PartId>,
+    at_part: (Option<u32>, Option<u32>),
+    so_far: SoFar,
+    /// Why the search ended with no answers; the next ask takes it.
+    failed: Option<OperationError>,
+}
+
+/// What an [`Open`] list has.
+#[derive(Clone)]
+struct SoFar {
+    /// Never empty: the last one stands until the list is ready.
+    asking: BTreeSet<IndexerId>,
+    terms: Vec<SearchTerms>,
+}
+
+/// The lists the Engine keeps for picks, newest last, and those still asked for.
 #[derive(Default)]
-pub(crate) struct PickLists(Vec<Kept>);
+pub(crate) struct PickLists {
+    kept: Vec<Kept>,
+    open: Vec<Open>,
+    opened: u64,
+}
 
 impl PickLists {
+    /// The open list for the Title and the season and episode asked.
+    fn so_far(
+        &mut self,
+        of: &ListOf,
+        at_part: (Option<u32>, Option<u32>),
+    ) -> Result<Option<SoFar>, OperationError> {
+        let Some(at) = (self.open.iter()).position(|one| one.at_part == at_part && one.of.is(of))
+        else {
+            return Ok(None);
+        };
+        if let Some(error) = self.open[at].failed.take() {
+            self.open.remove(at);
+            return Err(error);
+        }
+        Ok(Some(self.open[at].so_far.clone()))
+    }
+
+    fn open(
+        &mut self,
+        of: ListOf,
+        asked: Vec<PartId>,
+        at_part: (Option<u32>, Option<u32>),
+        asking: BTreeSet<IndexerId>,
+    ) -> (u64, SoFar) {
+        self.opened += 1;
+        let so_far = SoFar {
+            asking,
+            terms: Vec::new(),
+        };
+        self.open.push(Open {
+            list: self.opened,
+            of,
+            asked,
+            at_part,
+            so_far: so_far.clone(),
+            failed: None,
+        });
+        (self.opened, so_far)
+    }
+
+    fn answered(&mut self, list: u64, id: &IndexerId, terms: Vec<SearchTerms>) {
+        if let Some(one) = self.open.iter_mut().find(|one| one.list == list)
+            && one.so_far.asking.len() > 1
+            && one.so_far.asking.remove(id)
+        {
+            one.so_far.terms.extend(terms);
+        }
+    }
+
+    fn end(&mut self, list: u64, answers: Result<Answers, OperationError>) {
+        let Some(at) = self.open.iter().position(|one| one.list == list) else {
+            return;
+        };
+        match answers {
+            Ok(answers) => {
+                let one = self.open.remove(at);
+                self.keep(Kept {
+                    at: Instant::now(),
+                    of: one.of,
+                    asked: one.asked,
+                    at_part: Some(one.at_part),
+                    answers,
+                });
+            }
+            Err(error) => self.open[at].failed = Some(error),
+        }
+    }
+
     fn keep(&mut self, kept: Kept) {
         let now = Instant::now();
-        self.0.retain(|old| now.duration_since(old.at) < KEPT_FOR);
-        self.0.push(kept);
-        if self.0.len() > KEPT_LISTS {
-            self.0.remove(0);
+        (self.kept).retain(|old| now.duration_since(old.at) < KEPT_FOR);
+        self.kept.push(kept);
+        if self.kept.len() > KEPT_LISTS {
+            self.kept.remove(0);
         }
     }
 
     /// The newest list still good for the Title and the season and episode asked.
     fn answers(&self, of: &ListOf, at_part: (Option<u32>, Option<u32>)) -> Option<Answers> {
         let now = Instant::now();
-        (self.0.iter().rev())
+        (self.kept.iter().rev())
             .find(|kept| {
                 now.duration_since(kept.at) < KEPT_FOR
                     && kept.of.is(of)
@@ -125,7 +216,7 @@ impl PickLists {
     /// that list was for.
     fn copies(&self, of: &ListOf, name: &str) -> Option<(Vec<Release>, Vec<PartId>)> {
         let now = Instant::now();
-        self.0.iter().rev().find_map(|kept| {
+        self.kept.iter().rev().find_map(|kept| {
             if now.duration_since(kept.at) >= KEPT_FOR || !kept.of.is(of) {
                 return None;
             }
@@ -171,10 +262,16 @@ pub struct TitleListReleasesInput {
     /// One episode of `season`.
     #[serde(default)]
     pub episode: Option<u32>,
+    /// Answer at once and search on: a `release_list` Nudge tells to ask again while `asking`
+    /// names a Tracker.
+    #[serde(default)]
+    pub progress: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListReleasesOutput {
+    /// With `progress`, the Trackers still asked: `releases` is empty until none is.
+    pub asking: Vec<IndexerId>,
     /// One row per Release name, best first: the one Best would take, the rest it
     /// accepts, then those ruled out.
     pub releases: Vec<ListedRelease>,
@@ -190,8 +287,7 @@ pub struct TitleListReleasesOutput {
     /// To tell the person before a pick replaces it: its Tracker likely counts that a hit and
     /// run.
     pub hit_and_run: Option<String>,
-    /// The held file as a row of its own, scored as the rest. Null when none is held, or a
-    /// listed Release is the held one.
+    /// What is held of what was asked for, as one row scored as the rest. Null when nothing is.
     pub held_file: Option<RankedRelease>,
 }
 
@@ -981,9 +1077,14 @@ impl Engine {
                 ));
             }
         };
+        // BEHAVIORS.md 2.10: Lock stops Bowerbird's own upgrades, and here a person asks.
+        if caller.is_some() {
+            subject.title.locked = false;
+        }
         let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
         if !out {
             return Ok(TitleListReleasesOutput {
+                asking: Vec::new(),
                 releases: Vec::new(),
                 unsearched: Vec::new(),
                 terms: Vec::new(),
@@ -1012,7 +1113,41 @@ impl Engine {
         let at_part = (input.season, input.episode);
         let of = ListOf::of(&subject);
         // Judged again, under another Profile say, the list asks no Tracker twice.
-        let answers = self.inner.pick_lists.lock().await.answers(&of, at_part);
+        let mut lists = self.inner.pick_lists.lock().await;
+        let answers = lists.answers(&of, at_part);
+        if answers.is_none() && input.progress {
+            let title = subject.saved.then(|| subject.title.clone());
+            let so_far = match lists.so_far(&of, at_part)? {
+                Some(so_far) => so_far,
+                None => {
+                    self.check_searchable(&subject.title)?;
+                    let trackers = self.searched_trackers(&subject.title);
+                    let parts = if stored { asked.clone() } else { Vec::new() };
+                    let (list, so_far) = lists.open(of, parts, at_part, trackers);
+                    self.search_open(list, subject, asked.clone());
+                    so_far
+                }
+            };
+            drop(lists);
+            let held_file = match title {
+                Some(title) => {
+                    let by = self.ranked_by(&title);
+                    (self.held(&title, asked, (profile, by)).await?).map(|(row, _)| row)
+                }
+                None => None,
+            };
+            return Ok(TitleListReleasesOutput {
+                asking: so_far.asking.into_iter().collect(),
+                releases: Vec::new(),
+                unsearched: Vec::new(),
+                terms: so_far.terms,
+                out: true,
+                running_release,
+                hit_and_run,
+                held_file,
+            });
+        }
+        drop(lists);
         let Answers {
             releases,
             unsearched,
@@ -1020,7 +1155,7 @@ impl Engine {
         } = match answers {
             Some(answers) => answers,
             None => {
-                let answers = self.ask_trackers(&subject, &asked).await?;
+                let answers = self.ask_trackers(&subject, &asked, None).await?;
                 self.inner.pick_lists.lock().await.keep(Kept {
                     at: Instant::now(),
                     of,
@@ -1112,12 +1247,13 @@ impl Engine {
                 compared: verdict.compared.clone(),
             });
         }
-        let held_file = if subject.saved && !rows.iter().any(|row| row.held) {
+        let held_file = if subject.saved {
             (self.held(&subject.title, asked, (profile, by)).await?).map(|(row, _)| row)
         } else {
             None
         };
         Ok(TitleListReleasesOutput {
+            asking: Vec::new(),
             releases: rows,
             unsearched,
             terms,
@@ -1177,6 +1313,8 @@ impl Engine {
                 format!("{} is removed from the Library", subject.title.name),
             ));
         }
+        // As the list judged it.
+        subject.title.locked = false;
         let of = ListOf::of(&subject);
         let kept = self.inner.pick_lists.lock().await.copies(&of, &name);
         let (copies, asked) = match kept {
@@ -1415,7 +1553,7 @@ impl Engine {
         asked: &[PartId],
         name: &str,
     ) -> Result<(Vec<Release>, Vec<Release>), OperationError> {
-        let answers = self.ask_trackers(subject, search).await?;
+        let answers = self.ask_trackers(subject, search, None).await?;
         let releases = answers.releases.clone();
         let copies = (releases.iter())
             .filter(|release| release.name.eq_ignore_ascii_case(name))
@@ -1682,17 +1820,45 @@ impl Engine {
             return Ok((Vec::new(), Vec::new()));
         }
         subject.unskip_asked(&asked);
-        let answers = self.ask_trackers(&subject, &asked).await?;
+        let answers = self.ask_trackers(&subject, &asked, None).await?;
         Ok((answers.unsearched, answers.terms))
     }
 
-    /// Every Tracker's answer for the Parts `asked`, asked as a Job's search asks (4.14, 4.29); and
-    /// the Trackers whose search failed.
-    async fn ask_trackers(
+    /// Asks the Trackers for the open `list` in a task of its own, so it outlives the ask.
+    fn search_open(&self, list: u64, subject: Subject, asked: Vec<PartId>) {
+        let engine = self.clone();
+        tokio::spawn(async move {
+            // Run apart so a panic still ends the list; else the page spins until a restart.
+            let search = engine.clone();
+            let answers =
+                tokio::spawn(
+                    async move { search.ask_trackers(&subject, &asked, Some(list)).await },
+                )
+                .await
+                .unwrap_or_else(|panicked| {
+                    Err(OperationError::new(
+                        ErrorKind::Internal,
+                        panicked.to_string(),
+                    ))
+                });
+            engine.inner.pick_lists.lock().await.end(list, answers);
+            engine.inner.bus.nudge(Nudge::ReleaseList);
+        });
+    }
+
+    /// One Tracker's answer to the open `list`, by its search's `steps`.
+    pub(crate) async fn tracker_answered(
         &self,
-        subject: &Subject,
-        asked: &[PartId],
-    ) -> Result<Answers, OperationError> {
+        list: u64,
+        id: &IndexerId,
+        steps: &[NewStepResult],
+    ) {
+        (self.inner.pick_lists.lock().await).answered(list, id, asked_terms(steps));
+        self.inner.bus.nudge(Nudge::ReleaseList);
+    }
+
+    /// Refuses a Title no Tracker is searched for.
+    fn check_searchable(&self, title: &Title) -> Result<(), OperationError> {
         let indexers = (self.inner.plugins.indexers)();
         if indexers.is_empty() {
             return Err(OperationError::new(
@@ -1700,15 +1866,24 @@ impl Engine {
                 "no Tracker to search: add one in Settings",
             ));
         }
-        if !indexers
-            .values()
-            .any(|indexer| indexer.searched_for(&subject.title))
-        {
+        if !indexers.values().any(|indexer| indexer.searched_for(title)) {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
                 "no Tracker is searched for this Title: widen a Tracker's Used for in Settings, or add one whose site has a search",
             ));
         }
+        Ok(())
+    }
+
+    /// Every Tracker's answer for the Parts `asked`, asked as a Job's search asks (4.14, 4.29); and
+    /// the Trackers whose search failed. `list`: the open one that follows it.
+    async fn ask_trackers(
+        &self,
+        subject: &Subject,
+        asked: &[PartId],
+        list: Option<u64>,
+    ) -> Result<Answers, OperationError> {
+        self.check_searchable(&subject.title)?;
         let held = subject.of(asked);
         let mut steps = Vec::new();
         let now = bowerbird_core::date::now_seconds();
@@ -1720,7 +1895,7 @@ impl Engine {
                 (&[], None),
                 &mut steps,
                 now,
-                Asker::PickRelease,
+                Asker::PickRelease(list),
             )
             .await;
         let mut releases = Vec::new();

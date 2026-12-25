@@ -188,29 +188,36 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `WantState::of`, `WantState::rank` (`bowerbird-core/src/want.rs`); `title_list_wanted`'s `states`; `STATES` (`ui/src/states.ts`), `wantLine` (`ui/src/words.ts`); `want::list`, `WantSort` (`bowerbird-wants/src/want.rs`); `SORTS`, `addressOf` (`ui/src/wants-filter.ts`); `want::list` (`bowerbird-wants/src/want.rs`); `StateCounts` (`ui/src/pages/Wants.tsx`)
 - **1.13** Best means Bowerbird chooses the release. Choose means you do. Choose searches every tracker once for the film or season you ask about, and lists what they have.
 
-  Each release shows one score, and the highest score comes first. Against a file you hold, the score is the one that comparison gives. It leaves out the points that never count against a file (2.3). The list starts with ten rows, and the held and the recommended release are always among them. Show all opens the rest.
+  The trackers asked stand on one line, each with a spinner until it answers, then a check, or a cross when its search failed (3.23). The file you hold shows at once, and the releases once every tracker has answered or failed.
 
-  Some rows carry a word:
-  - Recommended: the release Bowerbird would take. When it would take none, no row says Recommended.
-  - Your file: the release your file came from. When Bowerbird does not know it, the file has a row of its own.
-  - A reason, in a word or two: the release is ruled out. A language reason names the audio, such as Hungarian audio. Opening the row gives the reason in full.
+  Each release shows one score, and the highest score comes first. Against a file you hold, the score is the one that comparison gives. It leaves out the points that never count against a file (2.3). The list starts with ten releases, and the recommended one is always among them. Show all opens the rest.
+
+  What you hold is always the first line, over the releases. It reads Your file, or Your files for a whole season, and cannot be chosen.
+
+  A click on a release chooses it, and a second click unchooses it. Some rows carry a word:
+  - Chosen: the release you clicked.
+  - Recommended: the release Bowerbird would take. Lock does not count here (2.10).
+  - Same file: the release your file came from.
+  - A reason, in a word or two: the release is ruled out. A language reason names the audio, such as Hungarian audio. One that is only no better than your file gives no reason, unless it cannot be picked.
   - Running: a running download already holds that episode (1.24).
   - Not wanted: it holds only an episode your request leaves out. You can still pick it.
   - Left out: a season pack that also holds an episode your request leaves out. Bowerbird never recommends it. You can still pick it when that episode is in the season listed (4.8).
 
-  Opening a row also shows how the release compares with the file you hold. What a pick may overrule is in 4.8.
+  When no release is recommended, one line over the list says why: Nothing recommended, then a reason, such as Score not high enough. When the releases have different reasons, it gives the reason of the one that came closest: the best release that is only no better than your file, else the best one ruled out. When no release listed is ruled out, it gives no reason.
+
+  What a pick may overrule is in 4.8.
 
   For a whole season the list shows only season packs. It says No season pack when the trackers have only single episodes. On a show's page you can choose one episode instead. Picking a release of one episode asks for its whole season.
 
-  Over a list with releases stands no verdict. With none, it says Nothing found, No season pack or Unreleased. Under either, each tracker asked has a row with its answer (3.23). When Bowerbird cannot list releases at all, the reason stands in full in a red box.
+  With no release to list, it says Nothing found, No season pack or Unreleased. When Bowerbird cannot list releases at all, the reason stands in full in a red box.
 
   On a film's or show's page the list opens as a dialog. You pick a row and press Choose, and the pick waits for your save (1.40). From a warning, Choose takes the release at once. When it opens for a whole show, as after Choose another (5.15), it starts at the first season with a wanted episode that is out and that you do not hold. Specials come last. A season with only one of its episodes wanted opens at that episode. A warning about one season opens at that season. Two things cannot be chosen there:
   - A release that may not be picked, or that is already downloading.
   - Any release while the download client is down. The dialog gives the cause once.
 
   An agent's list also gives each release's size per hour, the unit a profile's levels use.
-  - Tests: `each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for`, `a_pick_with_no_kept_list_searches_its_episode_and_is_then_listed_running` (`crates/bowerbird-engine/tests/pick_scope.rs`); `a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_asked`, `a_pick_on_a_locked_title_with_no_want_makes_one_an_agent_picks_on_again`, `a_list_scores_each_release_and_the_held_file`, `a_row_scores_as_its_comparison_with_an_adopted_file` (`crates/bowerbird-engine/tests/held_picks.rs`); `a_media_file_stored_without_not_found_decodes`; `a_one_episode_wants_season_list_judges_each_row_by_what_it_holds`, `a_running_episode_reads_running_on_its_season_list` (`crates/bowerbird-engine/tests/pick_one_episode.rs`); `ui/scripts/release-pick.test.ts`; `a_pack_holding_a_left_out_episode_is_not_taken_and_stays_pickable`, `a_pack_holding_only_the_wants_parts_is_best` (`crates/bowerbird-engine/tests/pick_one_episode.rs`); `a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now`, `a_pick_of_no_release_one_not_listed_or_another_films_is_refused_before_adding` (`crates/bowerbird-engine/tests/picks.rs`); `a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_rule_is_back` (`crates/bowerbird-engine/tests/no_media_path.rs`)
-  - Code: `title_list_releases`, `ListedRelease::held`, `ListedRelease::pack`, `ListedRelease::score`, `TitleListReleasesOutput::held_file`, `ListedRelease::reason`, `Engine::ask_trackers`, `own_parts`, `holds_running` (`bowerbird-engine/src/pick.rs`); `MediaFile::release_name` (`bowerbird-library/src/media_file.rs`); `AddDialog` (`ui/src/search.tsx`), `TitlePick` (`ui/src/title-pick.tsx`); `ReleasePicker`, `headWords` (`ui/src/release-picker.tsx`); `ReleaseName` (`ui/src/common.tsx`); `Subject::reskip_uncovered` (`bowerbird-engine/src/pick.rs`); `ListedRelease::per_hour` (`bowerbird-engine/src/pick.rs`); `ReleasePicker` (`ui/src/release-picker.tsx`); `TitlePick` (`ui/src/title-pick.tsx`); `openingSeason` (`ui/src/release-pick.ts`)
+  - Tests: `each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for`, `a_pick_with_no_kept_list_searches_its_episode_and_is_then_listed_running` (`crates/bowerbird-engine/tests/pick_scope.rs`); `a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_asked`, `a_pick_on_a_locked_title_with_no_want_makes_one_an_agent_picks_on_again`, `a_list_scores_each_release_and_the_held_file`, `a_list_asked_with_progress_tells_each_trackers_answer_as_it_comes`, `a_list_of_a_locked_film_recommends_a_better_release`, `a_row_scores_as_its_comparison_with_an_adopted_file` (`crates/bowerbird-engine/tests/held_picks.rs`); `a_media_file_stored_without_not_found_decodes`; `a_one_episode_wants_season_list_judges_each_row_by_what_it_holds`, `a_running_episode_reads_running_on_its_season_list` (`crates/bowerbird-engine/tests/pick_one_episode.rs`); `ui/scripts/release-pick.test.ts`; `ui/scripts/tracker-answers.test.ts`; `a_pack_holding_a_left_out_episode_is_not_taken_and_stays_pickable`, `a_pack_holding_only_the_wants_parts_is_best` (`crates/bowerbird-engine/tests/pick_one_episode.rs`); `a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now`, `a_pick_of_no_release_one_not_listed_or_another_films_is_refused_before_adding` (`crates/bowerbird-engine/tests/picks.rs`); `a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_rule_is_back` (`crates/bowerbird-engine/tests/no_media_path.rs`)
+  - Code: `title_list_releases`, `ListedRelease::held`, `ListedRelease::pack`, `ListedRelease::score`, `TitleListReleasesOutput::held_file`, `ListedRelease::reason`, `Engine::ask_trackers`, `own_parts`, `holds_running` (`bowerbird-engine/src/pick.rs`); `MediaFile::release_name` (`bowerbird-library/src/media_file.rs`); `AddDialog` (`ui/src/search.tsx`), `TitlePick` (`ui/src/title-pick.tsx`); `ReleasePicker`, `headWords`, `useReleaseList` (`ui/src/release-picker.tsx`); `noneRecommended` (`ui/src/release-pick.ts`); `TrackerLine` (`ui/src/tracker-line.tsx`); `PickLists` (`bowerbird-engine/src/pick.rs`); `ReleaseName` (`ui/src/common.tsx`); `Subject::reskip_uncovered` (`bowerbird-engine/src/pick.rs`); `ListedRelease::per_hour` (`bowerbird-engine/src/pick.rs`); `ReleasePicker` (`ui/src/release-picker.tsx`); `TitlePick` (`ui/src/title-pick.tsx`); `openingSeason` (`ui/src/release-pick.ts`)
 - **1.14** Choose works on one film or one season. A request never has to wait for you to pick.
 
   In the add dialog, Best is on when it opens. You can turn on Choose for a film or for exactly one season. It is off for a film that is not out, and for a season with nothing out yet. Bowerbird then chooses.
@@ -492,7 +499,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - To stop searching for a missing film, turn off Wanted (1.5).
 
   Three things still replace a file:
-  - You pick a release yourself (4.8). Choose works as it does on any other film or show, and gives no warning about the Lock.
+  - You pick a release yourself (4.8). Choose works as it does on any other film or show, marks the release it recommends, and gives no warning about the Lock.
   - The file is broken, such as a download that never finished. It counts as missing (8.1).
   - You mark the file Replace in Library Doctor (8.48).
 
@@ -587,7 +594,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A search that cannot run shows its error. When a tracker fails, each tracker's answer shows (3.23). The next ask then searches again.
 
   What an open film or show lists:
-  - It lists the ten best scores, highest first. The held file and the pick always have a row among them.
+  - It lists the ten best scores, highest first. The pick always has a row among them. The held file is the first line, over the others.
   - Each row shows the release's name, tracker, size, seeders, quality tags and score. A changed value shows the old score, then the new one.
   - The held file reads Your file. The pick reads Recommended.
   - A refused release has a score too. Its row is dimmed and shows the reason.
@@ -852,9 +859,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   For example, `Nora Quill: What's in a Lantern?` is sent as `Nora Quill Whats in a Lantern`.
 
-  A search says what it came to at each tracker, one row for each, the same in Choose, the request's Last search row, the job's steps in Activity and Compare, and a film's or show's search in the Tuner. The row gives:
+  A search says what it came to at each tracker, one row for each, the same in the request's Last search row, the job's steps in Activity and Compare, and a film's or show's search in the Tuner. The row gives:
   - A check and the releases its queries brought together, or a cross and why it failed. A tracker failed when it answered none of its queries.
   - What it was asked, in the words sent. With more than one query, each has its own count or failure: `imdbid=tt0000042` · 0 Releases. So you can tell a site that has nothing from a query the site does not understand.
+
+  Choose shows the check or the cross alone (1.13).
 
   The reason a search failed is one of these, and agents get its code:
   - Unauthorized: the site refused the key or the sign-in.

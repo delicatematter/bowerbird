@@ -1,6 +1,6 @@
 // Choose: what a list is asked for, and when Add may go. Type-only imports, so
 // `node --test` runs its test without a bundler.
-import type { Kind, ListedRelease, PartState, Scope } from "./types";
+import type { ComparisonReason, Kind, ListedRelease, PartState, Scope } from "./types";
 
 /** The choice in the add dialog: Bowerbird's best, or a Release the person picks. */
 export type ReleaseChoice = "best" | "pick";
@@ -56,8 +56,8 @@ export function openingSeason(seasons: number[], wanted: { season: number | null
 export const TOP = 10;
 
 /** The highest score first, a tie in the order given; the held and the recommended always among them. `all`: every one. */
-export function topRows<T extends { score?: number; current: boolean; recommended: boolean }>(rows: T[], all = false): T[] {
-  const marked = (row: T) => row.current || row.recommended;
+export function topRows<T extends { score?: number; held: boolean; recommended: boolean }>(rows: T[], all = false): T[] {
+  const marked = (row: T) => row.held || row.recommended;
   let room = TOP - rows.filter(marked).length;
   return [...rows].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).filter((row) => all || marked(row) || room-- > 0);
 }
@@ -69,12 +69,31 @@ export function packsOnly<T extends { releases: ListedRelease[] }>(list: T, at: 
   return { ...list, releases, singles: releases.length < list.releases.length };
 }
 
+type Judged = Pick<ListedRelease, "best" | "ruled_out" | "compared">;
+
+/** Why it does not better the held file, which its row does not say; null for any other reason. */
+export const notBetter = ({ ruled_out, compared }: Judged): ComparisonReason | null =>
+  (ruled_out != null && compared?.find((one) => !one.better)?.reason) || null;
+
+/**
+ * Why no Release of a list, best first, is recommended: that of the one that came closest, which is one that would
+ * fit but for the held file, else the first. Null when none is ruled out; undefined when one is recommended.
+ */
+export function noneRecommended(releases: Judged[]): string | null | undefined {
+  if (releases.length === 0 || releases.some((one) => one.best)) return undefined;
+  const closest = releases.find(notBetter) ?? releases.find((one) => one.ruled_out != null);
+  return closest ? notBetter(closest) ?? closest.ruled_out : null;
+}
+
+/** What a click on `clicked` leaves chosen: it, or nothing when it was. */
+export const clicked = <T extends { name: string }>(release: T, chosen: string | undefined): T | undefined => (release.name === chosen ? undefined : release);
+
 /** Where Choose's list stands: coming, with a Release to pick, or with none. */
 export type Listed = "loading" | "some" | "nothing";
 
-/** A list with no Release a pick may take is nothing to pick, as is one that failed. */
-export function listedOf(list: { status: "loading" } | { status: "failed" } | { status: "ready"; releases: { pickable: boolean }[] }): Listed {
-  if (list.status === "loading") return "loading";
+/** A list with no Release a pick may take is nothing to pick, as is one that failed. `asking`: the Trackers still asked. */
+export function listedOf(list: { status: "loading" } | { status: "failed" } | { status: "ready"; asking: string[]; releases: { pickable: boolean }[] }): Listed {
+  if (list.status === "loading" || (list.status === "ready" && list.asking.length > 0)) return "loading";
   return list.status === "ready" && list.releases.some((release) => release.pickable) ? "some" : "nothing";
 }
 

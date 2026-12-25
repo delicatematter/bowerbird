@@ -15,6 +15,7 @@ import { TrackerNames } from "./tracker-names";
 import { STATES } from "./states";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
+  RELEASE_ROW_LABEL,
   chosenWords,
   countOf,
   pointsLabel,
@@ -201,7 +202,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
             tracker: <TrackerNames ids={o.trackers} />,
             sizeText: sizeWords(o.judged),
             seeders: o.judged.seeders,
-            current: held.some((name) => sameRelease(name, o.name)),
+            ...(held.some((name) => sameRelease(name, o.name)) ? { held: true, state: RELEASE_ROW_LABEL.held } : { held: false }),
             recommended: o === picked,
             out: o !== picked && o.step.outcome !== "accepted",
             fewSeeders: rejects.includes("min_seeders"),

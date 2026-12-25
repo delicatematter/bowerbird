@@ -1,4 +1,5 @@
-// Every list of Releases to choose from: held, recommended and ruled out read by the row's look, no column.
+// Every list of Releases to choose from: chosen, recommended and ruled out read by the row's look, no column. What is
+// held stands first, a line under the heads.
 import { Fragment, type ReactNode } from "react";
 import { ReleaseName } from "./common";
 import { TableRow } from "./table-row";
@@ -18,8 +19,8 @@ export type ReleaseRowView = {
   scoreWas?: number;
   /** What the row is, in a word, before its name. */
   state?: string;
-  /** Held. */
-  current: boolean;
+  /** The file held. */
+  held: boolean;
   /** Picked in this list, which reads as every selected row does. */
   picked?: boolean;
   recommended: boolean;
@@ -38,9 +39,11 @@ export type ReleaseRowView = {
 /** A list without scores: the engine's served order, the ruled out after. One with scores comes sorted by them. */
 const ordered = (rows: ReleaseRowView[]) => [...rows.filter((row) => !row.out), ...rows.filter((row) => row.out)];
 
-/** `picks`: a click on a row picks it too, beside opening what is under it. */
+/** `picks`: a click on a row picks it. */
 export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; score: boolean; action?: string; label?: string; picks?: boolean; /** On a phone each row is a card of labeled lines. */ stack?: boolean }) {
   const { rows, quality, score, action, picks, stack } = props;
+  const held = rows.filter((row) => row.held);
+  const others = rows.filter((row) => !row.held);
   const columns = 4 + Number(quality) + Number(score) + Number(action !== undefined);
   return (
     <table className={stack ? "release-table stack" : "release-table"} aria-label={props.label}>
@@ -55,24 +58,29 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
           {action !== undefined && <th aria-label={action} />}
         </TableRow>
       </thead>
-      <tbody>
-        {(score ? rows : ordered(rows)).map((row) => (
-          <Fragment key={row.name}>
-            <Row row={row} quality={quality} score={score} action={action !== undefined} picks={picks} />
-            {row.open && row.expansion && (
-              <TableRow rowStyle="more">
-                <td colSpan={columns}>{row.expansion}</td>
-              </TableRow>
-            )}
-          </Fragment>
-        ))}
-      </tbody>
+      {[held, score ? others : ordered(others)].map(
+        (body, at) =>
+          body.length > 0 && (
+            <tbody key={at}>
+              {body.map((row) => (
+                <Fragment key={row.name}>
+                  <Row row={row} quality={quality} score={score} action={action !== undefined} picks={picks} />
+                  {row.open && row.expansion && (
+                    <TableRow rowStyle="more">
+                      <td colSpan={columns}>{row.expansion}</td>
+                    </TableRow>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          ),
+      )}
     </table>
   );
 }
 
 function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; quality: boolean; score: boolean; action: boolean; picks?: boolean }) {
-  const look = row.current || row.picked ? "current" : row.recommended ? "recommended" : row.out ? "off" : "plain";
+  const look = row.held ? "held" : row.picked ? "current" : row.recommended ? "recommended" : row.out ? "off" : "plain";
   const reason = row.out && row.reason ? <span className="tag release-tag tone-bad">{row.reason}</span> : null;
   // One run of text: a name that wraps starts beside its word, inside the button too.
   const named = (

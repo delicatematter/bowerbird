@@ -217,6 +217,7 @@ fn ready(
             tags_removed: Vec::new(),
             season,
             episode,
+            progress: false,
         },
     }))
 }

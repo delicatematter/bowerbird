@@ -24,6 +24,7 @@ import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { Progress } from "../progress";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { TrackerAnswers } from "../tracker-answers-table";
+import { TrackerLine } from "../tracker-line";
 import { SampleMenu } from "../sample-menu";
 import { SaveCancel, type Saving } from "../save-cancel";
 import { Segment, Segmented } from "../segmented";
@@ -105,11 +106,11 @@ const TITLE_SAVE = {
 };
 
 const RELEASES: ReleaseRowView[] = [
-  { name: "Ember.Road.2018.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP", tracker: "Example", sizeText: sizeLabel(18_000_000_000), seeders: 12, score: 950, scoreWas: 700, current: false, state: "Recommended", recommended: true, out: false, fewSeeders: false },
-  { name: "Ember.Road.2018.1080p.BluRay.x264-GRP", tracker: "Example", sizeText: sizeLabel(8_000_000_000), seeders: 41, score: 904, state: "Your file", current: true, recommended: false, out: false, fewSeeders: false },
-  { name: "Ember.Road.2018.1080p.WEB-DL.DDP5.1.H.264-GRP", tracker: "Example", sizeText: sizeLabel(7_000_000_000), seeders: 55, score: 900, current: false, recommended: false, out: false, fewSeeders: false },
-  { name: "Ember.Road.2018.1080p.WEB-DL.FRENCH-GRP", tracker: "Example", sizeText: sizeLabel(6_000_000_000), seeders: 30, score: 880, current: false, recommended: false, out: true, fewSeeders: false, reason: "Language" },
-  { name: "Ember.Road.2018.720p.HDTV.x264-GRP", tracker: "Example", sizeText: sizeLabel(2_000_000_000), seeders: 2, score: 600, current: false, recommended: false, out: true, fewSeeders: true },
+  { name: "Ember.Road.2018.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP", tracker: "Example", sizeText: sizeLabel(18_000_000_000), seeders: 12, score: 950, scoreWas: 700, held: false, state: "Recommended", recommended: true, out: false, fewSeeders: false },
+  { name: "Ember.Road.2018.1080p.BluRay.x264-GRP", tracker: "Example", sizeText: sizeLabel(8_000_000_000), seeders: 41, score: 904, state: "Your file", held: true, recommended: false, out: false, fewSeeders: false },
+  { name: "Ember.Road.2018.1080p.WEB-DL.DDP5.1.H.264-GRP", tracker: "Example", sizeText: sizeLabel(7_000_000_000), seeders: 55, score: 900, held: false, recommended: false, out: false, fewSeeders: false },
+  { name: "Ember.Road.2018.1080p.WEB-DL.FRENCH-GRP", tracker: "Example", sizeText: sizeLabel(6_000_000_000), seeders: 30, score: 880, held: false, recommended: false, out: true, fewSeeders: false, reason: "Language" },
+  { name: "Ember.Road.2018.720p.HDTV.x264-GRP", tracker: "Example", sizeText: sizeLabel(2_000_000_000), seeders: 2, score: 600, held: false, recommended: false, out: true, fewSeeders: true },
 ];
 
 
@@ -441,6 +442,18 @@ export function Components() {
               { indexer_id: "juniperbay", terms: "Glass Harbour 2021", releases: 2 },
               { indexer_id: "fernlight", terms: "imdbid=tt0000042", releases: 0, failed: "unanswered" },
             ]}
+          />
+        </Part>
+        <Part name="TrackerLine" from="tracker-line.tsx">
+          <TrackerLine
+            list={{
+              asking: ["ashgrove"],
+              terms: [
+                { indexer_id: "fernlight", terms: "Glass Harbour 2021", releases: 0, failed: "unanswered" },
+                { indexer_id: "juniperbay", terms: "Glass Harbour 2021", releases: 2 },
+              ],
+              unsearched: [],
+            }}
           />
         </Part>
         <Part name="Comparisons" from="comparison.tsx">

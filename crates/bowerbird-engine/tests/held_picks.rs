@@ -19,12 +19,12 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, LibraryPath, OperationError, PartState};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, LibraryPath, Nudge, OperationError, PartState};
 use bowerbird_library::OwnFolders;
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_wants::want;
-use common::{DAY, Rig, World, levels, now, read, release_from};
+use common::{Answering, DAY, Rig, World, levels, now, read, release_from};
 use serde_json::{Value, json};
 
 /// What Bowerbird placed before: a 1080p file from this Release.
@@ -55,6 +55,11 @@ impl Deref for Lib {
 /// Larkspur held at 1080p from [`HELD`], with a Want under `up` (`wanted`) or only adopted
 /// from disk and set Locked. The Tracker lists [`HELD`] and [`LOW`].
 async fn lib(wanted: bool) -> Lib {
+    lib_beside(wanted, Vec::new()).await
+}
+
+/// [`lib`], with more Trackers.
+async fn lib_beside(wanted: bool, others: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Lib {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let own_folders =
         OwnFolders::state(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
@@ -72,7 +77,9 @@ async fn lib(wanted: bool) -> Lib {
     // 1080p first, 720p after: a 720p file never betters a 1080p one.
     let up = json!({ "up": levels(&["1080p", "720p"]) });
     let rig = Rig::with(world, up, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        let mut all: Vec<(&str, Arc<dyn IndexerProtocol>)> = vec![("tracker", tracker.clone())];
+        all.extend(others);
+        plugins.indexers = common::indexers(all);
         plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
         plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
         plugins.placer = Arc::new(bowerbird_files::placer::FilePlacer);
@@ -360,15 +367,15 @@ async fn a_pick_on_a_locked_title_with_no_want_makes_one_an_agent_picks_on_again
     assert_eq!(added["picked"], true, "picked again: {added:#}");
 }
 
-/// The dialog sorts by score and draws the held file once: as its listed Release, else as a
-/// row of its own.
+/// The held file is a row of its own, also when its Release is listed.
 #[tokio::test]
 async fn a_list_scores_each_release_and_the_held_file() {
     let lib = lib(true).await;
     let listed = lib.list().await;
     let score = |name: &str| row(&listed, name)["score"].as_i64().unwrap();
     assert!(score(HELD) > score(LOW), "{listed:#}");
-    assert_eq!(listed["held_file"], Value::Null, "{listed:#}");
+    assert_eq!(listed["held_file"]["name"], HELD, "{listed:#}");
+    assert_eq!(row(&listed, HELD)["held"], true, "{listed:#}");
 
     let lib = self::lib(true).await;
     lib.tracker.find(vec![release_from("tracker", LOW)]);
@@ -431,10 +438,84 @@ async fn a_list_held_at_a_time_before_the_file_judges_as_none_was_held() {
         tags_removed: Vec::new(),
         season: None,
         episode: None,
+        progress: false,
     };
     let then = lib.engine.list_releases_held_at(input, now() - DAY).await;
     let then = serde_json::to_value(then.unwrap()).unwrap();
     assert_eq!(best(&then), Some(json!(HELD)), "{then:#}");
+}
+
+/// Lock stops only Bowerbird's own upgrades (2.10): a person's list says which Release is best.
+#[tokio::test]
+async fn a_list_of_a_locked_film_recommends_a_better_release() {
+    let lib = lib(true).await;
+    (lib.store)
+        .call(|c| {
+            let sql = "UPDATE media_file SET body = json_set(body, '$.quality.resolution', '720p')";
+            assert_eq!(c.execute(sql, [])?, 1);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    lib.set(json!({ "locked": true })).await;
+    lib.tracker.find(vec![release_from("tracker", OTHER)]);
+    let listed = lib.list().await;
+    let better = row(&listed, OTHER);
+    assert_eq!(better["best"], true, "{listed:#}");
+    assert_eq!(better["compared"][0]["reason"], "level_up", "{listed:#}");
+
+    lib.pick(OTHER).await;
+    assert_eq!(
+        lib.title().await["title"]["locked"],
+        true,
+        "picked: still Locked"
+    );
+}
+
+/// With `progress` the held file comes first, each Tracker as it answers, and the Releases
+/// once all have: one search, however often the page asks.
+#[tokio::test]
+async fn a_list_asked_with_progress_tells_each_trackers_answer_as_it_comes() {
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let wait = gate.clone();
+    let slow = Answering::over(FakeFeed::new(true), move |_| {
+        let wait = wait.clone();
+        Box::pin(async move {
+            let _open = wait.acquire().await;
+            Ok(vec![release_from("slow", OTHER)])
+        })
+    });
+    let lib = lib_beside(true, vec![("slow", slow.clone())]).await;
+    let mut nudges = lib.bus.subscribe_nudges();
+    let ask = || {
+        lib.call(
+            "title_list_releases",
+            json!({ "title_id": lib.title, "progress": true }),
+        )
+    };
+
+    let first = ask().await;
+    assert_eq!(first["held_file"]["name"], HELD, "first: {first:#}");
+    assert_eq!(first["asking"], json!(["slow", "tracker"]), "first");
+    while nudges.recv().await.unwrap() != Nudge::ReleaseList {}
+    let one = ask().await;
+    assert_eq!(one["asking"], json!(["slow"]), "one answered: {one:#}");
+    assert_eq!(one["terms"][0]["indexer_id"], "tracker", "one answered");
+    assert_eq!(one["releases"], json!([]), "one answered");
+
+    gate.add_permits(1);
+    let done = loop {
+        while nudges.recv().await.unwrap() != Nudge::ReleaseList {}
+        let listed = ask().await;
+        if listed["asking"] == json!([]) {
+            break listed;
+        }
+    };
+    row(&done, OTHER);
+    row(&done, HELD);
+    assert_eq!(done["terms"].as_array().unwrap().len(), 2, "{done:#}");
+    let asked = (lib.tracker.searches(), slow.asked().len());
+    assert_eq!(asked, (1, 1), "each Tracker once");
 }
 
 /// A 1080p Release not held: a second pick after [`LOW`] was placed.

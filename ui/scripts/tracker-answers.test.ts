@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { searchesOf, trackerAnswers } from "../src/tracker-answers.ts";
+import { searchesOf, trackerAnswers, trackerLine } from "../src/tracker-answers.ts";
 import type { SearchTerms, StepResult } from "../src/types.ts";
 
 const search = (indexer_id: string, releases: number, failed: SearchTerms["failed"] = null): SearchTerms => ({ indexer_id, terms: "tt0000042", releases, failed });
@@ -25,6 +25,13 @@ test("a failed Tracker an older build stored without its search still has its an
     ["bay", 0, "quota_spent", 1],
     ["elm", 0, "failed", 0],
   ]);
+});
+
+test("Choose's line keeps each Tracker's place as they answer", () => {
+  const marks = (asking: string[], terms: SearchTerms[], unsearched: string[] = []) => trackerLine(asking, terms, unsearched).map(({ tracker, mark }) => `${tracker} ${mark}`);
+  assert.deepEqual(marks(["bay", "elm", "fern"], []), ["bay asking", "elm asking", "fern asking"]);
+  assert.deepEqual(marks(["bay"], [search("fern", 2), search("elm", 0, "rate_limited")]), ["bay asking", "elm failed", "fern answered"]);
+  assert.deepEqual(marks([], [search("fern", 2), search("bay", 1)], ["elm"]), ["bay answered", "elm failed", "fern answered"]);
 });
 
 test("a Job's searches are its Trackers', never a Feed's Releases or another Job's", () => {
