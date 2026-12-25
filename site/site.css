@@ -232,9 +232,18 @@ p {
   max-height: calc(100dvh - 40px);
 }
 
-@media (max-width: 520px) {
-  .zoom img {
+/* In a narrow window the page's picture is already as wide as fits: the open one is larger and scrolls both ways. */
+@media (width < 1000px) {
+  .zoom {
     max-width: 100vw;
+    max-height: 100dvh;
+    overscroll-behavior: contain;
+  }
+
+  .zoom img {
+    width: 1200px;
+    max-width: none;
+    max-height: none;
   }
 }
 

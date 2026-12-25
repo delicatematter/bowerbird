@@ -267,6 +267,8 @@ button,
 a.button,
 input,
 select,
+.sample-menu,
+.sample-list,
 textarea,
 .known,
 .filter-check,
@@ -586,6 +588,7 @@ button.remove:hover {
 /* A button in a table row is the small size; everywhere else the one size above. */
 input,
 select,
+.sample-menu,
 textarea {
   min-height: var(--control);
   padding: 0 var(--space-6);
@@ -596,7 +599,8 @@ textarea {
 
 /* Rule 44: an input's kind sets its width, here and nowhere else. It gives way only where its place is narrower. */
 input,
-select {
+select,
+.sample-menu {
   width: var(--text-box);
   min-width: 0;
   max-width: 100%;
@@ -631,6 +635,7 @@ textarea::placeholder {
 
 input:hover,
 select:hover,
+.sample-menu:hover,
 textarea:hover {
   border-color: var(--line-hover);
 }
@@ -638,6 +643,7 @@ textarea:hover {
 /* The ring is the one focus mark (:focus-visible); red is for errors only. */
 input:focus,
 select:focus,
+.sample-menu[aria-expanded="false"]:focus,
 textarea:focus {
   border-color: var(--dim);
 }
@@ -657,7 +663,8 @@ textarea:disabled {
   cursor: not-allowed;
 }
 
-select {
+select,
+.sample-menu {
   appearance: none;
   padding-right: 34px;
   background: var(--sunken) var(--chevron) right 12px center no-repeat;
@@ -9056,71 +9063,63 @@ button.bin-button:active {
   width: var(--number-box);
 }
 
-/* The fact menu shows a sample beside each fact where the browser lets a page draw its own menu; elsewhere it is a plain one. */
-@supports (appearance: base-select) {
-  .fact-pick,
-  .fact-pick::picker(select) {
-    appearance: base-select;
-  }
+/* A menu drawn by the page: its box is a select's. */
+.sample-menu {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  user-select: none;
+}
 
-  .fact-pick {
-    display: flex;
-    align-items: center;
-  }
+.sample-list {
+  inset: auto;
+  width: max-content;
+  max-width: 100%;
+  max-height: calc(8 * (1lh + 2 * var(--space-2)) + 2 * var(--space-3) + 2px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3) 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: inherit;
+  box-shadow: var(--shadow-dialog);
+}
 
-  .fact-pick::picker-icon {
-    display: none;
-  }
+.sample-list.above {
+  margin-top: calc(-1 * var(--space-2));
+}
 
-  .fact-pick::picker(select) {
-    max-height: calc(8 * (1lh + 2 * var(--space-2)) + 2 * var(--space-3) + 2px);
-    overflow-y: auto;
-    margin-top: var(--space-2);
-    padding: var(--space-3) 0;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    background: var(--raised);
-    box-shadow: var(--shadow-dialog);
-  }
+.sample-row {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-6);
+  cursor: default;
+}
 
-  .fact-pick option {
-    display: grid;
-    grid-template-columns: 170px 1fr;
-    gap: var(--space-4);
-    padding: var(--space-2) var(--space-6);
-  }
+.sample-row > span {
+  color: var(--dim);
+}
 
-  .fact-pick option[hidden],
-  .fact-pick option::checkmark {
-    display: none;
-  }
+.sample-row.at {
+  background: var(--row-hover);
+}
 
-  .fact-pick option:is(:hover, :focus-visible) {
-    background: var(--row-hover);
-  }
+.sample-row[aria-selected="true"] {
+  background: var(--selected);
+  color: var(--selected-ink);
+}
 
-  .fact-pick option:checked {
-    background: var(--selected);
-    color: var(--selected-ink);
-  }
+.sample-row[aria-selected="true"] > span {
+  color: inherit;
+}
 
-  .fact-pick optgroup {
-    padding: 0;
-  }
-
-  .fact-pick legend {
-    font-weight: 600;
-    padding: var(--space-2) var(--space-6);
-  }
-
-  .fact-pick option::after {
-    content: attr(data-sample);
-    color: var(--dim);
-  }
-
-  .fact-pick option:checked::after {
-    color: inherit;
-  }
+.sample-group {
+  font-weight: 600;
+  padding: var(--space-2) var(--space-6);
 }
 
 .tag-preview-new {

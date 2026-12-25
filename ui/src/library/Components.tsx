@@ -23,6 +23,7 @@ import { PreviewDialog } from "../preview-dialog";
 import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
+import { SampleMenu } from "../sample-menu";
 import { SaveCancel, type Saving } from "../save-cancel";
 import { Segment, Segmented } from "../segmented";
 import { SetupSteps } from "../setup-steps";
@@ -33,7 +34,7 @@ import { SizePanel } from "../size-slider";
 import { Checkbox } from "../checkbox";
 import { STATES, type State } from "../states";
 import { TagPreviewDialog } from "../tag-preview";
-import { TagRuleDialog } from "../tag-rule-dialog";
+import { FACT_CHOICES, TagRuleDialog } from "../tag-rule-dialog";
 import { TitlePreviewDialog } from "../title-preview";
 import { WhyTags } from "../title-tags-why";
 import { KIDS, TAG_CHANGES } from "./answers";
@@ -54,6 +55,11 @@ import sample from "./sample.json";
 function EditableTitleSample() {
   const [title, setTitle] = useState("living-room");
   return <EditableTitle title={title} label="Name" refusal={(typed) => (typed === "" ? REQUIRED : undefined)} onSave={async (typed) => void setTitle(typed)} />;
+}
+
+function SampleMenuSample() {
+  const [fact, setFact] = useState("genre");
+  return <SampleMenu label="Fact" empty="Pick a fact" value={fact} choices={FACT_CHOICES} onPick={setFact} />;
 }
 
 const TYPES = ["display", "h1", "title", "h2", "name", "body", "control", "small", "tiny", "code", "entry"] as const;
@@ -265,6 +271,9 @@ export function Components() {
           <div className="part-line">
             <UnitInput label="Size" stored="8GB" unit={GB_UNIT} onChange={() => {}} />
           </div>
+        </Part>
+        <Part name="SampleMenu" from="sample-menu.tsx">
+          <SampleMenuSample />
         </Part>
         <Part name="EditableTitle" from="editable-title.tsx">
           <EditableTitleSample />
