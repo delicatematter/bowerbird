@@ -145,15 +145,15 @@ fn names_the_title(parsed: &ParsedRelease, names: &[&String]) -> bool {
     for name in names {
         let bare = split_qualifier(name).map(|(bare, _)| bare);
         for name in std::iter::once(name.as_str()).chain(bare) {
-            wholes.push(words(name));
-            forms.push(sorted(words(name)));
-            forms.extend(parts(name).map(|part| sorted(words(part))));
+            wholes.push(name_words(name));
+            forms.push(sorted(name_words(name)));
+            forms.extend(parts(name).map(|part| sorted(name_words(part))));
         }
     }
     forms.retain(|form| !form.is_empty());
     wholes.retain(|whole| !whole.is_empty());
     let read: Vec<Vec<String>> = (parsed.titles.iter())
-        .map(|title| words(title))
+        .map(|title| name_words(title))
         .filter(|read| !read.is_empty())
         .collect();
     read.is_empty()
@@ -172,7 +172,7 @@ fn parts(name: &str) -> impl Iterator<Item = &str> {
 }
 
 /// The words of a name as [`comparable`] spells each, without articles, "and" or "&".
-fn words(name: &str) -> Vec<String> {
+pub fn name_words(name: &str) -> Vec<String> {
     let joined: String = (name.chars())
         .filter(|c| !matches!(c, '\'' | '\u{2019}' | '`'))
         .collect();

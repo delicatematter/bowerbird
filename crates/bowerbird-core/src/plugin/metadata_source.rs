@@ -38,6 +38,15 @@ pub trait MetadataSource: Send + Sync {
         Box::pin(std::future::ready(Err(refused)))
     }
 
+    /// The show as TMDB lists it, when shows come from TheTVDB; `None` when they do not, or
+    /// TMDB cannot be asked or has no such show.
+    fn tmdb_show<'a>(
+        &'a self,
+        _ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<Option<TitleMetadata>, OperationError>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
     /// Requests sent past the cache since start: what the Call budget spends.
     fn requests_sent(&self) -> u64;
 

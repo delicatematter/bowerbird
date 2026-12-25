@@ -489,6 +489,7 @@ impl Show {
                 ..self.about.into_facts(self.networks, self.origin_country)
             },
             orders: Vec::new(),
+            tmdb_parts: Vec::new(),
         }
     }
 }
@@ -516,6 +517,7 @@ fn film(
         status: None,
         facts: Default::default(),
         orders: Vec::new(),
+        tmdb_parts: Vec::new(),
         language_names: Vec::new(),
     }
 }

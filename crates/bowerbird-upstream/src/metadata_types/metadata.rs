@@ -39,6 +39,10 @@ pub struct TitleMetadata {
     /// A show's other Episode orders; empty when the source gives none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub orders: Vec<EpisodeOrder>,
+    /// TMDB's episodes of a show TheTVDB lists, asked for when the Library holds a special
+    /// TheTVDB has no number for. Never sent or stored.
+    #[serde(skip)]
+    pub tmdb_parts: Vec<PartMetadata>,
 }
 
 impl TitleMetadata {
@@ -58,6 +62,7 @@ impl TitleMetadata {
             status: None,
             facts: TitleFacts::default(),
             orders: Vec::new(),
+            tmdb_parts: Vec::new(),
         }
     }
 }
@@ -128,6 +133,7 @@ impl From<SearchRow> for TitleMetadata {
                 ..TitleFacts::default()
             },
             orders: Vec::new(),
+            tmdb_parts: Vec::new(),
         }
     }
 }

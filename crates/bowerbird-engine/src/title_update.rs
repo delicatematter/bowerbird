@@ -491,6 +491,9 @@ impl Engine {
             .await?;
         let source = self.inner.plugins.metadata_source.as_ref();
         let metadata = source.lookup(title.kind, &ids).await?;
+        let store = &self.inner.store;
+        let metadata =
+            bowerbird_metadata::with_tmdb_specials(source, store, &title.id, metadata).await?;
         if places {
             return bowerbird_metadata::with_namesakes(source, metadata)
                 .await

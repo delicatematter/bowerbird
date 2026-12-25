@@ -228,6 +228,17 @@ impl MetadataSource for Relay {
         .boxed()
     }
 
+    fn tmdb_show<'a>(
+        &'a self,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<Option<TitleMetadata>, OperationError>> {
+        // `Film` names TMDB's clients: the relay's own show paths answer from TheTVDB.
+        let asked = self.first_answer(Kind::Film, false, move |source| async move {
+            source.lookup(Kind::Show, ids).await
+        });
+        async move { crate::sources::found(asked.await) }.boxed()
+    }
+
     /// Through the relay only: the own sources count their own.
     fn requests_sent(&self) -> u64 {
         let connected = self

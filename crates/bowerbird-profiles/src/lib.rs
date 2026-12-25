@@ -14,7 +14,7 @@ mod rule_chain;
 mod running;
 mod shipped_profiles;
 
-pub use builtin::{ALIAS_WITHOUT_YEAR, EXTRAS_REFUSED, NAME_NOT_THE_TITLES};
+pub use builtin::{ALIAS_WITHOUT_YEAR, EXTRAS_REFUSED, NAME_NOT_THE_TITLES, name_words};
 pub use compiled_profile::{
     AtTarget, CompiledProfile, Fit, HeldFile, LevelCheck, OfferedFit, Provenance, Unmet,
     pre_release,

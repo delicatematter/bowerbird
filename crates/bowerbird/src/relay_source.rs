@@ -83,6 +83,15 @@ pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
         match segments.as_slice() {
             ["", "movie", id] => recorded(format!("movie_{id}.json")),
             ["", "find", id] => recorded(format!("find_{id}.json")),
+            // The made-up TheTVDB show 900001, whose special S00E01 is S00E02 here.
+            ["", "tv", "700001"] => Answer::Made(
+                axum::Json(json!({
+                    "id": 700001, "name": "Harbor Lights", "seasons": [{"season_number": 0}],
+                    "season/0": {"episodes": [{"season_number": 0, "episode_number": 2,
+                        "name": "Keepers Notes", "air_date": "2019-12-30"}]},
+                }))
+                .into_response(),
+            ),
             ["", "search", "movie"] => {
                 let query = call.query.get("query").map_or("", String::as_str);
                 let year = (call.query.get("year"))

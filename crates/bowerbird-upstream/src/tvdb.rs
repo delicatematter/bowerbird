@@ -474,6 +474,7 @@ impl Series {
                 name_languages,
             ),
             orders,
+            tmdb_parts: Vec::new(),
             language_names,
         }
     }

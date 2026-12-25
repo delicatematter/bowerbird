@@ -7,6 +7,7 @@ mod first_start;
 pub mod gauges;
 mod old_kinds;
 mod operations;
+mod other_order;
 mod pruning_settings;
 pub mod retention;
 pub mod tag;

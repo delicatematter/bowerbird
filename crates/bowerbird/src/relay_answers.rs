@@ -1,6 +1,7 @@
 //! A relay that serves its own paths is asked them, one answer per search, film or
 //! show. Each answer is read through Bowerbird's results, so these hold whatever the format.
 
+use bowerbird_library::LibraryScanInput;
 use bowerbird_metadata::tvdb::testing::KEY;
 use serde_json::{Value, json};
 
@@ -182,6 +183,70 @@ async fn one_show_refresh_is_one_relay_call_where_the_relay_serves_its_own_paths
     assert_eq!(refresh.len(), 1, "{refresh:#?}");
     let held = ok(&app, "title_read", json!({"title_id": title_id})).await;
     assert_eq!(held["title"]["name"], looked["title"]["name"], "{held}");
+}
+
+const SHOW_FOLDER: &str = "Harbor Lights (2019) [tvdbid-900001]";
+
+/// Shows come from TheTVDB; TMDB is asked, through the same relay, only for a show that holds a
+/// special TheTVDB has no number for.
+#[tokio::test]
+async fn a_special_thetvdb_has_no_number_for_is_found_in_tmdbs_list() {
+    let (tmdb, _) = crate::relay_source::tmdb().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = app(dir.path(), &tmdb, &tvdb).await;
+    let shows = dir.path().join("shows");
+    let video = |path: &str| {
+        let path = shows.join(SHOW_FOLDER).join(path);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+        std::fs::write(path, b"video").expect("video");
+    };
+    video("Season 01/Harbor Lights - S01E01.mkv");
+    let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
+        {"id": "shows", "path": shows, "download_folder": crate::testing::DOWNLOADS, "shows": true},
+    ]}});
+    save(&app, json!({"config": [library]})).await;
+    save(&app, through(&relay)).await;
+    app.engine
+        .library_scan()
+        .scan(LibraryScanInput::default())
+        .await
+        .expect("scanned");
+    let import = json!({"media_path_id": "shows", "path": SHOW_FOLDER, "kind": "show",
+        "name": "Harbor Lights", "ids": {"tvdb_id": 900001}, "profile_id": "2160p-compressed"});
+    ok(&app, "library_adopt", import).await;
+    let listed = ok(&app, "title_list", json!({})).await;
+    let title_id = listed["items"][0]["title"]["id"].clone();
+    assert!(title_id.is_string(), "{listed}");
+    let refresh = json!({"title_id": title_id});
+    ok(&app, "title_refresh", refresh.clone()).await;
+    let asked_tmdb = || (relay.seen().iter()).any(|asked| asked.contains("/tmdb/tv/700001"));
+    assert!(!asked_tmdb(), "it holds no special: {:?}", relay.seen());
+
+    let special = "Specials/Harbor Lights - S00E02.mkv";
+    video(special);
+    app.engine
+        .library_scan()
+        .scan(LibraryScanInput::default())
+        .await
+        .expect("scanned");
+    ok(&app, "title_refresh", refresh).await;
+    assert!(asked_tmdb(), "{:?}", relay.seen());
+    let asked = json!({"title_id": title_id, "seasons": [0]});
+    let held = ok(&app, "title_read", asked).await;
+    let specials = &held["seasons"][0];
+    assert_eq!(
+        (&specials["season"], &specials["parts_total"]),
+        (&json!(0), &json!(1)),
+        "{held}"
+    );
+    assert_eq!(
+        held["media_files"][0]["path"],
+        format!("{SHOW_FOLDER}/{special}")
+    );
+    let warned = ok(&app, "warning_list", json!({})).await;
+    assert_eq!(warned["items"], json!([]), "nothing to ask");
 }
 
 /// A film id whose answer is a page in front of the relay, not the relay's.
