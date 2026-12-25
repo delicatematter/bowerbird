@@ -567,7 +567,7 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; in
 }
 
 /** What refused a Config item, on disk or in the last save, that no field of `fields` shows beside it. `base` as `Access.base`. */
-export function ItemErrors({ file, errors, fields, base = "" }: { file?: Item; errors: SaveFieldError[]; fields: Field[]; base?: string }) {
+export function ItemErrors({ file, errors, fields, base = "" }: { file?: Item; errors: Pick<SaveFieldError, "field" | "message">[]; fields: Field[]; base?: string }) {
   const placed = (error: { field: string }) =>
     fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`));
   return (

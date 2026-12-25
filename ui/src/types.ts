@@ -3559,6 +3559,9 @@ export type RuleDecision = {
 
 export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "tag";
 
+/** What a source's rule tests that a Tag rule cannot. */
+export type RuleLeftOut = "quality_profile" | "root_folder" | "monitored" | "runtime" | "other";
+
 export type RuleMatch = "all" | "any";
 
 export type RuleTest = "is" | "is_not" | "contains" | "from" | "to";
@@ -4077,10 +4080,22 @@ export type SourceFound = {
   profiles: ProfileMapped[];
   /** Its root folders by path. */
   root_folders: RootFolderFound[];
+  /**
+   * The rules it gives its tags by, as Tag rules to save in a `tag_rule_set`: none is brought
+   * in by itself.
+   */
+  tag_rules: SourceTagRule[];
   /** Films or shows. */
   titles: number;
   /** Monitored: gets its one Want. */
   wanted: number;
+};
+
+/** One of a source's rules, and why it stays there when a Tag rule cannot say it. */
+export type SourceTagRule = {
+  left_out?: RuleLeftOut | null;
+  /** Without conditions while `left_out` is set. */
+  rule: TagRule;
 };
 
 export type Span = string;

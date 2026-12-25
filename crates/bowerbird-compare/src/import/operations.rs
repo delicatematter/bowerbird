@@ -32,6 +32,7 @@ use crate::import::monitored::SourceItem;
 use crate::import::offered::ImportOffers;
 use crate::import::root_folder::{self, RootFolderFound, RootFolders};
 use crate::import::source_profile::{self, Confirmed, ProfileMapped, SourceProfile};
+use crate::import::source_tag_rule::SourceTagRule;
 use crate::import::unseen::{FolderLooked, Looked, Read, Tried, UnseenFolder};
 use crate::import::waiting::{self, Kept, KeptSource, Typed, Waiting, items_of};
 use crate::their_nothing::{self, TheirRead};
@@ -179,6 +180,7 @@ struct Incoming {
     root_folders: RootFolders,
     /// By the source's own id.
     profiles: BTreeMap<u64, ProfileMapped>,
+    tag_rules: Vec<SourceTagRule>,
     items: Items,
 }
 
@@ -271,6 +273,10 @@ pub struct SourceFound {
     pub root_folders: Vec<RootFolderFound>,
     /// Its quality profiles in use, each with the Profile its items take.
     pub profiles: Vec<ProfileMapped>,
+    /// The rules it gives its tags by, as Tag rules to save in a `tag_rule_set`: none is brought
+    /// in by itself.
+    #[serde(default)]
+    pub tag_rules: Vec<SourceTagRule>,
 }
 
 impl SourceFound {
@@ -625,6 +631,7 @@ impl Shared {
         let each = listed.into_iter().map(|(source, listed)| Incoming {
             source: source.arr.source(),
             profiles: self.mapped(&source, &listed, profile_id),
+            tag_rules: listed.tag_rules(source.arr.source()),
             root_folders: source.root_folders,
             items: Items::Listed(Box::new(source.arr), listed),
         });
@@ -704,6 +711,7 @@ impl Shared {
             sources.push(KeptSource {
                 source: one.source,
                 profiles: one.profiles,
+                tag_rules: one.tag_rules,
             });
             reads.push(Read {
                 source: one.source,
@@ -1367,6 +1375,7 @@ fn incoming_of(waiting: Waiting) -> Vec<Incoming> {
         source: read.source,
         root_folders: read.root_folders,
         profiles: of.profiles,
+        tag_rules: of.tag_rules,
         items: Items::Read(read.items),
     })
     .collect()
@@ -1411,9 +1420,13 @@ impl Operation for ImportCheck {
         for source in sources {
             let listed = source.arr.list().await?;
             let profiles = self.0.mapped(&source, &listed, &profile_id);
+            let tag_rules = listed.tag_rules(source.arr.source());
             let counted = listed.counted();
             let items = counted.iter().map(|(item, files)| (item, *files));
-            let counts = SourceFound::of(items, &source.root_folders, profiles);
+            let counts = SourceFound {
+                tag_rules,
+                ..SourceFound::of(items, &source.root_folders, profiles)
+            };
             found.set(source.arr.source(), counts);
         }
         Ok(found)

@@ -1345,7 +1345,8 @@ main {
 }
 
 /* The mark is painted from `--kind`, not the text color. */
-.search-row.on .kind-mark {
+.search-row.on .kind-mark,
+tr.current .kind-mark {
   --kind: currentColor;
 }
 
@@ -2686,8 +2687,7 @@ td .field-error {
   width: 100%;
 }
 
-.start-searches,
-.suggested {
+.start-searches {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2758,10 +2758,15 @@ td .field-error {
   inset: -6px -10px -6px -6px;
 }
 
-.tag-editor .tag.edited,
+.tag.edited,
 .tag-editor .tag.edited button.link {
   border-color: var(--pending);
   color: var(--pending);
+}
+
+/* On a picked row, whose text is one color, its border alone says it. */
+table:not(.rows) > tbody > tr.current .tag.edited {
+  border-color: var(--pending);
 }
 
 /* From, as in the plan of a move: what it leaves reads fainter than where it goes. */
@@ -5606,9 +5611,7 @@ li.skipped .setup-step-word {
   gap: var(--space-8);
 }
 
-/* The welcome, as wide as the cards under it. */
 .import-step > p:first-child {
-  max-width: 64rem;
   margin: 0;
 }
 
@@ -5626,7 +5629,6 @@ li.skipped .setup-step-word {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
   gap: var(--space-6);
-  max-width: 64rem;
 }
 
 /* In a line, so the Profiles under them fit a laptop's window. */
@@ -8971,4 +8973,203 @@ button.bin-button:active {
 }
 .strip-frame > :last-child {
   fill: var(--white);
+}
+
+/* Tag rules: a rule in words, its dialog, the Preview of a save, and why a Title has its Tags. */
+.rule-lines {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.rules-behind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-7);
+}
+
+/* The save's mark takes the free room before the button. */
+.rules-behind > .save-asked > .asked-mark {
+  order: 0;
+  margin-left: auto;
+}
+
+.dialog.rule-dialog {
+  width: min(76rem, 100%);
+}
+
+.rule-dialog .actions {
+  margin-top: var(--space-5);
+}
+
+.rule-part {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.rule-word,
+.rule-matches {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+}
+
+.rule-body {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+}
+
+.rule-condition {
+  display: grid;
+  grid-template-columns: var(--text-box) var(--text-box) minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  align-items: center;
+  width: 100%;
+}
+
+.rule-condition > select {
+  width: var(--text-box);
+}
+
+.rule-condition > .field-error {
+  grid-column: 1 / -1;
+}
+
+.rule-condition.rule-change {
+  grid-template-columns: var(--text-box) minmax(0, 1fr) auto;
+}
+
+.rule-chips {
+  align-items: center;
+}
+
+.rule-chips input,
+.rule-chips select {
+  width: var(--text-box);
+}
+
+.rule-chips input[inputmode] {
+  width: var(--number-box);
+}
+
+/* The fact menu shows a sample beside each fact where the browser lets a page draw its own menu; elsewhere it is a plain one. */
+@supports (appearance: base-select) {
+  .fact-pick,
+  .fact-pick::picker(select) {
+    appearance: base-select;
+  }
+
+  .fact-pick {
+    display: flex;
+    align-items: center;
+  }
+
+  .fact-pick::picker-icon {
+    display: none;
+  }
+
+  .fact-pick::picker(select) {
+    max-height: calc(8 * (1lh + 2 * var(--space-2)) + 2 * var(--space-3) + 2px);
+    overflow-y: auto;
+    margin-top: var(--space-2);
+    padding: var(--space-3) 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--raised);
+    box-shadow: var(--shadow-dialog);
+  }
+
+  .fact-pick option {
+    display: grid;
+    grid-template-columns: 170px 1fr;
+    gap: var(--space-4);
+    padding: var(--space-2) var(--space-6);
+  }
+
+  .fact-pick option[hidden],
+  .fact-pick option::checkmark {
+    display: none;
+  }
+
+  .fact-pick option:is(:hover, :focus-visible) {
+    background: var(--row-hover);
+  }
+
+  .fact-pick option:checked {
+    background: var(--selected);
+    color: var(--selected-ink);
+  }
+
+  .fact-pick optgroup {
+    padding: 0;
+  }
+
+  .fact-pick legend {
+    font-weight: 600;
+    padding: var(--space-2) var(--space-6);
+  }
+
+  .fact-pick option::after {
+    content: attr(data-sample);
+    color: var(--dim);
+  }
+
+  .fact-pick option:checked::after {
+    color: inherit;
+  }
+}
+
+.tag-preview-new {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dialog.tag-preview {
+  width: min(84rem, 100%);
+}
+
+.tag-preview p {
+  margin: 0;
+}
+
+.tag-preview-tools,
+.tag-preview-move,
+.tag-preview-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.tag-preview-tools {
+  gap: var(--space-4) var(--space-9);
+  min-height: var(--control);
+}
+
+.tag-preview-title {
+  flex-wrap: nowrap;
+  gap: var(--space-5);
+}
+
+@media (width > 40rem) {
+  .dialog.tag-preview > .dialog-scroll {
+    align-content: start;
+    flex: 0 1 600px;
+  }
+}
+
+.dialog.why-tags {
+  width: min(44rem, 100%);
+}
+
+@media (max-width: 45rem) {
+  .rule-part,
+  .rule-condition,
+  .rule-condition.rule-change {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

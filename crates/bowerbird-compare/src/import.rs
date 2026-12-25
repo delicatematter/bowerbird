@@ -10,6 +10,7 @@ mod offered;
 mod operations;
 mod root_folder;
 mod source_profile;
+mod source_tag_rule;
 mod unseen;
 mod waiting;
 
@@ -25,4 +26,5 @@ pub use monitored::{
 pub use offered::{ClientOffer, ImportOffers, ProwlarrOffer, TrackerOffer, category};
 pub use operations::{ImportFound, ImportInput, ImportState, Importer, SourceFound, register};
 pub use source_profile::{ProfileMapped, rename_profile};
+pub use source_tag_rule::{RuleLeftOut, SourceTagRule};
 pub use unseen::{FolderLooked, UnseenFolder};

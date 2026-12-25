@@ -308,5 +308,10 @@
     "file": "src/words.ts",
     "text": "Files will be copied and take their space twice.",
     "reason": "What saving the typed Media path costs, shown before a person saves it."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Not imported: tests a quality profile",
+    "reason": "Names Radarr's and Sonarr's own quality profile, which is no Profile here."
   }
 ]

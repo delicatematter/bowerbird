@@ -26,6 +26,8 @@ import type {
   SettingsGetOutput,
   SettingsSaveOutput,
   SystemInfoOutput,
+  TagChange,
+  TagRule,
   TitleListOutput,
   TokenListOutput,
   TrackerListOutput,
@@ -96,7 +98,19 @@ const PATHS: (Pick<MediaPathStatus, "films" | "shows" | "tags"> & { id: string }
 
 const RATE = { calls: "10/m", at_once: 5 };
 
+export const KIDS: TagRule = { name: "Kids", match: "all", conditions: [{ fact: "genre_or_keyword", test: "is", values: ["kids", "family"] }], add: ["kids"] };
+const ADULT: TagRule = { name: "Adult animation", match: "all", conditions: [{ fact: "genre", test: "is", values: ["Animation"] }, { fact: "keyword", test: "is", values: ["adult animation"] }], remove: ["kids"] };
+
+export const TAG_CHANGES: TagChange[] = [
+  { title_id: "title_1", kind: "film", name: "Metropolis", year: 1927, before: ["1920s", "german"], after: ["1920s", "german", "silent"], media_path: { from: "movies", to: "movies", has_files: true } },
+  { title_id: "title_2", kind: "show", name: "Copper Street", year: 2012, before: ["2010s", "animation", "kids"], after: ["2010s", "animation"], media_path: { from: "kids", to: "series", has_files: true } },
+];
+
 const ITEMS: Record<string, Record<string, unknown>> = {
+  tag_rule_set: {
+    "built-in": { name: "Built-in rules", enabled: true, priority: 0, rules: [{ name: "Decade", conditions: [], add_facts: ["decade"] }, KIDS] },
+    "my-rules": { name: "My rules", enabled: true, priority: 1, rules: [ADULT] },
+  },
   library: {
     library: { media_paths: PATHS.map((one) => ({ path: `/media/${one.id}`, ...one })) },
   },

@@ -1,8 +1,11 @@
 // What setup read from Radarr and Sonarr, kept while the page is open, and the Media paths it fills in.
 import type { Given, Source } from "./compare-connection";
+import { lastPriority, TAG_RULE_SET, type SetOf, type TagRuleSet } from "./tag-rules.ts";
 import { RULE_KINDS, kindSwitched, takes, withEveryKind } from "./placement-rules.ts";
-import type { DownloadFolderListOutput, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, UnseenFolder } from "./types";
+import type { DownloadFolderListOutput, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, SettingsSaveInput, SourceTagRule, UnseenFolder } from "./types";
 import { SCANNED_LABEL, typedName, wholeCountOf, wholeNumber } from "./words.ts";
+
+type ConfigItemSave = NonNullable<SettingsSaveInput["config"]>[number];
 
 /** The addresses and keys as typed, what Connect found, and what a person confirmed: a source's root folder to a Media path, its quality profile to a Profile. */
 export type Arr = {
@@ -12,6 +15,8 @@ export type Arr = {
   found?: ImportCheckOutput;
   folders: Record<Source, Record<string, string>>;
   profiles: Record<Source, Record<string, string>>;
+  /** Their Tag rules a person ticked or unticked, by name. */
+  rules?: Partial<Record<Source, Record<string, boolean>>>;
 };
 
 export const NO_ARR: Arr = {
@@ -38,6 +43,32 @@ export function arrInput({ given, found, folders, profiles }: Arr, usual: string
         }
       : {};
   return { ...access("radarr"), ...access("sonarr"), profile_id: usual };
+}
+
+const APP_NAME: Record<Source, string> = { radarr: "Radarr", sonarr: "Sonarr" };
+
+/** Whether one of an app's Tag rules comes in: as ticked, else as an earlier import left it, else yes. */
+export function ruleTicked({ rules }: Pick<Arr, "rules">, sets: SetOf[], source: Source, { rule, left_out }: SourceTagRule): boolean {
+  if (left_out) return false;
+  const held = sets.find((one) => one.id === source);
+  return rules?.[source]?.[rule.name] ?? (!held || (held.set.rules ?? []).some(({ name }) => name === rule.name));
+}
+
+/** The rule sets an import saves, one for each app: the ticked rules are added, the unticked ones go, and what a person changed since stays. */
+export function ruleSetsSave(arr: Pick<Arr, "rules">, found: Arr["found"] | null, sets: SetOf[]): ConfigItemSave[] {
+  return SOURCES.flatMap((source) => {
+    const theirs = found?.[source]?.tag_rules ?? [];
+    const held = sets.find((one) => one.id === source)?.set;
+    const before = held?.rules ?? [];
+    const ticked = theirs.filter((one) => ruleTicked(arr, sets, source, one));
+    const gone = theirs.filter((one) => !one.left_out && !ticked.includes(one));
+    const kept = before.filter(({ name }) => !gone.some(({ rule }) => rule.name === name));
+    const added = ticked.filter(({ rule }) => !before.some(({ name }) => name === rule.name)).map(({ rule }) => rule);
+    if (added.length === 0 && kept.length === before.length) return [];
+    // Each after every set there is, Radarr's first.
+    const set: TagRuleSet = held ?? { name: APP_NAME[source], priority: lastPriority(sets) + SOURCES.indexOf(source) };
+    return [{ kind: TAG_RULE_SET, id: source, item: { ...set, rules: [...kept, ...added] }, ...(held && { was: held }) }];
+  });
 }
 
 /** Whether both an app's fields are typed. */
