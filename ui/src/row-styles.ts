@@ -8,6 +8,7 @@ export const ROW_STYLES = {
   current: "Held, picked or active now",
   recommended: "Recommended by Bowerbird",
   changed: "Edited, not saved",
+  invalid: "Refused, or missing something it needs",
   off: "Ruled out or not in play",
   finding: "Library Doctor found something",
   decided: "The fact that decided a comparison",

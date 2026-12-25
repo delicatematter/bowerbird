@@ -9,9 +9,6 @@ export type RuleKind = (typeof RULE_KINDS)[number];
 /** A kind as a page names its Titles: `films`. */
 export const kindsWord = (kind: string) => `${kind}s`;
 
-/** The Library key naming a kind's default Media path. */
-export const defaultKey = (kind: string) => `default_for_${kindsWord(kind)}`;
-
 /** A Tag as Rust `Tag::new` makes it, held to it by `tag_forms.json`; empty when nothing is left. */
 export const tagOf = (raw: string) =>
   [...raw]
@@ -53,89 +50,109 @@ export const ruleOf = (kind: RuleKind, typed: string): PlacementRule => {
   return tags.length > 0 ? { kind, tags } : { kind };
 };
 
-/** `rules` with those of `kind` replaced by `next`; the others keep their places. */
-export function withRulesOf(rules: PlacementRule[], kind: RuleKind, next: PlacementRule[]): PlacementRule[] {
-  const left = [...next];
-  return [...rules.flatMap((rule) => (rule.kind === kind ? left.splice(0, 1) : [rule])), ...left];
-}
-
 type Library = Record<string, unknown>;
 
-/** A Media path as the Library lists it. */
-type LibraryPath = { id?: unknown; placement?: unknown };
+/** A Media path as the Library lists it: the Kinds it takes, and its Tags, each entry one a Title must have or several it must all have. */
+type LibraryPath = { id?: unknown; films?: unknown; shows?: unknown; tags?: unknown };
 
-const rulesOf = (mediaPath?: LibraryPath) => (Array.isArray(mediaPath?.placement) ? (mediaPath.placement as PlacementRule[]) : []);
+/** The key of a Media path that says whether it takes a Kind. */
+const kindKey = (kind: RuleKind) => `${kind}s` as const;
 
-/** Whether a Media path takes Titles of `kind`: by a rule, or as its Default. */
-export const takes = (library: Library, mediaPath: LibraryPath, kind: RuleKind) => library[defaultKey(kind)] === mediaPath.id || names(mediaPath, kind);
+/** A Media path's Tags. */
+export const tagEntries = (mediaPath?: { tags?: unknown }) => (Array.isArray(mediaPath?.tags) ? mediaPath.tags : []) as string[][];
 
-/**
- * A Media path switched on or off for a Kind, and the Default that changes with it. Off drops the Kind's rules, and a
- * Default goes to the first other Media path. On brings back `own`: what `saved` had for the Kind, else one rule to fill in.
- */
-export function kindSwitched<T extends LibraryPath>(library: Library, saved: Library, mediaPath: T, kind: RuleKind, on: boolean, own?: PlacementRule[]): { mediaPath: T; defaults: Record<string, unknown> } {
-  const key = defaultKey(kind);
-  const listed = (Array.isArray(saved.media_paths) ? saved.media_paths : []) as LibraryPath[];
-  const before = listed.find((one) => one.id === mediaPath.id);
-  const [rules, kept] = [rulesOf(mediaPath), rulesOf(before)];
-  const had = kept.filter((rule) => rule.kind === kind);
-  const wasDefault = saved[key] === mediaPath.id;
-  const next = withRulesOf(rules, kind, !on ? [] : (own ?? (had.length > 0 || wasDefault ? had : [{ kind }])));
-  // All back as saved: in the saved order, so nothing reads changed.
-  const back = next.length === kept.length && kept.every((rule) => next.some((other) => same(other, rule)));
-  const { placement: _, ...rest } = mediaPath;
-  const placement = back ? before?.placement : next.length > 0 ? next : undefined;
-  const defaults = on ? (wasDefault ? { [key]: mediaPath.id } : {}) : library[key] === mediaPath.id ? { [key]: listed.find((one) => one.id !== mediaPath.id)?.id } : {};
-  return { mediaPath: { ...rest, ...(placement !== undefined && { placement }) } as T, defaults };
+/** A Media path with these Tags; none leaves the key out, as Config writes it. */
+export function withTags<T extends LibraryPath>(mediaPath: T, tags: string[][]): T {
+  const { tags: _, ...rest } = mediaPath;
+  return { ...rest, ...(tags.length > 0 && { tags }) } as T;
+}
+
+const pathsOf = (library: Library) => (Array.isArray(library.media_paths) ? library.media_paths : []) as LibraryPath[];
+
+/** Whether a Media path takes Titles of `kind`. */
+export const takes = (mediaPath: LibraryPath, kind: RuleKind) => mediaPath[kindKey(kind)] === true;
+
+/** The Kinds both take: between two Media paths, order decides only for these. */
+export const sharedKinds = (a: LibraryPath, b: LibraryPath) => RULE_KINDS.filter((kind) => takes(a, kind) && takes(b, kind));
+
+/** The last Media path that takes `kind`: it takes what no Tag above it does (Rust `Library::default_for`). */
+export const lastFor = <T extends LibraryPath>(mediaPaths: T[], kind: RuleKind): T | undefined => mediaPaths.filter((one) => takes(one, kind)).at(-1);
+
+const untagged = (mediaPath: LibraryPath) => tagEntries(mediaPath).length === 0;
+
+/** A Media path switched on or off for a Kind. Its Tags stay. */
+export function kindSwitched<T extends LibraryPath>(mediaPath: T, kind: RuleKind, on: boolean): T {
+  const { [kindKey(kind)]: _, ...rest } = mediaPath;
+  return { ...rest, ...(on && { [kindKey(kind)]: true }) } as T;
 }
 
 /** Whether another Media path takes `kind` too: alone, one takes everything of it and asks for no Tag. */
-export const shares = (library: Library, id: unknown, kind: RuleKind) =>
-  ((Array.isArray(library.media_paths) ? library.media_paths : []) as LibraryPath[]).some((one) => one.id !== id && takes(library, one, kind));
+export const shares = (library: Library, id: unknown, kind: RuleKind) => pathsOf(library).some((one) => one.id !== id && takes(one, kind));
 
-/** The keys a Media path still has to give before a save takes it, as Rust refuses them. `asked`: a download client is set. */
-export function lacking(library: Library, mediaPath: LibraryPath & { download_folder?: unknown }, asked: boolean): ("download_folder" | "placement")[] {
-  const kinds = RULE_KINDS.filter((kind) => takes(library, mediaPath, kind));
-  const untagged = kinds.some((kind) => library[defaultKey(kind)] !== mediaPath.id && rulesOf(mediaPath).some((rule) => rule.kind === kind && !rule.tags?.length));
+/** Whether a Media path needs a Tag: it is not the last for every Kind it takes. */
+export const needsTag = (library: Library, mediaPath: LibraryPath) => RULE_KINDS.some((kind) => takes(mediaPath, kind) && lastFor(pathsOf(library), kind)?.id !== mediaPath.id);
+
+/** What a Media path still has to give before a save takes it, as Rust refuses it. `asked`: a download client is set. */
+export function lacking(library: Library, mediaPath: LibraryPath & { download_folder?: unknown }, asked: boolean): ("download_folder" | "kind" | "tags")[] {
   const folder = typeof mediaPath.download_folder === "string" && mediaPath.download_folder.trim() !== "";
-  return [...(asked && !folder ? (["download_folder"] as const) : []), ...(kinds.length === 0 || untagged ? (["placement"] as const) : [])];
+  return [
+    ...(asked && !folder ? (["download_folder"] as const) : []),
+    ...(RULE_KINDS.some((kind) => takes(mediaPath, kind)) ? [] : (["kind"] as const)),
+    ...(untagged(mediaPath) && needsTag(library, mediaPath) ? (["tags"] as const) : []),
+  ];
 }
 
-/** `list` with `item` just before `past` (`by` -1) or just after it (1): a card moved past its neighbor in a column. */
+/**
+ * One press of a Media path's arrow: `past` is the next one that way that shares a Kind with it, none when the arrow is
+ * off. `asks`: the one of the two the move leaves above the other with no Tag, so its editor opens for one.
+ */
+export function stepPast<T extends LibraryPath>(mediaPaths: T[], one: T, by: -1 | 1): { past: T; asks?: T } | undefined {
+  const at = mediaPaths.indexOf(one);
+  const past = (by < 0 ? mediaPaths.slice(0, at).reverse() : mediaPaths.slice(at + 1)).find((other) => sharedKinds(one, other).length > 0);
+  if (!past) return undefined;
+  const upper = by < 0 ? one : past;
+  return { past, asks: untagged(upper) ? upper : undefined };
+}
+
+/** `list` with `item` just before `past` (`by` -1) or just after it (1): one moved past another. */
 export function movedPast<T>(list: T[], item: T, past: T, by: -1 | 1): T[] {
   const rest = list.filter((other) => other !== item);
   const at = rest.indexOf(past) + (by > 0 ? 1 : 0);
   return [...rest.slice(0, at), item, ...rest.slice(at)];
 }
 
-/** The Library without one Media path; `defaults` names the next default for each Kind it was the default for. */
-export function libraryWithout(item: Record<string, unknown>, id: string, defaults: Record<string, string>): Record<string, unknown> {
-  const has = (Array.isArray(item.media_paths) ? item.media_paths : []) as { id?: unknown }[];
-  return { ...item, ...defaults, media_paths: has.filter((one) => one.id !== id) };
+/** The Library without one Media path. One left alone takes films and shows (Rust `Library::settle`). */
+export function libraryWithout(item: Record<string, unknown>, id: string): Record<string, unknown> {
+  const left = pathsOf(item).filter((one) => one.id !== id);
+  return { ...item, media_paths: left.length === 1 ? [withEveryKind(left[0])] : left };
 }
 
-/** Whether a Media path's rules name `kind`. */
-const names = (mediaPath: { placement?: unknown }, kind: RuleKind) =>
-  Array.isArray(mediaPath.placement) && mediaPath.placement.some((rule: PlacementRule) => rule.kind === kind);
+/** A Media path that takes films and shows. */
+export const withEveryKind = <T extends LibraryPath>(mediaPath: T): T => ({ ...mediaPath, films: true, shows: true });
+
+/** Whether every two Media paths that share a Kind stand in the same order in both lists. */
+const sameOrder = (before: LibraryPath[], after: LibraryPath[]) => {
+  const at = (one: LibraryPath) => after.findIndex((other) => other.id === one.id);
+  return before.every((one, index) => before.slice(index + 1).every((other) => sharedKinds(one, other).length === 0 || at(one) < at(other)));
+};
 
 /**
- * `mediaPaths` with `entry` in place of the one of its id; a new id goes last. One given its first rule of a Kind
- * enters that column last: with no rule before, the engine moves it below those with one (Rust `Library::settle`); with
- * one of the other Kind, the ones after it in the new column go above it, up to one in both, so the other column keeps
- * its order.
+ * `mediaPaths` with `entry` in place of the one of its id, or added. For a Kind it did not take before it goes above the
+ * last that takes the Kind, so that one still takes the rest: a new one right above it, an edited one by the move that
+ * changes no other order. It stays where it is when no such move is there.
  */
-export function put<T extends { id?: unknown; placement?: unknown }>(mediaPaths: T[], entry: T): T[] {
-  const index = mediaPaths.findIndex((other) => other.id === entry.id);
-  if (index < 0) return [...mediaPaths, entry];
-  const [before, after] = [mediaPaths.slice(0, index), mediaPaths.slice(index + 1)];
-  const entered = RULE_KINDS.filter((kind) => names(entry, kind) && !names(mediaPaths[index], kind));
-  const above: T[] = [];
-  if (entered.length === 1) {
-    const both = after.findIndex((other) => RULE_KINDS.every((kind) => names(other, kind)));
-    const free = both < 0 ? after : after.slice(0, both);
-    above.push(...free.filter((other) => names(other, entered[0])));
+export function put<T extends LibraryPath>(mediaPaths: T[], entry: T): T[] {
+  const old = mediaPaths.find((other) => other.id === entry.id);
+  const lasts = RULE_KINDS.filter((kind) => takes(entry, kind) && !(old && takes(old, kind))).flatMap((kind) => lastFor(mediaPaths, kind) ?? []);
+  if (!old) {
+    const at = mediaPaths.findIndex((one) => lasts.includes(one));
+    return at < 0 ? [...mediaPaths, entry] : [...mediaPaths.slice(0, at), entry, ...mediaPaths.slice(at)];
   }
-  return [...before, ...above, entry, ...after.filter((other) => !above.includes(other))];
+  const placed = lasts.reduce((list, last) => {
+    if (list.indexOf(old) < list.indexOf(last)) return list;
+    return [movedPast(list, last, old, 1), movedPast(list, old, last, -1)].find((next) => sameOrder(mediaPaths, next)) ?? list;
+  }, mediaPaths);
+  return placed.map((one) => (one === old ? entry : one));
 }
 
 /**
@@ -153,13 +170,11 @@ export function tagSuggestions(typed: string, known: string[]): string[] {
 
 type PathEntry = { id?: unknown };
 
-/** What an edited Library changes: its Media paths, those in a new place too, and Defaults to mark, and how many changes in all, with those removed. */
+/** What an edited Library changes: its Media paths to mark, those in a new place too, and how many changes in all, with those removed. */
 export function libraryChanges(from: Record<string, unknown>, item: Record<string, unknown>) {
-  const listOf = (library: Record<string, unknown>) => (Array.isArray(library.media_paths) ? (library.media_paths as PathEntry[]) : []);
-  const [was, now] = [listOf(from), listOf(item)];
+  const [was, now] = [pathsOf(from), pathsOf(item)];
   const inBoth = (list: PathEntry[], other: PathEntry[]) => list.map((entry) => entry.id).filter((id) => other.some((entry) => entry.id === id));
   const [before, after] = [inBoth(was, now), inBoth(now, was)];
   const paths = now.filter((entry) => !same(entry, was.find((one) => one.id === entry.id)) || before.indexOf(entry.id) !== after.indexOf(entry.id)).map((entry) => entry.id);
-  const defaults = RULE_KINDS.filter((kind) => !same(from[defaultKey(kind)], item[defaultKey(kind)]));
-  return { paths, defaults, count: paths.length + defaults.length + was.length - before.length };
+  return { paths, count: paths.length + was.length - before.length };
 }

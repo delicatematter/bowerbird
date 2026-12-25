@@ -532,7 +532,7 @@ export type BowerbirdNothing = {
  * for it step by step, as Move to's By rules reads it.
  */
 export type ByRules = {
-  /** Its Kind's default, tried last; null while a default is missing. */
+  /** The last Media path that takes its Kind, for what no Tags take; null when none does. */
   default: PlacementStep | null;
   /**
    * The folder a new Title gets in the Media path that takes it; null when none takes it or
@@ -541,7 +541,10 @@ export type ByRules = {
   folder: string | null;
   /** Where the Title lands and by what; null when none takes it. */
   lands: Landing | null;
-  /** Each Media path with a placement rule for the Title's Kind, top to bottom. */
+  /**
+   * Each Media path that takes the Title's Kind, top to bottom. The last is one of them only
+   * by its Tags.
+   */
   steps: PlacementStep[];
 };
 
@@ -605,7 +608,7 @@ export type Change = {
 /** A field a save changed, with its value before and after; null where it was or is unset. */
 export type ChangedValue = {
   from: unknown;
-  /** Dotted, whole: `default_for_films`, `engine.languages`. */
+  /** Dotted, whole: `media_paths`, `engine.languages`. */
   key: string;
   /** A Secret field: `from` and `to` are null, and only the change is told. */
   secret?: boolean;
@@ -2701,7 +2704,7 @@ export type MediaFileId = string;
 /** Where a Title's files go, and why. */
 export type MediaPathChoice = {
   /**
-   * Every Media path with a rule the Title matches, in order. A person may pick any of them
+   * Every Media path whose Tags the Title has, in order. A person may pick any of them
    * at title_create.
    */
   matches: MediaPathId[];
@@ -2709,8 +2712,8 @@ export type MediaPathChoice = {
   /** The Media path's absolute path. */
   path: string;
   reason: MediaPathReason;
-  /** The placement rule that chose it; null unless `reason` is `rule`. */
-  rule: PlacementRule | null;
+  /** The Tags that chose it; null unless `reason` is `rule`. */
+  tags: Tag[] | null;
 };
 
 /** One Media path's films and episodes. */
@@ -2779,13 +2782,12 @@ export type MediaPathStatus = {
    * until the copy check has an answer.
    */
   copies: boolean;
-  /**
-   * The Kinds it is the default for: where a Title no rule takes goes. Empty while either
-   * default is missing.
-   */
+  /** The Kinds it is the last to take: a Title no other takes goes here. */
   default_for: Kind[];
   /** Where qBittorrent saves its downloads, as Config gives it; absent when none is its own. */
   download_folder?: string | null;
+  /** Whether new films go here, as Config gives it. */
+  films: boolean;
   /**
    * Room left on its filesystem ([`crate::gauges::Space`]), read on each call. Absent when
    * the folder cannot be read or does not answer in 2 s.
@@ -2797,8 +2799,6 @@ export type MediaPathStatus = {
   last_scan?: LastScan | null;
   media_path_id: MediaPathId;
   path: string;
-  /** Which Titles go here, as Config gives them. */
-  placement: PlacementRule[];
   /**
    * What placing a file here can do, found by trying each method once with a small file
    * at startup and after a Config change. Placement does not read it: it tries again for each
@@ -2815,13 +2815,14 @@ export type MediaPathStatus = {
    * Bowerbird's own folders, which placements refuse too.
    */
   refused?: ScanRefusal | null;
-  /**
-   * What a save without it would refuse, each default it was given to the first Media path
-   * left; empty when it can be removed. Not the scan's `refused`.
-   */
+  /** What a save without it would refuse; empty when it can be removed. Not the scan's `refused`. */
   remove_refused: string[];
   /** A scan of it runs now; `last_scan` is the one before. */
   scanning: boolean;
+  /** Whether new shows go here, as Config gives it. */
+  shows: boolean;
+  /** Which of them go here, by their Tags, as Config gives them. */
+  tags: Tag[][];
   /** Its filesystem's size; absent with `free`. */
   total?: Size | null;
 };
@@ -3082,7 +3083,7 @@ export type PlacementRule = {
   /**
    * The Title must have all these Tags.
    * 
-   * If none, every film, or every show: this Media path is that Kind's default.
+   * If none, every film, or every show.
    */
   tags?: Tag[];
 };
@@ -3090,7 +3091,7 @@ export type PlacementRule = {
 /** One Media path tried for a Title, and what it found. */
 export type PlacementStep = {
   media_path_id: MediaPathId;
-  /** `takes`: the Tags of the rule it matched. `lacks`: its rules' Tags the Title lacks. */
+  /** `takes`: those it matched. `lacks`: its Tags the Title lacks. */
   tags: Tag[];
   verdict: PlacementVerdict;
 };

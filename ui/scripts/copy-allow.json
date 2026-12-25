@@ -1,5 +1,10 @@
 [
   {
+    "file": "src/hints.ts",
+    "text": "A film or show goes to the first Media path in this order whose Tags it has. The last one for films and the last one for shows take the rest: Any.",
+    "reason": "The one place that says how the order of the Media paths decides, and what Any means."
+  },
+  {
     "file": "src/words.ts",
     "text": "Select different Release",
     "reason": "Says exactly what the choice does."
@@ -152,11 +157,6 @@
   {
     "file": "src/hard-errors.tsx",
     "text": "No Tracker is turned on, so nothing can be searched",
-    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
-  },
-  {
-    "file": "src/hard-errors.tsx",
-    "text": "No Media path is the default",
     "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
   },
   {

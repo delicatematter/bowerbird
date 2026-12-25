@@ -1,6 +1,6 @@
 // What setup read from Radarr and Sonarr, kept while the page is open, and the Media paths it fills in.
 import type { Given, Source } from "./compare-connection";
-import { defaultKey } from "./placement-rules.ts";
+import { RULE_KINDS, kindSwitched, takes, withEveryKind } from "./placement-rules.ts";
 import type { DownloadFolderListOutput, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, UnseenFolder } from "./types";
 import { SCANNED_LABEL, typedName, wholeCountOf, wholeNumber } from "./words.ts";
 
@@ -101,7 +101,7 @@ export type RootFolder = { source: Source; kind: Kind; path: string; titles: num
 
 /**
  * The Library with each root folder a Media path: the one it goes to already, else a new one at its own path. A kind
- * with no default gets the Media path most of its Titles are in, else the first. `filled`: some are new, for a person to
+ * no Media path takes goes to the one most of its Titles are in, else the first. `filled`: some are new, for a person to
  * confirm. Once a source's folders were confirmed, one left out stays out. `downloads` fills in each `download_folder`
  * not set.
  */
@@ -123,9 +123,14 @@ export function libraryFilled({ found, folders }: Pick<Arr, "found" | "folders">
   const paths = withDownloads([...has, ...added], roots, downloads);
   if (added.length === 0) return paths.every((one, at) => one === has[at]) ? { item, roots, filled: false } : { item: { ...item, media_paths: paths }, roots, filled: true };
   const most = (kind: Kind) => roots.filter((one) => one.kind === kind).sort((a, b) => b.titles - a.titles)[0]?.id;
-  const usual = (kind: Kind) => saved.find((one) => one.id === item[defaultKey(kind)])?.id ?? most(kind) ?? [...saved, ...added][0]?.id;
-  const defaults = Object.fromEntries((["film", "show"] as const).map((kind) => [defaultKey(kind), usual(kind)]));
-  return { item: { ...item, media_paths: paths, ...defaults }, roots, filled: true };
+  // The others wait for a person to say what they take.
+  const none = RULE_KINDS.filter((kind) => !paths.some((one) => takes(one, kind)));
+  const usual = (kind: Kind) => most(kind) ?? paths[0]?.id;
+  const given = paths.map((one) => {
+    const own = none.filter((kind) => usual(kind) === one.id);
+    return own.length === 0 ? one : own.reduce((to, kind) => kindSwitched(to, kind, true), one);
+  });
+  return { item: { ...item, media_paths: given.length === 1 ? given.map(withEveryKind) : given }, roots, filled: true };
 }
 
 /** Each Media path with a `download_folder`: the one the apps with a root folder there use, else the default. Where two use different ones, it is the person's to pick. */

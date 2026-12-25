@@ -111,7 +111,7 @@ mod tests {
     }
 
     fn library(media_paths: &[Value]) -> Value {
-        json!({"media_paths": media_paths, "default_for_films": "films"})
+        json!({"media_paths": media_paths, "watched": true})
     }
 
     /// `[films, shows, kids]`, each in its own folder.

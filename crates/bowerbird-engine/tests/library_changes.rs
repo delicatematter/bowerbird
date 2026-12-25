@@ -11,7 +11,7 @@ use std::time::Duration;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{LibraryId, MediaPathId};
 use bowerbird_core::plugin::{Container, ContainerReader, ReadFailure};
-use bowerbird_core::{Kind, Library, Mode, Nudge, PartState, PlacementRule, Tag};
+use bowerbird_core::{Library, Mode, Nudge, PartState, Tag};
 use bowerbird_engine::Plugins;
 use bowerbird_library::{LibraryConfig, LibraryScanInput};
 use common::{World, library};
@@ -127,23 +127,19 @@ async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() 
     assert_eq!(next_scanned(&mut nudges).await, "shows", "added");
     assert_eq!(world.placer.probed(), [films.clone(), shows.clone()]);
 
-    // The rules change in the save that adds a path, whose scan tells they were seen.
+    // The Tags change in the save that adds a path, whose scan tells they were seen.
     let three = library(&[
         ("films", films.clone()),
         ("shows", shows.clone()),
         ("more", more.clone()),
     ]);
     let ruled = changed(&three, |library| {
-        library.media_paths[1].placement = vec![PlacementRule {
-            kind: Kind::Show,
-            tags: vec![Tag::new("anime").unwrap()],
-        }];
-        library.default_for_films = Some(MediaPathId::new("films"));
-        library.default_for_shows = Some(MediaPathId::new("shows"));
+        library.media_paths[1].shows = true;
+        library.media_paths[1].tags = vec![vec![Tag::new("anime").unwrap()]];
         library.media_paths.reverse();
     });
     config.send_replace(ruled.clone());
-    assert_eq!(next_scanned(&mut nudges).await, "more", "added, new rules");
+    assert_eq!(next_scanned(&mut nudges).await, "more", "added, new Tags");
     config.send_replace(changed(&ruled, |library| {
         library.media_paths[1].path = moved.clone();
     }));

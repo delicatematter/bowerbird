@@ -160,8 +160,8 @@ async fn one_show_refresh_is_one_relay_call_where_the_relay_serves_its_own_paths
     let shows = dir.path().join("shows");
     std::fs::create_dir_all(&shows).expect("folder");
     let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
-        {"id": "shows", "path": shows, "placement": [{"kind": "show"}]},
-    ], "default_for_films": "shows", "default_for_shows": "shows"}});
+        {"id": "shows", "path": shows, "shows": true},
+    ]}});
     save(&app, json!({"config": [library]})).await;
     save(&app, through(&relay)).await;
 

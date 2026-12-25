@@ -28,7 +28,7 @@ export function downloadsAsked(folder: string, check: Check | undefined, copied:
   const asked = folderAsked(folder, check, false);
   if (typeof asked !== "object" || !asked.ok) return asked;
   if (copied === undefined) return "asking";
-  return copied ? { ok: false, reason: WILL_BE_COPIED } : asked;
+  return copied ? { ok: true, attention: WILL_BE_COPIED } : asked;
 }
 
 /** A folder said to be one of Radarr's or Sonarr's. `refused`: Next's answer was no. A cross has no reason: the field says it (rule 60). */

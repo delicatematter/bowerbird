@@ -12,11 +12,11 @@ use std::collections::BTreeSet;
 use std::ops::Deref;
 use std::sync::Arc;
 
+use bowerbird_core::Tag;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{IndexerProtocol, ShowStatus, TitleMetadata};
 use bowerbird_core::{ErrorKind, Mode, OperationError, PartState, WarningKind};
-use bowerbird_core::{Kind, PlacementRule, Tag};
 use bowerbird_library::LibraryConfig;
 use bowerbird_wants::want;
 use common::{Rig, World, levels, now};
@@ -77,18 +77,14 @@ impl Page {
             ]
         });
         world.mode = mode;
-        // `shows` is the default, and `archive` takes a show tagged keepsakes.
-        let paths = ["shows", "archive"].map(|id| (id, world.path(id)));
+        // `archive` takes a show tagged keepsakes, and `shows` the rest.
+        let paths = ["archive", "shows"].map(|id| (id, world.path(id)));
         let mut items = (*common::library(&paths)).clone();
         for library in items.values_mut() {
-            library.media_paths[0].placement = Vec::new();
-            library.media_paths[1].placement = vec![PlacementRule {
-                kind: Kind::Show,
-                tags: Tag::new("keepsakes").into_iter().collect(),
-            }];
-            let shows = Some(MediaPathId::new("shows"));
-            library.default_for_films.clone_from(&shows);
-            library.default_for_shows = shows;
+            library.media_paths[0].films = false;
+            library.media_paths[0].tags = vec![Tag::new("keepsakes").into_iter().collect()];
+            library.media_paths[1].films = true;
+            library.media_paths[1].shows = true;
         }
         world.library_config = LibraryConfig::new(watch::channel(Arc::new(items)).1);
         let tracker = FakeFeed::new(false);

@@ -677,11 +677,11 @@ export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: strin
 }
 
 /** A row for something that is no setting: its plain name, a hint by id if it has one, and its value, read-only (rule 5). `code`: named as a key. `changed`: marked as a setting's edit is. */
-export function PlainRow({ name, tip, code = false, changed = false, children, ...data }: { name: string; tip?: string; code?: boolean; changed?: boolean; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+export function PlainRow({ name, tip, fill, code = false, changed = false, children, ...data }: { name: string; tip?: string; fill?: Record<string, string>; code?: boolean; changed?: boolean; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
   return (
     <div className={`field${changed ? " changed" : ""}`} {...data}>
       <FieldKey plain={!code} name={name}>
-        <Help tip={tip} about={name} />
+        <Help tip={tip} fill={fill} about={name} />
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">{children}</div>

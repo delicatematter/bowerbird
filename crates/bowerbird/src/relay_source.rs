@@ -551,8 +551,8 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_own_key() {
     let films = dir.path().join("films");
     std::fs::create_dir_all(&films).expect("folder");
     let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
-        {"id": "films", "path": films, "placement": [{"kind": "film"}]},
-    ], "default_for_films": "films", "default_for_shows": "films"}});
+        {"id": "films", "path": films, "films": true},
+    ]}});
     save(&app, json!({"config": [library]})).await;
 
     save(

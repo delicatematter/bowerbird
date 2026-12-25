@@ -1,19 +1,17 @@
-// Setup's Media paths step: the board of Settings > Storage, with the root folders of Radarr and Sonarr filled in, and Next.
+// Setup's Media paths step: the table of Settings > Storage, with the root folders of Radarr and Sonarr filled in, and Next.
 import { useState, type ReactNode } from "react";
-import { ErrorBox, KindMark, Loading, PathName, useLibraryConfig } from "../common";
-import { DraftProvider, FieldError } from "../fields";
-import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
-import { overlapOf } from "../folder-mark";
+import { ErrorBox, Loading, useLibraryConfig } from "../common";
+import { DraftProvider } from "../fields";
+import { useFolderCheck } from "../folder-check";
+import { folderAsked, overlapOf } from "../folder-mark";
 import { folderTaken, pathsNow } from "../onboarding";
 import { PageHead } from "../page-head";
 import { lacking, libraryChanges } from "../placement-rules";
 import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
-import { entriesOf, foldersConfirmed, libraryFilled, type Arr, type RootFolder } from "../setup-arr";
+import { entriesOf, foldersConfirmed, libraryFilled, type Arr } from "../setup-arr";
 import { StepButtons, useStepNext } from "../step-buttons";
 import type { DownloadFolderListOutput, SaveFieldError } from "../types";
-import { LACKS, wholeCountOf } from "../words";
-import { ARR_SOURCES } from "./ImportStep";
-import { ItemErrors, MediaPaths, useDownloadFolders, type SaidOfPath } from "./SettingsBlocks";
+import { ItemErrors, MediaPaths, errorsAt, useDownloadFolders, type SaidOfPath } from "./SettingsBlocks";
 
 type Props = {
   arr: Arr;
@@ -39,17 +37,6 @@ export function MediaPathsStep(props: Props) {
   );
 }
 
-/** What Radarr or Sonarr has in a root folder, and its path there where it is another than here. */
-function Theirs({ root, folder }: { root: RootFolder; folder: string }) {
-  return (
-    <span className="kind media-holds">
-      <KindMark kind={root.kind} decorative />
-      {ARR_SOURCES.find(({ source }) => source === root.source)?.name}
-      {folderOf(root.path) !== folder && <PathName path={root.path} />} · {wholeCountOf(root.titles, root.kind)}
-    </span>
-  );
-}
-
 /** What is filled in is saved by Next, and so is each change to it. With nothing filled in, each change saves at once, as in Settings. */
 function Paths({ arr, saved, downloads, asked, onSaved, onNext, onRemoved, skip }: Props & { saved: unknown; downloads?: DownloadFolderListOutput; /** A download client is set. */ asked: boolean }) {
   const kept = (saved ?? {}) as Record<string, unknown>;
@@ -65,19 +52,16 @@ function Paths({ arr, saved, downloads, asked, onSaved, onNext, onRemoved, skip 
   const lacks = new Map((Array.isArray(item.media_paths) ? item.media_paths : []).map((one) => [one?.id, lacking(item, one ?? {}, asked)]));
   const held = edited || filled ? { item, from: filledIn, onChange: (now: Record<string, unknown>) => (setRefused([]), setEdited(now)) } : undefined;
   const changed = libraryChanges(filledIn, item).count;
-  const errorsOf = (id: string) => refused.filter((error) => error.field === `media_paths.${id}` || error.field.startsWith(`media_paths.${id}.`));
-  const placed = new Set(ids.flatMap(errorsOf));
+  const placed = new Set(ids.flatMap((id) => refused.filter((error) => errorsAt([error], id).length > 0)));
   const said = (id: string): SaidOfPath => {
     const path = paths.find((one) => one.id === id)?.path;
     if (path === undefined) return {};
-    const theirs = roots.filter((root) => root.id === id);
     const overlap = overlapOf(checks[path], false);
-    const errors = [...new Set([...(overlap ? [overlap] : []), ...(lacks.get(id) ?? []).map((key) => LACKS[key]), ...errorsOf(id).map((error) => error.message)])];
+    const asked = folderAsked(path, checks[path], false);
     return {
       copies: copiesInto(path),
-      state: <FolderMark folder={path} check={checks[path]} saved={false} />,
-      theirs: theirs.length > 0 ? theirs.map((root) => <Theirs key={`${root.source} ${root.path}`} root={root} folder={path} />) : undefined,
-      refused: errors.length > 0 ? errors.map((error) => <FieldError key={error}>{error}</FieldError>) : undefined,
+      failed: typeof asked === "object" && !asked.ok ? asked.reason : undefined,
+      refused: [...(overlap ? [{ key: "path", why: overlap }] : []), ...errorsAt(refused, id)],
     };
   };
   const now = pathsNow(paths.map((one) => checks[one.path]));

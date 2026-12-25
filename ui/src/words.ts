@@ -165,16 +165,6 @@ export const FOLDERS_TO_CONFIRM = "Folders to confirm";
 
 export const STEP_MARK_WORDS = { done: "Done", skipped: SKIPPED_LABEL } as const;
 
-/** A Kind's Default card: what no card above it takes. */
-export const everyOther = (kind: string) => `Every other ${kind}`;
-
-/** A Media path with no rule that is no default: it takes nothing new until it is put to use for a Kind. */
-export const UNSORTED_LABEL = "Media placement not configured";
-
-/** Explain on Settings > Storage: its button, open and shut, and its columns. */
-export const EXPLAIN_LABEL = "Explain";
-export const EXPLAIN_COLUMNS = { title: "Title", rule: "Rule", media_path: "Media path" } as const;
-
 /** Every confirm's safe choice. */
 export const KEEP_LABEL = "Keep";
 
@@ -1403,21 +1393,14 @@ export const FOLDER_REASON = {
   save_path_unknown: "qBittorrent did not say where downloads go",
 } as const;
 
-/** The cross of a download folder whose files cannot share their space with the download. */
+/** The attention mark of a download folder whose files cannot share their space with the download. */
 export const WILL_BE_COPIED = "Files will be copied and take their space twice.";
 
-/** Under the Media paths, naming those. */
-export const copiedInto = (ids: string[]) => `Copied, taking space twice: ${ids.join(", ")}`;
+/** A Media path whose files are copied from its download folder, in Settings > Storage, setup and its Warning. */
+export const FILES_COPIED = "Files take space twice";
 
 /** A save of qBittorrent's settings that could not learn where it saves. */
 export const saveUnchecked = (why: string) => `Saved. qBittorrent did not say where it saves downloads: ${why}`;
-
-/** 1st, 2nd, 3rd, 4th, 11th, 21st. */
-export function ordinal(n: number): string {
-  const teen = n % 100 >= 11 && n % 100 <= 13;
-  const suffix = teen ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
-  return `${n}${suffix}`;
-}
 
 /** The only download client (BEHAVIORS 10.3). */
 export const DOWNLOAD_CLIENT_NAME = "qBittorrent";
@@ -1526,8 +1509,8 @@ export const passwordMismatch = (password: string, again: string) => (again !== 
 /** What an empty field that must be filled says, on every form. */
 export const REQUIRED = "Required";
 
-/** Why setup's Next waits for a Media path, by the key it lacks. */
-export const LACKS = { download_folder: "Needs a download folder", placement: "Needs a Tag" };
+/** What a Media path still needs, by what it lacks. Setup's Next waits for it. */
+export const LACKS = { download_folder: REQUIRED, kind: "films, shows or both", tags: "at least one Tag" };
 
 /** The one mark beside a Field's key. An environment or flag Origin pins its key, so it reads Pinned. */
 export type FieldMark = "File" | "Pinned";
@@ -1833,6 +1816,8 @@ export const A_NUMBER = "A number, at least 0";
 /** A Check or save that failed, and a Check that passed. */
 export const TEST_FAILED = "Failed";
 export const TEST_PASSED = "Passed";
+/** A Check that passed, with something to know. */
+export const ATTENTION_LABEL = "Attention";
 
 /** Bowerbird calls it: unset, ignored, off, sign_in_held and paused it does not. */
 export const trackerOn = (state: TrackerState) => !["unset", "ignored", "off", "sign_in_held", "paused"].includes(state);

@@ -28,7 +28,7 @@ const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; to: string
     to: "/settings/trackers",
     fix: "Trackers",
   },
-  media_path_defaults: { broken: "No Media path is the default", to: "/settings/storage", fix: "Media paths" },
+  media_path_defaults: { broken: "No Media path takes films or shows", to: "/settings/storage", fix: "Media paths" },
 };
 
 /** The client's own state, as its Settings page says it. */
@@ -56,7 +56,7 @@ function hardErrorWords({ kind, warning_ids, missing, client, trackers }: HardEr
   const { broken, unset } = HARD_ERROR[kind as StateKind];
   if (client) return CLIENT_BANNER[client];
   if (trackers) return TRACKERS_BANNER[trackers];
-  if (missing.length > 0) return `${broken} for ${listWords(missing.map(kindsWord), "or")}, so they have nowhere to go`;
+  if (missing.length > 0) return `No Media path takes ${listWords(missing.map(kindsWord), "or")}, so they have nowhere to go`;
   return warning_ids.length === 0 && unset ? unset : broken;
 }
 

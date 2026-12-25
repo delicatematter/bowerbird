@@ -196,7 +196,7 @@ pub struct ConfigChange {
 /// A field a save changed, with its value before and after; null where it was or is unset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ChangedValue {
-    /// Dotted, whole: `default_for_films`, `engine.languages`.
+    /// Dotted, whole: `media_paths`, `engine.languages`.
     pub key: String,
     pub from: serde_json::Value,
     pub to: serde_json::Value,

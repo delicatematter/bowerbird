@@ -46,8 +46,8 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
     let shows = dir.path().join("shows");
     std::fs::create_dir_all(&shows).expect("folder");
     let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
-        {"id": "shows", "path": shows, "placement": [{"kind": "show"}]},
-    ], "default_for_films": "shows", "default_for_shows": "shows"}});
+        {"id": "shows", "path": shows, "shows": true},
+    ]}});
     let keyed = json!({"config": [library], "secrets": {"tvdb.api_key": KEY},
         "values": {"tvdb.api_key": "tvdb.api_key", "metadata.shows": "tvdb"}});
     let saved = ok(&app, "settings_save", keyed).await;

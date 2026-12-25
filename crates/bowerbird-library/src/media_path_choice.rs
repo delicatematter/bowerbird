@@ -1,13 +1,11 @@
 //! Which Media path a Title's files go to: the one already holding them, the one picked, the
-//! first in order with a placement rule the Title matches, else its Kind's default.
+//! first in order that takes its Kind and whose Tags it has, else the last that takes its Kind.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{
-    Kind, Library, MediaPath, PlacementRule, SaveItems, Tag, Title, ValidationError,
-};
+use bowerbird_core::{Kind, Library, MediaPath, SaveItems, Tag, Title, ValidationError};
 pub use bowerbird_wants::want::TitleMediaPaths;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -21,9 +19,9 @@ pub struct MediaPathChoice {
     /// The Media path's absolute path.
     pub path: PathBuf,
     pub reason: MediaPathReason,
-    /// The placement rule that chose it; null unless `reason` is `rule`.
-    pub rule: Option<PlacementRule>,
-    /// Every Media path with a rule the Title matches, in order. A person may pick any of them
+    /// The Tags that chose it; null unless `reason` is `rule`.
+    pub tags: Option<Vec<Tag>>,
+    /// Every Media path whose Tags the Title has, in order. A person may pick any of them
     /// at title_create.
     pub matches: Vec<MediaPathId>,
 }
@@ -34,10 +32,9 @@ bowerbird_core::text_enum! {
         AlreadyThere = "already_there",
         /// Picked at title_create.
         Picked = "picked",
-        /// The first Media path with a placement rule the Title matches.
+        /// The first Media path that takes the Title's Kind and whose Tags it has.
         Rule = "rule",
-        /// No rule takes the Title: its Kind's default, `default_for_films` or
-        /// `default_for_shows`.
+        /// No Media path's Tags take the Title: the last Media path that takes its Kind.
         Default = "default",
     }
 }
@@ -61,20 +58,16 @@ pub fn validate_library(
 /// Library from loading nor blocks an edit to the rest. A read-only folder saves: that is a
 /// Warning. Blocks on file I/O.
 ///
-/// It refuses one new or changed that takes neither films nor shows, by a rule or as a default. One
-/// that only lost a default to another is left be.
-///
-/// It also refuses Media paths without both defaults. Only a save checks that, so a
-/// `library.yaml` written before them still loads.
+/// It refuses one new or changed that takes neither films nor shows, one that takes a Kind with no
+/// Tag above the last one that does, and Media paths of which none takes films, or shows. Only a
+/// save checks that, so a `library.yaml` without them still loads.
 pub fn library_on_save(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
     let mut errors = unreadable_folders(library, before);
     if !library.media_paths.is_empty() {
-        errors.extend(missing_defaults(library, before));
+        errors.extend(missing_defaults(library));
     }
-    // Until both defaults are set, which one takes a kind is not known.
-    if library.missing_defaults().is_empty() {
-        errors.extend(takes_nothing(library, before));
-    }
+    errors.extend(takes_nothing(library, before));
+    errors.extend(untagged(library));
     errors
 }
 
@@ -82,12 +75,29 @@ fn takes_nothing(library: &Library, before: Option<&Library>) -> Vec<ValidationE
     (library.media_paths.iter())
         .filter(|media_path| {
             before.and_then(|before| before.media_path(&media_path.id)) != Some(media_path)
-                && media_path.placement.is_empty()
-                && library.defaults_of(&media_path.id).is_empty()
+                && !media_path.films
+                && !media_path.shows
         })
         .map(|media_path| {
-            let field = format!("media_paths.{}.placement", media_path.id);
-            ValidationError::new(field, "at least one Tag for films or shows")
+            let field = format!("media_paths.{}.films", media_path.id);
+            ValidationError::new(field, "films or shows")
+        })
+        .collect()
+}
+
+/// Such a Media path leaves nothing for those below it.
+fn untagged(library: &Library) -> Vec<ValidationError> {
+    (library.media_paths.iter())
+        .filter(|media_path| media_path.tags.is_empty())
+        .filter_map(|media_path| {
+            let kind = [Kind::Film, Kind::Show].into_iter().find(|kind| {
+                media_path.takes(*kind) && library.default_for(*kind) != Some(&media_path.id)
+            })?;
+            let why = format!("at least one Tag: it is not the last that takes {kind}s");
+            Some(ValidationError::new(
+                format!("media_paths.{}.tags", media_path.id),
+                why,
+            ))
         })
         .collect()
 }
@@ -111,25 +121,9 @@ fn unreadable_folders(library: &Library, before: Option<&Library>) -> Vec<Valida
         .collect()
 }
 
-/// A default a save drops with its Media path is named, so a person sees which one it was.
-fn missing_defaults(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
-    let kept_before = |id: &&MediaPathId| before.is_some_and(|b| b.media_path(id).is_some());
-    library
-        .missing_defaults()
-        .into_iter()
-        .map(|kind| {
-            let (field, set) = match kind {
-                Kind::Film => ("default_for_films", &library.default_for_films),
-                Kind::Show => ("default_for_shows", &library.default_for_shows),
-            };
-            let name = format!("the default for {kind}s");
-            let message = match set.as_ref() {
-                None => format!("pick {name}"),
-                Some(id) if kept_before(&id) => format!("cannot remove `{id}`: it is {name}"),
-                Some(_) => format!("{name} is not a Media path"),
-            };
-            ValidationError::new(field, message)
-        })
+fn missing_defaults(library: &Library) -> Vec<ValidationError> {
+    (library.missing_defaults().into_iter())
+        .map(|kind| ValidationError::new("media_paths", format!("no Media path takes {kind}s")))
         .collect()
 }
 
@@ -146,7 +140,7 @@ pub fn unreadable(path: &Path) -> Option<&'static str> {
 
 /// A Title with files in a Media path stays there, so a show never splits across Media paths
 /// when its Tags, the rules or their order change. A Media path no longer in Config is passed
-/// over. `None` only while a default is missing: no Media path takes the Title.
+/// over. `None` only while no Media path takes its Kind.
 pub fn choose(
     library: &Library,
     title: &Title,
@@ -155,7 +149,7 @@ pub fn choose(
     let mut ruled = library
         .media_paths
         .iter()
-        .filter_map(|media_path| Some((&media_path.id, media_path.rule_for(title)?)));
+        .filter_map(|media_path| Some((&media_path.id, library.tags_for(media_path, title)?)));
     let first = ruled.next();
     let matches: Vec<MediaPathId> = first
         .iter()
@@ -163,12 +157,12 @@ pub fn choose(
         .chain(ruled.map(|(id, _)| id.clone()))
         .collect();
     let known = |id: &Option<MediaPathId>| id.clone().filter(|id| library.media_path(id).is_some());
-    let (media_path_id, reason, rule) = if let Some(current) = known(&placed.current) {
+    let (media_path_id, reason, tags) = if let Some(current) = known(&placed.current) {
         (current, MediaPathReason::AlreadyThere, None)
     } else if let Some(picked) = known(&placed.picked) {
         (picked, MediaPathReason::Picked, None)
-    } else if let Some((id, rule)) = first {
-        (id.clone(), MediaPathReason::Rule, Some(rule.clone()))
+    } else if let Some((id, tags)) = first {
+        (id.clone(), MediaPathReason::Rule, Some(tags.to_vec()))
     } else {
         let id = library.default_for(title.kind)?;
         (id.clone(), MediaPathReason::Default, None)
@@ -180,7 +174,7 @@ pub fn choose(
             .unwrap_or_default(),
         media_path_id,
         reason,
-        rule,
+        tags,
         matches,
     })
 }
@@ -189,9 +183,10 @@ pub fn choose(
 /// for it step by step, as Move to's By rules reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ByRules {
-    /// Each Media path with a placement rule for the Title's Kind, top to bottom.
+    /// Each Media path that takes the Title's Kind, top to bottom. The last is one of them only
+    /// by its Tags.
     pub steps: Vec<PlacementStep>,
-    /// Its Kind's default, tried last; null while a default is missing.
+    /// The last Media path that takes its Kind, for what no Tags take; null when none does.
     pub default: Option<PlacementStep>,
     /// Where the Title lands and by what; null when none takes it.
     pub lands: Option<Landing>,
@@ -205,7 +200,7 @@ pub struct ByRules {
 pub struct PlacementStep {
     pub media_path_id: MediaPathId,
     pub verdict: PlacementVerdict,
-    /// `takes`: the Tags of the rule it matched. `lacks`: its rules' Tags the Title lacks.
+    /// `takes`: those it matched. `lacks`: its Tags the Title lacks.
     pub tags: Vec<Tag>,
 }
 
@@ -218,43 +213,42 @@ pub struct Landing {
 
 bowerbird_core::text_enum! {
     pub enum LandsBy ("lands by") {
-        /// A rule with Tags the Title has.
+        /// Tags the Title has.
         Tag = "tag",
-        /// An untagged rule for its Kind, in a Library still missing a default.
+        /// Its Kind, with no Tags asked for, above the last Media path that takes it.
         Kind = "kind",
-        /// Its Kind's default.
+        /// The last Media path that takes its Kind.
         Default = "default",
     }
 }
 
 bowerbird_core::text_enum! {
     pub enum PlacementVerdict ("placement verdict") {
-        /// It takes the Title: a rule the Title matches, or, for the default, no rule above did.
+        /// It takes the Title: by its Tags, or, for the default, as none above did.
         Takes = "takes",
-        /// No rule of it matches: the Title lacks `tags`.
+        /// The Title lacks `tags`.
         Lacks = "lacks",
         /// A step above took the Title.
         NotReached = "not_reached",
     }
 }
 
-/// [`ByRules`] for `title`: each Media path's [`MediaPath::rule_for`] in order, then
+/// [`ByRules`] for `title`: each Media path's [`Library::tags_for`] in order, then
 /// [`Library::default_for`], as [`choose`] reads them.
 pub fn by_rules(library: &Library, title: &Title) -> ByRules {
-    let mut taken: Option<(&MediaPath, &PlacementRule)> = None;
+    let mut taken: Option<(&MediaPath, &[Tag])> = None;
     let mut steps = Vec::new();
+    let fallback = library.default_for(title.kind);
     let of_kind = |media_path: &&MediaPath| {
-        media_path
-            .placement
-            .iter()
-            .any(|rule| rule.kind == title.kind)
+        media_path.takes(title.kind)
+            && !(media_path.tags.is_empty() && fallback == Some(&media_path.id))
     };
     for media_path in library.media_paths.iter().filter(of_kind) {
-        let (verdict, tags) = match (taken, media_path.rule_for(title)) {
+        let (verdict, tags) = match (taken, library.tags_for(media_path, title)) {
             (Some(_), _) => (PlacementVerdict::NotReached, Vec::new()),
-            (None, Some(rule)) => {
-                taken = Some((media_path, rule));
-                (PlacementVerdict::Takes, rule.tags.clone())
+            (None, Some(tags)) => {
+                taken = Some((media_path, tags));
+                (PlacementVerdict::Takes, tags.to_vec())
             }
             (None, None) => (PlacementVerdict::Lacks, lacking(media_path, title)),
         };
@@ -264,7 +258,6 @@ pub fn by_rules(library: &Library, title: &Title) -> ByRules {
             tags,
         });
     }
-    let fallback = library.default_for(title.kind);
     let default = fallback.map(|id| PlacementStep {
         media_path_id: id.clone(),
         verdict: if taken.is_some() {
@@ -275,7 +268,7 @@ pub fn by_rules(library: &Library, title: &Title) -> ByRules {
         tags: Vec::new(),
     });
     let lands = match taken {
-        Some((media_path, rule)) if rule.tags.is_empty() => Some((media_path, LandsBy::Kind)),
+        Some((media_path, [])) => Some((media_path, LandsBy::Kind)),
         Some((media_path, _)) => Some((media_path, LandsBy::Tag)),
         None => fallback
             .and_then(|id| library.media_path(id))
@@ -296,8 +289,8 @@ pub fn by_rules(library: &Library, title: &Title) -> ByRules {
     }
 }
 
-/// Where to suggest moving a Title whose files are in `current`: the Media path whose rule its
-/// Tags match, when that is another one. Its Kind's default is no suggestion: files a scan found
+/// Where to suggest moving a Title whose files are in `current`: the Media path whose Tags it
+/// has, when that is another one. Its Kind's default is no suggestion: files a scan found
 /// may be anywhere.
 pub fn suggested(
     library: &Library,
@@ -309,15 +302,10 @@ pub fn suggested(
     (lands.by == LandsBy::Tag && lands.media_path_id != *current).then_some(lands.media_path_id)
 }
 
-/// The Tags of `media_path`'s rules for the Title's Kind that it lacks, each once.
+/// The Tags of `media_path` the Title lacks, each once.
 fn lacking(media_path: &MediaPath, title: &Title) -> Vec<Tag> {
     let mut lacks: Vec<Tag> = Vec::new();
-    let wanted = media_path
-        .placement
-        .iter()
-        .filter(|rule| rule.kind == title.kind)
-        .flat_map(|rule| &rule.tags);
-    for tag in wanted {
+    for tag in media_path.tags.iter().flatten() {
         if !title.tags.contains(tag) && !lacks.contains(tag) {
             lacks.push(tag.clone());
         }
@@ -344,7 +332,7 @@ pub fn listed_under(
 }
 
 /// The Media paths a person may pick for `title` at title_create, in the order offered: `choice`'s,
-/// its other matches, the rest in order. One whose every rule names the other Kind is left out.
+/// its other matches, the rest in order. One that takes only the other Kind is left out.
 /// Only `choice`'s when the files are already there.
 pub fn offered(
     library: &Library,
@@ -366,7 +354,7 @@ pub fn offered(
         let Some(media_path) = library.media_path(id) else {
             continue;
         };
-        let other_kind = library.takes_only(media_path, !title.kind.is_show());
+        let other_kind = media_path.takes_only(!title.kind.is_show());
         if offered.contains(id) || (other_kind && Some(id) != chosen) {
             continue;
         }
@@ -378,44 +366,23 @@ pub fn offered(
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::TitleId;
-    use bowerbird_core::{Kind, Tag};
 
     use super::*;
 
-    fn rule(kind: Kind, tags: &[&str]) -> PlacementRule {
-        PlacementRule {
-            kind,
-            tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
-        }
+    fn tags(tags: &[&str]) -> Vec<Tag> {
+        tags.iter().filter_map(|tag| Tag::new(tag)).collect()
     }
 
-    /// Four Media paths, plus a catch-all for films.
+    /// Three Media paths that ask for Tags, then the last for shows and the last for films.
     fn library() -> Library {
         serde_saphyr::from_str(
             "
 media_paths:
-  - id: comedy-horror
-    path: /comedy-horror
-    placement:
-      - {kind: film, tags: [comedy, horror]}
-  - id: standup
-    path: /standup
-    placement:
-      - {kind: film, tags: [standup]}
-      - {kind: film, tags: [comedy, special]}
-  - id: anime
-    path: /anime
-    placement:
-      - {kind: show, tags: [anime]}
-      - {kind: show, tags: [animation]}
-  - id: series
-    path: /series
-    placement:
-      - {kind: show}
-  - id: movies
-    path: /movies
-    placement:
-      - {kind: film}
+  - {id: comedy-horror, path: /comedy-horror, films: true, tags: [[comedy, horror]]}
+  - {id: standup, path: /standup, films: true, tags: [[standup], [comedy, special]]}
+  - {id: anime, path: /anime, shows: true, tags: [[anime], [animation]]}
+  - {id: series, path: /series, shows: true}
+  - {id: movies, path: /movies, films: true}
 ",
         )
         .unwrap()
@@ -438,8 +405,8 @@ media_paths:
 
     /// Worked cases, one per row.
     #[test]
-    fn a_title_goes_to_the_first_media_path_with_a_rule_it_matches() {
-        use MediaPathReason::{AlreadyThere, Picked, Rule};
+    fn a_title_goes_to_the_first_media_path_whose_tags_it_has() {
+        use MediaPathReason::{AlreadyThere, Default, Picked, Rule};
         let film = Kind::Film;
         let show = Kind::Show;
         let none = placed(None, None);
@@ -450,7 +417,7 @@ media_paths:
             TitleMediaPaths,
             &'a str,
             MediaPathReason,
-            Option<PlacementRule>,
+            Option<Vec<Tag>>,
         );
         let cases: Vec<Case> = vec![
             (
@@ -460,7 +427,7 @@ media_paths:
                 none.clone(),
                 "standup",
                 Rule,
-                Some(rule(film, &["standup"])),
+                Some(tags(&["standup"])),
             ),
             (
                 "a comedy horror",
@@ -469,7 +436,7 @@ media_paths:
                 none.clone(),
                 "comedy-horror",
                 Rule,
-                Some(rule(film, &["comedy", "horror"])),
+                Some(tags(&["comedy", "horror"])),
             ),
             (
                 "a stand-up special tagged horror",
@@ -478,7 +445,7 @@ media_paths:
                 none.clone(),
                 "comedy-horror",
                 Rule,
-                Some(rule(film, &["comedy", "horror"])),
+                Some(tags(&["comedy", "horror"])),
             ),
             (
                 "a comedy special a person tagged special",
@@ -487,7 +454,7 @@ media_paths:
                 none.clone(),
                 "standup",
                 Rule,
-                Some(rule(film, &["comedy", "special"])),
+                Some(tags(&["comedy", "special"])),
             ),
             (
                 "an anime",
@@ -496,7 +463,7 @@ media_paths:
                 none.clone(),
                 "anime",
                 Rule,
-                Some(rule(show, &["anime"])),
+                Some(tags(&["anime"])),
             ),
             (
                 "a cartoon",
@@ -505,7 +472,7 @@ media_paths:
                 none.clone(),
                 "anime",
                 Rule,
-                Some(rule(show, &["animation"])),
+                Some(tags(&["animation"])),
             ),
             (
                 "a plain show",
@@ -513,8 +480,8 @@ media_paths:
                 &["show", "drama"],
                 none.clone(),
                 "series",
-                Rule,
-                Some(rule(show, &[])),
+                Default,
+                None,
             ),
             (
                 "a plain film",
@@ -522,8 +489,8 @@ media_paths:
                 &["film", "drama"],
                 none.clone(),
                 "movies",
-                Rule,
-                Some(rule(film, &[])),
+                Default,
+                None,
             ),
             (
                 "a film with files in movies, later tagged standup",
@@ -558,14 +525,14 @@ media_paths:
                 &["film"],
                 placed(Some("gone"), Some("gone")),
                 "movies",
-                Rule,
-                Some(rule(film, &[])),
+                Default,
+                None,
             ),
         ];
-        for (case, kind, tags, placed, media_path, reason, decided) in cases {
-            let chosen = choose(&library(), &title(kind, tags), &placed).expect(case);
+        for (case, kind, held, placed, media_path, reason, decided) in cases {
+            let chosen = choose(&library(), &title(kind, held), &placed).expect(case);
             assert_eq!(
-                (chosen.media_path_id.as_str(), chosen.reason, chosen.rule),
+                (chosen.media_path_id.as_str(), chosen.reason, chosen.tags),
                 (media_path, reason, decided),
                 "{case}"
             );
@@ -582,7 +549,7 @@ media_paths:
         )
         .expect("taken");
         let ids: Vec<&str> = both.matches.iter().map(MediaPathId::as_str).collect();
-        assert_eq!(ids, ["comedy-horror", "standup", "movies"]);
+        assert_eq!(ids, ["comedy-horror", "standup"]);
     }
 
     #[test]
@@ -594,29 +561,53 @@ media_paths:
         assert_eq!(chosen.media_path_id.as_str(), "standup");
     }
 
+    /// A last one with Tags takes by them in its turn, then the rest.
     #[test]
-    fn a_title_no_rule_takes_has_no_media_path() {
+    fn the_last_media_path_of_a_kind_takes_what_no_tags_do() {
         let mut library = library();
-        library
-            .media_paths
-            .retain(|media_path| media_path.id.as_str() != "movies");
+        library.media_paths.pop();
+        let choice = |library: &Library, title: &Title| {
+            choose(library, title, &TitleMediaPaths::default())
+                .map(|choice| (choice.media_path_id.as_str().to_owned(), choice.reason))
+        };
+        let standup = |reason| Some(("standup".to_owned(), reason));
         let plain = title(Kind::Film, &["film", "drama"]);
-        assert_eq!(choose(&library, &plain, &TitleMediaPaths::default()), None);
-        let picked = choose(&library, &plain, &placed(None, Some("standup"))).expect("picked");
+        assert_eq!(choice(&library, &plain), standup(MediaPathReason::Default));
+        let special = title(Kind::Film, &["film", "standup"]);
+        assert_eq!(choice(&library, &special), standup(MediaPathReason::Rule));
+
+        library.media_paths.retain(|one| !one.takes(Kind::Film));
+        assert_eq!(choice(&library, &plain), None, "none takes films");
+        let picked = choose(&library, &plain, &placed(None, Some("anime"))).expect("picked");
         assert_eq!(picked.reason, MediaPathReason::Picked);
         assert_eq!(none_takes(&plain), "no Media path takes Inside");
+    }
+
+    /// As a `library.yaml` written by hand may say, which no save takes.
+    #[test]
+    fn a_media_path_with_no_tags_above_the_last_of_its_kind_takes_every_title_of_it() {
+        let mut library = library();
+        library.media_paths.rotate_right(1);
+        let special = title(Kind::Film, &["film", "standup"]);
+        let chosen = choose(&library, &special, &TitleMediaPaths::default()).expect("taken");
+        assert_eq!(
+            (chosen.media_path_id.as_str(), chosen.reason),
+            ("movies", MediaPathReason::Rule)
+        );
+        let refused = library_on_save(&library, Some(&library));
+        assert!(
+            refused
+                .iter()
+                .any(|error| error.field == "media_paths.movies.tags"),
+            "{refused:?}"
+        );
     }
 
     /// By rules lands where a new Title goes, and a card it misses names only the Tags
     /// the Title lacks.
     #[test]
     fn by_rules_lands_where_choose_puts_a_new_title() {
-        let mut library = library();
-        library.default_for_films = Some(MediaPathId::new("movies"));
-        library.default_for_shows = Some(MediaPathId::new("series"));
-        for media_path in &mut library.media_paths[3..] {
-            media_path.placement.clear();
-        }
+        let library = library();
         let none = TitleMediaPaths::default();
         for (kind, tags, by) in [
             (Kind::Film, &["standup"][..], LandsBy::Tag),
@@ -643,13 +634,13 @@ media_paths:
             assert_eq!(traced.lands, Some(landing), "{kind} {tags:?}");
         }
         let mut tagged = library.clone();
-        tagged.media_paths[4].placement = vec![rule(Kind::Film, &["film"])];
+        tagged.media_paths[4].tags = vec![tags(&["film"])];
         let untagged = by_rules(&tagged, &title(Kind::Film, &["film"]));
         let ends = untagged
             .steps
             .last()
             .map(|step| step.media_path_id.as_str());
-        assert_eq!(ends, Some("movies"), "a tagged default stays a step");
+        assert_eq!(ends, Some("movies"), "the last one is a step by its Tags");
         assert_eq!(untagged.lands.map(|landing| landing.by), Some(LandsBy::Tag));
         let comedy = by_rules(&library, &title(Kind::Film, &["comedy"]));
         let lacks: Vec<(&str, Vec<&str>)> = comedy
@@ -683,7 +674,7 @@ media_paths:
         let special = title(Kind::Film, &["film", "standup", "comedy"]);
         assert_eq!(
             offered(&special, TitleMediaPaths::default()),
-            ["standup", "movies", "comedy-horror"],
+            ["standup", "comedy-horror", "movies"],
             "no show's Media path for a film"
         );
         let show = title(Kind::Show, &["anime", "show"]);
@@ -696,41 +687,5 @@ media_paths:
             ["series"],
             "files already there leave no choice"
         );
-    }
-
-    /// Settings > Storage's Explain draws `placement-example.json`: each Title lands
-    /// where the picture says, by the real choice.
-    #[test]
-    fn the_explain_example_lands_where_it_is_drawn() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../ui/src/placement-example.json");
-        let example: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let library: Library = serde_json::from_value(example["library"].clone()).unwrap();
-        let titles = example["titles"].as_array().unwrap();
-        assert_eq!(titles.len(), 4);
-        for drawn in titles {
-            let kind: Kind = serde_json::from_value(drawn["kind"].clone()).unwrap();
-            let tags: Vec<&str> = drawn["tags"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|tag| tag.as_str().unwrap())
-                .collect();
-            let mut title = title(kind, &tags);
-            title.name = drawn["name"].as_str().unwrap().into();
-            title.year = drawn["year"].as_u64().map(|year| year.try_into().unwrap());
-            let by = by_rules(&library, &title);
-            let lands = by.lands.unwrap().media_path_id;
-            assert_eq!(lands.as_str(), drawn["media_path"], "{}", title.name);
-            let chosen = choose(&library, &title, &placed(None, None)).unwrap();
-            assert_eq!(chosen.media_path_id, lands, "{}", title.name);
-            assert_eq!(
-                by.folder.unwrap().to_str(),
-                drawn["folder"].as_str(),
-                "{}",
-                title.name
-            );
-        }
     }
 }

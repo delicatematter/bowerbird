@@ -246,8 +246,7 @@ mod tests {
         let films = dir.join("films");
         std::fs::create_dir_all(&films).expect("films folder");
         let library = json!({"kind": "library", "id": "library", "item": {
-            "media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}],
-            "default_for_films": "films", "default_for_shows": "films"}});
+            "media_paths": [{"id": "films", "path": films, "films": true}]}});
         let secrets = json!({"tracker.ok.username": "x", "tracker.ok.password": "x"});
         let setup = json!({"config": [library, tracker(0), mine(&["1080p"])], "secrets": secrets});
         let saved = call(&app, "settings_save", setup).await;

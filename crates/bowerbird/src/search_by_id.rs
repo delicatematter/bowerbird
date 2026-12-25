@@ -87,8 +87,8 @@ async fn a_title_bowerbird_has_is_found_by_any_of_its_ids_with_no_call() {
     let films = dir.path().join("films");
     std::fs::create_dir_all(&films).expect("folder");
     let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
-        {"id": "films", "path": films, "placement": [{"kind": "film"}]},
-    ], "default_for_films": "films", "default_for_shows": "films"}});
+        {"id": "films", "path": films, "films": true},
+    ]}});
     save(&app, json!({"config": [library]})).await;
     save(&app, own_keys()).await;
     let looked = ok(
@@ -215,8 +215,8 @@ async fn a_held_show_is_found_by_its_slug_with_one_call() {
     let shows = dir.path().join("shows");
     std::fs::create_dir_all(&shows).expect("folder");
     let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
-        {"id": "shows", "path": shows, "placement": [{"kind": "show"}]},
-    ], "default_for_films": "shows", "default_for_shows": "shows"}});
+        {"id": "shows", "path": shows, "shows": true},
+    ]}});
     save(&app, json!({"config": [library]})).await;
     save(&app, own_keys()).await;
     let looked = ok(

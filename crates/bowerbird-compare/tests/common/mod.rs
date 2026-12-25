@@ -20,8 +20,8 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::Store;
 use bowerbird_core::{
-    CallContext, Caller, Event, EventBus, ExternalIds, Kind, Library, MediaPath, Mode,
-    PlacementRule, Quality, Registry, Scope, date,
+    CallContext, Caller, Event, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, Quality,
+    Registry, Scope, date,
 };
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, ScheduleSettings};
 use bowerbird_http::HttpClient;
@@ -421,19 +421,15 @@ fn library(media_path: Option<PathBuf>) -> Arc<BTreeMap<LibraryId, Library>> {
     let Some(path) = media_path else {
         return Arc::new(BTreeMap::new());
     };
-    let every = |kind| PlacementRule {
-        kind,
-        tags: Vec::new(),
-    };
     let library = Library {
         media_paths: vec![MediaPath {
             id: MediaPathId::new("films"),
             path,
             download_folder: None,
-            placement: vec![every(Kind::Film), every(Kind::Show)],
+            films: true,
+            shows: true,
+            tags: Vec::new(),
         }],
-        default_for_films: None,
-        default_for_shows: None,
     };
     Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]))
 }

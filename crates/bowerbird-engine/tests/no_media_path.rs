@@ -1,6 +1,6 @@
 //! A Title no Media path's placement rules take: refused when added, never searched or placed,
 //! and one `no_media_path` Warning for films and one for shows until a rule takes them.
-//! With both defaults set, it goes to its Kind's default instead.
+//! Else it goes to the last Media path that takes its Kind.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -10,10 +10,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
-use bowerbird_core::id::{LibraryId, MediaPathId};
+use bowerbird_core::id::LibraryId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{
-    ErrorKind, Event, Kind, Library, PartState, PlacementRule, Registry, Tag, TagOrigin,
+    ErrorKind, Event, Kind, Library, MediaPath, PartState, Registry, Tag, TagOrigin,
 };
 use bowerbird_core::{Want, WarningKind};
 use bowerbird_library::LibraryConfig;
@@ -23,7 +23,7 @@ use tokio::sync::watch;
 
 type LibrarySender = watch::Sender<Arc<BTreeMap<LibraryId, Library>>>;
 
-/// One Media path, `films`, whose rules take `kinds`; the sender changes them.
+/// One Media path, `films`, that takes `kinds`; the sender changes them.
 fn world_taking(kinds: &[Kind]) -> (World, LibrarySender) {
     let mut world = World::new();
     let (config, receiver) = watch::channel(taking(&world, kinds));
@@ -34,16 +34,19 @@ fn world_taking(kinds: &[Kind]) -> (World, LibrarySender) {
 fn taking(world: &World, kinds: &[Kind]) -> Arc<BTreeMap<LibraryId, Library>> {
     let mut items = (*common::library(&[("films", world.path("films"))])).clone();
     for library in items.values_mut() {
-        library.media_paths[0].placement = kinds.iter().map(|&kind| every(kind)).collect();
+        take(&mut library.media_paths[0], kinds, &[]);
     }
     Arc::new(items)
 }
 
-fn every(kind: Kind) -> PlacementRule {
-    PlacementRule {
-        kind,
-        tags: Vec::new(),
-    }
+/// Each of `tags` is an entry of its own.
+fn take(media_path: &mut MediaPath, kinds: &[Kind], tags: &[&str]) {
+    media_path.films = kinds.contains(&Kind::Film);
+    media_path.shows = kinds.contains(&Kind::Show);
+    media_path.tags = tags
+        .iter()
+        .map(|tag| vec![Tag::new(tag).unwrap()])
+        .collect();
 }
 
 /// [`world_taking`] with a Tracker that finds nothing.
@@ -219,17 +222,15 @@ async fn a_finished_download_no_media_path_takes_reads_no_place_and_can_be_cance
     assert_eq!(rig.client.removed(), [ClientDownloadId::new("fake-1")]);
 }
 
-/// Media paths with their rules, and the two defaults. Each folder is made under the
+/// A Media path's id, the Kinds it takes and its Tags.
+type Taking<'a> = (&'a str, &'a [Kind], &'a [&'a str]);
+
+/// Media paths with what they take. Each folder is made under the
 /// World's temp folder.
-fn defaulting(
-    world: &World,
-    media_paths: &[(&str, &[PlacementRule])],
-    films: &str,
-    shows: &str,
-) -> Arc<BTreeMap<LibraryId, Library>> {
+fn defaulting(world: &World, media_paths: &[Taking]) -> Arc<BTreeMap<LibraryId, Library>> {
     let paths: Vec<(&str, PathBuf)> = media_paths
         .iter()
-        .map(|(id, _)| {
+        .map(|(id, ..)| {
             let path = world.path(id);
             std::fs::create_dir_all(&path).unwrap();
             (*id, path)
@@ -237,11 +238,9 @@ fn defaulting(
         .collect();
     let mut items = (*common::library(&paths)).clone();
     for library in items.values_mut() {
-        for (media_path, (_, rules)) in library.media_paths.iter_mut().zip(media_paths) {
-            media_path.placement = rules.to_vec();
+        for (media_path, (_, kinds, tags)) in library.media_paths.iter_mut().zip(media_paths) {
+            take(media_path, kinds, tags);
         }
-        library.default_for_films = Some(MediaPathId::new(films));
-        library.default_for_shows = Some(MediaPathId::new(shows));
     }
     Arc::new(items)
 }
@@ -269,7 +268,7 @@ fn library_registry(world: &World) -> Registry {
     registry
 }
 
-/// `(media_path_id, reason, rule)` of title_explain_placement's choice for the Title of a Want.
+/// `(media_path_id, reason, tags)` of title_explain_placement's choice for the Title of a Want.
 async fn explained(registry: &Registry, added: &Value) -> (Value, Value, Value) {
     let title_id = &added["title"]["id"];
     let explained = call(
@@ -282,63 +281,54 @@ async fn explained(registry: &Registry, added: &Value) -> (Value, Value, Value) 
     (
         choice["media_path_id"].clone(),
         choice["reason"].clone(),
-        choice["rule"].clone(),
+        choice["tags"].clone(),
     )
 }
 
-/// A film and a show no rule takes go to their Kind's default, one Media path as both too.
+/// A film and a show no rule takes go to the last Media path of their Kind, one for both too.
 #[tokio::test(start_paused = true)]
-async fn a_title_no_rule_takes_goes_to_its_kinds_default() {
-    let anime = PlacementRule {
-        kind: Kind::Show,
-        tags: vec![Tag::new("anime").unwrap()],
-    };
-    let shows_and_films = [("shows", &[every(Kind::Show)][..]), ("films", &[])];
-    let anime_and_media = [("anime", &[anime][..]), ("media", &[])];
+async fn a_title_no_rule_takes_goes_to_the_last_media_path_of_its_kind() {
+    let shows_and_films: [Taking; 2] =
+        [("shows", &[Kind::Show], &[]), ("films", &[Kind::Film], &[])];
+    let anime_and_media: [Taking; 2] = [
+        ("anime", &[Kind::Show], &["anime"]),
+        ("media", &[Kind::Film, Kind::Show], &[]),
+    ];
     let default = |id: &str| (json!(id), json!("default"), Value::Null);
-    for (media_paths, films, shows, kind) in [
-        (&shows_and_films, "films", "shows", "film"),
-        (&anime_and_media, "media", "media", "film"),
-        (&anime_and_media, "media", "media", "show"),
+    for (media_paths, last, kind) in [
+        (&shows_and_films, "films", "film"),
+        (&anime_and_media, "media", "film"),
+        (&anime_and_media, "media", "show"),
     ] {
         let mut world = World::new();
-        let library = defaulting(&world, media_paths, films, shows);
+        let library = defaulting(&world, media_paths);
         world.library_config = LibraryConfig::new(watch::channel(library).1);
         let registry = library_registry(&world);
         let new = json!({"kind": kind, "name": "Paper Lanterns", "tags": ["stand-up"]});
         let added = call(&registry, "title_create", new).await;
         assert_eq!(
             explained(&registry, &added).await,
-            default(films),
-            "{kind} to {films}"
+            default(last),
+            "{kind} to {last}"
         );
     }
 }
 
-/// A Library written before the defaults places as before and warns. Once both are set, the
-/// next pass closes the Warning and searches.
+/// Shows alone are taken, and a film waits. Once a Media path takes films, the next pass closes the
+/// Warning and searches.
 #[tokio::test(start_paused = true)]
-async fn once_both_defaults_are_set_a_film_no_rule_takes_is_searched_and_its_warning_closes() {
+async fn once_a_media_path_takes_films_a_waiting_film_is_searched_and_its_warning_closes() {
     let (rig, tracker, config) = rig_taking(&[Kind::Show]);
     rig.matched_film("Paper Lanterns", 2019, "hd", PartState::Missing, None)
         .await;
     rig.pace(now()).await;
     assert_eq!((tracker.searches(), warned(&rig).await), (0, 1), "none");
 
-    let both = defaulting(&rig, &[("films", &[every(Kind::Show)])], "films", "films");
-    let mut one = (*both).clone();
-    for library in one.values_mut() {
-        library.default_for_shows = None;
-    }
-    config.send_replace(Arc::new(one));
-    rig.pace(now()).await;
-    assert_eq!((tracker.searches(), warned(&rig).await), (0, 1), "one");
-
-    config.send_replace(both);
+    config.send_replace(taking(&rig, &[Kind::Film, Kind::Show]));
     rig.engine.pace_at(now()).await;
-    assert_eq!(warned(&rig).await, 0, "both");
+    assert_eq!(warned(&rig).await, 0, "taken");
     rig.engine.tick().await.unwrap();
-    assert!(tracker.searches() > 0, "both: searched");
+    assert!(tracker.searches() > 0, "searched");
 }
 
 /// Unfinished Onboarding (no Media path, not skipped) has not reached the Media paths: a matched
@@ -359,21 +349,15 @@ async fn no_media_path_waits_for_onboarding_to_end() {
 
 /// By rules' Media paths for films, each asking for one Tag, then the default `films`.
 fn tagged_columns(world: &World) -> Arc<BTreeMap<LibraryId, Library>> {
-    let asking = |tag: &str| PlacementRule {
-        kind: Kind::Film,
-        tags: vec![Tag::new(tag).unwrap()],
-    };
     defaulting(
         world,
         &[
-            ("stand-up", &[asking("stand-up")]),
-            ("documentaries", &[asking("documentary")]),
-            ("films-4k", &[asking("4k")]),
-            ("films", &[]),
-            ("shows", &[every(Kind::Show)]),
+            ("stand-up", &[Kind::Film], &["stand-up"]),
+            ("documentaries", &[Kind::Film], &["documentary"]),
+            ("films-4k", &[Kind::Film], &["4k"]),
+            ("films", &[Kind::Film], &[]),
+            ("shows", &[Kind::Show], &[]),
         ],
-        "films",
-        "shows",
     )
 }
 

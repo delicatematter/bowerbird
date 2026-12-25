@@ -244,7 +244,6 @@ button.remove,
 .warning h2,
 th,
 .organizer-row.head,
-.media-column-head,
 .import-step legend {
   font-family: var(--display);
   font-size: var(--type-base);
@@ -310,14 +309,6 @@ h3,
 .fields dt,
 .facts dt,
 .story h4,
-.media-column-head .muted,
-.media-card .row-actions button,
-.media-default .row-actions button:not(.help-mark),
-.media-default-head,
-.media-holds,
-.media-method,
-.explain-col-head,
-.explain-tags,
 .tooltip,
 .field-group legend .group-name,
 .sign-in-form label,
@@ -354,8 +345,6 @@ textarea,
 .section-title .muted,
 .search-key,
 .file,
-.media-card-line code.path,
-.explain-row code.path,
 .field-key code,
 .field-group legend code,
 .compare-release code,
@@ -464,9 +453,7 @@ textarea {
 .control-small,
 td button,
 td a.button,
-.want-line > button,
-.media-card .row-actions button,
-.media-default .row-actions button:not(.help-mark) {
+.want-line > button {
   min-height: var(--control-s);
   padding: 0 var(--space-5);
 }
@@ -3477,6 +3464,10 @@ table:not(.rows) > tbody > tr:is(.off, .episode-off) .tag:not(.tone-bad) {
 tr.changed > :first-child {
   box-shadow: inset 2px 0 0 var(--pending);
 }
+
+tr.invalid > :first-child {
+  box-shadow: inset 2px 0 0 var(--red);
+}
 @media (max-width: 45rem) {
   /* A stacked row paints its own padding. */
   .stack > tbody > tr {
@@ -3492,7 +3483,12 @@ tr.changed > :first-child {
     box-shadow: inset 2px 0 0 var(--pending);
   }
 
-  .stack:not(.schedules) tr.changed > :first-child {
+  .stack tr.invalid {
+    box-shadow: inset 2px 0 0 var(--red);
+  }
+
+  .stack:not(.schedules) tr.changed > :first-child,
+  .stack tr.invalid > :first-child {
     box-shadow: none;
   }
 }
@@ -3900,310 +3896,80 @@ span.nowrap {
 
 /* ---- Media paths and Unmatched */
 
-/* One column per Kind, from the Kinds list, so a third Kind needs no rule here. Stacked when tight. */
-.media-board {
-  display: grid;
-  grid-template-columns: repeat(var(--kinds), minmax(0, 1fr));
-  /* A column as tall as its cards: a short one leaves no gap above its default. */
-  align-items: start;
-  gap: var(--space-6);
-  margin-bottom: var(--space-6);
-}
-
-@media (max-width: 40rem) {
-  .media-board {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.media-column,
-.media-tray {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-5);
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: 0 0 0 1px var(--line-faint);
-}
-
-.media-tray,
-.media-copies {
-  margin-bottom: var(--space-6);
-}
-
-.media-column-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-6);
-  margin: 0 var(--space-2) var(--space-1);
-  color: var(--ink);
-  font-weight: 600;
-  line-height: normal;
-}
-
-.media-column-head .muted {
-  font-weight: 400;
-}
-
-.media-cards {
-  display: grid;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.media-card,
-.media-default {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-2) var(--space-5);
-  padding: var(--space-3) var(--space-5) var(--space-3) var(--space-3);
-  border-radius: var(--radius);
-  background: var(--sunken);
-  box-shadow: 0 0 0 1px var(--line);
-}
-
-.media-card[data-opens]:hover {
-  background: var(--row-hover);
-}
-
-.media-tray .media-card {
-  grid-template-columns: minmax(0, 1fr) auto;
-  padding-left: var(--space-5);
-}
-
-/* The Default ends its column, set apart as its floor. */
-.media-default {
-  grid-template-columns: minmax(0, 1fr);
-  margin-top: auto;
-  padding: var(--space-4) var(--space-5);
-  background: var(--raised);
-  box-shadow:
-    0 0 0 1px var(--line-hover),
-    inset 0 2px 0 var(--line-bright);
-}
-
-/* A refused Default: the error's own line, as a refused field's. */
-.media-default.invalid {
-  box-shadow:
-    0 0 0 1px var(--red),
-    inset 0 2px 0 var(--line-bright);
-}
-
-.media-card > .move {
-  grid-row: span 2;
-}
-
-.media-card-sub {
-  grid-column: 2 / -1;
-}
-
-.media-tray .media-card-sub {
-  grid-column: 1 / -1;
-}
-
-.media-card-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-  min-width: 0;
-}
-
-.media-card-line code.path {
-  color: var(--dim);
-}
-
-.media-card .row-actions,
-.media-default .row-actions {
-  display: flex;
-  gap: var(--space-3);
-  margin-left: auto;
-  white-space: nowrap;
-}
-
-/* Five controls leave no room for the name beside them. */
-@media (max-width: 40rem) {
-  .media-tray .media-card {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .media-tray .row-actions {
-    flex-wrap: wrap;
-    gap: var(--space-3) var(--space-4);
-    margin-left: 0;
-  }
-
-  .media-tray .row-actions > * {
-    margin-left: 0;
-  }
-}
-
-.media-default-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  color: var(--faint);
-  font-weight: 500;
-}
-
-.media-method {
-  color: var(--dim);
-}
-
-/* A source's own path in it may be long. */
-.media-holds {
-  flex-wrap: wrap;
-  white-space: normal;
-}
-
-/* Explain: one fixed example, three columns joined by lines; rows of one height so the lines meet them. */
-.explain-picture {
-  --explain-step: 56px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px minmax(0, 1fr) 72px minmax(0, 1.2fr);
-  grid-template-rows: auto calc(var(--rows) * var(--explain-step));
-  gap: var(--space-4) 0;
-}
-
-.explain-col-head {
-  color: var(--faint);
-  font-weight: 500;
-}
-
-.explain-col {
-  display: grid;
-  grid-template-rows: repeat(var(--rows), var(--explain-step));
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.explain-row {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-1);
-  min-width: 0;
-  padding: 0 var(--space-5);
-  border-left: 2px solid transparent;
-  color: var(--dim);
-}
-
-.explain-row.lit {
-  border-left-color: var(--beam);
-  color: var(--ink);
-}
-
-.explain-title-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.explain-tags,
-.explain-row code.path {
-  overflow: hidden;
-  color: var(--faint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.explain-lines {
-  width: 100%;
-  height: 100%;
-}
-
-.explain-lines line {
-  stroke: var(--line);
-  stroke-width: 1.5;
-}
-
-.explain-lines line.lit {
-  stroke: var(--beam);
-}
-
-/* Three narrow columns: a rule or a name takes up to three lines, in rows tall enough for them. */
-@media (max-width: 40rem) {
-  .explain-picture {
-    --explain-step: 88px;
-    grid-template-columns: minmax(0, 1.2fr) var(--space-6) minmax(0, 1fr) var(--space-6) minmax(0, 0.9fr);
-  }
-
-  .explain-row {
-    padding: 0 0 0 var(--space-2);
-  }
-
-  .explain-title-line {
-    display: block;
-    white-space: normal;
-  }
-
-  .explain-title-line > :first-child {
-    margin-right: var(--space-3);
-  }
-}
-
-.media-tags {
-  flex-wrap: nowrap;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.media-tags {
+/* Two marks wide, so every name starts on one line whichever Kinds a row takes. */
+.media-kinds {
   display: inline-flex;
+  gap: var(--space-2);
+  width: calc(26px + var(--space-2));
+  margin-right: var(--space-4);
+  vertical-align: -1px;
+}
+
+.media-order,
+.media-paths code.path {
+  color: var(--dim);
+}
+
+.media-line {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
 }
 
-.media-tags .tag {
-  min-height: var(--control-xs);
-  padding: 0 var(--space-4);
-  overflow-wrap: normal;
-  white-space: nowrap;
+.media-line .tag {
+  max-width: 100%;
 }
 
-.media-card .move button.link {
+.media-line .kind {
+  color: inherit;
+}
+
+.media-paths .move button.link {
   width: 24px;
 }
 
-.media-default-picks {
-  display: grid;
-  gap: var(--space-1);
-  justify-items: start;
-}
+@media (max-width: 45rem) {
+  /* The name and its buttons on one line, and the rest below, clear of the number. */
+  .media-paths > tbody > tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-5);
+  }
 
-.media-default-pick {
-  display: grid;
-  grid-template-columns: 16px auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-4);
-  width: 100%;
-  min-height: var(--control-s);
-  padding: 0 var(--space-4);
-  border: 0;
-  background: none;
-  text-align: left;
-}
+  .media-paths.in-order > tbody > tr {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+  }
 
-button.media-default-pick .radio {
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--line-bright);
-  border-radius: var(--radius-round);
-}
+  .media-paths > tbody > tr > td {
+    display: block;
+    padding: 0;
+  }
 
-button.media-default-pick[aria-pressed="true"] .radio {
-  border-color: var(--selected);
-  box-shadow: inset 0 0 0 3px var(--raised), inset 0 0 0 8px var(--selected);
+  .media-paths > tbody > tr > td:empty {
+    display: none;
+  }
+
+  .media-paths > tbody > tr > :is(.media-order, .media-name, .row-actions) {
+    grid-row: 1;
+    align-self: center;
+    padding-top: 0;
+  }
+
+  .media-paths > tbody > tr > td:not(.media-order, .media-name, .row-actions) {
+    grid-column: 1 / -1;
+  }
+
+  .media-paths.in-order > tbody > tr > td:not(.media-order, .media-name, .row-actions) {
+    grid-column: 2 / -1;
+  }
+
+  .media-folder .media-line::before {
+    content: attr(data-label);
+    color: var(--faint);
+    font-size: var(--type-s);
+  }
 }
 
 /* `PathName` wraps only at its <wbr>s; `anywhere` let the column shrink to a letter. A folder name wider
@@ -4267,11 +4033,11 @@ td .download {
   gap: var(--space-3);
 }
 
-.field[data-key^="placement."] .tag {
+.dialog .field[data-key="tags"] .tag {
   min-height: var(--control-s);
 }
 
-.field[data-key^="placement."] .tag-add input {
+.dialog .field[data-key="tags"] .tag-add input {
   width: var(--text-box);
   max-width: 100%;
   min-height: var(--control-s);
@@ -4283,18 +4049,12 @@ td .download {
   gap: var(--space-3) var(--space-9);
 }
 
-/* Room for the widest key a switch may open, Shows placement, so no value moves (rule 34). */
-.dialog .field[data-key="use_for"] .field-key {
-  min-width: 174px;
-}
-
 /* Switches are lower than a box, so a refusal under them leaves the key level with them. */
 .field[data-key="use_for"]:has(> .field-value > .field-error) .field-key {
   padding-top: 3px;
 }
 
-.use-for .kind,
-.field[data-key^="placement."] .field-key .kind {
+.use-for .kind {
   color: var(--ink);
 }
 
@@ -8859,7 +8619,7 @@ button.bin-button:active {
   align-items: center;
   gap: var(--space-5);
 }
-.paths-step > :is(section:not(.media-tray), .error-box) {
+.paths-step > :is(section, .error-box) {
   margin-top: var(--space-7);
 }
 .import-band > .organizer-count {

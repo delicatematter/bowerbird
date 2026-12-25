@@ -419,7 +419,7 @@ impl LibraryScan {
         for media_path in media_paths {
             let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
-                shows_only: library.takes_only(media_path, true),
+                shows_only: media_path.takes_only(true),
                 confirm_gone,
                 by: by.clone(),
             };
@@ -3027,7 +3027,7 @@ mod tests {
     use bowerbird_core::plugin::{
         Container, PartMetadata, Picture, ReleaseDates, TitleMetadata, Unchecked,
     };
-    use bowerbird_core::{EventBus, Kind, PartNumber, PartState, PlacementRule, Scope, Tag};
+    use bowerbird_core::{EventBus, Kind, PartNumber, PartState, Scope, Tag};
     use bowerbird_core::{ExternalIds, FileNumbering};
     use bowerbird_wants::want::{self, NewWant};
 
@@ -4548,24 +4548,24 @@ mod tests {
         scanner_placing(store, &media_paths, reader)
     }
 
-    /// As [`scanner`], each Media path with its placement rules.
+    /// As [`scanner`], each Media path with the Kinds it takes.
     fn scanner_placing(
         store: &Store,
-        media_paths: &[(&str, PathBuf, Vec<PlacementRule>)],
+        media_paths: &[(&str, PathBuf, Vec<Kind>)],
         reader: impl ContainerReader + 'static,
     ) -> LibraryScan {
         let library = Library {
             media_paths: media_paths
                 .iter()
-                .map(|(id, path, placement)| MediaPath {
+                .map(|(id, path, kinds)| MediaPath {
                     id: MediaPathId::new(*id),
                     path: path.clone(),
                     download_folder: None,
-                    placement: placement.clone(),
+                    films: kinds.contains(&Kind::Film),
+                    shows: kinds.contains(&Kind::Show),
+                    tags: Vec::new(),
                 })
                 .collect(),
-            default_for_films: None,
-            default_for_shows: None,
         };
         scanner_of(store, library, reader)
     }
@@ -4590,16 +4590,12 @@ mod tests {
     #[tokio::test]
     async fn a_loose_video_in_a_shows_media_path_is_outside_a_show_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let rule = |kind| PlacementRule {
-            kind,
-            tags: Vec::new(),
-        };
         let mut media_paths = Vec::new();
         for (id, kind) in [("shows", Kind::Show), ("films", Kind::Film)] {
             let path = dir.path().join(id);
             touch(&path, "misc/clip.mkv", 2000);
             touch(&path, "clip.mkv", 2000);
-            media_paths.push((id, path, vec![rule(kind)]));
+            media_paths.push((id, path, vec![kind]));
         }
         let store = store_in(dir.path());
         let scanned = scanner_placing(&store, &media_paths, Tagged(BTreeMap::new()))
@@ -4629,10 +4625,6 @@ mod tests {
     #[tokio::test]
     async fn a_named_or_tagged_film_in_a_shows_media_path_is_outside_a_show_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let rule = |kind| PlacementRule {
-            kind,
-            tags: Vec::new(),
-        };
         let mut media_paths = Vec::new();
         for (id, kind) in [("shows", Kind::Show), ("films", Kind::Film)] {
             let path = dir.path().join(id);
@@ -4647,7 +4639,7 @@ mod tests {
             .unwrap();
             let show = format!("Made Up {id}/Season 01/Made Up {id} S01E01.mkv");
             touch(&path, &show, 2000);
-            media_paths.push((id, path, vec![rule(kind)]));
+            media_paths.push((id, path, vec![kind]));
         }
         let reader = Tagged(BTreeMap::from([(
             "tagged.mkv",
@@ -4718,13 +4710,10 @@ mod tests {
                 id: id.clone(),
                 path,
                 download_folder: None,
-                placement: vec![PlacementRule {
-                    kind: Kind::Show,
-                    tags: Vec::new(),
-                }],
+                films: true,
+                shows: true,
+                tags: Vec::new(),
             }],
-            default_for_films: Some(id.clone()),
-            default_for_shows: Some(id.clone()),
         };
         let store = store_in(dir.path());
         let scanned = scanner_of(&store, library, Tagged(BTreeMap::new()))
@@ -6311,10 +6300,6 @@ mod tests {
         use bowerbird_core::{CallContext, Caller};
 
         let dir = tempfile::tempdir().unwrap();
-        let anime_rule = || PlacementRule {
-            kind: Kind::Show,
-            tags: vec![Tag::new("anime").unwrap()],
-        };
         let mut media_paths = Vec::new();
         for id in ["anime", "media"] {
             let path = dir.path().join(id);
@@ -6323,15 +6308,13 @@ mod tests {
                 id: MediaPathId::new(id),
                 path,
                 download_folder: None,
-                placement: vec![anime_rule()],
+                films: id == "media",
+                shows: true,
+                tags: vec![vec![Tag::new("anime").unwrap()]],
             });
         }
         let media = MediaPathId::new("media");
-        let library = Library {
-            media_paths,
-            default_for_films: Some(media.clone()),
-            default_for_shows: Some(media.clone()),
-        };
+        let library = Library { media_paths };
         let store = store_in(dir.path());
         let library_config = scanner_of(&store, library, Tagged(BTreeMap::new())).library_config;
         let wanted = store
@@ -8330,18 +8313,12 @@ mod tests {
             2000,
         );
         let store = store_in(dir.path());
-        let films = || {
-            vec![PlacementRule {
-                kind: Kind::Film,
-                tags: Vec::new(),
-            }]
-        };
         let placing = |second: &str| {
             scanner_placing(
                 &store,
                 &[
-                    ("main", main.clone(), films()),
-                    (second, vault.clone(), films()),
+                    ("main", main.clone(), vec![Kind::Film]),
+                    (second, vault.clone(), vec![Kind::Film]),
                 ],
                 Tagged(BTreeMap::new()),
             )
