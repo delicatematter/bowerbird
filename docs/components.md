@@ -116,7 +116,7 @@ Paths are under `ui/src/`.
 | Two copies | Two files for one film or episode, each with `Keep this` | `FileCopies` from `file-copies.tsx` | as Table; `--pending` on the kept one |
 | Toolbar | Search box, sort, `Filters` | `FilterBar`, `Choice`, `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |
 | Open and close list | A list with a chevron that opens over the page, eight rows then scroll | `TaskBar` from `task-bar.tsx`; `Tasks` is every Task, a tab of Activity | `--chevron` `--row-height` `--line-strong` `--shadow-dialog` `--layer-popover` |
-| What an action will do | Groups, each with its figures, opening to its lines; plain rows for totals | `ActionList` from `action-list.tsx` | `--line-strong` `--line-faint` `--row` `--row-alt` |
+| What an action will do | Groups, each with its figures, opening to its lines; plain rows for totals; a line that will not be done says why | `ActionList` from `action-list.tsx` | `--line-strong` `--line-faint` `--row` `--row-alt` |
 
 ## Titles and names
 
@@ -124,6 +124,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Card | A Title in the Library's or Wants' `.grid`; `want` adds the Want's state and its last and next try | `TitleCard` from `title-card.tsx` | `--radius` `--line-strong` `--stack-plate` `--stack-step` `--ink` `--dim` |
 | Search result | A found Title to pick: poster, name, year, kind | `TitleResult` from `common.tsx` | `--dim` `--raised` |
+| Match | The Titles a typed name finds, to pick a match; for a film, their length against the file's | `useMatchSearch`, `MatchList` from `match-list.tsx` | `--selected` `--dim` |
 | Poster | A Title's cover | `Poster` from `common.tsx` | `--panel` `--radius` `--line-hover` |
 | Kind | Film or show by shape | `KindTag`, `KindMark` from `common.tsx` | `--kind` `--dim` |
 | Names | Never an id on a page | `TrackerName` from `tracker-names.tsx`; `ReleaseName`, `PathName` from `common.tsx` | `--mono` |

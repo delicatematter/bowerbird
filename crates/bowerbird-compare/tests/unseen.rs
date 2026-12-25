@@ -289,7 +289,6 @@ async fn a_confirmed_folder_brings_in_everything_that_was_missing_under_it() {
             "suggested": {
                 "path": world.at(here), "files_found": 2, "files_differ": 0, "refused": null,
             },
-            "typed": null, "left_out": false,
         })
     };
     let films = folder("radarr", "/data/movies", "movies/films");
@@ -544,11 +543,11 @@ async fn an_import_after_setup_asks_about_no_folder() {
     assert_eq!(state["offers"], Value::Null);
 }
 
-/// A restart keeps the wait: the folders, their suggestions, what was answered and what was only
-/// typed. It keeps the download client and Trackers to offer, also from one source alone. The import then goes on without asking Radarr or Sonarr again, and once all of it is
-/// in, no restart runs it again.
+/// A restart keeps the wait: the folders, their suggestions and what was answered. It keeps the download client
+/// and Trackers to offer, also from one source alone. The import then goes on without asking Radarr or Sonarr
+/// again, and once all of it is in, no restart runs it again.
 #[tokio::test]
-async fn a_restart_keeps_what_an_import_waits_for_and_what_was_typed() {
+async fn a_restart_keeps_what_an_import_waits_for() {
     let films = [HEAT, RONIN, ("Up (2009) copy", 8), ("Coco (2017) copy", 9)];
     let shows = [("Andor", 10), ("Severance", 11)];
     let mut world = World::new(&films, &shows).await;
@@ -556,13 +555,12 @@ async fn a_restart_keeps_what_an_import_waits_for_and_what_was_typed() {
     let waits = world.import().await;
     let folders = |state: &Value| -> Vec<Value> {
         let unseen = state["unseen"].as_array().unwrap().iter();
-        unseen
-            .map(|one| json!([one["folder"], one["typed"], one["left_out"]]))
-            .collect()
+        unseen.map(|one| one["folder"].clone()).collect()
     };
-    let untouched = |folder: &str| json!([folder, null, false]);
-    let all = ["/data/copies", "/data/movies", "/data/tv"].map(untouched);
-    assert_eq!(folders(&waits), all);
+    assert_eq!(
+        folders(&waits),
+        ["/data/copies", "/data/movies", "/data/tv"]
+    );
     let offers = json!({
         "qbittorrent": {"url": "http://qbittorrent:8080", "username": "someone", "from": ["radarr"]},
         "prowlarr": null,
@@ -578,31 +576,17 @@ async fn a_restart_keeps_what_an_import_waits_for_and_what_was_typed() {
         (&json!(4), &json!(2))
     );
 
-    // The path is wrong, and only kept.
-    let draft = json!({"draft": true, "folders": [
-        {"source": "radarr", "folder": "/data/copies", "path": "/nowhere"},
-        {"source": "sonarr", "folder": "/data/tv", "path": null},
-    ]});
-    let kept = world.call("import_rescan", draft).await.unwrap();
-    let typed = [
-        json!(["/data/copies", "/nowhere", false]),
-        untouched("/data/movies"),
-        json!(["/data/tv", null, true]),
-    ];
-    assert_eq!(folders(&kept), typed);
-    assert_eq!(folders(&world.restart().await), typed, "typed");
-
     let movies = world.at("movies/films");
     let confirm = json!({"folders": [
         {"source": "radarr", "folder": "/data/movies", "path": movies},
         {"source": "sonarr", "folder": "/data/tv", "path": null},
     ]});
     let state = world.settled("import_rescan", confirm).await;
-    assert_eq!(folders(&state), typed[..1], "two answered");
+    assert_eq!(folders(&state), ["/data/copies"], "two answered");
     let state = world.restart().await;
     assert_eq!(
         (folders(&state), world.titles().await),
-        (typed[..1].to_vec(), 0)
+        (vec![json!("/data/copies")], 0)
     );
 
     let aside = json!({"folders": [{"source": "radarr", "folder": "/data/copies", "path": null}]});

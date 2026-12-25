@@ -11,8 +11,8 @@ A lesson is one line. It guides; it does not bind. The list holds 25. When it is
 
 ## Stored state
 
-- **A stored field keeps its default forever.** Without one, older rows stop reading. Follow [Stored records](rust.md#stored-records), and give every new table or Event kind a row in `kept_state`.
-- **Copy a stored row whole, with `..row.clone()`.** Rebuilt field by field, it drops a field someone else just added.
+- **A stored row keeps every field.** Each has its default forever, or older rows stop reading. Follow [Stored records](rust.md#stored-records), and give every new table or Event kind a row in `kept_state`. Copy a row whole, with `..row.clone()`: rebuilt field by field, it drops a field someone else just added.
+- **An edit stays in the page until it is saved.** Nothing enters the store before it passes its checks, and unfinished text never does.
 
 ## Races and limits
 

@@ -14,7 +14,7 @@ import { inShadow } from "../nav";
 import { ASKED, STEPS, awaitSaved, importDone, importWaits, isPast, markOf, nextStep, reachable, scanDone, skipped, stepAt, stepFailed, stepPath, type Step } from "../onboarding";
 import { PageHead } from "../page-head";
 import { navigate, redirect, useCarried, useLocation } from "../router";
-import { NO_ARR, allScanned, arrInput, carriesArr, connected, foldersPlaced, foldersWithout, goesOnInput, onlyOf, withRead, type Arr } from "../setup-arr";
+import { NO_ARR, allScanned, arrInput, carriesArr, connected, foldersPlaced, foldersWithout, goesOnInput, onlyOf, withRead, type Arr, type UnseenTyped } from "../setup-arr";
 import { SetupSteps, type SetupStep } from "../setup-steps";
 import type { ClientState, ImportGetOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep, OperationError } from "../types";
 import { CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCH_TO_ACTIVE } from "../words";
@@ -41,6 +41,8 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const bringing = useBringIn();
   // The names just saved: the Scan step waits for their scans.
   const [names, setNames] = useState<string[]>([]);
+  // Folders to confirm on Scan, kept while another step is open.
+  const [typed, setTyped] = useState<UnseenTyped>({});
   const ended = state.status === "ready" && !state.value.unfinished;
   // Gone on from here, before the read that says so.
   const [left, setLeft] = useState<ReadonlySet<Step>>(new Set());
@@ -51,7 +53,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   // Read already, and kept over a reload: its folders fill the Media paths in.
   const read = imported.status === "ready" ? (imported.value.waits_for_path && imported.value.found) || undefined : undefined;
   const filled = { ...arr, found: withRead(arr.found, read) };
-  useCarried(carriesArr(arr, !!done.paths || !!read));
+  useCarried(carriesArr(arr, !!done.paths || !!read) || (waits && Object.keys(typed).length > 0));
   const shownStep = useRef<Step>(undefined);
   const step = stepAt(query, done, passed, ended, shownStep.current, popped);
   const title = STEPS.find((one) => one.step === step)?.title ?? "";
@@ -147,6 +149,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
         {step === "scan" && (
           <ScanStep
             names={names}
+            folders={{ typed, onTyped: setTyped }}
             onPlaced={(placed, paths) => setArr((now) => ({ ...now, folders: foldersPlaced(now.folders, placed, paths) }))}
             error={bringing.error}
             onImport={filled.found && (() => bringing.run(filled, !!read))}

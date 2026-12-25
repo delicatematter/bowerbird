@@ -450,6 +450,7 @@ export function Components() {
           <ActionList
             groups={[
               { key: "fill", head: "Fill missing", figures: ["2 downloads", "33GB"], lines: [{ key: "a", name: "Glass Harbour (2018) · S02E01–E08", detail: "24GB" }] },
+              { key: "moves", head: "Moves", figures: ["1"], open: true, lines: [{ key: "b", name: "Glass Harbour (2018)", detail: "shows → anime", refused: "A download is running" }] },
               { key: "storage", head: "Storage change", figures: ["+44GB"] },
             ]}
           />

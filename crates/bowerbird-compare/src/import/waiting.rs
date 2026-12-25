@@ -31,7 +31,6 @@ pub(crate) struct Kept {
     pub sources: Vec<KeptSource>,
     pub profile_id: ProfileId,
     pub by: Option<String>,
-    pub typed: Vec<Typed>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,15 +40,6 @@ pub(crate) struct KeptSource {
     pub profiles: BTreeMap<u64, ProfileMapped>,
     #[serde(default)]
     pub tag_rules: Vec<SourceTagRule>,
-}
-
-/// What a person last typed for a folder. One answered since is seen, so it no longer counts.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct Typed {
-    pub source: ImportSource,
-    pub folder: String,
-    /// None leaves the folder's files out.
-    pub path: Option<String>,
 }
 
 impl Waiting {
@@ -67,20 +57,11 @@ impl Waiting {
         found
     }
 
-    /// The folders not seen, each with what was typed for it.
+    /// The folders not seen.
     pub fn shown(&self) -> Vec<UnseenFolder> {
         let groups = self.looked.groups.iter();
         groups
-            .map(|group| {
-                let mut shown = group.shown(items_of(&self.reads, group.source));
-                let mut typed = self.kept.typed.iter();
-                let typed = typed.find(|t| t.source == shown.source && t.folder == shown.folder);
-                if let Some(typed) = typed {
-                    shown.left_out = typed.path.is_none();
-                    shown.typed.clone_from(&typed.path);
-                }
-                shown
-            })
+            .map(|group| group.shown(items_of(&self.reads, group.source)))
             .collect()
     }
 }
@@ -98,7 +79,10 @@ pub(crate) fn keep(
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     forget(&transaction)?;
-    keep_typed(&transaction, kept)?;
+    transaction.execute(
+        "INSERT INTO import_waiting (id, body) VALUES (1, ?1)",
+        [serde_json::to_string(kept)?],
+    )?;
     {
         let mut insert = transaction.prepare(
             "INSERT INTO import_waiting_item (source, position, body) VALUES (?1, ?2, ?3)",
@@ -133,16 +117,6 @@ pub(crate) fn found(
     source: ImportSource,
 ) -> Result<Option<SourceFound>, StoreError> {
     record::get(connection, "import_found", "source", source.as_str())
-}
-
-/// Keeps all of a run but its items, which never change.
-pub(crate) fn keep_typed(connection: &Connection, kept: &Kept) -> Result<(), StoreError> {
-    connection.execute(
-        "INSERT INTO import_waiting (id, body) VALUES (1, ?1)
-         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
-        [serde_json::to_string(kept)?],
-    )?;
-    Ok(())
 }
 
 type EachItems = Vec<Vec<SourceItem>>;

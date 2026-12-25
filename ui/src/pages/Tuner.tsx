@@ -3,7 +3,7 @@
 // through `release_rank`; nothing is written before Apply.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, call } from "../api";
-import { ErrorBox, ErrorWords, ItemTrouble, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
+import { ErrorBox, ErrorWords, ItemTrouble, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, useSettled, withCode } from "../common";
 import { same } from "../draft";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
 import { refusalsIn, standing } from "../refusals";
@@ -97,9 +97,6 @@ export function Tuner() {
   const band = fieldAt(schema.value.fields.profile ?? [], "tolerance");
   return <Board live={saved} files={files} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} shipped={profiles.value.shipped} />;
 }
-
-/** An edit is ranked once typing stops this long. */
-const EDIT_WAIT_MS = 400;
 
 /** Each Tracker and Profile as Config lists it, one that does not load too. */
 type Files = { trackers: Item[]; profiles: Item[] };
@@ -912,16 +909,6 @@ function MetadataSearch({ onPick }: { onPick: (title: Title) => void }) {
       {unknown !== undefined && <FieldError aside role="alert">{`No Title named "${unknown}"`}</FieldError>}
     </>
   );
-}
-
-/** `value`, once it has stood still for EDIT_WAIT_MS. */
-function useSettled(value: string): string {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), EDIT_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [value]);
-  return settled;
 }
 
 /**

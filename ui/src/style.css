@@ -324,8 +324,6 @@ h3,
 .organizer-picks button.link,
 button.link.organizer-finding-word,
 .organizer-foot,
-.apply-list,
-.apply-list h3,
 .tuner-parts {
   font-family: var(--text);
   font-size: var(--type-s);
@@ -6827,9 +6825,10 @@ td .compare-title .fold {
 }
 
 .action-lines li {
-  display: flex;
+  display: grid;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
   align-items: baseline;
-  gap: var(--space-6);
+  column-gap: var(--space-6);
   padding: var(--space-1) var(--space-6) var(--space-1) calc(var(--space-6) + 5px + var(--space-4));
   background: var(--row);
 }
@@ -6839,15 +6838,18 @@ td .compare-title .fold {
 }
 
 .action-lines li > :first-child {
-  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.action-lines li > :last-child:not(:first-child) {
-  margin-left: auto;
-  min-width: 0;
+.action-lines li > .tone-info {
   text-align: right;
   overflow-wrap: anywhere;
+}
+
+.action-lines li > .action-refused {
+  grid-column: 1 / -1;
 }
 
 /* ---- Switch to Active: a list that scrolls in the room the three choices leave it */
@@ -7646,8 +7648,14 @@ table.file-copies td {
   flex-direction: column;
 }
 
-.dialog:is(.organizer-dialog, .preview-dialog) > .dialog-scroll > :not(.apply-list, .preview-replacements) {
+.dialog:is(.organizer-dialog, .preview-dialog) > .dialog-scroll > :not(.preview-replacements) {
   flex: none;
+}
+
+.dialog.organizer-dialog > .dialog-scroll > .action-list {
+  flex: 0 1 auto;
+  min-height: 72px;
+  overflow-y: auto;
 }
 
 .organizer-dialog {
@@ -7657,41 +7665,6 @@ table.file-copies td {
 .apply-actions {
   display: flex;
   gap: var(--space-4);
-}
-
-.apply-list {
-  min-height: 72px;
-  overflow-y: auto;
-}
-
-.apply-list h3 {
-  margin: var(--space-5) 0 var(--space-1);
-  color: var(--faint);
-}
-
-.apply-list ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.apply-list li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-6);
-  padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--line-faint);
-}
-
-.apply-list li .apply-refused {
-  grid-column: 1 / -1;
-  color: var(--error);
-}
-
-.apply-list li span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ---- Tuner: Settings sections on top, Fitting below; the page scrolls as every Settings page does. */

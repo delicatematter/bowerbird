@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ASKED, STEPS, awaitSaved, canGoOn, closedBySetup, importDone, importGiven, imported, importShare, isConnected, isPast, isStepChange, markOf, modeAfterImport, nextStep, pathsNow, pressNext, reachable, readUntil, scanDone, skipped, stepAt, stepFailed, stepMark, trackersConnected, type Step } from "../src/onboarding.ts";
 
-const unseen = [{ source: "radarr" as const, folder: "/data/movies", titles: 2, files: 2, suggested: null, typed: null, left_out: false }];
+const unseen = [{ source: "radarr" as const, folder: "/data/movies", titles: 2, files: 2, suggested: null }];
 
 const PAGES = ["/", "/wants", "/downloads", "/activity", "/compare", "/settings", "/settings/storage", "/titles/title_1", "/started", "/start/x"];
 const passed = (...steps: Step[]): ReadonlySet<Step> => new Set(steps);

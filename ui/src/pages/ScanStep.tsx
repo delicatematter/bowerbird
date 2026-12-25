@@ -159,6 +159,7 @@ const scanFirst = (media_path_id: string) => call<LibraryScanOutput>("library_sc
  */
 export function ScanStep(props: {
   names: string[];
+  folders: Pick<ComponentProps<typeof UnseenFolders>, "typed" | "onTyped">;
   onPlaced: (placed: Parameters<ComponentProps<typeof UnseenFolders>["onPlaced"]>[0], saved: SavedPath[]) => void;
   error?: OperationError;
   onImport?: () => Promise<void>;
@@ -317,7 +318,7 @@ export function ScanStep(props: {
             )}
           </Paths>
         )}
-        <UnseenFolders unseen={unseen} answer={answer} onChecking={setChecking} onPlaced={placed} />
+        <UnseenFolders unseen={unseen} {...props.folders} answer={answer} onChecking={setChecking} onPlaced={placed} />
         {error && <ErrorBox error={error} />}
         {work.error && <ErrorBox error={work.error} />}
       </div>

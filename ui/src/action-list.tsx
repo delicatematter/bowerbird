@@ -1,7 +1,8 @@
 // What an action will do, before it is done: a row per group with its figures, opening to its lines.
 import type { ReactNode } from "react";
 
-export type ActionLine = { key: string; name: ReactNode; detail?: ReactNode };
+/** `refused`: why this line will not be done. */
+export type ActionLine = { key: string; name: ReactNode; detail?: ReactNode; refused?: string };
 
 /** Without `lines` the row does not open. */
 export type ActionGroup = { key: string; head: ReactNode; figures?: string[]; lines?: ActionLine[]; open?: boolean };
@@ -31,6 +32,7 @@ export function ActionList({ groups }: { groups: ActionGroup[] }) {
                 <li key={line.key}>
                   <span className="type-body tone-primary">{line.name}</span>
                   {line.detail != null && <span className="type-small tone-info">{line.detail}</span>}
+                  {line.refused && <span className="type-small tone-error action-refused">{line.refused}</span>}
                 </li>
               ))}
             </ul>
