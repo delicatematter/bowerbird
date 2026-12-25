@@ -18,16 +18,23 @@ test("a colorless poster gets gray plates", () => {
   }
 });
 
-test("a gray ground does not wash out the poster's own color", () => {
-  // Three quarters gray: with every pixel equal the blue would be a quarter as strong.
-  const { middle } = platesOf(pixels([[128, 128, 128], 75], [[40, 60, 200], 25]));
-  assert.equal(middle, platesOf(pixels([[40, 60, 200], 1])).middle);
+test("a dull ground does not wash out a strong color of its hue", () => {
+  // Three quarters dull blue: with every pixel equal the strong blue would count a quarter.
+  const spread = (hex: string) => Math.max(...channels(hex)) - Math.min(...channels(hex));
+  const { middle } = platesOf(pixels([[116, 120, 134], 75], [[40, 60, 200], 25]));
+  assert.ok(spread(middle) > 0.9 * spread(platesOf(pixels([[40, 60, 200], 1])).middle), middle);
 });
 
 test("a near-black ground counts less than the poster's own color", () => {
   // Four fifths a near-black red, one fifth a dull blue: the blue is the hue.
   const [r, , b] = channels(platesOf(pixels([[0x14, 0x03, 0x03], 80], [[0x3a, 0x4a, 0x6a], 20])).middle);
   assert.ok(b > r, `${r} ${b}`);
+});
+
+test("a poster of two strong colors gets the larger one, not their gray average", () => {
+  const orange: Color = [230, 120, 40];
+  const plates = platesOf(pixels([orange, 60], [[40, 110, 200], 40]));
+  assert.deepEqual(plates, platesOf(pixels([orange, 1])));
 });
 
 test("the back plate is darker than the middle one", () => {
