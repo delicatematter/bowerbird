@@ -36,7 +36,6 @@ import {
   BOWERBIRD,
   CONFIG_ACTION_LABEL,
   HOSTS_ADDED_LABEL,
-  NOT_READ_LABEL,
   FEED_GAP_LABEL,
   failedRunWords,
   feedTroubleWord,
@@ -1164,16 +1163,16 @@ function Feeds() {
                     <QuotaSpent resetsAt={feed.quota_resets_at} />
                   ) : feed.waits_until ? (
                     <Waiting until={feed.waits_until} />
-                  ) : feed.polled_at ? (
-                    <Joined
-                      parts={[
-                        <When at={feed.polled_at} />,
-                        countOf(feed.seen, "new Release"),
-                        `${feed.matched} wanted`,
-                      ]}
-                    />
                   ) : (
-                    NOT_READ_LABEL
+                    feed.polled_at && (
+                      <Joined
+                        parts={[
+                          <When at={feed.polled_at} />,
+                          countOf(feed.seen, "new Release"),
+                          `${feed.matched} wanted`,
+                        ]}
+                      />
+                    )
                   )}
                 </span>
                 {feed.gap_open && (

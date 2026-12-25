@@ -56,6 +56,7 @@ import {
   LACKS,
   SWITCH_TO_ACTIVE,
   NOT_SET,
+  pillClass,
   NOT_VALID_YAML,
   OIDC,
   OIDC_ENABLED,
@@ -391,6 +392,8 @@ export function LetsEncrypt() {
   const on = typeof enabled.value === "boolean" ? enabled.value : wasOn;
   const lock = on || access.read("server.public_url").value ? undefined : tipText("server.lets_encrypt_needs_name");
   const { state, expires_at, reason } = info.value.certificate;
+  // One in use shows only when it ends.
+  const stated = state === "requesting" || state === "failed";
   const own: Access = {
     ...access,
     // An empty email is refused before a save.
@@ -403,10 +406,14 @@ export function LetsEncrypt() {
     <SettingsGroup title="Let's Encrypt">
       <FeatureSwitch field={{ ...enabledField, nullable: false, default: false }} access={own} lock={lock} />
       {on && <FieldEditor field={{ ...emailField, nullable: false, required: true }} access={own} />}
-      {on && (
+      {on && (stated || expires_at) && (
         <PlainRow name="Certificate" data-key="certificate">
-          <span className={state === "failed" ? "pill pill-trouble" : state === "off" ? "pill pill-off" : "pill"}>{CERTIFICATE_WORDS[state]}</span>
-          {expires_at && <When at={expires_at} />}
+          {stated && <span className={pillClass(state === "failed" ? "trouble" : undefined)}>{CERTIFICATE_WORDS[state]}</span>}
+          {expires_at && (
+            <span>
+              Ends <When at={expires_at} />
+            </span>
+          )}
         </PlainRow>
       )}
       {on && reason && <PlainRow name="Reason">{shownError(reason)}</PlainRow>}

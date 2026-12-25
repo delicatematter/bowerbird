@@ -81,7 +81,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code for 8 and 8a: `Help` (`help.tsx`); `HelpMark`, `StateMarks` (`fields.tsx`). Checked: no word of a default or of saving. The rest is not.
 - **29. A column head that needs a word of explanation gets a `?` beside it,** never an underline.
   Code: `Th` (`columns.tsx`), its hint by id in `hints.ts`.
-- **11. A state is one capitalized word in plain text.**
+- **11. A state is one capitalized word in plain text.** The state of a tracker, a connection, the download client, a check or a schedule shows only when a person must act on it or wait for it. One that says all is fine or nothing is set yet (Working, Passes, Active, Never) is left out, and so is one that repeats a switch beside it. A State, Check or Result column is drawn only while some row has a word in it.
   Code: `.pill`, `StatePill` (`common.tsx`), the one component for the state of a film, show, episode, Job or Download; every word and its color in `states.ts`.
 - **76. A field that is checked shows the result as one mark, never as a word.** The mark stands right after the field's button, or after the field when it has none: the spinner while the check runs, a green check when it passed, an amber mark with the reason in its tip when it passed and there is something to know, a red cross with the reason in its tip when it failed. Red means only that the thing cannot be used: a folder whose files are copied is amber. Nothing stands there while the field is empty. The cross is all that is said, also where a missing folder holds Save. Two reasons are text under the field instead (rule 60), and their cross has no tip: an overlap, which names the other folder, and why a folder on setup's Scan is not Radarr's or Sonarr's.
   - A row of the Media paths table has no mark: what is wrong stands there in words (rule 60), in the cell it is about.
@@ -441,7 +441,6 @@ What `design-check` lets through, each with its reason:
 | `count` | `src/film.tsx` `src/library-search.tsx` | How far a run is, in files read or in Titles |
 | `count` | `src/fields.tsx` `src/pages/ImportStep.tsx` | Which row of which list, for a screen reader; it counts no Title |
 | `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
-| `state` | `src/pages/Downloads.tsx` | The download client's state beside its name, in the head of Downloads |
 | `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused Media path |
 | `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |
 | `word` | `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` | The × inside a tag; its label says the word |

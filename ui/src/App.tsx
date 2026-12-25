@@ -130,7 +130,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
         </Link>
         {mode && inShadow(mode) && (
           <span className="pill site-mode">
-            {SHADOW} <Help tip="server.mode" about={SHADOW} />
+            {inSetup ? SHADOW : <Link to={COMPARE_PATH}>{SHADOW}</Link>} <Help tip="server.mode" about={SHADOW} />
           </span>
         )}
         {!inSetup && (

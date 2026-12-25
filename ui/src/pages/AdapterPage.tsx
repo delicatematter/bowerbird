@@ -3,7 +3,7 @@ import { Th } from "../columns";
 import { useState } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
-import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
+import { sourceLine, type CheckResult } from "../adapter-check";
 import { Empty, ErrorBox, Loading, When, toOperationError, useAction, useLoad, type Loaded } from "../common";
 import { NotFound } from "../not-found";
 import { same } from "../draft";
@@ -24,11 +24,12 @@ import type {
   AdapterFixture,
   AdapterFixtureListOutput,
   AdapterId,
+  AdapterProblem,
   ConfigSchemaOutput,
   Field,
   IndexerResponseOutput,
 } from "../types";
-import { ADAPTER_CHECK_WORDS, HOSTS_ADDED, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
+import { ADAPTER_CHECK_FAILS, HOSTS_ADDED, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
 import { ItemErrors, RemovePageItem, useItemAccess } from "./SettingsBlocks";
 import { ADAPTERS_LIST, trackerPage, useConfigList } from "./Trackers";
 
@@ -113,11 +114,7 @@ function AdapterForm({ id }: { id: string }) {
   const written = draft.written.find((w) => w.kind === KIND && w.id === id);
   const head = {
     title: name,
-    summary: (
-      <>
-        <span className={pillClass(result.passes ? undefined : "trouble")}>{adapterCheckWords(result)}</span>
-      </>
-    ),
+    summary: !result.passes && <span className={pillClass("trouble")}>{adapterCheckWords(result)}</span>,
     side: (
       <>
         {adapter.differs_from_shipped && <ButtonSecondary label={`Restore Default ${name}`} ask={restore}>Restore Default</ButtonSecondary>}
@@ -245,6 +242,7 @@ function Fixtures(props: { adapter: AdapterId; fixtures: Loaded<AdapterFixtureLi
   const { fixtures, result } = props;
   if (fixtures.status === "failed") return <ErrorBox error={fixtures.error} />;
   const rows = fixtures.status === "ready" ? fixtures.value.fixtures : [];
+  const failing = rows.some((fixture) => problemOf(result, fixture));
   return (
     <div data-section="fixtures">
       <ListHead title="Fixtures" />
@@ -256,13 +254,13 @@ function Fixtures(props: { adapter: AdapterId; fixtures: Loaded<AdapterFixtureLi
               <th>Name</th>
               <Th tip="column.function">Function</Th>
               <Th tip="column.expects">Expects</Th>
-              <th>Result</th>
+              {failing && <th>Result</th>}
               <th />
             </TableRow>
           </thead>
           <tbody>
             {rows.map((fixture) => (
-              <FixtureRow key={fixture.name} adapter={props.adapter} fixture={fixture} result={result} />
+              <FixtureRow key={fixture.name} adapter={props.adapter} fixture={fixture} problem={problemOf(result, fixture)} failing={failing} />
             ))}
           </tbody>
         </table>
@@ -271,9 +269,10 @@ function Fixtures(props: { adapter: AdapterId; fixtures: Loaded<AdapterFixtureLi
   );
 }
 
-function FixtureRow({ adapter, fixture, result }: { adapter: AdapterId; fixture: AdapterFixture; result: CheckResult }) {
-  const passes = fixturePasses(result, fixture.name);
-  const problem = result.problems.find((p) => p.fixture === fixture.name);
+const problemOf = (result: CheckResult, fixture: AdapterFixture) => result.problems.find((problem) => problem.fixture === fixture.name);
+
+/** `failing`: some fixture fails, so each row keeps the column. */
+function FixtureRow({ adapter, fixture, problem, failing }: { adapter: AdapterId; fixture: AdapterFixture; problem?: AdapterProblem; failing: boolean }) {
   return (
     <TableRow rowStyle="plain" data-fixture={fixture.name}>
       <td className="row-name">
@@ -283,10 +282,12 @@ function FixtureRow({ adapter, fixture, result }: { adapter: AdapterId; fixture:
         <code>{fixture.function}</code>
       </td>
       <td data-label="Expects">{fixtureExpectWords(fixture.expect)}</td>
-      <td data-label="Result">
-        {passes !== undefined && <span className={pillClass(passes ? undefined : "trouble")}>{ADAPTER_CHECK_WORDS[passes ? "passes" : "fails"]}</span>}
-        {problem?.got && <span className="muted"> {problem.got}</span>}
-      </td>
+      {failing && (
+        <td data-label="Result">
+          {problem && <span className={pillClass("trouble")}>{ADAPTER_CHECK_FAILS}</span>}
+          {problem?.got && <span className="muted"> {problem.got}</span>}
+        </td>
+      )}
       <td className="row-actions"><BinButton what={`fixture ${fixture.name}`} onDelete={() => call("adapter_fixture_remove", { adapter, name: fixture.name })} /></td>
     </TableRow>
   );

@@ -193,11 +193,9 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   prowlarr_saved: "Prowlarr saved",
 };
 
-/** Let's Encrypt's state at its switch. */
-export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {
-  off: "Off",
+/** Let's Encrypt's state at its switch, while it is none in use. */
+export const CERTIFICATE_WORDS: Record<Exclude<CertificateWord, "off" | "active">, string> = {
   requesting: "Requesting",
-  active: "Active",
   failed: "Failed",
 };
 
@@ -1699,7 +1697,7 @@ export function warningClosedWords(warning: Pick<Warning, "kind" | "client" | "r
 
 /** A Warning's pill: a `client_unavailable` says the client's state, an unreadable file the word its card uses, a file that will not open says so, a Media path not loaded says that. */
 export function warningWord(warning: Pick<Warning, "kind" | "client" | "reason">): string {
-  if (warning.kind === "client_unavailable" && warning.client) return CLIENT_STATE_WORDS[warning.client];
+  if (warning.kind === "client_unavailable" && warning.client && warning.client !== "ready") return CLIENT_STATE_WORDS[warning.client];
   if (isNotLoaded(warning)) return NOT_LOADED_LABEL;
   if (warning.kind === "file_incomplete" && warning.reason === "unreadable") return UNCHECKED_LABEL.unreadable;
   if (warning.kind === "file_incomplete" && warning.reason === "cannot open") return UNCHECKED_LABEL.cannot_open;
@@ -1731,14 +1729,11 @@ export const UNAUTHORIZED = "Unauthorized";
 /** A value nobody gave. */
 export const NOT_SET = "Not set";
 
-/** A Tracker, download client or connection whose last call worked. */
-export const WORKING = "Working";
-
 /** A Config item the running process leaves out. */
 export const INVALID = "Invalid";
 
-/** `unset`, which lacks its key or password, was never checked; `down` and `refused` say what `CLIENT_STATE_WORDS` says. */
-export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
+/** One that works or was never called has no word. `unset`, which lacks its key or password, was never checked; `down` and `refused` say what `CLIENT_STATE_WORDS` says. */
+export const TRACKER_STATE_WORDS: Record<Exclude<TrackerState, "working" | "not_read">, string> = {
   unset: NOT_READ_LABEL,
   ignored: INVALID,
   off: "Off",
@@ -1747,8 +1742,6 @@ export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
   paused: "Paused",
   failing: "Failing",
   down: "Not answering",
-  working: WORKING,
-  not_read: NOT_READ_LABEL,
 };
 
 /**
@@ -1772,7 +1765,7 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
 /** The word Trackers says for a Tracker whose last Feed poll failed. */
 export function feedTroubleWord(listed: ListedTracker | undefined, feed: Feed): string {
   const state = trackerState(listed, feed, true);
-  return TRACKER_STATE_WORDS[["unset", "working", "not_read"].includes(state) ? "down" : state];
+  return TRACKER_STATE_WORDS[state === "unset" || state === "working" || state === "not_read" ? "down" : state];
 }
 
 /** What a field that holds a number before its unit says to anything else. */
@@ -1787,9 +1780,9 @@ export const ATTENTION_LABEL = "Attention";
 /** Bowerbird calls it: unset, ignored, off, sign_in_held and paused it does not. */
 export const trackerOn = (state: TrackerState) => !["unset", "ignored", "off", "sign_in_held", "paused"].includes(state);
 
-/** An Adapter's check on its fixtures (vocabulary.md, Adapter check); Fails carries its problem count. */
-export const ADAPTER_CHECK_WORDS = { passes: "Passes", fails: "Fails" } as const;
-export const adapterCheckWords = (check: ListedCheck): string => (check.passes ? ADAPTER_CHECK_WORDS.passes : `${ADAPTER_CHECK_WORDS.fails} ${check.total}`);
+/** An Adapter's failed check on its fixtures (vocabulary.md, Adapter check), with its problem count. One that passes says nothing. */
+export const ADAPTER_CHECK_FAILS = "Fails";
+export const adapterCheckWords = (check: ListedCheck): string => `${ADAPTER_CHECK_FAILS} ${check.total}`;
 
 /** What a fixture should yield: a page by default, else a named failure or a least count of Listings. */
 export function fixtureExpectWords(expect: FixtureExpect | null | undefined): string {
@@ -2130,19 +2123,15 @@ export function clientSays(d: DownloadWordOf & Pick<DownloadProgress, "message">
   return said ? `${DOWNLOAD_CLIENT_NAME}: ${said}` : null;
 }
 
-/** The download client's state's tone: anything but working or off is trouble. */
-export const clientTone = (state: ClientState): Tone => (state === "ready" ? undefined : state === "off" ? "off" : "trouble");
-
-/** The download client's state, the same on both Downloads pages and its Warning. */
 /** What leads to the client's settings while there is none: on Downloads, its Warning and the banner. */
 export const CLIENT_SET_UP = "Set up";
 
-export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
+/** The download client's state, the same on both Downloads pages and its Warning; one that answers has no word. */
+export const CLIENT_STATE_WORDS: Record<Exclude<ClientState, "ready">, string> = {
   off: NO_CLIENT,
   down: "Not answering",
   refused: "Refused",
   error: "Error",
-  ready: WORKING,
 };
 
 /** "Not started for 5 hrs", "Stalled for 3 days 2 hrs": how long a running Download has had no byte, no new one, or too few. */

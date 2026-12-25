@@ -41,7 +41,7 @@ import {
 import { ProwlarrFields } from "./ProwlarrConnection";
 import { ItemErrors, RemovePageItem, Rules, useItemAccess, useSettings } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
-import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, stateAsked, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
+import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, stateAsked, statedOf, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
 const BASE = "tracker";
 
@@ -130,7 +130,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const state = trackerState(tracker, feed, switchedOn(file?.item), !!file && !!trackerTroubleWord(file));
   const known = stateAsked(state, feed);
   // The rest its Connect's mark says, or its want of one.
-  const summary = file && !known && state !== "not_read" && (
+  const summary = file && !known && statedOf(file, tracker, feed) && (
     <>
       <StateWord file={file} listed={tracker} feed={feed} />
       {tracker?.refused_until && (

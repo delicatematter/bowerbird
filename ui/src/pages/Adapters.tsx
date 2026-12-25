@@ -12,7 +12,7 @@ import { Dialog } from "../form";
 import { saveSettings } from "../settings-save";
 import { Named, TrackerNames, namesOf, useAdapterList, useTrackerList } from "../tracker-names";
 import type { AdapterContractOutput, Item, ListedAdapter, OperationError, ShippedAdapter } from "../types";
-import { adapterCheckWords, adapterSavedWords } from "../words";
+import { adapterCheckWords, adapterSavedWords, pillClass } from "../words";
 import { RemoveItem } from "./SettingsBlocks";
 import { ADAPTERS_LIST, Trackers, trackerPage, useConfigList } from "./Trackers";
 import { ProwlarrConnection } from "./ProwlarrConnection";
@@ -79,16 +79,18 @@ export function Adapters() {
   // A file Config refused runs as no Adapter, so `adapter_list` lacks it; its row still offers Remove.
   const refused = (configured.value.kinds[0]?.items ?? []).filter((file) => !adapters.some((adapter) => adapter.id === file.id));
   // A column empty for every row is not drawn.
-  const columns = { usedBy: adapters.some((adapter) => adapter.used_by.length > 0), saved: adapters.some((adapter) => adapterSavedWords(adapter, Date.now()) !== null) };
+  const columns = { check: refused.length > 0 || adapters.some((adapter) => !adapter.check.passes), usedBy: adapters.some((adapter) => adapter.used_by.length > 0), saved: adapters.some((adapter) => adapterSavedWords(adapter, Date.now()) !== null) };
+  // A width with no column still takes room: with none of the three, only Name and the bin are left.
+  const widths = Object.values(columns).some(Boolean) ? ADAPTER_COLUMNS.widths : ADAPTER_COLUMNS.widths.slice(0, 2);
   return (
     <Anchored drawn>
       {head}
-      <ColumnTable columns={ADAPTER_COLUMNS} className="stack config-rows">
+      <ColumnTable columns={{ ...ADAPTER_COLUMNS, widths }} className="stack config-rows">
         <thead>
           <TableRow rowStyle="head">
             <th>Name</th>
             {columns.usedBy && <Th tip="column.used_by">Used by</Th>}
-            <th>Check</th>
+            {columns.check && <th>Check</th>}
             {columns.saved && <th>Saved</th>}
             <th />
           </TableRow>
@@ -160,7 +162,7 @@ function AddAdapter({ choices, onClose }: { choices: ShippedAdapter[]; onClose: 
 
 const ADAPTER_COLUMNS = { name: "adapters", widths: ["200px", null, null], narrow: ["24%", "24%", "15%"] };
 
-type Columns = { usedBy: boolean; saved: boolean };
+type Columns = { check: boolean; usedBy: boolean; saved: boolean };
 
 /** `prowlarrs`: the Trackers whose Adapter reads Prowlarr in their own rows, so one word stands for them here. */
 function AdapterRow({ adapter, name, prowlarrs, columns }: { adapter: ListedAdapter; name: string; prowlarrs: Set<string>; columns: Columns }) {
@@ -184,9 +186,7 @@ function AdapterRow({ adapter, name, prowlarrs, columns }: { adapter: ListedAdap
           )}
         </td>
       )}
-      <td data-label="Check">
-        <span className="pill">{adapterCheckWords(adapter.check)}</span>
-      </td>
+      {columns.check && <td data-label="Check">{!adapter.check.passes && <span className={pillClass("trouble")}>{adapterCheckWords(adapter.check)}</span>}</td>}
       {columns.saved && (
         <td className="muted" data-label="Saved">
           {adapterSavedWords(adapter, Date.now())}

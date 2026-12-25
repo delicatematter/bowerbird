@@ -64,7 +64,7 @@ export function Secrets() {
                   <td>
                     <code>{secret.name}</code>
                   </td>
-                  <td data-label="Last used">{!secret.set ? NOT_SET : secret.last_use ? <When at={secret.last_use.at} /> : <span className="muted">Not used</span>}</td>
+                  <td data-label="Last used">{!secret.set ? NOT_SET : secret.last_use && <When at={secret.last_use.at} />}</td>
                   <td data-label="By">{secret.last_use && <By use={secret.last_use} />}</td>
                   <td>
                     {secret.set && secret.used_by.length === 0 && (

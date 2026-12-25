@@ -232,12 +232,10 @@ function Users({ user }: { user: User }) {
               <TableRow rowStyle="plain" key={person.id}>
                 <td className="row-name">{person.email}</td>
                 <td data-label="Name">
-                  {person.display_name ? (
+                  {person.display_name && (
                     <span className="user-name" title={person.display_name}>
                       {person.display_name}
                     </span>
-                  ) : (
-                    <span className="muted">–</span>
                   )}
                 </td>
                 <td className="muted" data-label="Added">
