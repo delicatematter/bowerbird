@@ -157,18 +157,24 @@ jobs:
             fi
           done
 
-      - name: the CI image pin matches its inputs
+      # The digest exists only once main has built the image, so a pin that a PR leaves alone may be
+      # behind. One that it moves must name the image main's inputs make.
+      - name: the workflows pin one CI image, and a new pin matches its inputs
         if: ${{ !cancelled() }}
         run: |
-          want=$(.github/ci-image/tag.sh)
-          pins=$(grep -hoE 'bowerbird-ci:[0-9a-f]+@sha256:[0-9a-f]+' .github/workflows/*.yml | sort -u)
-          if [ "$(wc -l <<<"$pins")" -ne 1 ]; then
-            echo "::error::the workflows pin different CI images:"; echo "$pins"; exit 1
+          pins() { grep -hoE 'bowerbird-ci:[0-9a-f]+@sha256:[0-9a-f]+' "$@" | sort -u; }
+          pinned=$(pins .github/workflows/*.yml)
+          if [ "$(wc -l <<<"$pinned")" -ne 1 ]; then
+            echo "::error::the workflows pin different CI images:"; echo "$pinned"; exit 1
           fi
-          if [[ $pins != "bowerbird-ci:$want@"* ]]; then
-            echo "::error::the workflows pin $pins, its inputs say $want: pin the image ci-image.yml built for this PR in every workflow"
+          want=$(.github/ci-image/tag.sh)
+          [[ $pinned != "bowerbird-ci:$want@"* ]] || exit 0
+          before=$(git show "$(git merge-base origin/main HEAD):.github/workflows/ci.yml" | pins)
+          if [ "$pinned" != "$before" ]; then
+            echo "::error::this moves the pin to $pinned, but the image's inputs say $want: pin the one ci-image.yml published on main"
             exit 1
           fi
+          echo "::warning::the workflows still run in $pinned. Once main has published bowerbird-ci:$want, pin it in a pull request of its own (docs/architecture/ci.md)"
 
       # Last: a failed step skips the unguarded fmt and cache steps.
       - name: UI advisories

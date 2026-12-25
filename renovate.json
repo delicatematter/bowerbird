@@ -74,7 +74,7 @@
   ],
   "packageRules": [
     {
-      "description": "Its tag hashes the image's inputs, not a version: the CI image PR repins it by hand",
+      "description": "Its tag hashes the image's inputs, not a version, so an agent pins it by hand",
       "matchPackageNames": ["ghcr.io/delicatematter/bowerbird-ci"],
       "enabled": false
     },
@@ -95,25 +95,25 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "Each of these changes the CI image tag (actions/checkout is in ci-image.yml), so one PR carries them and the repin, which an agent finishes and merges",
+      "description": "Each of these changes the CI image tag (actions/checkout is in ci-image.yml), so one PR carries them. An agent finishes and merges it, then pins the new image in a second PR",
       "matchManagers": ["github-actions", "rust-toolchain", "custom.regex"],
       "groupName": "CI image",
       "automerge": false,
-      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in every workflow (docs/architecture/ci.md)."]
+      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, and wait for a green ci-image.yml run. After merging: pin the image main publishes in a second pull request (docs/architecture/ci.md)."]
     },
     {
       "description": "The CI image's base",
       "matchPackageNames": ["ghcr.io/actions/actions-runner"],
       "groupName": "CI image",
       "automerge": false,
-      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in every workflow (docs/architecture/ci.md)."]
+      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, and wait for a green ci-image.yml run. After merging: pin the image main publishes in a second pull request (docs/architecture/ci.md)."]
     },
     {
       "matchManagers": ["npm"],
       "matchDepTypes": ["packageManager"],
       "groupName": "CI image",
       "automerge": false,
-      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in every workflow (docs/architecture/ci.md)."]
+      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, and wait for a green ci-image.yml run. After merging: pin the image main publishes in a second pull request (docs/architecture/ci.md)."]
     }
   ]
 }

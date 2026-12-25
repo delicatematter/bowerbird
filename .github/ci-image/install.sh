@@ -77,15 +77,13 @@ tar -xzf "$tmp/node.tgz" -C /usr/local --strip-components=1 --no-same-owner \
 npm install -g --silent "$(node -p "require('$repo/ui/package.json').packageManager")"
 rm -rf /root/.npm
 
-# Owned by the job user, so a PR that bumps rust-toolchain.toml can still install the new
-# toolchain before the image is rebuilt.
+# Owned by the job user: from a bump of rust-toolchain.toml until the new image is pinned, each
+# job installs the new toolchain itself.
 export RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
 fetch "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/$arch-unknown-linux-gnu/rustup-init" "$RUSTUP_SHA256" "$tmp/rustup-init"
 chmod +x "$tmp/rustup-init"
 "$tmp/rustup-init" -y -q --no-modify-path --profile minimal --default-toolchain none
-# rust-toolchain.toml adds x86_64-unknown-linux-musl.
-(cd "$repo" && "$CARGO_HOME/bin/rustup" toolchain install \
-  && "$CARGO_HOME/bin/rustup" target add "$arch-unknown-linux-musl")
+(cd "$repo" && "$CARGO_HOME/bin/rustup" toolchain install)
 "$CARGO_HOME/bin/rustup" default "$(sed -n 's/^channel = "\(.*\)"/\1/p' "$repo/rust-toolchain.toml")"
 rm -rf "${RUSTUP_HOME:?}/downloads" "${RUSTUP_HOME:?}/tmp"
 
