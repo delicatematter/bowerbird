@@ -140,7 +140,7 @@ Each `[[upstream]]`:
 | --- | --- | --- |
 | `GET /search/film?q=&year=` | a list of search rows | TMDB `/search/movie` |
 | `GET /film/tmdb/{id}` | the film | TMDB `/movie/{id}`, with its dates, ids, other titles and keywords appended |
-| `GET /film/imdb/{id}`, `/film/tvdb/{id}` | the film | TMDB `/find/{id}`, then as above |
+| `GET /film/imdb/{id}` | the film | TMDB `/find/{id}`, then as above |
 | `GET /search/show?q=&year=` | a list of search rows | TheTVDB `/search` |
 | `GET /show/tvdb/{id}` | the show, with every episode and order | TheTVDB's record, then every page of each episode order |
 | `GET /show/tmdb/{id}`, `/show/imdb/{id}` | the show | TheTVDB `/search/remoteid`, then as above |

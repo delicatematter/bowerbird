@@ -89,12 +89,20 @@ pub enum Ask {
         q: String,
         year: Option<u32>,
     },
-    Film(AtTmdb),
+    Film(FilmId),
     /// The show as TMDB lists it.
     TmdbShow(AtTmdb),
 }
 
-/// An id TMDB takes, for a film or a show.
+/// TMDB finds no film by a TheTVDB id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FilmId {
+    Tmdb(u64),
+    /// `tt` and digits.
+    Imdb(String),
+}
+
+/// An id TMDB takes for a show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AtTmdb {
     Tmdb(u64),
@@ -130,7 +138,7 @@ impl Ask {
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/film/") {
-            return Some((FILMS, by_id(id, query, tmdb_takes).map(Self::Film)));
+            return Some((FILMS, by_id(id, query, film_id).map(Self::Film)));
         }
         if let Some(id) = path.strip_prefix("/tmdb-show/") {
             return Some((FILMS, by_id(id, query, tmdb_takes).map(Self::TmdbShow)));
@@ -145,11 +153,6 @@ impl Ask {
             let year = year.map(|y| format!("&year={y}")).unwrap_or_default();
             format!("{path}?q={}{year}", encode(q.as_bytes()))
         };
-        let taken = |kind, id: &AtTmdb| match id {
-            AtTmdb::Tmdb(id) => format!("/{kind}/tmdb/{id}"),
-            AtTmdb::Imdb(id) => format!("/{kind}/imdb/{id}"),
-            AtTmdb::Tvdb(id) => format!("/{kind}/tvdb/{id}"),
-        };
         CacheKey::own(match self {
             Self::SearchShow { q, year } => searched("/search/show", q, year),
             Self::SearchFilm { q, year } => searched("/search/film", q, year),
@@ -157,8 +160,11 @@ impl Ask {
             Self::Show(ShowId::Tmdb(id)) => format!("/show/tmdb/{id}"),
             Self::Show(ShowId::Imdb(id)) => format!("/show/imdb/{id}"),
             Self::Show(ShowId::Slug(slug)) => format!("/show/slug/{slug}"),
-            Self::Film(id) => taken("film", id),
-            Self::TmdbShow(id) => taken("tmdb-show", id),
+            Self::Film(FilmId::Tmdb(id)) => format!("/film/tmdb/{id}"),
+            Self::Film(FilmId::Imdb(id)) => format!("/film/imdb/{id}"),
+            Self::TmdbShow(AtTmdb::Tmdb(id)) => format!("/tmdb-show/tmdb/{id}"),
+            Self::TmdbShow(AtTmdb::Imdb(id)) => format!("/tmdb-show/imdb/{id}"),
+            Self::TmdbShow(AtTmdb::Tvdb(id)) => format!("/tmdb-show/tvdb/{id}"),
         })
     }
 }
@@ -167,7 +173,7 @@ impl Ask {
 fn tag(title: &TitleMetadata) -> Option<String> {
     let ask = match title.kind.is_show() {
         true => Ask::Show(ShowId::Tvdb(title.ids.tvdb_id?)),
-        false => Ask::Film(AtTmdb::Tmdb(title.ids.tmdb_id?)),
+        false => Ask::Film(FilmId::Tmdb(title.ids.tmdb_id?)),
     };
     Some(ask.key().as_str().to_owned())
 }
@@ -224,6 +230,14 @@ fn slug(slug: &str) -> Option<String> {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && slug.bytes().any(|b| b != b'-');
     fits.then(|| slug.to_owned())
+}
+
+fn film_id(source: &str, id: &str) -> Option<FilmId> {
+    match source {
+        "tmdb" => number(id).map(FilmId::Tmdb),
+        "imdb" => imdb(id).map(FilmId::Imdb),
+        _ => None,
+    }
 }
 
 fn tmdb_takes(source: &str, id: &str) -> Option<AtTmdb> {
@@ -426,12 +440,8 @@ impl Handler {
             Ask::Show(ShowId::Tmdb(id)) => self.tvdb_id(build, upstream, &id.to_string()).await,
             Ask::Show(ShowId::Imdb(id)) => self.tvdb_id(build, upstream, id).await,
             Ask::Show(ShowId::Slug(slug)) => self.tvdb_id_of_slug(build, upstream, slug).await,
-            Ask::Film(AtTmdb::Imdb(id)) => {
+            Ask::Film(FilmId::Imdb(id)) => {
                 let found = self.find(build, upstream, id, "imdb_id").await;
-                found.map(film_found)
-            }
-            Ask::Film(AtTmdb::Tvdb(id)) => {
-                let found = self.find(build, upstream, &id.to_string(), "tvdb_id").await;
                 found.map(film_found)
             }
             Ask::TmdbShow(AtTmdb::Imdb(id)) => {
@@ -451,7 +461,7 @@ impl Handler {
                         self.search_films(build, upstream, q, *year).await
                     }
                     Ask::Show(ShowId::Tvdb(id)) => self.show(build, upstream, *id).await,
-                    Ask::Film(AtTmdb::Tmdb(id)) => self.film(build, upstream, *id).await,
+                    Ask::Film(FilmId::Tmdb(id)) => self.film(build, upstream, *id).await,
                     Ask::TmdbShow(AtTmdb::Tmdb(id)) => self.tmdb_show(build, upstream, *id).await,
                     // Matched above.
                     Ask::Show(_) | Ask::Film(_) | Ask::TmdbShow(_) => Ok(None),
@@ -858,7 +868,7 @@ impl Handler {
 
 fn film_found(found: Option<FindResponse>) -> Option<Ask> {
     let film = found?.movie_results.into_iter().next()?;
-    Some(Ask::Film(AtTmdb::Tmdb(film.id)))
+    Some(Ask::Film(FilmId::Tmdb(film.id)))
 }
 
 fn show_found(found: Option<FindResponse>) -> Option<Ask> {
@@ -959,16 +969,13 @@ mod tests {
         );
         assert_eq!(
             ask("/film/tmdb/9200001", None),
-            Some(Ok(Ask::Film(AtTmdb::Tmdb(9200001))))
+            Some(Ok(Ask::Film(FilmId::Tmdb(9200001))))
         );
         assert_eq!(
             ask("/film/imdb/tt0920001", None),
-            Some(Ok(Ask::Film(AtTmdb::Imdb("tt0920001".to_owned()))))
+            Some(Ok(Ask::Film(FilmId::Imdb("tt0920001".to_owned()))))
         );
-        assert_eq!(
-            ask("/film/tvdb/1", None),
-            Some(Ok(Ask::Film(AtTmdb::Tvdb(1))))
-        );
+        assert_eq!(ask("/film/tvdb/1", None), Some(Err("unknown_path")));
         assert_eq!(
             ask("/tmdb-show/imdb/tt0810010", None),
             Some(Ok(Ask::TmdbShow(AtTmdb::Imdb("tt0810010".to_owned()))))

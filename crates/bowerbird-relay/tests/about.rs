@@ -111,7 +111,7 @@ async fn every_served_path_with_its_served_query_passes_the_router() {
             tried += 1;
         }
     }
-    assert_eq!(tried, 12, "every rule of both upstreams");
+    assert_eq!(tried, 11, "every rule of both upstreams");
 }
 
 #[tokio::test]
@@ -304,12 +304,6 @@ async fn the_merged_client_asks_and_reads_as_the_relay_serves() {
     setup.tvdb.body_route(path, slug).await;
     let named = client.tvdb_id_by_slug("the-swallows").await;
     assert_eq!(named.unwrap(), 81001);
-    let find = "/3/find/8301?external_source=tvdb_id";
-    setup.tmdb.route(find, 200, "tmdb-find.json").await;
-    let film = "/3/movie/9200001";
-    setup.tmdb.route(film, 200, "tmdb-movie.json").await;
-    let film = client.lookup(Kind::Film, &ids(Some(8301), None)).await;
-    assert_eq!(film.unwrap().ids.tmdb_id, Some(9200001));
     let listed = br#"{"id":91001,"name":"The Swallows"}"#.to_vec();
     setup.tmdb.body_route("/3/tv/91001", listed).await;
     let by_tmdb = ExternalIds {
@@ -322,6 +316,8 @@ async fn the_merged_client_asks_and_reads_as_the_relay_serves() {
     assert_eq!(unlisted, None, "not found is an answer");
 
     // The relay's 404 `not_found` is the title's absence to the client.
-    let missing = client.lookup(Kind::Show, &ids(Some(81999), None)).await;
-    assert_eq!(missing.unwrap_err().kind, ErrorKind::NotFound);
+    for kind in [Kind::Show, Kind::Film] {
+        let missing = client.lookup(kind, &ids(Some(81999), None)).await;
+        assert_eq!(missing.unwrap_err().kind, ErrorKind::NotFound, "{kind}");
+    }
 }

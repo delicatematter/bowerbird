@@ -441,7 +441,9 @@ fn each_alone(kind: Kind, ids: &ExternalIds) -> Vec<(String, ExternalIds)> {
             },
         )
     });
-    let tvdb = ids.tvdb_id.filter(|_| kind.is_show()).map(|id| {
+    // For a film it only names the id tried: no source finds one by it.
+    let only = tmdb.is_none() && imdb.is_none();
+    let tvdb = ids.tvdb_id.filter(|_| kind.is_show() || only).map(|id| {
         (
             format!("tvdb:{id}"),
             ExternalIds {

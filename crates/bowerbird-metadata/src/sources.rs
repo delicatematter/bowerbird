@@ -172,6 +172,21 @@ impl MetadataSource for Sources {
     }
 }
 
+/// TMDB finds no film by a TheTVDB id, so one with no other id is not found without a call.
+pub(crate) fn tmdb_finds(kind: Kind, ids: &ExternalIds) -> Result<(), OperationError> {
+    match ids {
+        ExternalIds {
+            tmdb_id: None,
+            imdb_id: None,
+            tvdb_id: Some(id),
+        } if !kind.is_show() => Err(OperationError::new(
+            ErrorKind::NotFound,
+            format!("TMDB has no {kind} with tvdb_id {id}"),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Not found is an answer, not a failure.
 pub(crate) fn found(
     looked_up: Result<TitleMetadata, OperationError>,

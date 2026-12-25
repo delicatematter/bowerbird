@@ -9,7 +9,7 @@ use bowerbird_upstream::tvdb::Answer as Page;
 use hyper::StatusCode;
 use serde::Deserialize;
 
-use super::titles::{Ask, AtTmdb, FILMS, SHOWS, ShowId};
+use super::titles::{Ask, AtTmdb, FILMS, FilmId, SHOWS, ShowId};
 use super::{Failed, Handler, refused};
 use crate::store::{Changes, Position, StoreError};
 use crate::upstream::{Share, Upstream};
@@ -83,7 +83,7 @@ impl From<Failed> for RunError {
 }
 
 fn film(id: u64) -> Vec<Ask> {
-    vec![Ask::Film(AtTmdb::Tmdb(id))]
+    vec![Ask::Film(FilmId::Tmdb(id))]
 }
 
 /// The show as TMDB lists it, and the row that says which of TheTVDB's shows TMDB's id names.
