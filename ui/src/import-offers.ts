@@ -46,6 +46,9 @@ export const urlOf = (row: OfferRow, typed: OfferTyped | undefined) => (typed?.u
 /** Whether the row can be saved: it has its address, and its key or that it has none. */
 export const isComplete = (row: OfferRow, typed: OfferTyped | undefined) => urlOf(row, typed) !== "" && (hasNoKey(row, typed) || !!typed?.api_key);
 
+/** Whether a found line's Connect presses itself: it was found with all it needs, nobody typed in it, and it is not saved yet. */
+export const connectsItself = (row: OfferRow, typed: OfferTyped | undefined, saved: boolean) => !saved && typed === undefined && isComplete(row, undefined);
+
 /** The save of a complete row; an offered site becomes the Tracker `id`. */
 export function offerSave(row: OfferRow, typed: OfferTyped | undefined, id: string, torznab: ListedAdapter): SettingsSaveInput {
   const url = urlOf(row, typed);

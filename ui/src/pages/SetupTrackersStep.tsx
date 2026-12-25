@@ -1,4 +1,4 @@
-// Setup's Trackers step: each Connect saves and tests one Tracker, and Next goes on once they answered.
+// Setup's Trackers step: each Connect saves and tests one Tracker, by itself on a line found with all it needs, and Next goes on once they answered.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
@@ -11,7 +11,7 @@ import { DraftProvider, FieldError, RequiredMark, SecretNamesUnder, useDraft, us
 import { Refusals } from "../form";
 import { FormHold, useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
-import { TORZNAB, hasNoKey, isComplete, offerRows, offerSave, sourcesWords, urlOf, type OfferRow, type OfferTyped } from "../import-offers";
+import { TORZNAB, connectsItself, hasNoKey, isComplete, offerRows, offerSave, sourcesWords, urlOf, type OfferRow, type OfferTyped } from "../import-offers";
 import { useKeyColumn } from "../key-column";
 import { enterStays } from "../modal";
 import { isConnected, trackersConnected, type Connection } from "../onboarding";
@@ -137,6 +137,8 @@ function useFound(offers: ImportOffers | null | undefined, saved: ConfigListOutp
   const [kept, setKept] = useState<Record<string, { id: string; typed?: OfferTyped }>>({});
   const [refused, setRefused] = useState<Record<string, SaveFieldError[]>>({});
   const [saving, setSaving] = useState<string[]>([]);
+  // By line, ahead of any draw: lines connect at the same time, and two may have one name.
+  const ids = useRef<Record<string, string>>({});
   const torznab = adapters.status === "ready" ? adapters.value.adapters.find((one) => one.id === TORZNAB) : undefined;
   const all = saved && torznab && secrets.status === "ready" && settings.status === "ready" ? offerRows(offers, settings.value.values, saved.map((file) => file.item), removed, Object.keys(kept)) : [];
   const edited = (row: OfferRow) => {
@@ -161,14 +163,15 @@ function useFound(offers: ImportOffers | null | undefined, saved: ConfigListOutp
   /** Each line's Tracker id once all are saved; undefined where one was refused, which saves none (rule 60). */
   const save = async (rows: OfferRow[]): Promise<Record<string, string> | undefined> => {
     if (!torznab) return undefined;
-    const taken = [...(saved ?? []).map((file) => file.id), ...Object.values(kept).map(({ id }) => id), ...(secrets.status === "ready" ? idsWithSecrets(secrets.value.secrets.map((secret) => secret.name)) : [])];
+    const taken = [...(saved ?? []).map((file) => file.id), ...Object.values(ids.current), ...(secrets.status === "ready" ? idsWithSecrets(secrets.value.secrets.map((secret) => secret.name)) : [])];
     const sent = rows.map((row) => {
-      const id = !row.tracker ? PICKED_PROWLARR : (kept[row.key]?.id ?? newTrackerId(row.name, TORZNAB, taken));
-      taken.push(id);
+      const id = !row.tracker ? PICKED_PROWLARR : (ids.current[row.key] ??= newTrackerId(row.name, TORZNAB, taken));
       return { row, id, input: offerSave(row, typed[row.key], id, torznab) };
     });
-    const before = kept;
-    setSaving(rows.map((row) => row.key));
+    const keys = rows.map((row) => row.key);
+    const others = <T,>(all: Record<string, T>, not = false) => Object.fromEntries(Object.entries(all).filter(([key]) => keys.includes(key) === not));
+    const before = others(kept, true);
+    setSaving((was) => [...was, ...keys]);
     // Ahead of its answer: the lists may be read again first, and would show it twice.
     setKept((was) => ({ ...was, ...Object.fromEntries(sent.map(({ row, id }) => [row.key, { id, typed: typed[row.key] }])) }));
     try {
@@ -178,13 +181,13 @@ function useFound(offers: ImportOffers | null | undefined, saved: ConfigListOutp
         secrets: Object.assign({}, ...sent.map(({ input }) => input.secrets)),
       });
     } catch (thrown) {
-      setKept(before);
+      setKept((was) => ({ ...others(was), ...before }));
       const errors = refusedFields(thrown);
       if (errors.length === 0) throw thrown;
       setRefused((was) => ({ ...was, ...Object.fromEntries(sent.map(({ row, id }) => [row.key, errors.filter((error) => (row.tracker ? error.id === id : error.kind == null))])) }));
       return undefined;
     } finally {
-      setSaving([]);
+      setSaving((was) => was.filter((key) => !keys.includes(key)));
     }
     leaveOut(rows);
     announceChange();
@@ -270,7 +273,7 @@ function FoundLine({ row, found, answers, ask, forget }: { row: OfferRow; found:
       </td>
       <td data-label="From">{sourcesWords(row.from)}</td>
       <td className="row-actions">
-        <ConnectButton name={row.name} typed={typed} disabled={!isComplete(row, typed) || errors.length > 0} known={id === undefined || edited ? undefined : answers[id]} connect={connect}>
+        <ConnectButton name={row.name} itself={connectsItself(row, typed, id !== undefined)} typed={typed} disabled={!isComplete(row, typed) || errors.length > 0} known={id === undefined || edited ? undefined : answers[id]} connect={connect}>
           {id === undefined ? (
             <BinButton word="Remove" what={row.name} onDelete={async () => found.drop(row)} />
           ) : row.tracker ? (
