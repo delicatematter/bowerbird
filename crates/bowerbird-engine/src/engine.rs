@@ -450,6 +450,41 @@ impl NoRoom {
     }
 }
 
+/// Where a Title's Download is saved and placed, and as what.
+struct Route {
+    media_path_id: MediaPathId,
+    path: PathBuf,
+    folder: PathBuf,
+    placed: Option<PlacedAs>,
+}
+
+/// Whether placing takes no more space than the Download does.
+fn one_file(placed: Option<PlacedAs>) -> bool {
+    matches!(placed, Some(PlacedAs::HardLink | PlacedAs::Shared))
+}
+
+/// The bytes Downloads underway still take, by the folder they are written to.
+#[derive(Default)]
+struct Claims(BTreeMap<PathBuf, u64>);
+
+impl Claims {
+    /// A Download of `bytes`, `left` of them still to come, is saved and placed along `route`.
+    fn add(&mut self, route: Route, bytes: u64, left: u64) {
+        let copy = if one_file(route.placed) { 0 } else { bytes };
+        for (dir, takes) in [(route.folder, left), (route.path, copy)] {
+            let claimed = self.0.entry(dir).or_default();
+            *claimed = claimed.saturating_add(takes);
+        }
+    }
+
+    /// What they take of the free space `dir` draws on.
+    fn at(&self, dir: &Path, shares: impl Fn(&Path, &Path) -> bool) -> u64 {
+        (self.0.iter())
+            .filter(|(other, _)| *other == dir || shares(other, dir))
+            .fold(0, |sum, (_, takes)| sum.saturating_add(*takes))
+    }
+}
+
 /// What a Release of `bytes` needs, and what is free there, when that is too little: the
 /// Download's own size, and once more where placing it makes a copy. `shares`: the download
 /// folder and the library draw on the same free space.
@@ -459,13 +494,18 @@ fn room_short(
     shares: bool,
     (downloads, library): (u64, u64),
 ) -> Option<(u64, u64)> {
-    let one_file = matches!(placed, Some(PlacedAs::HardLink | PlacedAs::Shared));
-    let (needs, free) = match (one_file, shares) {
+    let (needs, free) = match (one_file(placed), shares) {
         (true, _) => (bytes, downloads),
         (false, true) => (bytes.saturating_mul(2), downloads),
         (false, false) => (bytes, downloads.min(library)),
     };
     (free < needs).then_some((needs, free))
+}
+
+/// How much has to be exceeded for a file that did not fit to be tried again. Full with more
+/// free than it needs, as under a quota, waits for still more, not for the next look.
+fn tried_above(needs: u64, free: Option<u64>) -> u64 {
+    needs.max(free.unwrap_or_default())
 }
 
 /// The file's size; 0 when it cannot be read.
@@ -1332,30 +1372,58 @@ impl Engine {
         }
     }
 
-    /// Whether `release` has room, by how files from the Title's download folder were last found
-    /// to be placed: counted as copies where that is not known. One of no known size fits.
-    async fn room_for(&self, title: &Title, release: &Release) -> Room {
+    /// The Title's, by how files from its download folder were last found to be placed; none
+    /// where no Media path or download folder is set.
+    async fn route(&self, title: &Title) -> Option<Route> {
+        let (library, choice) = self.choose_media_path(title).await.ok()?;
+        let media_path = library.media_path(&choice.media_path_id)?;
+        let (path, folder) = (media_path.path.clone(), media_path.own_download_folder()?);
+        let checks = self.inner.scan.copy_checks();
+        Some(Route {
+            placed: checks.placed(&choice.media_path_id, &path, folder),
+            folder: folder.to_owned(),
+            path,
+            media_path_id: choice.media_path_id,
+        })
+    }
+
+    /// What the Downloads underway still take.
+    async fn claims(&self) -> Claims {
+        let mut claims = Claims::default();
+        let underway = self.inner.store.call(|c| job::underway(c)).await;
+        let underway = underway.unwrap_or_else(|error| {
+            tracing::error!(%error, "reading the Downloads underway");
+            Vec::new()
+        });
+        for one in underway {
+            if let Some(route) = self.route(&one.title).await {
+                claims.add(route, one.bytes, one.left);
+            }
+        }
+        claims
+    }
+
+    /// Whether `release` has room beside `claims`: counted as a copy where it is not known how
+    /// files are placed. One of no known size fits.
+    async fn room_for(&self, title: &Title, release: &Release, claims: Arc<Claims>) -> Room {
         /// A hung mount never holds up the worker's round.
         const WAIT: Duration = Duration::from_secs(2);
         let Some(bytes) = release.bytes else {
             return Room::Fits;
         };
-        let Ok((library, choice)) = self.choose_media_path(title).await else {
+        let Some(route) = self.route(title).await else {
             return Room::Fits;
         };
-        let media_path_id = choice.media_path_id;
-        let Some((path, folder)) = library.media_path(&media_path_id).and_then(|media_path| {
-            let folder = media_path.own_download_folder()?;
-            Some((media_path.path.clone(), folder.to_owned()))
-        }) else {
-            return Room::Fits;
-        };
-        let checks = self.inner.scan.copy_checks();
-        let placed = checks.placed(&media_path_id, &path, &folder);
+        let (media_path_id, placed) = (route.media_path_id, route.placed);
+        let (path, folder) = (route.path, route.folder);
         let placer = self.inner.plugins.placer.clone();
         let read = tokio::task::spawn_blocking(move || {
-            let free = (placer.free_bytes(&folder)?, placer.free_bytes(&path)?);
-            Some((placer.shares_room(&folder, &path), free))
+            let shares = |a: &Path, b: &Path| placer.shares_room(a, b);
+            let left = |dir: &Path| {
+                let free = placer.free_bytes(dir)?;
+                Some(free.saturating_sub(claims.at(dir, shares)))
+            };
+            Some((shares(&folder, &path), (left(&folder)?, left(&path)?)))
         });
         match tokio::time::timeout(WAIT, read).await {
             Ok(Ok(Some((shares, free)))) => match room_short(bytes, placed, shares, free) {
@@ -1389,9 +1457,24 @@ impl Engine {
             .await?;
         let mut short = BTreeSet::new();
         let mut go_on = Vec::new();
+        let mut claims = Arc::default();
+        if !waiting.is_empty() {
+            claims = Arc::new(self.claims().await);
+        }
         for waits in waiting {
-            match self.room_for(&waits.title, &waits.release).await {
-                Room::Fits => go_on.push(waits.job_id),
+            let room = self.room_for(&waits.title, &waits.release, claims.clone());
+            match room.await {
+                Room::Fits => {
+                    // The next one has what this one leaves.
+                    if let Some(bytes) = waits.release.bytes
+                        && let Some(route) = self.route(&waits.title).await
+                    {
+                        let mut more = Claims(claims.0.clone());
+                        more.add(route, bytes, bytes);
+                        claims = Arc::new(more);
+                    }
+                    go_on.push(waits.job_id);
+                }
                 // Not warned of: the Title goes to another Media path since. Fetch says so.
                 Room::Short(no_room)
                     if !open
@@ -1488,14 +1571,31 @@ impl Engine {
             step.detail = Some(Box::new(StepDetail::NotPlaced { error }));
         }
         if full {
-            // Full with more free than the file takes, as under a quota: tried again only once
-            // still more is free, not at every look.
-            let library = self.inner.library_config.library();
-            let media_path = library.as_ref().and_then(|l| l.media_path(media_path_id));
-            let free = self.free_bytes(media_path.map(|m| m.path.clone())).await;
-            step.no_room = Some(file_bytes(source).await.max(free.unwrap_or_default()));
+            let free = self.free_on(media_path_id).await;
+            step.no_room = Some(tried_above(file_bytes(source).await, free));
         }
         step
+    }
+
+    /// The failed step of archives whose Media path has too little free to unpack them.
+    async fn not_unpacked(&self, media_path_id: &MediaPathId, needs: u64) -> NewStepResult {
+        self.media_path_full(media_path_id, needs, false).await;
+        let free = self.free_on(media_path_id).await;
+        let no_room = NoRoom {
+            media_path_id: media_path_id.clone(),
+            needs,
+            free: free.unwrap_or_default(),
+        };
+        let (outcome, reason) = (StepOutcome::Failed, no_room.reason());
+        let mut step = NewStepResult::new(Stage::Process, "processor", outcome, reason);
+        step.no_room = Some(tried_above(needs, free));
+        step
+    }
+
+    async fn free_on(&self, media_path_id: &MediaPathId) -> Option<u64> {
+        let library = self.inner.library_config.library()?;
+        let path = library.media_path(media_path_id)?.path.clone();
+        self.free_bytes(Some(path)).await
     }
 
     /// Only for a Media path that never held a file: for one that did, a missing folder is a
@@ -5777,7 +5877,8 @@ impl Engine {
             *self.inner.folder_refused.lock().await = Some(why);
             return None;
         }
-        if let Room::Short(short) = self.room_for(title, release).await {
+        let claims = Arc::new(self.claims().await);
+        if let Room::Short(short) = self.room_for(title, release, claims).await {
             self.media_path_full(&short.media_path_id, short.needs, true)
                 .await;
             let reason = short.reason();
@@ -8080,6 +8181,12 @@ impl Engine {
                     }
                     unread = left;
                     loose.into_iter().chain(made).collect()
+                }
+                Ok(Processed::NoRoom { needs }) => {
+                    // What it wrote is no longer counted as taken.
+                    remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
+                    steps.push(self.not_unpacked(&media_path_id, needs).await);
+                    return Placing::Failed(steps);
                 }
                 Ok(Processed::Refused { reason }) => {
                     steps.push(NewStepResult::new(
@@ -11890,6 +11997,36 @@ mod tests {
     use bowerbird_core::tag::{Tag, classify};
 
     use super::*;
+
+    /// 5.49: a Download underway takes what is left of it where it is saved, and its size again
+    /// where it is copied to, from each folder on the same disk and from no other.
+    #[test]
+    fn downloads_underway_claim_room_only_on_their_own_disks() {
+        let route = |placed| Route {
+            media_path_id: MediaPathId::new("films"),
+            path: "/media/films".into(),
+            folder: "/fast/downloads".into(),
+            placed,
+        };
+        let one_disk = |a: &Path, b: &Path| a.iter().nth(1) == b.iter().nth(1);
+        for (placed, fast, media) in [
+            (Some(PlacedAs::HardLink), 4, 0),
+            (Some(PlacedAs::Copy), 4, 10),
+            (None, 4, 10),
+        ] {
+            let mut claims = Claims::default();
+            claims.add(route(placed), 10, 4);
+            let at = |dir: &str| claims.at(Path::new(dir), one_disk);
+            assert_eq!(
+                at("/fast/downloads"),
+                fast,
+                "{placed:?}: its download folder"
+            );
+            assert_eq!(at("/fast/other"), fast, "{placed:?}: on the same disk");
+            assert_eq!(at("/media/tv"), media, "{placed:?}: its Media path's disk");
+            assert_eq!(at("/third/tv"), 0, "{placed:?}: another disk");
+        }
+    }
 
     /// 5.49: what a Release of 10 bytes needs, and what is free where it is short.
     #[test]

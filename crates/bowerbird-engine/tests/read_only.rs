@@ -15,8 +15,8 @@ use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacedAs, PlacementMethod, Placer,
-    Retire, SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadFigures, DownloadFile, DownloadState, Placed,
+    PlacedAs, PlacementMethod, Placer, Processed, Processor, Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::{
     ErrorKind, Event, ExternalIds, Kind, Mode, OperationError, PartState, Release, Want,
@@ -558,6 +558,38 @@ struct Filling {
     quota: AtomicBool,
 }
 
+/// Unpacks a `.rar` to a file of its size, on [`Filling`]'s disk.
+struct Archives(Arc<Filling>);
+
+impl Processor for Archives {
+    fn takes(&self, file: &DownloadFile) -> bool {
+        file.path
+            .extension()
+            .is_some_and(|extension| extension == "rar")
+    }
+
+    fn process<'a>(
+        &'a self,
+        taken: &'a [DownloadFile],
+        into: &'a Path,
+    ) -> BoxFuture<'a, Result<Processed, OperationError>> {
+        let needs = taken[0].bytes;
+        let quota = self.0.quota.load(Ordering::SeqCst);
+        if quota || self.0.free.load(Ordering::SeqCst) < needs {
+            return Box::pin(std::future::ready(Ok(Processed::NoRoom { needs })));
+        }
+        let name = taken[0].path.with_extension("mkv");
+        let path = into.join(name.file_name().unwrap());
+        std::fs::create_dir_all(into).unwrap();
+        std::fs::write(&path, vec![0; 8]).unwrap();
+        let made = vec![DownloadFile { path, bytes: needs }];
+        Box::pin(std::future::ready(Ok(Processed::Done {
+            made,
+            unread: Vec::new(),
+        })))
+    }
+}
+
 impl Placer for Filling {
     fn place(
         &self,
@@ -732,6 +764,70 @@ async fn a_release_with_no_room_waits_until_there_is() {
     }
 }
 
+/// 5.49: a Release has the room that Downloads underway leave: what is left of each, and its
+/// size again where it is copied. Of two that wait, one goes on and the other says nothing new.
+#[tokio::test]
+async fn two_downloads_never_count_the_same_room() {
+    let films = ["Dune", "Arrival"];
+    let named = |film: &str| format!("{film}.2021.1080p.WEB-DL-GROUP");
+    // The free space with room for one of 10 bytes, and once 5 are there, for the other or not.
+    for (case, checked, one, short, enough) in [
+        ("hard links", true, 19, 14, 15),
+        ("copies", false, 39, 34, 35),
+    ] {
+        let found = films.map(|film| Release {
+            bytes: Some(10),
+            ..release_from("tracker", &named(film))
+        });
+        let placer = Arc::new(Filling {
+            free: AtomicU64::new(9),
+            quota: AtomicBool::new(false),
+        });
+        let rig = Rig::with(World::new(), hd(), |plugins| {
+            let tracker = FakeFeed::finding(found.to_vec());
+            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.placer = placer.clone();
+        });
+        if checked {
+            std::fs::create_dir_all(rig.path("films")).unwrap();
+            std::fs::create_dir_all(rig.path("downloads")).unwrap();
+            rig.engine.check_copies(true).await.unwrap();
+        }
+        let mut jobs = Vec::new();
+        for film in films {
+            let state = PartState::Missing;
+            let (want, _) = rig.matched_film(film, 2021, "hd", state, None).await;
+            jobs.extend(rig.engine.search(want.id).await.unwrap());
+        }
+        let look = async |free: u64| {
+            placer.free.store(free, Ordering::SeqCst);
+            rig.engine.follow_room().await.unwrap();
+            rig.tick().await;
+            rig.taken().len()
+        };
+        rig.tick().await;
+        assert_eq!(rig.taken().len(), 0, "{case}: no room for one");
+        assert_eq!(look(one).await, 1, "{case}: room for one");
+        let output = rig.job_output(&rig.engine, &jobs[1]).await;
+        let steps = output["steps"].as_array().unwrap().iter();
+        let said = steps.filter(|step| step["step"] == "room").count();
+        assert_eq!(said, 1, "{case}: the other waits on");
+
+        let figures = DownloadFigures {
+            bytes: Some(10),
+            bytes_done: Some(5),
+            ..DownloadFigures::default()
+        };
+        let first = ClientDownloadId::new("fake-1");
+        (rig.client).set_status(&first, DownloadState::Downloading, 0.5, figures);
+        rig.tick().await;
+        assert_eq!(look(short).await, 1, "{case}: half of the first is there");
+        let open = rig.open_warnings(WarningKind::MediaPathFull).await;
+        assert_eq!(open.len(), 1, "{case}: the other still waits");
+        assert_eq!(look(enough).await, 2, "{case}: room beside the first");
+    }
+}
+
 /// 5.8: a download whose file did not fit is placed once there is room, with no search and no new
 /// download, and tried once each time. One a person picked needs no Profile's yes.
 #[tokio::test]
@@ -741,16 +837,18 @@ async fn a_kept_download_is_placed_once_its_file_has_room() {
         Film,
         Upgrade,
         Picked,
+        Archive,
         Episode,
     }
     for (case, of) in [
         ("a film", Of::Film),
         ("a better file for a film", Of::Upgrade),
         ("a picked film", Of::Picked),
+        ("a film in an archive", Of::Archive),
         ("an episode", Of::Episode),
     ] {
         let name = match of {
-            Of::Film | Of::Upgrade => "Dune.2021.1080p.WEB-DL-GROUP",
+            Of::Film | Of::Upgrade | Of::Archive => "Dune.2021.1080p.WEB-DL-GROUP",
             Of::Picked => "Dune.2021.480p.WEB-DL-GROUP",
             Of::Episode => "Glass.Harbor.S01E01.1080p.WEB-DL-GROUP",
         };
@@ -763,6 +861,7 @@ async fn a_kept_download_is_placed_once_its_file_has_room() {
         let mut rig = Rig::with(World::new(), profile, |plugins| {
             plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
             plugins.placer = placer.clone();
+            plugins.processor = Some(Arc::new(Archives(placer.clone())));
         });
         let want = if of == Of::Episode {
             rig.matched_show("Glass Harbor", 2021, "hd", &[(1, 1)], None)
@@ -814,7 +913,8 @@ async fn a_kept_download_is_placed_once_its_file_has_room() {
             rig.engine.search(want.id.clone()).await.unwrap();
         }
         rig.tick().await;
-        let path = rig.path(format!("downloads/{name}.mkv"));
+        let extension = if of == Of::Archive { "rar" } else { "mkv" };
+        let path = rig.path(format!("downloads/{name}.{extension}"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, vec![0; 8]).unwrap();
         let file = DownloadFile { path, bytes: 8 };
@@ -825,6 +925,8 @@ async fn a_kept_download_is_placed_once_its_file_has_room() {
             live.iter().filter(|path| !path.contains("720p")).count()
         };
         assert_eq!(new_files(&rig).await, 0, "{case}: full");
+        let open = rig.open_warnings(WarningKind::MediaPathFull).await;
+        assert_eq!(open.len(), 1, "{case}: warned");
         let (made, asked) = (rig.jobs_made().await, tracker.searches());
 
         rig.engine.follow_room().await.unwrap();

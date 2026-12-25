@@ -2209,6 +2209,43 @@ fn unplaced_parts(
         .collect::<Result<_, _>>()?)
 }
 
+/// A Download the client has for a running Job, whose files are not placed yet.
+#[derive(Debug, Clone)]
+pub(crate) struct Underway {
+    pub title: Title,
+    pub bytes: u64,
+    /// Of `bytes`, those still to be downloaded.
+    pub left: u64,
+}
+
+/// One of no known size is left out.
+pub(crate) fn underway(connection: &Connection) -> Result<Vec<Underway>, StoreError> {
+    let mut found = Vec::new();
+    for row in running(connection)? {
+        let job = row.job;
+        let Some(id) = job.client_download_id else {
+            continue;
+        };
+        let said = want::download_of(connection, &job.part_ids)?
+            .filter(|progress| progress.client_download_id == id)
+            .map(|progress| progress.figures);
+        let size = said.as_ref().and_then(|figures| figures.bytes);
+        let Some(bytes) = size.or(row.release.and_then(|release| release.bytes)) else {
+            continue;
+        };
+        let done = said.and_then(|figures| figures.bytes_done).unwrap_or(0);
+        found.push(Underway {
+            title: want::title(connection, &job.title_id)?,
+            bytes,
+            left: match job.stage {
+                Stage::Fetch => bytes.saturating_sub(done),
+                _ => 0,
+            },
+        });
+    }
+    Ok(found)
+}
+
 /// A Job waiting at Fetch for room on its Title's Media path.
 #[derive(Debug, Clone)]
 pub(crate) struct WaitsForRoom {

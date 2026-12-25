@@ -32,7 +32,7 @@ The first check that fails decides. In a season pack, a video no better than the
 **Revisit if:** rars can read one member of a volume set as a stream.
 
 ### Read archives where they seed, extract only videos
-**Chose:** Unpack reads the volumes in the Download (`Processor::takes`). It writes only video members and nested archives, one level deep, into the [Unpack folder](engine.md#unpack-into-the-media-path-then-move). Before it writes, free space there must cover the headers' sizes plus as much again, up to 1 GiB more. With nothing to write there is no check. Too little is a failure for a person, not a refusal.
+**Chose:** Unpack reads the volumes in the Download (`Processor::takes`). It writes only video members and nested archives, one level deep, into the [Unpack folder](engine.md#unpack-into-the-media-path-then-move). Before it writes, free space there must cover the headers' sizes plus as much again, up to 1 GiB more. With nothing to write there is no check. Too little (`Processed::NoRoom`) refuses nothing: the Download is kept and unpacked [once there is room](placement.md#room-is-checked-before-a-download-and-followed-by-the-media-path-loop).
 **Over:** copying the volumes and extracting beside them.
 **Because:** a copy doubles the Download for files nobody places. A full Media path is the host's problem; another Release would not fit either.
 **Revisit if:** subtitles inside archives are wanted.
