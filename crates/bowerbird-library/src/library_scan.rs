@@ -3877,7 +3877,7 @@ mod tests {
         );
     }
 
-    /// The Unmatched tab, its list's head and each filter's options read these counts.
+    /// The Import tab's number is the total over every reason, and its list is those rows.
     #[tokio::test]
     async fn library_unmatched_counts_agree_with_what_each_filter_lists() {
         use bowerbird_core::{CallContext, Caller};
@@ -3895,7 +3895,8 @@ mod tests {
                      ('films', 'home video.mkv', 'no_year'),
                      ('films', 'Lantern Bay (1958)/lantern.mkv', 'removed'),
                      ('shows', 'Garden Fete/s01e01.mkv', 'removed'),
-                     ('shows', 'loose.mkv', 'no_show_folder'));
+                     ('shows', 'loose.mkv', 'no_show_folder'),
+                     ('shows', 'Extras/clip.mkv', 'no_title'));
                      INSERT INTO library_ignored (media_path_id, path) VALUES ('shows', 'Extras');",
                 )?;
                 Ok(())
@@ -3936,6 +3937,10 @@ mod tests {
             );
         }
         assert_eq!(every.reasons[&Unmatchable::Removed], 2);
+        let whole = read(None, every.reasons.keys().copied().collect()).await;
+        assert_eq!(whole.page.total, 5, "all but the ignored one");
+        assert_eq!(whole.page.items.len(), 5);
+        assert_eq!(every.reasons.values().sum::<u32>(), 5);
 
         let films = read(Some("films"), vec![]).await;
         assert_eq!(
@@ -3950,7 +3955,7 @@ mod tests {
         assert_eq!(
             films.ignored,
             BTreeMap::from([(MediaPathId::new("shows"), vec![LibraryPath::new("Extras")])]),
-            "every Media path's ignores, as the Ignored filter counts each"
+            "every Media path's ignores"
         );
         let removed = read(Some("films"), vec![Unmatchable::Removed]).await;
         assert_eq!(removed.page.total, films.reasons[&Unmatchable::Removed]);

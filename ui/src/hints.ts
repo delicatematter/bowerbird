@@ -124,7 +124,7 @@ export const HINTS: Record<string, string> = {
   // The Import screen
   "import.match": "The film or show the files are taken as.",
   "import.missing": "Searched for once a Tracker is on.",
-  "import.issues": "Files on disk that wait for you to import or ignore them.",
+  "import.issues": "Files on disk that wait for you to import or dismiss them.",
   "import.held": "You choose which file to keep.",
   "import.locked": "Not monitored there: the file is never upgraded.",
   "setup.trackers": "The sites Bowerbird finds Releases on.",
@@ -228,7 +228,7 @@ export const HINTS: Record<string, string> = {
   "organizer.delete": "Removes the Title and deletes its files.",
   "organizer.target": "The size the Level's target gives this running time.",
   "copies.score": "What this file ranks by against a Release. Higher wins.",
-  "copies.keep": "The other file is deleted, or ignored if deleting is off.",
+  "copies.keep": "The other file is deleted, or dismissed if deleting is off.",
   "organizer.size": "The size on disk, and how far it is from the target.",
 
   // Column heads

@@ -8,7 +8,7 @@ import { FROM_SETUP, SWITCH_PATH } from "../compare";
 import { keptConnection } from "../compare-connection";
 import { useSecretList } from "../fields";
 import { StepHold } from "../form-hold";
-import { importChanged } from "../import-screen";
+import { countListed, importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { inShadow } from "../nav";
 import { ASKED, STEPS, awaitSaved, importDone, importWaits, isPast, markOf, nextStep, reachable, scanDone, skipped, stepAt, stepFailed, stepPath, type Step } from "../onboarding";
@@ -16,7 +16,7 @@ import { PageHead } from "../page-head";
 import { navigate, redirect, useCarried, useLocation } from "../router";
 import { NO_ARR, allScanned, arrInput, carriesArr, connected, foldersPlaced, foldersWithout, goesOnInput, onlyOf, withRead, type Arr } from "../setup-arr";
 import { SetupSteps, type SetupStep } from "../setup-steps";
-import type { ClientState, ImportGetOutput, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep, OperationError } from "../types";
+import type { ClientState, ImportGetOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep, OperationError } from "../types";
 import { CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCH_TO_ACTIVE } from "../words";
 import { ClientStep } from "./ClientStep";
 import { useClientState } from "./Downloads";
@@ -237,13 +237,13 @@ function useStepsDone(
   const settings = useSettings();
   const secrets = useSecretList();
   const media = useMediaPaths();
-  const waiting = useLoad("library_unmatched:waiting", () => call<LibraryUnmatchedOutput>("library_unmatched", { limit: 1 }), importChanged);
+  const waiting = useLoad("library_unmatched:waiting", countListed, importChanged);
   const from = <T, U>(loaded: Loaded<T>, holds: (value: T) => U) => (loaded.status === "ready" ? holds(loaded.value) : undefined);
   const kept = from(settings, ({ values }) => from(secrets, (list) => ARR_SOURCES.some(({ source }) => !!keptConnection(values, list.secrets, source))));
   const given = !!arr.found || !!kept;
   const scanned = from(media, ({ media_paths }) => allScanned(media_paths));
   // Done without a visit.
-  const nothingLeft = from(waiting, ({ total }) => total === 0);
+  const nothingLeft = from(waiting, (rows) => rows === 0);
   const done = {
     import: arr.found ? true : kept === undefined ? undefined : from(imported, (run) => importDone(run, kept)),
     paths: from(state, (onboarding) => onboarding.media_paths > 0),

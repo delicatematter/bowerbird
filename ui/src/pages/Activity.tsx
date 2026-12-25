@@ -368,8 +368,8 @@ const EVENTS: Record<EventName, Described> = {
   part_available: { label: "In Library", group: "downloads" },
   library_scanned: { label: SCANNED_LABEL, group: "library" },
   library_adopted: { label: "File matched", group: "library" },
-  library_ignored: { label: "Ignored", group: "library" },
-  library_unignored: { label: "Stopped ignoring", group: "library" },
+  library_ignored: { label: "Dismissed", group: "library" },
+  library_unignored: { label: "Restored", group: "library" },
   file_kept: { label: "Kept", group: "library" },
   seasons_deleted: { label: "Season deleted", group: "library" },
   feed_gap: { label: "Releases missed", group: "trackers" },
@@ -880,20 +880,20 @@ function describe(event: LoggedEvent, who: Who) {
     case "library_ignored":
       return (
         <>
-          {who(event.by)} ignored <code>{event.path}</code> in <b>{event.media_path_id}</b>
+          {who(event.by)} dismissed <code>{event.path}</code> in <b>{event.media_path_id}</b>
         </>
       );
     case "file_kept":
       return (
         <>
           {who(event.by)} kept <code>{event.path}</code> for <TitleName title={event.title} />
-          {event.files_deleted ? ", other deleted" : ", other ignored"}
+          {event.files_deleted ? ", other deleted" : ", other dismissed"}
         </>
       );
     case "library_unignored":
       return (
         <>
-          {who(event.by)} stopped ignoring <code>{event.path}</code> in <b>{event.media_path_id}</b>
+          {who(event.by)} restored <code>{event.path}</code> in <b>{event.media_path_id}</b>
         </>
       );
     case "config_applied":

@@ -5,7 +5,6 @@ import type {
   Kind,
   Known,
   LibraryAdoptInput,
-  LibraryUnmatchedOutput,
   MediaPathUnmatched,
   PartNumber,
   SeasonOnDisk,
@@ -17,11 +16,10 @@ import type {
 } from "./types";
 import { isShow } from "./words.ts";
 
-/** What waits on a person: all but a removed Title's files. */
-export const isIssue = (row: Pick<Listed, "reason">) => row.reason !== "removed";
-
 /** A film or show, or a video a person can say is one. The rest cannot be imported as it lies. */
-export const IMPORTABLE: Unmatchable[] = ["not_imported", "no_title", "no_year", "no_episode", "no_show_folder", "auto_adopt_off", "unscanned"];
+const IMPORTABLE: Unmatchable[] = ["not_imported", "no_title", "no_year", "no_episode", "no_show_folder", "auto_adopt_off", "unscanned"];
+
+export const isImportable = (row: Pick<Listed, "reason">) => IMPORTABLE.includes(row.reason);
 
 export type Listed = Pick<MediaPathUnmatched, "media_path_id" | "path" | "reason" | "found">;
 
@@ -106,36 +104,34 @@ export function heldAt([first = "", ...rest]: string[]): string {
   return (shared < 0 ? folders : folders.slice(0, shared)).join("/");
 }
 
-/** It waits on a person: nothing to take it as, or not surely. */
-export const needsMatch = (match: Match) => match.sure === "no" || match.sure === "several" || match.sure === "none";
-
 /** A row with a match is ticked, the suggested one or one a person gave, but for one the Library holds already. A person's own tick stands. */
 export const isTicked = (match: Match, byHand?: boolean) => !!match.title && (byHand ?? !match.held);
 
 /** None passes over a row with no match, so it still ticks once a person gives it one. It holds for one not answered yet. */
 export const noneUnticks = (match: Match) => !!match.title || match.sure === undefined;
 
-/** The order of the rows one tab and name filter shows, from when it opened. */
+/** The order of the list, from when `view` began. */
 export type Order = { view: string; ids: string[] };
 
 /**
  * `kept` while `view` is the same, with rows new to it at the end, so no row moves as its match arrives. Another view
- * is ordered anew: rows known to wait on a person first, each part in the list's order.
+ * is ordered anew: rows known to have no match after the rest.
  */
 export function keptOrder<T extends Listed>(kept: Order | undefined, view: string, rows: T[], match: (row: T) => Match): Order {
   if (kept?.view !== view) {
-    const waits = (row: T) => needsMatch(match(row));
-    return { view, ids: [...rows.filter(waits), ...rows.filter((row) => !waits(row))].map(rowId) };
+    const without = (row: T) => match(row).sure !== undefined && !match(row).title;
+    return { view, ids: [...rows.filter((row) => !without(row)), ...rows.filter(without)].map(rowId) };
   }
   const held = new Set(kept.ids);
   const added = rows.map(rowId).filter((id) => !held.has(id));
   return added.length > 0 ? { view, ids: [...kept.ids, ...added] } : kept;
 }
 
-/** `rows` as `order` has them. */
+/** `rows` as `order` has them, those that cannot be imported last. */
 export function inOrder<T extends Listed>({ ids }: Order, rows: T[]): T[] {
   const at = new Map(rows.map((row) => [rowId(row), row]));
-  return ids.flatMap((id) => at.get(id) ?? []);
+  const ordered = ids.flatMap((id) => at.get(id) ?? []);
+  return [...ordered.filter(isImportable), ...ordered.filter((row) => !isImportable(row))];
 }
 
 /** Why a match is not sure, against what the names on disk say. */
@@ -164,10 +160,6 @@ export function adoptInput(row: Listed, match: Match, profile: string, ask: Ask 
     new_episodes: isShow(title.kind) ? ask.newEpisodes : undefined,
   };
 }
-
-/** Paths library_ignore set aside, in every Media path. */
-export const ignoredPaths = (listed: Pick<LibraryUnmatchedOutput, "ignored">): { media_path_id: string; path: string }[] =>
-  Object.entries(listed.ignored).flatMap(([media_path_id, paths]) => paths.map((path) => ({ media_path_id, path })));
 
 type LookedUp = { title: Pick<TitleMetadata, "parts" | "status">; out: boolean[] };
 
@@ -253,27 +245,12 @@ export function guess(path: string): { name: string; kind: Kind } {
   return { name: (cut > 0 ? words.slice(0, cut) : words).trim(), kind: episode ? "show" : "film" };
 }
 
-const TABS = ["all", "match", "ignored", "left"] as const;
+/** Import's name filter, as its address holds it, on the Library's tab and in setup (`/?unmatched&path=heat`). */
+export const importNameOf = (query: URLSearchParams) => query.get("path") ?? "";
 
-/** Import's tab and name filter, as its address holds them, on the Library's tab and in setup (`/?unmatched=match&path=heat`). */
-export type ImportFilter = { tab: (typeof TABS)[number]; name: string };
-
-export const importFilterOf = (query: URLSearchParams): ImportFilter => ({
-  tab: TABS.find((tab) => tab === query.get("unmatched")) ?? "all",
-  name: query.get("path") ?? "",
-});
-
-/** The tab that is open: the one asked for, or with nothing to import and none asked for, the first with rows. */
-export function openTab(query: URLSearchParams, counts: { all: number; match: number; left: number }): ImportFilter["tab"] {
-  const opensItself = !query.get("unmatched") && counts.all === 0;
-  return (opensItself && (["match", "left"] as const).find((tab) => counts[tab] > 0)) || importFilterOf(query).tab;
-}
-
-/** The address's query with `next` in it, whatever else it holds kept. */
-export function withImportFilter(query: URLSearchParams, next: Partial<ImportFilter>): string {
-  const { name } = { ...importFilterOf(query), ...next };
+/** The address's query with that name filter, whatever else it holds kept. */
+export function withImportName(query: URLSearchParams, name: string): string {
   const kept = new URLSearchParams(query);
-  if (next.tab) kept.set("unmatched", next.tab);
   if (name) kept.set("path", name);
   else kept.delete("path");
   return kept.toString().replace(/=(?=&|$)/g, "");

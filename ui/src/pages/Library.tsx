@@ -113,7 +113,9 @@ export function Library() {
   const unmatched = useUnmatched();
   const noMatch = useNoMatch();
   const onUnmatched = query.has("unmatched");
-  // Adopting the last of it, with nothing set aside, empties the tab, which then goes.
+  // The open list is read less often than the count, such as while it imports.
+  const [listedRows, setListedRows] = useState<number>();
+  // Settling the last of it empties the tab, which then goes.
   useEffect(() => {
     if (onUnmatched && unmatched.shown === false) redirect("/");
   }, [onUnmatched, unmatched.shown]);
@@ -130,7 +132,7 @@ export function Library() {
         </Segment>
       ))}
       {unmatched.shown && (
-        <Segment on={onUnmatched} count={unmatched.total} onClick={() => redirect("/?unmatched")}>
+        <Segment on={onUnmatched} count={(onUnmatched ? listedRows : undefined) ?? unmatched.files} onClick={() => redirect("/?unmatched")}>
           Import
         </Segment>
       )}
@@ -154,7 +156,7 @@ export function Library() {
           }
           tabs={tabRow}
         />
-        <ImportScreen also={{ count: unmatched.picks + unmatched.notFound, list: <TitlesToMatch /> }} />
+        <ImportScreen onListed={setListedRows} also={{ count: unmatched.picks + unmatched.notFound, list: <TitlesToMatch /> }} />
       </section>
     );
   }

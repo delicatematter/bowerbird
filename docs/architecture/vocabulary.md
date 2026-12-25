@@ -389,7 +389,7 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Moved (media file) | `media_file::follow` | `moved` | A media file a scan found at another path, by its size and Header. Its record moves with it. |
 | Adopt | `Adopted`, `media_file::adopt_kept`, `want::AdoptKeptOf` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
 | Adopted by hand | `MediaFile::by_hand`, `media_file::record_by_hand` | `by_hand` | A media file a person matched to its film or episode with `library_adopt`. An Import does not move it. |
-| Ignored | `Ignored` | `library_ignore`, `library_ignored`, `library_unignored`, `undo`, `ignored` | A path a person said is not media. No scan lists it again until Restore. |
+| Ignored | `Ignored` | `library_ignore`, `library_ignored`, `library_unignored`, `undo`, `ignored` | A path a person said is not media. Dismiss on the Import tab sets it. No scan lists it again until an agent takes it back. |
 | Library scan | `LibraryScan`, `MediaPathScan`, `LibraryScanStarted`, `Scanning`, `ScanProgress`, `Nudge::Scan`, `Nudge::ScanProgress` | `library_scan`, `library_scanned`, `moved`, `scanning` (`media_path_list`), `progress` (`media_path_list`), `scan` and `scan_progress` (Nudges) | Walking the Media paths: follow what moved, adopt what is new, mark what is gone. Each Media path's scan is a `media_path.scan` Task. |
 | Clues | `Clues`, `recognize` | | What a film's file says about itself beyond its name: container tags or an `.nfo`. |
 | Season folder | | `season_folder` | A show folder's subfolder holding one season. |
@@ -398,8 +398,8 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Scan refusal | `ScanRefusal`, `ScanRefusalCause` | `refused`, `scan_refused`, `none_found`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path beyond marking files not found. `none_found` carries how many files are recorded. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
 | Unscanned | `Unmatchable::Unscanned` | `unscanned` | A film or episode the last scan passed because it was Ignored. The next scan takes it in or lists it. Not Not scanned, a Media path no scan has walked. |
-| Import tab | `ImportScreen`, `useUnmatched` | `/?unmatched` | The Library's last tab: what is on disk with no Title, what needs a match, and what is Ignored. Shown only when it has something. Not an Import from Radarr or Sonarr. |
-| Not imported | `Unmatchable::NotImported`, `FoundOnDisk`, `StoredFound`, `SeasonOnDisk` | `not_imported`, `found` | A film's file or a show's folder a scan recognized that no Title has. A person imports or ignores it. |
+| Import tab | `ImportScreen`, `useUnmatched` | `/?unmatched` | The Library's last tab: one list of what is on disk with no Title, then the Titles that need a match. Shown only when it has something. Not an Import from Radarr or Sonarr. |
+| Not imported | `Unmatchable::NotImported`, `FoundOnDisk`, `StoredFound`, `SeasonOnDisk` | `not_imported`, `found` | A film's file or a show's folder a scan recognized that no Title has. A person imports or dismisses it. |
 | Fit | `Fit`, `Sure`, `pick::fit` | `fit`, `sure`, `yes`, `no`, `several`, `none` | Whether a search's results name the one Title asked for: only a single result with that name and year is sure. |
 | Complete, Incomplete (Title) | `PartCounts::complete`, `TitleFilter::complete` | `complete` | A Title holding every Part its card's bar shows, or fewer. A Library filter, never stored. Not Incomplete, a file that is not whole. |
 
