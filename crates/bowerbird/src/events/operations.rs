@@ -216,7 +216,7 @@ struct PlexTest {
 
 impl Operation for PlexTest {
     const NAME: &'static str = "plex_test";
-    const DESCRIPTION: &'static str = "Tests each Plex server in Config, one call to its `url`: `ready`, `down`, `refused`, `wrong_app`, or null.";
+    const DESCRIPTION: &'static str = "Tests each Plex server in Config at its `url`: `ready`, `down`, `refused`, `wrong_app`, `wrong_path` (a path mapping points into none of its libraries), or null.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = PlexTestOutput;
@@ -224,8 +224,9 @@ impl Operation for PlexTest {
     async fn call(&self, _: CallContext, _: NoInput) -> Result<PlexTestOutput, OperationError> {
         let servers = Arc::clone(&self.servers.borrow());
         let tests = servers.iter().map(|(id, server)| async move {
+            let name = SinkName::of::<PlexServer>(id);
             let plex = Plex::new(
-                id.clone(),
+                name,
                 server.clone(),
                 self.http.clone(),
                 self.secrets.clone(),

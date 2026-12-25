@@ -80,6 +80,11 @@
     "reason": "A path mapping hint must say what it does and why it is needed."
   },
   {
+    "file": "scripts/tooltips.json",
+    "text": "Bowerbird tells Plex which folders changed, by Bowerbird's paths. If Plex runs in its own container, it can know those folders by other paths. Each entry says: this path in Bowerbird is this path in Plex. Leave it empty when both see the same paths.",
+    "reason": "A path mapping hint must say what it does and why it is needed."
+  },
+  {
     "file": "src/hints.ts",
     "text": "Asks if you still want something not found for this long.",
     "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
@@ -106,12 +111,17 @@
   },
   {
     "file": "src/hints.ts",
-    "text": "Tells Jellyfin which folders changed, so it rescans only those. With Sync watch data on, also reads when each film and show was last played.",
+    "text": "Tells Jellyfin which folders changed and, with Sync watch data on, reads when each film and show was last played.",
     "reason": "This hint needs the longer text to be clear."
   },
   {
     "file": "src/hints.ts",
-    "text": "With Sync watch data on, reads when each film and show was last played.",
+    "text": "Tells Plex which folders changed and, with Sync watch data on, reads when each film and show was last played.",
+    "reason": "This hint needs the longer text to be clear."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "In Plex Web, on a film: ⋯ → Get Info → View XML → address, the value after `X-Plex-Token=`.",
     "reason": "This hint needs the longer text to be clear."
   },
   {

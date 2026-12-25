@@ -87,6 +87,19 @@ impl Library {
         self.path("films").join(relative).exists()
     }
 
+    /// The files the one `file_kept` Event says were deleted.
+    async fn deleted_files(&self) -> Value {
+        let files: String = (self.store)
+            .call(|c| {
+                let sql =
+                    "SELECT json_extract(payload, '$.files') FROM event WHERE name = 'file_kept'";
+                Ok(c.query_row(sql, [], |row| row.get(0))?)
+            })
+            .await
+            .unwrap();
+        serde_json::from_str(&files).unwrap()
+    }
+
     /// The Title's live files, by path.
     async fn held(&self, title_id: &TitleId) -> Vec<Value> {
         let got = self
@@ -455,6 +468,12 @@ async fn keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other()
             library.scan().await;
             assert_eq!(library.held(&title_id).await, [json!(kept)], "{why}");
             assert_eq!(library.on_disk(dropped), !deleting, "{why}");
+            let deleted = if deleting {
+                json!([library.path("films").join(dropped)])
+            } else {
+                json!([])
+            };
+            assert_eq!(library.deleted_files().await, deleted, "{why}");
             let ignored = if deleting {
                 json!(null)
             } else {

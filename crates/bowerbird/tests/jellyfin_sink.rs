@@ -5,22 +5,22 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::Router;
 use axum::http::{StatusCode, Uri};
 use axum::response::IntoResponse as _;
 use axum::routing::post;
 use bowerbird::events::{JellyfinSink, Outlets};
-use bowerbird_core::id::{JellyfinSinkId, JobId, TitleId};
-use bowerbird_core::store::{Store, event_log};
-use bowerbird_core::title::{Kind, Title};
-use bowerbird_core::{CallContext, Caller, Event, EventBus, Registry};
+use bowerbird_core::id::JellyfinSinkId;
+use bowerbird_core::store::Store;
+use bowerbird_core::{CallContext, Caller, ConfigKind as _, EventBus, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, REFUSING, replay};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
+
+use crate::sink_rig::start;
 
 type Calls = Arc<Mutex<Vec<(String, String)>>>;
 
@@ -52,120 +52,16 @@ async fn fake_jellyfin(answers: Vec<StatusCode>) -> (String, Calls) {
     (url, calls)
 }
 
-struct Harness {
-    store: Store,
-    bus: EventBus,
-    registry: Registry,
-    _dir: tempfile::TempDir,
-    _secrets: tempfile::TempDir,
-    _sinks: watch::Sender<Arc<BTreeMap<JellyfinSinkId, JellyfinSink>>>,
-}
-
-async fn start(sink: Value) -> Harness {
-    let dir = tempfile::tempdir().unwrap();
-    let (secrets_dir, secrets) =
-        bowerbird_secrets::testing::secrets_with(&[("jellyfin.home", "any-key")]);
-    let mut sink = sink;
-    sink["api_key"] = json!("jellyfin.home");
-    let sinks: BTreeMap<JellyfinSinkId, JellyfinSink> =
-        serde_json::from_value(json!({ "home": sink })).unwrap();
-    let (sinks_sender, sinks) = watch::channel(Arc::new(sinks));
-    let store = Store::open(
-        dir.path().join("bowerbird.db"),
-        &[bowerbird::events::TABLES],
-    )
-    .unwrap();
-    let bus = EventBus::default();
-    let http = HttpClient::new().unwrap();
-    let outlets = Outlets::new(
-        sinks,
-        watch::channel(Arc::default()).1,
-        store.clone(),
-        bus.clone(),
-        http,
-        secrets,
-    )
-    .with_jellyfin_pace(bowerbird::events::JellyfinPace {
-        window: Duration::from_millis(200),
-        first_retry: Duration::from_millis(100),
-    });
-    let mut registry = Registry::default();
-    bowerbird::events::register(&mut registry, &store, &outlets).unwrap();
-    outlets.start_sinks().await.unwrap();
-    Harness {
-        store,
-        bus,
-        registry,
-        _dir: dir,
-        _secrets: secrets_dir,
-        _sinks: sinks_sender,
-    }
-}
-
-impl Harness {
-    async fn place(&self, files: &[&str]) {
-        let event = Event::ReleasePlaced {
-            job_id: JobId::generate(),
-            title: Title {
-                id: TitleId::generate(),
-                ..Title::new(Kind::Film, "Dune", Some(2021))
-            },
-            want_id: None,
-            parts: Vec::new(),
-            release_id: bowerbird_core::id::ReleaseId::of(
-                &bowerbird_core::id::IndexerId::new("test"),
-                "Dune.2021",
-            ),
-            release_name: "Dune.2021".into(),
-            files: files.iter().map(PathBuf::from).collect(),
-            replaced: Some(Vec::new()),
-        };
-        let logged = self
-            .store
-            .call(move |connection| event_log::append(connection, &event))
-            .await
-            .unwrap();
-        self.bus.publish(logged);
-    }
-
-    async fn call(&self, name: &str) -> Value {
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        self.registry.call(context, name, json!({})).await.unwrap()
-    }
-
-    /// `jellyfin_sink/home` in `sink_list`, once `ready` holds for it.
-    async fn status_when(&self, ready: impl Fn(&Value) -> bool) -> Value {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        let mut every = tokio::time::interval(Duration::from_millis(50));
-        loop {
-            every.tick().await;
-            let listed = self.call("sink_list").await;
-            let status = listed["sinks"][0].clone();
-            assert_eq!(
-                (&status["kind"], &status["id"]),
-                (&json!("jellyfin_sink"), &json!("home")),
-                "{listed:#}"
-            );
-            if ready(&status) {
-                return status;
-            }
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "waited 30s for the Sink's status; last saw: {status:#}"
-            );
-        }
-    }
-}
-
 #[tokio::test]
 async fn a_folder_refresh_names_the_folder_as_jellyfin_sees_it() {
     let (url, calls) = fake_jellyfin(vec![StatusCode::NO_CONTENT]).await;
-    let harness = start(json!({
-        "url": url,
-        "path_mappings": [{"local": "/pool/films", "jellyfin": "/media/movies"}],
-    }))
+    let harness = start(
+        JellyfinSink::KEY,
+        json!({
+            "url": url,
+            "path_mappings": [{"local": "/pool/films", "jellyfin": "/media/movies"}],
+        }),
+    )
     .await;
     harness
         .place(&["/pool/films/Dune (2021)/Dune (2021).mkv"])
@@ -188,7 +84,7 @@ async fn a_folder_refresh_names_the_folder_as_jellyfin_sees_it() {
 #[tokio::test]
 async fn more_than_100_folders_is_one_full_refresh() {
     let (url, calls) = fake_jellyfin(vec![StatusCode::NO_CONTENT]).await;
-    let harness = start(json!({ "url": url })).await;
+    let harness = start(JellyfinSink::KEY, json!({ "url": url })).await;
     let files: Vec<String> = (0..101)
         .map(|n| format!("/films/Film {n}/Film {n}.mkv"))
         .collect();
@@ -211,7 +107,7 @@ async fn a_failed_announce_is_retried_and_shows_as_failing_once() {
         StatusCode::NO_CONTENT,
     ])
     .await;
-    let harness = start(json!({ "url": url })).await;
+    let harness = start(JellyfinSink::KEY, json!({ "url": url })).await;
     harness.place(&["/films/Dune (2021)/Dune (2021).mkv"]).await;
 
     let failing = harness
@@ -238,9 +134,11 @@ async fn a_failed_announce_is_retried_and_shows_as_failing_once() {
         .collect();
     assert_eq!(failures.len(), 1, "{logged:#}");
     assert_eq!(
-        (&failures[0]["kind"], &failures[0]["id"]),
+        (&failures[0]["kind"], &failures[0]["sink_id"]),
         (&json!("jellyfin_sink"), &json!("home"))
     );
+    let id = failures[0]["id"].as_str().unwrap();
+    assert!(id.starts_with("event_"), "the Event's own id: {id}");
 }
 
 /// `jellyfin_test` against one stand-in that plays a server per path: Jellyfin, Emby, and one

@@ -159,7 +159,7 @@ pub(crate) async fn failing(store: &Store, bus: &EventBus, sink: &SinkName, reas
             }
             let event = Event::SinkFailing {
                 kind: name.kind.to_owned(),
-                id: name.id,
+                sink_id: name.id,
                 reason,
             };
             let logged = event_log::append(&transaction, &event)?;

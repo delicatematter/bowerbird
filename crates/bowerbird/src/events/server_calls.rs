@@ -1,9 +1,9 @@
-//! The calls Plex and Jellyfin share: a Test's one request, and a read of JSON.
+//! The calls Plex and Jellyfin share: a Test's one request, and a request with a query.
 
 use bowerbird_core::Reached;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_http::{HttpClient, MAX_BODY_BYTES, read_body, refuses_the_key};
-use reqwest::RequestBuilder;
+use reqwest::{RequestBuilder, Response};
 use serde::de::DeserializeOwned;
 use url::form_urlencoded;
 
@@ -33,13 +33,27 @@ pub(crate) async fn reach<T: DeserializeOwned>(
     }
 }
 
-/// The JSON at `path` with `query`; `request` makes the request for the two joined.
+/// The JSON at `path` with `query`, asked as [`send`] does.
 pub(crate) async fn get<T: DeserializeOwned, E: ToString>(
     http: &HttpClient,
     path: &str,
     query: &[(&str, String)],
     request: impl FnOnce(&str) -> Result<RequestBuilder, E>,
 ) -> Result<T, String> {
+    let response = send(http, path, query, request).await?;
+    let body =
+        (read_body(response, MAX_BODY_BYTES).await).map_err(|error| format!("{path}: {error}"))?;
+    serde_json::from_slice(&body).map_err(|error| format!("{path}: {error}"))
+}
+
+/// The answer at `path` with `query`, when it is a success; `request` makes the request for
+/// the two joined.
+pub(crate) async fn send<E: ToString>(
+    http: &HttpClient,
+    path: &str,
+    query: &[(&str, String)],
+    request: impl FnOnce(&str) -> Result<RequestBuilder, E>,
+) -> Result<Response, String> {
     let pairs = form_urlencoded::Serializer::new(String::new())
         .extend_pairs(query)
         .finish();
@@ -56,7 +70,5 @@ pub(crate) async fn get<T: DeserializeOwned, E: ToString>(
     if !status.is_success() {
         return Err(format!("{path} answered {status}"));
     }
-    let body =
-        (read_body(response, MAX_BODY_BYTES).await).map_err(|error| format!("{path}: {error}"))?;
-    serde_json::from_slice(&body).map_err(|error| format!("{path}: {error}"))
+    Ok(response)
 }

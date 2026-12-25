@@ -249,6 +249,7 @@ fn not_one_sentence(tooltip: &str) -> Option<&'static str> {
 const LONGER: &[&str] = &[
     "settings: qbittorrent.path_mappings",
     "jellyfin_sink: path_mappings",
+    "plex_server: path_mappings",
 ];
 
 #[tokio::test]
@@ -257,7 +258,7 @@ async fn every_tooltip_is_one_sentence() {
     let long: Vec<String> = tooltips(&app)
         .await
         .into_iter()
-        // These two say in full what a path mapping is for.
+        // These three say in full what a path mapping is for.
         .filter(|(key, _)| !LONGER.contains(&key.as_str()))
         .filter_map(|(key, tooltip)| {
             not_one_sentence(&tooltip).map(|why| format!("{key} ({why}): {tooltip}"))

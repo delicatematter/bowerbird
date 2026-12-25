@@ -410,6 +410,35 @@ mod tests {
         );
     }
 
+    /// The kept-state fixture's row, from when the failing server's name was logged as `id`.
+    #[test]
+    fn a_failure_logged_with_its_server_as_id_reads_with_both_ids() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(include_str!("tables.sql"))
+            .unwrap();
+        let id = EventId::generate();
+        connection
+            .execute(
+                "INSERT INTO event (id, seq, name, payload) VALUES (?1, 1, 'sink_failing', ?2)",
+                (
+                    &id,
+                    r#"{"name":"sink_failing","kind":"jellyfin_sink","id":"home","reason":"connection refused"}"#,
+                ),
+            )
+            .unwrap();
+        let query = Recent {
+            limit: 10,
+            ..Recent::default()
+        };
+        let page = recent(&connection, &query).unwrap();
+        let served = serde_json::to_string(&page.items[0]).unwrap();
+        assert_eq!(served.matches(r#""id":"#).count(), 1, "{served}");
+        let served: Value = serde_json::from_str(&served).unwrap();
+        assert_eq!(served["id"], id.to_string());
+        assert_eq!(served["sink_id"], "home");
+    }
+
     #[test]
     fn names_read_the_events_of_each_name_given() {
         let connection = Connection::open_in_memory().unwrap();

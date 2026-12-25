@@ -9201,6 +9201,12 @@ impl Engine {
                         .map(|at| at.path.as_str().to_owned())
                         .collect(),
                     files_deleted: delete,
+                    files: (dropped.iter().filter(|_| delete))
+                        .filter_map(|at| {
+                            let media_path = library.media_path(&at.media_path_id)?;
+                            Some(media_path.path.join(at.path.as_str()))
+                        })
+                        .collect(),
                 };
                 logged.push(bowerbird_core::store::event_log::append(
                     &transaction,
