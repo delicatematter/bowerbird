@@ -348,6 +348,15 @@ impl Arr {
     }
 }
 
+/// A file's `dateAdded` in Unix seconds; none for the year 1 a source writes when it has no date.
+fn imported_at(date_added: &str) -> Option<i64> {
+    let to_the_second = date_added
+        .split_once('.')
+        .map(|(whole, _)| format!("{whole}Z"));
+    bowerbird_core::date::seconds(to_the_second.as_deref().unwrap_or(date_added))
+        .filter(|at| *at > 0)
+}
+
 fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
     let files = movie
         .movie_file
@@ -357,6 +366,7 @@ fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
                 bytes: file.size,
                 episodes: Vec::new(),
                 cutoff_met: file.quality_cutoff_not_met.map(|not_met| !not_met),
+                imported_at: file.date_added.as_deref().and_then(imported_at),
             })
         })
         .into_iter()
@@ -433,6 +443,7 @@ fn show(
                 bytes: file.size,
                 episodes: in_file.remove(&file.id)?,
                 cutoff_met: file.quality_cutoff_not_met.map(|not_met| !not_met),
+                imported_at: file.date_added.as_deref().and_then(imported_at),
             })
         })
         .collect();
@@ -530,6 +541,7 @@ struct MovieFile {
     path: Option<String>,
     size: Option<u64>,
     quality_cutoff_not_met: Option<bool>,
+    date_added: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -591,6 +603,7 @@ struct EpisodeFile {
     path: Option<String>,
     size: Option<u64>,
     quality_cutoff_not_met: Option<bool>,
+    date_added: Option<String>,
 }
 
 /// Over hand-written Sonarr and Radarr answers (`tests/fixtures/import/hand-written/README.md`).
@@ -638,6 +651,19 @@ mod tests {
 
     fn count<T>(items: &[T], f: impl Fn(&T) -> bool) -> usize {
         items.iter().filter(|item| f(item)).count()
+    }
+
+    /// `dateAdded` with and without a fraction; year 1 is a source with no date for the file.
+    #[test]
+    fn a_files_date_reads_to_the_second_and_year_one_is_none() {
+        for (sent, read) in [
+            ("2026-12-13T20:45:35Z", Some("2026-12-13T20:45:35Z")),
+            ("2026-12-13T20:45:35.1234567Z", Some("2026-12-13T20:45:35Z")),
+            ("0001-01-01T00:00:00Z", None),
+        ] {
+            let read = read.and_then(bowerbird_core::date::seconds);
+            assert_eq!(imported_at(sent), read, "{sent}");
+        }
     }
 
     #[tokio::test]
@@ -945,6 +971,7 @@ mod tests {
                     bytes: 1000,
                     episodes: file.episodes.clone(),
                     read: Some(bowerbird_library::FileRead::unread()),
+                    imported_at: None,
                 }),
                 None => outside.push(file.clone()),
             }

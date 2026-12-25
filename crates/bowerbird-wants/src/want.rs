@@ -2987,7 +2987,6 @@ fn give_to_listed(
     if busy.contains(&from.state) || busy.contains(&to.state) || has_file(connection, &to.id)? {
         return Ok(false);
     }
-    keep_first_file(connection, id)?;
     // A gone or replaced row at the same path would break the path's uniqueness. This writes
     // the library area's table, as `merge` does.
     connection.execute(
@@ -4877,7 +4876,7 @@ bowerbird_core::text_enum! {
         Name = "name",
         /// Newest first; no year last.
         Year = "year",
-        /// Newest first file first; one with none last.
+        /// The one whose newest file arrived last first; those with no file last, newest first.
         Added = "added",
         /// Most bytes on disk first.
         Size = "size",
@@ -4897,8 +4896,8 @@ impl TitleSort {
                 "json_extract(title.body, '$.year') IS NULL, \
                  json_extract(title.body, '$.year') DESC, {SORT_NAME}, title.id"
             ),
-            // Not the Title's id: a wanted Title's dates from its Want, not its first file.
-            Self::Added => format!("{} DESC, title.id DESC", added()),
+            // SQLite sorts null last here. A Title's id dates it, for those with no file.
+            Self::Added => format!("{ADDED} DESC, title.id DESC"),
             Self::Size => format!("{HELD_BYTES} DESC, {SORT_NAME}, title.id"),
             Self::Released => {
                 format!("{RELEASED} IS NULL, {RELEASED} DESC, {SORT_NAME}, title.id")
@@ -4924,39 +4923,30 @@ const RELEASED: &str = "(SELECT MIN(day.value) FROM part, json_each(json_array(
 const WATCHED: &str = "(SELECT coalesce(json_extract(watched.body, '$.at'), '')
     FROM watched WHERE watched.title_id = title.id)";
 
-/// The Title's oldest media file id still stored, live or not.
-const FIRST: &str = "(SELECT MIN(media_file.id) FROM part CROSS JOIN media_file
-    ON media_file.part_id = part.id WHERE part.title_id = title.id)";
-/// The stored copy of [`FIRST`] that outlives deleted or re-id'd rows.
-const KEPT: &str = "json_extract(title.body, '$.first_file_id')";
+/// When the Title's newest file arrived, RFC 3339; null when it holds none. An upgrade keeps the
+/// arrival of the file it replaced (`MediaFile::arrived`). From `media_file_live_arrived` alone.
+const ADDED: &str = "(SELECT max(coalesce(json_extract(media_file.body, '$.arrived_at'),
+        json_extract(media_file.body, '$.added_at')))
+    FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+    WHERE part.title_id = title.id AND json_extract(media_file.body, '$.replaced_by') IS NULL
+        AND json_extract(media_file.body, '$.gone_at') IS NULL)";
 
-/// The id of the Title's first file, which the Added order and `added_at` read.
-fn added() -> String {
-    // The aggregate min passes over a null, and so reads each side once.
-    format!("(SELECT min(id) FROM (SELECT {FIRST} AS id UNION ALL SELECT {KEPT}))")
-}
-
-/// When each Title's first file arrived, in Unix seconds; a Title never holding one is left
-/// out.
+/// When each Title's newest file arrived, in Unix seconds; a Title holding none is left out.
 pub fn added_at(
     connection: &Connection,
     title_ids: &[&TitleId],
 ) -> Result<HashMap<TitleId, i64>, StoreError> {
     let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
     let mut statement = connection.prepare(&format!(
-        "SELECT title.id, {} FROM title WHERE title.id IN (SELECT value FROM json_each(?1))",
-        added()
+        "SELECT title.id, {ADDED} FROM title WHERE title.id IN (SELECT value FROM json_each(?1))"
     ))?;
     let rows = statement.query_map([ids], |row| {
-        Ok((
-            row.get::<_, TitleId>(0)?,
-            row.get::<_, Option<MediaFileId>>(1)?,
-        ))
+        Ok((row.get::<_, TitleId>(0)?, row.get::<_, Option<String>>(1)?))
     })?;
     let mut added = HashMap::new();
     for row in rows {
-        let (id, first) = row?;
-        if let Some(seconds) = first.and_then(|first| first.made_at()) {
+        let (id, at) = row?;
+        if let Some(seconds) = at.as_deref().and_then(date::seconds) {
             added.insert(id, seconds);
         }
     }
@@ -4976,20 +4966,6 @@ pub fn warned(
     )?;
     let rows = statement.query_map([ids], |row| row.get::<_, TitleId>(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
-}
-
-/// Keeps the Title's oldest media file id on the Title, the first time one of its rows is
-/// to be deleted or given a new id, so Recently added keeps its place.
-pub fn keep_first_file(connection: &Connection, part_id: &PartId) -> Result<(), StoreError> {
-    connection.execute(
-        &format!(
-            "UPDATE title SET body = json_set(body, '$.first_file_id', {FIRST})
-             WHERE id = (SELECT title_id FROM part WHERE id = ?1)
-                 AND {KEPT} IS NULL AND {FIRST} IS NOT NULL"
-        ),
-        [part_id],
-    )?;
-    Ok(())
 }
 
 /// Bytes of the Title's live files, a multi-episode file once: what `title_list` serves
@@ -6603,7 +6579,6 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         orders: Vec::new(),
         genre: None,
         rating: None,
-        first_file_id: None,
         flags: BTreeMap::new(),
         language_names: Vec::new(),
         facts: None,
@@ -6987,12 +6962,6 @@ fn merge(
         transaction.execute("DELETE FROM part WHERE id = ?1", [&part.id])?;
     }
     take_tags(&mut record.tags, &other.tags);
-    record.first_file_id = record
-        .first_file_id
-        .take()
-        .into_iter()
-        .chain(other.first_file_id.clone())
-        .min();
     let ids = &mut record.ids;
     ids.tmdb_id = ids.tmdb_id.or(other.ids.tmdb_id);
     ids.tvdb_id = ids.tvdb_id.or(other.ids.tvdb_id);
@@ -7546,10 +7515,6 @@ pub(crate) struct TitleRecord {
     pub genre: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<Rating>,
-    /// Its oldest media file id, which dates its arrival, kept by [`keep_first_file`] before
-    /// a row of it is deleted or given a new id; absent until then.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub first_file_id: Option<MediaFileId>,
     /// Each flag set, with the Parts it is about: never none.
     #[serde(
         default,
@@ -8309,7 +8274,6 @@ mod tests {
             orders: Vec::new(),
             genre: None,
             rating: None,
-            first_file_id: None,
             flags: BTreeMap::new(),
             language_names: Vec::new(),
             facts: None,
@@ -11016,7 +10980,7 @@ mod tests {
     #[tokio::test]
     async fn titles_sort_by_name_year_or_added() {
         let sorted = with_store(|connection| {
-            // Titles made in `n` order; a file's `arrived` stands in for its id's time.
+            // Titles made in `n` order; `arrived` is the day its file did.
             for (n, name, year, arrived) in [
                 (1, "The Birds", Some(1963), Some(2)),
                 (2, "Alien", Some(1979), Some(3)),
@@ -11032,8 +10996,8 @@ mod tests {
                 if let Some(arrived) = arrived {
                     connection.execute(
                         "INSERT INTO media_file (id, part_id, media_path_id, path, body)
-                         VALUES (printf('media_file_%017d', ?1), printf('part_%017d', ?2),
-                             'r', ?2, '{}')",
+                         VALUES (printf('media_file_%017d', ?2), printf('part_%017d', ?2), 'r', ?2,
+                             json_object('added_at', printf('2026-12-%02dT00:00:00Z', ?1)))",
                         (arrived, n),
                     )?;
                 }
@@ -11068,7 +11032,7 @@ mod tests {
         assert_eq!(
             sorted[2],
             ["The Birds", "Arrival", "Aliens"],
-            "latest first file first, whenever the Title was made; no file last"
+            "latest file first, whenever the Title was made; no file last"
         );
     }
 
@@ -11102,7 +11066,6 @@ mod tests {
             orders: Vec::new(),
             genre: None,
             rating: None,
-            first_file_id: None,
             flags: BTreeMap::new(),
             language_names: Vec::new(),
             facts: None,

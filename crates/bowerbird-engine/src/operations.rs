@@ -1117,7 +1117,7 @@ pub struct ListedTitle {
     pub summary: TitleSummary,
     /// The Media path `media_paths` counts it under.
     pub media_path_id: Option<MediaPathId>,
-    /// RFC 3339, UTC: when its first file arrived; null when it never held one.
+    /// RFC 3339, UTC: when its newest file arrived; null when it holds none.
     pub added_at: Option<String>,
     /// Of its files on disk: `unread` when one is, else `sdr` when one has none; null with
     /// none on disk.
@@ -1717,7 +1717,12 @@ fn judged(
             TitleFile {
                 measured_minutes: measured_over(&file, title.kind, &running, parts).minutes(),
                 hdr_unread: file.hdr_unread(),
-                file,
+                file: MediaFile {
+                    added_at: file.arrived().to_owned(),
+                    arrived_at: None,
+                    arrival_kept: false,
+                    ..file
+                },
                 level: judgment
                     .level
                     .map(|level| u32::try_from(level + 1).unwrap_or(u32::MAX)),

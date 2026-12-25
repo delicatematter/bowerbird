@@ -382,6 +382,20 @@ async fn a_move_to_another_filesystem_copies_checks_deletes_and_is_no_arrival() 
         .await;
     write(&lib, &format!("films/{LATER}"), VIDEO);
     hold(&lib, &later, "films", LATER).await;
+    let film = lib.part.clone();
+    lib.store
+        .call(move |c| {
+            for (part, day) in [(&film, "2026-12-01"), (&later, "2026-12-02")] {
+                c.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.added_at', ?2 || 'T00:00:00Z')
+                     WHERE part_id = ?1",
+                    (part, day),
+                )?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
     assert_eq!(lib.recently_added().await, ADDED_ORDER, "held");
     let download = lib.path("downloads/copper.harbor.2019.mkv");
     std::fs::create_dir_all(download.parent().unwrap()).unwrap();

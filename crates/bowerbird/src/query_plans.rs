@@ -649,7 +649,7 @@ async fn every_page_finds_its_rows_through_an_index() {
 }
 
 /// A `title_list` that finds the judged library out of date has it judged, so a later one answers
-/// the same and reads no Part or file again; Recently added finds each Title's first file in an
+/// the same and reads no Part or file again; Recently added finds each Title's newest file in an
 /// index alone.
 async fn library_page_again(app: &App) {
     let call = async |operation: &str| {
@@ -679,13 +679,13 @@ async fn library_page_again(app: &App) {
         }
         assert_eq!(listed, first);
         let added = (statements.into_iter())
-            .find(|sql| sql.contains("MIN(media_file.id)"))
-            .expect("Recently added reads each first file");
+            .find(|sql| sql.contains("'$.arrived_at'"))
+            .expect("Recently added reads each newest file");
         let lines = (app.store)
             .call(move |connection| Ok(plan(connection, &added)))
             .await
             .expect("plan");
-        let seeks = "COVERING INDEX media_file_part_first (part_id=?)";
+        let seeks = "COVERING INDEX media_file_live_arrived (part_id=? AND <expr>=? AND <expr>=?)";
         assert!(lines.iter().any(|line| line.detail.contains(seeks)));
         return;
     }

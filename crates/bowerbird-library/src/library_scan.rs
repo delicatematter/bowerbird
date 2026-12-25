@@ -678,6 +678,25 @@ impl LibraryScan {
         self.leave_out_same_files(media_path_id, &walked, &live, &mut known, &mut awaiting)
             .await?;
         let id = media_path_id.clone();
+        let undated = self
+            .store
+            .call(move |connection| media_file::undated(connection, &id))
+            .await?;
+        let times: Vec<_> = (undated.into_iter())
+            .filter_map(|path| modified.get(&path).map(|at| (path.clone(), *at)))
+            .collect();
+        for times in times.chunks(CHUNK) {
+            let (id, times) = (media_path_id.clone(), times.to_vec());
+            self.store
+                .call(move |connection| {
+                    let transaction = connection.transaction()?;
+                    media_file::date_all(&transaction, &id, &times)?;
+                    transaction.commit()?;
+                    Ok(())
+                })
+                .await?;
+        }
+        let id = media_path_id.clone();
         let read_modified = modified.clone();
         let mut to_read = self
             .store

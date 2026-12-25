@@ -189,6 +189,8 @@ pub struct FoundFile {
     pub episodes: Vec<PartNumber>,
     /// What its headers say; `None` for a file the Library has a row for already.
     pub read: Option<FileRead>,
+    /// See [`SourceFile::imported_at`].
+    pub imported_at: Option<i64>,
 }
 
 /// Where each of an item's files is.
@@ -240,6 +242,7 @@ pub fn find_files(
                 bytes: meta.len(),
                 episodes: file.episodes.clone(),
                 read: None,
+                imported_at: file.imported_at,
             }),
             _ => located.not_found += 1,
         }
@@ -354,6 +357,11 @@ pub fn import_item(
     };
     let was_missing = want::missing_of(connection, &title_id)?;
     let (moved, renumbered) = adopt(connection, item, files, &title_id, &mut brought.counts)?;
+    for file in files {
+        if let Some(at) = file.imported_at {
+            media_file::date_by_source(connection, &file.media_path_id, &file.path, at)?;
+        }
+    }
     let mut emptied = want::missing_of(connection, &title_id)?;
     emptied.retain(|id| !was_missing.contains(id));
     want::found_missing(connection, &emptied)?;
@@ -631,6 +639,7 @@ mod tests {
             bytes: None,
             episodes: Vec::new(),
             cutoff_met: None,
+            imported_at: None,
         });
         let located = find_files(&media_paths, &BTreeSet::new(), &files);
         let found: Vec<&str> = located.found.iter().map(|f| f.path.as_str()).collect();
@@ -696,6 +705,7 @@ mod tests {
                 .map(|&(season, number)| PartNumber { season, number })
                 .collect(),
             read: Some(FileRead::unread()),
+            imported_at: None,
         }
     }
 
@@ -1853,6 +1863,7 @@ mod tests {
                     bytes: None,
                     episodes: vec![PartNumber { season: 1, number }],
                     cutoff_met: None,
+                    imported_at: None,
                 })
                 .collect();
             let profile_id = ProfileId::new("1080p-compressed");
@@ -1916,6 +1927,7 @@ mod tests {
                 bytes: None,
                 episodes: Vec::new(),
                 cutoff_met: None,
+                imported_at: None,
             }];
             let counts = run(connection, &[(item.clone(), Vec::new())]);
             let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?
@@ -2077,6 +2089,7 @@ mod tests {
                 bytes: None,
                 episodes: Vec::new(),
                 cutoff_met: None,
+                imported_at: None,
             }];
             // Not on disk under a mounted Media path: missing, not elsewhere.
             let mut gone = film("Low Tide", 4, false);
@@ -2085,6 +2098,7 @@ mod tests {
                 bytes: None,
                 episodes: Vec::new(),
                 cutoff_met: None,
+                imported_at: None,
             }];
             let left_out = elsewhere.files.clone();
             let items = [

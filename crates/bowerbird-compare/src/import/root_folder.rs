@@ -409,6 +409,7 @@ pub(crate) mod tests {
                 bytes: None,
                 episodes: Vec::new(),
                 cutoff_met: None,
+                imported_at: None,
             }];
             folders.here(&item)[0].path.clone()
         };

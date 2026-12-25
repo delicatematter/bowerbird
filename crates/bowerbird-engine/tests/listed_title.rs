@@ -1,5 +1,5 @@
 //! `title_list` serves what the Organizer sorts and filters by: the Media path a Title
-//! is listed under, when its first file arrived, its HDR and its size per hour against its
+//! is listed under, when its newest file arrived, its HDR and its size per hour against its
 //! Level's target.
 #![allow(
     clippy::unwrap_used,

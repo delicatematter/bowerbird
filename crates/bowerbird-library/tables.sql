@@ -31,8 +31,15 @@ CREATE INDEX IF NOT EXISTS media_file_live_media_path ON media_file (
     json_extract(body, '$.bytes')
 );
 
--- A Part's oldest row, live or not: `title_list`'s Recently added order, for every Title.
-CREATE INDEX IF NOT EXISTS media_file_part_first ON media_file (part_id, id);
+-- When each Part's live files arrived: `title_list`'s Recently added order, for every Title.
+CREATE INDEX IF NOT EXISTS media_file_live_arrived ON media_file (
+    part_id,
+    json_extract(body, '$.replaced_by'),
+    json_extract(body, '$.gone_at'),
+    coalesce(json_extract(body, '$.arrived_at'), json_extract(body, '$.added_at'))
+);
+-- What that order read before.
+DROP INDEX IF EXISTS media_file_part_first;
 
 -- `title_list`'s files not found and files cut short, empty or unreadable: the few live files
 -- marked so, without reading every file's body.

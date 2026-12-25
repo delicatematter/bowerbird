@@ -513,6 +513,7 @@ mod tests {
                 bytes: Some(1),
                 episodes: Vec::new(),
                 cutoff_met: None,
+                imported_at: None,
             }],
             tags: Vec::new(),
             root_folder: Some(root.into()),

@@ -2016,7 +2016,7 @@ export type ListedRelease = {
 
 /** A Title as `title_list` lists it. */
 export type ListedTitle = {
-  /** RFC 3339, UTC: when its first file arrived; null when it never held one. */
+  /** RFC 3339, UTC: when its newest file arrived; null when it holds none. */
   added_at: string | null;
   /** Bytes of its files on disk, a multi-episode file once. */
   bytes: number;
@@ -4642,7 +4642,7 @@ export type TitleFacts = {
 
 /** A live media file, judged under its Title's Profile as a search judges it. */
 export type TitleFile = {
-  /** RFC 3339, UTC: when it was recorded, or last recorded again at its path. */
+  /** RFC 3339, UTC: when it arrived; an upgrade has the time of the file it replaced. */
   added_at: string;
   bytes: number;
   /** For a `cut_short` file: the size its container says the whole file is. */
