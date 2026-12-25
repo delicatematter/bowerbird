@@ -397,7 +397,7 @@ function sourceFaults(source: Source): Found[] {
   if (SETTINGS.test(file) && imports.some((from) => /(^|\/)onboarding$/i.test(from))) add("setup", 1, "rule 4: Settings never leads to a one-time setup");
   for (const { text, line } of strings) if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$|^(?:rgb|hsl|oklch|oklab)a?\(/i.test(text.trim()) || /\bcolor-mix\(/.test(text)) add("color", line, `rule 53: \`${text.trim()}\` in a component; use a class with a color token`);
   for (const { name, attributes, children, line } of elements) {
-    if (attributes.has("popover") || /"value":"fixed"/.test(JSON.stringify(attributes.get("style") ?? null))) add("popover", line, POPUP);
+    if ((attributes.has("popover") && literal(attributes.get("role")) !== "listbox") || /"value":"fixed"/.test(JSON.stringify(attributes.get("style") ?? null))) add("popover", line, POPUP);
     const given = classes(attributes.get("className")).names;
     for (const paint of ["fill", "stroke", "color", "stopColor", "bgcolor"]) {
       const value = /^[a-z]/.test(name) ? literal(attributes.get(paint)) : undefined;
@@ -555,6 +555,7 @@ test("design-check: rules 1 to 75 a component's source shows", () => {
   assert.deepEqual(of(`<input placeholder="120 GB" />`), ["unit"]);
   assert.deepEqual(of(`<p className={open ? "tooltip" : ""} />`), ["drawn"]);
   assert.deepEqual(of(`<p><b popover="manual">Saved</b><b style={{ position: "fixed" }}>Saved</b></p>`), ["popover", "popover"]);
+  assert.deepEqual(of(`<div popover="manual" role="listbox" />`), []);
   holds(SOURCE_CHECKS, SOURCES.filter(({ file }) => !file.startsWith("src/library/")).flatMap(sourceFaults));
 });
 

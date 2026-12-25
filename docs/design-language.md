@@ -349,6 +349,7 @@ The classes that change a thing's look. Rule 64.
 | `button` | `primary` `danger` `pending` `link` `reset-button` `remove` `switch` `tick` `on` `fold` `help-mark` `tip-value` `organizer-finding-word` `organizer-dim` `organizer-planned` `bin-button` |
 | `.nav-count` | `alert` |
 | `.search-row` | `on` |
+| `.sample-row` | `at` |
 | `.bar-fill` | `fetching` `queued` |
 | `.save-bar` | `bottom` |
 | `.card` | `card-show` |
@@ -379,7 +380,7 @@ The fills that say something, the text on them, and what wears them. A surface (
 | `--white` | `--black` | `button.primary` `button.switch[aria-checked="true"]::after` |
 | `--red` | `--ink` | `button.danger` `button.switch[aria-checked="true"]::before` `button.tick[aria-checked="true"]::before` `.nav-count.alert` `.field.invalid::before` `.field::before` |
 | `--error` | `--black` | `button.danger` |
-| `--selected` | `--selected-ink` | `.search-row.on` `.frame-held` `.bar-fill` `button.on` `.size-slider-dot` `.match-row[aria-pressed="true"]` `.match-row[aria-pressed="true"] *` `.folder-row[aria-pressed="true"]` `.folder-row[aria-pressed="true"] *` `tr.current` `.settings-side::before` `a[aria-current="page"]` `.organizer-row.current` `.dot-now::after` `li.done::after` `.setup-step-sign` `option:checked` |
+| `--selected` | `--selected-ink` | `.search-row.on` `.frame-held` `.bar-fill` `button.on` `.size-slider-dot` `.match-row[aria-pressed="true"]` `.match-row[aria-pressed="true"] *` `.folder-row[aria-pressed="true"]` `.folder-row[aria-pressed="true"] *` `tr.current` `.settings-side::before` `a[aria-current="page"]` `.organizer-row.current` `.dot-now::after` `li.done::after` `.setup-step-sign` `.sample-row[aria-selected="true"]` |
 | `--beam` |  | `.frame-fetching` `.bar-fill.fetching` |
 | `gradient` |  | `.frame-fetching[style]` |
 | `--success` |  | `.size-slider-target` |

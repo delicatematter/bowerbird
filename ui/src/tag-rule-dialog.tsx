@@ -8,6 +8,7 @@ import { same } from "./draft";
 import { FieldError } from "./fields";
 import { Dialog } from "./form";
 import { Segment, Segmented } from "./segmented";
+import { SampleMenu } from "./sample-menu";
 import { refusedFields, saveSettings } from "./settings-save";
 import { addedAndRemoved, FACTS, factInfo, isWhole, matchedBy, offered, PROBE, probeOf, TAG_FACTS, TAG_RULE_SET, takesOne, testsOf, testWord, trimmed, valueOf, valueWord, withFact, withTest, type TagCondition, type TagRule } from "./tag-rules";
 import { TagAdder } from "./title-head";
@@ -17,6 +18,7 @@ import { useRefusal } from "./form-hold";
 import { afterPress } from "./press";
 
 const NEW_RULE: TagRule = { name: "", conditions: [{ fact: "", test: "is", values: [] }], add: [] };
+export const FACT_CHOICES = FACTS.map(({ fact, word, sample, of }) => ({ value: fact, word, sample, group: of }));
 const NAME_TAKEN = "Another rule has this name";
 /** Typing rests this long before the server is asked what the rule matches. */
 const PAUSE_MS = 400;
@@ -74,7 +76,7 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
         </Segmented>
         {conditions.map((condition, at) => (
           <div className="rule-condition" key={at}>
-            <FactPick value={condition.fact} onPick={(fact) => setCondition(at, withFact(condition, fact))} />
+            <SampleMenu label="Fact" empty="Pick a fact" value={condition.fact} choices={FACT_CHOICES} onPick={(fact) => setCondition(at, withFact(condition, fact))} />
             <select aria-label="Test" value={condition.test} disabled={!condition.fact} onChange={(event) => setCondition(at, withTest(condition, event.target.value))}>
               {testsOf(condition.fact).map((test) => (
                 <option key={test} value={test}>
@@ -183,26 +185,6 @@ function useMatches(rule: TagRule, whole: boolean): Matched {
     };
   }, [asked, whole]);
   return matched;
-}
-
-function FactPick({ value, onPick }: { value: string; onPick: (fact: string) => void }) {
-  return (
-    <select className="fact-pick" aria-label="Fact" value={value} onChange={(event) => onPick(event.target.value)}>
-      <option value="" disabled hidden>
-        Pick a fact
-      </option>
-      {(["Films and shows", "Films", "Shows"] as const).map((group) => (
-        <optgroup key={group}>
-          <legend>{group}</legend>
-          {FACTS.filter((one) => one.of === group).map(({ fact, word, sample }) => (
-            <option key={fact} value={fact} data-sample={sample}>
-              {word}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
-  );
 }
 
 function Values({ condition, onChange }: { condition: TagCondition; onChange: (values: string[]) => void }) {
