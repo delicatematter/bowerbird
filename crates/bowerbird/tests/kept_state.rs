@@ -757,6 +757,8 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     // `schedule_ran`.
     schedules_settled(&bowerbird).await;
     // So is the end of a `scan_refused` Warning: the first scan may look before start made the folder.
+    // A scan still queued refuses this one.
+    tasks_settled(&bowerbird).await;
     bowerbird
         .call("library_scan", json!({"media_path_id": "standup"}))
         .await;
