@@ -1933,7 +1933,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A Cannot open file still holds its film or episode, so nothing searches for it or replaces it. A permission or mount change makes every file fail to open, and none of them is broken.
 
-  A Longer file also stays and holds its film, and nothing is searched. It is most likely another film under this film's name. Its warning gives both times, such as "60 min listed, 95 min found". It is raised when Bowerbird places a file and at every scan. An extended cut stays under the line: Kingdom of Heaven's Director's Cut runs 35% over.
+  A Longer file also stays and holds its film, and nothing is searched. It is most likely another film under this film's name. Its warning gives both times, such as "1 hr 35 mins instead of 1 hr". The API and MCP give the constant, as `60 min listed, 95 min found`. It is raised when Bowerbird places a file and at every scan. An extended cut stays under the line: Kingdom of Heaven's Director's Cut runs 35% over.
 
   Every other wrong file counts as missing. While its film or episode is requested, it comes again from a feed, or from a search you ask for (3.2). Any release that fits replaces the file, since it is no copy to better. The one exception is the download the file came from, while qBittorrent still has it (5.8). The file goes only once the new one is in place.
 
@@ -2492,7 +2492,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   An episode is never `short` or `long`, because no running time of its own is stored for it.
 
-  A row with a finding is tinted, and its title shows the finding, such as "Shorter · 16 mins, listed 147 mins". With several it shows the first and how many more. A click opens the row and lists its files:
+  A row with a finding is tinted, and its title shows the finding, such as "Shorter · 16 mins instead of 2 hrs 27 mins". With several it shows the first and how many more. A click opens the row and lists its files:
   - Replace searches for the file again, past Locked and the upgrade threshold. The film or show stays Locked. The held file is replaced only by one that passes every check after download (5.42). In Shadow, Replace records the release it would take and fetches nothing (5.10). With the searches switched off (8.40), the file counts as missing, and waits for a feed or a search you ask for (3.2).
   - Ignore sets the finding aside until the file changes on disk. The row loses its tint and its place at the top. The file reads Ignored, with Unignore to bring the finding back.
   - Keep this stands on each file of a duplicate, in place of Replace and Ignore. Both files are listed with their path, size, resolution, HDR, language and score.

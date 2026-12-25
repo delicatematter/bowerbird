@@ -689,13 +689,22 @@ const REFUSAL_WORDS: Partial<Record<RefusalCause, string>> = {
 
 const REASON_WORDS: Record<string, string | undefined> = { ...COMPARISON_WORDS, ...REFUSAL_WORDS };
 
+/** A length found against the one listed, the one way every page says it. */
+const insteadOf = (found: string, listed: string) => `${found} instead of ${listed}`;
+
+/** A refusal's found and listed lengths as its Warning says them. A film under half its time drops the seconds, which its Warning does not count. */
+const insteadWords = (line: string) =>
+  line
+    .replace(/\bruns (.+?)(?:(?<=mins?) \d+ secs?)?, under half the (?:film|episode)'s (.+)$/, (_, found: string, listed: string) => `runs ${insteadOf(found, listed)}`)
+    .replace(/(?<=\bother_length · .* · new )(.+) · listed (?!none$)(.+)$/, (_, found: string, listed: string) => insteadOf(found, listed));
+
 /**
  * A served or stored reason line with its constant in words: `score_short · 675 → 560 · S01E02` reads
  * "Score not high enough: 675 → 560, S01E02", as `comparisonWords` writes it. The constant may follow other text.
  */
 export function reasonWords(line: string): string {
   if (REASON_WORDS[line]) return REASON_WORDS[line];
-  return priorityWords(line).replace(/(^|: )([a-z_]+) · (.*)$/, (whole, before: string, reason: string, rest: string) => {
+  return insteadWords(priorityWords(line)).replace(/(^|: )([a-z_]+) · (.*)$/, (whole, before: string, reason: string, rest: string) => {
     const words = REASON_WORDS[reason];
     if (!words) return whole;
     // With no deciding fact, only the episodes follow.
@@ -926,9 +935,10 @@ export const HELD_ALREADY = "Already in the Library";
 /** Organize's duplicate and the Import tab's extra video: one case, one wording. */
 export const DUPLICATE_FILE = "Duplicate file";
 
-const minutesFound = (found: number, listed: number) => `${timeAmount(found, "m")}, listed ${timeAmount(listed, "m")}`;
+/** Under a minute is served as 0, which is no length in seconds. */
+const minutesFound = (found: number, listed: number) => insteadOf(found ? durationLabel(found * 60) : timeAmount(0, "m"), durationLabel(listed * 60));
 
-/** "4.26GB expected, 3.64GB found" as "3.64 GB of 4.26 GB", "57 min listed, 90 min found" as "90 mins, listed 57 mins"; anything else as it is. */
+/** "4.26GB expected, 3.64GB found" as "3.64 GB of 4.26 GB", "57 min listed, 90 min found" as "1 hr 30 mins instead of 57 mins"; anything else as it is. */
 export const sizesFound = (reason: string) =>
   reason
     .replace(/^([\d.]+) ?([KMGT]B|bytes) expected, ([\d.]+) ?([KMGT]B|bytes) found$/, "$3 $4 of $1 $2")
@@ -1697,7 +1707,7 @@ const FINDING_WORDS: Record<Finding["kind"], string> = {
   duplicate: DUPLICATE_FILE,
 };
 
-/** A Library Doctor finding as its word and values: "Longer · 90 mins, listed 57 mins", "Incomplete · 3.64 GB of 4.26 GB". */
+/** A Library Doctor finding as its word and values: "Longer · 1 hr 30 mins instead of 57 mins", "Incomplete · 3.64 GB of 4.26 GB". */
 export function findingWords(finding: Finding): string {
   if (finding.kind === "duplicate") return DUPLICATE_FILE;
   if (finding.found_minutes != null && finding.listed_minutes != null)

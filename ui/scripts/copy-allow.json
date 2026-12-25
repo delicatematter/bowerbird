@@ -46,6 +46,11 @@
   },
   {
     "file": "src/words.ts",
+    "text": "x instead of x",
+    "reason": "Two values, a length found and the one listed: which is which reads at once."
+  },
+  {
+    "file": "src/words.ts",
     "text": "No title",
     "reason": "The file's name holds no title, not a Title."
   },
