@@ -66,6 +66,7 @@ async fn read_only_shadow() -> ReadOnly {
         fell_back: Vec::new(),
         read_only: true,
         denied: None,
+        cannot_move: None,
     };
     world
         .store

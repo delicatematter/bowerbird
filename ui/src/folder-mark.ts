@@ -19,6 +19,7 @@ export function folderAsked(folder: string, check: Check | undefined, saved: boo
   if (!check.folder) return { ok: false, reason: check.error ? capitalized(shownError(check.error)) : FOLDER_REASON.missing };
   if (check.found?.read_only) return { ok: false, reason: folderReason("read_only", check.found.denied) };
   if (check.error) return { ok: false, reason: folderReason("failed", check.error) };
+  if (check.found?.cannot_move) return { ok: true, attention: shownError(check.found.cannot_move) };
   return { ok: true };
 }
 

@@ -1901,8 +1901,8 @@ const NO_ANSWER_WORDS: Record<string, string> = {
   unreadable_body: "unreadable answer from",
 };
 
-/** `DiskFault`'s words: the text after one says it in full. */
-const DISK_FAULTS = ["disk_full", "read_only", "no_permission", "disk_error"];
+/** `DiskFault`'s words and `NO_SAFE_MOVE`'s: the text after one says it in full. */
+const DISK_FAULTS = ["disk_full", "read_only", "no_permission", "disk_error", "no_safe_move"];
 
 /** The download client is off, in the banner and as a Job's reason. */
 export const NO_CLIENT = "No download client";

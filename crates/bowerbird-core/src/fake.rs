@@ -918,6 +918,7 @@ impl Placer for FakePlacer {
                 fell_back: Vec::new(),
                 read_only: false,
                 denied: None,
+                cannot_move: None,
             })
         }
         .boxed()

@@ -142,13 +142,14 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** that one file, renamed.
 - **Held by:**
   - the Guard finds both ends;
-  - the rename refuses to replace (`RENAME_NOREPLACE`), so hard links and inodes stay. There is no hard-link fallback here: where the filesystem has no such rename, nothing moves;
+  - the rename refuses to replace (`RENAME_NOREPLACE`), so hard links and inodes stay. Where the filesystem has no such rename, nothing moves ([why](#move-to-has-no-fallback-where-the-filesystem-has-no-rename-that-refuses-to-replace));
   - the Task fails when the destination holds a file it did not put there, or when the file's identity changed since it was queued;
   - queuing is refused when the folder holds another Title's file, or when the destination already has that folder name and this move did not fill it.
 - **Tests:**
   - `tests/moving.rs`: `a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links`, `a_move_that_cannot_be_made_is_refused_with_its_cause_and_changes_no_file`
   - `tasks.rs`: `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title`
   - `src/moving.rs`: `a_start_that_finds_a_strangers_file_ends_the_move_failed`
+  - `guard.rs`: `a_disk_without_a_noreplace_rename_moves_nothing`
 
 **Across filesystems:** the Placer copies the file into `.bowerbird-move-<task id>` at the destination's root, then `guard::move_file` out of it
 - **Starts from:** a move Task.
@@ -176,7 +177,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Starts from:** `serve` in Active at startup, on a Library Config change, and every ten minutes while a Media path fails or is read-only. Never in Shadow.
 - **Can touch:** `.bowerbird-probe-<process start>-<n>` in the Media path.
 - **Held by:** created with `create_new`, removed through `confined`. A crash's leftovers are removed only by that exact shape, and never one of this process's own. Nothing is written on a read-only mount.
-- **Tests:** `placer`: `a_probe_leaves_nothing_and_always_copies`, `a_probe_removes_only_its_own_leftovers`; `shadow_read_only.rs`: `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
+- **Tests:** `placer`: `a_probe_leaves_nothing_and_always_copies`, `a_probe_says_a_disk_cannot_move_files_only_without_a_noreplace_rename`, `a_probe_removes_only_its_own_leftovers`; `shadow_read_only.rs`: `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
 
 **A placement's placing file:** `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>`
 - **Starts from:** each Placement. The Placer first removes one the same Job left there.
@@ -246,6 +247,12 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Over:** deleting the old file, then naming the new one; renaming the old one aside first.
 **Because:** a rename replaces in one step, so the name holds the old file or the whole new one. A failed copy, sync or rename, or a crash at any point, keeps the old file. Deleting first lost both files when the rename after it failed. A file a person put there after the check is a different inode and is kept. Between the inode check and the rename a person's file could still be replaced; `guard::delete` has the same short gap, and so has the empty file. A crash between making it and the rename leaves it there: it is kept, and the next placement says the name is taken.
 **Revisit if:** that gap matters: an exchange rename (`RENAME_EXCHANGE`, macOS `RENAME_SWAP`), then a check of what came out, closes it.
+
+### Move to has no fallback where the filesystem has no rename that refuses to replace
+**Chose:** the Task fails with one fixed line (`NO_SAFE_MOVE`), and the file stays whole where it was. The probe tries the same rename on its own file, so a Media path's check says it before a move is asked for.
+**Over:** the two ways placing has: a hard link then an unlink, or an empty file that takes the name first.
+**Because:** a move renames the only copy, and placing has the Download to place from again. A crash between a link and its unlink leaves the file in both Media paths. A crash after the empty file leaves the name taken in the new one, and a person's file written there at that moment is replaced. A move is a choice and can be made by hand; a placement cannot wait for one.
+**Revisit if:** people keep Media paths on such disks, as exFAT on macOS, and ask for Move to there.
 
 ### A film's pieces replace the old pieces all or none
 **Chose:** each new piece under an old piece's name waits under its placing name. Once every piece is placed, every old piece is checked, then each is renamed over. When an old piece is missing or changed, none is renamed and the waiting files are removed.

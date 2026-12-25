@@ -83,6 +83,9 @@ pub struct StorageProbe {
     /// read-only mount.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub denied: Option<String>,
+    /// Why Move to cannot put a file here; placing a Download still works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cannot_move: Option<String>,
 }
 
 text_enum! {

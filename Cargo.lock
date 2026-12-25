@@ -409,6 +409,7 @@ dependencies = [
  "getrandom 0.4.4",
  "metrics",
  "rusqlite",
+ "rustix",
  "schemars",
  "serde",
  "serde_json",

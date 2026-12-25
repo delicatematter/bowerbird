@@ -14,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{Library, LibraryPath};
+use bowerbird_core::{Library, LibraryPath, NO_SAFE_MOVE, no_safe_rename};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::absent::{self, Looks};
@@ -294,12 +294,26 @@ pub fn path_of(
 
 /// Renames the file `from` to `path` in the Media path, in one rename that never replaces
 /// anything there. `from` is a file [`path_of`] gave, or a move's copy of one. Where
-/// the filesystem has no rename that refuses to replace, nothing is renamed.
+/// the filesystem has no rename that refuses to replace, nothing is renamed, and the error is
+/// `Unsupported` and says [`NO_SAFE_MOVE`].
 pub fn move_file(
     guard: &Guard,
     from: &Path,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
+) -> io::Result<()> {
+    move_file_with(guard, from, media_path_id, path, |from, to| {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
+    })
+}
+
+fn move_file_with(
+    guard: &Guard,
+    from: &Path,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    rename: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
     let to = locate(guard, media_path_id, path)
         .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
@@ -312,14 +326,13 @@ pub fn move_file(
     if let Some(parent) = to.path.parent() {
         fs::create_dir_all(parent)?;
     }
-    rustix::fs::renameat_with(
-        rustix::fs::CWD,
-        from,
-        rustix::fs::CWD,
-        &to.path,
-        rustix::fs::RenameFlags::NOREPLACE,
-    )
-    .map_err(io::Error::from)
+    rename(from, &to.path).map_err(|error| {
+        if no_safe_rename(&error) {
+            io::Error::new(io::ErrorKind::Unsupported, NO_SAFE_MOVE)
+        } else {
+            error
+        }
+    })
 }
 
 /// After a move has recorded a copied file in its new place: whether the old file at `path`
@@ -834,6 +847,37 @@ mod tests {
         let file = dir.path().join("downloads/Dune/dune.mkv");
         fs::write(&file, b"film").unwrap();
         (dir, films, file)
+    }
+
+    /// As exFAT on macOS: no fallback, so the file stays where it was, whole.
+    #[test]
+    fn a_disk_without_a_noreplace_rename_moves_nothing() {
+        use rustix::io::Errno;
+        let (_dir, films, file) = setup();
+        let guard = Guard {
+            library: library(&[("films", films.clone())]),
+            overlaps: BTreeMap::new(),
+            absent: BTreeMap::new(),
+            looks: Looks::default(),
+        };
+        let (id, path) = (MediaPathId::new("films"), LibraryPath::new("Dune/dune.mkv"));
+        for (errno, unsafe_there) in [
+            (Errno::NOTSUP, true),
+            (Errno::INVAL, true),
+            (Errno::NOSYS, true),
+            (Errno::EXIST, false),
+            (Errno::IO, false),
+        ] {
+            let error =
+                move_file_with(&guard, &file, &id, &path, |_, _| Err(errno.into())).unwrap_err();
+            let said =
+                error.kind() == io::ErrorKind::Unsupported && error.to_string() == NO_SAFE_MOVE;
+            assert_eq!(said, unsafe_there, "{errno}: {error}");
+            assert_eq!(fs::read(&file).unwrap(), b"film", "{errno}");
+            assert!(!films.join("Dune/dune.mkv").exists(), "{errno}");
+        }
+        move_file(&guard, &file, &id, &path).unwrap();
+        assert_eq!(fs::read(films.join("Dune/dune.mkv")).unwrap(), b"film");
     }
 
     #[test]

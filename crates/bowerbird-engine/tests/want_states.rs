@@ -256,6 +256,7 @@ async fn probed(world: &World, media_path: &str, read_only: bool) {
         fell_back: Vec::new(),
         read_only,
         denied: None,
+        cannot_move: None,
     };
     world
         .store
