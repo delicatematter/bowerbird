@@ -163,17 +163,22 @@ function ChangeRow({ one, moving }: { one: TagChange; moving: boolean }) {
   );
 }
 
-/** A Title's Tags as a save changes them: those that go struck, those that come marked, the rest plain. */
+/** A Title's Tags as a save changes them: those that come marked, then those that stay, then those that go struck. */
 export const TagLine = ({ removed, added, kept }: ReturnType<typeof tagsMarked>) => (
   <span className="media-line">
-    {[...removed, ...added].map((tag) => (
+    {added.map((tag) => (
       <span key={tag} className="tag type-small edited">
-        {removed.includes(tag) ? <s>{tag}</s> : tag}
+        {tag}
       </span>
     ))}
     {kept.map((tag) => (
       <span key={tag} className="tag type-small">
         {tag}
+      </span>
+    ))}
+    {removed.map((tag) => (
+      <span key={tag} className="tag type-small edited">
+        <s>{tag}</s>
       </span>
     ))}
   </span>

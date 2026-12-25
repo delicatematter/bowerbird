@@ -251,7 +251,7 @@ export function previewOrder<T extends Shifts>(changes: T[], { onlyShifts, movin
 
 export const moveLabel = (n: number) => `Move ${countOf(n, "Title")}`;
 
-/** A Title's Tags before and after, those that go or come first. */
+/** Which of a Title's Tags go, come and stay. */
 export function tagsMarked({ before, after }: { before: string[]; after: string[] }) {
   const removed = before.filter((tag) => !hasTag(after, tag));
   const added = after.filter((tag) => !hasTag(before, tag));
