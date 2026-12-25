@@ -11,7 +11,7 @@ import { startApp } from "../demo/app.mjs";
 import { openChrome } from "../demo/chrome.mjs";
 import { POSTERS } from "../demo/library.mjs";
 import { POSTERS_URL, seed, writeConfig } from "../demo/seed.mjs";
-import { SHOTS, ready } from "./shots.mjs";
+import { LEFT_OUT, SHOTS, ready } from "./shots.mjs";
 import { LACKING, startStandIns } from "./standins.mjs";
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -96,6 +96,8 @@ try {
           writeFileSync(join(out, "failed.png"), await page.shot("png"));
           throw error;
         });
+        // The app's content policy refuses a <style>.
+        await page.run(`{ const sheet = new CSSStyleSheet(); sheet.replaceSync(${JSON.stringify(LEFT_OUT)}); document.adoptedStyleSheets.push(sheet); }`);
         await page.until("document.fonts.status === 'loaded' && [...document.images].every((one) => one.complete && one.naturalWidth || one.loading === 'lazy' && one.getBoundingClientRect().top > innerHeight)", "the posters");
         await new Promise((next) => setTimeout(next, 700));
         const kept = () => page.run(`(${shot.clip})()`);
