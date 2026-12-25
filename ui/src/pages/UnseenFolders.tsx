@@ -11,7 +11,7 @@ import { BrowseFolder } from "../folder-pick";
 import { useRefusal } from "../form-hold";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
-import { answerRefused, unseenAnswered, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type UnseenTyped } from "../setup-arr";
+import { answerRefused, unseenAnswered, unseenAnswers, unseenKey, type UnseenTyped } from "../setup-arr";
 import { TableRow } from "../table-row";
 import type { FolderLooked, ImportFolderCheckOutput, ImportRescanOutput, UnseenFolder } from "../types";
 import { FOLDERS_TO_CONFIRM, REQUIRED, countOf, shownError } from "../words";
@@ -19,7 +19,7 @@ import { ARR_SOURCES } from "./ImportStep";
 
 const COLUMNS: Columns = { name: "setup-unseen", widths: ["32%", null, "200px", "170px"], narrow: ["24%", null, "130px", "130px"] };
 
-/** How long typing rests before a folder is checked and kept. */
+/** How long typing rests before a folder is checked. */
 const PAUSE = 400;
 
 /** What each typed folder holds of its row's files, once typing rests; none while it is asked. */
@@ -62,30 +62,24 @@ function useLooked(unseen: UnseenFolder[], typed: UnseenTyped): (one: UnseenFold
  */
 export function UnseenFolders(props: {
   unseen: UnseenFolder[];
+  /** Not confirmed yet, so the page alone holds it. */
+  typed: UnseenTyped;
+  onTyped: (typed: UnseenTyped) => void;
   answer: RefObject<() => Promise<boolean>>;
   onChecking: (now: boolean) => void;
   onPlaced: (placed: { source: UnseenFolder["source"]; folder: string; path: string }[]) => void;
 }) {
-  const { unseen, onPlaced } = props;
-  const [here, setTyped] = useState<UnseenTyped>({});
-  const typed = unseenTyped(unseen, here);
+  const { unseen, typed, onPlaced } = props;
   const rescan = useAction();
   // The row the last answer refused. While it is asked again, or once any row was edited, as that may be the one to change,
   // the refusal keeps only its room.
   const [refused, setRefused] = useState<ReturnType<typeof answerRefused>>();
   const [edited, setEdited] = useState(false);
   const looked = useLooked(unseen, typed);
-  // Kept as typed, so a reload or a restart brings it back. One that fails is kept with the next change or read.
-  const drafts = unseenDrafts(unseen, here);
-  useEffect(() => {
-    if (drafts.length === 0) return;
-    const timer = setTimeout(() => void call<ImportRescanOutput>("import_rescan", { folders: drafts, draft: true }).catch(() => undefined), PAUSE);
-    return () => clearTimeout(timer);
-  }, [JSON.stringify(drafts), unseen]);
   const pathOf = (one: UnseenFolder) => typed[unseenKey(one)]?.path ?? one.suggested?.path ?? "";
   const change = (one: UnseenFolder, to: UnseenTyped[string]) => {
     setEdited(true);
-    setTyped({ ...here, [unseenKey(one)]: { ...here[unseenKey(one)], ...to } });
+    props.onTyped({ ...typed, [unseenKey(one)]: { ...typed[unseenKey(one)], ...to } });
   };
   const checking = unseen.some((one) => !typed[unseenKey(one)]?.out && pathOf(one).trim() !== "" && !looked(one, pathOf(one).trim()));
   useEffect(() => props.onChecking(checking), [checking]);

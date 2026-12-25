@@ -2,16 +2,16 @@
 import { useEffect, useState } from "react";
 import { call } from "./api";
 import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
-import { ErrorBox, Loading, PathName, Poster, toOperationError, useAction, useLoad, useMediaPaths } from "./common";
+import { ErrorBox, Loading, PathName, toOperationError, useAction, useMediaPaths } from "./common";
 import { HitAndRuns } from "./hit-and-runs";
+import { MatchList, useMatchSearch } from "./match-list";
 import { Modal } from "./modal";
-import { Lengths } from "./pick";
 import { heldRunningSeconds } from "./rematch";
 import { navigate } from "./router";
 import { movedAs } from "./title-draft";
 import { placesOf } from "./title-places";
-import type { OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleDeleteOutput, MetadataSearchOutput } from "./types";
-import { MATCHED_NOW, countOf, filesMoved, isShow, kindWord, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
+import type { Found, OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleDeleteOutput } from "./types";
+import { countOf, filesMoved, isShow, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
 
@@ -116,63 +116,20 @@ const Placed = ({ root, rest }: { root: string; rest: string }) => (
 /** Another entry of the catalog for a matched Title; its files and Want stay. */
 export function MatchDialog({ title, files, busy, error, onChoose, onClose }: Taking & { title: Title; files: TitleFile[]; onChoose: (picked: TitleMetadata) => void }) {
   const [typed, setTyped] = useState(title.name);
-  const [name, setName] = useState(title.name);
-  const [picked, setPicked] = useState<TitleMetadata>();
-  useEffect(() => {
-    const timer = setTimeout(() => setName(typed.trim()), 400);
-    return () => clearTimeout(timer);
-  }, [typed]);
-  const held = isShow(title.kind) ? undefined : heldRunningSeconds(files);
-  const found = useLoad(
-    `metadata_search:rematch:${title.kind}:${name}:${!!held}`,
-    async () => (name ? (await call<MetadataSearchOutput>("metadata_search", { kind: title.kind, name, running: held ? true : undefined })).titles : []),
-    false,
-  );
+  const [picked, setPicked] = useState<Found>();
+  const search = useMatchSearch(title.kind, typed, isShow(title.kind) ? undefined : heldRunningSeconds(files));
+  const isNow = ({ known }: Found) => known?.title_id === title.id;
   const heading = `Change the match of ${withoutYear(title.name, title.year)}`;
   return (
-    <Modal label={heading} className="match-dialog" busy={found.status === "loading"} onClose={onClose}>
+    <Modal label={heading} className="match-dialog" busy={search.found.status === "loading"} onClose={onClose}>
       <div className="dialog-head">
         <h2>{heading}</h2>
       </div>
-      <input type="search" aria-label="Name" autoFocus value={typed} onChange={(event) => setTyped(event.target.value)} />
-      <div className="dialog-scroll">
-        {found.status === "loading" && <Loading />}
-        {found.status === "failed" && <ErrorBox error={found.error} />}
-        {found.status === "ready" && found.value.length === 0 && name && <p className="muted">Nothing found</p>}
-        {found.status === "ready" && (
-          <div className="match-list">
-            {found.value.map(({ title: one, known }) => {
-              const now = known?.title_id === title.id;
-              const listed = held ? one.parts[0]?.running_minutes : undefined;
-              return (
-                <button
-                  key={JSON.stringify(one.ids)}
-                  type="button"
-                  className="match-row"
-                  aria-pressed={picked ? picked === one : now}
-                  onClick={() => setPicked(now ? undefined : one)}
-                >
-                  <Poster url={one.poster} small />
-                  <span>
-                    <span className="type-control">{withoutYear(one.name, one.year)}</span>
-                    <span className="type-small tone-info">
-                      {[`${kindWord(one.kind)} ${one.year ?? ""}`.trim(), now ? MATCHED_NOW : known && !known.removed && (known.held ? "in the Library" : "wanted")].filter(Boolean).join(", ")}
-                    </span>
-                    {held && listed ? (
-                      <span className="type-small tone-info">
-                        <Lengths held={held} listed={listed} />
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <input type="search" aria-label="Name" autoFocus value={typed} onChange={(event) => (setTyped(event.target.value), setPicked(undefined))} />
+      <MatchList {...search} picked={picked} isNow={isNow} onPick={(one) => setPicked(isNow(one) ? undefined : one)} />
       {error && <ErrorBox error={error} />}
       <div className="actions">
-        <ButtonPrimary disabled={!picked || busy} onClick={() => picked && onChoose(picked)}>
+        <ButtonPrimary disabled={!picked || busy} onClick={() => picked && onChoose(picked.title)}>
           Choose
         </ButtonPrimary>
         <ButtonSecondary disabled={busy} onClick={onClose}>

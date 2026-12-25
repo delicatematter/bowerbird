@@ -432,7 +432,7 @@ What `design-check` lets through, each with its reason:
 
 | Check | Where | Why |
 |---|---|---|
-| `fold` | `src/action-list.tsx` | What an action will do: totals first, each opening to its lines |
+| `fold` | `src/action-list.tsx` | What an action will do: a row per group, each opening to its lines |
 | `fold` | `src/comparison.tsx (3)` | A comparison, open until closed |
 | `fold` | `src/job-story.tsx (2)` | A long list of Release names inside an opened Job |
 | `fold` | `src/pages/ScanStep.tsx` | The paths an import left out |

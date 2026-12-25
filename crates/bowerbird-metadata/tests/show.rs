@@ -189,6 +189,26 @@ async fn a_show_keeps_the_orders_it_has_by_episode_id() {
     assert_eq!((placed.season, placed.number), (2, 1), "aired S01E03");
 }
 
+/// The first page names a second one, which TheTVDB does not have.
+#[tokio::test]
+async fn a_missing_page_of_episodes_keeps_the_pages_before_it() {
+    let url = replay(testing::fixtures(), |call| {
+        if call.query.get("page").is_some_and(|page| page == "1") {
+            return Answer::Recorded("not_found.json".into(), StatusCode::NOT_FOUND);
+        }
+        testing::answer(call)
+    })
+    .await
+    .unwrap();
+    let whole = tvdb(KEY).await;
+    let short = tvdb_at(&url, KEY);
+    let ids = by_tvdb_id(900001);
+    let whole = whole.tvdb.lookup(Kind::Show, &ids).await.unwrap();
+    let short = short.tvdb.lookup(Kind::Show, &ids).await.unwrap();
+    assert!(!short.parts.is_empty());
+    assert!(short.parts.len() < whole.parts.len());
+}
+
 #[tokio::test]
 async fn a_wrong_key_is_refused_and_named_without_the_key() {
     let running = tvdb("made-up-wrong-key").await;

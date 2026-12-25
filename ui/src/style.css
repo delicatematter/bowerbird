@@ -324,8 +324,6 @@ h3,
 .organizer-picks button.link,
 button.link.organizer-finding-word,
 .organizer-foot,
-.apply-list,
-.apply-list h3,
 .tuner-parts {
   font-family: var(--text);
   font-size: var(--type-s);
@@ -3552,6 +3550,17 @@ table:not(.rows) > tbody > tr.more > td {
   border-top-right-radius: 0;
 }
 
+/* Its group's row is the head, and the list draws the frame. */
+.action-lines > table {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.action-group > .action-lines > table > tbody > tr > :is(:first-child, :last-child) {
+  border-radius: 0;
+}
+
 .tag.tone-bad {
   border-color: var(--bad-line);
   color: var(--bad);
@@ -6775,11 +6784,12 @@ td .compare-title .fold {
   color: var(--result);
 }
 
-/* What an action will do (`ActionList`): a row per group, its figures at the right; an open one lists eight lines, then scrolls. */
+/* What an action will do (`ActionList`), in the shared table's look: a group's row is a table's head, an open one lists
+   eight rows, then scrolls. */
 .action-list {
   display: grid;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-s);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   overflow: hidden;
 }
 
@@ -6792,23 +6802,35 @@ td .compare-title .fold {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-3) var(--space-6);
-}
-
-.action-plain {
-  padding-left: calc(var(--space-6) + 5px + var(--space-4));
+  padding: var(--space-5) var(--space-6);
 }
 
 .action-group > summary {
+  background: var(--raised);
   list-style: none;
   cursor: pointer;
+}
+
+.action-group[open] > summary {
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.action-plain {
+  min-height: var(--row-height);
+  padding-block: var(--space-4);
+  background: var(--row);
+}
+
+.action-plain:nth-child(even) {
+  background: var(--row-alt);
 }
 
 .action-group > summary::-webkit-details-marker {
   display: none;
 }
 
-.action-group > summary:hover {
+.action-group > summary:hover,
+.action-plain:hover {
   background: var(--row-hover);
 }
 
@@ -6818,36 +6840,23 @@ td .compare-title .fold {
 }
 
 .action-lines {
-  max-height: calc(8 * (1lh + 2 * var(--space-1)));
-  margin: 0;
-  padding: 0;
+  max-height: calc(8 * var(--row-height));
   overflow-y: auto;
-  list-style: none;
-  border-top: 1px solid var(--line-faint);
 }
 
-.action-lines li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-6);
-  padding: var(--space-1) var(--space-6) var(--space-1) calc(var(--space-6) + 5px + var(--space-4));
-  background: var(--row);
+/* Under a group's name, past the chevron. */
+.action-list:has(summary) > .action-plain,
+.action-lines td:first-child {
+  padding-left: calc(var(--space-6) + 5px + var(--space-4));
 }
 
-.action-lines li:nth-child(even) {
-  background: var(--row-alt);
-}
-
-.action-lines li > :first-child {
-  flex: none;
-  white-space: nowrap;
-}
-
-.action-lines li > :last-child:not(:first-child) {
-  margin-left: auto;
-  min-width: 0;
+.action-detail {
   text-align: right;
   overflow-wrap: anywhere;
+}
+
+.action-detail > span {
+  display: block;
 }
 
 /* ---- Switch to Active: a list that scrolls in the room the three choices leave it */
@@ -7627,12 +7636,16 @@ table.file-copies td {
 /* A Preview's body is as tall while it calculates as after, so its answer moves no button (rule 34). On a phone it
    fills the screen. */
 @media (width > 40rem) {
-  .dialog:is(.title-preview, .organizer-dialog) > .dialog-scroll {
+  .dialog.title-preview > .dialog-scroll {
     flex: 0 1 320px;
   }
 
+  .dialog.organizer-dialog > .dialog-scroll {
+    flex: 0 1 560px;
+  }
+
   .dialog.preview-dialog > .dialog-scroll {
-    flex: 0 1 380px;
+    flex: 0 1 420px;
   }
 }
 
@@ -7646,52 +7659,23 @@ table.file-copies td {
   flex-direction: column;
 }
 
-.dialog:is(.organizer-dialog, .preview-dialog) > .dialog-scroll > :not(.apply-list, .preview-replacements) {
+.dialog:is(.organizer-dialog, .preview-dialog) > .dialog-scroll > :not(.preview-replacements) {
   flex: none;
 }
 
+.dialog.organizer-dialog > .dialog-scroll > .action-list {
+  flex: 0 1 auto;
+  min-height: 72px;
+  overflow-y: auto;
+}
+
 .organizer-dialog {
-  width: min(680px, 100%);
+  width: min(56rem, 100%);
 }
 
 .apply-actions {
   display: flex;
   gap: var(--space-4);
-}
-
-.apply-list {
-  min-height: 72px;
-  overflow-y: auto;
-}
-
-.apply-list h3 {
-  margin: var(--space-5) 0 var(--space-1);
-  color: var(--faint);
-}
-
-.apply-list ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.apply-list li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-6);
-  padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--line-faint);
-}
-
-.apply-list li .apply-refused {
-  grid-column: 1 / -1;
-  color: var(--error);
-}
-
-.apply-list li span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ---- Tuner: Settings sections on top, Fitting below; the page scrolls as every Settings page does. */

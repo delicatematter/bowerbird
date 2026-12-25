@@ -64,7 +64,7 @@ async fn a_film_by_tmdb_id_is_the_mapping_as_json() {
     assert_eq!(
         seen.iter().map(|r| r.target.as_str()).collect::<Vec<_>>(),
         [
-            "/3/movie/9200001?append_to_response=release_dates,external_ids,alternative_titles,keywords,translations"
+            "/3/movie/9200001?append_to_response=release_dates%2Cexternal_ids%2Calternative_titles%2Ckeywords%2Ctranslations"
         ],
         "one call with every append, then the cache"
     );

@@ -191,8 +191,8 @@ Query parameters go to the relay sorted by name, because its edge caches by the 
 **Because:** a flag would say what the two settings already say. Waiting for a restart would send the old id on the next calls.
 **Revisit if:** a person needs a mixed pair of sources from the page.
 
-### One crate reads each upstream and holds the relay's format
-**Chose:** `bowerbird-upstream` maps TMDB's and TheTVDB's JSON to `TitleMetadata`, and holds the relay's format: that type's own JSON, or a list of `SearchRow` for a search, gzipped. A direct search builds the same rows. An unknown field, show status, show type or episode order is skipped. An unknown Kind is refused.
+### One crate asks and reads each upstream and holds the relay's format
+**Chose:** `bowerbird-upstream` writes each request to TMDB and TheTVDB, maps TMDB's and TheTVDB's JSON to `TitleMetadata`, and holds the relay's format: that type's own JSON, or a list of `SearchRow` for a search, gzipped. A direct search builds the same rows. An unknown field, show status, show type or episode order is skipped. An unknown Kind is refused.
 **Over:** protobuf; a second copy of `TitleMetadata` for the wire; every field of a search result.
 **Because:** gzip takes back most of what protobuf saves, and JSON needs no schema or build step. A search row holds what the search bar, the folder-name matcher and the ranking read; the lookup brings the rest. Skipping unknown words lets an older install read a newer relay.
 **Revisit if:** a long show's answer grows too large for one request, or a page needs another field in a search row.

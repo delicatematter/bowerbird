@@ -165,6 +165,19 @@ export function readBack(): Promise<void> {
   });
 }
 
+/** How long typing rests before what is typed is asked. */
+const SETTLED_MS = 400;
+
+/** `value`, once it has stood still for SETTLED_MS. */
+export function useSettled(value: string): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), SETTLED_MS);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
+}
+
 /**
  * Loads once per `key`, then again quietly on every `reload` and whenever `refreshOn` says a
  * change from the Live stream touches the value; `false` never re-reads, for answers from

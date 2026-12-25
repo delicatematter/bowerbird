@@ -2,6 +2,7 @@
 // a move or a removal. Nothing changes until Apply, which queues every mark as one list of Tasks; the top menu's bar
 // shows them run.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { ActionList, type ActionGroup } from "../action-list";
 import { call } from "../api";
 import { Bin } from "../bin";
 import { ButtonPrimary, ButtonSecondary } from "../button";
@@ -48,7 +49,7 @@ import { FileCopies } from "../file-copies";
 import { liveFindings } from "../library-filter";
 import { GridRow } from "../table-row";
 import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { DOING_LABEL, HDR_SHORT, PREVIEW_WORDS, doctorWords, RUNNING_LABEL, YOUR_FILES, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, taskRefusalWords } from "../words";
+import { DOING_LABEL, HDR_SHORT, PREVIEW_WORDS, doctorWords, RUNNING_LABEL, YOUR_FILES, TASK_WORDS, changeWords, countOf, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, taskRefusalWords } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -835,7 +836,7 @@ const searchesOf = (items: TaskAdded[]) => items.reduce((sum, item) => sum + (it
 
 const searchCount = (items: TaskAdded[] | undefined) => items && countOf(searchesOf(items), "search", "searches");
 
-/** The one list of everything Apply does, in groups, and the one confirmation, which covers the removals. */
+/** The one list of everything Apply does, in groups, the hardest to undo first, and the one confirmation, which covers the removals. */
 function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting: boolean; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
   const saving = useSaving();
   const busy = saving.now === "running";
@@ -868,35 +869,24 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   const removalFiles = removalFilesWords(bytesWhere(true), bytesWhere(false));
   return (
     <Modal label="Apply" className="organizer-dialog" busy={busy || calculating} onClose={onClose}>
-      <h2>Apply</h2>
+      <div className="dialog-head">
+        <h2>Apply</h2>
+      </div>
       <div className="dialog-scroll">
         {calculating ? (
           <Progress style="film" label={PREVIEW_WORDS.calculating} />
         ) : (
-          <div className="apply-list">
-            <Group
-              head={dotJoined([`Profiles · ${plan.profiles.length}`, searchCount(planned?.profiles)])}
-              lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])}
-            />
-            <Group
-              head={dotJoined([`Locked · ${plan.locks.length}`, searchCount(planned?.locks)])}
-              lines={plan.locks.map(({ row, to }) => [row, to ? "Lock" : "Unlock"])}
-            />
-            <Group
-              head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
-              lines={plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])}
-            />
-            <Group head={dotJoined([`${deletesSome ? "Deletions" : "Removals"} · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
-            <Group head={`Replace · ${plan.replaces.length}`} lines={plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])} />
-            <Group
-              head={`Ignore · ${plan.ignores.length}`}
-              lines={plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])}
-            />
-            <Group
-              head={`Keep · ${plan.keeps.length}`}
-              lines={plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])}
-            />
-          </div>
+          <ActionList
+            groups={[
+              ...groupOf(deletesSome ? "Deletions" : "Removals", [removalFiles], plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])),
+              ...groupOf("Keep", [], plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])),
+              ...groupOf("Replace", [], plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])),
+              ...groupOf("Moves", [sizeLabel(moved)], plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])),
+              ...groupOf("Profiles", [searchCount(planned?.profiles)], plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])),
+              ...groupOf("Locked", [searchCount(planned?.locks)], plan.locks.map(({ row, to }) => [row, to ? "Lock" : "Unlock"])),
+              ...groupOf("Ignore", [], plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])),
+            ]}
+          />
         )}
         <HitAndRuns lines={[...(planned?.locks ?? []), ...(planned?.removals ?? [])].flatMap((one) => one.hit_and_run ?? [])} />
         {searches > 0 && <StartSearches on={search} count={countOf(searches, "search", "searches")} disabled={busy} onChange={setSearch} />}
@@ -959,13 +949,12 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
   });
   return (
     <Modal label="Search" className="organizer-dialog" busy={busy || (!planned && !error)} onClose={onClose}>
-      <h2>Search</h2>
+      <div className="dialog-head">
+        <h2>Search</h2>
+      </div>
       <div className="dialog-scroll">
         {planned ? (
-          <div className="apply-list">
-            <Group head={`Searches · ${searched.length}`} lines={searched.map((row) => [row, ""])} />
-            <Group head={`Not searched · ${left.length}`} lines={left} />
-          </div>
+          <ActionList groups={[...groupOf("Searches", [], searched.map((row) => [row, ""])), ...groupOf("Not searched", [], left)]} />
         ) : (
           !error && <Progress style="film" label={PREVIEW_WORDS.calculating} />
         )}
@@ -1033,27 +1022,29 @@ function usePlanned(plan: Plan): { planned?: Planned; failed?: OperationError } 
   return { planned, failed };
 }
 
-function Group({ head, lines }: { head: string; lines: [ListedTitle, string, (string | null)?][] }) {
-  if (lines.length === 0) return null;
-  return (
-    <section>
-      <h3>{head}</h3>
-      <ul>
-        {lines.map(([row, line, refused]) => (
-          <li key={row.title.id}>
-            <span>
-              {withoutYear(row.title.name, row.title.year)}
-              {row.title.year != null && <span className="organizer-dim"> {row.title.year}</span>}
-            </span>
-            <span>{line}</span>
-            {refused && <span className="apply-refused">{taskRefusalWords(refused)}</span>}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+/** A group of what Apply or Search will do, a line per change; without one, no group. */
+function groupOf(head: string, figures: (string | undefined)[], lines: [ListedTitle, string, (string | null)?][]): ActionGroup[] {
+  if (lines.length === 0) return [];
+  return [
+    {
+      key: head,
+      head,
+      figures: [String(lines.length), ...figures.filter((one) => one !== undefined && one !== "")] as string[],
+      open: true,
+      lines: lines.map(([{ title }, detail, refused], i) => ({
+        key: String(i),
+        name: (
+          <>
+            {withoutYear(title.name, title.year)}
+            {title.year != null && <span className="tone-info"> {title.year}</span>}
+          </>
+        ),
+        detail: detail || undefined,
+        refused: refused ? taskRefusalWords(refused) : undefined,
+      })),
+    },
+  ];
 }
-
 
 const FILE_MARK_WORDS: Record<FileMark | "keep", string> = { replace: "Replace", ignore: "Ignore", unignore: "Unignore", keep: "Keep" };
 

@@ -8,6 +8,7 @@ use crate::metadata_types::metadata::{
 use crate::metadata_types::title::{
     ExternalIds, Kind, LanguageName, aliases, language_names, non_empty, original_name as original,
 };
+use crate::request::Request;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -16,13 +17,54 @@ use std::collections::HashMap;
 const APPEND_LIMIT: usize = 20;
 
 /// What a film's record appends: the fields [`Movie`] reads, in one call.
-pub const FILM_APPENDS: &str =
-    "release_dates,external_ids,alternative_titles,keywords,translations";
+const FILM_APPENDS: &str = "release_dates,external_ids,alternative_titles,keywords,translations";
 
 /// What a show's record appends for [`Show`]; its seasons are [`Show::season_appends`].
-pub const SHOW_APPENDS: &str = "external_ids,alternative_titles,keywords,translations";
+const SHOW_APPENDS: &str = "external_ids,alternative_titles,keywords,translations";
 
-/// `GET /search/movie` with [`SearchResult`], `GET /search/tv` with [`ShowResult`].
+/// Films by name; answers a [`SearchResponse`] of [`SearchResult`].
+pub fn search_films(name: &str, year: Option<u32>) -> Request {
+    Request::new("/search/movie")
+        .with("query", name.trim())
+        .with_year("year", year)
+}
+
+/// Shows by name; answers a [`SearchResponse`] of [`ShowResult`].
+pub fn search_shows(name: &str, year: Option<u32>) -> Request {
+    Request::new("/search/tv")
+        .with("query", name.trim())
+        .with_year("first_air_date_year", year)
+}
+
+/// What TMDB has under an IMDb id; answers a [`FindResponse`].
+pub fn by_imdb_id(id: &str) -> Request {
+    found_by(id, "imdb_id")
+}
+
+/// What TMDB has under a TheTVDB id; answers a [`FindResponse`].
+pub fn by_tvdb_id(id: u64) -> Request {
+    found_by(&id.to_string(), "tvdb_id")
+}
+
+fn found_by(id: &str, source: &str) -> Request {
+    Request::new(format!("/find/{id}")).with("external_source", source)
+}
+
+/// Answers a [`Movie`].
+pub fn film_by_id(id: u64) -> Request {
+    Request::new(format!("/movie/{id}")).with("append_to_response", FILM_APPENDS)
+}
+
+/// Answers a [`Show`].
+pub fn show_by_id(id: u64) -> Request {
+    seasons(id, SHOW_APPENDS)
+}
+
+/// `appends` is one of [`Show::season_appends`]; [`appended_seasons`] reads the answer.
+pub fn seasons(id: u64, appends: &str) -> Request {
+    Request::new(format!("/tv/{id}")).with("append_to_response", appends)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct SearchResponse<T> {
     pub results: Vec<T>,
@@ -56,7 +98,6 @@ pub struct ShowResult {
     pub vote_count: Option<u64>,
 }
 
-/// `GET /find/{id}?external_source=imdb_id` (or `tvdb_id`).
 #[derive(Debug, Deserialize)]
 pub struct FindResponse {
     #[serde(default)]
@@ -65,7 +106,7 @@ pub struct FindResponse {
     pub tv_results: Vec<ShowResult>,
 }
 
-/// `GET /tv/{id}?append_to_response=external_ids`. Its seasons list no episodes; those
+/// Its seasons list no episodes; those
 /// come from [`Season`].
 #[derive(Debug, Deserialize)]
 pub struct Show {

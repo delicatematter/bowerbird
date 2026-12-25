@@ -34,7 +34,7 @@ use crate::import::root_folder::{self, RootFolderFound, RootFolders};
 use crate::import::source_profile::{self, Confirmed, ProfileMapped, SourceProfile};
 use crate::import::source_tag_rule::SourceTagRule;
 use crate::import::unseen::{FolderLooked, Looked, Read, Tried, UnseenFolder};
-use crate::import::waiting::{self, Kept, KeptSource, Typed, Waiting, items_of};
+use crate::import::waiting::{self, Kept, KeptSource, Waiting, items_of};
 use crate::their_nothing::{self, TheirRead};
 
 /// Radarr and Sonarr are the person's own, on their network: each call is a local database
@@ -723,7 +723,6 @@ impl Shared {
             sources,
             profile_id: profile_id.clone(),
             by: by.clone(),
-            typed: Vec::new(),
         };
         let reads = Arc::new(reads);
         let (keeps, of) = (kept.clone(), Arc::clone(&reads));
@@ -886,36 +885,6 @@ impl Shared {
             Ok(looked)
         };
         Ok(self.store.call(settle).await?)
-    }
-
-    /// Keeps what a person typed for folders of the run that waits, and does nothing with it.
-    async fn draft(&self, folders: Vec<FolderAnswer>) -> Result<ImportState, OperationError> {
-        let mut held = self.waiting.lock().await;
-        let waiting = held.as_mut().ok_or_else(nothing_waits)?;
-        let mut kept = waiting.kept.clone();
-        for FolderAnswer {
-            source,
-            folder,
-            path,
-        } in folders
-        {
-            waiting.looked.known(source, Path::new(&folder))?;
-            let same = |typed: &Typed| typed.source == source && typed.folder == folder;
-            kept.typed.retain(|typed| !same(typed));
-            kept.typed.push(Typed {
-                source,
-                folder,
-                path,
-            });
-        }
-        let keep = move |connection: &mut _| {
-            waiting::keep_typed(connection, &kept)?;
-            Ok(kept)
-        };
-        waiting.kept = self.store.call(keep).await?;
-        let mut state = self.state.lock().await;
-        state.unseen = waiting.shown();
-        Ok(state.clone())
     }
 
     /// Answers folders of the run that waits, then looks again; with none left unseen it goes on.
@@ -1564,9 +1533,6 @@ pub struct ImportRescanInput {
     /// Those to answer; one not named is looked for again as it is.
     #[serde(default)]
     pub folders: Vec<FolderAnswer>,
-    /// Only keep them, as typed and not confirmed; nothing is looked for.
-    #[serde(default)]
-    pub draft: bool,
 }
 
 pub struct ImportRescan(Arc<Shared>);
@@ -1586,14 +1552,7 @@ impl Operation for ImportRescan {
     ) -> Result<ImportState, OperationError> {
         // In a task of its own: a dropped call would else keep an answer and not go on.
         let shared = Arc::clone(&self.0);
-        let done = tokio::spawn(async move {
-            if input.draft {
-                shared.draft(input.folders).await
-            } else {
-                shared.rescan(input.folders).await
-            }
-        })
-        .await;
+        let done = tokio::spawn(shared.rescan(input.folders)).await;
         done.map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
     }
 }
