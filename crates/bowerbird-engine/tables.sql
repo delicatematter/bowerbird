@@ -128,6 +128,9 @@ CREATE INDEX IF NOT EXISTS task_searches ON task (
 CREATE INDEX IF NOT EXISTS task_not_before ON task (
     run, json_extract(body, '$.state'), json_extract(body, '$.not_before')
 ) WHERE json_extract(body, '$.not_before') IS NOT NULL;
+-- The queued Tasks asked to run now.
+CREATE INDEX IF NOT EXISTS task_run_now ON task (run, json_extract(body, '$.state'), id)
+    WHERE json_extract(body, '$.run_now') = 1;
 
 -- A run's counts by state, kept with each Task's change so counting reads one row; `ended_at`
 -- is set once none waits, and a run ended 30 days is deleted with its Tasks.

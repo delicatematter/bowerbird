@@ -4392,6 +4392,8 @@ export type Task = {
   queued_at: string;
   /** Why it failed, or what a done one kept. */
   reason: string | null;
+  /** `task_run` asked: it starts before the rest. */
+  run_now: boolean;
   /** Running, and waiting until no search of its Title runs. */
   searching: boolean;
   state: TaskState;
@@ -4474,6 +4476,15 @@ export type TaskWait = {
   /** RFC 3339, UTC. */
   until: string;
   why: NotSearched;
+};
+
+/** The queued Tasks. */
+export type TasksWaiting = {
+  /** When the last one starts; null when each may start now. */
+  last: string | null;
+  only_searches: boolean;
+  /** How many Titles they are of. */
+  titles: number;
 };
 
 export type TestedResponse = {
@@ -6340,7 +6351,8 @@ export type TaskAddOutput = {
 };
 
 export type TaskCancelOutput = {
-  task_id: TaskId;
+  /** How many. */
+  canceled: number;
 };
 
 export type TaskListOutput = {
@@ -6359,6 +6371,14 @@ export type TaskListOutput = {
   titles: TitleTasks[];
   /** Across every page. */
   total: number;
+  /** With `waiting`, while a Task is queued. */
+  waiting: TasksWaiting | null;
+};
+
+export type TaskRunOutput = {
+  /** Null when it was asked to run before. */
+  change: string | null;
+  task_id: TaskId;
 };
 
 export type TitleCancelOutput = {
@@ -7524,7 +7544,9 @@ export type TaskAddInput = {
 };
 
 export type TaskCancelInput = {
-  task_id: TaskId;
+  /** Every queued one, in place of `task_id`. */
+  all?: boolean;
+  task_id?: TaskId | null;
 };
 
 export type TaskListInput = {
@@ -7536,6 +7558,12 @@ export type TaskListInput = {
   offset?: number;
   /** Also each Title's counts. */
   titles?: boolean;
+  /** Also `waiting`, and the queued ones first to start first. */
+  waiting?: boolean;
+};
+
+export type TaskRunInput = {
+  task_id: TaskId;
 };
 
 export type TitleCancelInput = {

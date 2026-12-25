@@ -227,6 +227,11 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             walks: TASKS,
         },
         Screen {
+            name: "Every Task, by when it starts",
+            run: Run::Operation("task_list", json!({"waiting": true})),
+            walks: TASKS,
+        },
+        Screen {
             name: "Tasks in progress",
             run: Run::Operation("task_list", json!({"in_progress": true})),
             walks: TASKS,

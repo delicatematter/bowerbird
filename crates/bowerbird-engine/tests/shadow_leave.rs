@@ -362,3 +362,61 @@ async fn queued_upgrades_are_searched_ten_a_day() {
     // removed.
     assert_eq!(searched, [2, 5, 10, 10]);
 }
+
+/// An upgrade put off and asked to run now is searched at once, and the others keep their times.
+/// One Locked since is not searched. One whose Tracker takes no search waits for it, and cannot
+/// be asked again until then.
+#[tokio::test(start_paused = true)]
+async fn a_queued_upgrade_run_now_waits_only_for_its_tracker() {
+    let mut library = Library::new();
+    let mut titles = Vec::new();
+    let held = Some((GB, SMALL));
+    for name in ["Amber", "Birch", "Cedar", "Dune", "Elm"] {
+        titles.push(match name {
+            // Its missing episode would still be searched for.
+            "Dune" => library.show(name, &[held, None]).await,
+            _ => library.film(name, held).await,
+        });
+    }
+    library.leave("queue").await;
+    library.rig.world.mode = Mode::Active;
+    library.rig.restart();
+    library.work(60).await;
+    let searched = || library.tracker.queries().len();
+    assert_eq!((searched(), library.queued().await.len()), (1, 4));
+    let waiting = library.queued().await;
+    let run = |n: usize| {
+        let task = waiting
+            .iter()
+            .find(|task| task["change"]["title_id"] == json!(titles[n]));
+        json!({ "task_id": task.unwrap()["id"] })
+    };
+
+    let last = library.call("task_run", run(4)).await;
+    assert!(last["change"].is_string(), "{last}");
+    library.work(60).await;
+    assert_eq!(searched(), 2, "the last one, now");
+    let left = library.queued().await;
+    assert_eq!(left, waiting[..3], "the others keep their times");
+
+    let lock = json!({ "title_id": titles[3], "locked": true });
+    library.call("title_update", lock).await;
+    library.call("task_run", run(3)).await;
+    library.work(60).await;
+    assert_eq!((searched(), library.queued().await.len()), (2, 2), "Locked");
+
+    let until = now() + DAY;
+    *library.tracker.paused_until.lock().unwrap() = Some(until);
+    library.call("task_run", run(2)).await;
+    library.work(60).await;
+    assert_eq!(searched(), 2, "its Tracker is held");
+    let held = library.queued().await;
+    let held = (held.iter()).find(|task| task["id"] == run(2)["task_id"]);
+    assert_eq!(held.unwrap()["waits"]["until"], date::timestamp(until));
+    let refused = library.try_call("task_run", run(2)).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict);
+
+    *library.tracker.paused_until.lock().unwrap() = None;
+    library.work(120).await;
+    assert_eq!((searched(), library.queued().await.len()), (3, 1));
+}

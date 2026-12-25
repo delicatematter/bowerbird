@@ -14,6 +14,7 @@ const WRITES: &[&str] = &[
     "shadow_leave",
     "task_add",
     "task_cancel",
+    "task_run",
     "title_refresh",
     "title_clear_refusals",
     "title_cancel_download",

@@ -123,6 +123,9 @@ pub fn register(
         .register(crate::task::TaskList {
             engine: engine.clone(),
         })?
+        .register(crate::task::TaskRun {
+            engine: engine.clone(),
+        })?
         .register(crate::task::TaskCancel {
             engine: engine.clone(),
         })?

@@ -198,6 +198,9 @@ pub(crate) struct TaskRecord {
     /// at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_before: Option<String>,
+    /// Asked to run now: it is taken before the rest ([`first_asked`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub run_now: bool,
     /// The searches it makes: a `title.search_missing`'s one, or what a `title.search`'s
     /// Trackers' limits held back; empty, its whole Title once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -306,6 +309,7 @@ impl TaskRecord {
             unsearched: false,
             waits: None,
             not_before: None,
+            run_now: false,
             owed: Vec::new(),
         }
     }
@@ -333,6 +337,8 @@ pub struct Task {
     pub waits: Option<TaskWait>,
     /// RFC 3339, UTC: it starts no sooner.
     pub not_before: Option<String>,
+    /// `task_run` asked: it starts before the rest.
+    pub run_now: bool,
 }
 
 /// One change of a `task_add`, in the order given.
@@ -696,6 +702,17 @@ fn set_state(
     Ok(())
 }
 
+fn cancel(
+    connection: &Connection,
+    run: &TaskId,
+    mut task: TaskRecord,
+    now: &str,
+) -> Result<(), StoreError> {
+    task.state = TaskState::Canceled;
+    task.ended_at = Some(now.to_owned());
+    set_state(connection, run, &task, TaskState::Queued)
+}
+
 fn write(connection: &Connection, task: &TaskRecord) -> Result<(), StoreError> {
     connection.execute(
         "UPDATE task SET body = ?2 WHERE id = ?1",
@@ -779,7 +796,8 @@ pub(crate) fn decoded(
 /// is taken only scans are walked. While every searching place is taken, a searching kind's walk
 /// reads only Tasks planned with no search (index `task_searches`). A Task whose `not_before` is
 /// after `now` is not read, and holds nothing. A Task passed over holds its Title, and so does an
-/// earlier Task of the Title left unread, so a Title's Tasks start in the order taken.
+/// earlier Task of the Title left unread, so a Title's Tasks start in the order taken. One
+/// asked to run now goes before all of these ([`first_asked`]).
 fn next_queued(
     connection: &Connection,
     kinds: &Kinds,
@@ -800,6 +818,9 @@ fn next_queued(
                 busy.full || (kinds.changing.contains(kind) && (busy.changing || scans_run))
             }
         });
+    if let Some(asked) = first_asked(connection, kinds, run, busy, &held, &now)? {
+        return Ok(Some(asked));
+    }
     let unsearched = |kind: &str| busy.searching && kinds.searching.contains(&kind);
     let unread: Vec<&str> = (held.iter().copied())
         .chain(walking.iter().copied().filter(|kind| unsearched(kind)))
@@ -849,6 +870,36 @@ fn next_queued(
                 return Ok(Some(task));
             }
             busy.titles.extend(task.change.title_id);
+        }
+    }
+    Ok(None)
+}
+
+/// The oldest Task asked to run now that the limits let start: they are those of every Task,
+/// `held` the kinds they leave out. An earlier Task of its Title still goes first.
+fn first_asked(
+    connection: &Connection,
+    kinds: &Kinds,
+    run: &TaskId,
+    busy: &Busy,
+    held: &[&str],
+    now: &str,
+) -> Result<Option<TaskRecord>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
+             AND json_extract(body, '$.run_now') = 1 AND json_extract(body, '$.waits') IS NULL
+             AND {} ORDER BY id",
+        handled(2)
+    ))?;
+    let every: Vec<&str> = kinds.ahead.iter().chain(&kinds.bulk).copied().collect();
+    let mut asked = statement.query_map(params![run.as_str(), kinds.handled], pair)?;
+    while let Some(task) = next_of(&mut asked)? {
+        if !held.contains(&task.change.kind.as_str())
+            && !(busy.searching && kinds.is_searching(&task))
+            && busy.lets(&task)
+            && !waits_behind(connection, kinds, &every, &task, now)?
+        {
+            return Ok(Some(task));
         }
     }
     Ok(None)
@@ -1083,6 +1134,27 @@ fn read(connection: &Connection, id: &TaskId) -> Result<(TaskId, TaskRecord), St
         .optional()?
         .ok_or_else(|| StoreError::NotFound(format!("task {id}")))?;
     Ok((run, record::decode("task", id.as_str(), &body)?))
+}
+
+/// A queued Task and its run, else why it cannot be `done`: canceled, or run now.
+fn read_queued(
+    connection: &Connection,
+    kinds: &Kinds,
+    id: &TaskId,
+    done: &str,
+) -> Result<(TaskId, TaskRecord), StoreError> {
+    let (run, task) = read(connection, id)?;
+    let kind = task.change.kind.as_str();
+    if !kinds.ahead.contains(&kind) && !kinds.bulk.contains(&kind) {
+        return Err(StoreError::NotFound(format!("task {id}")));
+    }
+    if task.state != TaskState::Queued {
+        return Err(StoreError::Conflict(format!(
+            "this Task is {}: only a queued one can be {done}",
+            task.state
+        )));
+    }
+    Ok((run, task))
 }
 
 /// The next queued Task that may start, now running and marked alive at `now`; none while
@@ -1549,31 +1621,75 @@ impl Engine {
 
     /// Cancels a Task that has not started.
     pub async fn cancel_task(&self, id: TaskId) -> Result<(), OperationError> {
-        let now = date::timestamp(date::now_seconds());
-        let handlers = self.inner.task_handlers.clone();
+        let (kinds, now) = (self.kinds(), date::timestamp(date::now_seconds()));
         self.inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let (run, mut task) = read(&transaction, &id)?;
-                if !handlers.iter().any(|h| h.kind() == task.change.kind) {
-                    return Err(StoreError::NotFound(format!("task {id}")));
-                }
-                if task.state != TaskState::Queued {
-                    return Err(StoreError::Conflict(format!(
-                        "task {id} is {}: only a queued one can be canceled",
-                        task.state
-                    )));
-                }
-                task.state = TaskState::Canceled;
-                task.ended_at = Some(now);
-                set_state(&transaction, &run, &task, TaskState::Queued)?;
+                let (run, task) = read_queued(&transaction, &kinds, &id, "canceled")?;
+                cancel(&transaction, &run, task, &now)?;
                 transaction.commit()?;
                 Ok(())
             })
             .await?;
         self.tasks_changed();
         Ok(())
+    }
+
+    /// Cancels every Task that has not started; how many.
+    pub async fn cancel_queued_tasks(&self) -> Result<u32, OperationError> {
+        let (kinds, now) = (self.kinds(), date::timestamp(date::now_seconds()));
+        let canceled = (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let Some(run) = waiting_run(&transaction, &kinds)? else {
+                    return Ok(0);
+                };
+                let queued = in_state(&transaction, &kinds, &run, TaskState::Queued, i64::MAX)?;
+                let canceled = queued.len();
+                for task in queued {
+                    cancel(&transaction, &run, task, &now)?;
+                }
+                transaction.commit()?;
+                Ok(canceled)
+            })
+            .await?;
+        if canceled > 0 {
+            self.tasks_changed();
+        }
+        Ok(u32::try_from(canceled).unwrap_or(u32::MAX))
+    }
+
+    /// Puts a queued Task before the rest, whatever its `not_before`: it starts as soon as the
+    /// limits on what runs together let it. False when it was asked before. One whose Trackers
+    /// take no search now is refused.
+    pub async fn run_task_now(&self, id: TaskId) -> Result<bool, OperationError> {
+        let (kinds, now) = (self.kinds(), date::timestamp(self.now()));
+        let changed = (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let (_, mut task) = read_queued(&transaction, &kinds, &id, "run now")?;
+                if task.waits.is_some() {
+                    return Err(StoreError::Conflict(
+                        "this Task's Trackers take no search now".into(),
+                    ));
+                }
+                if task.run_now {
+                    return Ok(false);
+                }
+                task.run_now = true;
+                // Kept, not cleared: a search put off asks nothing for a Title Locked since.
+                task.not_before = task.not_before.map(|at| at.min(now));
+                write(&transaction, &task)?;
+                transaction.commit()?;
+                Ok(true)
+            })
+            .await?;
+        if changed {
+            // Its Trackers' limits are read before it starts, as when its time comes.
+            self.searches_owed();
+        }
+        Ok(changed)
     }
 
     /// The newest run's Tasks, a page of them: running, then queued, then ended, last queued first;
@@ -1828,6 +1944,7 @@ fn list(
             failed: 0,
             canceled: 0,
             progress: None,
+            waiting: None,
             titles: Vec::new(),
             page: Page::new(Vec::new(), 0, offset),
         });
@@ -1870,12 +1987,15 @@ fn list(
             reason: task.reason,
             waits: task.waits,
             not_before: task.not_before,
+            run_now: task.run_now,
         })
     };
     let ended = done + failed + canceled;
     let ended_shown = ended_shown(connection, kinds, &run, now)?;
     let progress = progress(connection, kinds, &run, (running, ended), &ended_shown, now)?;
-    // Running, then queued oldest first, then ended last queued first; each part an index walk.
+    // Running, then queued oldest first, then ended last queued first; each part an index walk,
+    // but with `waiting` the queued ones are sorted by start, null first.
+    let by_start = format!("{STARTS}, coalesce(json_extract(body, '$.run_now'), 0) DESC, id");
     let running_records = in_state(connection, kinds, &run, TaskState::Running, i64::MAX)?;
     let (from, mut left) = (offset.get() as usize, limit.get() as usize);
     let mut records: Vec<TaskRecord> = (running_records.iter().skip(from).take(left))
@@ -1886,7 +2006,11 @@ fn list(
     let queued_count = usize::try_from(queued).unwrap_or_default();
     let parts = if !input.in_progress {
         vec![
-            ("json_extract(body, '$.state') = 'queued'", "id", from),
+            (
+                "json_extract(body, '$.state') = 'queued'",
+                if input.waiting { &by_start } else { "id" },
+                from,
+            ),
             (ENDED, "id DESC", from.saturating_sub(queued_count)),
         ]
     } else if progress.is_some() {
@@ -1945,6 +2069,11 @@ fn list(
     } else {
         Vec::new()
     };
+    let waiting = if input.waiting && queued > 0 {
+        Some(waiting(connection, kinds, &run, now)?)
+    } else {
+        None
+    };
     let total = if input.in_progress {
         progress.as_ref().map_or(0, |progress| progress.total)
     } else {
@@ -1957,6 +2086,7 @@ fn list(
         failed: count(failed),
         canceled: count(canceled),
         progress,
+        waiting,
         titles,
         page: Page::new(items, total, offset),
     })
@@ -2029,6 +2159,40 @@ fn progress(
     }))
 }
 
+/// When a queued Task starts; null once it may start. `?2` is now.
+const STARTS: &str = "coalesce(json_extract(body, '$.waits.until'),
+    CASE WHEN json_extract(body, '$.not_before') > ?2 THEN json_extract(body, '$.not_before') END)";
+
+fn waiting(
+    connection: &Connection,
+    kinds: &Kinds,
+    run: &TaskId,
+    now: i64,
+) -> Result<TasksWaiting, StoreError> {
+    let searches = [TITLE_SEARCH, TITLE_PREVIEW, TITLE_SEARCH_MISSING];
+    Ok(connection.query_row(
+        &format!(
+            "SELECT count(DISTINCT json_extract(body, '$.change.title_id')), max({STARTS}),
+                 min(json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?4)))
+             FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued' AND {}",
+            handled(3)
+        ),
+        params![
+            run.as_str(),
+            date::timestamp(now),
+            kinds.handled,
+            serde_json::to_string(&searches)?
+        ],
+        |row| {
+            Ok(TasksWaiting {
+                titles: count(row.get(0)?),
+                last: row.get(1)?,
+                only_searches: row.get(2)?,
+            })
+        },
+    )?)
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TaskAddInput {
@@ -2098,6 +2262,9 @@ pub struct TaskListInput {
     /// Only the Tasks `progress` counts: those running and those just ended.
     #[serde(default)]
     pub in_progress: bool,
+    /// Also `waiting`, and the queued ones first to start first.
+    #[serde(default)]
+    pub waiting: bool,
 }
 
 /// The newest run: the Tasks queued since none was waiting.
@@ -2111,11 +2278,23 @@ pub struct TaskListOutput {
     pub canceled: u32,
     /// Null while nothing runs.
     pub progress: Option<TaskProgress>,
+    /// With `waiting`, while a Task is queued.
+    pub waiting: Option<TasksWaiting>,
     /// With `titles`; else empty.
     pub titles: Vec<TitleTasks>,
     /// In the order queued.
     #[serde(flatten)]
     pub page: Page<Task>,
+}
+
+/// The queued Tasks.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TasksWaiting {
+    /// How many Titles they are of.
+    pub titles: u32,
+    /// When the last one starts; null when each may start now.
+    pub last: Option<String>,
+    pub only_searches: bool,
 }
 
 /// The Tasks that run and those just ended. A queued one is not counted.
@@ -2149,12 +2328,17 @@ impl Operation for TaskList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TaskCancelInput {
-    pub task_id: TaskId,
+    #[serde(default)]
+    pub task_id: Option<TaskId>,
+    /// Every queued one, in place of `task_id`.
+    #[serde(default)]
+    pub all: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TaskCancelOutput {
-    pub task_id: TaskId,
+    /// How many.
+    pub canceled: u32,
 }
 
 pub struct TaskCancel {
@@ -2163,7 +2347,8 @@ pub struct TaskCancel {
 
 impl Operation for TaskCancel {
     const NAME: &'static str = "task_cancel";
-    const DESCRIPTION: &'static str = "Cancel a queued Task; one started is refused.";
+    const DESCRIPTION: &'static str =
+        "Cancel a queued Task, or `all` of them; one started is refused.";
     type Input = TaskCancelInput;
     type Output = TaskCancelOutput;
 
@@ -2172,9 +2357,56 @@ impl Operation for TaskCancel {
         _: CallContext,
         input: TaskCancelInput,
     ) -> Result<TaskCancelOutput, OperationError> {
-        self.engine.cancel_task(input.task_id.clone()).await?;
-        Ok(TaskCancelOutput {
+        let canceled = match (input.task_id, input.all) {
+            (Some(task_id), false) => {
+                self.engine.cancel_task(task_id).await?;
+                1
+            }
+            (None, true) => self.engine.cancel_queued_tasks().await?,
+            _ => {
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    "give `task_id` or `all`",
+                ));
+            }
+        };
+        Ok(TaskCancelOutput { canceled })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskRunInput {
+    pub task_id: TaskId,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TaskRunOutput {
+    pub task_id: TaskId,
+    /// Null when it was asked to run before.
+    pub change: Option<String>,
+}
+
+pub struct TaskRun {
+    pub(crate) engine: Engine,
+}
+
+impl Operation for TaskRun {
+    const NAME: &'static str = "task_run";
+    const DESCRIPTION: &'static str = "Run a queued Task now, before the others, whatever its \
+        `not_before`. It starts as soon as a place is free; Trackers' limits still hold.";
+    type Input = TaskRunInput;
+    type Output = TaskRunOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: TaskRunInput,
+    ) -> Result<TaskRunOutput, OperationError> {
+        let changed = self.engine.run_task_now(input.task_id.clone()).await?;
+        Ok(TaskRunOutput {
             task_id: input.task_id,
+            change: changed.then(|| "runs now".to_owned()),
         })
     }
 }
@@ -3082,6 +3314,147 @@ mod tests {
                 .iter()
                 .all(|(state, _)| *state == Done)
         );
+    }
+
+    /// A Task put off to tomorrow and asked to run now takes the next free place, before those
+    /// queued ahead of it, but no place beyond the four, none beside another Task on files, and
+    /// not before an earlier Task of its Title.
+    #[tokio::test(start_paused = true)]
+    async fn a_task_run_now_starts_before_the_rest_within_the_limits() {
+        let probed = probed().await;
+        let mut titles = Vec::new();
+        for name in ["Amber", "Birch", "Cedar", "Dune", "Elm", "Fern", "Gull"] {
+            titles.push(probed.title(name).await);
+        }
+        let mut tasks = vec![(FILE_PROBE, &titles[0])];
+        tasks.extend(titles[1..].iter().map(|id| (PROBE, id)));
+        tasks.extend([(PROBE, &titles[5]), (FILE_PROBE, &titles[4])]);
+        probed.add_each(&tasks).await;
+        let ids: Vec<TaskId> = (probed.queue_order().await.into_iter())
+            .map(|task| task.id)
+            .collect();
+        let [gull, second_of_fern, file_of_elm] = [6, 7, 8].map(|n: usize| ids[n].clone());
+        let (id, tomorrow) = (gull.clone(), probed.engine().now() + 24 * 3600);
+        (probed.held.store)
+            .call(move |c| {
+                let set = "UPDATE task SET body = json_set(body, '$.not_before', ?2) WHERE id = ?1";
+                c.execute(set, params![id.as_str(), date::timestamp(tomorrow)])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let engine = probed.engine().clone();
+        let worker = tokio::spawn(async move { engine.run_tasks().await });
+        let running = async || {
+            let states = probed.settled_states().await;
+            let running = states.iter().enumerate();
+            let running = running.filter(|(_, state)| **state == Running);
+            running.map(|(n, _)| n).collect::<Vec<usize>>()
+        };
+        assert_eq!(running().await, [0, 1, 2, 3]);
+
+        for id in [&second_of_fern, &file_of_elm, &gull] {
+            assert!(probed.engine().run_task_now(id.clone()).await.unwrap());
+        }
+        assert_eq!(running().await, [0, 1, 2, 3], "every place is taken");
+        assert!(!probed.engine().run_task_now(gull).await.unwrap(), "again");
+        let refused = (probed.engine().run_task_now(ids[0].clone())).await;
+        assert_eq!(refused.unwrap_err().kind, ErrorKind::Conflict, "running");
+
+        probed.probe.permits.add_permits(1);
+        let now_running = running().await;
+        assert!(now_running.contains(&6), "Gull first: {now_running:?}");
+        assert_eq!(now_running.len(), 4);
+        probed.probe.permits.add_permits(1);
+        let now_running = running().await;
+        assert!(now_running.contains(&4), "Elm's first: {now_running:?}");
+
+        probed.release();
+        worker.await.unwrap();
+        assert_eq!(probed.file_probe.most.load(Ordering::SeqCst), 1);
+        assert!(probed.settled_states().await.iter().all(|s| *s == Done));
+    }
+
+    /// Four Tasks run and two wait: canceling all takes the two, and leaves those that run.
+    #[tokio::test(start_paused = true)]
+    async fn canceling_all_takes_every_queued_task_and_no_running_one() {
+        let probed = probed().await;
+        let mut titles = Vec::new();
+        for name in ["Amber", "Birch", "Cedar", "Dune", "Elm", "Fern"] {
+            titles.push(probed.title(name).await);
+        }
+        let tasks: Vec<(&str, &TitleId)> = titles.iter().map(|id| (PROBE, id)).collect();
+        probed.add_each(&tasks).await;
+        let engine = probed.engine().clone();
+        let worker = tokio::spawn(async move { engine.run_tasks().await });
+        probed.settled_states().await;
+
+        assert_eq!(probed.engine().cancel_queued_tasks().await.unwrap(), 2);
+        assert_eq!(probed.engine().cancel_queued_tasks().await.unwrap(), 0);
+        probed.release();
+        worker.await.unwrap();
+
+        let canceled = TaskState::Canceled;
+        let states = probed.settled_states().await;
+        assert_eq!(states, [Done, Done, Done, Done, canceled, canceled]);
+        let listed = probed.listed().await;
+        assert_eq!((listed.queued, listed.canceled), (0, 2), "the counts");
+    }
+
+    /// With `waiting` the queued Tasks come first to start first: those that may start, one
+    /// asked to run now ahead, then by the time each waits for. Titles are counted once.
+    #[tokio::test]
+    async fn the_waiting_tasks_are_listed_first_to_start_first() {
+        let probed = probed().await;
+        let kinds = probed.engine().kinds();
+        let now = date::now_seconds();
+        let at = move |hours: i64| Some(date::timestamp(now + hours * 3600));
+        let (a, b) = (probed.title("Amber").await, probed.title("Birch").await);
+        (probed.held.store)
+            .call(move |c| {
+                let task = |kind: &str, title_id: &TitleId, not_before| {
+                    let change = TaskChange {
+                        kind: kind.into(),
+                        title_id: Some(title_id.clone()),
+                        fields: Map::new(),
+                    };
+                    TaskRecord {
+                        not_before,
+                        ..TaskRecord::new(change, "ada")
+                    }
+                };
+                let tomorrow = task(TITLE_SEARCH, &a, at(24));
+                let mut held_back = task(TITLE_SEARCH, &b, at(-1));
+                held_back.waits = Some(TaskWait {
+                    why: NotSearched::RateLimited,
+                    until: at(2).unwrap(),
+                });
+                let came_due = task(TITLE_SEARCH_MISSING, &a, at(-2));
+                let mut asked = task(TITLE_SEARCH_MISSING, &b, at(0));
+                asked.run_now = true;
+                let tasks = [tomorrow, held_back, came_due, asked];
+                queue(c, &kinds, &tasks)?;
+                let read = |c: &Connection| {
+                    let input = TaskListInput {
+                        waiting: true,
+                        ..TaskListInput::default()
+                    };
+                    let listed = list(c, &kinds, &input, now)?;
+                    let places: Vec<Option<usize>> = (listed.page.items.iter())
+                        .map(|one| tasks.iter().position(|task| task.id == one.id))
+                        .collect();
+                    Ok::<_, StoreError>((places, listed.waiting.unwrap()))
+                };
+                let (places, waiting) = read(c)?;
+                assert_eq!(places, [3, 2, 1, 0].map(Some));
+                assert_eq!((waiting.titles, waiting.only_searches), (2, true));
+                assert_eq!(waiting.last, at(24));
+                queue(c, &kinds, &[task(PROBE, &a, None)])?;
+                assert!(!read(c)?.1.only_searches);
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     /// Nine scans and five other Tasks: eight scans run beside four others, so scans take no

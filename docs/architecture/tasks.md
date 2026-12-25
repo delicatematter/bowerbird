@@ -72,6 +72,11 @@ A Job's unpack and placement keep [their own limit of one](engine.md#process-and
 **Because:** staggered searches run over hours, and memory is lost at a restart. After a stop, the ones overdue start as places come free, and each Tracker's limits pace them.
 **Revisit if:** something needs a Task that repeats. That is a [Schedule](schedules.md).
 
+### Run now is a mark on the Task, not a start
+**Chose:** `task_run` stores `run_now` and brings a later `not_before` forward to now. `next_queued` asks `first_asked` before its own walk, under the same limits, and the search's Trackers are read first as when its time comes. `not_before` is kept, not cleared: a search put off long ago checks it, and asks nothing for a Title Locked or removed since. A Task that already waits for its Trackers is refused.
+**Over:** only clearing `not_before`; starting the Task in the call.
+**Because:** with only the time cleared, a bulk search still stands behind every Task queued before it. Started in the call, it would run beside the limits.
+
 ## Moves
 
 ### A move is one Task per file, and Tasks keep their own counts
