@@ -70,7 +70,7 @@ export function ImportMatchDialog(props: {
             </Segment>
           ))}
         </Segmented>}
-        <input type="search" aria-label="Name" autoFocus value={typed} onChange={(event) => setTyped(event.target.value)} />
+        <input type="search" aria-label="Name" autoFocus value={typed} onChange={(event) => (setTyped(event.target.value), setPicked(undefined))} />
       </div>
       {lone && (
         <div className="toolbar" onBlur={leave}>

@@ -125,7 +125,7 @@ export function MatchDialog({ title, files, busy, error, onChoose, onClose }: Ta
       <div className="dialog-head">
         <h2>{heading}</h2>
       </div>
-      <input type="search" aria-label="Name" autoFocus value={typed} onChange={(event) => setTyped(event.target.value)} />
+      <input type="search" aria-label="Name" autoFocus value={typed} onChange={(event) => (setTyped(event.target.value), setPicked(undefined))} />
       <MatchList {...search} picked={picked} isNow={isNow} onPick={(one) => setPicked(isNow(one) ? undefined : one)} />
       {error && <ErrorBox error={error} />}
       <div className="actions">
