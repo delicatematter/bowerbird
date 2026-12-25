@@ -174,21 +174,13 @@ impl Operation for LibraryAdopt {
             .await?;
         // A film's file said to be an episode is read again, for the number its name gives.
         let stored = stored.filter(|stored| stored.kind() == input.kind);
-        let id = &input.media_path_id;
-        let files = match &stored {
-            Some(stored) => stored
-                .paths()
-                .map(|path| (id.clone(), path.clone()))
-                .collect(),
-            None => vec![(id.clone(), input.path.clone())],
-        };
         let output = match stored {
             Some(stored) => self.import(context, input, media_path, stored).await?,
             None => self.adopt_file(context, input, media_path).await?,
         };
-        // Listed as a second copy above, unless it is the held file itself.
+        // A listed file that is one held now is no second copy, nor is its hard link elsewhere.
         if let Some(library) = self.library_config.library() {
-            settle_held_elsewhere(&self.store, &self.bus, &library, files).await?;
+            settle_same_files(&self.store, &self.bus, &library).await?;
         }
         Ok(output)
     }

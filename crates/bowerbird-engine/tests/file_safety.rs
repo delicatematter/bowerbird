@@ -1020,6 +1020,9 @@ async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
     let renamed = placing(&lib, &job, "Dune (2021)/Renamed.mkv");
     lib.write("films/Dune (2021)/Renamed.mkv", NEW);
     record(&lib, &job, &renamed).await;
+    // On a disk not mounted yet.
+    let away = placing(&lib, &job, "Away (2021)/Away.mkv");
+    record(&lib, &job, &away).await;
     // Look-alikes; the first even recorded, as if a person put a file at that name.
     let strangers = [
         "films/Dune (2021)/.Dune (2021).mkv.bowerbird-job_0000000000000000x".to_owned(),
@@ -1040,9 +1043,15 @@ async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
     let left = recorded(&lib).await;
     assert_eq!(
         left.len(),
-        1,
-        "only the refused one stays recorded: {left:?}"
+        2,
+        "the refused one and the one away stay recorded: {left:?}"
     );
+    std::fs::create_dir_all(away.parent().unwrap()).unwrap();
+    std::fs::write(&away, &NEW[..4]).unwrap();
+    lib.engine.remove_placing_leftovers().await;
+    assert!(!away.exists(), "removed once its disk is back");
+    let left = recorded(&lib).await;
+    assert_eq!(left.len(), 1, "{left:?}");
 
     // Placing again replaces a partial copy of its own rather than keep it.
     std::fs::write(&partial, &NEW[..4]).unwrap();

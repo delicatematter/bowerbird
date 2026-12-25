@@ -491,10 +491,13 @@ impl LibraryScan {
     ) {
         let id = media_path_id.clone();
         let refusal = refusal.clone();
-        let bus = self.bus.clone();
+        let (bus, library_config) = (self.bus.clone(), self.library_config.clone());
         let recorded = self
             .store
             .call(move |connection| {
+                if removed(&library_config, &id) {
+                    return Ok(());
+                }
                 for event in scan_refusal::refused(connection, &id, &path, &refusal)? {
                     bus.publish(event);
                 }
@@ -650,9 +653,13 @@ impl LibraryScan {
             Err(absent) => {
                 (self.library_config.looks()).not_loaded(media_path_config, absent.clone());
                 let (id, bus) = (media_path_id.clone(), self.bus.clone());
+                let library_config = self.library_config.clone();
                 let refusal = absent_refusal(&absent);
                 self.store
                     .call(move |connection| {
+                        if removed(&library_config, &id) {
+                            return Ok(());
+                        }
                         for event in
                             scan_refusal::refuse_absent(connection, &id, &media_path, &absent)?
                         {
@@ -8576,12 +8583,12 @@ mod tests {
                 caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
             };
             adopt.call(context, input).await.unwrap();
+            assert_eq!(
+                left(import_tab(&scanner).await),
+                Vec::<String>::new(),
+                "a person: {id}"
+            );
         }
-        assert_eq!(
-            left(import_tab(&scanner).await),
-            Vec::<String>::new(),
-            "a person"
-        );
     }
 
     /// The download folder's file was taken in first and that Media path removed: the next scan
@@ -8604,6 +8611,57 @@ mod tests {
             .unwrap();
         let held: Vec<_> = held.keys().map(MediaPathId::as_str).collect();
         assert_eq!(held, ["shows"]);
+    }
+
+    /// A Media path moved while its old folder is refused: the open Warning names the new one.
+    #[tokio::test]
+    async fn a_refusal_at_a_new_folder_replaces_the_warning_of_the_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        for name in ["old", "new"] {
+            let folder = dir.path().join(name);
+            let scan = scanner(
+                &store,
+                &[("films", folder.clone())],
+                Tagged(BTreeMap::new()),
+            );
+            for _ in 0..2 {
+                (scan.scan(LibraryScanInput::default()).await).unwrap_err();
+            }
+            let open = open_warnings(&store).await;
+            assert_eq!(open.len(), 1, "{name}");
+            let says = &open[0].message;
+            assert!(says.contains(&folder.display().to_string()), "{says}");
+        }
+    }
+
+    /// A scan of a Media path removed meanwhile, that then finds no folder or fails, warns of
+    /// nothing.
+    #[tokio::test]
+    async fn a_removed_media_paths_scan_keeps_no_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        fs::create_dir_all(&films).unwrap();
+        let store = store_in(dir.path());
+        let scan = scanner(&store, &[("films", films)], Tagged(BTreeMap::new()));
+        let gone: Library = serde_json::from_value(serde_json::json!({
+            "media_paths": [{"id": "gone", "path": dir.path().join("gone"), "films": true}],
+        }))
+        .unwrap();
+        let gone = &gone.media_paths[0];
+        let absent = (scan
+            .scan_media_path(
+                gone,
+                ScanOptions::default(),
+                HashSet::new(),
+                Progress::default(),
+            )
+            .await)
+            .unwrap_err();
+        assert!(matches!(absent, Stopped::Recorded(_)), "{absent:?}");
+        let failed = ScanRefusal::overlap("inside another".into());
+        (scan.record_refusal(&gone.id, gone.path.clone(), &failed)).await;
+        assert_eq!(open_warnings(&store).await.len(), 0);
     }
 
     /// Takes a Media path out of the Library while the scan reads its first file.

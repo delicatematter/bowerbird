@@ -216,6 +216,7 @@ fn ready(
             ids: ExternalIds::default(),
             profile_id: None,
             tags: Vec::new(),
+            tags_removed: Vec::new(),
             season,
             episode,
         },

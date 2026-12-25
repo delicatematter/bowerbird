@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::LibraryId;
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleFacts, TitleMetadata};
-use bowerbird_core::{ExternalIds, Kind, Library, Mode, PartState, Tag, TagOrigin};
+use bowerbird_core::{ExternalIds, Kind, Library, Mode, PartState, Tag, TagOrigin, WarningKind};
 use bowerbird_library::LibraryConfig;
 use common::{Answering, Rig, World, hd, now, release_from};
 use futures::FutureExt as _;
@@ -185,6 +185,57 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
         let folder = folder.map(|folder| rig.path(folder));
         assert_eq!(rig.client.added_to().get(at), Some(&folder), "{case}");
     }
+}
+
+/// A download folder no path mapping gives the client holds back only the Titles that go there:
+/// their files are not fetched, and one Warning says why until it is mapped.
+#[tokio::test]
+async fn an_unmapped_download_folder_holds_back_only_its_own_titles() {
+    let names = FILMS.map(|(name, year)| format!("{name}.{year}.1080p.WEB-DL-GROUP"));
+    let tracker =
+        FakeFeed::finding((names.iter().map(|name| release_from("tracker", name))).collect());
+    let rig = Rig::with(own_folders(), hd(), |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+    });
+    rig.client.unmap(Some(rig.path("on-kids")));
+    for (at, tags) in [json!({"kids": "classifier"}), json!({})]
+        .into_iter()
+        .enumerate()
+    {
+        let (name, year) = FILMS[at];
+        let (want, _) = rig
+            .matched_film(name, year, "hd", PartState::Missing, None)
+            .await;
+        let title_id = want.title.id.clone();
+        rig.store
+            .call(move |c| {
+                let sql =
+                    "UPDATE title SET body = json_set(body, '$.tags', json(?2)) WHERE id = ?1";
+                Ok(c.execute(sql, (&title_id, tags.to_string()))?)
+            })
+            .await
+            .unwrap();
+        rig.engine.search(want.id.clone()).await.unwrap();
+        rig.engine.tick().await.unwrap();
+    }
+    let start = now();
+    let mut warnings = Vec::new();
+    for minute in 0..15 {
+        rig.engine.tick_at(start + minute * 60).await.unwrap();
+        let open = rig.open_warnings(WarningKind::ClientUnavailable).await;
+        warnings.extend(open.into_iter().map(|warning| warning.id));
+    }
+    assert_eq!(*tracker.fetched.lock().unwrap(), names[1..2]);
+    assert_eq!(rig.client.added_to(), [None]);
+    assert_eq!(warnings.len(), 15);
+    warnings.dedup();
+    assert_eq!(warnings.len(), 1);
+
+    rig.client.unmap(None);
+    rig.engine.tick_at(start + 20 * 60).await.unwrap();
+    assert_eq!(rig.client.added_to(), [None, Some(rig.path("on-kids"))]);
+    let open = rig.open_warnings(WarningKind::ClientUnavailable).await;
+    assert_eq!(open.len(), 0);
 }
 
 /// Where a Media path's downloads are, the client's default included.

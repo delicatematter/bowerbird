@@ -14,7 +14,7 @@ import { inShadow } from "../nav";
 import { ASKED, STEPS, awaitSaved, importDone, importWaits, isPast, markOf, nextStep, reachable, scanDone, skipped, stepAt, stepFailed, stepPath, type Step } from "../onboarding";
 import { PageHead } from "../page-head";
 import { navigate, redirect, useCarried, useLocation } from "../router";
-import { NO_ARR, allScanned, arrInput, carriesArr, connected, foldersPlaced, foldersWithout, goesOnInput, onlyOf, type Arr } from "../setup-arr";
+import { NO_ARR, allScanned, arrInput, carriesArr, connected, foldersPlaced, foldersWithout, goesOnInput, onlyOf, withRead, type Arr } from "../setup-arr";
 import { SetupSteps, type SetupStep } from "../setup-steps";
 import type { ClientState, ImportGetOutput, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep, OperationError } from "../types";
 import { CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCH_TO_ACTIVE } from "../words";
@@ -50,7 +50,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const { done, read: known } = useStepsDone(state, imported, client, arr, passed.has("scan"));
   // Read already, and kept over a reload: its folders fill the Media paths in.
   const read = imported.status === "ready" ? (imported.value.waits_for_path && imported.value.found) || undefined : undefined;
-  const filled = { ...arr, found: arr.found ?? read };
+  const filled = { ...arr, found: withRead(arr.found, read) };
   useCarried(carriesArr(arr, !!done.paths || !!read));
   const shownStep = useRef<Step>(undefined);
   const step = stepAt(query, done, passed, ended, shownStep.current, popped);
@@ -132,9 +132,9 @@ export function Onboarding({ mode }: { mode?: Mode }) {
             onSaved={async (added, folders) => {
               setNames(added);
               if (!folders) return;
-              const confirmed = { ...filled, folders };
-              setArr(confirmed);
-              await bringing.run(confirmed, !!read);
+              // Not what the import read: with no address typed, only that import can go on.
+              setArr((now) => ({ ...now, folders }));
+              await bringing.run({ ...filled, folders }, !!read);
             }}
             onNext={() => saved("scan")}
             skip={skip()}
@@ -149,7 +149,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
             names={names}
             onPlaced={(placed, paths) => setArr((now) => ({ ...now, folders: foldersPlaced(now.folders, placed, paths) }))}
             error={bringing.error}
-            onImport={arr.found && (() => bringing.run(arr, !!read))}
+            onImport={filled.found && (() => bringing.run(filled, !!read))}
             onNext={() => saved("trackers")}
             skip={skip()}
           />

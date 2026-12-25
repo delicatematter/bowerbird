@@ -54,8 +54,7 @@ fn part(
         } else {
             (&now, &item)
         };
-        let added = second.ids().filter(|id| first.get(id).is_none());
-        let merged = first.ids().chain(added).filter_map(|id| {
+        let merged = with_added(first, second).into_iter().filter_map(|id| {
             let path = under(path, id);
             part(&path, was.get(id), item.get(id), now.get(id), clashes)
         });
@@ -63,6 +62,21 @@ fn part(
     }
     clashes.push(path.to_owned());
     now.cloned()
+}
+
+/// The ids of `first`, and each of `second`'s alone right above the entry it stands above there: a
+/// Media path added above the last one leaves that one last.
+fn with_added<'a>(first: &Entries<'a>, second: &Entries<'a>) -> Vec<&'a str> {
+    let mut ids: Vec<&str> = first.ids().collect();
+    let mut below = None;
+    for (id, _) in second.0.iter().rev() {
+        if first.get(id).is_none() {
+            let at = (ids.iter().position(|other| Some(other) == below)).unwrap_or(ids.len());
+            ids.insert(at, id);
+        }
+        below = Some(id);
+    }
+    ids
 }
 
 fn under(path: &str, key: &str) -> String {
@@ -148,6 +162,17 @@ mod tests {
             let both: Vec<Value> = both.iter().map(|entry| (*entry).clone()).collect();
             assert_eq!(merge(&was, item, now), Ok(library(&both)));
         }
+    }
+
+    #[test]
+    fn a_media_path_added_above_the_last_stays_above_it() {
+        let [films, shows, kids] = three();
+        let was = library(&[films.clone(), shows.clone()]);
+        let added = library(&[films.clone(), kids.clone(), shows.clone()]);
+        let edited = library(&[path("films", "/a"), shows.clone()]);
+        let both = library(&[path("films", "/a"), kids, shows]);
+        assert_eq!(merge(&was, &added, &edited), Ok(both.clone()));
+        assert_eq!(merge(&was, &edited, &added), Ok(both));
     }
 
     #[test]

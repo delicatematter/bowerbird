@@ -183,6 +183,22 @@ async fn a_client_away_keeps_the_answer_and_none_has_none() {
     assert!(!rig.copies("films"));
 }
 
+/// The client's default folder with no folder here is none: the start's Warning on the other
+/// Media paths does not wait for it.
+#[tokio::test]
+async fn a_default_folder_not_mapped_holds_no_warning_back() {
+    let (rig, saved) = rig(Mode::Active);
+    let own = rig.path("own");
+    saved.send_replace(library(&rig, |library| {
+        library["media_paths"][0]["download_folder"] = json!(own);
+    }));
+    rig.placed_as("kids", PlacedAs::Copy);
+    let unmapped = OperationError::new(ErrorKind::InvalidInput, "no path mapping");
+    rig.client.set_down(Some(unmapped));
+    rig.round(true).await;
+    assert_eq!(rig.warned().await, [(vec!["kids".to_owned()], false)]);
+}
+
 /// A Media path not loaded is checked once it is: writing there would fill the folder a disk is
 /// mounted on.
 #[tokio::test]

@@ -542,12 +542,13 @@ impl Shared {
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it
     /// did, and running it again finishes the rest.
     async fn run(self: Arc<Self>, sources: Vec<Source>, profile_id: ProfileId, by: Option<String>) {
+        let left = self.left(&sources).await;
         if let Err(error) = self.store.call(|c| waiting::forget(c)).await {
             tracing::warn!(%error, "forgetting the import that waited failed");
         }
-        let incoming = match self.list(sources).await {
-            Ok(listed) => self.incoming_seen(listed, &profile_id, &by).await,
-            Err(failed) => Err(failed),
+        let incoming = match (left, self.list(sources).await) {
+            (Ok(left), Ok(listed)) => self.incoming_seen(listed, left, &profile_id, &by).await,
+            (Err(failed), _) | (_, Err(failed)) => Err(failed),
         };
         self.go_on(incoming, profile_id, by).await;
     }
@@ -588,6 +589,20 @@ impl Shared {
         }
     }
 
+    /// What the import that waits in setup read of a source not in `sources`.
+    async fn left(&self, sources: &[Source]) -> Result<Vec<(KeptSource, Read)>, OperationError> {
+        if !self.in_setup().await? {
+            return Ok(Vec::new());
+        }
+        let Some(waiting) = self.stopped().await? else {
+            return Ok(Vec::new());
+        };
+        let reads = Arc::into_inner(waiting.reads).unwrap_or_default();
+        Ok((waiting.kept.sources.into_iter().zip(reads))
+            .filter(|(_, read)| (sources.iter()).all(|one| one.arr.source() != read.source))
+            .collect())
+    }
+
     async fn in_setup(&self) -> Result<bool, OperationError> {
         Ok(self
             .store
@@ -597,9 +612,11 @@ impl Shared {
 
     /// What was listed. In setup it is read whole first, and none of it comes in while a folder is
     /// not seen: the run waits, and this is none. With no Media path yet, its Titles alone come in.
+    /// `left` was read before.
     async fn incoming_seen(
         &self,
         listed: Vec<(Source, Listed)>,
+        left: Vec<(KeptSource, Read)>,
         profile_id: &ProfileId,
         by: &Option<String>,
     ) -> Result<Option<Vec<Incoming>>, OperationError> {
@@ -608,7 +625,14 @@ impl Shared {
             return Ok(Some(incoming));
         }
         let pathless = self.pathless();
-        let (mut reads, mut sources) = (Vec::new(), Vec::new());
+        let (mut sources, mut reads): (Vec<_>, Vec<_>) = left.into_iter().unzip();
+        {
+            let mut state = self.state.lock().await;
+            for read in &reads {
+                state.counts.list(read.source, read.items.len());
+                state.counts.done += u32::try_from(read.items.len()).unwrap_or(u32::MAX);
+            }
+        }
         for one in incoming {
             let items = match one.items {
                 Items::Listed(arr, listed) => {
@@ -762,7 +786,8 @@ impl Shared {
         let pathless = self.pathless();
         if !pathless {
             waiting.looked = Arc::new(self.look(&waiting.reads).await?);
-            if waiting.looked.groups.is_empty() {
+            // Only setup asks for a folder.
+            if waiting.looked.groups.is_empty() || !self.in_setup().await? {
                 return Ok(Some(incoming_of(waiting)));
             }
         }

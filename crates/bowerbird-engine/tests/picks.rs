@@ -300,6 +300,28 @@ async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
     }
 }
 
+/// Add lists, and refuses a pick, as the Title would be written: without a Tag of the Classifier's
+/// taken off there. The film's own language is read from its Tags.
+#[tokio::test(start_paused = true)]
+async fn a_tag_taken_off_in_add_judges_no_release() {
+    const FRENCH: &str = "Larkspur.2020.1080p.WEB-DL.FRENCH-GROUP";
+    let tracker = FakeFeed::new(true);
+    tracker.find(vec![release(FRENCH)]);
+    let rig = Rig::with(World::new(), profiles(), |plugins| {
+        let mut film = larkspur_film(OUT);
+        film.facts.original_language = Some("fr".into());
+        plugins.metadata_source = Arc::new(FakeMetadataSource { titles: vec![film] });
+        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+    });
+    let asked = |removed: Value| json!({"kind": "film", "ids": {"tmdb_id": TMDB}, "profile_id": "hd", "tags_removed": removed});
+    let mut ruled_out = Vec::new();
+    for removed in [json!([]), json!(["french"])] {
+        let listed = rig.call("title_list_releases", asked(removed)).await;
+        ruled_out.push(row(&listed, FRENCH)["rule"].clone());
+    }
+    assert_eq!(ruled_out, [json!(null), json!("languages")]);
+}
+
 /// A 3D Release of the plain one's Level, with more seeders, is never Best; the list
 /// says 3D and a pick takes it.
 #[tokio::test(start_paused = true)]

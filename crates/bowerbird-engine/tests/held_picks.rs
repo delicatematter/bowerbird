@@ -428,6 +428,7 @@ async fn a_list_held_at_a_time_before_the_file_judges_as_none_was_held() {
         ids: ExternalIds::default(),
         profile_id: None,
         tags: Vec::new(),
+        tags_removed: Vec::new(),
         season: None,
         episode: None,
     };

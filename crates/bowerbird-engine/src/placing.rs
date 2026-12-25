@@ -12,8 +12,9 @@ use bowerbird_core::plugin::is_placing_name;
 use bowerbird_core::store::StoreError;
 use rusqlite::Connection;
 
-/// Removes `temp` if its name is `job`'s placing file. Missing is done; a folder, or a
-/// name not of that shape, is refused and left.
+/// Removes `temp` if its name is `job`'s placing file. Missing is done, unless its folder is
+/// missing too: its disk may not be mounted. A folder, or a name not of that shape, is refused
+/// and left.
 pub(crate) fn remove(job: &JobId, temp: &Path) -> io::Result<()> {
     let refused = |why: &str| {
         io::Error::new(
@@ -30,7 +31,7 @@ pub(crate) fn remove(job: &JobId, temp: &Path) -> io::Result<()> {
     match std::fs::symlink_metadata(temp) {
         Ok(metadata) if metadata.is_dir() => Err(refused("is a folder")),
         Ok(_) => confined::remove_file(folder, temp),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound && folder.exists() => Ok(()),
         Err(error) => Err(error),
     }
 }

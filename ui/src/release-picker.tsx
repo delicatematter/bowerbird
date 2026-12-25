@@ -14,7 +14,7 @@ import { ReleaseTable, type ReleaseRowView } from "./release-table";
 /** A Title in the Library, or one not added yet as the add dialog has it. */
 export type ListFor =
   | { title_id: string }
-  | { kind: Kind; ids: ExternalIds; profile_id: string; tags?: Tag[] };
+  | { kind: Kind; ids: ExternalIds; profile_id: string; tags?: Tag[]; tags_removed?: Tag[] };
 
 type Listing = TitleListReleasesOutput & { /** Releases of single episodes were left out of a whole season's list. */ singles: boolean };
 

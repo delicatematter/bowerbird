@@ -30,6 +30,11 @@ pub trait DownloadClient: Send + Sync {
         folder: Option<&'a Path>,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>>;
 
+    /// Why an `add` into `folder` cannot work, answered with no call to the client: as `add` does.
+    fn takes_folder(&self, _folder: &Path) -> Result<(), OperationError> {
+        Ok(())
+    }
+
     /// Those of `ids` the client still has, in one call: one it no longer has is left out.
     fn downloads<'a>(
         &'a self,

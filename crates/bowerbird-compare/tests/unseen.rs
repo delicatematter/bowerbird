@@ -664,6 +664,53 @@ async fn with_no_media_path_titles_come_first_and_their_files_once_there_is_one(
     }
 }
 
+/// Sonarr connected after Radarr's part was read and waits: both come in.
+#[tokio::test]
+async fn an_app_connected_later_leaves_what_waits_of_the_other() {
+    let mut world = World::new(&[HEAT, RONIN], &[("Andor", 8)]).await;
+    world.put("movies", &[HEAT, RONIN]);
+    write(&world.at("tv/Andor/Season 1/S01E01.mkv"), 8);
+    let saved = world.libraries.send_replace(Arc::default());
+    let only = |source: &str| {
+        let mut input = world.input();
+        (input.as_object_mut().unwrap()).retain(|key, _| key.starts_with(source));
+        input
+    };
+    let (radarr, sonarr) = (only("radarr"), only("sonarr"));
+    world.settled("import_run", radarr).await;
+    let state = world.settled("import_run", sonarr).await;
+    assert_eq!(
+        (&state["counts"]["films"], &state["counts"]["shows"]),
+        (&json!(2), &json!(1))
+    );
+    world.restart().await;
+    world.libraries.send_replace(saved);
+    let confirmed = json!({
+        "radarr_root_folders": {"/data/movies": "movies"},
+        "sonarr_root_folders": {"/data/tv": "tv"},
+    });
+    let state = world.settled("import_run", confirmed).await;
+    assert_eq!(state["counts"]["files_adopted"], 3, "{state}");
+}
+
+/// Setup left with a folder unseen: the import goes on at the next start, as none waits after
+/// setup, and skips only what is in that folder.
+#[tokio::test]
+async fn an_import_that_waits_comes_in_once_setup_has_ended() {
+    let mut world = World::new(&[HEAT, RONIN], &[("Andor", 8)]).await;
+    world.put("movies", &[HEAT, RONIN]);
+    let waits = world.import().await;
+    assert_ne!(waits["unseen"], json!([]), "{waits}");
+    world
+        .run_sql("INSERT INTO onboarding_skipped (id) VALUES (1)")
+        .await;
+    let state = world.restart().await;
+    assert_eq!(state["unseen"], json!([]), "{state}");
+    let skipped = &state["counts"]["skipped_by"];
+    assert_eq!(skipped, &json!({"files_elsewhere": 2}));
+    assert_eq!(world.titles().await, 1, "Andor");
+}
+
 /// The step shows what was connected after the import too, and after a restart: the counts, and
 /// each quality profile with the Profile a person gave it since.
 #[tokio::test]

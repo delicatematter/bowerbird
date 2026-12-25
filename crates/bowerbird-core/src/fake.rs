@@ -14,10 +14,10 @@ use crate::id::ReleaseId;
 use crate::library::PlacementRule;
 use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{
-    ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
-    DownloadFigures, DownloadFile, DownloadFiles, DownloadState, FeedPage, FetchedLink,
-    IndexerProtocol, MetadataSource, PageToken, Placed, PlacedAs, PlacementMethod, Placer,
-    Processed, Processor, ReadFailure, RemoveFiles, SearchQuery, SourcePath, TitleMetadata,
+    ClientDownload, ClientDownloadId, ClientState, Container, ContainerReader, DestinationPath,
+    DownloadClient, DownloadFigures, DownloadFile, DownloadFiles, DownloadState, FeedPage,
+    FetchedLink, IndexerProtocol, MetadataSource, PageToken, Placed, PlacedAs, PlacementMethod,
+    Placer, Processed, Processor, ReadFailure, RemoveFiles, SearchQuery, SourcePath, TitleMetadata,
     TitleQuery, TorrentFile,
 };
 use crate::release::Release;
@@ -379,6 +379,8 @@ struct FakeDownloads {
     save_path: Option<PathBuf>,
     /// The folder each `add` named, in order.
     added_to: Vec<Option<PathBuf>>,
+    /// Adds into it fail, as into one no path mapping gives the client.
+    unmapped: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -416,6 +418,11 @@ impl FakeDownloadClient {
     /// a torrent only once libtorrent has it.
     pub fn add_unlisted(&self, unlisted: bool) {
         lock(&self.downloads).adds_unlisted = unlisted;
+    }
+
+    /// No path mapping gives the client this folder: an `add` into it fails.
+    pub fn unmap(&self, folder: Option<PathBuf>) {
+        lock(&self.downloads).unmapped = folder;
     }
 
     /// The client no longer has the Download, as when someone removed it there.
@@ -567,7 +574,21 @@ fn common_folder(files: &[DownloadFile]) -> PathBuf {
     folder
 }
 
+impl FakeDownloads {
+    fn takes(&self, folder: Option<&Path>) -> Result<(), OperationError> {
+        if folder.is_none() || folder != self.unmapped.as_deref() {
+            return Ok(());
+        }
+        let error = OperationError::new(ErrorKind::Unavailable, "no path mapping");
+        Err(error.client_state(ClientState::Error))
+    }
+}
+
 impl DownloadClient for FakeDownloadClient {
+    fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
+        lock(&self.downloads).takes(Some(folder))
+    }
+
     /// Ids are `fake-1`, `fake-2`, … in order of adding; each starts `queued`. A Release
     /// it still holds, or one with the same info hash, answers that Download's id, as a
     /// torrent client keeps one per info hash. One it removed comes back under its old id,
@@ -594,6 +615,9 @@ impl DownloadClient for FakeDownloadClient {
         );
         downloads.added.push(release.clone());
         downloads.added_to.push(folder.map(Path::to_owned));
+        if let Err(error) = downloads.takes(folder) {
+            return future::ready(Err(error)).boxed();
+        }
         let error = downloads
             .add_error
             .as_ref()

@@ -192,6 +192,9 @@ pub(crate) struct Inner {
     /// The round's list, which answers fine, must not close this Warning while a Job
     /// still waits to add.
     adds_turned_down: Mutex<Option<AddsTurnedDown>>,
+    /// Why a Job of this round waits: the client cannot save into its Media path's
+    /// `download_folder`. The other Jobs go on.
+    folder_refused: Mutex<Option<String>>,
     /// What the Live read asks the client for; the tick fills it.
     pub(crate) fetching: watch::Sender<Fetching>,
     /// The Trackers' answers `title_list_releases` gave, which a pick takes.
@@ -711,6 +714,7 @@ impl Engine {
                 given_up: Mutex::default(),
                 put_back: AtomicBool::new(false),
                 adds_turned_down: Mutex::default(),
+                folder_refused: Mutex::default(),
                 fetching: watch::Sender::default(),
                 pick_lists: Mutex::default(),
                 statting,
@@ -847,6 +851,11 @@ impl Engine {
             let folder = match self.download_folder_of(media_path).await {
                 Ok(Some(folder)) => folder,
                 Ok(None) => {
+                    changed |= checks.remove(id);
+                    continue;
+                }
+                // Not mapped to a folder here.
+                Err(error) if error.kind == ErrorKind::InvalidInput => {
                     changed |= checks.remove(id);
                     continue;
                 }
@@ -1783,6 +1792,8 @@ impl Engine {
                 it.reason.clone()
             })
         };
+        let folder_refused = self.inner.folder_refused.lock().await.take();
+        let not_added = not_added.or(folder_refused);
         let said = match &listed {
             Ok(listed) => match not_added.or_else(|| client_stopped(listed)) {
                 Some(reason) => ClientSaid::Unavailable(ClientState::Error, reason),
@@ -5478,6 +5489,12 @@ impl Engine {
         if self.client_refusing_adds(now).await {
             return None;
         }
+        if let Some(folder) = self.download_folder(title).await
+            && let Err(error) = client.takes_folder(&folder)
+        {
+            *self.inner.folder_refused.lock().await = Some(error.message);
+            return None;
+        }
         let indexer_id = &release.indexer_id;
         if self.turning_down_links(indexer_id).await {
             return None;
@@ -8454,6 +8471,7 @@ impl Engine {
             Placing::Done(Transition {
                 events,
                 media_files,
+                placed_in: Some(media_path.path),
                 ..ended(
                     Stage::Place,
                     JobState::Succeeded,
@@ -8510,6 +8528,7 @@ impl Engine {
                 // The placed Parts are recorded and go `available`.
                 let placed = Transition {
                     media_files,
+                    placed_in: Some(media_path.path),
                     events,
                     ..ended(Stage::Place, JobState::Failed, PartState::Missing, steps)
                 };
@@ -11206,6 +11225,7 @@ pub(crate) fn ended(
         parts: None,
         media_files: Vec::new(),
         retire: false,
+        placed_in: None,
         refused: None,
         let_go: false,
         collect: None,

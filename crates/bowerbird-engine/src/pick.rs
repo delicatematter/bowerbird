@@ -161,6 +161,9 @@ pub struct TitleListReleasesInput {
     /// For one not added. `daily` searches by air date.
     #[serde(default)]
     pub tags: Vec<Tag>,
+    /// For one not added: the Classifier's, taken off.
+    #[serde(default)]
+    pub tags_removed: Vec<Tag>,
     /// Required for a show: it is listed one season, or one episode, at a time.
     #[serde(default)]
     pub season: Option<u32>,
@@ -953,10 +956,15 @@ impl Engine {
                 })?;
                 let (season, episode) = (input.season, input.episode);
                 let mut subject = self
-                    .unsaved(kind, &input.ids, input.tags.clone(), |part| {
-                        (season.is_none() || part.season == season)
-                            && (episode.is_none() || part.number == episode)
-                    })
+                    .unsaved(
+                        kind,
+                        &input.ids,
+                        (&input.tags, &input.tags_removed),
+                        |part| {
+                            (season.is_none() || part.season == season)
+                                && (episode.is_none() || part.number == episode)
+                        },
+                    )
                     .await?;
                 let asked = asked(&subject.title, &subject.parts, season, episode)?;
                 let out = any_out(&subject, &asked);
@@ -1351,6 +1359,7 @@ impl Engine {
             ids,
             profile_id,
             tags,
+            tags_removed,
             name,
         } = check;
         if ids.is_empty() {
@@ -1361,7 +1370,7 @@ impl Engine {
         }
         let parsed = bowerbird_profiles::parser::for_kind(kind).parse(&name);
         let mut subject = self
-            .unsaved(kind, &ids, tags, |part| {
+            .unsaved(kind, &ids, (&tags, &tags_removed), |part| {
                 (parsed.seasons.is_empty()
                     || part.season.is_some_and(|s| parsed.seasons.contains(&s)))
                     && (parsed.numbers.is_empty()
@@ -1549,7 +1558,7 @@ impl Engine {
         &self,
         kind: Kind,
         ids: &ExternalIds,
-        tags: Vec<Tag>,
+        (tags, tags_removed): (&[Tag], &[Tag]),
         asked: impl Fn(&PartMetadata) -> bool,
     ) -> Result<Subject, OperationError> {
         let known_ids = ids.clone();
@@ -1566,10 +1575,11 @@ impl Engine {
         let mut all_tags: Vec<Tag> =
             bowerbird_core::tag::classify(metadata.kind, metadata.year, &metadata.facts)
                 .into_iter()
+                .filter(|tag| !tags_removed.contains(tag))
                 .collect();
         for tag in tags {
-            if !all_tags.contains(&tag) {
-                all_tags.push(tag);
+            if !all_tags.contains(tag) {
+                all_tags.push(tag.clone());
             }
         }
         let title = Title {
