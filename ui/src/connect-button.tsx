@@ -1,9 +1,9 @@
 // The one way to connect and test a thing at an address (docs/components.md, Buttons).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, AskingButton, type Asked } from "./button";
-import { withCode } from "./common";
+import { Spinner, withCode } from "./common";
 import { useHeld } from "./form-hold";
-import { capitalized, CONNECTED_LABEL, shownError } from "./words";
+import { capitalized, CHECKING_LABEL, CONNECTED_LABEL, shownError } from "./words";
 
 /**
  * Connect: `connect` saves what is typed for this one thing, then tests it. A spinner covers the word meanwhile; then a
@@ -51,15 +51,30 @@ export function ConnectButton(props: {
     setAsking(false);
     now.current = false;
   };
-  const why = mark && !mark.ok ? mark.reason : undefined;
   return (
     <div className="connect">
       <AskingButton label={name && `Connect ${name}`} waits={waits} disabled={props.disabled || (props.form && held)} onClick={() => void press()}>
         Connect
       </AskingButton>
       {props.children}
-      {mark && <AskedMark asked={{ ok: mark.ok }} done={CONNECTED_LABEL} held={waits} />}
-      {why && <span className={`connect-why tone-error${waits ? " held-room" : ""}`}>{typeof why === "string" ? withCode(capitalized(shownError(why))) : why}</span>}
+      <Answer mark={mark} held={waits} />
     </div>
   );
+}
+
+/** The check, or the cross and its reason as text. */
+function Answer({ mark, held }: { mark?: Asked; /** Only its room. */ held?: boolean }) {
+  const why = mark && !mark.ok ? mark.reason : undefined;
+  return (
+    <>
+      {mark && <AskedMark asked={{ ok: mark.ok }} done={CONNECTED_LABEL} held={held} />}
+      {why && <span className={`connect-why tone-error${held ? " held-room" : ""}`}>{typeof why === "string" ? withCode(capitalized(shownError(why))) : why}</span>}
+    </>
+  );
+}
+
+/** What one Connect over several things came to for one of them, in that thing's own place: a spinner, then its answer. */
+export function ConnectAnswer({ asked }: { asked: Asked | "asking" | undefined }) {
+  if (asked === undefined) return null;
+  return <div className="connect">{asked === "asking" ? <Spinner label={CHECKING_LABEL} /> : <Answer mark={asked} />}</div>;
 }

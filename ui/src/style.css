@@ -3914,6 +3914,18 @@ span.nowrap,
   color: inherit;
 }
 
+.media-tags {
+  position: relative;
+}
+
+/* Measured, not seen: it takes no room in the line. */
+.media-tags > .no-room {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+}
+
 .media-paths .move button.link {
   width: 24px;
 }
@@ -5492,9 +5504,11 @@ li.skipped .setup-step-word {
   clear: both;
 }
 
-/* Right under its fields: the card stretches to its neighbor's height, and Connect grows only along a line. */
+/* Right under its fields: the card stretches to its neighbor's height, and the answer grows only along a line. The
+   spinner and the marks stand in one height, so what is under them holds still. */
 .import-step fieldset > .connect {
   flex: none;
+  min-height: var(--control-xs);
 }
 
 .import-step .field {

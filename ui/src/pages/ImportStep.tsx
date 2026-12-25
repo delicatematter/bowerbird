@@ -1,11 +1,11 @@
 // Setup's first step: what Radarr and Sonarr hold, and which Profile each of their quality profiles becomes.
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import { call, type OperationError } from "../api";
-import type { Asked } from "../button";
+import { AskingButton, type Asked } from "../button";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, fieldOf, Loading, StatePill, toOperationError, useAction, useChoices, useLoad, withCode } from "../common";
 import { ADDRESS_PLACEHOLDER, connectionTyped, connectionsSave, keptConnection, urlShown, type Source } from "../compare-connection";
-import { ConnectButton } from "../connect-button";
+import { ConnectAnswer } from "../connect-button";
 import { useSecretList } from "../fields";
 import { ImportReels } from "../film";
 import { Help } from "../help";
@@ -17,7 +17,7 @@ import { ProfileSelect } from "../profile-select";
 import { reachedAsked } from "../reach";
 import { SecretBox } from "../secret-box";
 import { atFields, saveSettings } from "../settings-save";
-import { arrInput, connected, connectionLacks, foundWith, goesOnInput, isEdited, isFilled, onlyOf, shownFound, typedOver, type Arr } from "../setup-arr";
+import { arrInput, connected, connectionLacks, foundWith, goesOnInput, isAsked, isEdited, isFilled, onlyOf, shownFound, typedOver, type Arr } from "../setup-arr";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
 import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound } from "../types";
@@ -119,6 +119,8 @@ export function ImportStep(props: {
   const run = useLoad("import_get", loadImport, importRunChanged);
   const { given, found, profiles } = arr;
   const [asking, setAsking] = useState<ReadonlySet<Source>>(new Set());
+  /** What the last Connect came to for each app, until its fields are edited. */
+  const [answers, setAnswers] = useState<Partial<Record<Source, Asked>>>({});
   // The last run's own error is about what it was given.
   const [edited, setEdited] = useState(false);
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
@@ -157,21 +159,20 @@ export function ImportStep(props: {
   const loose = ARR_SOURCES.some(({ source }) => whyNot(source, ran)) ? undefined : ran;
   const apps = connected(arr);
   const busy = next.mark !== undefined || running;
-  /** Asks one app by itself, so one that does not answer holds up nothing of the other. */
-  const connect = async (source: Source): Promise<Asked | undefined> => {
+  const asked = ARR_SOURCES.map(({ source }) => source).filter((source) => isAsked(arr, source, !!keptOf(source)?.keySet));
+  /** Asks one app by itself, so each shows its answer as it comes. `test` asks the saved connections. */
+  const ask = async (source: Source, test: () => Promise<CompareTestOutput>): Promise<Asked | undefined> => {
     const sent = given[source];
     const same = () => now.current[source] === sent;
     const answered = (found: ImportCheckOutput[Source]) => same() && onArr((was) => ({ ...was, found: foundWith(was.found, source, found) }));
     // Kept and not typed over: its key is never read back, so its saved connection is asked.
     if (!isFilled(sent)) {
-      const asked = await call<CompareTestOutput>("compare_test").then(
-        (answer) => reachedAsked(answer[source]),
+      const answer = await test().then(
+        (tested) => reachedAsked(tested[source]),
         (error: unknown) => reachedAsked(undefined, toOperationError(error)),
       );
-      return asked === "asking" ? undefined : asked;
+      return answer === "asking" || !same() ? undefined : answer;
     }
-    setEdited(true);
-    setAsking((was) => new Set([...was, source]));
     try {
       const answer = await call<ImportCheckOutput>("import_check", arrInput(onlyOf(arr, [source]), usual));
       answered(answer[source]);
@@ -180,8 +181,21 @@ export function ImportStep(props: {
       const error = toOperationError(thrown);
       answered(null);
       return same() ? { ok: false, reason: whyNot(source, error) ?? error.message } : undefined;
-    } finally {
-      setAsking((was) => new Set([...was].filter((one) => one !== source)));
+    }
+  };
+  /** Connect: every app that can be asked, both at once. */
+  const connect = () => {
+    if (asking.size > 0) return;
+    setEdited(true);
+    setAsking(new Set(asked));
+    // One call tests both saved connections.
+    let tested: Promise<CompareTestOutput> | undefined;
+    const test = () => (tested ??= call<CompareTestOutput>("compare_test"));
+    for (const source of asked) {
+      void ask(source, test).then((answer) => {
+        setAnswers((was) => ({ ...was, [source]: answer }));
+        setAsking((was) => new Set([...was].filter((one) => one !== source)));
+      });
     }
   };
   const edit = (source: Source, key: "url" | "api_key", value: string) => {
@@ -193,6 +207,7 @@ export function ImportStep(props: {
       found: foundWith(found, source, null),
     });
     setEdited(true);
+    setAnswers((was) => ({ ...was, [source]: undefined }));
     setRefused((old) => old.filter((e) => e.field !== `compare.${source}.${key}`));
     save.clear();
   };
@@ -280,13 +295,7 @@ export function ImportStep(props: {
               >
                 <SecretBox label={`${name} api_key`} stored={stored?.keySet ?? false} typed={given[source].api_key} onType={(text) => edit(source, "api_key", text)} />
               </ConnectionField>
-              <ConnectButton
-                name={name}
-                typed={given[source]}
-                disabled={busy || !(isFilled(given[source]) || (stored?.keySet && !isEdited(arr, source)))}
-                known={why ? { ok: false, reason: why } : held ? { ok: true } : undefined}
-                connect={() => connect(source)}
-              />
+              <ConnectAnswer asked={asking.has(source) ? "asking" : why ? { ok: false, reason: why } : (answers[source] ?? (held ? { ok: true } : undefined))} />
               {held && <Facts rows={foundRows(titles, held)} />}
               {held && held.profiles.length > 0 && (
                 <TheirProfiles
@@ -314,6 +323,11 @@ export function ImportStep(props: {
       {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
       <StepButtons
         next={next}
+        work={
+          <AskingButton waits={asking.size > 0} disabled={busy || asked.length === 0} onClick={connect}>
+            Connect
+          </AskingButton>
+        }
         // What is typed is saved only once Connect read it.
         now={{ given: importGiven({ connected: apps.length > 0, kept: kept || importDone(state, false), typed }), asking: asking.size > 0 }}
         onNext={() => next.press(apply, apps.length > 0 ? ENDED_MS : undefined)}

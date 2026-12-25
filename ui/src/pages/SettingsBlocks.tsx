@@ -2,7 +2,7 @@
 // `settings-homes.json` gives it, each drawn from its Field.
 import { MoveArrows, type Moved } from "../move-arrows";
 import { CONNECTION_COLUMNS, ColumnTable, type Columns } from "../columns";
-import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { AskDelete } from "../delete";
@@ -15,7 +15,7 @@ import { downloadsAsked, folderAsked, folderReason, overlapOf } from "../folder-
 import { BrowseFolder } from "../folder-pick";
 import { afterPress } from "../press";
 import { Link, redirect, useLocation } from "../router";
-import { RULE_KINDS, TAG_MAX_CHARS, addedId, kindSwitched, kindsWord, lacking, lastFor, libraryChanges, libraryWithout, movedPast, needsTag, put, sharedKinds, shares, stepPast, tagEntries, tagTooLong, tagsOf, tagsText, takes, withEveryKind, withTags, type RuleKind } from "../placement-rules";
+import { RULE_KINDS, TAG_MAX_CHARS, addedId, kindSwitched, kindsWord, lacking, lastFor, libraryChanges, libraryWithout, movedPast, needsTag, put, sharedKinds, shares, stepPast, tagEntries, tagsFitting, tagTooLong, tagsOf, tagsText, takes, withEveryKind, withTags, type RuleKind } from "../placement-rules";
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
@@ -1079,7 +1079,10 @@ const MONO_CHAR = "0.6 * var(--type-s)";
 /** The characters of the longest folder. The least holds the head of the column. */
 const folderChars = (folders: string[]) => Math.max(16, ...folders.map((folder) => folder.length));
 
-/** The least room for Tags, in pixels: `TAGS_SHOWN` of them and the count of the rest. */
+/** The Name column: on a laptop it holds a name of 14 letters on one line. */
+const NAME_WIDTH = "max(13.5cqi, min(184px, 100cqi - 950px))";
+
+/** The least room for Tags, in pixels: one or two of them and the count of the rest. */
 const TAGS_ROOM = 150 + CELL_PADDING;
 
 /**
@@ -1091,8 +1094,8 @@ function pathColumns(ordered: boolean, split: boolean, placed: Placed[]): Column
   if (!split) return { name, widths: ["14%", null, "40%", "72px"] };
   const [path, downloads] = [folderChars(placed.map((one) => one.path ?? "")), folderChars(placed.map((one) => one.downloads ?? ""))];
   const others = (ordered ? 60 + 156 : 100) + TAGS_ROOM + 2 * CELL_PADDING;
-  const width = (chars: number) => `calc(${CELL_PADDING}px + min(${chars} * ${MONO_CHAR} + 2px, max(190px, 86.5cqi - ${others}px) * ${chars / (path + downloads)}))`;
-  return { name, widths: [...(ordered ? ["60px"] : []), "13.5%", width(path), width(downloads), null, ordered ? "156px" : "100px"] };
+  const width = (chars: number) => `calc(${CELL_PADDING}px + min(${chars} * ${MONO_CHAR} + 2px, max(190px, 100cqi - ${NAME_WIDTH} - ${others}px) * ${chars / (path + downloads)}))`;
+  return { name, widths: [...(ordered ? ["60px"] : []), NAME_WIDTH, width(path), width(downloads), null, ordered ? "156px" : "100px"] };
 }
 
 /** Every Media path, a row each: in the order they are matched where that decides something, else with no number and no arrows. */
@@ -1201,22 +1204,45 @@ const Reasons = ({ of, setup }: { of: Refused[]; setup: boolean }) =>
     </FieldError>
   ));
 
-/** The most Tags a row shows; the rest are in the tip of their count. */
-const TAGS_SHOWN = 2;
+/** How many of the Tags in `line` its one line holds, counted again whenever its width or a Tag's changes. */
+function useTagsShown(line: RefObject<HTMLElement | null>, tags: string[], last: RuleKind[]): number {
+  const [shown, setShown] = useState(tags.length);
+  useLayoutEffect(() => {
+    const at = line.current;
+    if (!at) return;
+    const widths = (of: string) => [...at.querySelectorAll(`:scope > ${of}`)].map((one) => one.getBoundingClientRect().width);
+    const count = () => {
+      const [more = 0] = widths(".nowrap.no-room");
+      const [after = 0] = widths(".kind");
+      setShown(tagsFitting(widths(".tag"), { room: at.getBoundingClientRect().width, gap: parseFloat(getComputedStyle(at).columnGap), more, after }));
+    };
+    count();
+    const observer = new ResizeObserver(count);
+    for (const one of [at, ...at.children]) observer.observe(one);
+    return () => observer.disconnect();
+  }, [tags.join(), last.join()]);
+  return shown;
+}
 
-/** A Media path's Tags, `+` joining those a Title must have together, then Any where it is the `last` of a Kind and takes the rest. */
+/**
+ * A Media path's Tags, `+` joining those a Title must have together, then Any where it is the `last` of a Kind and takes
+ * the rest. The Tags its line has no room for are in the tip of their count; they stay in the page unseen, to be measured.
+ */
 function PathTags({ one, last }: { one: Placed; last: RuleKind[] }) {
   const tags = one.tags.map((entry) => entry.join(" + "));
-  const more = tags.slice(TAGS_SHOWN);
+  const line = useRef<HTMLSpanElement>(null);
+  const shown = useTagsShown(line, tags, last);
+  const more = tags.slice(shown);
   const both = RULE_KINDS.every((kind) => takes(one, kind));
   if (tags.length === 0 && last.length === 0) return null;
   return (
-    <span className="media-line">
-      {tags.slice(0, TAGS_SHOWN).map((tag) => (
-        <span key={tag} className="tag">
+    <span ref={line} className="media-line media-tags">
+      {tags.map((tag, index) => (
+        <span key={tag} className={index < shown ? "tag" : "tag no-room"}>
           {tag}
         </span>
       ))}
+      <span className="nowrap type-small no-room">+{tags.length} more</span>
       {more.length > 0 && (
         <span className="nowrap type-small">
           <Help text={more.join(", ")} about={one.id} head={`+${more.length} more`} label={`${countOf(more.length, "more Tag")} on ${one.id}`} />
