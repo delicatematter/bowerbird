@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::{
-    Hdr, LibraryPath, Modifier, ParsedRelease, Part, Quality, Resolution, Source, Title, words,
+    Hdr, LibraryPath, Modifier, Numbering, ParsedRelease, Part, Quality, Resolution, Source, Title,
+    words,
 };
 
 use bowerbird_core::title::without_year;
@@ -46,11 +47,7 @@ pub fn placed_path(
     let Some(part) = parts.first() else {
         return Err(NamingError(format!("no Part of {} to name", title.name)));
     };
-    let kind = match part.season {
-        Some(_) => NameKind::EpisodeFile,
-        None => NameKind::FilmFile,
-    };
-    let format = format_parts(naming, kind)?;
+    let format = read_format("a file's name", naming.file_format(title, parts))?;
     let full = title_text(title, &format);
     let numbers = episode_numbers(parts);
     let crossed = format
@@ -143,8 +140,11 @@ fn season_name(naming: &NamingSettings, season: u32) -> Result<String, NamingErr
 type Texts = BTreeMap<NameValue, String>;
 
 fn format_parts(naming: &NamingSettings, kind: NameKind) -> Result<Vec<Written<'_>>, NamingError> {
-    name_format::parts(naming.format(kind))
-        .ok_or_else(|| NamingError(format!("naming.{kind} does not read")))
+    read_format(kind.as_str(), naming.format(kind))
+}
+
+fn read_format<'a>(of: &str, format: &'a str) -> Result<Vec<Written<'a>>, NamingError> {
+    name_format::parts(format).ok_or_else(|| NamingError(format!("naming: {of} does not read")))
 }
 
 fn holds(format: &[Written<'_>], value: NameValue) -> bool {
@@ -201,10 +201,10 @@ fn file_texts(title: &Title, parts: &[&Part], parsed: &ParsedRelease) -> Texts {
     let part = parts.first();
     // Only stated HDR: a disc image's source reading comes back from this name when parsed.
     let quality = parsed.quality.as_file(None);
-    let revision = (parsed.revision.version > 1).then_some(if parsed.revision.repack {
-        "Repack"
-    } else {
-        "Proper"
+    let version = parsed.revision.version;
+    let revision = (version > 1).then(|| match Numbering::of(title.kind, &title.tags) {
+        Numbering::Absolute => format!("v{version}"),
+        _ => "Proper".to_owned(),
     });
     // Outside text, so held to a length: the title's cut leaves room for it.
     let outside = |text: &str| clip(&safe(text), OUTSIDE_BYTES).to_owned();
@@ -222,7 +222,7 @@ fn file_texts(title: &Title, parts: &[&Part], parsed: &ParsedRelease) -> Texts {
     let mut texts = title_texts(title);
     texts.extend(held([
         (NameValue::Quality, quality_name(quality)),
-        (NameValue::Revision, revision.map(str::to_owned)),
+        (NameValue::Revision, revision),
         (
             NameValue::Hdr,
             quality.hdr.map(|hdr| hdr_name(hdr).to_owned()),
@@ -269,7 +269,7 @@ fn episode_names(parts: &[&Part]) -> String {
             names.push(name);
         }
     }
-    names.join(" & ")
+    names.join(" + ")
 }
 
 /// A film's numbered piece: ` - cd2` or ` - part2` before the extension, as Jellyfin stacks
@@ -389,8 +389,8 @@ fn hdr_name(hdr: Hdr) -> &'static str {
     }
 }
 
-/// Names come from outside; a `/` would add a directory, and the rest break SMB shares.
-fn safe(name: &str) -> String {
+/// `name` as a file or folder can hold it. Names come from outside; a `/` would add a directory, and the rest break SMB shares.
+pub fn safe(name: &str) -> String {
     let name = name.replace(": ", " - ");
     let mapped = name.chars().filter_map(|c| match c {
         '/' | '\\' | ':' => Some('-'),
@@ -432,9 +432,10 @@ fn tidy(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::FileNumbering;
     use bowerbird_core::id::{PartId, TitleId};
     use bowerbird_core::plugin::{DestinationPath, Parser, ReleaseDates};
-    use bowerbird_core::{ExternalIds, Kind, Namesakes, PartState};
+    use bowerbird_core::{ExternalIds, Kind, Namesakes, PartState, Tag};
     use bowerbird_profiles::parser::{FilmParser, ShowParser};
 
     use super::*;
@@ -974,8 +975,9 @@ mod tests {
         naming
     }
 
-    /// The film and the episode `ui/src/naming.ts` shows.
-    fn samples() -> [(Title, Part, ParsedRelease); 2] {
+    /// The film and the episodes `ui/src/naming.ts` shows: any show's, a `daily` one's and an
+    /// `anime` one's.
+    fn samples() -> [(Title, Part, ParsedRelease); 4] {
         let dune = Title {
             ids: ExternalIds {
                 tmdb_id: Some(693_134),
@@ -1015,6 +1017,51 @@ mod tests {
                     "Severance.S02E05.PROPER.2160p.WEB-DL.DDP5.1.HDR10.H.265-GROUP",
                 ),
             ),
+            (
+                Title {
+                    kind: Kind::Show,
+                    tags: vec![Tag::new("daily").unwrap()],
+                    ids: ExternalIds {
+                        tvdb_id: Some(278_518),
+                        ..ExternalIds::default()
+                    },
+                    ..title("Last Week Tonight with John Oliver", Some(2014))
+                },
+                Part {
+                    name: Some("Supreme Court".to_owned()),
+                    release_dates: ReleaseDates {
+                        air: Some("2024-02-18".to_owned()),
+                        ..ReleaseDates::default()
+                    },
+                    ..part(Some(11), Some(1))
+                },
+                ShowParser.parse(
+                    "Last.Week.Tonight.with.John.Oliver.S11E01.PROPER.1080p.WEB-DL.DDP5.1.H.264-GROUP",
+                ),
+            ),
+            (
+                Title {
+                    kind: Kind::Show,
+                    tags: vec![Tag::new("anime").unwrap()],
+                    ids: ExternalIds {
+                        tvdb_id: Some(424_536),
+                        ..ExternalIds::default()
+                    },
+                    ..title("Frieren: Beyond Journey's End", Some(2023))
+                },
+                Part {
+                    name: Some("Phantoms of the Dead".to_owned()),
+                    absolute: Some(5),
+                    release_dates: ReleaseDates {
+                        air: Some("2023-10-06".to_owned()),
+                        ..ReleaseDates::default()
+                    },
+                    ..part(Some(1), Some(5))
+                },
+                ShowParser.parse(
+                    "Frieren.Beyond.Journeys.End.S01E05.PROPER.1080p.WEB-DL.AAC2.0.H.264-GROUP",
+                ),
+            ),
         ]
     }
 
@@ -1025,9 +1072,20 @@ mod tests {
             serde_json::from_str(include_str!("naming-example.cases.json")).unwrap();
         for case in cases {
             let kind: NameKind = case["name"].parse().unwrap();
-            let naming = formats(&[(kind, &case["format"])]);
+            let mut naming = formats(&[]);
             let film = matches!(kind, NameKind::FilmFolder | NameKind::FilmFile);
-            let (title, part, parsed) = &samples()[usize::from(!film)];
+            let sample = match case.get("tag").map(String::as_str) {
+                None => {
+                    naming = formats(&[(kind, &case["format"])]);
+                    usize::from(!film)
+                }
+                Some(tag) => {
+                    let rule = usize::from(tag == "anime");
+                    naming.rules[rule].format.clone_from(&case["format"]);
+                    2 + rule
+                }
+            };
+            let (title, part, parsed) = &samples()[sample];
             let path = super::placed_path(&naming, title, &[part], parsed, "mkv", None).unwrap();
             let names: Vec<_> = path.as_str().split('/').collect();
             let given = match kind {
@@ -1102,7 +1160,7 @@ mod tests {
         }
 
         let naming = formats(&[(NameKind::SpecialsFolder, "Specials")]);
-        let [_, (show, _, parsed)] = &samples();
+        let [_, (show, _, parsed), ..] = &samples();
         for (season, folder) in [(0, "Specials"), (1, "Season 01")] {
             let part = part(Some(season), Some(1));
             let path = super::placed_path(&naming, show, &[&part], parsed, "mkv", None).unwrap();
@@ -1125,7 +1183,11 @@ mod tests {
     /// The shapes `NameKind::check` lets through, held to what a scan makes of them.
     #[test]
     fn names_read_back_whatever_the_format() {
-        let [(film, whole, film_release), (show, horse, episode_release)] = &samples();
+        let [
+            (film, whole, film_release),
+            (show, horse, episode_release),
+            ..,
+        ] = &samples();
         for format in [
             "{title} ({year}) {id} [{quality}][{hdr}][{audio}][{codec}]",
             "{title} ({year}) {plex_id} {plex_edition} [{quality} {revision}] {codec}",
@@ -1179,6 +1241,129 @@ mod tests {
         }
     }
 
+    /// The first rule that holds names the file. A name by air date finds one dated episode, so a
+    /// special, a file of two and an episode without a date take the next that fits; each reads back.
+    #[test]
+    fn a_rule_names_the_files_of_the_shows_its_tags_match() {
+        let [
+            _,
+            _,
+            (daily, dated, daily_release),
+            (anime, fifth, anime_release),
+        ] = &samples();
+        let shipped = NamingSettings::default();
+        let mut both = shipped.clone();
+        both.rules.reverse();
+        let of_both = Title {
+            tags: vec![Tag::new("daily").unwrap(), Tag::new("anime").unwrap()],
+            ..daily.clone()
+        };
+        let untagged = Title {
+            tags: Vec::new(),
+            ..daily.clone()
+        };
+        let special = Part {
+            season: Some(0),
+            ..dated.clone()
+        };
+        let undated = Part {
+            release_dates: ReleaseDates::default(),
+            ..dated.clone()
+        };
+        let next = Part {
+            number: Some(2),
+            ..dated.clone()
+        };
+        let last_week = "Last Week Tonight with John Oliver";
+        let by_date = format!("{last_week} - 2024-02-18 - Supreme Court WEBDL-1080p Proper.mkv");
+        let numbered = |numbers| format!("{last_week} - {numbers} [WEBDL-1080p].mkv");
+        for (case, naming, title, parts, parsed, expected) in [
+            (
+                "daily",
+                &shipped,
+                daily,
+                vec![dated],
+                daily_release,
+                by_date.clone(),
+            ),
+            (
+                "anime",
+                &shipped,
+                anime,
+                vec![fifth],
+                anime_release,
+                "Frieren - Beyond Journey's End - S01E05 - Phantoms of the Dead WEBDL-1080p v2.mkv"
+                    .to_owned(),
+            ),
+            (
+                "no Tag",
+                &shipped,
+                &untagged,
+                vec![dated],
+                daily_release,
+                numbered("S11E01"),
+            ),
+            (
+                "special",
+                &shipped,
+                daily,
+                vec![&special],
+                daily_release,
+                numbered("S00E01"),
+            ),
+            (
+                "no date",
+                &shipped,
+                daily,
+                vec![&undated],
+                daily_release,
+                numbered("S11E01"),
+            ),
+            (
+                "two",
+                &shipped,
+                daily,
+                vec![dated, &next],
+                daily_release,
+                numbered("S11E01-E02"),
+            ),
+            (
+                "first of two rules",
+                &shipped,
+                &of_both,
+                vec![dated],
+                daily_release,
+                by_date,
+            ),
+            (
+                "first once moved",
+                &both,
+                &of_both,
+                vec![dated],
+                daily_release,
+                format!("{last_week} - S11E01 - Supreme Court WEBDL-1080p Proper.mkv"),
+            ),
+        ] {
+            let path = super::placed_path(naming, title, &parts, parsed, "mkv", None).unwrap();
+            let file = path.as_str().rsplit('/').next().unwrap();
+            assert_eq!(file, expected, "{case}");
+            let read = crate::episode_matcher::identify(
+                Numbering::of(title.kind, &title.tags),
+                parts[0].season,
+                &ShowParser.parse_file(file),
+            )
+            .unwrap();
+            let first = parts[0];
+            assert_eq!(read.len(), parts.len(), "{case}");
+            assert!(
+                read[0] == FileNumbering::Aired("2024-02-18".to_owned())
+                    || matches!(&read[0], FileNumbering::Numbered(at)
+                        if (Some(at.season), Some(at.number)) == (first.season, first.number)),
+                "{case}: {read:?}"
+            );
+        }
+    }
+
     /// Names of episodes give way first, and nothing a scan reads is lost.
     #[test]
     fn episode_names_are_cut_before_the_title() {
@@ -1186,7 +1371,7 @@ mod tests {
             NameKind::EpisodeFile,
             "{title} - S{season}E{episode} - {episode_name} [{quality}]",
         )]);
-        let [_, (show, horse, parsed)] = &samples();
+        let [_, (show, horse, parsed), ..] = &samples();
         let long = Part {
             name: Some("Ю".repeat(300)),
             ..horse.clone()

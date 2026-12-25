@@ -9071,6 +9071,10 @@ button.bin-button:active {
   grid-template-columns: var(--text-box) minmax(0, 1fr) auto;
 }
 
+.rule-condition.rule-one-fact {
+  grid-template-columns: auto var(--text-box) minmax(0, 1fr) auto;
+}
+
 .rule-chips {
   align-items: center;
 }
@@ -9189,6 +9193,7 @@ button.bin-button:active {
 @media (max-width: 45rem) {
   .rule-part,
   .rule-condition,
+  .rule-condition.rule-one-fact,
   .rule-condition.rule-change {
     grid-template-columns: minmax(0, 1fr);
   }

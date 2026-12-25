@@ -2,11 +2,13 @@
   { "name": "film_folder", "format": "{title} ({year})", "gives": "Dune - Part Two (2024)" },
   { "name": "film_folder", "format": "{title} ({year}) {id}", "gives": "Dune - Part Two (2024) [tmdbid-693134]" },
   { "name": "film_file", "format": "{title} ({year}) [{quality}][{hdr}]", "gives": "Dune - Part Two (2024) [Remux-2160p][DV HDR10].mkv" },
-  { "name": "film_file", "format": "{title} ({year}) {plex_id} {plex_edition} [{quality} {revision}][{audio}][{codec}]-{group}", "gives": "Dune - Part Two (2024) {tmdb-693134} {edition-IMAX} [Remux-2160p Repack][TrueHD][HEVC]-GROUP.mkv" },
+  { "name": "film_file", "format": "{title} ({year}) {plex_id} {plex_edition} [{quality} {revision}][{audio}][{codec}]-{group}", "gives": "Dune - Part Two (2024) {tmdb-693134} {edition-IMAX} [Remux-2160p Proper][TrueHD][HEVC]-GROUP.mkv" },
   { "name": "film_file", "format": "{title}  ({year})  {edition}", "gives": "Dune - Part Two (2024) IMAX.mkv" },
   { "name": "show_folder", "format": "{title} ({year}) {plex_id}", "gives": "Severance (2022) {tvdb-371980}" },
   { "name": "season_folder", "format": "Season {season_short}", "gives": "Season 2" },
   { "name": "season_folder", "format": "S{season}", "gives": "S02" },
   { "name": "episode_file", "format": "{title} - S{season}E{episode} [{quality}][{hdr}]", "gives": "Severance - S02E05 [WEBDL-2160p][HDR10].mkv" },
-  { "name": "episode_file", "format": "{title} ({year}) - {season_short}x{episode} - {absolute} - {episode_name} {air_date} [{quality} {revision}][{audio} {codec}] {id}", "gives": "Severance (2022) - 2x05 - 014 - Trojan's Horse 2025-02-14 [WEBDL-2160p Proper][E-AC-3 HEVC] [tvdbid-371980].mkv" }
+  { "name": "episode_file", "format": "{title} ({year}) - {season_short}x{episode} - {absolute} - {episode_name} {air_date} [{quality} {revision}][{audio} {codec}] {id}", "gives": "Severance (2022) - 2x05 - 014 - Trojan's Horse 2025-02-14 [WEBDL-2160p Proper][E-AC-3 HEVC] [tvdbid-371980].mkv" },
+  { "name": "episode_file", "tag": "daily", "format": "{title} - {air_date} - {episode_name} {quality} {revision}", "gives": "Last Week Tonight with John Oliver - 2024-02-18 - Supreme Court WEBDL-1080p Proper.mkv" },
+  { "name": "episode_file", "tag": "anime", "format": "{title} - S{season}E{episode} - {absolute} - {episode_name} {quality} {revision}", "gives": "Frieren - Beyond Journey's End - S01E05 - 005 - Phantoms of the Dead WEBDL-1080p v2.mkv" }
 ]

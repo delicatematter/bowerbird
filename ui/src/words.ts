@@ -167,17 +167,18 @@ export const SOURCE_NAME: Record<SourceNameKind, string> = {
   episode_file: "Episode file",
   daily_episode_file: "Daily episode file",
   anime_episode_file: "Anime episode file",
-  colon: "Name with a colon",
+  colon: "Colon, as in Dune: Part Two",
+  forbidden_character: "Slash and others, as in Face/Off",
   several_episodes: "File of several episodes",
 };
 
 /** Why one of them is not brought in. */
 export const NAME_LEFT_OUT: Record<NameLeftOut, string> = {
   renaming_off: "Not imported: renaming off",
-  no_setting: "Not imported: no setting for it",
+  no_setting: "Not imported: no such setting here",
   spaces: "Not imported: no spaces",
-  no_title_year: "Not imported: no year after the name",
-  no_episode: "Not imported: no episode number",
+  no_title_year: "Not imported: does not start with Title (Year)",
+  no_episode: "Not imported: no season and episode",
   no_season: "Not imported: not a season's name",
   other: "Not imported: no such name here",
 };
@@ -1445,6 +1446,7 @@ export const OIDC_WORD = "OIDC";
 
 const CHOICE_NAMES: Record<string, string> = {
   auth: "Sign-in",
+  naming: "Names of new folders",
   oidc: "OIDC",
   portuguese_br: "Portuguese (Brazil)",
   qbittorrent: DOWNLOAD_CLIENT_NAME,

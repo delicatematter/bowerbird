@@ -133,7 +133,7 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
 }
 
 /** Keys and sections a page draws with a block of its own, so the sections leave them out. */
-const APART = ["server", "matching"];
+const APART = ["server", "matching", "naming.rules", "naming.film_file", "naming.episode_file"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. The section the page is named for has no heading (rule 56). */
 /** `after`: rows that are no setting, drawn after `only`'s in its group. `under`: what acts on a section, below its fields. */
@@ -207,7 +207,7 @@ function Values({ page, only, needs, title, add, after, under }: Parameters<type
 }
 
 /** What a name setting can hold, where hints.ts does not say more of it. */
-function nameTip(key: string): ReactNode {
+export function nameTip(key: string): ReactNode {
   const values = key.startsWith("naming.") && tipText(key) === undefined ? nameValues(key.slice("naming.".length)) : [];
   return values.length > 0 ? withCode(`It can hold ${new Intl.ListFormat("en-US").format(values.map((value) => `\`${value}\``))}.`) : undefined;
 }

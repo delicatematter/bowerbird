@@ -1,16 +1,17 @@
-use bowerbird_core::ValidationError;
+use bowerbird_core::tag_rule::{RuleFact, RuleMatch, RuleTest, TagCondition};
+use bowerbird_core::{Kind, Part, Title, ValidationError};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::name_format::{NameFault, NameKind};
+use crate::name_format::{self, NameFault, NameKind};
 
 /// The names of the folders Bowerbird makes and the files it places. Values stand in braces; one
 /// that is missing goes with the brackets around it. What is in the Library keeps its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = [
-    "film_folder", "film_file", "show_folder", "season_folder", "specials_folder", "episode_file",
+    "film_folder", "show_folder", "season_folder", "specials_folder", "rules", "film_file", "episode_file",
 ]))]
 pub struct NamingSettings {
     /// A new film's folder.
@@ -47,6 +48,100 @@ pub struct NamingSettings {
     /// `{group}` `{revision}` `{id}` `{plex_id}`.
     #[schemars(example = "{title} - S{season}E{episode} - {episode_name} [{quality}][{hdr}]")]
     pub episode_file: String,
+    /// Names for the files of films or shows with certain Tags.
+    ///
+    /// The first rule that holds names the file; with none, `film_file` or `episode_file` does.
+    pub rules: Vec<NameRule>,
+}
+
+/// The name of the files of the films or shows its conditions hold for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["kind", "match", "conditions", "format"]))]
+pub struct NameRule {
+    /// Films or shows.
+    pub kind: Kind,
+    /// If all conditions must hold, or any one.
+    #[serde(rename = "match", default = "all")]
+    pub combine: RuleMatch,
+    /// As a Tag rule's, by the fact `tag` alone.
+    pub conditions: Vec<TagCondition>,
+    /// The file's name, as in `film_file` or `episode_file`.
+    ///
+    /// A show's can hold `{air_date}` in place of the season and episode. A special, an episode
+    /// without a date and a file of several episodes then take the next name that fits.
+    #[schemars(example = "{title} - {air_date} - {episode_name} {quality}")]
+    pub format: String,
+}
+
+fn all() -> RuleMatch {
+    RuleMatch::All
+}
+
+impl NameRule {
+    /// For shows tagged `tag`.
+    fn shows(tag: &str, format: &str) -> Self {
+        Self {
+            kind: Kind::Show,
+            combine: RuleMatch::All,
+            conditions: vec![TagCondition {
+                fact: RuleFact::Tag,
+                test: RuleTest::Is,
+                values: vec![tag.to_owned()],
+            }],
+            format: format.to_owned(),
+        }
+    }
+
+    fn file(&self) -> NameKind {
+        if self.kind.is_show() {
+            NameKind::EpisodeFile
+        } else {
+            NameKind::FilmFile
+        }
+    }
+
+    /// Whether it names a file of `title` that holds `parts`: an air date finds one episode, never
+    /// a special.
+    fn names(&self, title: &Title, parts: &[&Part]) -> bool {
+        let by_date = || {
+            name_format::parts(&self.format).is_some_and(|format| name_format::by_air_date(&format))
+        };
+        let dated = || match parts {
+            [part] => part.season != Some(0) && part.release_dates.air.is_some(),
+            _ => false,
+        };
+        self.kind == title.kind
+            && (self.combine).holds_by_tags(&self.conditions, title.kind, &title.tags)
+            && (!by_date() || dated())
+    }
+
+    fn validate(&self, at: &str) -> Vec<ValidationError> {
+        let mut errors = Vec::new();
+        if self.conditions.is_empty() {
+            let field = format!("{at}.conditions");
+            errors.push(ValidationError::new(field, "at least one condition"));
+        }
+        for (i, condition) in self.conditions.iter().enumerate() {
+            let at = format!("{at}.conditions.{i}");
+            if condition.fact == RuleFact::Tag {
+                errors.extend(condition.validate(&at));
+            } else {
+                errors.push(ValidationError::new(format!("{at}.fact"), "`tag`"));
+            }
+        }
+        if let Err(fault) = self.file().check_rule(&self.format) {
+            let says = match fault {
+                NameFault::NoEpisode => {
+                    "it needs `S{season}E{episode}`, `{season_short}x{episode}` or `{air_date}`, \
+                     with spaces, dots or dashes around it"
+                }
+                fault => refusal(self.file(), fault),
+            };
+            errors.push(ValidationError::new(format!("{at}.format"), says));
+        }
+        errors
+    }
 }
 
 impl Default for NamingSettings {
@@ -58,11 +153,33 @@ impl Default for NamingSettings {
             season_folder: "Season {season}".to_owned(),
             specials_folder: "Season 00".to_owned(),
             episode_file: "{title} - S{season}E{episode} [{quality}][{hdr}]".to_owned(),
+            rules: vec![
+                NameRule::shows(
+                    "daily",
+                    "{title} - {air_date} - {episode_name} {quality} {revision}",
+                ),
+                NameRule::shows(
+                    "anime",
+                    "{title} - S{season}E{episode} - {episode_name} {quality} {revision}",
+                ),
+            ],
         }
     }
 }
 
 impl NamingSettings {
+    /// The format of a file of `title` that holds `parts`: the first rule's that names it.
+    pub(crate) fn file_format(&self, title: &Title, parts: &[&Part]) -> &str {
+        // A show's video in no season is named as a film.
+        let file = match parts.first().and_then(|part| part.season) {
+            Some(_) => NameKind::EpisodeFile,
+            None => NameKind::FilmFile,
+        };
+        (self.rules.iter())
+            .find(|rule| rule.file() == file && rule.names(title, parts))
+            .map_or_else(|| self.format(file), |rule| &rule.format)
+    }
+
     pub fn format(&self, kind: NameKind) -> &str {
         match kind {
             NameKind::FilmFolder => &self.film_folder,
@@ -101,12 +218,71 @@ impl SettingsSection for NamingSettings {
     const KEY: &'static str = "naming";
 
     fn validate(&self) -> Vec<ValidationError> {
+        let rules = (self.rules.iter().enumerate())
+            .flat_map(|(i, rule)| rule.validate(&format!("{}.rules.{i}", Self::KEY)));
         (NameKind::ALL.iter())
             .filter_map(|&kind| {
                 let fault = kind.check(self.format(kind)).err()?;
                 let field = format!("{}.{}", Self::KEY, kind.as_str());
                 Some(ValidationError::new(field, refusal(kind, fault)))
             })
+            .chain(rules)
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_is_refused_at_the_field_that_is_wrong() {
+        let good = NameRule::shows("daily", "{title} - {air_date}");
+        let tag = |fact, test, values: &[&str]| TagCondition {
+            fact,
+            test,
+            values: values.iter().map(|value| (*value).to_owned()).collect(),
+        };
+        let with = |conditions| NameRule {
+            conditions,
+            ..good.clone()
+        };
+        let named = |kind, format: &str| NameRule {
+            kind,
+            format: format.to_owned(),
+            ..good.clone()
+        };
+        let is = RuleTest::Is;
+        for (rule, at) in [
+            (good.clone(), None),
+            (named(Kind::Film, "{title} ({year})"), None),
+            (with(vec![]), Some("conditions")),
+            (
+                with(vec![tag(RuleFact::Tag, is, &[])]),
+                Some("conditions.0.values"),
+            ),
+            (
+                with(vec![tag(RuleFact::Genre, is, &["News"])]),
+                Some("conditions.0.fact"),
+            ),
+            (
+                named(Kind::Show, "{title} - {episode_name}"),
+                Some("format"),
+            ),
+            (named(Kind::Show, "{title}{air_date}"), Some("format")),
+            (named(Kind::Film, "{title} - {air_date}"), Some("format")),
+        ] {
+            let naming = NamingSettings {
+                rules: vec![rule.clone()],
+                ..NamingSettings::default()
+            };
+            let fields: Vec<String> = (naming.validate().into_iter())
+                .map(|error| error.field)
+                .collect();
+            let expected: Vec<String> =
+                at.iter().map(|at| format!("naming.rules.0.{at}")).collect();
+            assert_eq!(fields, expected, "{rule:?}");
+        }
+        assert_eq!(NamingSettings::default().validate(), []);
     }
 }

@@ -182,7 +182,6 @@ struct Incoming {
     /// By the source's own id.
     profiles: BTreeMap<u64, ProfileMapped>,
     tag_rules: Vec<SourceTagRule>,
-    names: Vec<SourceName>,
     items: Items,
 }
 
@@ -321,6 +320,11 @@ impl ImportFound {
             ImportSource::Radarr => self.radarr = Some(found),
             ImportSource::Sonarr => self.sonarr = Some(found),
         }
+    }
+
+    fn each(&mut self) -> impl Iterator<Item = (ImportSource, &mut SourceFound)> {
+        let radarr = self.radarr.iter_mut().map(|of| (ImportSource::Radarr, of));
+        radarr.chain(self.sonarr.iter_mut().map(|of| (ImportSource::Sonarr, of)))
     }
 }
 
@@ -638,7 +642,6 @@ impl Shared {
             source: source.arr.source(),
             profiles: self.mapped(&source, &listed, profile_id),
             tag_rules: listed.tag_rules(source.arr.source()),
-            names: listed.names(source.arr.source()),
             root_folders: source.root_folders,
             items: Items::Listed(Box::new(source.arr), listed),
         });
@@ -694,6 +697,10 @@ impl Shared {
         }
         let pathless = self.pathless();
         let (mut sources, mut reads): (Vec<_>, Vec<_>) = left.into_iter().unzip();
+        let mut names = BTreeMap::new();
+        for (source, of) in self.found().await?.unwrap_or_default().each() {
+            names.insert(source, std::mem::take(&mut of.names));
+        }
         {
             let mut state = self.state.lock().await;
             for read in &reads {
@@ -704,6 +711,7 @@ impl Shared {
         for one in incoming {
             let items = match one.items {
                 Items::Listed(arr, listed) => {
+                    names.insert(one.source, listed.names(one.source));
                     let mut items = Vec::new();
                     let mut each = pin!(arr.items(listed));
                     while let Some(item) = each.next().await {
@@ -719,7 +727,6 @@ impl Shared {
                 source: one.source,
                 profiles: one.profiles,
                 tag_rules: one.tag_rules,
-                names: one.names,
             });
             reads.push(Read {
                 source: one.source,
@@ -741,7 +748,10 @@ impl Shared {
             reads,
             looked: Arc::default(),
         };
-        let found = waiting.found();
+        let mut found = waiting.found();
+        for (source, of) in found.each() {
+            of.names = names.remove(&source).unwrap_or_default();
+        }
         let keep = move |connection: &mut _| waiting::keep_found(connection, &found);
         self.store.call(keep).await?;
         if !pathless {
@@ -1351,7 +1361,6 @@ fn incoming_of(waiting: Waiting) -> Vec<Incoming> {
         root_folders: read.root_folders,
         profiles: of.profiles,
         tag_rules: of.tag_rules,
-        names: of.names,
         items: Items::Read(read.items),
     })
     .collect()

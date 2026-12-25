@@ -2654,6 +2654,15 @@ async fn a_live_key_saved_restarts_nothing() {
         ("scoring.films_upgrade_threshold", json!(250)),
         ("scoring.shows_upgrade_threshold", json!(50)),
         ("matching.refuse_names_in_other_languages", json!(false)),
+        (
+            "naming.rules",
+            json!([{
+                "kind": "film",
+                "match": "all",
+                "conditions": [{"fact": "tag", "test": "is", "values": ["anime"]}],
+                "format": "{title} ({year})",
+            }]),
+        ),
         ("naming.film_folder", json!("{title} ({year}) {id}")),
         ("naming.film_file", json!("{title} ({year})")),
         ("naming.show_folder", json!("{title} ({year}) {id}")),

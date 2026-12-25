@@ -144,6 +144,32 @@ text_enum! {
     }
 }
 
+impl RuleMatch {
+    fn holds(self, conditions: &[TagCondition], title: &Known<'_>, tags: &Given) -> bool {
+        let mut each = conditions.iter();
+        match self {
+            Self::All => each.all(|condition| condition.holds(title, tags)),
+            Self::Any => {
+                conditions.is_empty() || each.any(|condition| condition.holds(title, tags))
+            }
+        }
+    }
+
+    /// Whether `conditions` hold for a Title of `kind` by the Tags it has.
+    pub fn holds_by_tags(self, conditions: &[TagCondition], kind: Kind, tags: &[Tag]) -> bool {
+        let title = Known {
+            kind,
+            year: None,
+            status: None,
+            facts: None,
+        };
+        let tags = (tags.iter())
+            .map(|tag| (tag.clone(), Ruled::default()))
+            .collect();
+        self.holds(conditions, &title, &tags)
+    }
+}
+
 fn enabled() -> bool {
     true
 }
@@ -383,7 +409,8 @@ impl TagCondition {
         }
     }
 
-    fn validate(&self, at: &str) -> Vec<ValidationError> {
+    /// What a save refuses of it, by the field below `at`.
+    pub fn validate(&self, at: &str) -> Vec<ValidationError> {
         let (fact, test) = (self.fact, self.test);
         if !fact.takes(test) {
             let takes: Vec<&str> = (RuleTest::ALL.iter())
@@ -412,14 +439,7 @@ impl TagCondition {
 
 impl TagRule {
     fn holds(&self, title: &Known<'_>, tags: &Given) -> bool {
-        let mut conditions = self.conditions.iter();
-        match self.combine {
-            RuleMatch::All => conditions.all(|condition| condition.holds(title, tags)),
-            RuleMatch::Any => {
-                self.conditions.is_empty()
-                    || conditions.any(|condition| condition.holds(title, tags))
-            }
-        }
+        self.combine.holds(&self.conditions, title, tags)
     }
 
     fn validate(&self, at: &str) -> Vec<ValidationError> {

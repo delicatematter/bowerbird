@@ -11,6 +11,7 @@ import { Account } from "./Account";
 import { ClientConnect, useClientState } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
+import { NameRules } from "./NameRules";
 import { ConfigItems, LetsEncrypt, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
@@ -101,13 +102,14 @@ function InstallId() {
   );
 }
 
-function Subpage(props: { page: SettingsPage; head: ReactNode; children?: ReactNode }) {
+function Subpage(props: { page: SettingsPage; head: ReactNode; children?: ReactNode; after?: ReactNode }) {
   return (
     <section>
       {props.head}
       {props.children}
       <ConfigItems page={props.page} />
       <SettingValues page={props.page} />
+      {props.after}
     </section>
   );
 }
@@ -138,7 +140,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
   switch (page) {
     case "storage":
       return (
-        <Subpage page={page} head={<PageHead title="Storage" />}>
+        <Subpage page={page} head={<PageHead title="Storage" />} after={<NameRules />}>
           <MediaPaths />
         </Subpage>
       );

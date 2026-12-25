@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use bowerbird_core::text_enum;
 use bowerbird_library::name_format::{NameFault, NameKind, Piece, written};
+use bowerbird_library::naming;
 use regex::{Captures, Regex};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,9 @@ pub(crate) struct Naming {
     anime_episode_format: Option<String>,
     /// Radarr writes a word, Sonarr a number.
     colon_replacement_format: Value,
+    custom_colon_replacement_format: Option<String>,
+    /// Off, a character a file name cannot hold is dropped, a colon too.
+    replace_illegal_characters: Option<bool>,
     multi_episode_style: Option<u64>,
 }
 
@@ -41,10 +45,14 @@ text_enum! {
         SeasonFolder = "season_folder",
         SpecialsFolder = "specials_folder",
         EpisodeFile = "episode_file",
+        /// The rule of `naming.rules` for shows tagged `daily`.
         DailyEpisodeFile = "daily_episode_file",
+        /// The one for shows tagged `anime`.
         AnimeEpisodeFile = "anime_episode_file",
         /// What stands in place of a colon, on the name `Dune: Part Two`.
         Colon = "colon",
+        /// What stands in place of any other character a file name cannot hold, on `Face/Off`.
+        ForbiddenCharacter = "forbidden_character",
         /// How a file of several episodes writes their numbers.
         SeveralEpisodes = "several_episodes",
     }
@@ -55,7 +63,7 @@ text_enum! {
     pub enum NameLeftOut ("reason a name is left out") {
         /// The source keeps the names files come with.
         RenamingOff = "renaming_off",
-        /// Bowerbird has no such setting.
+        /// Bowerbird always writes it one way, `fixed`.
         NoSetting = "no_setting",
         /// Dots, dashes or underscores stand for the spaces in a name.
         Spaces = "spaces",
@@ -84,11 +92,19 @@ pub struct SourceName {
     pub name: SourceNameKind,
     /// As the source has it.
     pub theirs: String,
-    /// The value for the setting `naming.<name>`; null while `left_out` is set.
+    /// The value for the setting `naming.<name>`, or the `format` of the rule in `naming.rules`
+    /// for shows tagged `daily` or `anime`; null while `left_out` is set.
     pub format: Option<String>,
     /// The values in `theirs` that `format` does without, as Bowerbird has no value for them.
     #[serde(default)]
     pub without: Vec<String>,
+    /// The ids in `theirs` in whose place `format` writes another service's: TMDB's for a film,
+    /// TheTVDB's for a show.
+    #[serde(default)]
+    pub other_ids: Vec<String>,
+    /// What Bowerbird writes, where no setting changes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left_out: Option<NameLeftOut>,
 }
@@ -96,117 +112,105 @@ pub struct SourceName {
 /// Each name setting `source` has.
 pub(crate) fn names(source: ImportSource, naming: &Naming) -> Vec<SourceName> {
     use SourceNameKind as Name;
-    let format = |name, kind, theirs: &Option<String>, renames: bool| {
+    let format = |name, theirs: &Option<String>, renames: bool| {
         let theirs = theirs.clone().filter(|theirs| !theirs.trim().is_empty())?;
         let read = if renames {
-            brought(kind, &theirs)
+            brought(name, &theirs)
         } else {
             Err(NameLeftOut::RenamingOff)
         };
         Some(match read {
-            Ok((format, without)) => SourceName {
-                name,
+            Ok(brought) => SourceName { theirs, ..brought },
+            Err(why) => SourceName {
                 theirs,
-                format: Some(format),
-                without,
-                left_out: None,
+                left_out: Some(why),
+                ..bare(name)
             },
-            Err(why) => left(name, theirs, why),
         })
     };
-    let only_theirs = |name, theirs: Option<String>| {
-        let theirs = theirs.filter(|theirs| !theirs.trim().is_empty())?;
-        Some(left(name, theirs, NameLeftOut::NoSetting))
+    let fixed = |name, theirs: Option<String>, ours: String| {
+        let theirs = theirs.filter(|theirs| *theirs != ours)?;
+        Some(SourceName {
+            theirs,
+            fixed: Some(ours),
+            left_out: Some(NameLeftOut::NoSetting),
+            ..bare(name)
+        })
     };
-    let colon = || only_theirs(Name::Colon, colon(&naming.colon_replacement_format));
-    let found = match source {
+    let films = naming.rename_movies;
+    let episodes = naming.rename_episodes;
+    let mut found = match source {
         ImportSource::Radarr => vec![
-            format(
-                Name::FilmFolder,
-                NameKind::FilmFolder,
-                &naming.movie_folder_format,
-                true,
-            ),
-            format(
-                Name::FilmFile,
-                NameKind::FilmFile,
-                &naming.standard_movie_format,
-                naming.rename_movies,
-            ),
-            colon().filter(|_| naming.rename_movies),
+            format(Name::FilmFolder, &naming.movie_folder_format, true),
+            format(Name::FilmFile, &naming.standard_movie_format, films),
         ],
         ImportSource::Sonarr => {
-            let renames = naming.rename_episodes;
             let mut found = vec![
-                format(
-                    Name::ShowFolder,
-                    NameKind::ShowFolder,
-                    &naming.series_folder_format,
-                    true,
-                ),
-                format(
-                    Name::SeasonFolder,
-                    NameKind::SeasonFolder,
-                    &naming.season_folder_format,
-                    true,
-                ),
-                format(
-                    Name::SpecialsFolder,
-                    NameKind::SpecialsFolder,
-                    &naming.specials_folder_format,
-                    true,
-                ),
-                format(
-                    Name::EpisodeFile,
-                    NameKind::EpisodeFile,
-                    &naming.standard_episode_format,
-                    renames,
-                ),
+                format(Name::ShowFolder, &naming.series_folder_format, true),
+                format(Name::SeasonFolder, &naming.season_folder_format, true),
+                format(Name::SpecialsFolder, &naming.specials_folder_format, true),
+                format(Name::EpisodeFile, &naming.standard_episode_format, episodes),
             ];
-            if renames {
+            if episodes {
+                let several = naming.multi_episode_style.and_then(several);
                 found.extend([
-                    only_theirs(Name::DailyEpisodeFile, naming.daily_episode_format.clone()),
-                    only_theirs(Name::AnimeEpisodeFile, naming.anime_episode_format.clone()),
-                    only_theirs(
+                    format(Name::DailyEpisodeFile, &naming.daily_episode_format, true),
+                    format(Name::AnimeEpisodeFile, &naming.anime_episode_format, true),
+                    fixed(
                         Name::SeveralEpisodes,
-                        naming
-                            .multi_episode_style
-                            .and_then(several)
-                            .map(str::to_owned),
+                        several.map(str::to_owned),
+                        "S01E01-E03".to_owned(),
                     ),
-                    colon(),
                 ]);
             }
             found
         }
     };
+    found.extend([
+        fixed(Name::Colon, colon(naming), naming::safe(COLON)),
+        fixed(
+            Name::ForbiddenCharacter,
+            (naming.replace_illegal_characters)
+                .map(|replaced| FORBIDDEN.replace('/', if replaced { "+" } else { "" })),
+            naming::safe(FORBIDDEN),
+        ),
+    ]);
     found.into_iter().flatten().collect()
 }
 
-fn left(name: SourceNameKind, theirs: String, why: NameLeftOut) -> SourceName {
+fn bare(name: SourceNameKind) -> SourceName {
     SourceName {
         name,
-        theirs,
+        theirs: String::new(),
         format: None,
         without: Vec::new(),
-        left_out: Some(why),
+        other_ids: Vec::new(),
+        fixed: None,
+        left_out: None,
     }
 }
 
-/// What the source writes for `Dune: Part Two`; none where Bowerbird writes the same.
-fn colon(format: &Value) -> Option<String> {
-    let example = match (format.as_str(), format.as_u64()) {
-        (Some("delete"), _) | (_, Some(0)) => "Dune Part Two",
-        (Some("dash"), _) | (_, Some(1)) => "Dune- Part Two",
-        (Some("spaceDash"), _) | (_, Some(2)) => "Dune - Part Two",
-        (Some("spaceDashSpace"), _) | (_, Some(3)) => "Dune -  Part Two",
-        (_, Some(5)) => return Some("custom".to_owned()),
-        _ => return None,
+const COLON: &str = "Dune: Part Two";
+const FORBIDDEN: &str = "Face/Off";
+
+/// What the source writes for [`COLON`]; none where it does not say.
+fn colon(naming: &Naming) -> Option<String> {
+    let format = &naming.colon_replacement_format;
+    let stands = match (format.as_str(), format.as_u64()) {
+        (None, None) => return None,
+        _ if naming.replace_illegal_characters == Some(false) => "",
+        (Some("delete"), _) | (_, Some(0)) => "",
+        (Some("dash"), _) | (_, Some(1)) => "-",
+        (Some("spaceDashSpace"), _) | (_, Some(3)) => " - ",
+        (_, Some(5)) => (naming.custom_colon_replacement_format.as_deref()).unwrap_or_default(),
+        _ => " -",
     };
-    (example != "Dune - Part Two").then(|| example.to_owned())
+    // The next scan reads two spaces as one.
+    let written = COLON.replace(':', stands);
+    Some(written.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// Episodes 1 to 3 of a season as the source writes them; none where Bowerbird writes the same.
+/// Episodes 1 to 3 of a season as the source writes them.
 fn several(style: u64) -> Option<&'static str> {
     match style {
         0 => Some("S01E01-02-03"),
@@ -214,6 +218,7 @@ fn several(style: u64) -> Option<&'static str> {
         2 => Some("S01E01E02E03"),
         3 => Some("S01E01-E02-E03"),
         4 => Some("S01E01-03"),
+        5 => Some("S01E01-E03"),
         _ => None,
     }
 }
@@ -240,24 +245,51 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a constant pattern")
 }
 
-/// `theirs` as a format of `kind`, and the parts it does without.
-fn brought(kind: NameKind, theirs: &str) -> Result<(String, Vec<String>), NameLeftOut> {
+/// `theirs` as the format for `name`, and what it does without.
+fn brought(name: SourceNameKind, theirs: &str) -> Result<SourceName, NameLeftOut> {
+    use SourceNameKind as Name;
+    let (kind, ours) = match name {
+        Name::FilmFolder => (NameKind::FilmFolder, "tmdb"),
+        Name::FilmFile => (NameKind::FilmFile, "tmdb"),
+        Name::ShowFolder => (NameKind::ShowFolder, "tvdb"),
+        Name::SeasonFolder => (NameKind::SeasonFolder, "tvdb"),
+        Name::SpecialsFolder => (NameKind::SpecialsFolder, "tvdb"),
+        Name::EpisodeFile | Name::DailyEpisodeFile | Name::AnimeEpisodeFile => {
+            (NameKind::EpisodeFile, "tvdb")
+        }
+        Name::Colon | Name::ForbiddenCharacter | Name::SeveralEpisodes => {
+            return Err(NameLeftOut::NoSetting);
+        }
+    };
     let mut pieces = Vec::new();
-    let mut left_out = Vec::new();
+    let mut without = Vec::new();
+    let mut other_ids = Vec::new();
     let mut from = 0;
     for tag in SERVER_TAG.captures_iter(theirs) {
         let Some(whole) = tag.get(0) else { continue };
-        read(&theirs[from..whole.start()], &mut pieces, &mut left_out)?;
+        read(&theirs[from..whole.start()], &mut pieces, &mut without)?;
         let value = ["id", "plex_id", "plex_edition"]
             .into_iter()
             .find(|name| tag.name(name).is_some());
+        if value != Some("plex_edition") && !whole.as_str().to_lowercase().contains(ours) {
+            other_ids.push(whole.as_str().to_owned());
+        }
         pieces.extend(value.map(|value| Piece::Held(format!("{{{value}}}"))));
         from = whole.end();
     }
-    read(&theirs[from..], &mut pieces, &mut left_out)?;
+    read(&theirs[from..], &mut pieces, &mut without)?;
     let format = written(pieces).trim().to_owned();
-    kind.check(&format)?;
-    Ok((format, left_out))
+    if matches!(name, Name::DailyEpisodeFile | Name::AnimeEpisodeFile) {
+        kind.check_rule(&format)?;
+    } else {
+        kind.check(&format)?;
+    }
+    Ok(SourceName {
+        format: Some(format),
+        without,
+        other_ids,
+        ..bare(name)
+    })
 }
 
 fn read<'a>(
@@ -342,6 +374,7 @@ fn value(name: &str, digits: &str) -> Option<&'static str> {
 mod tests {
     use serde_json::json;
 
+    use super::SourceNameKind as Name;
     use super::*;
 
     fn read(source: ImportSource, theirs: Value) -> Vec<SourceName> {
@@ -352,51 +385,58 @@ mod tests {
     fn their_names_become_formats() {
         for (kind, theirs, format, left_out) in [
             (
-                NameKind::FilmFile,
+                Name::FilmFile,
                 "{Movie CleanTitle} {(Release Year)} {imdb-{ImdbId}} {edition-{Edition Tags}} {[Custom Formats]}{[Quality Full]}{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}{[MediaInfo VideoCodec]}{-Release Group}",
                 "{title} ({year}) {plex_id} {plex_edition} [{quality} {revision}][{audio}][{codec}]-{group}",
                 vec!["{[Custom Formats]}", "{ MediaInfo AudioChannels]}"],
             ),
             (
-                NameKind::FilmFile,
+                Name::FilmFile,
                 "{Movie Title} ({Release Year}) [{Quality Title}][{MediaInfo VideoDynamicRangeType}]",
                 "{title} ({year}) [{quality}][{hdr}]",
                 vec![],
             ),
             (
-                NameKind::ShowFolder,
+                Name::ShowFolder,
                 "{Series TitleYear} [tvdbid-{TvdbId}]",
                 "{title} ({year}) {id}",
                 vec![],
             ),
             (
-                NameKind::SeasonFolder,
+                Name::SeasonFolder,
                 "Season {season:00}",
                 "Season {season}",
                 vec![],
             ),
             (
-                NameKind::SeasonFolder,
+                Name::SeasonFolder,
                 "Season {season}",
                 "Season {season_short}",
                 vec![],
             ),
-            (NameKind::SpecialsFolder, "Specials", "Specials", vec![]),
+            (Name::SpecialsFolder, "Specials", "Specials", vec![]),
             (
-                NameKind::EpisodeFile,
+                Name::EpisodeFile,
                 "{Series TitleYear} - S{season:00}E{episode:00} - {Episode CleanTitle:90} {[Quality Full]}",
                 "{title} ({year}) - S{season}E{episode} - {episode_name} [{quality} {revision}]",
                 vec![],
             ),
+            (
+                Name::DailyEpisodeFile,
+                "{Series Title} - {Air-Date} - {Episode Title} {Quality Full}",
+                "{title} - {air_date} - {episode_name} {quality} {revision}",
+                vec![],
+            ),
+            (
+                Name::AnimeEpisodeFile,
+                "{Series Title} - S{season:00}E{episode:00} - {absolute:000} - {Episode Title}",
+                "{title} - S{season}E{episode} - {absolute} - {episode_name}",
+                vec![],
+            ),
         ] {
-            assert_eq!(
-                brought(kind, theirs),
-                Ok((
-                    format.to_owned(),
-                    left_out.into_iter().map(str::to_owned).collect()
-                )),
-                "{theirs}"
-            );
+            let read = brought(kind, theirs).unwrap();
+            assert_eq!(read.format.as_deref(), Some(format), "{theirs}");
+            assert_eq!(read.without, left_out, "{theirs}");
         }
     }
 
@@ -404,25 +444,26 @@ mod tests {
     fn a_name_that_cannot_be_written_is_left_out_with_its_reason() {
         use NameLeftOut as Why;
         for (kind, theirs, why) in [
-            (NameKind::ShowFolder, "{Series Title}", Why::NoTitleYear),
+            (Name::ShowFolder, "{Series Title}", Why::NoTitleYear),
+            (Name::FilmFile, "{Movie.Title}.{Release.Year}", Why::Spaces),
             (
-                NameKind::FilmFile,
-                "{Movie.Title}.{Release.Year}",
-                Why::Spaces,
-            ),
-            (
-                NameKind::EpisodeFile,
+                Name::EpisodeFile,
                 "{Series Title} {Air-Date}",
                 Why::NoEpisode,
             ),
-            (NameKind::SeasonFolder, "Staffel {season:00}", Why::NoSeason),
             (
-                NameKind::FilmFile,
+                Name::AnimeEpisodeFile,
+                "{Series Title} - {absolute:000}",
+                Why::NoEpisode,
+            ),
+            (Name::SeasonFolder, "Staffel {season:00}", Why::NoSeason),
+            (
+                Name::FilmFile,
                 "{Movie Title} ({Release Year})/{Quality Full}",
                 Why::Other,
             ),
         ] {
-            assert_eq!(brought(kind, theirs), Err(why), "{theirs}");
+            assert_eq!(brought(kind, theirs).unwrap_err(), why, "{theirs}");
         }
 
         let naming = |renames: bool| {
@@ -445,7 +486,7 @@ mod tests {
             [
                 ("show_folder", None),
                 ("episode_file", None),
-                ("daily_episode_file", Some("no_setting")),
+                ("daily_episode_file", None),
                 ("several_episodes", Some("no_setting")),
             ]
         );
@@ -456,5 +497,67 @@ mod tests {
                 ("episode_file", Some("renaming_off"))
             ]
         );
+    }
+
+    #[test]
+    fn an_id_of_another_service_is_told_apart() {
+        for (name, theirs, other) in [
+            (
+                Name::FilmFile,
+                "{Movie Title} ({Release Year}) {imdb-{ImdbId}}",
+                vec!["{imdb-{ImdbId}}"],
+            ),
+            (
+                Name::FilmFile,
+                "{Movie Title} ({Release Year}) [tmdbid-{TmdbId}]",
+                vec![],
+            ),
+            (
+                Name::ShowFolder,
+                "{Series TitleYear} {tmdb-{TmdbId}}",
+                vec!["{tmdb-{TmdbId}}"],
+            ),
+            (
+                Name::ShowFolder,
+                "{Series TitleYear} {tvdb-{TvdbId}}",
+                vec![],
+            ),
+        ] {
+            assert_eq!(brought(name, theirs).unwrap().other_ids, other, "{theirs}");
+        }
+    }
+
+    #[test]
+    fn what_stands_for_a_character_is_told_where_it_differs() {
+        for (naming, expected) in [
+            (json!({"colonReplacementFormat": "smart"}), vec![]),
+            (json!({"colonReplacementFormat": 2}), vec![]),
+            (json!({"colonReplacementFormat": 3}), vec![]),
+            (
+                json!({"colonReplacementFormat": "delete", "replaceIllegalCharacters": true}),
+                vec![
+                    ("colon", "Dune Part Two"),
+                    ("forbidden_character", "Face+Off"),
+                ],
+            ),
+            (
+                json!({"colonReplacementFormat": 4, "replaceIllegalCharacters": false}),
+                vec![
+                    ("colon", "Dune Part Two"),
+                    ("forbidden_character", "FaceOff"),
+                ],
+            ),
+            (
+                json!({"colonReplacementFormat": 5, "customColonReplacementFormat": " ~"}),
+                vec![("colon", "Dune ~ Part Two")],
+            ),
+        ] {
+            let read = read(ImportSource::Radarr, naming.clone());
+            let said: Vec<_> = (read.iter())
+                .map(|one| (one.name.as_str(), one.theirs.as_str()))
+                .collect();
+            assert_eq!(said, expected, "{naming}");
+            assert!(read.iter().all(|one| one.fixed.is_some()), "{naming}");
+        }
     }
 }

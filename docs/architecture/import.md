@@ -192,6 +192,8 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 | Episode, absolute number, air date, episode title | `{episode}`, `{absolute}`, `{air_date}`, `{episode_name}` |
 | An id or edition in a media server's form | `{id}`, `{plex_id}`, `{plex_edition}` |
 
+The daily and anime formats go into the `naming.rules` rule for that Tag, or a new first rule where it is gone. An id of another service (`{imdb-…}`) becomes ours and is listed in `other_ids`. What no setting changes here, a colon, another forbidden character and the numbers of several episodes, is listed with what Bowerbird writes (`fixed`) where the source writes it otherwise. The names are kept in `import_found` alone, never beside the items an import waits with.
+
 **Over:** the import saving them itself; keeping their syntax as ours.
 **Because:** an import that runs again would undo what a person set. Two syntaxes would need two checks.
 **Revisit if:** many formats come over with the same part missing.

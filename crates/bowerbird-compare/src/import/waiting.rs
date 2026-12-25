@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use crate::import::import_source::ImportSource;
 use crate::import::monitored::SourceItem;
 use crate::import::operations::{ImportFound, SourceFound};
-use crate::import::source_name::SourceName;
 use crate::import::source_profile::ProfileMapped;
 use crate::import::source_tag_rule::SourceTagRule;
 use crate::import::unseen::{Looked, Read, UnseenFolder};
@@ -41,19 +40,16 @@ pub(crate) struct KeptSource {
     pub profiles: BTreeMap<u64, ProfileMapped>,
     #[serde(default)]
     pub tag_rules: Vec<SourceTagRule>,
-    #[serde(default)]
-    pub names: Vec<SourceName>,
 }
 
 impl Waiting {
-    /// What was read, as `import_check` counts it.
+    /// What was read, as `import_check` counts it, without the names: `import_found` alone keeps those.
     pub fn found(&self) -> ImportFound {
         let mut found = ImportFound::default();
         for (read, kept) in self.reads.iter().zip(&self.kept.sources) {
             let items = read.items.iter().map(|item| (item, item.files.len()));
             let of = SourceFound {
                 tag_rules: kept.tag_rules.clone(),
-                names: kept.names.clone(),
                 ..SourceFound::of(items, &read.root_folders, kept.profiles.clone())
             };
             found.set(read.source, of);

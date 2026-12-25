@@ -14,6 +14,8 @@ A path has two parts. The folder is the Title's own when it has one, and is made
 | Film | `Title (Year)/Title (Year) [Quality][HDR].mkv` |
 | Film in pieces | the same, with ` - cd1` or ` - part1` before the extension |
 | Episode | `Title (Year)/Season 01/Title - S01E05 [Quality][HDR].mkv` |
+| Episode, show tagged `daily` | `Title (Year)/Season 01/Title - 2024-02-18 - Episode Name Quality.mkv` |
+| Episode, show tagged `anime` | `Title (Year)/Season 01/Title - S01E05 - Episode Name Quality.mkv` |
 
 A missing value drops its brackets, or the separator before it. Characters that would add a folder or break an SMB share are replaced or dropped.
 
@@ -34,10 +36,16 @@ A missing value drops its brackets, or the separator before it. Characters that 
 ## File names
 
 ### Names are formats a person sets, held to what a scan reads back
-**Chose:** six formats under `naming`, text with values in braces (`name_format.rs`). There is no condition or option syntax: a missing value takes its brackets or the separator before it along. A save checks the shape of a format, never what the Parser makes of a name: a folder starts with title and year, a film's file too, an episode's file holds its numbers, and a season's folder is one `season_folder` reads. A new format names new folders and files only.
+**Chose:** formats under `naming`, text with values in braces (`name_format.rs`). There is no condition or option syntax: a missing value takes its brackets or the separator before it along. A save checks the shape of a format, never what the Parser makes of a name: a folder starts with title and year, a film's file too, an episode's file holds its numbers (in a rule, its air date can stand for them), and a season's folder is one `season_folder` reads. A new format names new folders and files only.
 **Over:** names fixed in code; a check through the Parser; renaming what is there.
 **Because:** a library brought over keeps the look it has. Settings are checked at each start, so a check through the Parser would let a change to the Parser refuse a format saved long before, and Bowerbird would not start. `names_read_back_whatever_the_format` holds the shapes to the Parser instead. The shipped formats are what Jellyfin and Plex expect.
 **Revisit if:** a media server needs another layout.
+
+### A rule names the files of the Titles its Tags match
+**Chose:** `naming.rules` is an ordered list of kind, Tag conditions and format, and the first that holds names the file. The conditions are a Tag rule's (`TagCondition`, `RuleMatch::holds_by_tags`), held to the fact `tag`. Where none holds, `film_file` or `episode_file` names it: settings, not rules, so they cannot be removed. Rules for `daily` and `anime` ship as the field's default. A format with the air date and no episode number is passed over for a file of several episodes, a special and an episode without a date.
+**Over:** a setting for each type of episode; a condition language of its own; a second format inside a rule for what its first cannot name.
+**Because:** a Tag already tells daily and anime shows apart, and a person can add a name for any other. A dated name finds one episode by its date, so on a file of two a scan would lose the second.
+**Revisit if:** a name must depend on something other than a Tag.
 
 ### Naming writes the quality as one short word
 **Chose:** the quality in a name is `Bluray-1080p`, `WEBDL-2160p` or `Remux-2160p`: the source, a dash and the resolution. HDR follows in brackets of its own, as in `[WEBDL-2160p][DV HDR10]`. Only HDR that is stated or measured is written, never HDR read from the source.

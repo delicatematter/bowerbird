@@ -13,7 +13,7 @@ text_enum! {
         /// The same id as `{tmdb-1}`.
         PlexId = "plex_id",
         Quality = "quality",
-        /// `Proper` or `Repack`.
+        /// `Proper`; `v2` for a show tagged `anime`.
         Revision = "revision",
         Hdr = "hdr",
         Codec = "codec",
@@ -104,6 +104,15 @@ impl NameKind {
                 V::AirDate,
                 V::Absolute,
             ],
+        }
+    }
+
+    /// [`Self::check`] for a [`NameRule`](crate::naming_settings::NameRule): an episode's air date
+    /// can stand for its numbers, since the format above it names an episode without one.
+    pub fn check_rule(self, format: &str) -> Result<(), NameFault> {
+        match self.check(format) {
+            Err(NameFault::NoEpisode) if by_air_date(&parts(format).unwrap_or_default()) => Ok(()),
+            checked => checked,
         }
     }
 
@@ -203,6 +212,20 @@ impl NameKind {
             }
         }
     }
+}
+
+/// Whether an episode is found by its air date alone in names of this format.
+pub(crate) fn by_air_date(format: &[Part<'_>]) -> bool {
+    let date = Part::Value(NameValue::AirDate);
+    !format.contains(&Part::Value(NameValue::Episode))
+        && (0..format.len()).any(|at| {
+            let before = at.checked_sub(1).map(|before| format[before]);
+            format[at] == date
+                && before.is_none_or(
+                    |part| matches!(part, Part::Text(text) if text.ends_with(separates)),
+                )
+                && apart(&format[at + 1..])
+        })
 }
 
 /// Whether what follows a number does not run into it.

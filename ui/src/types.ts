@@ -4121,10 +4121,20 @@ export type SourceFound = {
 
 /** One of a source's name settings, and what becomes of it here. */
 export type SourceName = {
-  /** The value for the setting `naming.<name>`; null while `left_out` is set. */
+  /** What Bowerbird writes, where no setting changes it. */
+  fixed?: string | null;
+  /**
+   * The value for the setting `naming.<name>`, or the `format` of the rule in `naming.rules`
+   * for shows tagged `daily` or `anime`; null while `left_out` is set.
+   */
   format: string | null;
   left_out?: NameLeftOut | null;
   name: SourceNameKind;
+  /**
+   * The ids in `theirs` in whose place `format` writes another service's: TMDB's for a film,
+   * TheTVDB's for a show.
+   */
+  other_ids: string[];
   /** As the source has it. */
   theirs: string;
   /** The values in `theirs` that `format` does without, as Bowerbird has no value for them. */
@@ -4132,7 +4142,7 @@ export type SourceName = {
 };
 
 /** What one of a source's name settings is about. */
-export type SourceNameKind = "film_folder" | "film_file" | "show_folder" | "season_folder" | "specials_folder" | "episode_file" | "daily_episode_file" | "anime_episode_file" | "colon" | "several_episodes";
+export type SourceNameKind = "film_folder" | "film_file" | "show_folder" | "season_folder" | "specials_folder" | "episode_file" | "daily_episode_file" | "anime_episode_file" | "colon" | "forbidden_character" | "several_episodes";
 
 /** One of a source's rules, and why it stays there when a Tag rule cannot say it. */
 export type SourceTagRule = {

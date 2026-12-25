@@ -162,7 +162,7 @@ export function stopAt(): boolean {
 /**
  * Holds one page's edits, and its Save buttons at the top right and at the bottom. With `onSaved` it holds one form's
  * edits instead: the form draws its own Save (`DraftDialog`, `DraftPage`), and `onSaved` follows a save nothing refused.
- * With `inHead`, its one Save bar stands on the heading line of the first group it saves (`Draft.bar`).
+ * With `inHead`, its first Save bar stands on the heading line of the first group it saves (`Draft.bar`).
  */
 /**
  * `suggested`: settings filled in at the start for a person to save or change, lost without asking while untouched.
@@ -427,7 +427,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, kee
             {children}
             {/* Under the rows: above them it moved the page and lay under the top bar. A refused save scrolls to it. */}
             {!inHead && failed && <ErrorBox error={failed} />}
-            {!inHead && bar("bottom")}
+            {bar("bottom")}
           </div>
         )}
       </FormHold>

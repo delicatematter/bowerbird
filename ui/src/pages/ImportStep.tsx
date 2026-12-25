@@ -12,7 +12,7 @@ import { Help } from "../help";
 import { restarted, type LiveMessage } from "../live";
 import { enterStays } from "../modal";
 import { inShadow } from "../nav";
-import { canTickName, nameExample, namesSave, nameTicked } from "../naming";
+import { canTickName, namesSave, nameTicked, sourceExample, usedInstead } from "../naming";
 import { importDone, importGiven, importShare, modeAfterImport, readUntil } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { Progress } from "../progress";
@@ -116,7 +116,7 @@ function TheirRules(props: { app: string; found: SourceFound; ticked: (rule: Sou
               <RuleThen rule={one.rule} adds />
             </td>
             <td data-label="Import">
-              <Checkbox type="inside-table-row" on={props.ticked(one)} disabled={!!one.left_out} label={`Import ${one.rule.name} of ${props.app}`} onChange={(on) => props.onTick(one.rule.name, on)} />
+              {!one.left_out && <Checkbox type="inside-table-row" on={props.ticked(one)} label={`Import ${one.rule.name} of ${props.app}`} onChange={(on) => props.onTick(one.rule.name, on)} />}
             </td>
           </TableRow>
         ))}
@@ -143,7 +143,7 @@ const Name = ({ text }: { text: string }) =>
   );
 
 /** An app's names for folders and files, each with a tick and what it becomes here, or why it stays out. */
-function TheirNames(props: { app: string; names: SourceName[]; ticked: (name: SourceName) => boolean; can: (name: SourceName) => boolean; onTick: (name: string, on: boolean) => void }) {
+function TheirNames(props: { app: string; names: SourceName[]; instead: (name: SourceName) => string; ticked: (name: SourceName) => boolean; can: (name: SourceName) => boolean; onTick: (name: string, on: boolean) => void }) {
   return (
     <ColumnTable columns={NAME_COLUMNS} className="stack">
       <thead>
@@ -156,7 +156,7 @@ function TheirNames(props: { app: string; names: SourceName[]; ticked: (name: So
       </thead>
       <tbody>
         {props.names.map((one) => {
-          const gives = nameExample(one.name, one.format ?? "");
+          const gives = sourceExample(one);
           return (
             <TableRow rowStyle={one.left_out ? "off" : "plain"} key={one.name}>
               <td>{SOURCE_NAME[one.name]}</td>
@@ -168,10 +168,12 @@ function TheirNames(props: { app: string; names: SourceName[]; ticked: (name: So
               <td data-label="Here">
                 {one.left_out ? <span className="tag type-small tone-bad">{NAME_LEFT_OUT[one.left_out]}</span> : <code><Name text={one.format ?? ""} /></code>}
                 {gives !== undefined && <span className="cell-note"><Name text={gives} /></span>}
+                {one.left_out && <span className="cell-note">Used instead: <Name text={props.instead(one)} /></span>}
+                {one.other_ids.length > 0 && <span className="cell-note">{one.name.startsWith("film") ? "TMDB" : "TheTVDB"} id in place of <code><Name text={one.other_ids.join(" ")} /></code></span>}
                 {one.without.length > 0 && <span className="cell-note">Left out: <code><Name text={one.without.join(" ")} /></code></span>}
               </td>
               <td data-label="Import">
-                <Checkbox type="inside-table-row" on={props.ticked(one)} disabled={!props.can(one)} label={`Import ${props.app}: ${SOURCE_NAME[one.name]}`} onChange={(on) => props.onTick(one.name, on)} />
+                {!one.left_out && <Checkbox type="inside-table-row" on={props.ticked(one)} disabled={!props.can(one)} label={`Import ${props.app}: ${SOURCE_NAME[one.name]}`} onChange={(on) => props.onTick(one.name, on)} />}
               </td>
             </TableRow>
           );
@@ -431,6 +433,7 @@ export function ImportStep(props: {
                 <TheirNames
                   app={name}
                   names={held.names}
+                  instead={(one) => usedInstead(settings.value, one)}
                   ticked={(one) => nameTicked(arr, settings.value, source, one)}
                   can={(one) => canTickName(settings.value, one)}
                   onTick={(one, on) => onArr({ ...arr, names: { ...arr.names, [source]: { ...arr.names?.[source], [one]: on } } })}
