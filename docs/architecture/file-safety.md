@@ -16,7 +16,7 @@ There are two routes. A media file under a Media path goes through the `Guard` (
 - **One `Guard`.** It is built from the disk just before each use. It refuses a Media path that now overlaps another folder, and one that is not loaded, its disk maybe not mounted. A `Cleared` file comes only from `guard::clear` and `guard::overwrite`, which take a `Guard`, so a new delete cannot skip the checks.
 - **Clippy refuses the rest.** `clippy.toml` refuses std's and tokio's `remove_file`, `remove_dir`, `remove_dir_all`, `rename`, `copy` and `hard_link`, and rustix's `renameat`, `renameat_with` and `unlinkat`. `crates/bowerbird/tests/source_rules.rs` keeps the `#[allow]`s to tests and to these modules: `guard.rs` in bowerbird-library, `confined.rs` in bowerbird-core, the Placer's `placement.rs` in bowerbird-files, and `store/files.rs` and `limit.rs` in bowerbird-relay, which has no Library.
 - **Media paths stay apart** from Bowerbird's own folders and from each other (`OwnFolders`). Config refuses an overlap at load and at `settings_save`. A scan refuses a Media path that has come to overlap since, through a symlink; `media_path_list` gives the reason in `refused`, cause `overlap`.
-- **Folders removed** under a Media path are only a Job's own Unpack folder, a move Task's own move folder, and a Title's old folder that Move to left empty.
+- **Folders removed** under a Media path are only a Job's own Unpack folder, a move Task's own move folder, a Title's old folder that Move to left empty, and the empty folders a failed move made at its destination.
 - **Folders created** as a Media path are only for one that never held a file, and only by the Probe, so never in Shadow.
 - **In Shadow** (invariant 7) nothing Shadow starts writes into a Media path, and Move to is refused. Some writes stay, for work an Active run left: placing, retiring and the Unpack folder of a download added while Active, and the start's removal of a crash's placing files and Unpack folders.
 
@@ -164,6 +164,12 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** the old file.
 - **Held by:** it still has the identity recorded when it was queued, and no live row holds it.
 - **Tests:** `tests/moving.rs`: `a_move_to_another_filesystem_copies_checks_deletes_and_is_no_arrival`; `src/moving.rs`: `a_start_after_a_copy_was_renamed_into_place_deletes_the_old_file`
+
+**Remove the folders a failed move made:** `guard::move_file`
+- **Starts from:** a rename into place that fails, or a folder for it that cannot be made.
+- **Can touch:** the folders this call made for the file at the destination, deepest first.
+- **Held by:** only a folder whose `create_dir` succeeded in this call is on the list, so one that was there before never is. `remove_dir` removes only an empty folder. The first that is not empty stops it.
+- **Tests:** `guard.rs`: `a_failed_move_removes_only_the_folders_it_made`
 
 **Remove a moved Title's emptied folders:** `guard::remove_emptied_folder`
 - **Starts from:** the end of each file Task, renamed or copied.
