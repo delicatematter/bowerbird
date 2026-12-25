@@ -13,7 +13,7 @@ import { type Asked } from "../button";
 import { ConnectButton } from "../connect-button";
 import { TableRow } from "../table-row";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_SET_UP, CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, REMOVED_LABEL, clientTone, downloadState, nameAndYear, NO_CLIENT, pillClass, shownError } from "../words";
+import { CLIENT_SET_UP, CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, REMOVED_LABEL, downloadState, nameAndYear, NO_CLIENT, pillClass, shownError } from "../words";
 
 const PAGE = 100;
 
@@ -30,15 +30,18 @@ function useDownloads() {
 export const DOWNLOADS_PATH = "/downloads";
 const CLIENT_SETTINGS = "/settings/downloads";
 
-/** The client's name beside its state, with none while it has no address; its reason behind a mark; `linked` makes the name a link to the client's settings. */
-export function ClientPill({ client, linked }: { client?: Pick<DownloadListOutput, "client" | "error">; linked?: boolean }) {
-  if (!client) return null;
-  const word = CLIENT_STATE_WORDS[client.client];
+/** The client's name, a link to its settings; one that does not work has its state beside it, the reason behind a mark. */
+function ClientPill({ client: { client, error } }: { client: Pick<DownloadListOutput, "client" | "error"> }) {
   return (
     <span className="client-state">
-      {linked ? <Link to={CLIENT_SETTINGS}>{DOWNLOAD_CLIENT_NAME}</Link> : DOWNLOAD_CLIENT_NAME}{" "}
-      {client.client !== "off" && <span className={pillClass(clientTone(client.client))}>{word}</span>}
-      <Help text={shownError(client.error)} about={word} />
+      <Link to={CLIENT_SETTINGS}>{DOWNLOAD_CLIENT_NAME}</Link>
+      {client !== "ready" && client !== "off" && (
+        <>
+          {" "}
+          <span className={pillClass("trouble")}>{CLIENT_STATE_WORDS[client]}</span>
+          <Help text={shownError(error)} about={CLIENT_STATE_WORDS[client]} />
+        </>
+      )}
     </span>
   );
 }
@@ -82,7 +85,7 @@ export function Downloads() {
   const list = useDownloads();
   return (
     <section>
-      <PageHead title="Downloads" summary={list.last && <ClientPill client={list.last} linked />} />
+      <PageHead title="Downloads" summary={list.last && <ClientPill client={list.last} />} />
       <DownloadList list={list} />
     </section>
   );

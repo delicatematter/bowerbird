@@ -10,7 +10,6 @@ import type { LiveMessage } from "../live";
 import { STATES } from "../states";
 import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun, SystemInfoOutput } from "../types";
 import {
-  NOT_READ_LABEL,
   NO_CLIENT_OUTCOME,
   NO_FEED_OUTCOME,
   RUN_CAUSE_LABEL,
@@ -137,7 +136,7 @@ function Row({ schedule }: { schedule: Schedule }) {
         )}
       </td>
       <td className="muted nowrap" data-label="Next run">
-        {schedule.next_run_at ? <When at={schedule.next_run_at} due /> : "Off"}
+        {schedule.next_run_at && <When at={schedule.next_run_at} due />}
       </td>
       <td className="nowrap row-actions">
         <button
@@ -160,15 +159,7 @@ function Row({ schedule }: { schedule: Schedule }) {
  * `outcome` replaces what the run said; empty says nothing.
  */
 function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: string }) {
-  if (!last) {
-    // With no Last run heading over it, "Never" alone says nothing (style.css shows one of the two).
-    return (
-      <>
-        <span className="run-never">Never</span>
-        <span className="run-not-yet">Not run yet</span>
-      </>
-    );
-  }
+  if (!last) return null;
   const said = capitalized(outcome ?? last.outcome ?? "");
   const waited = last.quota_resets_at && !last.failed ? [STATES.quota_spent.word] : [];
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
@@ -183,13 +174,14 @@ function LastStuck({ last }: { last: ScheduleRun | undefined }) {
   return <LastRun last={last} outcome={info.status === "ready" ? CLIENT_STATE_WORDS[off ? "off" : "down"] : ""} />;
 }
 
-/** A `new_releases` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error its quota's reset or its pause's end. */
+/** A `new_releases` with no Feed to read says only when. Each failing or waiting Feed is named under it, linked, with its error its quota's reset or its pause's end. */
 function LastPoll({ last }: { last: ScheduleRun | undefined }) {
   const feeds = useFeeds();
   const unread = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error || feed.quota_resets_at || feed.waits_until) : [];
+  if (!last && unread.length === 0) return null;
   return (
     <div className="cell-lines">
-      <LastRun last={last} outcome={!last?.failed && last?.outcome === NO_FEED_OUTCOME ? NOT_READ_LABEL : undefined} />
+      <LastRun last={last} outcome={!last?.failed && last?.outcome === NO_FEED_OUTCOME ? "" : undefined} />
       {unread.map((feed) => (
         <span key={feed.indexer_id} className="cell-note">
           <Link to={trackerPage(feed.indexer_id)}>
