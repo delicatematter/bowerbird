@@ -197,11 +197,10 @@ pub(crate) fn parts(
     }
 }
 
-/// Whether the episode's file is incomplete and came from `release`, whose Download the client
-/// still has: it is not placed from it again (5.8). A film's is.
+/// Whether the Part's file is incomplete and came from `release`, whose Download the client
+/// still has: it is not placed from it again (5.8).
 fn damaged(wanted: &Wanted<'_>, part_id: &PartId, release: &Release) -> bool {
-    wanted.title.kind.is_show()
-        && (wanted.in_client.iter()).any(|from| from.is(release))
+    (wanted.in_client.iter()).any(|from| from.is(release))
         && (wanted.incomplete.get(part_id))
             .and_then(|file| file.placed_from.as_ref())
             .is_some_and(|from| from.is(release))

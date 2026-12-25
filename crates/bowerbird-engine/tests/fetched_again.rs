@@ -438,6 +438,45 @@ async fn a_damaged_episode_is_not_placed_again_from_the_pack_it_came_from() {
     }
 }
 
+/// As [`a_damaged_episode_is_not_placed_again_from_the_pack_it_came_from`], for a film.
+#[tokio::test(start_paused = true)]
+async fn a_damaged_film_is_not_placed_again_from_the_download_it_came_from() {
+    let other = "Paper.Lantern.2011.1080p.WEB-DL-NEW";
+    for (case, damaged) in [("cut short", cut_short(98 * MINUTE)), ("empty", Vec::new())] {
+        let held = (
+            "Still Water (1998)/Still Water (1998).mkv",
+            mkv(98 * MINUTE),
+        );
+        let library = Library::new(&[held], vec![release_gb(FILM, 4), release_gb(other, 3)]).await;
+        let (want, _) = library
+            .matched_film("Paper Lantern", 2011, "hd", PartState::Missing, Some(98))
+            .await;
+        library.engine.search(want.id.clone()).await.unwrap();
+        library
+            .download(0, &format!("{FILM}.mkv"), mkv(98 * MINUTE))
+            .await;
+        let placed = "Paper Lantern (2011)/Paper Lantern (2011) [WEBDL-1080p].mkv";
+        let live = library.live().await;
+        assert!(
+            live.contains(&format!("films:{placed}")),
+            "{case}: {live:?}"
+        );
+
+        // A new file: a hard link would damage the Download too.
+        let path = library.path("films").join(placed);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, damaged).unwrap();
+        library.scan().await;
+        library.engine.search_title(want.title.id).await.unwrap();
+        library.tick().await;
+        assert_eq!(library.taken(), [FILM, other], "{case}");
+        library
+            .download(1, &format!("{other}.mkv"), mkv(98 * MINUTE))
+            .await;
+        assert!(library.closed().await, "{case}: the new file is in");
+    }
+}
+
 /// A canceled Want leaves its broken file's Warning open, offering `want` again at
 /// once. It closes when the file is wanted again and placed, or at the next scan once the
 /// file is gone or reads whole.
