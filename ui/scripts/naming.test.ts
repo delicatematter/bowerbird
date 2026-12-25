@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { nameExample, namesSave, nameTicked, ruleExample, ruleMoved, usedInstead, type NameRule } from "../src/naming.ts";
+import { nameChanges, nameExample, namesSave, nameTicked, ruleExample, ruleMoved, usedInstead, type NameRule } from "../src/naming.ts";
 import type { ImportCheckOutput, SourceName } from "../src/types.ts";
 
 test("the example under a name is what a file gets", () => {
@@ -31,6 +31,12 @@ test("setup saves the ticked names and keeps one a person set here", () => {
   assert.equal(nameTicked({}, taken, "radarr", file), true, "shown as brought in");
   assert.deepEqual(namesSave({ names: { radarr: { film_file: false, film_folder: false } } }, found, taken), { reset: ["naming.film_file"] });
 
+  const read = found;
+  const after = settings({ film_folder: folder.format ?? "" }, { "naming.film_folder": "file settings.yaml" });
+  assert.equal(nameTicked({}, after, "radarr", file, read), false, "one left out before stays out after a reload");
+  assert.equal(nameTicked({}, after, "radarr", folder, read), true);
+  assert.deepEqual(namesSave({}, found, after, read), {}, "and Next again changes nothing");
+
   const pinned = settings({}, { "naming.film_folder": "environment BOWERBIRD_NAMING_FILM_FOLDER", "naming.film_file": "environment X" });
   assert.deepEqual(namesSave({ names: { radarr: { film_folder: true } } }, found, pinned), {}, "no save changes a pinned one");
 });
@@ -49,6 +55,19 @@ test("a rule moves one place and never past an end", () => {
   assert.deepEqual(ruleMoved(SHIPPED, 1, -1), [SHIPPED[1], SHIPPED[0]]);
   assert.equal(ruleMoved(SHIPPED, 0, -1), undefined);
   assert.equal(ruleMoved(SHIPPED, 1, 1), undefined);
+});
+
+test("an edit is told by the column it changed, and counted once for each row", () => {
+  const [daily, anime] = SHIPPED;
+  const named = { ...daily, format: "{title} {air_date} [{quality}]" };
+  assert.deepEqual(nameChanges([anime, named], SHIPPED), {
+    rows: [{ was: anime, order: 2, changed: true }, { was: daily, order: 1, changed: true }],
+    count: 2,
+  });
+  const news = rule("news", "{title}");
+  assert.deepEqual(nameChanges([news, daily, anime], SHIPPED), { rows: [{ changed: true }, { was: daily, changed: false }, { was: anime, changed: false }], count: 1 }, "one added moves none");
+  assert.equal(nameChanges([anime], SHIPPED).count, 1, "one deleted");
+  assert.deepEqual(nameChanges([rule("news", daily.format), anime], SHIPPED).rows[0], { was: daily, changed: true }, "known by its name");
 });
 
 test("setup puts a daily or anime name into the rule for that Tag", () => {

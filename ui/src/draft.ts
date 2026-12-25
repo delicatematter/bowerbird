@@ -136,11 +136,11 @@ export function readLeft(read: SettingsDraft, sent: SettingsDraft): SettingsDraf
 /** Keys one control writes together: the Relay switch sets both. */
 const ONE_ROW: Record<string, string> = { "metadata.shows": "metadata.films" };
 
-/** How many rows the settings' edits mark: keys one control writes are one, and so is a Secret with the setting that names it. */
-export function settingChanges(settings: SettingsDraft, secrets: Record<string, string>): number {
+/** How many rows the settings' edits mark: keys one control writes are one, and so is a Secret with the setting that names it. `listed`: the rows of a setting that is a list of them. */
+export function settingChanges(settings: SettingsDraft, secrets: Record<string, string>, listed: Record<string, number> = {}): number {
   const rows = new Set(Object.keys(settings).map((key) => ONE_ROW[key] ?? key));
   const named = new Set(Object.values(settings));
-  return rows.size + Object.keys(secrets).filter((name) => !named.has(name)).length;
+  return [...rows].reduce((sum, key) => sum + (listed[key] ?? 1), 0) + Object.keys(secrets).filter((name) => !named.has(name)).length;
 }
 
 /**

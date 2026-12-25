@@ -3,13 +3,16 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::{
-    Hdr, LibraryPath, Modifier, Numbering, ParsedRelease, Part, Quality, Resolution, Source, Title,
-    words,
+    FileNumbering, Hdr, LibraryPath, Modifier, Numbering, ParsedRelease, Part, Quality, Resolution,
+    Source, Title, words,
 };
 
+use bowerbird_core::plugin::Parser as _;
 use bowerbird_core::title::without_year;
+use bowerbird_profiles::parser::ShowParser;
 use sha2::{Digest as _, Sha256};
 
+use crate::episode_matcher;
 use crate::folder_id;
 use crate::library_scan::Joined;
 use crate::name_format::{self, NameKind, NameValue, Part as Written, Piece, season_text};
@@ -47,39 +50,11 @@ pub fn placed_path(
     let Some(part) = parts.first() else {
         return Err(NamingError(format!("no Part of {} to name", title.name)));
     };
-    let format = read_format("a file's name", naming.file_format(title, parts))?;
-    let full = title_text(title, &format);
-    let numbers = episode_numbers(parts);
-    let crossed = format
-        .windows(2)
-        .any(|pair| pair == [Written::Text("x"), Written::Value(NameValue::Episode)]);
-    let joint = if crossed { "-x" } else { "-E" };
-    let episode_names = episode_names(parts);
-    let mut texts = file_texts(title, parts, parsed);
-    texts.insert(NameValue::Title, full.clone());
-    texts.insert(NameValue::Episode, all_numbers(&numbers, joint));
-    texts.insert(NameValue::EpisodeName, episode_names.clone());
-    let whole = filled(&format, &texts);
-    let empty = || NamingError(format!("{} gives an empty name", title.name));
-    let stem = if full.len() <= TITLE_BYTES && whole.len() <= STEM_BYTES {
-        tidy(&name(&format, &texts)).ok_or_else(empty)?
-    } else {
-        let mark = cut_mark(&whole);
-        let room = STEM_BYTES.saturating_sub(mark.len());
-        let left = |texts: &Texts| room.saturating_sub(filled(&format, texts).len());
-        texts.insert(NameValue::Title, String::new());
-        texts.insert(NameValue::Episode, first_numbers(&numbers, 0, joint));
-        texts.insert(NameValue::EpisodeName, String::new());
-        let title = clip(&full, left(&texts).min(TITLE_BYTES)).to_owned();
-        texts.insert(NameValue::Title, title);
-        texts.insert(NameValue::Episode, String::new());
-        let list = first_numbers(&numbers, left(&texts), joint);
-        texts.insert(NameValue::Episode, list);
-        let names = clip(&episode_names, left(&texts)).to_owned();
-        texts.insert(NameValue::EpisodeName, names);
-        let stem = tidy(clip(&name(&format, &texts), room)).ok_or_else(empty)?;
-        format!("{stem}{mark}")
-    };
+    let format = naming.file_format(title, parts, |format| {
+        file_stem(format, title, parts, parsed)
+            .is_ok_and(|stem| reads_absolutes(&stem, title, parts))
+    });
+    let stem = file_stem(format, title, parts, parsed)?;
     let file = format!("{stem}.{extension}");
     let folder = match existing {
         Some(ExistingFolder::Folder(folder)) if folder.as_str().is_empty() => {
@@ -96,6 +71,64 @@ pub fn placed_path(
         return Ok(LibraryPath::new(format!("{folder}/{season}/{file}")));
     }
     Ok(LibraryPath::new(format!("{folder}/{file}")))
+}
+
+/// Whether a scan finds `parts` by their absolute numbers in a file named `stem`: only of a show
+/// tagged `anime`, never a special, and never where a number in the title or an episode's name is
+/// read in their place.
+fn reads_absolutes(stem: &str, title: &Title, parts: &[&Part]) -> bool {
+    let season = parts.first().and_then(|part| part.season);
+    let read = episode_matcher::identify(
+        title.numbering(),
+        season,
+        &ShowParser.parse_file(&format!("{stem}.mkv")),
+    );
+    let own: Option<Vec<_>> = (parts.iter())
+        .map(|part| part.absolute.map(FileNumbering::Absolute))
+        .collect();
+    own.is_some_and(|own| read.is_ok_and(|read| read == own))
+}
+
+/// The name of a file by `format`, without its extension.
+fn file_stem(
+    format: &str,
+    title: &Title,
+    parts: &[&Part],
+    parsed: &ParsedRelease,
+) -> Result<String, NamingError> {
+    let format = read_format("a file's name", format)?;
+    let full = title_text(title, &format);
+    let numbers = episode_numbers(parts);
+    let crossed = format
+        .windows(2)
+        .any(|pair| pair == [Written::Text("x"), Written::Value(NameValue::Episode)]);
+    let joint = if crossed { "-x" } else { "-E" };
+    let episode_names = episode_names(parts);
+    let mut texts = file_texts(title, parts, parsed);
+    texts.insert(NameValue::Title, full.clone());
+    texts.insert(NameValue::Episode, all_numbers(&numbers, joint));
+    texts.insert(NameValue::EpisodeName, episode_names.clone());
+    let whole = filled(&format, &texts);
+    let empty = || NamingError(format!("{} gives an empty name", title.name));
+    if full.len() <= TITLE_BYTES && whole.len() <= STEM_BYTES {
+        tidy(&name(&format, &texts)).ok_or_else(empty)
+    } else {
+        let mark = cut_mark(&whole);
+        let room = STEM_BYTES.saturating_sub(mark.len());
+        let left = |texts: &Texts| room.saturating_sub(filled(&format, texts).len());
+        texts.insert(NameValue::Title, String::new());
+        texts.insert(NameValue::Episode, first_numbers(&numbers, 0, joint));
+        texts.insert(NameValue::EpisodeName, String::new());
+        let title = clip(&full, left(&texts).min(TITLE_BYTES)).to_owned();
+        texts.insert(NameValue::Title, title);
+        texts.insert(NameValue::Episode, String::new());
+        let list = first_numbers(&numbers, left(&texts), joint);
+        texts.insert(NameValue::Episode, list);
+        let names = clip(&episode_names, left(&texts)).to_owned();
+        texts.insert(NameValue::EpisodeName, names);
+        let stem = tidy(clip(&name(&format, &texts), room)).ok_or_else(empty)?;
+        Ok(format!("{stem}{mark}"))
+    }
 }
 
 /// The folder Bowerbird makes for a Title with none in the Media path, by its format, then the
@@ -432,11 +465,10 @@ fn tidy(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::FileNumbering;
     use bowerbird_core::id::{PartId, TitleId};
     use bowerbird_core::plugin::{DestinationPath, Parser, ReleaseDates};
     use bowerbird_core::{ExternalIds, Kind, Namesakes, PartState, Tag};
-    use bowerbird_profiles::parser::{FilmParser, ShowParser};
+    use bowerbird_profiles::parser::FilmParser;
 
     use super::*;
 
@@ -1361,6 +1393,109 @@ mod tests {
                         if (Some(at.season), Some(at.number)) == (first.season, first.number)),
                 "{case}: {read:?}"
             );
+        }
+    }
+
+    /// A name by the absolute number alone names the files a scan finds by it, and no other.
+    #[test]
+    fn an_absolute_number_alone_names_what_a_scan_finds_by_it() {
+        let [.., (anime, fifth, release)] = &samples();
+        let mut naming = NamingSettings::default();
+        naming.rules[1].format = "{title} - {absolute} - {episode_name} {quality}".to_owned();
+        // For any show, so that the show's Tag alone decides.
+        let mut any = naming.clone();
+        any.rules[1].conditions[0].values = vec!["fantasy".to_owned()];
+        let sixth = Part {
+            number: Some(6),
+            absolute: Some(6),
+            name: Some("The Hero of the Village".to_owned()),
+            ..fifth.clone()
+        };
+        let named = |name: &str| Part {
+            name: Some(name.to_owned()),
+            ..fifth.clone()
+        };
+        let later = Part {
+            season: Some(2),
+            number: Some(1),
+            absolute: Some(29),
+            ..fifth.clone()
+        };
+        let special = Part {
+            season: Some(0),
+            ..fifth.clone()
+        };
+        let uncounted = Part {
+            absolute: None,
+            ..fifth.clone()
+        };
+        let eighth = Part {
+            number: Some(8),
+            absolute: Some(8),
+            ..fifth.clone()
+        };
+        let called = |name: &str| Title {
+            name: name.to_owned(),
+            ..anime.clone()
+        };
+        let fantasy = Title {
+            tags: vec![Tag::new("fantasy").unwrap()],
+            ..anime.clone()
+        };
+        for (case, naming, title, parts, start) in [
+            ("one", &naming, anime, vec![fifth], Some("005")),
+            ("another season", &naming, anime, vec![&later], Some("029")),
+            (
+                "a run",
+                &naming,
+                anime,
+                vec![fifth, &sixth],
+                Some("005-006"),
+            ),
+            ("a gap", &naming, anime, vec![fifth, &eighth], None),
+            ("a special", &naming, anime, vec![&special], None),
+            ("no absolute number", &naming, anime, vec![&uncounted], None),
+            (
+                "a number in the title",
+                &naming,
+                &called("Mob Psycho 100"),
+                vec![fifth],
+                Some("005"),
+            ),
+            (
+                "a title that runs into it",
+                &naming,
+                &called("Steins Gate 0"),
+                vec![fifth],
+                None,
+            ),
+            (
+                "an episode's own number",
+                &naming,
+                anime,
+                vec![&named("Part 2")],
+                None,
+            ),
+            ("no `anime`", &any, &fantasy, vec![fifth], None),
+        ] {
+            let path = super::placed_path(naming, title, &parts, release, "mkv", None).unwrap();
+            let file = path.as_str().rsplit('/').next().unwrap();
+            match start {
+                Some(number) => {
+                    let start = format!("{} - {number} - ", safe(&title.name));
+                    assert!(file.starts_with(&start), "{case}: {file}");
+                    let read = crate::episode_matcher::identify(
+                        title.numbering(),
+                        parts[0].season,
+                        &ShowParser.parse_file(file),
+                    );
+                    let own: Vec<_> = (parts.iter().filter_map(|part| part.absolute))
+                        .map(FileNumbering::Absolute)
+                        .collect();
+                    assert_eq!(read, Ok(own), "{case}: {file}");
+                }
+                None => assert!(file.contains(" - S0"), "{case}: {file}"),
+            }
         }
     }
 

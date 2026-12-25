@@ -322,8 +322,8 @@ export function ImportStep(props: {
   /** Before their Titles come in, so each takes its Tags from the rules at once, and its folder the names. */
   const keepRules = async () => {
     const shown = Object.fromEntries(ARR_SOURCES.map(({ source }) => [source, shownFound(arr, state.found, source)])) as ImportCheckOutput;
-    const config = ruleSetsSave(arr, shown, sets);
-    const names = settings.status === "ready" ? namesSave(arr, shown, settings.value) : {};
+    const config = ruleSetsSave(arr, shown, sets, state.found);
+    const names = settings.status === "ready" ? namesSave(arr, shown, settings.value, state.found) : {};
     if (config.length > 0 || names.values || names.reset) await settle({ ...names, ...(config.length > 0 && { config, retag: true }) });
   };
   const apply = async (): Promise<boolean> => {
@@ -425,7 +425,7 @@ export function ImportStep(props: {
                 <TheirRules
                   app={name}
                   found={held}
-                  ticked={(rule) => ruleTicked(arr, sets, source, rule)}
+                  ticked={(rule) => ruleTicked(arr, sets, source, rule, state.found)}
                   onTick={(rule, on) => onArr({ ...arr, rules: { ...arr.rules, [source]: { ...arr.rules?.[source], [rule]: on } } })}
                 />
               )}
@@ -434,7 +434,7 @@ export function ImportStep(props: {
                   app={name}
                   names={held.names}
                   instead={(one) => usedInstead(settings.value, one)}
-                  ticked={(one) => nameTicked(arr, settings.value, source, one)}
+                  ticked={(one) => nameTicked(arr, settings.value, source, one, state.found)}
                   can={(one) => canTickName(settings.value, one)}
                   onTick={(one, on) => onArr({ ...arr, names: { ...arr.names, [source]: { ...arr.names?.[source], [one]: on } } })}
                 />

@@ -94,8 +94,8 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
             {change === "remove" && addedAndRemoved(edited).map((tag) => <FieldError key={tag}>{`This rule also adds ${tag}`}</FieldError>)}
           </div>
         ))}
-        <ButtonSecondary label="Add Tag change" disabled={left.length === 0} onClick={() => setShown([...shown, left[0]])}>
-          Add
+        <ButtonSecondary disabled={left.length === 0} onClick={() => setShown([...shown, left[0]])}>
+          Add Tag change
         </ButtonSecondary>
         {unplaced.map((error) => (
           <FieldError key={error.field}>{error.message}</FieldError>
@@ -118,10 +118,10 @@ export function Conditions(props: { match?: TagRule["match"]; conditions: TagCon
     <>
       <Segmented label="How conditions combine" radio>
         <Segment on={match !== "any"} onClick={() => onChange({ match: "all" })}>
-          All of
+          All conditions
         </Segment>
         <Segment on={match === "any"} onClick={() => onChange({ match: "any" })}>
-          Any of
+          Any condition
         </Segment>
       </Segmented>
       {conditions.map((condition, at) => (
@@ -141,8 +141,8 @@ export function Conditions(props: { match?: TagRule["match"]; conditions: TagCon
           ))}
         </div>
       ))}
-      <ButtonSecondary label="Add condition" onClick={() => onChange({ conditions: [...conditions, { fact: only ?? "", test: "is", values: [] }] })}>
-        Add
+      <ButtonSecondary onClick={() => onChange({ conditions: [...conditions, { fact: only ?? "", test: "is", values: [] }] })}>
+        Add condition
       </ButtonSecondary>
     </>
   );
@@ -200,7 +200,7 @@ function useMatches(rule: TagRule, whole: boolean): Matched {
 function Values({ condition, onChange }: { condition: TagCondition; onChange: (values: string[]) => void }) {
   const { fact, test, values } = condition;
   const info = factInfo(fact);
-  if (info?.words) return <WordChips values={values} words={Object.fromEntries(info.words.map((word) => [word, valueWord(fact, word)]))} add="Add value" or onChange={onChange} />;
+  if (info?.words) return <WordChips values={values} words={Object.fromEntries(info.words.map((word) => [word, valueWord(fact, word)]))} add={`Add ${info.word}`} or onChange={onChange} />;
   const one = takesOne(test);
   return <ValueChips fact={fact} values={values} full={one && values.length > 0} onChange={onChange} />;
 }
@@ -264,7 +264,9 @@ function WordChips({ values, words, add, or, onChange }: { values: string[]; wor
 function ValueChips({ fact, values, full, onChange }: { fact: string; values: string[]; full: boolean; onChange: (values: string[]) => void }) {
   const [typed, setTyped] = useState("");
   const list = useId();
-  const number = factInfo(fact)?.holds === "number";
+  const info = factInfo(fact);
+  const number = info?.holds === "number";
+  const label = `Add ${info?.word ?? "value"}`;
   const mediaPaths = useMediaPaths();
   const known = offered(fact, mediaPaths.status === "ready" ? mediaPaths.value.tags : []);
   const add = () => {
@@ -278,8 +280,8 @@ function ValueChips({ fact, values, full, onChange }: { fact: string; values: st
         <div className="toolbar">
           <input
             type="text"
-            aria-label="Add value"
-            placeholder={number ? "Add" : "Add value"}
+            aria-label={label}
+            placeholder={number ? "Add" : label}
             inputMode={number ? "decimal" : undefined}
             list={known.length > 0 ? list : undefined}
             value={typed}

@@ -2,6 +2,7 @@
 // setting and rule, and what setup brings in of Radarr's and Sonarr's.
 // node --test runs this file, and node needs the extension on a runtime import.
 import { same } from "./draft.ts";
+import { ruleChanges } from "./rule-changes.ts";
 import type { Arr } from "./setup-arr";
 import type { TagCondition } from "./tag-rules";
 import type { ImportCheckOutput, Kind, SettingsGetOutput, SettingsSaveInput, SourceName } from "./types";
@@ -128,6 +129,10 @@ export function ruleMoved(rules: NameRule[], at: number, by: -1 | 1): NameRule[]
   return next;
 }
 
+/** What an edit changes in `rules`: one is known by whose files it names, or by its name. */
+export const nameChanges = (rules: NameRule[], from: NameRule[]) =>
+  ruleChanges(rules, from, [same, (a, b) => same({ ...a, format: "" }, { ...b, format: "" }), (a, b) => a.kind === b.kind && a.format === b.format]);
+
 /** What a rule needs before the server is asked. */
 export const isWholeName = ({ conditions, format }: NameRule) => conditions.length > 0 && conditions.every((one) => one.values.length > 0) && format.trim() !== "";
 
@@ -167,14 +172,16 @@ export function usedInstead(settings: Shown, one: SourceName): string {
 /** Whether one of an app's names can be ticked: it can be written here, and no environment variable pins the setting. */
 export const canTickName = ({ origins }: Shown, one: SourceName): boolean => !!one.format && !origins[key(one)]?.startsWith("environment ");
 
-/** Whether one of an app's names comes in: as ticked, else unless a person set another here. */
-export function nameTicked({ names }: Pick<Arr, "names">, settings: Shown, source: Source, one: SourceName): boolean {
-  if (!canTickName(settings, one)) return !!one.format && now(settings, one) === one.format;
-  return names?.[source]?.[one.name] ?? (!settings.origins[key(one)] || now(settings, one) === one.format);
+/** Whether one of an app's names comes in: as ticked, else as it is here once a person set it or an import before (`read`) offered it, else yes. */
+export function nameTicked({ names }: Pick<Arr, "names">, settings: Shown, source: Source, one: SourceName, read?: Arr["found"] | null): boolean {
+  const is = !!one.format && now(settings, one) === one.format;
+  if (!canTickName(settings, one)) return is;
+  const settled = !!settings.origins[key(one)] || !!read?.[source]?.names?.some(({ name }) => name === one.name);
+  return names?.[source]?.[one.name] ?? (is || !settled);
 }
 
 /** The settings an import saves for the names: a ticked one is set, and one unticked again goes back to its default. */
-export function namesSave(arr: Pick<Arr, "names">, found: ImportCheckOutput | null | undefined, settings: Shown): Pick<SettingsSaveInput, "values" | "reset"> {
+export function namesSave(arr: Pick<Arr, "names">, found: ImportCheckOutput | null | undefined, settings: Shown, read?: Arr["found"] | null): Pick<SettingsSaveInput, "values" | "reset"> {
   const values: Record<string, unknown> = {};
   const reset: string[] = [];
   const shipped = rulesShipped(settings);
@@ -184,7 +191,7 @@ export function namesSave(arr: Pick<Arr, "names">, found: ImportCheckOutput | nu
       if (!one.format || !canTickName(settings, one)) continue;
       const is = now(settings, one) === one.format;
       const tag = TAG_OF[one.name];
-      const ticked = nameTicked(arr, settings, source, one);
+      const ticked = nameTicked(arr, settings, source, one, read);
       if (tag) {
         const format = ticked ? one.format : is ? formatOf(shipped, tag) : undefined;
         if (format !== undefined) rules = named(rules, tag, format);

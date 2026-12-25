@@ -50,20 +50,22 @@ export function arrInput({ given, found, folders, profiles }: Arr, usual: string
 
 const APP_NAME: Record<Source, string> = { radarr: "Radarr", sonarr: "Sonarr" };
 
-/** Whether one of an app's Tag rules comes in: as ticked, else as an earlier import left it, else yes. */
-export function ruleTicked({ rules }: Pick<Arr, "rules">, sets: SetOf[], source: Source, { rule, left_out }: SourceTagRule): boolean {
+/** Whether one of an app's Tag rules comes in: as ticked, else as an earlier import (`read`) left it, else yes. */
+export function ruleTicked({ rules }: Pick<Arr, "rules">, sets: SetOf[], source: Source, { rule, left_out }: SourceTagRule, read?: Arr["found"] | null): boolean {
   if (left_out) return false;
-  const held = sets.find((one) => one.id === source);
-  return rules?.[source]?.[rule.name] ?? (!held || (held.set.rules ?? []).some(({ name }) => name === rule.name));
+  const held = sets.find((one) => one.id === source)?.set.rules;
+  // With every rule left out there is no set.
+  const settled = held !== undefined || !!read?.[source]?.tag_rules?.some((one) => one.rule.name === rule.name);
+  return rules?.[source]?.[rule.name] ?? (!settled || !!held?.some(({ name }) => name === rule.name));
 }
 
 /** The rule sets an import saves, one for each app: the ticked rules are added, the unticked ones go, and what a person changed since stays. */
-export function ruleSetsSave(arr: Pick<Arr, "rules">, found: Arr["found"] | null, sets: SetOf[]): ConfigItemSave[] {
+export function ruleSetsSave(arr: Pick<Arr, "rules">, found: Arr["found"] | null, sets: SetOf[], read?: Arr["found"] | null): ConfigItemSave[] {
   return SOURCES.flatMap((source) => {
     const theirs = found?.[source]?.tag_rules ?? [];
     const held = sets.find((one) => one.id === source)?.set;
     const before = held?.rules ?? [];
-    const ticked = theirs.filter((one) => ruleTicked(arr, sets, source, one));
+    const ticked = theirs.filter((one) => ruleTicked(arr, sets, source, one, read));
     const gone = theirs.filter((one) => !one.left_out && !ticked.includes(one));
     const kept = before.filter(({ name }) => !gone.some(({ rule }) => rule.name === name));
     const added = ticked.filter(({ rule }) => !before.some(({ name }) => name === rule.name)).map(({ rule }) => rule);

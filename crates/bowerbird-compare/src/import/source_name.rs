@@ -433,6 +433,12 @@ mod tests {
                 "{title} - S{season}E{episode} - {absolute} - {episode_name}",
                 vec![],
             ),
+            (
+                Name::AnimeEpisodeFile,
+                "[{Release Group}] {Series Title} - {absolute:000} - {Episode Title}",
+                "[{group}] {title} - {absolute} - {episode_name}",
+                vec![],
+            ),
         ] {
             let read = brought(kind, theirs).unwrap();
             assert_eq!(read.format.as_deref(), Some(format), "{theirs}");
@@ -453,7 +459,7 @@ mod tests {
             ),
             (
                 Name::AnimeEpisodeFile,
-                "{Series Title} - {absolute:000}",
+                "{Series Title} {absolute:000}",
                 Why::NoEpisode,
             ),
             (Name::SeasonFolder, "Staffel {season:00}", Why::NoSeason),

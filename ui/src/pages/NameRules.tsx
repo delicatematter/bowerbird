@@ -2,17 +2,19 @@
 import { useEffect, useId, useState } from "react";
 import { BinButton } from "../bin";
 import { ButtonPrimary, ButtonSecondary } from "../button";
+import { Changed } from "../changed";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, KindMark, KindTag, toOperationError } from "../common";
-import { kindWord } from "../words";
+import { kindWord, REQUIRED } from "../words";
 import { same } from "../draft";
 import { originMark } from "../field-marks";
 import { FieldError, StateMarks, errorLookup, useDraft } from "../fields";
 import { Dialog } from "../form";
+import { useRefusal } from "../form-hold";
 import { Help } from "../help";
 import { ResetIconButton } from "../icons";
 import { MoveArrows, type Moved } from "../move-arrows";
-import { fileName, isWholeName, NAME_RULES, nameExample, ruleExample, ruleMoved, type NameRule } from "../naming";
+import { fileName, isWholeName, NAME_RULES, nameChanges, nameExample, ruleExample, ruleMoved, type NameRule } from "../naming";
 import { ListHead } from "../page-head";
 import { Segment, Segmented } from "../segmented";
 import { refusedFields, saveSettings } from "../settings-save";
@@ -41,6 +43,7 @@ export function NameRules() {
   const read = (name: string) => draft.settings[`naming.${name}`] ?? stored[name];
   const was = stored.rules as NameRule[];
   const rules = read("rules") as NameRule[];
+  const marks = nameChanges(rules, was).rows;
   const setRules = (next: NameRule[]) => draft.setSetting(NAME_RULES, next, was);
   const pinned = (key: string) => fieldAt(fields, key)?.pinned != null;
   const pin = (key: string, name: string) => {
@@ -53,7 +56,7 @@ export function NameRules() {
     const next = ruleMoved(rules, at, by);
     return next && (() => (setRules(next), setMoving((last) => ({ at: at + by, by, n: (last?.n ?? 0) + 1 }))));
   };
-  const refusals = (key: string) => [errors.errorOf(key), ...errors.errorsUnder(key).map((error) => error.message)].filter((message) => message !== undefined);
+  const refusals = (key: string) => [errors.errorOf(key), ...errors.errorsUnder(key).filter(({ field }) => !ofConditions(field)).map((error) => error.message)].filter((message) => message !== undefined);
   const others = (["show", "film"] as const).map((kind) => ({ kind, key: `naming.${fileName(kind)}`, format: String(read(fileName(kind))) }));
   const rest = (kind: Kind) => `Every ${rules.some((rule) => rule.kind === kind) ? "other " : ""}${kind}`;
   return (
@@ -84,19 +87,31 @@ export function NameRules() {
         <tbody>
           {rules.map((rule, at) => {
             const refused = refusals(`${NAME_RULES}.${at}`);
-            const name = `${rule.kind} name ${at + 1}`;
+            const refusedIf = errors.errorsUnder(`${NAME_RULES}.${at}`).filter(({ field }) => ofConditions(field));
+            const name = ruleName(rule, at);
+            const { was: before, order, changed } = marks[at];
+            const whose = (rule: NameRule) => (
+              <span className="rule-lines">
+                <KindTag kind={rule.kind} />
+                <RuleIf rule={{ name, ...rule }} />
+              </span>
+            );
             return (
-              <TableRow key={at} rowStyle={refused.length > 0 ? "invalid" : same(rule, was[at]) ? "plain" : "changed"} opens={pinned(NAME_RULES) ? undefined : () => setOpen({ at })}>
+              <TableRow key={at} rowStyle={refused.length + refusedIf.length > 0 ? "invalid" : changed ? "changed" : "plain"} opens={pinned(NAME_RULES) ? undefined : () => setOpen({ at })}>
                 <td className="figure" data-label="Order">
-                  {at + 1}
+                  <Changed on={!before || order !== undefined} was={order}>
+                    {at + 1}
+                  </Changed>
                 </td>
                 <td data-label="If">
-                  <span className="rule-lines">
-                    <KindTag kind={rule.kind} />
-                    <RuleIf rule={{ name, ...rule }} />
-                  </span>
+                  <Changed lines on={!before || !same({ ...rule, format: "" }, { ...before, format: "" })} was={before && whose(before)}>
+                    {whose(rule)}
+                  </Changed>
+                  {refusedIf.map(({ field, message }) => (
+                    <FieldError key={field}>{message}</FieldError>
+                  ))}
                 </td>
-                <Named format={rule.format} example={ruleExample(rule)} refused={refused} />
+                <Named changed={before?.format !== rule.format} was={before?.format} format={rule.format} example={ruleExample(rule)} refused={refused} />
                 <td className="row-actions">
                   {pinned(NAME_RULES) ? (
                     pin(NAME_RULES, name)
@@ -124,7 +139,7 @@ export function NameRules() {
                     {rest(kind)}
                   </span>
                 </td>
-                <Named format={format} example={nameExample(fileName(kind), format)} refused={refused} />
+                <Named changed={key in draft.settings} was={String(stored[fileName(kind)])} format={format} example={nameExample(fileName(kind), format)} refused={refused} />
                 <td className="row-actions">
                   {pinned(key) ? (
                     pin(key, rest(kind))
@@ -154,7 +169,7 @@ export function NameRules() {
           />
         ) : (
           <NameDialog
-            label={open.at === undefined ? "Add name" : "Edit name"}
+            label={open.at === undefined ? "Add name" : `Edit ${ruleName(rules[open.at], open.at)}`}
             start={rules[open.at ?? -1] ?? { ...NEW_RULE, format: String(read("episode_file")) }}
             formats={{ film: String(read("film_file")), show: String(read("episode_file")) }}
             values={(rule) => ({ [NAME_RULES]: [rule] })}
@@ -169,10 +184,16 @@ export function NameRules() {
   );
 }
 
-function Named({ format, example, refused }: { format: string; example?: string; refused: string[] }) {
+const ruleName = ({ kind }: NameRule, at: number) => `${kind} name ${at + 1}`;
+
+const ofConditions = (field: string) => /\.conditions\b/.test(field);
+
+function Named({ changed, was, format, example, refused }: { changed: boolean; was?: string; format: string; example?: string; refused: string[] }) {
   return (
     <td data-label="Name">
-      <code>{format}</code>
+      <Changed lines on={changed} was={was && <code>{was}</code>}>
+        <code>{format}</code>
+      </Changed>
       {refused.length > 0 ? refused.map((message) => <FieldError key={message}>{message}</FieldError>) : example !== undefined && <span className="cell-note">{example}</span>}
     </td>
   );
@@ -198,7 +219,9 @@ function NameDialog({ label, start, formats, shipped, values, onDone, onClose }:
   const whole = formats ? isWholeName(rule) : rule.format.trim() !== "";
   const { refused, error } = useRefused(values(rule), whole);
   const described = useId();
-  const said = refused.filter(({ field }) => !field.includes(".conditions"));
+  const said = refused.filter(({ field }) => !ofConditions(field));
+  const [missing, leave] = useRefusal(rule.format.trim() === "" ? REQUIRED : undefined, rule.format);
+  const reasons = missing ? [missing] : said.map(({ message }) => message);
   const example = ruleExample(rule);
   return (
     <Dialog
@@ -227,10 +250,10 @@ function NameDialog({ label, start, formats, shipped, values, onDone, onClose }:
       )}
       <Part word="Name">
         <div className="field-value">
-          <input type="text" className="text-long" aria-label="Name" aria-describedby={described} spellCheck={false} autoFocus={!formats} aria-invalid={said.length > 0 || undefined} value={rule.format} onChange={(event) => edit({ format: event.target.value })} />
+          <input type="text" className="text-long" aria-label="Name" aria-describedby={described} spellCheck={false} autoFocus={!formats} aria-invalid={reasons.length > 0 || undefined} value={rule.format} onBlur={leave} onChange={(event) => edit({ format: event.target.value })} />
           {shipped !== undefined && <ResetIconButton disabled={rule.format === shipped} onClick={() => edit({ format: shipped })} />}
           <Help text={nameTip(`naming.${fileName(rule.kind)}`)} about="Name" id={described} />
-          {said.length > 0 ? said.map(({ field, message }) => <FieldError key={field}>{message}</FieldError>) : example !== undefined && <span className="field-example">{example}</span>}
+          {reasons.length > 0 ? reasons.map((message) => <FieldError key={message}>{message}</FieldError>) : example !== undefined && <span className="field-example">{example}</span>}
         </div>
         {error && <ErrorBox error={error} />}
       </Part>

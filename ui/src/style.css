@@ -432,6 +432,12 @@ td > input:is(.text-long, [type="password"]),
   color: var(--bad);
 }
 
+/* Changed (changed.tsx): its quiet words, kinds and Tags are marked too. */
+.changed-cell,
+.changed-cell :is(.tone-info, .kind, .kind-mark, .tag) {
+  color: var(--pending);
+}
+
 /* ---- Controls */
 
 /* Face and size come from `.type-control`. */

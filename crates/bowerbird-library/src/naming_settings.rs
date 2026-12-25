@@ -68,8 +68,9 @@ pub struct NameRule {
     pub conditions: Vec<TagCondition>,
     /// The file's name, as in `film_file` or `episode_file`.
     ///
-    /// A show's can hold `{air_date}` in place of the season and episode. A special, an episode
-    /// without a date and a file of several episodes then take the next name that fits.
+    /// A show's can hold `{air_date}`, or for shows tagged `anime` ` - {absolute}`, in place of the
+    /// season and episode. A file a scan would not find by it, such as a special, takes the next
+    /// name that fits.
     #[schemars(example = "{title} - {air_date} - {episode_name} {quality}")]
     pub format: String,
 }
@@ -102,10 +103,10 @@ impl NameRule {
     }
 
     /// Whether it names a file of `title` that holds `parts`: an air date finds one episode, never
-    /// a special.
-    fn names(&self, title: &Title, parts: &[&Part]) -> bool {
-        let by_date = || {
-            name_format::parts(&self.format).is_some_and(|format| name_format::by_air_date(&format))
+    /// a special, and an absolute number only where the name `reads_back`.
+    fn names(&self, title: &Title, parts: &[&Part], reads_back: impl Fn(&str) -> bool) -> bool {
+        let is = |by: fn(&[name_format::Part<'_>]) -> bool| {
+            name_format::parts(&self.format).is_some_and(|format| by(&format))
         };
         let dated = || match parts {
             [part] => part.season != Some(0) && part.release_dates.air.is_some(),
@@ -113,7 +114,8 @@ impl NameRule {
         };
         self.kind == title.kind
             && (self.combine).holds_by_tags(&self.conditions, title.kind, &title.tags)
-            && (!by_date() || dated())
+            && (!is(name_format::by_air_date) || dated())
+            && (!is(name_format::by_absolute) || reads_back(&self.format))
     }
 
     fn validate(&self, at: &str) -> Vec<ValidationError> {
@@ -134,7 +136,7 @@ impl NameRule {
             let says = match fault {
                 NameFault::NoEpisode => {
                     "it needs `S{season}E{episode}`, `{season_short}x{episode}` or `{air_date}`, \
-                     with spaces, dots or dashes around it"
+                     with spaces, dots or dashes around it, or ` - {absolute}`"
                 }
                 fault => refusal(self.file(), fault),
             };
@@ -169,14 +171,20 @@ impl Default for NamingSettings {
 
 impl NamingSettings {
     /// The format of a file of `title` that holds `parts`: the first rule's that names it.
-    pub(crate) fn file_format(&self, title: &Title, parts: &[&Part]) -> &str {
+    /// `reads_back` says whether a scan finds `parts` by their absolute numbers in a format's name.
+    pub(crate) fn file_format(
+        &self,
+        title: &Title,
+        parts: &[&Part],
+        reads_back: impl Fn(&str) -> bool,
+    ) -> &str {
         // A show's video in no season is named as a film.
         let file = match parts.first().and_then(|part| part.season) {
             Some(_) => NameKind::EpisodeFile,
             None => NameKind::FilmFile,
         };
         (self.rules.iter())
-            .find(|rule| rule.file() == file && rule.names(title, parts))
+            .find(|rule| rule.file() == file && rule.names(title, parts, &reads_back))
             .map_or_else(|| self.format(file), |rule| &rule.format)
     }
 
@@ -270,6 +278,20 @@ mod tests {
                 Some("format"),
             ),
             (named(Kind::Show, "{title}{air_date}"), Some("format")),
+            (
+                named(Kind::Show, "{title} - {absolute} - {episode_name}"),
+                None,
+            ),
+            (named(Kind::Show, "{title} - [{absolute}]"), None),
+            (named(Kind::Show, "{title} {absolute}"), Some("format")),
+            (
+                named(Kind::Show, "{title} - {absolute}{quality}"),
+                Some("format"),
+            ),
+            (
+                named(Kind::Show, "{title} - S{season} - {absolute}"),
+                Some("format"),
+            ),
             (named(Kind::Film, "{title} - {air_date}"), Some("format")),
         ] {
             let naming = NamingSettings {
