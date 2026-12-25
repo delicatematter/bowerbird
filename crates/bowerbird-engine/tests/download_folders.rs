@@ -27,7 +27,8 @@ fn rig() -> Rig {
         plugins.indexers = common::indexers(vec![("tracker", tracker)]);
     })
 }
-/// `films`, the default, names no download folder; `kids` and `vault` have their own.
+
+/// `films` is the default.
 pub(crate) fn own_folders() -> World {
     let mut world = World::with_media_paths(|dir| {
         (["films", "kids", "vault"].into_iter())
@@ -38,7 +39,7 @@ pub(crate) fn own_folders() -> World {
         "media_paths": [
             {"id": "kids", "path": world.path("kids"), "download_folder": world.path("on-kids"),
              "films": true, "tags": [["kids"]]},
-            {"id": "films", "path": world.path("films"), "download_folder": "",
+            {"id": "films", "path": world.path("films"), "download_folder": world.path("on-films"),
              "films": true, "shows": true},
             {"id": "vault", "path": world.path("vault"), "download_folder": world.path("on-vault")},
         ],
@@ -54,16 +55,12 @@ pub(crate) fn own_folders() -> World {
 async fn a_download_is_saved_in_the_folder_of_its_titles_media_path() {
     let rig = rig();
     for (at, (case, set, folder)) in [
-        ("the default, with none of its own", json!({}), None),
-        (
-            "a rule",
-            json!({"tags": {"kids": "classifier"}}),
-            Some("on-kids"),
-        ),
+        ("the default", json!({}), "on-films"),
+        ("a rule", json!({"tags": {"kids": "classifier"}}), "on-kids"),
         (
             "a pick",
             json!({"picked_media_path_id": "vault"}),
-            Some("on-vault"),
+            "on-vault",
         ),
     ]
     .into_iter()
@@ -83,8 +80,11 @@ async fn a_download_is_saved_in_the_folder_of_its_titles_media_path() {
             .unwrap();
         rig.engine.search(want.id.clone()).await.unwrap();
         rig.engine.tick().await.unwrap();
-        let folder = folder.map(|folder| rig.path(folder));
-        assert_eq!(rig.client.added_to().get(at), Some(&folder), "{case}");
+        assert_eq!(
+            rig.client.added_to().get(at),
+            Some(&rig.path(folder)),
+            "{case}"
+        );
     }
 }
 
@@ -141,15 +141,15 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
     let kids = json!(["kids"]);
     let none = json!([]);
     for (at, (case, tags, removed, media_path, folder)) in [
-        ("a Tag added", &kids, &none, "kids", Some("on-kids")),
-        ("the Classifier's taken off", &none, &kids, "films", None),
+        ("a Tag added", &kids, &none, "kids", "on-kids"),
         (
-            "a Tag saved at the fetch",
+            "the Classifier's taken off",
             &none,
-            &none,
+            &kids,
             "films",
-            Some("on-kids"),
+            "on-films",
         ),
+        ("a Tag saved at the fetch", &none, &none, "films", "on-kids"),
     ]
     .into_iter()
     .enumerate()
@@ -182,72 +182,79 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
         for _ in 0..3 {
             rig.pace(at_minute).await;
         }
-        let folder = folder.map(|folder| rig.path(folder));
-        assert_eq!(rig.client.added_to().get(at), Some(&folder), "{case}");
+        assert_eq!(
+            rig.client.added_to().get(at),
+            Some(&rig.path(folder)),
+            "{case}"
+        );
     }
 }
 
-/// A download folder no path mapping gives the client holds back only the Titles that go there:
-/// their files are not fetched, and one Warning says why until it is mapped.
+/// Titles whose Media path has no download folder, or one no path mapping gives the client, are
+/// held back alone: their files are not fetched, and one Warning says why until that is fixed.
 #[tokio::test]
-async fn an_unmapped_download_folder_holds_back_only_its_own_titles() {
-    let names = FILMS.map(|(name, year)| format!("{name}.{year}.1080p.WEB-DL-GROUP"));
-    let tracker =
-        FakeFeed::finding((names.iter().map(|name| release_from("tracker", name))).collect());
-    let rig = Rig::with(own_folders(), hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
-    });
-    rig.client.unmap(Some(rig.path("on-kids")));
-    for (at, tags) in [json!({"kids": "classifier"}), json!({})]
-        .into_iter()
-        .enumerate()
-    {
-        let (name, year) = FILMS[at];
-        let (want, _) = rig
-            .matched_film(name, year, "hd", PartState::Missing, None)
-            .await;
-        let title_id = want.title.id.clone();
-        rig.store
-            .call(move |c| {
-                let sql =
-                    "UPDATE title SET body = json_set(body, '$.tags', json(?2)) WHERE id = ?1";
-                Ok(c.execute(sql, (&title_id, tags.to_string()))?)
-            })
-            .await
-            .unwrap();
-        rig.engine.search(want.id.clone()).await.unwrap();
-        rig.engine.tick().await.unwrap();
-    }
-    let start = now();
-    let mut warnings = Vec::new();
-    for minute in 0..15 {
-        rig.engine.tick_at(start + minute * 60).await.unwrap();
+async fn a_title_with_no_folder_to_download_into_waits_and_the_others_go_on() {
+    for no_folder in [false, true] {
+        let names = FILMS.map(|(name, year)| format!("{name}.{year}.1080p.WEB-DL-GROUP"));
+        let tracker =
+            FakeFeed::finding((names.iter().map(|name| release_from("tracker", name))).collect());
+        let mut world = own_folders();
+        let fixed = world.library_config.config().borrow().clone();
+        let mut broken = (*fixed).clone();
+        if no_folder {
+            for library in broken.values_mut() {
+                library.media_paths[0].download_folder = None;
+            }
+        }
+        let saved = tokio::sync::watch::Sender::new(Arc::new(broken));
+        world.library_config = LibraryConfig::new(saved.subscribe());
+        let rig = Rig::with(world, hd(), |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        });
+        if !no_folder {
+            rig.client.unmap(Some(rig.path("on-kids")));
+        }
+        for (at, tags) in [json!({"kids": "classifier"}), json!({})]
+            .into_iter()
+            .enumerate()
+        {
+            let (name, year) = FILMS[at];
+            let (want, _) = rig
+                .matched_film(name, year, "hd", PartState::Missing, None)
+                .await;
+            let title_id = want.title.id.clone();
+            rig.store
+                .call(move |c| {
+                    let sql =
+                        "UPDATE title SET body = json_set(body, '$.tags', json(?2)) WHERE id = ?1";
+                    Ok(c.execute(sql, (&title_id, tags.to_string()))?)
+                })
+                .await
+                .unwrap();
+            rig.engine.search(want.id.clone()).await.unwrap();
+            rig.engine.tick().await.unwrap();
+        }
+        let start = now();
+        let mut warnings = Vec::new();
+        for minute in 0..15 {
+            rig.engine.tick_at(start + minute * 60).await.unwrap();
+            let open = rig.open_warnings(WarningKind::ClientUnavailable).await;
+            warnings.extend(open.into_iter().map(|warning| warning.id));
+        }
+        let case = format!("no folder: {no_folder}");
+        assert_eq!(*tracker.fetched.lock().unwrap(), names[1..2], "{case}");
+        assert_eq!(rig.client.added_to(), [rig.path("on-films")], "{case}");
+        assert_eq!(warnings.len(), 15, "{case}");
+        warnings.dedup();
+        assert_eq!(warnings.len(), 1, "{case}");
+
+        rig.client.unmap(None);
+        saved.send_replace(fixed);
+        rig.engine.tick_at(start + 20 * 60).await.unwrap();
+        let added = [rig.path("on-films"), rig.path("on-kids")];
+        assert_eq!(rig.client.added_to(), added, "{case}");
         let open = rig.open_warnings(WarningKind::ClientUnavailable).await;
-        warnings.extend(open.into_iter().map(|warning| warning.id));
-    }
-    assert_eq!(*tracker.fetched.lock().unwrap(), names[1..2]);
-    assert_eq!(rig.client.added_to(), [None]);
-    assert_eq!(warnings.len(), 15);
-    warnings.dedup();
-    assert_eq!(warnings.len(), 1);
-
-    rig.client.unmap(None);
-    rig.engine.tick_at(start + 20 * 60).await.unwrap();
-    assert_eq!(rig.client.added_to(), [None, Some(rig.path("on-kids"))]);
-    let open = rig.open_warnings(WarningKind::ClientUnavailable).await;
-    assert_eq!(open.len(), 0);
-}
-
-/// Where a Media path's downloads are, the client's default included.
-#[tokio::test]
-async fn a_media_path_with_no_folder_of_its_own_has_the_clients_default() {
-    let rig = rig();
-    rig.client.set_save_path(rig.path("default"));
-    let library = rig.library_config.library().unwrap();
-    for (id, folder) in [("kids", "on-kids"), ("films", "default")] {
-        let media_path = library.media_paths.iter().find(|one| one.id.as_str() == id);
-        let found = rig.engine.download_folder_of(media_path.unwrap()).await;
-        assert_eq!(found.unwrap(), Some(rig.path(folder)), "{id}");
+        assert_eq!(open.len(), 0, "{case}");
     }
 }
 

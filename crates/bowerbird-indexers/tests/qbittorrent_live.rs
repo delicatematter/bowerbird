@@ -141,13 +141,14 @@ fn release() -> Release {
 }
 
 async fn add(client: &Qbittorrent, torrent: &[u8]) -> Result<ClientDownloadId, String> {
-    add_to(client, torrent, None).await
+    let folder = client.default_folder().await.unwrap().unwrap();
+    add_to(client, torrent, &folder).await
 }
 
 async fn add_to(
     client: &Qbittorrent,
     torrent: &[u8],
-    folder: Option<&Path>,
+    folder: &Path,
 ) -> Result<ClientDownloadId, String> {
     let started = Instant::now();
     let added = client
@@ -309,7 +310,7 @@ async fn a_download_goes_to_the_folder_it_names_at_a_real_qbittorrent() {
     let here = live.here.join("own");
     std::fs::create_dir_all(&here).unwrap();
     std::fs::write(here.join(&name), &data).unwrap();
-    let id = add_to(&client, &torrent(&name, &data, false), Some(&here))
+    let id = add_to(&client, &torrent(&name, &data, false), &here)
         .await
         .unwrap();
     // Complete only where its data is.

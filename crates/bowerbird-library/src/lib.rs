@@ -57,8 +57,8 @@ pub use operations::{
     TitleListTagsOutput, register,
 };
 pub use own_folders::{
-    DEFAULT_FOLDER, Overlap, OwnFolders, download_folder_of, media_path_in_the_way,
-    save_path_in_the_way, save_path_overlaps, save_path_refusal, save_path_warning,
+    Overlap, OwnFolders, download_folder_of, media_path_in_the_way, save_path_in_the_way,
+    save_path_overlaps, save_path_refusal, save_path_warning,
 };
 pub use scan_refusal::{
     CHECK_MOUNTED, ScanRefusal, ScanRefusalCause, absent_by_refusal, refuse_absent,

@@ -27,7 +27,7 @@ export function MediaPathsStep(props: Props) {
   const library = useLibraryConfig();
   const downloads = useDownloadFolders();
   const next = useStepNext(props.onNext);
-  if (library.status === "ready" && downloads.known) return <Paths {...props} downloads={downloads.folders} asked={downloads.asked} saved={library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item} />;
+  if (library.status === "ready" && downloads.known) return <Paths {...props} downloads={downloads.folders} saved={library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item} />;
   return (
     <>
       <PageHead title="Media paths" />
@@ -38,7 +38,7 @@ export function MediaPathsStep(props: Props) {
 }
 
 /** What is filled in is saved by Next, and so is each change to it. With nothing filled in, each change saves at once, as in Settings. */
-function Paths({ arr, saved, downloads, asked, onSaved, onNext, onRemoved, skip }: Props & { saved: unknown; downloads?: DownloadFolderListOutput; /** A download client is set. */ asked: boolean }) {
+function Paths({ arr, saved, downloads, onSaved, onNext, onRemoved, skip }: Props & { saved: unknown; downloads?: DownloadFolderListOutput }) {
   const kept = (saved ?? {}) as Record<string, unknown>;
   const { item: filledIn, roots, filled } = libraryFilled(arr, kept, downloads);
   const [edited, setEdited] = useState<Record<string, unknown>>();
@@ -49,7 +49,7 @@ function Paths({ arr, saved, downloads, asked, onSaved, onNext, onRemoved, skip 
   const at = (folder: string) => paths.find((one) => one.path === folder);
   const { checks, recheck, copiesInto } = useFolderCheck(paths.map((one) => one.path), paths.map(({ id, path, downloads }) => ({ id, path, download_folder: downloads })), (folder) => at(folder)?.id, false, (folder) => at(folder)?.downloads ?? "");
   const item = edited ?? filledIn;
-  const lacks = new Map((Array.isArray(item.media_paths) ? item.media_paths : []).map((one) => [one?.id, lacking(item, one ?? {}, asked)]));
+  const lacks = new Map((Array.isArray(item.media_paths) ? item.media_paths : []).map((one) => [one?.id, lacking(item, one ?? {})]));
   const held = edited || filled ? { item, from: filledIn, onChange: (now: Record<string, unknown>) => (setRefused([]), setEdited(now)) } : undefined;
   const changed = libraryChanges(filledIn, item).count;
   const placed = new Set(ids.flatMap((id) => refused.filter((error) => errorsAt([error], id).length > 0)));

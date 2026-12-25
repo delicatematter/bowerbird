@@ -376,9 +376,8 @@ struct FakeDownloads {
     why_stuck_asked: Vec<ClientDownloadId>,
     /// The client's own names, where they are not the Release's.
     names: HashMap<ClientDownloadId, String>,
-    save_path: Option<PathBuf>,
     /// The folder each `add` named, in order.
-    added_to: Vec<Option<PathBuf>>,
+    added_to: Vec<PathBuf>,
     /// Adds into it fail, as into one no path mapping gives the client.
     unmapped: Option<PathBuf>,
 }
@@ -392,13 +391,8 @@ struct FakeDownload {
 }
 
 impl FakeDownloadClient {
-    /// The folder it saves new Downloads in; unknown until set.
-    pub fn set_save_path(&self, folder: PathBuf) {
-        lock(&self.downloads).save_path = Some(folder);
-    }
-
     /// The folder each `add` named, in order.
-    pub fn added_to(&self) -> Vec<Option<PathBuf>> {
+    pub fn added_to(&self) -> Vec<PathBuf> {
         lock(&self.downloads).added_to.clone()
     }
 
@@ -575,8 +569,8 @@ fn common_folder(files: &[DownloadFile]) -> PathBuf {
 }
 
 impl FakeDownloads {
-    fn takes(&self, folder: Option<&Path>) -> Result<(), OperationError> {
-        if folder.is_none() || folder != self.unmapped.as_deref() {
+    fn takes(&self, folder: &Path) -> Result<(), OperationError> {
+        if self.unmapped.as_deref() != Some(folder) {
             return Ok(());
         }
         let error = OperationError::new(ErrorKind::Unavailable, "no path mapping");
@@ -586,7 +580,7 @@ impl FakeDownloads {
 
 impl DownloadClient for FakeDownloadClient {
     fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
-        lock(&self.downloads).takes(Some(folder))
+        lock(&self.downloads).takes(folder)
     }
 
     /// Ids are `fake-1`, `fake-2`, … in order of adding; each starts `queued`. A Release
@@ -597,7 +591,7 @@ impl DownloadClient for FakeDownloadClient {
         &'a self,
         release: &'a Release,
         _: FetchedLink,
-        folder: Option<&'a Path>,
+        folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         let mut downloads = lock(&self.downloads);
         if let Some(down) = &downloads.down {
@@ -614,7 +608,7 @@ impl DownloadClient for FakeDownloadClient {
             release.name
         );
         downloads.added.push(release.clone());
-        downloads.added_to.push(folder.map(Path::to_owned));
+        downloads.added_to.push(folder.to_owned());
         if let Err(error) = downloads.takes(folder) {
             return future::ready(Err(error)).boxed();
         }
@@ -715,12 +709,6 @@ impl DownloadClient for FakeDownloadClient {
             .filter_map(|index| downloads.listed(&ClientDownloadId::new(format!("fake-{index}"))))
             .collect();
         future::ready(Ok(listed)).boxed()
-    }
-
-    fn default_folder(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
-        let downloads = lock(&self.downloads);
-        let answer = (downloads.down.clone()).map_or(Ok(downloads.save_path.clone()), Err);
-        future::ready(answer).boxed()
     }
 
     fn why_stuck<'a>(
@@ -985,7 +973,10 @@ mod tests {
         };
         let found = indexer.search(&query).await.unwrap();
         let fetched = indexer.fetch_link(&found[0]).await.unwrap();
-        let id = download_client.add(&found[0], fetched, None).await.unwrap();
+        let id = (download_client
+            .add(&found[0], fetched, Path::new("/downloads"))
+            .await)
+            .unwrap();
         let ids = [id.clone()];
         assert_eq!(
             download_client.downloads(&ids).await.unwrap()[0].state,

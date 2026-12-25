@@ -62,8 +62,8 @@ pub struct MediaPath {
     pub path: PathBuf,
     /// Where qBittorrent saves this Media path's downloads.
     ///
-    /// As Bowerbird sees it. If empty, they go to qBittorrent's default folder. On the same
-    /// filesystem as `path`, a placed file can share its space with the download.
+    /// Required. As Bowerbird sees it. On the same filesystem as `path`, a placed file can share
+    /// its space with the download.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "/downloads/films")]
     pub download_folder: Option<PathBuf>,
@@ -110,7 +110,8 @@ impl MediaPath {
     /// A `path` its empty field shows, and its refusal names.
     pub const EXAMPLE: &'static str = "/media/films";
 
-    /// Its `download_folder`; `None` when empty.
+    /// Its `download_folder`; `None` when empty, as an older build or a person by hand may have
+    /// written it: no save takes one without.
     pub fn own_download_folder(&self) -> Option<&Path> {
         (self.download_folder.as_deref()).filter(|folder| !folder.as_os_str().is_empty())
     }

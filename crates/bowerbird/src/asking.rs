@@ -21,9 +21,9 @@ async fn started(dir: &tempfile::TempDir) -> (Router, String, TestRelay) {
         path
     };
     let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
-        {"id": "more", "path": folder("more"), "films": true, "tags": [["anime"]]},
-        {"id": "films", "path": folder("films"), "films": true},
-        {"id": "shows", "path": folder("shows"), "shows": true},
+        {"id": "more", "path": folder("more"), "download_folder": crate::testing::DOWNLOADS, "films": true, "tags": [["anime"]]},
+        {"id": "films", "path": folder("films"), "download_folder": crate::testing::DOWNLOADS, "films": true},
+        {"id": "shows", "path": folder("shows"), "download_folder": crate::testing::DOWNLOADS, "shows": true},
     ]}});
     let saved = rest(
         &router,

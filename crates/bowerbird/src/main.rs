@@ -166,16 +166,12 @@ fn app(
     let http = HttpClient::new()?;
     let qbittorrent: Live<bowerbird_indexers::qbittorrent::QbittorrentSettings> =
         settings.section()?;
-    let tried = bowerbird_indexers::qbittorrent::Tried::default();
     let download_client: Arc<DownloadClientNow> =
         Arc::new(bowerbird_indexers::qbittorrent::Qbittorrent::following(
             qbittorrent.clone(),
             http.clone(),
             secrets.clone(),
-            tried.clone(),
         )?);
-    let asked_client = Arc::clone(&download_client);
-    let (asking_http, asking_secrets) = (http.clone(), secrets.clone());
     let bus = EventBus::default();
     let store = Store::open(database, AREAS)?;
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
@@ -293,7 +289,7 @@ fn app(
         bowerbird_compare::import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_compare::import::register(&mut registry, &importer)?;
     registry.register(download_folders::DownloadFolderList {
-        client: Arc::clone(&asked_client),
+        client: Arc::clone(&download_client),
         store: store.clone(),
     })?;
     let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
@@ -575,13 +571,7 @@ fn app(
         &saved,
         own_secrets,
         vec![
-            save_path_overlap::joint_check(save_path_overlap::Asking {
-                library: library_config.clone(),
-                client: Arc::clone(&asked_client),
-                http: asking_http,
-                secrets: asking_secrets,
-                tried,
-            }),
+            save_path_overlap::joint_check(library_config.clone()),
             adapter_save::joint_check(Arc::clone(&saving)),
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
             password_sign_in::joint_check(),
@@ -590,7 +580,6 @@ fn app(
     )?;
     let config_pointers = config.config_schema_pointers();
     let save_path_overlap = save_path_overlap::SavePathOverlap {
-        client: asked_client,
         library: library_config,
         store: store.clone(),
         bus: bus.clone(),

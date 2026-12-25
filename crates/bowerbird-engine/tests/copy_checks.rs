@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{LibraryId, MediaPathId};
 use bowerbird_core::plugin::PlacedAs;
-use bowerbird_core::{ErrorKind, Library, Mode, OperationError, WarningKind};
+use bowerbird_core::{Library, Mode, WarningKind};
 use bowerbird_library::LibraryConfig;
 use common::{Rig, World};
 use serde_json::{Value, json};
@@ -25,12 +25,19 @@ fn library(world: &World, change: impl FnOnce(&mut Value)) -> Arc<BTreeMap<Libra
             {"id": "tv", "path": world.path("tv"), "shows": true},
         ],
     });
+    saved_in(&mut library, world.path("downloads"));
     change(&mut library);
     let library: Library = serde_json::from_value(library).unwrap();
     Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]))
 }
 
-/// Downloads are saved in `downloads`, since no Media path has its own folder.
+/// Every Media path's downloads go to `folder`.
+fn saved_in(library: &mut Value, folder: PathBuf) {
+    for media_path in library["media_paths"].as_array_mut().unwrap() {
+        media_path["download_folder"] = json!(folder);
+    }
+}
+
 fn rig(mode: Mode) -> (Rig, Saved) {
     let mut world = World::with_media_paths(|dir| {
         (["kids", "films", "tv"].into_iter())
@@ -40,7 +47,6 @@ fn rig(mode: Mode) -> (Rig, Saved) {
     world.mode = mode;
     let saved = watch::Sender::new(library(&world, |_| {}));
     world.library_config = LibraryConfig::new(saved.subscribe());
-    world.client.set_save_path(world.path("downloads"));
     (Rig::with(world, json!({}), |_| {}), saved)
 }
 
@@ -70,8 +76,8 @@ impl Rig {
     }
 }
 
-/// Each Media path is checked once, from its own download folder or the client's, and again only
-/// when one of the two folders is another.
+/// Each Media path is checked once, from its download folder, and again only when one of the two
+/// folders is another. One without a download folder is not checked.
 #[tokio::test]
 async fn a_media_path_is_checked_again_only_when_a_folder_changes() {
     for mode in [Mode::Shadow, Mode::Active] {
@@ -107,30 +113,32 @@ async fn a_media_path_is_checked_again_only_when_a_folder_changes() {
         let round = rig.round(false).await;
         assert_eq!(round, of("downloads", &["moved"]), "{mode:?}: moved");
 
-        rig.client.set_save_path(rig.path("other"));
-        let round = rig.round(false).await;
-        assert_eq!(round, of("other", &["kids", "moved"]), "{mode:?}: client");
+        saved.send_replace(library(&rig, |l| {
+            l["media_paths"][1]["download_folder"] = json!("");
+        }));
+        rig.placed_as("films", PlacedAs::Copy);
+        assert_eq!(
+            rig.round(false).await,
+            of("downloads", &["tv"]),
+            "{mode:?}: none"
+        );
+        assert!(!rig.copies("films"), "{mode:?}: none");
     }
 }
 
-/// Only a start raises it, once the client has answered; it follows what is copied until then.
+/// Only a start raises it; it follows what is copied until then.
 #[tokio::test]
 async fn a_start_raises_one_warning_naming_what_is_copied() {
-    let (mut rig, _saved) = rig(Mode::Shadow);
-    assert!(rig.engine.check_copies(true).await.unwrap(), "answered");
+    let (mut rig, saved) = rig(Mode::Shadow);
+    rig.round(true).await;
     rig.placed_as("films", PlacedAs::Copy);
     rig.placed_as("tv", PlacedAs::Copy);
-    rig.client.set_save_path(rig.path("other"));
+    saved.send_replace(library(&rig, |l| saved_in(l, rig.path("other"))));
     rig.round(false).await;
     assert!(rig.copies("films"));
     assert_eq!(rig.warned().await, [], "not a start's");
 
     rig.restart();
-    let away = OperationError::new(ErrorKind::Unavailable, "away");
-    rig.client.set_down(Some(away));
-    assert!(!rig.engine.check_copies(true).await.unwrap(), "asked again");
-    assert_eq!(rig.warned().await, []);
-    rig.client.set_down(None);
     rig.round(true).await;
     let both = vec!["films".to_owned(), "tv".to_owned()];
     assert_eq!(rig.warned().await, [(both, false)]);
@@ -167,36 +175,14 @@ async fn a_dismissed_copy_warning_never_comes_back() {
     }
 }
 
-/// With no client there is no download folder, and one that is away keeps what was found.
 #[tokio::test]
-async fn a_client_away_keeps_the_answer_and_none_has_none() {
+async fn with_no_client_nothing_is_checked() {
     let (mut rig, _saved) = rig(Mode::Active);
     rig.placed_as("films", PlacedAs::Copy);
-    rig.round(true).await;
-    let away = OperationError::new(ErrorKind::Unavailable, "away");
-    rig.client.set_down(Some(away));
-    rig.round(false).await;
-    assert!(rig.copies("films"));
     rig.plugins.download_client = Arc::new(|| None);
     rig.restart();
     assert_eq!(rig.round(true).await, []);
     assert!(!rig.copies("films"));
-}
-
-/// The client's default folder with no folder here is none: the start's Warning on the other
-/// Media paths does not wait for it.
-#[tokio::test]
-async fn a_default_folder_not_mapped_holds_no_warning_back() {
-    let (rig, saved) = rig(Mode::Active);
-    let own = rig.path("own");
-    saved.send_replace(library(&rig, |library| {
-        library["media_paths"][0]["download_folder"] = json!(own);
-    }));
-    rig.placed_as("kids", PlacedAs::Copy);
-    let unmapped = OperationError::new(ErrorKind::InvalidInput, "no path mapping");
-    rig.client.set_down(Some(unmapped));
-    rig.round(true).await;
-    assert_eq!(rig.warned().await, [(vec!["kids".to_owned()], false)]);
 }
 
 /// A Media path not loaded is checked once it is: writing there would fill the folder a disk is
@@ -228,8 +214,8 @@ async fn a_typed_folder_says_whether_files_would_be_copied() {
     assert_eq!(check(json!(own)).await, false);
     rig.placed_as("typed", PlacedAs::Copy);
     assert_eq!(check(json!(own)).await, true);
-    assert_eq!(check(json!("")).await, true);
-    let from = [own.clone(), own, rig.path("downloads")];
+    assert_eq!(check(json!("")).await, false, "none typed yet");
+    let from = [own.clone(), own];
     assert_eq!(
         rig.placer.take_checked(),
         from.map(|from| (from, typed.clone()))

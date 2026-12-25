@@ -197,7 +197,7 @@ async fn a_refused_value_says_what_its_field_takes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
-        "media_paths": [{"id": "movies", "path": "/m", "films": "anime"}],
+        "media_paths": [{"id": "movies", "path": "/m", "download_folder": crate::testing::DOWNLOADS, "films": "anime"}],
     }});
     let answer = call(
         &app,
@@ -292,9 +292,9 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
         std::fs::create_dir_all(&path).expect("folder");
         path
     };
-    let movies = json!({"id": "movies", "path": folder("movies"),
+    let movies = json!({"id": "movies", "path": folder("movies"), "download_folder": crate::testing::DOWNLOADS, 
         "films": true, "shows": true, "tags": [["adventure"]]});
-    let scifi = json!({"id": "scifi", "path": folder("scifi"),
+    let scifi = json!({"id": "scifi", "path": folder("scifi"), "download_folder": crate::testing::DOWNLOADS, 
         "films": true, "tags": [["science-fiction"]]});
     let save = |media_paths: Value| {
         json!({"config": [{"kind": "library", "id": "library", "item": {
@@ -339,7 +339,7 @@ async fn the_two_defaults_an_older_build_stored_load_as_the_last_and_are_gone_at
     let library = json!({
         "media_paths": [
             {"id": "movies", "path": folder("movies")},
-            {"id": "scifi", "path": folder("scifi"),
+            {"id": "scifi", "path": folder("scifi"), "download_folder": crate::testing::DOWNLOADS,
                 "placement": [{"kind": "film", "tags": ["science-fiction"]}]},
         ],
         "default_for_films": "movies", "default_for_shows": "movies",
@@ -410,7 +410,7 @@ async fn media_paths_save_only_while_films_and_shows_are_both_taken() {
     let entry = |id: &str, takes: &str, tags: &[[&str; 1]]| {
         let path = dir.path().join(id);
         std::fs::create_dir_all(&path).expect("folder");
-        json!({"id": id, "path": path, takes: true, "tags": tags})
+        json!({"id": id, "path": path, "download_folder": crate::testing::DOWNLOADS, takes: true, "tags": tags})
     };
     let save = |media_paths: Value| json!({"config": [{"kind": "library", "id": "library", "item": {"media_paths": media_paths}}]});
     let films = entry("films", "films", &[]);
@@ -472,7 +472,7 @@ async fn a_media_path_says_what_a_save_removing_it_refuses() {
             let path = dir.path().join(id);
             std::fs::create_dir_all(&path).expect("folder");
             let takes = if *id == "shows" { "shows" } else { "films" };
-            json!({"id": id, "path": path, takes: true, "tags": [[id]]})
+            json!({"id": id, "path": path, "download_folder": crate::testing::DOWNLOADS, takes: true, "tags": [[id]]})
         };
         let media_paths: Vec<Value> = ids.iter().map(entry).collect();
         json!({"config": [{"kind": "library", "id": "library", "item": {"media_paths": media_paths}}]})
@@ -512,7 +512,7 @@ async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
         std::fs::create_dir_all(&path).expect("folder");
         path
     };
-    let entry = |id: &str| json!({"id": id, "path": folder(id), "films": true, "shows": true, "tags": [[id]]});
+    let entry = |id: &str| json!({"id": id, "path": folder(id), "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true, "tags": [[id]]});
     let library = |ids: &[&str]| {
         let media_paths: Vec<Value> = ids.iter().map(|id| entry(id)).collect();
         json!({"config": [{"kind": "library", "id": "library", "item": {
@@ -590,7 +590,7 @@ async fn two_media_paths_with_one_id_are_refused_by_it() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
-        "media_paths": [{"id": "movies", "path": "/m"}, {"id": "movies", "path": "/n"}],
+        "media_paths": [{"id": "movies", "path": "/m", "download_folder": crate::testing::DOWNLOADS}, {"id": "movies", "path": "/n", "download_folder": crate::testing::DOWNLOADS}],
     }});
     let answer = call(&app, "settings_save", json!({ "config": [library] })).await;
     let refused = &answer["errors"];
@@ -1170,10 +1170,10 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
         &app,
         "settings_save",
         library(json!([
-            {"id": "gone", "path": gone, "films": true, "tags": [["anime"]]},
-            {"id": "locked", "path": locked, "films": true, "tags": [["anime"]]},
-            {"id": "file", "path": file, "films": true, "tags": [["anime"]]},
-            {"id": "films", "path": films, "films": true, "shows": true},
+            {"id": "gone", "path": gone, "download_folder": crate::testing::DOWNLOADS, "films": true, "tags": [["anime"]]},
+            {"id": "locked", "path": locked, "download_folder": crate::testing::DOWNLOADS, "films": true, "tags": [["anime"]]},
+            {"id": "file", "path": file, "download_folder": crate::testing::DOWNLOADS, "films": true, "tags": [["anime"]]},
+            {"id": "films", "path": films, "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true},
         ])),
     )
     .await;
@@ -1191,8 +1191,8 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
         &app,
         "settings_save",
         library(json!([
-            {"id": "kept", "path": read_only, "films": true, "tags": [["anime"]]},
-            {"id": "films", "path": films, "films": true, "shows": true},
+            {"id": "kept", "path": read_only, "download_folder": crate::testing::DOWNLOADS, "films": true, "tags": [["anime"]]},
+            {"id": "films", "path": films, "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true},
         ])),
     )
     .await;
@@ -1203,8 +1203,8 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
         &app,
         "settings_save",
         library(json!([
-            {"id": "kept", "path": read_only, "films": true, "tags": [["anime"]]},
-            {"id": "films", "path": films, "films": true, "shows": true},
+            {"id": "kept", "path": read_only, "download_folder": crate::testing::DOWNLOADS, "films": true, "tags": [["anime"]]},
+            {"id": "films", "path": films, "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true},
         ])),
     )
     .await;
@@ -1247,17 +1247,17 @@ async fn the_only_media_path_is_replaced_by_two_inside_it_in_one_save() {
         }
     };
 
-    let (answer, fields) = save(json!([{"id": "library", "path": media.path()}])).await;
+    let (answer, fields) = save(json!([{"id": "library", "path": media.path(), "download_folder": crate::testing::DOWNLOADS}])).await;
     assert_eq!(fields, Vec::<String>::new(), "{answer}");
     let (answer, fields) = save(json!([
-        {"id": "films", "path": films, "films": true},
-        {"id": "shows", "path": shows, "shows": true, "tags": [["anime"]]},
+        {"id": "films", "path": films, "download_folder": crate::testing::DOWNLOADS, "films": true},
+        {"id": "shows", "path": shows, "download_folder": crate::testing::DOWNLOADS, "shows": true, "tags": [["anime"]]},
     ]))
     .await;
     assert_eq!(fields, Vec::<String>::new(), "{answer}");
 
     let (answer, fields) = save(json!([
-        {"id": "library", "path": media.path()}, {"id": "films", "path": films},
+        {"id": "library", "path": media.path(), "download_folder": crate::testing::DOWNLOADS}, {"id": "films", "path": films, "download_folder": crate::testing::DOWNLOADS},
     ]))
     .await;
     assert_eq!(

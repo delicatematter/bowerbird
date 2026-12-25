@@ -22,12 +22,12 @@ pub trait DownloadClient: Send + Sync {
     /// name: leave the name out.
     /// Adding one the client already holds answers its id: a restart between the add and
     /// saving the id adds again.
-    /// `folder` is where to save it, as the client sees it; `None`: where the client's settings say.
+    /// `folder` is where to save it, as Bowerbird sees it.
     fn add<'a>(
         &'a self,
         release: &'a Release,
         fetched: FetchedLink,
-        folder: Option<&'a Path>,
+        folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>>;
 
     /// Why an `add` into `folder` cannot work, answered with no call to the client: as `add` does.
@@ -64,7 +64,7 @@ pub trait DownloadClient: Send + Sync {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<Option<String>, OperationError>>;
 
-    /// Where a Download added with no folder is saved, as Bowerbird sees it. `None` when the
+    /// Where the client's own settings save a Download, as Bowerbird sees it. `None` when the
     /// client has none to tell.
     fn default_folder(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
         Box::pin(std::future::ready(Ok(None)))

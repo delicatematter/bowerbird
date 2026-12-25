@@ -85,11 +85,11 @@ export const shares = (library: Library, id: unknown, kind: RuleKind) => pathsOf
 /** Whether a Media path needs a Tag: it is not the last for every Kind it takes. */
 export const needsTag = (library: Library, mediaPath: LibraryPath) => RULE_KINDS.some((kind) => takes(mediaPath, kind) && lastFor(pathsOf(library), kind)?.id !== mediaPath.id);
 
-/** What a Media path still has to give before a save takes it, as Rust refuses it. `asked`: a download client is set. */
-export function lacking(library: Library, mediaPath: LibraryPath & { download_folder?: unknown }, asked: boolean): ("download_folder" | "kind" | "tags")[] {
+/** What a Media path still has to give before a save takes it, as Rust refuses it. */
+export function lacking(library: Library, mediaPath: LibraryPath & { download_folder?: unknown }): ("download_folder" | "kind" | "tags")[] {
   const folder = typeof mediaPath.download_folder === "string" && mediaPath.download_folder.trim() !== "";
   return [
-    ...(asked && !folder ? (["download_folder"] as const) : []),
+    ...(!folder ? (["download_folder"] as const) : []),
     ...(RULE_KINDS.some((kind) => takes(mediaPath, kind)) ? [] : (["kind"] as const)),
     ...(untagged(mediaPath) && needsTag(library, mediaPath) ? (["tags"] as const) : []),
   ];

@@ -1340,7 +1340,6 @@ export const FOLDER_REASON = {
   missing: "No folder",
   read_only: "Read-only",
   failed: "Check failed",
-  save_path_unknown: "qBittorrent did not say where downloads go",
 } as const;
 
 /** The attention mark of a download folder whose files cannot share their space with the download. */
@@ -1348,9 +1347,6 @@ export const WILL_BE_COPIED = "Files will be copied and take their space twice."
 
 /** A Media path whose files are copied from its download folder, in Settings > Storage, setup and its Warning. */
 export const FILES_COPIED = "Files take space twice";
-
-/** A save of qBittorrent's settings that could not learn where it saves. */
-export const saveUnchecked = (why: string) => `Saved. qBittorrent did not say where it saves downloads: ${why}`;
 
 /** The only download client (BEHAVIORS 10.3). */
 export const DOWNLOAD_CLIENT_NAME = "qBittorrent";

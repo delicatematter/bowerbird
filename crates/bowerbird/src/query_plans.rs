@@ -572,7 +572,7 @@ async fn every_page_finds_its_rows_through_an_index() {
     let media = dir.path().join("media");
     std::fs::create_dir_all(&media).expect("the Media path's folder");
     let library = json!({"config": [{"kind": "library", "id": "library", "item": {
-        "media_paths": [{"id": "media", "path": media, "films": true, "shows": true}],
+        "media_paths": [{"id": "media", "path": media, "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true}],
     }}]});
     let context = CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),

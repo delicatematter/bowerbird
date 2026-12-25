@@ -21,11 +21,10 @@ async fn in_shadow_the_folder_check_does_not_probe_and_leaves_nothing() {
         let (folder, downloads) = (rig.path("typed"), rig.path("downloads"));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::create_dir_all(&downloads).unwrap();
-        rig.client.set_save_path(downloads.clone());
         let before = std::fs::metadata(&folder).unwrap().modified().unwrap();
         let checked = rig
             .engine
-            .check_folder(folder.clone(), None, None, None)
+            .check_folder(folder.clone(), None, Some(downloads.clone()), None)
             .await;
         assert!(checked.folder);
         assert_eq!(checked.found.is_some(), probed, "{mode:?}");

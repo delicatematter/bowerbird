@@ -192,8 +192,8 @@ pub(crate) struct Inner {
     /// The round's list, which answers fine, must not close this Warning while a Job
     /// still waits to add.
     adds_turned_down: Mutex<Option<AddsTurnedDown>>,
-    /// Why a Job of this round waits: the client cannot save into its Media path's
-    /// `download_folder`. The other Jobs go on.
+    /// Why a Job of this round waits: its Media path has no `download_folder`, or one the client
+    /// cannot save into. The other Jobs go on.
     folder_refused: Mutex<Option<String>>,
     /// What the Live read asks the client for; the tick fills it.
     pub(crate) fetching: watch::Sender<Fetching>,
@@ -354,6 +354,10 @@ fn refreshed_titles(
 /// [`FolderCheck::error`] where there is none.
 const NO_FOLDER: &str = "no folder there";
 
+/// Why a Title's download waits: only a Library an older build saved, or a hand-written one, has
+/// such a Media path.
+const NO_DOWNLOAD_FOLDER: &str = "The Media path has no download folder";
+
 /// What [`Engine::check_folder`] found at a path.
 #[derive(Debug, Default, serde::Serialize, schemars::JsonSchema)]
 pub struct FolderCheck {
@@ -371,10 +375,6 @@ pub struct FolderCheck {
     /// download folder, the Media path it would overlap.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlaps: Option<String>,
-    /// Why qBittorrent did not say where it saves downloads: whether the folder overlaps that
-    /// is not known.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub save_path_unknown: Option<String>,
     /// Files would be copied here from `download_folder`, so each takes its space twice.
     pub copies: bool,
 }
@@ -771,15 +771,11 @@ impl Engine {
                 ..FolderCheck::default()
             };
         }
-        let (overlaps, save_path_unknown) = match self.overlaps(&path, moving, edited).await {
-            Ok(overlaps) => (overlaps, None),
-            Err(error) => (None, Some(error.message)),
-        };
+        let overlaps = self.overlaps(&path, moving, edited).await;
         if !folder_exists(&path).await {
             return FolderCheck {
                 error: Some(NO_FOLDER.to_owned()),
                 overlaps,
-                save_path_unknown,
                 ..FolderCheck::default()
             };
         }
@@ -799,30 +795,23 @@ impl Engine {
             (None, None)
         };
         let writable = error.is_none() && found.as_ref().is_none_or(|found| !found.read_only);
-        let own = own.filter(|own| !own.as_os_str().is_empty());
+        let own = own.filter(|own| !own.as_os_str().is_empty() && self.has_client());
         let copies = writable
-            && match self.saved_in(own.as_deref()).await {
-                Ok(Some(folder)) => self.check_copy(&folder, &path).await == Some(PlacedAs::Copy),
-                Ok(None) | Err(_) => false,
+            && match own {
+                Some(folder) => self.check_copy(&folder, &path).await == Some(PlacedAs::Copy),
+                None => false,
             };
         FolderCheck {
             folder: true,
             found,
             error,
             overlaps: None,
-            save_path_unknown,
             copies,
         }
     }
 
-    /// Where downloads with this `download_folder` are saved, as Bowerbird sees it: that folder,
-    /// else the client's default. `None` with no client. Fails when the client does not answer.
-    async fn saved_in(&self, own: Option<&Path>) -> Result<Option<PathBuf>, OperationError> {
-        match ((self.inner.plugins.download_client)(), own) {
-            (None, _) => Ok(None),
-            (Some(_), Some(own)) => Ok(Some(own.to_owned())),
-            (Some(client), None) => client.default_folder().await,
-        }
+    fn has_client(&self) -> bool {
+        (self.inner.plugins.download_client)().is_some()
     }
 
     /// `None` when a folder cannot be written.
@@ -840,34 +829,20 @@ impl Engine {
 
     /// Checks each Media path whose folder and download folder were not checked yet, in Shadow
     /// too, and keeps the `files_copied` Warning in step. `raise`: a start's, which may open it.
-    /// Whether the client answered for each: false is asked again.
-    pub async fn check_copies(&self, raise: bool) -> Result<bool, StoreError> {
+    pub async fn check_copies(&self, raise: bool) -> Result<(), StoreError> {
         let Some(library) = self.inner.library_config.library() else {
-            return Ok(true);
+            return Ok(());
         };
         let checks = self.inner.scan.copy_checks();
-        let mut answered = true;
         let mut changed = checks.retain(&library);
         for media_path in &library.media_paths {
             let (id, path) = (&media_path.id, &media_path.path);
-            let folder = match self.download_folder_of(media_path).await {
-                Ok(Some(folder)) => folder,
-                Ok(None) => {
-                    changed |= checks.remove(id);
-                    continue;
-                }
-                // Not mapped to a folder here.
-                Err(error) if error.kind == ErrorKind::InvalidInput => {
-                    changed |= checks.remove(id);
-                    continue;
-                }
-                // It is only away: what was found stands.
-                Err(_) => {
-                    answered = false;
-                    continue;
-                }
+            let own = media_path.own_download_folder();
+            let Some(folder) = own.filter(|_| self.has_client()) else {
+                changed |= checks.remove(id);
+                continue;
             };
-            if checks.has(id, path, &folder) {
+            if checks.has(id, path, folder) {
                 continue;
             }
             changed |= checks.remove(id);
@@ -876,8 +851,8 @@ impl Engine {
             }
             let found = CopyCheck {
                 path: path.clone(),
-                placed: self.check_copy(&folder, path).await,
-                download_folder: folder,
+                placed: self.check_copy(folder, path).await,
+                download_folder: folder.to_owned(),
             };
             checks.set(id.clone(), found);
             changed = true;
@@ -887,7 +862,6 @@ impl Engine {
         }
         if changed || raise {
             let copying = checks.copying();
-            let raise = raise && answered;
             let logged = (self.inner.store)
                 .call(move |c| {
                     let transaction = c.transaction()?;
@@ -900,7 +874,7 @@ impl Engine {
                 self.inner.bus.publish(event);
             }
         }
-        Ok(answered)
+        Ok(())
     }
 
     /// Whether `folder`, a Media path's `download_folder`, is a folder here and apart from every
@@ -934,15 +908,14 @@ impl Engine {
     }
 
     /// What a Media path at `path` would overlap: the Library's other Media paths, Bowerbird's
-    /// own folders, the folders downloads are saved in. Fails when the client does not say where
-    /// it saves. The `download_folder` of `moving` is left out: the same save may change it, and
-    /// refuses an overlap.
+    /// own folders, the folders downloads are saved in. The `download_folder` of `moving` is left
+    /// out: the same save may change it, and refuses an overlap.
     async fn overlaps(
         &self,
         path: &Path,
         moving: Option<MediaPathId>,
         edited: Option<Library>,
-    ) -> Result<Option<String>, OperationError> {
+    ) -> Option<String> {
         let library_config = self.inner.library_config.clone();
         let library = edited.or_else(|| library_config.library());
         let (typed, among) = (path.to_owned(), library.clone());
@@ -955,36 +928,22 @@ impl Engine {
         .await
         .ok()
         .flatten();
-        let Some(client) = (self.inner.plugins.download_client)().filter(|_| clash.is_none())
-        else {
-            return Ok(clash);
-        };
-        let mut folders = Vec::new();
-        let mut unnamed = false;
-        for media_path in library.iter().flat_map(|library| &library.media_paths) {
-            if moving.as_ref() == Some(&media_path.id) {
-                continue;
-            }
-            match media_path.own_download_folder() {
-                Some(own) => {
-                    let name = bowerbird_library::download_folder_of(&media_path.id);
-                    folders.push((name, own.to_owned()));
-                }
-                None => unnamed = true,
-            }
-        }
-        if unnamed && let Some(folder) = client.default_folder().await? {
-            folders.push((bowerbird_library::DEFAULT_FOLDER.to_owned(), folder));
+        if clash.is_some() {
+            return clash;
         }
         let path = path.to_owned();
-        Ok(tokio::task::spawn_blocking(move || {
-            (folders.iter()).find_map(|(name, folder)| {
-                bowerbird_library::save_path_in_the_way(&path, folder, name)
-            })
+        tokio::task::spawn_blocking(move || {
+            (library?.media_paths.iter())
+                .filter(|media_path| moving.as_ref() != Some(&media_path.id))
+                .find_map(|media_path| {
+                    let name = bowerbird_library::download_folder_of(&media_path.id);
+                    let folder = media_path.own_download_folder()?;
+                    bowerbird_library::save_path_in_the_way(&path, folder, &name)
+                })
         })
         .await
         .ok()
-        .flatten())
+        .flatten()
     }
 
     /// The worker, for the life of the process. Only `serve` starts it.
@@ -1011,7 +970,7 @@ impl Engine {
             loop {
                 library.probe_media_paths(&mut probes, probing).await;
                 match library.check_copies(starting).await {
-                    Ok(answered) => starting &= !answered,
+                    Ok(()) => starting = false,
                     Err(error) => tracing::error!(%error, "checking whether files are copied"),
                 }
                 if let Err(error) = library.close_media_paths_with_room().await {
@@ -5496,10 +5455,10 @@ impl Engine {
         if self.client_refusing_adds(now).await {
             return None;
         }
-        if let Some(folder) = self.download_folder(title).await
-            && let Err(error) = client.takes_folder(&folder)
-        {
-            *self.inner.folder_refused.lock().await = Some(error.message);
+        let taken = (self.download_folder(title).await)
+            .and_then(|folder| client.takes_folder(&folder).map_err(|error| error.message));
+        if let Err(why) = taken {
+            *self.inner.folder_refused.lock().await = Some(why);
             return None;
         }
         let indexer_id = &release.indexer_id;
@@ -5612,8 +5571,14 @@ impl Engine {
         };
         let added = match fetched {
             Ok(fetched) => {
-                let folder = self.download_folder(title).await;
-                let added = client.add(release, fetched, folder.as_deref()).await;
+                let folder = match self.download_folder(title).await {
+                    Ok(folder) => folder,
+                    Err(why) => {
+                        *self.inner.folder_refused.lock().await = Some(why);
+                        return None;
+                    }
+                };
+                let added = client.add(release, fetched, &folder).await;
                 let mut turned_down = self.inner.adds_turned_down.lock().await;
                 *turned_down = match &added {
                     Err(error)
@@ -8573,26 +8538,18 @@ impl Engine {
         Placing::NotLoaded
     }
 
-    /// Where the downloads of `media_path` are saved, as `saved_in` says.
-    pub async fn download_folder_of(
-        &self,
-        media_path: &MediaPath,
-    ) -> Result<Option<PathBuf>, OperationError> {
-        self.saved_in(media_path.own_download_folder()).await
-    }
-
-    /// The `download_folder` of the Media path the Title's files go to; `None` when it names none,
-    /// or no Media path takes the Title: the client then picks its default. The Title is read again:
-    /// a Tag saved while the torrent file was fetched counts.
-    async fn download_folder(&self, title: &Title) -> Option<PathBuf> {
+    /// The `download_folder` of the Media path the Title's files go to, or why there is none. The
+    /// Title is read again: a Tag saved while the torrent file was fetched counts.
+    async fn download_folder(&self, title: &Title) -> Result<PathBuf, String> {
         let id = title.id.clone();
         let now = self.inner.store.call(move |c| want::title(c, &id)).await;
         let (library, choice) = self
             .choose_media_path(now.as_ref().unwrap_or(title))
-            .await
-            .ok()?;
-        let media_path = library.media_path(&choice.media_path_id)?;
-        media_path.own_download_folder().map(Path::to_owned)
+            .await?;
+        (library.media_path(&choice.media_path_id))
+            .and_then(MediaPath::own_download_folder)
+            .map(Path::to_owned)
+            .ok_or_else(|| NO_DOWNLOAD_FOLDER.to_owned())
     }
 
     /// The Library and the Media path the Title's files go to, or why there is none.

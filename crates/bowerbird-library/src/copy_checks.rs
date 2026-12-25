@@ -2,7 +2,7 @@
 //! check found it. Kept in memory: a start checks again.
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bowerbird_core::Library;
@@ -32,7 +32,7 @@ impl CopyChecks {
     }
 
     /// Whether these two folders were checked for the Media path.
-    pub fn has(&self, id: &MediaPathId, path: &PathBuf, folder: &PathBuf) -> bool {
+    pub fn has(&self, id: &MediaPathId, path: &Path, folder: &Path) -> bool {
         (self.lock().get(id))
             .is_some_and(|last| last.path == *path && last.download_folder == *folder)
     }

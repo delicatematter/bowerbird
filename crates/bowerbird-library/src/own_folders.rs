@@ -216,9 +216,6 @@ pub fn save_path_overlaps(library: &Library, folder: &Path) -> BTreeMap<MediaPat
         .collect()
 }
 
-/// Where downloads go for a Media path with no `download_folder`, as a reason names it.
-pub const DEFAULT_FOLDER: &str = "qBittorrent's default folder";
-
 /// A Media path's `download_folder`, as a reason names it.
 pub fn download_folder_of(id: &MediaPathId) -> String {
     format!("the download folder of Media path {id}")

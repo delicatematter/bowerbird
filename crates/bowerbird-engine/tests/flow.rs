@@ -1891,7 +1891,10 @@ async fn download_list_pages_by_name() {
     let h = Harness::film();
     for name in ["C", "A", "B"] {
         let link = FetchedLink::Torrent(TorrentFile(Vec::new()));
-        h.client.add(&release(name), link, None).await.unwrap();
+        (h.client
+            .add(&release(name), link, std::path::Path::new("/downloads"))
+            .await)
+            .unwrap();
     }
     let names = |listed: &Value| -> Vec<String> {
         (listed["items"].as_array().unwrap().iter())

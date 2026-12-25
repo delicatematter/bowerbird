@@ -582,7 +582,7 @@ pub fn library_config(media_paths: &[(&str, PathBuf)]) -> LibraryConfig {
     LibraryConfig::new(watch::channel(library(media_paths)).1)
 }
 
-/// The Config items of [`library_config`]'s Library.
+/// The Config items of [`library_config`]'s Library. Downloads go to `downloads` beside each.
 pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Library>> {
     let library = Library {
         media_paths: media_paths
@@ -591,7 +591,7 @@ pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Libra
             .map(|(at, (id, path))| MediaPath {
                 id: MediaPathId::new(*id),
                 path: path.clone(),
-                download_folder: None,
+                download_folder: Some(path.with_file_name("downloads")),
                 films: at == 0,
                 shows: at == 0,
                 tags: Vec::new(),

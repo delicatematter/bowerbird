@@ -160,8 +160,8 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
         registry,
         "settings_save",
         json!({"config": [{"kind": "library", "id": "library", "item": {"media_paths": [
-            {"id": "movies", "path": media.join("movies"), "films": true},
-            {"id": "tv", "path": media.join("tv"), "shows": true},
+            {"id": "movies", "path": media.join("movies"), "download_folder": crate::testing::DOWNLOADS, "films": true},
+            {"id": "tv", "path": media.join("tv"), "download_folder": crate::testing::DOWNLOADS, "shows": true},
         ]}}]}),
     )
     .await;
@@ -332,8 +332,8 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
         registry,
         "settings_save",
         json!({"config": [{"kind": "library", "id": "library", "item": {"media_paths": [
-            {"id": "movies", "path": media.join("movies"), "films": true},
-            {"id": "tv", "path": media.join("tv"), "shows": true},
+            {"id": "movies", "path": media.join("movies"), "download_folder": crate::testing::DOWNLOADS, "films": true},
+            {"id": "tv", "path": media.join("tv"), "download_folder": crate::testing::DOWNLOADS, "shows": true},
         ]}}]}),
     )
     .await;

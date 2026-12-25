@@ -282,6 +282,9 @@ async fn categories(State(fake): State<Shared>, headers: HeaderMap) -> Response 
     .into_response()
 }
 
+/// A folder here the path mappings give qBittorrent.
+const DOWNLOADS: &str = "/data/torrents";
+
 /// The fake's state and a client that logs in with `password`.
 async fn start_with(
     answers: Answers,
@@ -364,7 +367,7 @@ async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
     let download_client: Arc<dyn DownloadClient> = client.clone();
 
     let magnet = "magnet:?xt=urn:btih:AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT&dn=bunny".to_owned();
-    let folder = Some(Path::new("/data/torrents/shows"));
+    let folder = Path::new("/data/torrents/shows");
     let id = download_client
         .add(&release(magnet.clone()), fetched(&magnet), folder)
         .await
@@ -441,7 +444,11 @@ async fn a_magnet_with_a_line_break_is_never_sent() {
     let (fake, client, _secrets) = start(Answers::Json).await;
     let magnet = format!("magnet:?xt=urn:btih:{HASH}&dn=a\nb");
     let error = client
-        .add(&release(magnet.clone()), fetched(&magnet), None)
+        .add(
+            &release(magnet.clone()),
+            fetched(&magnet),
+            Path::new(DOWNLOADS),
+        )
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::InvalidInput, "{error:?}");
@@ -467,7 +474,10 @@ async fn a_torrent_file_is_hashed_and_uploaded() {
 
     let link = "http://indexer/film.torrent".to_owned();
     let fetched = FetchedLink::Torrent(TorrentFile(torrent));
-    let id = client.add(&release(link), fetched, None).await.unwrap();
+    let id = client
+        .add(&release(link), fetched, Path::new(DOWNLOADS))
+        .await
+        .unwrap();
     assert_eq!(id.as_str(), "1a3c30ac00d8304cde81bb6bdc5679b22ccfd8c8");
     let body = fake.lock().unwrap().added[0].clone();
     let uploaded = body.windows(info.len()).any(|window| window == info);
@@ -484,7 +494,11 @@ async fn an_unreadable_torrent_file_is_refused_not_retried() {
         torrent.extend_from_slice(b"ee");
         let fetched = FetchedLink::Torrent(TorrentFile(torrent));
         let error = client
-            .add(&release("http://indexer/a.torrent".into()), fetched, None)
+            .add(
+                &release("http://indexer/a.torrent".into()),
+                fetched,
+                Path::new(DOWNLOADS),
+            )
             .await
             .unwrap_err();
         assert_eq!(
@@ -503,14 +517,22 @@ async fn a_torrent_already_held_is_claimed_only_in_the_category() {
         let magnet = format!("magnet:?xt=urn:btih:{HASH}");
         fake.lock().unwrap().held_in = Some("bowerbird");
         let id = client
-            .add(&release(magnet.clone()), fetched(&magnet), None)
+            .add(
+                &release(magnet.clone()),
+                fetched(&magnet),
+                Path::new(DOWNLOADS),
+            )
             .await
             .unwrap();
         assert_eq!(id.as_str(), HASH, "{answers:?}: ours, so claimed");
 
         fake.lock().unwrap().held_in = Some("manual");
         let error = client
-            .add(&release(magnet.clone()), fetched(&magnet), None)
+            .add(
+                &release(magnet.clone()),
+                fetched(&magnet),
+                Path::new(DOWNLOADS),
+            )
             .await
             .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Conflict, "{answers:?}: {error:?}");
@@ -530,7 +552,11 @@ async fn a_torrent_added_nowhere_is_the_clients_error() {
         fake.lock().unwrap().refuses = true;
         let magnet = format!("magnet:?xt=urn:btih:{HASH}");
         let error = client
-            .add(&release(magnet.clone()), fetched(&magnet), None)
+            .add(
+                &release(magnet.clone()),
+                fetched(&magnet),
+                Path::new(DOWNLOADS),
+            )
             .await
             .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable, "{answers:?}: {error:?}");
@@ -550,7 +576,11 @@ async fn a_pending_add_on_5_3_is_added() {
     }
     let magnet = format!("magnet:?xt=urn:btih:{HASH}");
     let id = client
-        .add(&release(magnet.clone()), fetched(&magnet), None)
+        .add(
+            &release(magnet.clone()),
+            fetched(&magnet),
+            Path::new(DOWNLOADS),
+        )
         .await
         .unwrap();
     assert_eq!(id.as_str(), HASH);
@@ -564,7 +594,11 @@ async fn an_added_torrent_is_listed_before_add_returns() {
         fake.lock().unwrap().unlisted_for = 3;
         let magnet = format!("magnet:?xt=urn:btih:{HASH}");
         let id = client
-            .add(&release(magnet.clone()), fetched(&magnet), None)
+            .add(
+                &release(magnet.clone()),
+                fetched(&magnet),
+                Path::new(DOWNLOADS),
+            )
             .await
             .unwrap();
         assert_eq!(fake.lock().unwrap().unlisted_for, 0, "{answers:?}");
@@ -607,7 +641,11 @@ async fn an_api_key_goes_with_every_call_and_nothing_signs_in() {
     fake.lock().unwrap().by_category = true;
     let magnet = format!("magnet:?xt=urn:btih:{HASH}");
     let id = client
-        .add(&release(magnet.clone()), fetched(&magnet), None)
+        .add(
+            &release(magnet.clone()),
+            fetched(&magnet),
+            Path::new(DOWNLOADS),
+        )
         .await
         .unwrap();
     client.list().await.unwrap();
@@ -821,7 +859,7 @@ async fn the_folder_of_another_programs_category_is_read() {
 async fn a_folder_no_mapping_gives_qbittorrent_adds_nothing() {
     let (fake, client, _secrets) = start(Answers::Json).await;
     let magnet = format!("magnet:?xt=urn:btih:{HASH}");
-    let folder = Some(Path::new("/downloads/films"));
+    let folder = Path::new("/downloads/films");
     let error = client
         .add(&release(magnet.clone()), fetched(&magnet), folder)
         .await

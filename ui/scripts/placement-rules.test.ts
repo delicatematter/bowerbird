@@ -90,17 +90,17 @@ test("a Kind switched off keeps the Tags, and switched on again is as saved", ()
   assert.deepEqual(kindSwitched(off, "show", true), kids);
 });
 
-test("a Media path needs a Kind, a Tag unless it is the last for all it takes, and a download folder with a client", () => {
+test("a Media path needs a Kind, a Tag unless it is the last for all it takes, and a download folder", () => {
   const above = [path("4k", "f", "4k")];
-  const cases: [string, object[], { id: string; download_folder?: string }, boolean, ReturnType<typeof lacking>][] = [
-    ["takes nothing", [path("a", "")], path("a", ""), false, ["kind"]],
-    ["the last for both", [...above, path("a", "fs")], path("a", "fs"), false, []],
-    ["the last for films alone", [path("a", "fs"), path("series", "s")], path("a", "fs"), false, ["tags"]],
-    ["the last for films alone, with a Tag", [path("a", "fs", "x"), path("series", "s")], path("a", "fs", "x"), false, []],
-    ["no download folder", [path("a", "f")], { ...path("a", "f"), download_folder: " " }, true, ["download_folder"]],
-    ["all given", [path("a", "f")], { ...path("a", "f"), download_folder: "/dl" }, true, []],
+  const cases: [string, object[], { id: string; download_folder?: string }, ReturnType<typeof lacking>][] = [
+    ["takes nothing", [path("a", "")], path("a", ""), ["kind"]],
+    ["the last for both", [...above, path("a", "fs")], path("a", "fs"), []],
+    ["the last for films alone", [path("a", "fs"), path("series", "s")], path("a", "fs"), ["tags"]],
+    ["the last for films alone, with a Tag", [path("a", "fs", "x"), path("series", "s")], path("a", "fs", "x"), []],
+    ["a blank download folder", [path("a", "f")], { ...path("a", "f"), download_folder: " " }, ["download_folder"]],
+    ["no download folder", [path("a", "f")], { ...path("a", "f"), download_folder: undefined }, ["download_folder"]],
   ];
-  for (const [name, media_paths, one, asked, lacks] of cases) assert.deepEqual(lacking({ media_paths }, one, asked), lacks, name);
+  for (const [name, media_paths, one, lacks] of cases) assert.deepEqual(lacking({ media_paths }, { download_folder: "/dl", ...one }), lacks, name);
 });
 
 test("with a Media path removed the next last takes the rest, and one left alone takes both", () => {

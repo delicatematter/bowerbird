@@ -31,9 +31,9 @@ pub(crate) async fn save_media_paths(registry: &Registry, media_paths: &[(&str, 
         .iter()
         .enumerate()
         .map(|(at, (id, path))| match at {
-            0 => json!({"id": id, "path": path, "films": true, "shows": true}),
+            0 => json!({"id": id, "path": path, "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true}),
             _ => {
-                json!({"id": id, "path": path, "films": true, "shows": true, "tags": [["anime"]]})
+                json!({"id": id, "path": path, "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true, "tags": [["anime"]]})
             }
         })
         .collect();
@@ -422,10 +422,10 @@ async fn a_save_refuses_a_media_path_with_no_kind_or_with_no_tag_above_the_last_
         folder
     };
     let (media, moved, kids) = (path("media"), path("moved"), path("kids"));
-    let kids = json!({"id": "kids", "path": kids});
-    let film = json!({"id": "kids", "path": kids["path"], "films": true});
-    let anime = json!({"id": "kids", "path": kids["path"], "films": true, "tags": [["anime"]]});
-    let last_at = |path: &Path| json!({"id": "media", "path": path, "films": true, "shows": true});
+    let kids = json!({"id": "kids", "path": kids, "download_folder": crate::testing::DOWNLOADS});
+    let film = json!({"id": "kids", "path": kids["path"], "download_folder": crate::testing::DOWNLOADS, "films": true});
+    let anime = json!({"id": "kids", "path": kids["path"], "download_folder": crate::testing::DOWNLOADS, "films": true, "tags": [["anime"]]});
+    let last_at = |path: &Path| json!({"id": "media", "path": path, "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true});
     let last = last_at(&media);
     for (case, media_paths, refused) in [
         (
@@ -473,7 +473,7 @@ async fn a_media_path_keeps_its_tags_as_it_becomes_and_loses_a_default() {
     let mut media_paths = ["films", "kids", "shows"].map(|name| {
         let folder = dir.path().join(name);
         std::fs::create_dir_all(&folder).unwrap();
-        json!({"id": name, "path": folder, "films": true, "shows": true, "tags": [[name], [name, "anime"]]})
+        json!({"id": name, "path": folder, "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true, "tags": [[name], [name, "anime"]]})
     });
     let tags = |listed: &Value| -> Vec<(Value, Value)> {
         (listed["media_paths"].as_array().unwrap().iter())

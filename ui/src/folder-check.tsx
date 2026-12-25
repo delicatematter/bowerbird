@@ -41,8 +41,7 @@ export function useFolderCheck(folders: string[], edited: Edited, idAt: (folder:
     setCopied((was) => ({ ...was, [key]: answer.copies }));
   };
   // Folders in flight or found, so the pause and leaving the field ask once. A folder not found
-  // is dropped: made on the host after its cross, the next pause or blur finds it. So is one
-  // qBittorrent did not answer for.
+  // is dropped: made on the host after its cross, the next pause or blur finds it.
   const asked = useRef(new Map<string, string>());
   const check = (folder: string) => {
     const key = keyOf(folder);
@@ -51,7 +50,7 @@ export function useFolderCheck(folders: string[], edited: Edited, idAt: (folder:
     const answered = (answer: Check) => {
       // Asked again among other Media paths meanwhile: that answer counts.
       if (asked.current.get(key) !== among) return;
-      if (!answer.folder || answer.save_path_unknown) asked.current.delete(key);
+      if (!answer.folder) asked.current.delete(key);
       afterPress(() => keep(key, folder, answer));
     };
     void call<MediaPathCheckOutput>("media_path_check", inputOf(folder)).then(answered, (error: unknown) =>
