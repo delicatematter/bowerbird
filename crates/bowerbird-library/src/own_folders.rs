@@ -3,7 +3,7 @@
 //! Media path would delete Library files. The download client's save path is held to the
 //! same rule. See docs/architecture/file-safety.md.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -47,6 +47,13 @@ impl OwnFolders {
             may_hold_media_paths: false,
         });
         self
+    }
+
+    /// Where each is, links followed. Blocks on file I/O.
+    pub(crate) fn resolved_paths(&self) -> BTreeSet<PathBuf> {
+        (self.folders.iter())
+            .map(|folder| Resolved::new(&folder.path).path)
+            .collect()
     }
 
     /// Why each Media path that may not be used may not, as the disk is now, naming the clash:

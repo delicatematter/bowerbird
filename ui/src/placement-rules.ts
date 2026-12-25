@@ -148,17 +148,21 @@ export function put<T extends LibraryPath>(mediaPaths: T[], entry: T): T[] {
   return placed.map((one) => (one === old ? entry : one));
 }
 
+/** The least width of a Tag cut to its line, in pixels: a few letters and the ellipsis. */
+const CUT_TAG = 56;
+
 /**
- * How many of a Media path's Tags stand on one line `room` wide, at least one. `more` is the width of the count of the
- * rest, there only when some are left out, and `after` that of what always follows, 0 for nothing.
+ * How many of a Media path's Tags stand on one line `room` wide. A first one too long for it is cut, and counts while
+ * `CUT_TAG` of it has room; else none stands there. `more` is the width of the count of the rest, there only when some
+ * are left out, and `after` that of what always follows, 0 for nothing.
  */
 export function tagsFitting(tags: number[], { room, gap, more, after }: { room: number; gap: number; more: number; after: number }): number {
   const fits = (shown: number) => {
-    const line = [...tags.slice(0, shown), shown < tags.length ? more : 0, after].filter((width) => width > 0);
+    const line = [...(shown === 1 ? [Math.min(tags[0], CUT_TAG)] : tags.slice(0, shown)), shown < tags.length ? more : 0, after].filter((width) => width > 0);
     return line.reduce((sum, width) => sum + width, gap * (line.length - 1)) <= room;
   };
   let shown = tags.length;
-  while (shown > 1 && !fits(shown)) shown--;
+  while (shown > 0 && !fits(shown)) shown--;
   return shown;
 }
 

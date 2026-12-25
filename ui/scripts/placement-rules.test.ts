@@ -59,7 +59,13 @@ test("a line shows every Tag that fits, and keeps room for the count and what fo
   assert.equal(tagsFitting(tags, { ...line, room: 229 }), 3);
   assert.equal(tagsFitting(tags, { ...line, room: 219 }), 2);
   assert.equal(tagsFitting(tags, { ...line, room: 230, after: 20 }), 2);
-  assert.equal(tagsFitting(tags, { ...line, room: 0 }), 1, "never none");
+  assert.equal(tagsFitting(tags, { ...line, room: 0 }), 0);
+  const long = [300, 40];
+  assert.equal(tagsFitting(long, { ...line, room: 106 }), 1, "cut to 56, beside the count");
+  assert.equal(tagsFitting(long, { ...line, room: 105 }), 0, "too little of it is left");
+  assert.equal(tagsFitting([300], { ...line, room: 56 }), 1);
+  assert.equal(tagsFitting([40, 300], { ...line, room: 90 }), 1, "a short one stands whole");
+  assert.equal(tagsFitting([40, 300], { ...line, room: 89 }), 0);
   assert.equal(tagsFitting([], { ...line, room: 100, after: 20 }), 0);
 });
 

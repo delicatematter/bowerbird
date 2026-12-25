@@ -3910,24 +3910,37 @@ span.nowrap,
   min-width: 0;
 }
 
-.media-line .tag {
-  max-width: 100%;
-}
-
 .media-line .kind {
   color: inherit;
 }
 
 .media-tags {
   position: relative;
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
-/* Measured, not seen: it takes no room in the line. */
-.media-tags > .no-room {
+/* A block, as a flex box cuts no text with an ellipsis. */
+.media-tags > .tag {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  line-height: calc(var(--control-xs) - 2px);
+  text-overflow: ellipsis;
+}
+
+/* Measured, not seen: it takes no room in the line, and what is past the line widens no page. */
+.media-tags-whole {
   position: absolute;
-  top: 0;
-  left: 0;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
   visibility: hidden;
+}
+
+.media-tags-whole > * {
+  flex: none;
+  max-width: none;
 }
 
 .media-paths .move button.link {
