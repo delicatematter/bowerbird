@@ -6,6 +6,8 @@ Bowerbird manages your media library. It keeps the library organized, fills in w
 
 It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpackerr. Your AI agent sets it up and runs it over MCP. You browse the library and ask for things in the web UI.
 
+[Install](#install)
+
 ![The Library page: posters under a tab for each Media path](docs/previews/library.webp)
 
 <details>
