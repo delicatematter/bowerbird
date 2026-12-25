@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adoptInput, asked, heldAt, heldFiles, importFilterOf, inOrder, isTicked, keptOrder, matchOf, needsMatch, noneUnticks, openTab, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, withImportFilter, withSeason, type Ask, type Listed, type Match, type Order, type SeasonAsk } from "../src/import-rows.ts";
-import type { TitleMetadata, MetadataSearchOutput } from "../src/types.ts";
+import { adoptInput, asked, heldAt, heldFiles, importNameOf, inOrder, isTicked, keptOrder, matchOf, noneUnticks, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, withImportName, withSeason, type Ask, type Listed, type Match, type Order, type SeasonAsk } from "../src/import-rows.ts";
+import type { TitleMetadata, MetadataSearchOutput, Unmatchable } from "../src/types.ts";
+import { UNMATCHABLE_SHORT } from "../src/words.ts";
 
 const title = (kind: TitleMetadata["kind"], name: string, year: number, tmdb_id: number) => ({ kind, name, year, ids: { tmdb_id }, parts: [] }) as unknown as TitleMetadata;
 const answer = (...titles: TitleMetadata[]) => titles.map((one) => ({ title: one })) as MetadataSearchOutput["titles"];
@@ -21,8 +22,7 @@ test("a row with one match starts ticked, sure or not; several or none do not", 
   const several = matchOf({ titles: answer(heat, other), fit: { sure: "several", ids: [{ tmdb_id: 949 }, { tmdb_id: 136795 }] } });
   const none = matchOf({ titles: answer(), fit: { sure: "none", ids: [] } });
   assert.deepEqual([sure, unsure, several, none].map((one) => isTicked(one)), [true, true, false, false]);
-  assert.deepEqual([sure, unsure, several, none].map(needsMatch), [false, true, true, true]);
-  assert.deepEqual([isTicked({}), needsMatch({})], [false, false], "not answered yet");
+  assert.equal(isTicked({}), false, "not answered yet");
   assert.equal(several.title, undefined, "nothing is taken as the first of several");
 });
 
@@ -36,7 +36,7 @@ test("a match a person gives ticks the row, unless they unticked it by hand", ()
   assert.deepEqual([given, {}].map(noneUnticks), [true, true], "None holds for one not answered yet");
 });
 
-test("no row moves as matches arrive, a new one goes to the end, and another view puts those that wait first", () => {
+test("no row moves as matches arrive, a new one goes to the end, and another view puts those with no match after the rest", () => {
   const rows = ["A", "B", "C", "D", "E"].map((name) => row(name));
   let suggested: Record<string, Match> = {};
   let kept: Order | undefined;
@@ -44,13 +44,28 @@ test("no row moves as matches arrive, a new one goes to the end, and another vie
     kept = keptOrder(kept, view, listed, (one) => suggested[one.path[0] ?? ""] ?? {});
     return inOrder(kept, listed).map((one) => one.path[0]).join("");
   };
-  assert.equal(names("all"), "ABCDE", "none answered yet");
-  suggested = { A: { sure: "yes" }, B: { sure: "none" }, C: { sure: "yes" }, D: { sure: "several" }, E: { sure: "no" } };
-  assert.equal(names("all"), "ABCDE");
-  assert.equal(names("all", [row("0"), ...rows.slice(1)]), "BCDE0", "one gone, one a later scan found");
-  assert.equal(names("match", [rows[3]!]), "D");
-  assert.equal(names("match", [rows[1]!, rows[3]!]), "DB", "answered later, though it lies before");
-  assert.equal(names("all"), "BDEAC");
+  assert.equal(names("asked"), "ABCDE", "none answered yet");
+  suggested = { A: { sure: "yes", title: heat }, B: { sure: "none" }, C: { sure: "yes", title: heat }, D: { sure: "several" }, E: { sure: "no", title: heat } };
+  assert.equal(names("asked"), "ABCDE");
+  assert.equal(names("asked", [row("0"), ...rows.slice(1)]), "BCDE0", "one gone, one a later scan found");
+  assert.equal(names("answered"), "ACEBD");
+});
+
+test("the list has every path the server counts, once each, those that cannot be imported last", () => {
+  const reasons = Object.keys(UNMATCHABLE_SHORT) as Unmatchable[];
+  const rows = reasons.map((reason) => ({ ...row(reason), reason }));
+  const none = (one: Listed): Match => (one.reason === "no_title" ? { sure: "none" } : { sure: "yes", title: heat });
+  const first = keptOrder(undefined, "answered", rows, none);
+  const shown = inOrder(first, rows);
+  assert.deepEqual(shown.map(rowId).sort(), rows.map(rowId).sort());
+  const cannot = ["no_video", "titles_below", "disc_folder", "extra_video", "not_utf8", "unreadable", "leads_outside", "removed"];
+  assert.deepEqual(shown.slice(-cannot.length).map(({ reason }) => reason), cannot);
+  assert.equal(shown.at(-cannot.length - 1)?.reason, "no_title", "no match, after those with one");
+  const late = { ...row("late"), reason: "no_year" as const };
+  const more = [...rows, late];
+  const later = inOrder(keptOrder(first, "answered", more, none), more);
+  assert.equal(later.length, more.length);
+  assert.equal(later.at(-cannot.length - 1), late, "found later, still before those that cannot be imported");
 });
 
 test("an unsure match says what differs from disk", () => {
@@ -167,22 +182,10 @@ test("several held files read as the folder they share", () => {
   assert.equal(heldAt(["tv/Dark/1.mkv", "tv/Dark 2/1.mkv"]), "tv");
 });
 
-test("with nothing to import the first tab with files opens, until a tab is asked for", () => {
-  const opens = (address: string, all: number, match: number, left: number) => openTab(new URLSearchParams(address), { all, match, left });
-  assert.equal(opens("unmatched", 0, 0, 2), "left");
-  assert.equal(opens("unmatched", 0, 1, 2), "match");
-  assert.equal(opens("unmatched", 3, 1, 2), "all");
-  assert.equal(opens("unmatched=all", 0, 1, 2), "all");
-  assert.equal(opens("step=scan", 0, 0, 2), "left", "setup opens on what waits too");
-  assert.equal(opens("step=scan", 3, 0, 2), "all");
-});
-
-test("a reload keeps Import's tab and name filter, and the rest of the address", () => {
-  const written = (address: string, next: Parameters<typeof withImportFilter>[1]) => withImportFilter(new URLSearchParams(address), next);
-  assert.equal(written("unmatched", { tab: "ignored" }), "unmatched=ignored");
-  assert.equal(written("unmatched=ignored", { name: "wild harbor" }), "unmatched=ignored&path=wild+harbor");
-  assert.deepEqual(importFilterOf(new URLSearchParams("unmatched=ignored&path=wild+harbor")), { tab: "ignored", name: "wild harbor" });
-  assert.equal(written("unmatched=ignored&path=wild", { tab: "all", name: "" }), "unmatched=all", "the Library still opens its Import tab");
-  assert.equal(written("step=import", { tab: "match" }), "step=import&unmatched=match", "setup stays on its step");
-  assert.equal(importFilterOf(new URLSearchParams("unmatched=lost")).tab, "all");
+test("a reload keeps Import's name filter, and the rest of the address", () => {
+  const written = (address: string, name: string) => withImportName(new URLSearchParams(address), name);
+  assert.equal(written("unmatched", "wild harbor"), "unmatched&path=wild+harbor");
+  assert.equal(importNameOf(new URLSearchParams("unmatched&path=wild+harbor")), "wild harbor");
+  assert.equal(written("unmatched&path=wild", ""), "unmatched", "the Library still opens its Import tab");
+  assert.equal(written("step=import", "wild"), "step=import&path=wild", "setup stays on its step");
 });

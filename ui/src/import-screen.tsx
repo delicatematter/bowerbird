@@ -12,22 +12,19 @@ import { ImportReels } from "./film";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { forgetMatches, useMatches, withHeld } from "./import-matches";
-import { adoptInput, heldAt, IMPORTABLE, ignoredPaths, importFilterOf, inOrder, isTicked, keptOrder, needsMatch, noneUnticks, openTab, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, withImportFilter, withSeason, type Ask, type ImportFilter, type Match, type Order } from "./import-rows";
+import { adoptInput, heldAt, importNameOf, inOrder, isImportable, isTicked, keptOrder, noneUnticks, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, withImportName, withSeason, type Ask, type Match, type Order } from "./import-rows";
 import type { LiveMessage } from "./live";
 import { MoreOnScroll, TextFilter } from "./paged-list";
 import { Link, redirect, useLocation } from "./router";
 import { offersNewEpisodes } from "./scope";
-import { Segment, Segmented } from "./segmented";
 import { SettingLine } from "./setting-line";
 import { TableRow } from "./table-row";
 import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, TaskAddOutput, MetadataLookupOutput, Unmatchable } from "./types";
 import { countOf, HELD_ALREADY, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
 
-const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "35%", "210px"], narrow: ["44px", null, "52px", "82px", "66px", "26%", "148px"] };
-const PATH_COLUMNS: Columns = { name: "import-paths", widths: [null, "160px", "110px"] };
-const LEFT_COLUMNS: Columns = { name: "import-left", widths: [null, "160px", "180px", "110px"] };
+const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "32%", "310px"], narrow: ["44px", null, "52px", "82px", "66px", "26%", "240px"] };
 const DRAWN = 50;
-/** With `removed`, which waits on nobody and so is no part of the default. */
+/** With `removed`, which waits on nobody and so is no part of the operation's default. */
 const REASONS = Object.keys(UNMATCHABLE_SHORT) as Unmatchable[];
 
 type Run = { done: number; total: number; path: string };
@@ -40,23 +37,24 @@ export const importChanged = (change: LiveMessage) =>
 /** What its list is remembered under. */
 export const LISTED = "library_unmatched:every";
 
-/** Every path the last scans listed, and those ignored. */
-export async function everyListed(): Promise<{ rows: MediaPathUnmatched[]; ignored: LibraryUnmatchedOutput["ignored"] }> {
+/** How many rows the list has. */
+export const countListed = () => call<LibraryUnmatchedOutput>("library_unmatched", { reasons: REASONS, limit: 1 }).then(({ total }) => total);
+
+/** Every path the last scans listed: as many as `countListed`. */
+export async function everyListed(): Promise<MediaPathUnmatched[]> {
   const rows = new Map<string, MediaPathUnmatched>();
-  let ignored: LibraryUnmatchedOutput["ignored"] = {};
   for (let offset: number | null = 0; offset !== null; ) {
     const page: LibraryUnmatchedOutput = await call<LibraryUnmatchedOutput>("library_unmatched", { reasons: REASONS, offset, limit: MAX_PAGE });
     page.items.forEach((row) => rows.set(rowId(row), row));
-    ignored = page.ignored;
     offset = page.next_offset;
   }
-  return { rows: [...rows.values()], ignored };
+  return [...rows.values()];
 }
 
 /**
- * `setup`: `onTaking` says while the ticked rows are brought in, `onTaken` that all of them are, `goOn` is Continue's, at the right end of Import's line. `also`: what waits for a match besides files, under the Needs a match tab, and how many.
+ * `setup`: `onTaking` says while the ticked rows are brought in, `onTaken` that all of them are, `goOn` is Continue's, at the right end of Import's line. `also`: the Titles that wait for a match, under the list, and how many. `onListed`: how many rows the list has.
  */
-export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolean) => void; onTaken: () => void; goOn: () => void }; also?: { count: number; list: ReactNode } }) {
+export function ImportScreen({ setup, also, onListed }: { setup?: { onTaking: (now: boolean) => void; onTaken: () => void; goOn: () => void }; also?: { count: number; list: ReactNode }; onListed?: (rows: number) => void }) {
   const running = useRef(false);
   const here = useRef(true);
   useEffect(() => {
@@ -70,24 +68,28 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
   const profiles = choices.status === "ready" ? choices.value.profiles.map((one) => one.id) : [];
   const usual = choices.status === "ready" ? choices.value.new_want_profile_id : "";
   const { path, query } = useLocation();
-  const { name } = importFilterOf(query);
-  const filter = (next: Partial<ImportFilter>) => redirect(`${path}?${withImportFilter(query, next)}`);
+  const name = importNameOf(query);
   const [chosen, setChosen] = useState<ReadonlyMap<string, Match>>(new Map());
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
   const [asks, setAsks] = useState<ReadonlyMap<string, Ask>>(new Map());
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   // Why each row's import failed; undefined once a person chose again, so the row keeps its place.
   const [refused, setRefused] = useState<ReadonlyMap<string, string | undefined>>(new Map());
+  const [dismissing, setDismissing] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<string>();
   const [changing, setChanging] = useState<MediaPathUnmatched>();
   const [drawn, setDrawn] = useState(DRAWN);
   const order = useRef<Order>(undefined);
+  const matched = useRef(false);
   const [run, setRun] = useState<Run>();
-  const every = listed.status === "ready" ? listed.value.rows : [];
-  const rows = useMemo(() => every.filter((row) => IMPORTABLE.includes(row.reason)), [every]);
-  const left = useMemo(() => every.filter((row) => !IMPORTABLE.includes(row.reason)), [every]);
+  const every = listed.status === "ready" ? listed.value : [];
+  const rows = useMemo(() => every.filter(isImportable), [every]);
   const suggested = useMatches(rows);
-  const shortPath = useMemo(() => shortPaths(rows), [rows]);
+  const shortPath = useMemo(() => shortPaths(every), [every]);
+  const count = listed.status === "ready" ? every.length : undefined;
+  useEffect(() => {
+    if (count !== undefined) onListed?.(count);
+  }, [count]);
 
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;
   if (listed.status !== "ready" || choices.status === "loading") return <Loading />;
@@ -96,17 +98,15 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
   const match = (row: MediaPathUnmatched) => chosen.get(rowId(row)) ?? suggested.of(row);
   const ticked = (row: MediaPathUnmatched) => isTicked(match(row), ticks.get(rowId(row)));
   const profile = (row: MediaPathUnmatched) => picked.get(rowId(row)) ?? usual;
-  const tab = openTab(query, { all: rows.length, match: also?.count ?? 0, left: left.length });
   const typed = name.toLowerCase();
-  const named = (row: { path: string }) => row.path.toLowerCase().includes(typed);
-  const waiting = rows.filter((row) => needsMatch(match(row)));
-  const listing = (tab === "match" ? waiting : rows).filter(named);
-  order.current = keptOrder(order.current, `${tab}\n${name}`, listing, match);
+  const listing = every.filter((row) => row.path.toLowerCase().includes(typed));
+  // Ordered once more when the first lookups end: only then is it known which rows have no match.
+  matched.current ||= suggested.left === 0;
+  order.current = keptOrder(order.current, `${matched.current}\n${name}`, listing, match);
   const shown = inOrder(order.current, listing);
   const taking = rows.filter(ticked);
-  const ignored = ignoredPaths(listed.value);
   const busy = run !== undefined;
-  const imports = rows.length > 0 && (!!setup || (tab !== "ignored" && tab !== "left"));
+  const imports = rows.length > 0;
   const setAll = <T,>(map: ReadonlyMap<string, T>, of: MediaPathUnmatched[], value: T) => new Map([...map, ...of.map((row) => [rowId(row), value] as const)]);
 
   const start = async () => {
@@ -138,119 +138,115 @@ export function ImportScreen({ setup, also }: { setup?: { onTaking: (now: boolea
     // Left meanwhile: the page a person is on now stays.
     if (!here.current) return;
     if (setup && failed.size === 0) setup.onTaken();
-    else filter({ tab: "all" });
   };
 
-  const needing = waiting.length + (also?.count ?? 0);
-  const tabs: [ImportFilter["tab"], string, number][] = [
-    ["all", "To import", rows.length],
-    ["match", "Needs a match", needing],
-    ["ignored", "Ignored", ignored.length],
-    ["left", "Cannot import", left.length],
-  ];
+  const dismiss = async (row: MediaPathUnmatched) => {
+    const id = rowId(row);
+    setDismissing((now) => new Set(now).add(id));
+    try {
+      await call("library_ignore", { media_path_id: row.media_path_id, path: row.path });
+    } catch (error) {
+      setRefused((now) => new Map(now).set(id, shownError(toOperationError(error).message)));
+    }
+    setDismissing((now) => new Set([...now].filter((one) => one !== id)));
+  };
+
   return (
-    <div className="import-screen">
+    <div>
       <div className="toolbar">
-        <TextFilter label="Filter by name" value={name} onChange={(next) => filter({ name: next })} />
-        <Segmented label="Show">
-          {tabs.map(([id, label, count]) => (
-            <Segment key={id} on={tab === id} count={id === "match" ? <Counted n={count} of={rows.length + (also?.count ?? 0)} /> : count} onClick={() => busy || filter({ tab: id })}>
-              {label}
-            </Segment>
-          ))}
-        </Segmented>
+        <TextFilter label="Filter by name" value={name} onChange={(next) => redirect(`${path}?${withImportName(query, next)}`)} />
       </div>
       {suggested.error && (
         <ErrorBox error={suggested.error}>
           <ButtonSecondary onClick={suggested.again}>Try again</ButtonSecondary>
         </ErrorBox>
       )}
-      {tab === "ignored" ? (
-        <Ignored paths={ignored.filter(named)} />
-      ) : tab === "left" ? (
-        <Left rows={left.filter(named)} />
-      ) : (
+      {every.length === 0 && !also?.count && <Empty title="Nothing to import" />}
+      {every.length > 0 && (
         <>
-          {rows.length === 0 && !(tab === "match" && also?.count) && <Empty title="Nothing to import" />}
-          {rows.length > 0 && (
-            <>
-              <div className="import-band">
-                {run ? (
-                  <span className="import-progress" role="status">
-                    <span className="tone-info">Importing</span>
-                    <ImportReels done={run.done} of={run.total} />
+          {imports && (
+            <div className="import-band">
+              {run ? (
+                <span className="import-progress" role="status">
+                  <span className="tone-info">Importing</span>
+                  <ImportReels done={run.done} of={run.total} />
+                </span>
+              ) : (
+                <>
+                  <span className="organizer-count">
+                    <b><Counted n={taking.length} of={every.length} /></b> of {every.length} ticked
                   </span>
-                ) : (
-                  <>
-                    <span className="organizer-count">
-                      <b><Counted n={taking.length} of={rows.length} /></b> of {rows.length} ticked
-                    </span>
-                    <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => match(row).title), true))}>All</ButtonSecondary>
-                    <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => noneUnticks(match(row))), false))}>None</ButtonSecondary>
-                    {suggested.left > 0 && !suggested.error && <Progress label="Matching" done={rows.length - suggested.left} total={rows.length} />}
-                    <select
-                      className="import-bulk"
-                      aria-label="Profile for every ticked row"
-                      value=""
-                      disabled={taking.length === 0}
-                      onChange={(event) => setPicked(setAll(picked, taking, event.target.value))}
-                    >
-                      <option value="">Profile for {taking.length} ticked…</option>
-                      {profiles.map((id) => (
-                        <option key={id}>{id}</option>
-                      ))}
-                    </select>
-                  </>
-                )}
-              </div>
-              <ColumnTable columns={COLUMNS} className="stack import-table">
-                <thead>
-                  <TableRow rowStyle="head">
-                    <th aria-label="Import" />
-                    <th>On disk</th>
-                    <th className="num">Files</th>
-                    <th className="num">Size</th>
-                    <th>Res</th>
-                    <Th tip="import.match">Match</Th>
-                    <th>Profile</th>
-                  </TableRow>
-                </thead>
-                <tbody>
-                  {shown.slice(0, drawn).map((row) => {
-                    const id = rowId(row);
-                    return (
-                      <Row
-                        key={id}
-                        row={row}
-                        name={shortPath(row)}
-                        match={match(row)}
-                        on={ticked(row)}
-                        busy={busy}
-                        taking={run?.path === row.path}
-                        refused={refused.get(id)}
-                        open={open === id}
-                        profile={profile(row)}
-                        profiles={profiles}
-                        ask={asks.get(id) ?? {}}
-                        onAsk={(ask) => setAsks(new Map(asks).set(id, ask))}
-                        onTick={(on) => setTicks(new Map(ticks).set(id, on))}
-                        onOpen={() => setOpen(open === id ? undefined : id)}
-                        onProfile={(profileId) => setPicked(new Map(picked).set(id, profileId))}
-                        onChange={() => setChanging(row)}
-                      />
-                    );
-                  })}
-                </tbody>
-              </ColumnTable>
-              {shown.length === 0 && <Empty title="Nothing matches" />}
-              <MoreOnScroll
-                list={{ count: Math.min(drawn, shown.length), left: Math.max(0, shown.length - drawn), loading: false, more: () => setDrawn(drawn + DRAWN) }}
-              />
-            </>
+                  <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => match(row).title), true))}>All</ButtonSecondary>
+                  <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => noneUnticks(match(row))), false))}>None</ButtonSecondary>
+                  {suggested.left > 0 && !suggested.error && <Progress label="Matching" done={rows.length - suggested.left} total={rows.length} />}
+                  <select
+                    className="import-bulk"
+                    aria-label="Profile for every ticked row"
+                    value=""
+                    disabled={taking.length === 0}
+                    onChange={(event) => setPicked(setAll(picked, taking, event.target.value))}
+                  >
+                    <option value="">Profile for {taking.length} ticked…</option>
+                    {profiles.map((id) => (
+                      <option key={id}>{id}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+            </div>
           )}
-          {tab === "match" && also?.list}
+          <ColumnTable columns={COLUMNS} className="stack import-table">
+            <thead>
+              <TableRow rowStyle="head">
+                <th aria-label="Import" />
+                <th>On disk</th>
+                <th className="num">Files</th>
+                <th className="num">Size</th>
+                <th>Res</th>
+                <Th tip="import.match">Match</Th>
+                <th>Profile</th>
+              </TableRow>
+            </thead>
+            <tbody>
+              {shown.slice(0, drawn).map((row) => {
+                const id = rowId(row);
+                const shared = {
+                  row,
+                  busy: busy || dismissing.has(id),
+                  dismissing: dismissing.has(id),
+                  refused: refused.get(id),
+                  open: open === id,
+                  onOpen: () => setOpen(open === id ? undefined : id),
+                  onDismiss: () => void dismiss(row),
+                };
+                if (!isImportable(row)) return <LeftRow key={id} {...shared} />;
+                return (
+                  <Row
+                    key={id}
+                    {...shared}
+                    name={shortPath(row)}
+                    match={match(row)}
+                    on={ticked(row)}
+                    taking={run?.path === row.path}
+                    profile={profile(row)}
+                    profiles={profiles}
+                    ask={asks.get(id) ?? {}}
+                    onAsk={(ask) => setAsks(new Map(asks).set(id, ask))}
+                    onTick={(on) => setTicks(new Map(ticks).set(id, on))}
+                    onProfile={(profileId) => setPicked(new Map(picked).set(id, profileId))}
+                    onChange={() => setChanging(row)}
+                  />
+                );
+              })}
+            </tbody>
+          </ColumnTable>
+          {shown.length === 0 && <Empty title="Nothing matches" />}
+          <MoreOnScroll
+            list={{ count: Math.min(drawn, shown.length), left: Math.max(0, shown.length - drawn), loading: false, more: () => setDrawn(drawn + DRAWN) }}
+          />
         </>
       )}
+      {!!also?.count && <div className="import-titles">{also.list}</div>}
       {(imports || setup) && (
         <div className="actions import-actions">
           {imports && (
@@ -318,10 +314,29 @@ function OnDisk({ row, name, refused }: { row: MediaPathUnmatched; name: string;
       <code>{name}</code>
       <span className="cell-note">
         {row.media_path_id}
-        {row.reason !== "not_imported" && ` · ${UNMATCHABLE_SHORT[row.reason]}`}
+        {isImportable(row) && row.reason !== "not_imported" && ` · ${UNMATCHABLE_SHORT[row.reason]}`}
       </span>
       {refused && <FieldError aside>{refused}</FieldError>}
     </span>
+  );
+}
+
+/** `open`: undefined for a row with nothing to open. */
+function DiskCell({ open, onOpen, ...disk }: Parameters<typeof OnDisk>[0] & { open?: boolean; onOpen: () => void }) {
+  return (
+    <td>
+      {open !== undefined ? (
+        <button type="button" className="season-open" aria-expanded={open} onClick={onOpen}>
+          <span className="chevron" aria-hidden="true" />
+          <OnDisk {...disk} />
+        </button>
+      ) : (
+        <span className="season-open">
+          <span className="chevron held-room" />
+          <OnDisk {...disk} />
+        </span>
+      )}
+    </td>
   );
 }
 
@@ -332,6 +347,7 @@ function Row(props: {
   on: boolean;
   busy: boolean;
   taking: boolean;
+  dismissing: boolean;
   refused?: string;
   open: boolean;
   profile: string;
@@ -342,6 +358,7 @@ function Row(props: {
   onOpen: () => void;
   onProfile: (id: string) => void;
   onChange: () => void;
+  onDismiss: () => void;
 }) {
   const { row, match, on, busy } = props;
   const { found } = row;
@@ -351,25 +368,13 @@ function Row(props: {
     <>
       <TableRow rowStyle={on ? "plain" : "off"} data-entry opens={!!seasons}>
         <td>
-          {props.taking ? (
-            <Spinner label={`Importing ${path}`} />
+          {props.taking || props.dismissing ? (
+            <Spinner label={`${props.taking ? "Importing" : "Dismissing"} ${path}`} />
           ) : (
             <Checkbox type="inside-table-row" label={`Import ${path}`} on={on} disabled={!match.title || busy} onChange={props.onTick} />
           )}
         </td>
-        <td>
-          {seasons ? (
-            <button type="button" className="season-open" aria-expanded={props.open} onClick={props.onOpen}>
-              <span className="chevron" aria-hidden="true" />
-              <OnDisk row={row} name={path} refused={props.refused} />
-            </button>
-          ) : (
-            <span className="season-open">
-              <span className="chevron held-room" />
-              <OnDisk row={row} name={path} refused={props.refused} />
-            </span>
-          )}
-        </td>
+        <DiskCell row={row} name={path} refused={props.refused} open={seasons ? props.open : undefined} onOpen={props.onOpen} />
         <td className="num" data-label="Files">
           {found?.files ?? 1}
         </td>
@@ -386,11 +391,14 @@ function Row(props: {
           </span>
         </td>
         <td data-label="Profile">
-          <select aria-label={`Profile for ${path}`} value={props.profile} disabled={busy} onChange={(event) => props.onProfile(event.target.value)}>
-            {props.profiles.map((id) => (
-              <option key={id}>{id}</option>
-            ))}
-          </select>
+          <span className="import-match">
+            <select aria-label={`Profile for ${path}`} value={props.profile} disabled={busy} onChange={(event) => props.onProfile(event.target.value)}>
+              {props.profiles.map((id) => (
+                <option key={id}>{id}</option>
+              ))}
+            </select>
+            <Dismiss path={path} busy={busy} onDismiss={props.onDismiss} />
+          </span>
         </td>
       </TableRow>
       {props.open && seasons && (
@@ -504,93 +512,40 @@ function Seasons({ row, match, ask, busy, onAsk }: { row: MediaPathUnmatched; ma
   );
 }
 
-function Ignored({ paths }: { paths: { media_path_id: string; path: string }[] }) {
-  if (paths.length === 0) return <Empty title="Nothing ignored" />;
-  return (
-    <PathTable>
-      {paths.map((one) => (
-        <PathRow key={rowId(one)} {...one}>
-          <Undoable label="Restore" path={one.path} work={() => call("library_ignore", { ...one, undo: true })} />
-        </PathRow>
-      ))}
-    </PathTable>
-  );
-}
-
-/** What cannot be a film or show as it lies, with why. */
-function Left({ rows }: { rows: MediaPathUnmatched[] }) {
-  const [open, setOpen] = useState<string>();
-  if (rows.length === 0) return <Empty title="No files here" />;
-  return (
-    <PathTable reasons>
-      {rows.map((row) => {
-        const id = rowId(row);
-        const { media_path_id, path, files = [] } = row;
-        const word = UNMATCHABLE_SHORT[row.reason];
-        const reason = row.title_id ? (
-          <Link to={`/titles/${row.title_id}`}>{word}</Link>
-        ) : files.length > 1 ? (
-          <button type="button" className="link" aria-expanded={open === id} onClick={() => setOpen(open === id ? undefined : id)}>
-            {word}
-          </button>
-        ) : (
-          word
-        );
-        return (
-          <PathRow key={id} media_path_id={media_path_id} path={path} reason={reason} more={open === id && <Copies files={files} />}>
-            <Undoable label="Ignore" path={path} work={() => call("library_ignore", { media_path_id, path })} />
-          </PathRow>
-        );
-      })}
-    </PathTable>
-  );
-}
-
-function PathTable({ reasons, children }: { reasons?: boolean; children: ReactNode }) {
-  return (
-    <ColumnTable columns={reasons ? LEFT_COLUMNS : PATH_COLUMNS} className="stack import-table">
-      <thead>
-        <TableRow rowStyle="head">
-          <th>On disk</th>
-          <th>Media path</th>
-          {reasons && <th>Reason</th>}
-          <th />
-        </TableRow>
-      </thead>
-      <tbody>{children}</tbody>
-    </ColumnTable>
-  );
-}
-
-function PathRow(props: { media_path_id: string; path: string; reason?: ReactNode; more?: ReactNode; children: ReactNode }) {
+/** What cannot be imported as it lies, with why. */
+function LeftRow({ row, busy, dismissing, refused, open, onOpen, onDismiss }: { row: MediaPathUnmatched; busy: boolean; dismissing: boolean; refused?: string; open: boolean; onOpen: () => void; onDismiss: () => void }) {
+  const { path, title_id, files = [] } = row;
+  const copies = files.length > 1;
+  const reason = UNMATCHABLE_SHORT[row.reason];
   return (
     <>
-      <TableRow rowStyle="plain" opens={!!props.reason}>
-        <td>
-          <code>{props.path}</code>
+      <TableRow rowStyle="off" data-entry opens={copies || !!title_id}>
+        <td>{dismissing && <Spinner label={`Dismissing ${path}`} />}</td>
+        <DiskCell row={row} name={path} refused={refused} open={copies ? open : undefined} onOpen={onOpen} />
+        <td />
+        <td />
+        <td />
+        <td data-label="Match">{title_id ? <Link to={`/titles/${title_id}`}>{reason}</Link> : <span className="tone-attention">{reason}</span>}</td>
+        <td className="row-actions">
+          <Dismiss path={path} busy={busy} onDismiss={onDismiss} />
         </td>
-        <td data-label="Media path">{props.media_path_id}</td>
-        {props.reason && <td data-label="Reason">{props.reason}</td>}
-        <td className="row-actions">{props.children}</td>
       </TableRow>
-      {props.more && (
+      {copies && open && (
         <TableRow rowStyle="more">
-          <td colSpan={4}>{props.more}</td>
+          <td colSpan={7}>
+            <Copies files={files} />
+          </td>
         </TableRow>
       )}
     </>
   );
 }
 
-function Undoable({ label, path, work }: { label: string; path: string; work: () => Promise<unknown> }) {
-  const action = useAction();
+function Dismiss({ path, busy, onDismiss }: { path: string; busy: boolean; onDismiss: () => void }) {
   return (
-    <>
-      <ButtonSecondary label={`${label} ${path}`} disabled={action.pending} onClick={() => void action.run(work)}>
-        {label}
-      </ButtonSecondary>
-      {action.error && <FieldError aside>{shownError(action.error.message)}</FieldError>}
-    </>
+    <ButtonSecondary label={`Dismiss ${path}`} disabled={busy} onClick={onDismiss}>
+      Dismiss
+    </ButtonSecondary>
   );
 }
 

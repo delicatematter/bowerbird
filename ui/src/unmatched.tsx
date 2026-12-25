@@ -5,15 +5,13 @@ import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "./commo
 import { heldRunningSeconds } from "./rematch";
 import { type LiveMessage } from "./live";
 import { ScrollBox, usePagedList } from "./paged-list";
-import { importChanged } from "./import-screen";
-import { ignoredPaths } from "./import-rows";
+import { countListed, importChanged } from "./import-screen";
 import { useFocusBack } from "./panel";
 import { FieldError } from "./fields";
 import { useRefusal } from "./form-hold";
 import { Candidates } from "./pick";
 import type {
   Kind,
-  LibraryUnmatchedOutput,
   MatchAttempt,
   MatchAttemptListOutput,
   TitleReadOutput,
@@ -67,18 +65,17 @@ export function useNoMatch(): Set<string> {
   return loaded.status === "ready" ? loaded.value.ids : new Set();
 }
 
-/** What waits on a person from disk; `total` only once every count has loaded. The tab stays `shown` while an ignored path or a removed Title's file is there. */
+/** What waits on a person from disk; `files` is the Import list's rows. The tab is `shown` while something is there, known once every count has loaded. */
 export function useUnmatched(): UnmatchedCounts {
-  const unmatched = useLoad("library_unmatched:count", () => call<LibraryUnmatchedOutput>("library_unmatched", { limit: 1 }), importChanged);
+  const unmatched = useLoad("library_unmatched:count", countListed, importChanged);
   const picks = useLoad("match_attempt_list:count", () => loadPicks(0, 1), picksChanged);
   const notFound = useNotFound();
-  const files = unmatched.status === "ready" ? unmatched.value.waiting : 0;
+  const files = unmatched.status === "ready" ? unmatched.value : 0;
   const pickCount = picks.status === "ready" ? picks.value.total : 0;
   const notFoundCount = notFound.status === "ready" ? notFound.value.total : 0;
   const ready = unmatched.status === "ready" && picks.status === "ready" && notFound.status === "ready";
   if (!ready) return { files, picks: pickCount, notFound: notFoundCount };
-  const total = files + pickCount + notFoundCount;
-  return { files, picks: pickCount, notFound: notFoundCount, total, shown: total + ignoredPaths(unmatched.value).length + (unmatched.value.reasons.removed ?? 0) > 0 };
+  return { files, picks: pickCount, notFound: notFoundCount, shown: files + pickCount + notFoundCount > 0 };
 }
 
 /** Titles, not files, that wait for a match: whose name fits several in the catalog, or none. */

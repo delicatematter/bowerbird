@@ -5,8 +5,7 @@ import { ButtonSecondary } from "../button";
 import { Empty, ErrorBox, Loading, announceChange, PathName, remember, useAction, useLibraryConfig, useLoad } from "../common";
 import { CountedReels, ImportReels } from "../film";
 import { Help } from "../help";
-import { isIssue } from "../import-rows";
-import { ImportScreen, LISTED, everyListed, importChanged } from "../import-screen";
+import { ImportScreen, LISTED, countListed, everyListed, importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { importWaits, readUntil } from "../onboarding";
 import { ListHead } from "../page-head";
@@ -16,7 +15,7 @@ import { allScanned, broughtIn, entriesOf, posterMix, scanShown, scanSucceeded, 
 import { cardsOnce } from "../setup-cards";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TitleCard } from "../title-card";
-import type { Kind, LibraryScanOutput, LibraryUnmatchedOutput, MediaPathListOutput, MediaPathStatus, ScanProgress, TitleReadOutput, TitleListOutput, TitleRefreshOutput, TitleSummary } from "../types";
+import type { Kind, LibraryScanOutput, MediaPathListOutput, MediaPathStatus, ScanProgress, TitleReadOutput, TitleListOutput, TitleRefreshOutput, TitleSummary } from "../types";
 import { UNMATCHABLE_SHORT, wholeCountOf } from "../words";
 import { importRunChanged, loadImport } from "./ImportStep";
 import { UnseenFolders } from "./UnseenFolders";
@@ -141,7 +140,7 @@ async function loadScans() {
   const [listed, films, shows] = await Promise.all([everyListed(), heldOf("film", 1), heldOf("show", 1)]);
   // The list under Not imported opens with it, not with Loading.
   remember(LISTED, listed);
-  return { media_paths, run, quiet, issues: listed.rows.filter(isIssue).length, films: films.total, shows: shows.total };
+  return { media_paths, run, quiet, issues: listed.length, films: films.total, shows: shows.total };
 }
 
 const scansChanged = (change: LiveMessage) =>
@@ -267,8 +266,7 @@ export function ScanStep(props: {
     const read = await readUntil(loadImport, (state) => !state.running, next.stands, pause);
     announceChange();
     if (!read || read.error || importWaits(read)) return false;
-    const { total } = await call<LibraryUnmatchedOutput>("library_unmatched", { limit: 1 });
-    return total === 0;
+    return (await countListed()) === 0;
   };
   const placed = (at: Parameters<typeof props.onPlaced>[0]) => props.onPlaced(at, entriesOf((saved ?? {}) as Record<string, unknown>));
   if (done && cards) {

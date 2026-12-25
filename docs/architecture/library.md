@@ -336,7 +336,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 ### library_unmatched counts each filter within the other
 **Chose:** counts by reason are within `media_path_id`; counts by Media path are within `reasons`; `waiting` is within `media_path_id`; `ignored` ignores the filters. With no `reasons`, only reasons that wait on a person are listed (`Unmatchable::waits`: all but `removed`).
 **Over:** counts across every row whatever the filters.
-**Because:** each option's count is then what choosing it lists, and one `limit: 1` read serves the tab and both filters. A removed Title's files were kept on purpose, so they are listed only under their own reason. The tab stays while such files or ignored paths exist, so that filter can reach them.
+**Because:** each option's count is then what choosing it lists. A removed Title's files were kept on purpose, so an agent gets them only when it asks for that reason. The Import tab asks for every reason, so its number, from one `limit: 1` read, is its list's rows.
 **Revisit if:** a filter needs counts within `under`.
 
 ## Media paths
