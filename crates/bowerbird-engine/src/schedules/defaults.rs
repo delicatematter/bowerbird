@@ -57,10 +57,10 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
         waits_at_launch: false,
     },
     ScheduleDefault {
-        name: ScheduleName::TitleRefresh,
-        description: "Looks up wanted shows again, and each Title by age.",
+        name: ScheduleName::MetadataRefresh,
+        description: "Looks each Title up again, the newest ones most often.",
         enabled: true,
-        when: Span::days(1),
+        when: Span::hours(1),
         follows: None,
         waits_at_launch: false,
     },

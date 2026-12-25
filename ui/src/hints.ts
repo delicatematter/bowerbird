@@ -74,7 +74,7 @@ export const HINTS: Record<string, string> = {
   "schedule.stuck_downloads": "Cancels a stuck download and tries another Release.",
   "schedule.prowlarr_sync": "On while Prowlarr is connected.",
   "schedule.pruning": "Deletes old Activity and finished Jobs.",
-  "schedule.title_refresh": "Checks for new episodes and updates film and show details.",
+  "schedule.metadata_refresh": "Checks for new episodes and updates film and show details.",
   "schedule.watch_sync": "Reads plays. On while Jellyfin or Plex syncs watch data.",
 
   // A Tracker

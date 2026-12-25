@@ -490,7 +490,10 @@ impl Schedules {
                 transaction.execute(
                     "DELETE FROM schedule_run WHERE schedule_id = ?1 AND id NOT IN \
                      (SELECT id FROM schedule_run WHERE schedule_id = ?1 \
-                      ORDER BY json_extract(body, '$.started_at') DESC, id DESC LIMIT ?2)",
+                      ORDER BY json_extract(body, '$.started_at') DESC, id DESC LIMIT ?2) \
+                     AND id IS NOT (SELECT id FROM schedule_run WHERE schedule_id = ?1 \
+                      AND json_extract(body, '$.by') IS NOT NULL \
+                      ORDER BY json_extract(body, '$.started_at') DESC, id DESC LIMIT 1)",
                     params![schedule_id.as_str(), KEEP_RUNS],
                 )?;
                 let logged = event
@@ -550,6 +553,22 @@ impl Schedules {
                 }
                 transaction.commit()?;
                 Ok(())
+            })
+            .await
+    }
+
+    /// The last run of the Schedule that `schedule_run` started, kept past [`KEEP_RUNS`].
+    pub async fn last_run_now(
+        &self,
+        name: ScheduleName,
+    ) -> Result<Option<ScheduleRun>, StoreError> {
+        (self.inner.store)
+            .call(move |c| {
+                let Some(schedule) = read_schedule_named(c, name)? else {
+                    return Ok(None);
+                };
+                let runs = read_runs(c, &schedule.id)?;
+                Ok(runs.into_iter().find(|run| run.by.is_some()))
             })
             .await
     }
@@ -890,7 +909,8 @@ fn read_run(c: &Connection, id: &ScheduleRunId) -> Result<Option<ScheduleRun>, S
     .transpose()
 }
 
-/// Every run of the Schedule, newest first: at most [`KEEP_RUNS`] and the one going on.
+/// Every run of the Schedule, newest first: at most [`KEEP_RUNS`], the last Run now and the one
+/// going on.
 fn read_runs(c: &Connection, id: &ScheduleId) -> Result<Vec<ScheduleRun>, StoreError> {
     let mut statement = c.prepare(
         "SELECT id, body FROM schedule_run WHERE schedule_id = ?1 \

@@ -126,7 +126,7 @@ Tables `task_counts` and `task_title_counts` hold the counts of each run and Tit
 
 The Library scan is one `media_path.scan` Task per Media path, queued through `Engine::queue_scans` by `library_scan`, its Schedule and an added Media path. A refresh of every show is one `title.refresh` Task per show. A Task that nobody asked for has `OWN` as its `by`.
 
-These stay out of the queue: `title_refresh` of one Title, since it answers with what changed, and the paced lookups of found Titles and of the `title_refresh` Schedule.
+These stay out of the queue: `title_refresh` of one Title, since it answers with what changed, and the paced lookups of found Titles and of the `metadata_refresh` Schedule.
 **Over:** one Task for a whole scan; one per folder; a time limit for the whole queue.
 **Because:** a Task per Media path lets a refused path fail alone and a restart resume by path, without storing walk progress per folder. Each one walks every root to follow moved files, so a scan of N paths walks N times. With a few paths that is cheap next to reading headers. A move queued during scans waits for those that run, but not for the scans after them.
 

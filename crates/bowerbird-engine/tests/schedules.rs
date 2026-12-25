@@ -664,3 +664,25 @@ async fn a_stored_needs_upgrading_row_is_search_again() {
         (id, false, Span::days(3))
     );
 }
+
+/// Ten runs on time do not push out the last Run now, which a start may have to resume.
+#[tokio::test]
+async fn the_last_run_now_is_kept_past_the_runs_after_it() {
+    let h = harness();
+    let refresh = h.schedule(ScheduleName::MetadataRefresh).await;
+    let first = h.run_to_end(&refresh.id).await;
+    let now = date::now_seconds();
+    for hour in 1..=12 {
+        h.schedules
+            .run_due_at(now + hour * 3600 + 60)
+            .await
+            .unwrap();
+    }
+    let listed = h.schedule(ScheduleName::MetadataRefresh).await.runs;
+    assert!(listed.iter().all(|run| run.id != first.id), "ten since");
+    let kept = h
+        .schedules
+        .last_run_now(ScheduleName::MetadataRefresh)
+        .await;
+    assert_eq!(kept.unwrap().map(|run| run.id), Some(first.id));
+}

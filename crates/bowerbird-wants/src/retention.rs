@@ -2,7 +2,7 @@
 //! never held long, and the rows of ended Sessions and Tokens. Reads the engine's, events' and auth's
 //! tables (`job`, `refusal`, `sink_cursor`, `credential`): the binary always creates them.
 
-use bowerbird_core::title::METADATA_REFRESH_AGE;
+use bowerbird_core::title::METADATA_UNREFRESHED_LIMIT;
 use bowerbird_core::{Event, EventBus, Span};
 use bowerbird_settings::Live;
 use rusqlite::Connection;
@@ -248,7 +248,7 @@ impl Retention {
 
     /// TMDB's terms cap how long its text is kept, whatever `pruning.keep_activity` says.
     async fn forget_described(&self, now: i64) -> Result<(), StoreError> {
-        let before = now.saturating_sub(METADATA_REFRESH_AGE);
+        let before = now.saturating_sub(METADATA_UNREFRESHED_LIMIT);
         let titles = self
             .store
             .call(move |c| want::forget_described(c, now))
@@ -880,9 +880,9 @@ mod tests {
     #[tokio::test]
     async fn a_title_not_refreshed_loses_its_source_text_and_keeps_what_names_it() {
         for (case, kind, removed, days, keeps_status) in [
-            ("film", Kind::Film, false, 180, false),
-            ("removed film", Kind::Film, true, 180, false),
-            ("show", Kind::Show, false, 180, true),
+            ("film", Kind::Film, false, 181, false),
+            ("removed film", Kind::Film, true, 181, false),
+            ("show", Kind::Show, false, 181, true),
             ("removed show", Kind::Show, true, 150, false),
         ] {
             let dir = tempfile::tempdir().unwrap();
@@ -943,7 +943,7 @@ mod tests {
         assert!(gone.is_empty(), "nothing looks up a removed show: {gone:?}");
         assert_eq!(again.title.id, id, "the same Title comes back");
         let due = (filled.iter())
-            .any(|(title, at)| title.id == id && *at + METADATA_REFRESH_AGE <= later);
+            .any(|(title, at)| title.id == id && *at + METADATA_UNREFRESHED_LIMIT <= later);
         assert!(due, "due for a refresh by age at once: {filled:?}");
     }
 

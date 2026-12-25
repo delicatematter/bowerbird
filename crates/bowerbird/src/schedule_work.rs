@@ -24,13 +24,13 @@ pub fn works(
 ) -> impl Fn(ScheduleName) -> Work {
     move |name| match name {
         ScheduleName::NewReleases => new_releases(engine.clone()),
-        ScheduleName::MissingSearch => {
+        ScheduleName::MissingSearch | ScheduleName::TitleRefresh => {
             work(|_: Run| async { Err("no longer a Schedule".to_owned()) })
         }
         ScheduleName::SearchAgain => search_again(engine.clone()),
         ScheduleName::StuckDownloads => stuck_downloads(engine.clone()),
         ScheduleName::LibraryScan => library_scan(engine.clone()),
-        ScheduleName::TitleRefresh => title_refresh(engine.clone()),
+        ScheduleName::MetadataRefresh => metadata_refresh(engine.clone()),
         ScheduleName::Pruning => prune(retention.clone()),
         ScheduleName::WatchSync => watch_sync(outlets.clone(), store.clone()),
         ScheduleName::Certificate => certificate.clone(),
@@ -226,7 +226,7 @@ fn library_scan(e: Engine) -> Work {
     })
 }
 
-fn title_refresh(e: Engine) -> Work {
+fn metadata_refresh(e: Engine) -> Work {
     work(move |run: Run| {
         let engine = e.clone();
         async move {
@@ -241,22 +241,20 @@ fn title_refresh(e: Engine) -> Work {
     })
 }
 
-/// At a start, the last Run now of `title_refresh` goes on where it stopped.
+/// At a start, the last Run now of `metadata_refresh` goes on where it stopped.
 pub async fn resume(engine: &Engine, schedules: &Schedules) {
-    let listed = match schedules.list().await {
-        Ok(listed) => listed,
+    let last = match schedules.last_run_now(ScheduleName::MetadataRefresh).await {
+        Ok(last) => last,
         Err(error) => {
-            tracing::error!(%error, "reading the last Run now of title_refresh");
+            tracing::error!(%error, "reading the last Run now of metadata_refresh");
             return;
         }
     };
-    let asked = (listed.iter())
-        .filter(|schedule| schedule.name == ScheduleName::TitleRefresh)
-        .flat_map(|schedule| &schedule.runs)
-        .find(|run| run.by.is_some())
-        .and_then(|run| date::seconds(&run.started_at));
-    if let Some(since) = asked {
-        engine.resume_run_now(since).await;
+    let asked = last.and_then(|run| date::seconds(&run.started_at));
+    if let Some(since) = asked
+        && let Err(error) = engine.refresh_titles_since(since, true).await
+    {
+        tracing::error!(%error, "resuming the last Run now of metadata_refresh");
     }
 }
 
@@ -413,7 +411,7 @@ mod tests {
         assert_eq!(outcome("new_releases"), "no Feed");
         assert_eq!(outcome("library_scan"), "1 Media path queued");
         assert_eq!(outcome("stuck_downloads"), "no download client answered");
-        assert_eq!(outcome("title_refresh"), "0 Titles due");
+        assert_eq!(outcome("metadata_refresh"), "0 Titles due");
         assert_eq!(outcome("pruning"), "0 Events and 0 Jobs pruned");
         assert_eq!(outcome("watch_sync"), super::NO_WATCH_SYNC);
         let found = call(registry, "library_unmatched", json!({})).await;
@@ -430,10 +428,10 @@ mod tests {
         );
     }
 
-    /// A start resumes the last Run now of `title_refresh`. The film it left due is
+    /// A start resumes the last Run now of `metadata_refresh`. The film it left due is
     /// still due after the restart, and an on-time run there counts it.
     #[tokio::test]
-    async fn a_start_resumes_the_last_run_now_of_title_refresh() {
+    async fn a_start_resumes_the_last_run_now_of_metadata_refresh() {
         let dir = tempfile::tempdir().unwrap();
         let now = bowerbird_core::date::now_seconds();
         let app = crate::app_offline(dir.path());
@@ -458,7 +456,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let input = json!({"schedule_id": "title_refresh"});
+        let input = json!({"schedule_id": "metadata_refresh"});
         let started = call(&app.registry, "schedule_run", input).await;
         let run = crate::ended(&app, &started).await;
         assert_eq!(run["outcome"], "1 Title due", "{run}");

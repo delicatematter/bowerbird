@@ -1,5 +1,5 @@
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
@@ -21,7 +21,6 @@ use bowerbird_core::plugin::{
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::title::METADATA_REFRESH_AGE;
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
@@ -62,7 +61,7 @@ use crate::last_search;
 use crate::live_progress::{self, Fetching};
 use crate::match_attempt;
 use crate::matching_settings::MatchingSettings;
-use crate::pacing::{self, AgedRefresh, Asks, CallBudget, Pacer, SearchClock};
+use crate::pacing::{self, Asks, CallBudget, Lookups, Pacer, SearchClock};
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
@@ -163,13 +162,11 @@ pub(crate) struct Inner {
     match_pacer: Mutex<Pacer>,
     /// Adopted Titles' matches, paced apart: a whole library waits behind no Want.
     adopted_budget: Mutex<CallBudget>,
-    /// When this process last looked each Title up, failed lookups included. A Title missing
-    /// here rests from its stored fill time instead.
-    refreshed: Mutex<HashMap<TitleId, i64>>,
-    aged: Mutex<AgedRefresh>,
-    /// The same for `title_refresh` and the Titles it refreshes.
-    refresh_since: Mutex<Option<i64>>,
-    /// The start of the Run now of `title_refresh` still going: every filled Title last looked
+    lookups: Mutex<Lookups>,
+    /// The start of the last `metadata_refresh` run, and what it found due and is not looked up
+    /// yet, first to go first.
+    refresh_queue: Mutex<(i64, VecDeque<TitleId>)>,
+    /// The start of the Run now of `metadata_refresh` still going: every filled Title last looked
     /// up before it is due. An on-time run leaves it; a start resumes it.
     run_now_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
@@ -315,57 +312,6 @@ struct ProbeFailure {
     /// Whether the folder was there: its appearing is worth a probe at once.
     existed: bool,
     error: String,
-}
-
-/// A Title `title_refresh` looks up, its rest (none for a Run now's) and its fill time.
-type Refreshable = (Title, Option<i64>, Option<i64>);
-
-/// What `title_refresh` looks up, each with its rest ([`pacing::refresh_rest`]) and its fill
-/// time from `filled` ([`want::filled_titles`]): shows a lookup may add to or redate, and
-/// films waiting on a date, until out. Every other filled Title is looked up by age
-/// ([`AgedRefresh`]), or, with `every` (a Run now going on) and unless removed, once in the
-/// run: those have no rest. One with no stored facts for Tag rules rests nothing and counts as
-/// never filled, so the next run takes it once; past [`METADATA_REFRESH_AGE`] its age does.
-fn refreshed_titles(
-    connection: &rusqlite::Connection,
-    now: i64,
-    filled: &[(Title, i64)],
-    every: bool,
-) -> Result<Vec<Refreshable>, StoreError> {
-    let mut titles = want::refreshed_shows(connection)?;
-    titles.extend(want::unreleased_films(connection)?);
-    let filled_at: HashMap<&TitleId, i64> = filled.iter().map(|(t, at)| (&t.id, *at)).collect();
-    let mut rested = Vec::with_capacity(titles.len());
-    for title in titles {
-        let parts = want::parts(connection, &title.id)?;
-        if let Some(rest) = pacing::refresh_rest(&title, &parts, now) {
-            let at = filled_at.get(&title.id).copied();
-            rested.push((title, Some(rest), at));
-        }
-    }
-    let missing = want::without_facts(connection)?;
-    for (title, rest, at) in &mut rested {
-        if missing.contains(&title.id) {
-            (*rest, *at) = (Some(0), None);
-        }
-    }
-    let unfilled: Vec<_> = (filled.iter())
-        .filter(|(title, at)| {
-            missing.contains(&title.id)
-                && at.saturating_add(METADATA_REFRESH_AGE) > now
-                && !rested.iter().any(|(t, _, _)| t.id == title.id)
-        })
-        .map(|(title, _)| (title.clone(), Some(0), None))
-        .collect();
-    rested.extend(unfilled);
-    if every {
-        let others: Vec<_> = (filled.iter())
-            .filter(|(title, _)| !title.removed && !rested.iter().any(|(t, _, _)| t.id == title.id))
-            .map(|(title, at)| (title.clone(), None, Some(*at)))
-            .collect();
-        rested.extend(others);
-    }
-    Ok(rested)
 }
 
 /// [`FolderCheck::error`] where there is none.
@@ -808,14 +754,13 @@ impl Engine {
                 schedule_settings,
                 match_pacer: Mutex::new(settings.get().pacer()),
                 adopted_budget: Mutex::new(settings.get().adopted_budget()),
-                refreshed: Mutex::default(),
-                aged: Mutex::default(),
+                lookups: Mutex::default(),
                 judged_library: Default::default(),
                 stored_parts: Default::default(),
                 on_disk: Default::default(),
                 settled: Default::default(),
                 warned_no_media_path: Default::default(),
-                refresh_since: Mutex::default(),
+                refresh_queue: Mutex::default(),
                 run_now_since: Mutex::default(),
                 watches: Mutex::default(),
                 judged_from: Mutex::default(),
@@ -1754,62 +1699,56 @@ impl Engine {
         Ok(searching)
     }
 
-    /// The `title_refresh` run started at `since`: every Title whose rest is over is due,
-    /// paced with matches; with `every` (a Run now), every filled Title. Answers how many
-    /// are due.
+    /// The `metadata_refresh` run started at `since`: queues every filled Title whose facts are
+    /// older than its [`pacing::refresh_age`] or lack what Tag rules read; with `every` (a Run
+    /// now), all that are not removed. The worker looks them up, paced with matches. Answers how
+    /// many are due.
+    ///
+    /// At a start, the Run now that started at `since` goes on by the same call: a Title looked
+    /// up since is not due again.
     pub async fn refresh_titles_since(&self, since: i64, every: bool) -> Result<usize, StoreError> {
-        *self.inner.refresh_since.lock().await = Some(since);
+        let mut run_now = self.inner.run_now_since.lock().await;
         if every {
-            *self.inner.run_now_since.lock().await = Some(since);
+            *run_now = Some(since);
         }
-        let run_now = *self.inner.run_now_since.lock().await;
-        let titles = self
-            .inner
-            .store
-            .call(move |c| refreshed_titles(c, since, &want::filled_titles(c)?, run_now.is_some()))
+        let titles = (self.inner.store)
+            .read(move |c| {
+                let missing = want::without_facts(c)?;
+                (want::filled_titles(c)?.into_iter())
+                    .map(|(title, filled_at)| {
+                        let parts = want::parts(c, &title.id)?;
+                        let age = pacing::refresh_age(&title, &parts, since);
+                        let missing = missing.contains(&title.id);
+                        Ok((title, filled_at, age, missing))
+                    })
+                    .collect::<Result<Vec<_>, StoreError>>()
+            })
             .await?;
-        let due = self
-            .refreshes_due(titles, Some(since), run_now, since)
-            .await;
+        let lookups = self.inner.lookups.lock().await;
+        let mut asked = 0;
+        let mut due = Vec::new();
+        for (title, filled_at, age, missing) in titles {
+            let last = lookups.last(&title.id).unwrap_or(filled_at).max(filled_at);
+            let by_run_now = !title.removed && run_now.is_some_and(|since| last < since);
+            asked += usize::from(by_run_now);
+            let due_at = lookups.due_at(&title.id, filled_at, if missing { 0 } else { age });
+            if by_run_now || due_at <= since {
+                due.push((age, due_at, title.id));
+            }
+        }
+        drop(lookups);
+        if asked == 0 {
+            // Every filled Title was looked up since: the Run now is over.
+            *run_now = None;
+        }
+        drop(run_now);
+        // What changes most often goes first, so a long queue holds back no airing show.
+        due.sort_by_key(|(age, due_at, _)| (*age, *due_at));
+        let count = due.len();
+        *self.inner.refresh_queue.lock().await =
+            (since, due.into_iter().map(|(_, _, id)| id).collect());
         self.inner.wake.notify_one();
-        Ok(due.len())
-    }
-
-    /// At a start: the Run now of `title_refresh` that started at `since` goes on. A Title
-    /// looked up since is not due again.
-    pub async fn resume_run_now(&self, since: i64) {
-        *self.inner.run_now_since.lock().await = Some(since);
-        self.inner.wake.notify_one();
-    }
-
-    /// Of `titles` with their rests and fill times, those due a `title_refresh` lookup at
-    /// `now`, most overdue first, each marked when it is the Run now's. A Title is due
-    /// when its last lookup (this process's, else the stored fill) is before `since` and its
-    /// rest has passed, so neither a restart nor a match makes it due. With no rest,
-    /// `run_now` stands in for `since`.
-    async fn refreshes_due(
-        &self,
-        titles: Vec<Refreshable>,
-        since: Option<i64>,
-        run_now: Option<i64>,
-        now: i64,
-    ) -> Vec<(Title, bool)> {
-        let refreshed = self.inner.refreshed.lock().await;
-        pacing::due(
-            now,
-            titles.into_iter().map(|(title, rest, filled_at)| {
-                let last_at = refreshed.get(&title.id).copied().or(filled_at);
-                let at = match rest {
-                    Some(rest) => {
-                        since.and_then(|since| pacing::refresh_due_at(last_at, rest, since, now))
-                    }
-                    None => {
-                        run_now.and_then(|since| pacing::refresh_due_at(last_at, 0, since, now))
-                    }
-                };
-                ((title, rest.is_none()), at)
-            }),
-        )
+        Ok(count)
     }
 
     /// Advances every running Job as far as it goes now, file work included. A failing Job
@@ -2758,85 +2697,26 @@ impl Engine {
             .await
     }
 
-    // The Schedule's lookups become `title.refresh` Tasks.
+    /// Looks up what the last `metadata_refresh` run queued, as far as the match pacer allows.
     async fn refresh_titles(&self, now: i64) -> Result<(), StoreError> {
-        if !self.inner.match_pacer.lock().await.ready(now) {
-            return Ok(());
-        }
-        let since = *self.inner.refresh_since.lock().await;
-        let run_now = *self.inner.run_now_since.lock().await;
-        let (titles, filled) = self
-            .inner
-            .store
-            .read(move |c| {
-                let filled = want::filled_titles(c)?;
-                Ok((
-                    refreshed_titles(c, now, &filled, run_now.is_some())?,
-                    filled,
-                ))
-            })
-            .await?;
-        self.warn_expired(&filled, now).await?;
-        if since.is_none() && run_now.is_none() {
-            return Ok(());
-        }
-        (self.inner.refreshed.lock().await)
-            .retain(|id, _| titles.iter().any(|(title, _, _)| title.id == *id));
-        // First, so the pacer always takes it.
-        let aged = {
-            let by_age: Vec<(Title, i64)> = (filled.into_iter())
-                .filter(|(title, _)| !titles.iter().any(|(t, _, _)| t.id == title.id))
-                .collect();
-            self.inner.aged.lock().await.due(now, &by_age)
+        let (since, queued) = {
+            let mut queue = self.inner.refresh_queue.lock().await;
+            let taken = (self.inner.match_pacer.lock().await).take(now, queue.1.len());
+            (queue.0, queue.1.drain(..taken).collect::<Vec<_>>())
         };
-        let mut due: Vec<(Title, bool)> = aged.into_iter().map(|title| (title, true)).collect();
-        let each_run = self.refreshes_due(titles, since, run_now, now).await;
-        if run_now.is_some() && !each_run.iter().any(|(_, by_run_now)| *by_run_now) {
-            // Every filled Title was looked up since: the Run now is over, and age applies again.
-            let mut going = self.inner.run_now_since.lock().await;
-            if *going == run_now {
-                *going = None;
+        for id in queued {
+            let read = id.clone();
+            let title = (self.inner.store)
+                .read(move |c| want::filled_title(c, &read))
+                .await?;
+            let last = self.inner.lookups.lock().await.last(&id);
+            // Left the Library or looked up since the run.
+            let Some((title, filled_at)) = title else {
+                continue;
+            };
+            if last.unwrap_or(filled_at).max(filled_at) < since {
+                self.refresh_title(title, now).await?;
             }
-        }
-        due.extend(each_run.into_iter().map(|(title, _)| (title, false)));
-        let taken = self.inner.match_pacer.lock().await.take(now, due.len());
-        if !due.is_empty() {
-            tracing::debug!(due = due.len(), taken, "refreshing Titles");
-        }
-        for (title, by_age) in due.into_iter().take(taken) {
-            let title_id = title.id.clone();
-            // A StoreError here leaves the aged slot spent with no backoff: the next is a spacing away.
-            let refreshed = self.refresh_title(title, now).await?;
-            if by_age {
-                self.inner
-                    .aged
-                    .lock()
-                    .await
-                    .tried(&title_id, now, refreshed);
-            }
-        }
-        Ok(())
-    }
-
-    /// Makes the one `metadata_expired` name the filled Titles in the Library past
-    /// [`METADATA_LIMIT`](bowerbird_core::title::METADATA_LIMIT).
-    async fn warn_expired(&self, filled: &[(Title, i64)], now: i64) -> Result<(), StoreError> {
-        let expired: Vec<Title> = (filled.iter())
-            .filter(|(title, at)| !title.removed && pacing::expired(*at, now))
-            .map(|(title, _)| title.clone())
-            .collect();
-        let logged = self
-            .inner
-            .store
-            .call(move |c| {
-                let transaction = c.transaction()?;
-                let logged = warning::metadata_expired(&transaction, &expired)?;
-                transaction.commit()?;
-                Ok(logged)
-            })
-            .await?;
-        for event in logged {
-            self.inner.bus.publish(event);
         }
         Ok(())
     }
@@ -2848,7 +2728,7 @@ impl Engine {
         title: Title,
         now: i64,
     ) -> Result<bool, StoreError> {
-        let last = self.inner.refreshed.lock().await.get(&title.id).copied();
+        let last = self.inner.lookups.lock().await.last(&title.id);
         if last.is_some_and(|at| at > now.saturating_sub(REFRESHED_FOR)) {
             return Ok(false);
         }
@@ -2856,16 +2736,17 @@ impl Engine {
         Ok(true)
     }
 
-    /// A failed lookup waits a whole interval too, so a source that is down is not asked
-    /// at every spacing, keeping the status it last learned. Answers whether the stored Title
-    /// was refreshed.
+    /// Answers whether the stored Title was refreshed; a failed lookup keeps what is stored.
     async fn refresh_title(&self, title: Title, now: i64) -> Result<bool, StoreError> {
+        let title_id = title.id.clone();
+        let refreshed = self.look_up_again(title).await;
+        let done = matches!(refreshed, Ok(true));
+        (self.inner.lookups.lock().await).ended(&title_id, now, done);
+        refreshed
+    }
+
+    async fn look_up_again(&self, title: Title) -> Result<bool, StoreError> {
         let title_id = title.id;
-        self.inner
-            .refreshed
-            .lock()
-            .await
-            .insert(title_id.clone(), now);
         let source = self.inner.plugins.metadata_source.as_ref();
         let metadata = match source.lookup(title.kind, &title.ids).await {
             Ok(metadata) => metadata,

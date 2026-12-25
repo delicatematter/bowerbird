@@ -1123,8 +1123,8 @@ async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
 }
 
 /// Canceling while S03E01 downloads stops its Job; the held episodes stay and the
-/// same Want reads Canceled. One episode a season, so each is its own search. The show is not
-/// looked up after, so its new episodes never surface.
+/// same Want reads Canceled. One episode a season, so each is its own search. The show is
+/// looked up after, and its new episode is listed and not wanted.
 #[tokio::test(start_paused = true)]
 async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
     let three = [(1, 1, AIRED), (2, 1, AIRED), (3, 1, AIRED)];
@@ -1164,7 +1164,11 @@ async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
     let state = h.want(&want.id).await.state;
     assert_eq!(state, WantState::Canceled, "canceled");
     assert_eq!(h.events("want_canceled").await, 1, "canceled");
-    assert_eq!(h.lookups(&[0, 1, 7]).await, [0, 0, 0], "looked up after");
+    let four = [three[0], three[1], three[2], (3, 2, AIRED)];
+    h.answers(source(NIGHT_FERRY, Some(ShowStatus::Continuing), &four));
+    assert_eq!(h.lookups(&[0, 1]).await, [0, 1], "looked up after");
+    let listed = h.parts(&want.title.id).await;
+    assert_eq!(listed.last(), Some(&(3, 2, PartState::Skipped)), "new");
 }
 
 /// A followed show an older store left held with no Want gets its one Want at the
@@ -1291,16 +1295,12 @@ async fn an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_on
     assert_ne!(state, WantState::Available, "not Done");
 }
 
-/// How often the Refresh run looks a show up. Between seasons: weekly, counted from the
-/// match. With an episode airing within a week: daily, so it is listed the day it comes
-/// out, then a week from the last. Ended with all episodes out: only by age, at five months
-/// (6.15), as often as the source's license asks. Done and taking no new episodes: never, as it
-/// waits for nothing.
+/// How often the Refresh runs look a show up. While it still airs: daily, counted from the
+/// match, also between seasons and when its Want is done and takes no new episodes. Ended years
+/// ago: at 180 days.
 #[tokio::test(start_paused = true)]
 async fn a_show_is_looked_up_as_often_as_it_may_change() {
-    let in_three_days = bowerbird_core::date::date(common::now().div_euclid(DAY) + 3);
     let two = [(1, 1, AIRED), (2, 1, AIRED)];
-    let airing = [(1, 1, AIRED), (1, 2, Some(in_three_days.as_str()))];
     let (running, ended) = (ShowStatus::Continuing, ShowStatus::Ended);
     for (case, status, listed, done, days, lookups) in [
         (
@@ -1308,23 +1308,15 @@ async fn a_show_is_looked_up_as_often_as_it_may_change() {
             running,
             two,
             false,
-            &[0, 1, 6, 7, 8, 14][..],
-            &[0, 0, 0, 1, 1, 2][..],
-        ),
-        (
-            "an episode within a week",
-            running,
-            airing,
-            false,
-            &[1, 2, 3, 4, 9, 10],
-            &[1, 2, 3, 3, 3, 4],
+            &[0, 1, 2, 9][..],
+            &[0, 1, 2, 3][..],
         ),
         (
             "ended, its Want open",
             ended,
-            two,
+            [(1, 1, Some("2012-02-18")), (2, 1, Some("2013-02-18"))],
             false,
-            &[0, 1, 7, 149, 151],
+            &[0, 1, 7, 179, 180],
             &[0, 0, 0, 0, 1],
         ),
         (
@@ -1332,8 +1324,8 @@ async fn a_show_is_looked_up_as_often_as_it_may_change() {
             running,
             two,
             true,
-            &[0, 1, 7],
-            &[0, 0, 0],
+            &[0, 1],
+            &[0, 1],
         ),
     ] {
         let found: &[(u32, u32)] = if done { &[(1, 1), (2, 1)] } else { &[] };

@@ -163,7 +163,7 @@ const schedule = (name: ScheduleName, when: string, last: ScheduleRun | undefine
 
 const SCHEDULES: Schedule[] = [
   schedule("new_releases", "15m", run("2 new")),
-  schedule("title_refresh", "1d", run("the site answered 503", { failed: true })),
+  schedule("metadata_refresh", "1h", run("the site answered 503", { failed: true })),
   schedule("library_scan", "6h", run("0 new"), { running_since: AGO }),
   schedule("pruning", "1d", undefined, { enabled: false, next_run_at: null }),
 ];
