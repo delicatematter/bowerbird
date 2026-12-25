@@ -124,8 +124,9 @@ impl Tmdb {
         Ok(show.into_metadata(kind, seasons))
     }
 
-    /// The TMDB id for an IMDb or TVDB id.
+    /// The TMDB id for an IMDb id, or a show's TheTVDB id.
     async fn find(&self, kind: Kind, ids: &ExternalIds) -> Result<u64, OperationError> {
+        crate::sources::tmdb_finds(kind, ids)?;
         // Either goes into the URL path, so only digits pass.
         let (id, source) = match (&ids.imdb_id, ids.tvdb_id) {
             (Some(raw), _) => match bowerbird_core::title::imdb_id(raw) {

@@ -270,6 +270,23 @@ async fn a_show_is_found_by_its_tvdb_id() {
 }
 
 #[tokio::test]
+async fn a_film_with_only_a_tvdb_id_is_not_found_with_no_call() {
+    let replay = replay().await;
+    let ids = ExternalIds {
+        tvdb_id: Some(9_700_002),
+        ..ExternalIds::default()
+    };
+    let film = Title {
+        ids,
+        ..wanted(Kind::Film, "Velvet Quarry", None)
+    };
+    let miss = find(&replay.tmdb, &film, &[]).await.unwrap_err();
+    assert!(miss.not_found(), "{}", miss.reason);
+    assert_eq!(miss.ids_tried, ["tvdb:9700002"], "the Warning names it");
+    assert_eq!(replay.tmdb.requests_sent(), 0);
+}
+
+#[tokio::test]
 async fn a_remake_waits_for_a_match_unless_the_year_says() {
     let orchard = found(Kind::Film, "The Glass Orchard", None)
         .await

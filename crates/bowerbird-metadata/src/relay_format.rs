@@ -29,7 +29,9 @@ impl RelayFormat {
             }
             return ids.tmdb_id.map(|id| format!("/show/tmdb/{id}"));
         }
-        at_tmdb("film", ids)
+        ids.tmdb_id
+            .map(|id| format!("/film/tmdb/{id}"))
+            .or_else(|| Some(format!("/film/imdb/{}", imdb(ids)?)))
     }
 
     async fn title(&self, path: Option<String>) -> Result<TitleMetadata, OperationError> {
@@ -47,15 +49,15 @@ fn imdb(ids: &ExternalIds) -> Option<String> {
     (ids.imdb_id.as_deref()).and_then(bowerbird_core::title::imdb_id)
 }
 
-/// A path that reads TMDB: its own id first, then the ids it finds a Title by.
-fn at_tmdb(kind: &str, ids: &ExternalIds) -> Option<String> {
+/// A show as TMDB lists it: its own id first, then the ids it finds a show by.
+fn tmdb_show_path(ids: &ExternalIds) -> Option<String> {
     if let Some(id) = ids.tmdb_id {
-        return Some(format!("/{kind}/tmdb/{id}"));
+        return Some(format!("/tmdb-show/tmdb/{id}"));
     }
     if let Some(id) = imdb(ids) {
-        return Some(format!("/{kind}/imdb/{id}"));
+        return Some(format!("/tmdb-show/imdb/{id}"));
     }
-    ids.tvdb_id.map(|id| format!("/{kind}/tvdb/{id}"))
+    ids.tvdb_id.map(|id| format!("/tmdb-show/tvdb/{id}"))
 }
 
 /// As the relay keys a search, cut to the most it takes. Its edge caches by the literal URL.
@@ -94,7 +96,11 @@ impl MetadataSource for RelayFormat {
         kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
-        self.title(Self::path(kind, ids)).boxed()
+        async move {
+            crate::sources::tmdb_finds(kind, ids)?;
+            self.title(Self::path(kind, ids)).await
+        }
+        .boxed()
     }
 
     fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
@@ -111,7 +117,7 @@ impl MetadataSource for RelayFormat {
         &'a self,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<Option<TitleMetadata>, OperationError>> {
-        async move { crate::sources::found(self.title(at_tmdb("tmdb-show", ids)).await) }.boxed()
+        async move { crate::sources::found(self.title(tmdb_show_path(ids)).await) }.boxed()
     }
 
     fn requests_sent(&self) -> u64 {
@@ -162,10 +168,6 @@ mod tests {
         assert_eq!(
             path(Kind::Show, &ids(Some(1), None, None)).as_deref(),
             Some("/show/tmdb/1")
-        );
-        assert_eq!(
-            path(Kind::Film, &ids(None, None, Some(3))).as_deref(),
-            Some("/film/tvdb/3")
         );
         assert_eq!(
             path(Kind::Film, &ids(None, Some("1/2"), None)),

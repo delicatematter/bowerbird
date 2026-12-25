@@ -8,7 +8,7 @@ use crate::metadata_types::metadata::{
 use serde_json::Value;
 
 /// The relay's paths, as `/about` lists them. A prefix ending in `/` takes an id after it.
-pub const FILM_PATHS: [&str; 4] = ["/search/film", "/film/tmdb/", "/film/imdb/", "/film/tvdb/"];
+pub const FILM_PATHS: [&str; 3] = ["/search/film", "/film/tmdb/", "/film/imdb/"];
 pub const SHOW_PATHS: [&str; 5] = [
     "/search/show",
     "/show/tvdb/",
