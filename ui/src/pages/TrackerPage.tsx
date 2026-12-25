@@ -20,7 +20,6 @@ import { readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from 
 import { Checkbox } from "../checkbox";
 import { ConnectButton } from "../connect-button";
 import { TagsBox } from "../tags-box";
-import { ruleWords } from "../placement-rule-list";
 import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
 import { isPersons, PICKED_PROWLARR, PROWLARR, PROWLARR_KEYS, prowlarrUrl, throughProwlarr } from "../prowlarr";
 import SECTIONS from "../tracker-sections.json";
@@ -403,7 +402,7 @@ const SEARCH_FOR = "search_for";
 const ONLY_TAGS = "Only for following tags";
 
 /** An empty `search_for` is not None: it is every Kind the Adapter's `used_for` serves. */
-const usedForWords = (adapter: Pick<ListedAdapter, "used_for">) => adapter.used_for.map((kind) => ruleWords({ kind })).join(", ");
+const usedForWords = (adapter: Pick<ListedAdapter, "used_for">) => adapter.used_for.map((kind) => capitalized(kindsWord(kind))).join(", ");
 
 /** Its Switches; the rule rows where the saved rules say more than the Switches can. */
 function SearchForRow(props: { field: Field; access: Access; tags: string[]; adapter?: ListedAdapter }) {

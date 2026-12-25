@@ -3064,17 +3064,15 @@ fn warn_about(
     logged.push(warning::raise(
         connection,
         &warning::NewWarning {
-            kind: WarningKind::PartsUnlisted,
-            subject,
             want_id: want_id.cloned(),
             part_ids: unlisted.to_vec(),
             // `warning::get` reads them from the Parts, for Warnings already stored too.
             paths: Vec::new(),
-            reason: None,
-            client: None,
-            release_id: None,
-            release_name: None,
-            message: unlisted_message(connection, unlisted)?,
+            ..warning::NewWarning::new(
+                WarningKind::PartsUnlisted,
+                subject,
+                unlisted_message(connection, unlisted)?,
+            )
         },
     )?);
     Ok(logged)
@@ -8300,16 +8298,12 @@ mod tests {
             warning::raise(
                 connection,
                 &warning::NewWarning {
-                    kind: WarningKind::PartsUnlisted,
-                    subject: warning::Subject::Title(title.id.clone()),
-                    want_id: None,
                     part_ids: vec![warned.clone()],
-                    paths: Vec::new(),
-                    reason: None,
-                    client: None,
-                    release_id: None,
-                    release_name: None,
-                    message: "unlisted".into(),
+                    ..warning::NewWarning::new(
+                        WarningKind::PartsUnlisted,
+                        warning::Subject::Title(title.id.clone()),
+                        "unlisted".into(),
+                    )
                 },
             )?;
             let refused = part(FileNumbering::Absolute(6));
@@ -9917,16 +9911,12 @@ mod tests {
                 warning::raise(
                     connection,
                     &warning::NewWarning {
-                        kind: WarningKind::FileGone,
-                        subject: warning::Subject::Title(title_id.clone()),
-                        want_id: None,
                         part_ids: vec![part_id.clone()],
-                        paths: Vec::new(),
-                        reason: None,
-                        client: None,
-                        release_id: None,
-                        release_name: None,
-                        message: "gone".into(),
+                        ..warning::NewWarning::new(
+                            WarningKind::FileGone,
+                            warning::Subject::Title(title_id.clone()),
+                            "gone".into(),
+                        )
                     },
                 )?;
                 let id = warning::list(connection)?.pop().unwrap().id;
@@ -11904,16 +11894,14 @@ mod tests {
                 warning::raise(
                     connection,
                     &warning::NewWarning {
-                        kind: WarningKind::StillWanted,
-                        subject: warning::Subject::Title(title_id.clone()),
                         want_id: Some(want.id.clone()),
                         part_ids: ids[..1].to_vec(),
                         paths: vec!["Severance/S01E01.mkv".into()],
-                        reason: None,
-                        client: None,
-                        release_id: None,
-                        release_name: None,
-                        message: "Severance: 1 episode out 180+ days, nothing found".into(),
+                        ..warning::NewWarning::new(
+                            WarningKind::StillWanted,
+                            warning::Subject::Title(title_id.clone()),
+                            "Severance: 1 episode out 180+ days, nothing found".into(),
+                        )
                     },
                 )?;
                 read(connection, &want.id)
@@ -12025,16 +12013,12 @@ mod tests {
             warning::raise(
                 connection,
                 &warning::NewWarning {
-                    kind: WarningKind::StillWanted,
-                    subject: warning::Subject::Title(title_id.clone()),
                     want_id: Some(want.id.clone()),
-                    part_ids: Vec::new(),
-                    paths: Vec::new(),
-                    reason: None,
-                    client: None,
-                    release_id: None,
-                    release_name: None,
-                    message: "Dune out 180+ days, nothing found".into(),
+                    ..warning::NewWarning::new(
+                        WarningKind::StillWanted,
+                        warning::Subject::Title(title_id.clone()),
+                        "Dune out 180+ days, nothing found".into(),
+                    )
                 },
             )?;
             connection.execute("DELETE FROM want WHERE id = ?1", [&want.id])?;

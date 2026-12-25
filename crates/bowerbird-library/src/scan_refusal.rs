@@ -175,16 +175,8 @@ pub(crate) fn refused(
     logged.push(warning::raise(
         &transaction,
         &NewWarning {
-            kind: WarningKind::ScanRefused,
-            subject,
-            want_id: None,
-            part_ids: Vec::new(),
-            paths: Vec::new(),
             reason: Some(refusal.reason.clone()),
-            client: None,
-            release_id: None,
-            release_name: None,
-            message,
+            ..NewWarning::new(WarningKind::ScanRefused, subject, message)
         },
     )?);
     transaction.commit()?;

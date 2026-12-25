@@ -2618,7 +2618,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Adding or changing a Sonarr or Radarr asks for its address and its key. The key is never shown. If you leave the key empty, the stored key stays.
   - Removing a Sonarr or Radarr also deletes its key, unless another setting uses that key.
   - Tests: `a_test_says_whether_each_stored_connection_answers`; `a_test_reads_each_server_in_the_client_state_words`; `a_test_reads_each_plex_in_the_client_state_words`
-  - Code: `ui/src/pages/CompareConnections.tsx`, `ui/src/compare-connection.ts`, `ui/src/reach.tsx`; `compare_test` (`bowerbird-compare/src/operations.rs`); `jellyfin_test`, `plex_test` (`bowerbird/src/events/operations.rs`)
+  - Code: `ui/src/pages/CompareConnections.tsx`, `ui/src/connection-row.tsx`, `ui/src/compare-connection.ts`, `ui/src/reach.tsx`; `compare_test` (`bowerbird-compare/src/operations.rs`); `jellyfin_test`, `plex_test` (`bowerbird/src/events/operations.rs`)
 - **9.14** A form changes nothing until you press its Save, and every Save has Cancel beside it.
   - Cancel puts every changed field back. On a page it is off until something changed, as Save is. In a dialog it stays on, because it closes the dialog. While a save runs, it is off in both.
   - Escape cancels a dialog. If something was changed, the dialog asks first. On a page, leaving with unsaved changes asks first too.

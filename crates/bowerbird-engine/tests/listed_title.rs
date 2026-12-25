@@ -71,16 +71,12 @@ async fn a_film_lists_what_the_organizer_sorts_and_filters_by_from_the_store_alo
             warning::raise(
                 c,
                 &warning::NewWarning {
-                    kind: WarningKind::FileGone,
-                    subject: warning::Subject::Title(title_id),
-                    want_id: None,
                     part_ids: vec![held_part],
-                    paths: Vec::new(),
-                    reason: None,
-                    client: None,
-                    release_id: None,
-                    release_name: None,
-                    message: "gone".into(),
+                    ..warning::NewWarning::new(
+                        WarningKind::FileGone,
+                        warning::Subject::Title(title_id),
+                        "gone".into(),
+                    )
                 },
             )?;
             Ok(())

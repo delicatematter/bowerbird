@@ -1938,16 +1938,13 @@ fn warn_gone(
         logged.push(warning::raise(
             connection,
             &NewWarning {
-                kind: WarningKind::FileGone,
-                subject: Subject::Title(title_id.clone()),
-                want_id: None,
                 part_ids,
                 paths,
-                reason: None,
-                client: None,
-                release_id: None,
-                release_name: None,
-                message,
+                ..NewWarning::new(
+                    WarningKind::FileGone,
+                    Subject::Title(title_id.clone()),
+                    message,
+                )
             },
         )?);
         // After the Warning: a gone Part it names keeps a done Want from being `available`.

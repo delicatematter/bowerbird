@@ -1,34 +1,30 @@
 // Settings > Connections: the Sonarr and Radarr Compare reads, one row each.
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
-import { useState, type ReactNode } from "react";
-import type { OperationError } from "../api";
-import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
-import { ADDRESS_PLACEHOLDER, SOURCES, connectionSave, keptConnection, type Kept, type Source } from "../compare-connection";
+import { useEffect, useState, type ReactNode } from "react";
+import { Empty, ErrorBox, Loading, announceChange } from "../common";
+import { ADDRESS_PLACEHOLDER, SOURCES, connectionKeys, keptConnection, type Kept, type Source } from "../compare-connection";
 import { BinButton } from "../bin";
+import { ConnectionRow } from "../connection-row";
 import { useRefusal } from "../form-hold";
-import { FieldError, FieldKey, HelpMark, RequiredMark, useSecretList } from "../fields";
-import { Dialog } from "../form";
+import { DraftProvider, FieldError, FieldKey, HelpMark, RequiredMark, useDraft, useSecretList } from "../fields";
+import { DraftDialog } from "../form";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
-import { SecretBox } from "../secret-box";
-import { refusedFields, saveSettings } from "../settings-save";
-import { AddressCell } from "../address-cell";
+import { saveSettings } from "../settings-save";
 import { askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary } from "../button";
-import { ConnectButton } from "../connect-button";
 import { TableRow } from "../table-row";
-import { REQUIRED } from "../words";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput } from "../types";
-import { fieldAt, useSettings } from "./SettingsBlocks";
+import { SettingRows, fieldAt, useSettings } from "./SettingsBlocks";
 
 /** A stored connection as `settings_get` and `secret_list` give it. */
-type Stored = Kept & { source: Source; name: string; pinned: string | null };
+type Stored = Kept & { source: Source; name: string; pinned?: string };
 
 function storedOf(settings: SettingsGetOutput, secrets: SecretListOutput): Stored[] {
   return SOURCES.flatMap(({ source, name }) => {
     const kept = keptConnection(settings.values, secrets.secrets, source);
     if (!kept) return [];
-    const pinned = [`compare.${source}.url`, `compare.${source}.api_key`].map((k) => fieldAt(settings.fields, k)?.pinned).find(Boolean) ?? null;
+    const pinned = connectionKeys(source).map((key) => fieldAt(settings.fields, key)?.pinned).find(Boolean) ?? undefined;
     return [{ ...kept, source, name, pinned }];
   });
 }
@@ -74,70 +70,37 @@ export function CompareConnections() {
             {stored.map((connection) => (
               <ConnectionRow
                 key={connection.source}
-                connection={connection}
-                reached={reached?.[connection.source]}
-                testing={testing}
-                failed={failed}
-                onTest={test}
+                id={connection.source}
+                name={connection.name}
+                url={connection.url}
+                pinned={connection.pinned}
+                connect={{ connect: askRow(test, (answer) => answer[connection.source]), known: reachedAsked(reached?.[connection.source], failed, testing) }}
                 onEdit={() => setOpen({ source: connection.source })}
-                onRemoved={changed}
+                bin={
+                  <BinButton
+                    what={`${connection.name} connection`}
+                    onDelete={async () => {
+                      await saveSettings({ reset: [`compare.${connection.source}`] });
+                      changed();
+                    }}
+                  />
+                }
               />
             ))}
           </tbody>
         </ColumnTable>
       )}
-      {open && settings.status === "ready" && (
-        <ConnectionDialog
-          stored={stored.find((s) => s.source === open.source)}
-          choices={missing.map(({ source }) => source)}
-          fields={settings.value.fields}
-          onDone={(saved) => {
+      {open && (
+        <DraftProvider
+          onSaved={() => {
             setOpen(undefined);
-            if (saved) changed();
+            changed();
           }}
-        />
+        >
+          <ConnectionDialog source={open.source} missing={missing.map(({ source }) => source)} onClose={() => setOpen(undefined)} />
+        </DraftProvider>
       )}
     </>
-  );
-}
-
-function ConnectionRow(props: {
-  connection: Stored;
-  /** Undefined before the first test answers; null when no key is set. */
-  reached?: CompareTestOutput[Source];
-  testing: boolean;
-  failed?: OperationError;
-  onTest: ReturnType<typeof useReachTest<CompareTestOutput>>["test"];
-  onEdit: () => void;
-  onRemoved: () => void;
-}) {
-  const { connection, reached } = props;
-  const { source, name } = connection;
-  const remove = async () => {
-    await saveSettings({ reset: [`compare.${source}`] });
-    props.onRemoved();
-  };
-  return (
-    <TableRow rowStyle="plain" data-connection={source} opens={connection.pinned ? undefined : props.onEdit}>
-      <td className="row-name">{name}</td>
-      <AddressCell url={connection.url} />
-      <td className="row-actions">
-        <ConnectButton name={name} connect={askRow(props.onTest, (answer) => answer[source])} known={reachedAsked(reached, props.failed, props.testing)}>
-          {connection.pinned ? (
-            <span>
-              Pinned <Help text={connection.pinned} about={`${name} pinned`} />
-            </span>
-          ) : (
-            <>
-              <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>
-                Edit
-              </button>
-              <BinButton what={`${name} connection`} onDelete={remove} />
-            </>
-          )}
-        </ConnectButton>
-      </td>
-    </TableRow>
   );
 }
 
@@ -160,121 +123,50 @@ export function ConnectionField(props: { fields: Field[]; setting: string; leaf:
   );
 }
 
-/** Add (no `stored`) or change one connection. The key is typed, never shown: left empty, the one set stays. */
-function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: Field[]; onDone: (saved: boolean) => void }) {
-  // As it was when the dialog opened: what a save says it read.
-  const [stored] = useState(props.stored);
-  const adding = stored === undefined;
-  // Add shows only while a source is missing, so `choices` is never empty here.
-  const [source, setSource] = useState<Source>(stored?.source ?? props.choices[0]!);
-  const [url, setUrl] = useState(stored?.url ?? "");
-  const [key, setKey] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState<{ field: string; message: string }[]>([]);
-  const [failed, setFailed] = useState<OperationError>();
+/** Add (no `source`) or change one connection. */
+function ConnectionDialog(props: { source?: Source; missing: Source[]; onClose: () => void }) {
+  const draft = useDraft();
+  // As it was when the dialog opened: a save reads the list again before it closes. Add shows only while one is missing.
+  const [choices] = useState(props.missing);
+  const [source, setSource] = useState<Source>(props.source ?? choices[0]!);
+  const adding = props.source === undefined;
   const name = SOURCES.find((s) => s.source === source)?.name ?? source;
-  const urlKey = `compare.${source}.url`;
-  const keyKey = `compare.${source}.api_key`;
-  const errorOf = (k: string) => errors.find((error) => error.field === k)?.message;
-  const elsewhere = errors.filter((error) => error.field !== urlKey && error.field !== keyKey);
-  const dirty = url !== (stored?.url ?? "") || key !== "";
-  const save = () => {
-    setBusy(true);
-    setFailed(undefined);
-    const was = { [urlKey]: stored?.url || null, [keyKey]: stored?.keyName ?? null };
-    return saveSettings({ ...connectionSave(source, url, key, stored?.keyName), was })
-      .then(
-        () => {
-          props.onDone(true);
-          return true;
-        },
-        (error: unknown) => {
-          const refused = refusedFields(error);
-          setErrors(refused);
-          if (refused.length === 0) setFailed(toOperationError(error));
-          return false;
-        },
-      )
-      .finally(() => setBusy(false));
+  const keys = connectionKeys(source);
+  useEffect(() => document.querySelector<HTMLElement>(`[data-key="${keys[0]}"] input`)?.focus(), []);
+  // What is typed goes along to the other app.
+  const pick = (next: Source) => {
+    connectionKeys(next).forEach((to, index) => {
+      const from = keys[index];
+      const secret = draft.secrets[from];
+      draft.setSetting(to, secret === undefined ? draft.settings[from] : to, undefined);
+      draft.setSetting(from, undefined, undefined);
+      draft.setSecret(to, secret);
+      draft.setSecret(from, undefined);
+    });
+    setSource(next);
   };
-  // A refusal is about the value it was given.
-  const edited = (k: string) => setErrors((old) => old.filter((error) => error.field !== k));
-  const row = (k: string, leaf: string, typed: string, given: boolean, input: ReactNode) => (
-    <ConnectionField key={k} fields={props.fields} setting={k} leaf={leaf} typed={typed} required refusal={given ? undefined : REQUIRED} error={errorOf(k)}>
-      {input}
-    </ConnectionField>
-  );
   return (
-    <Dialog
-      label={adding ? "Add Compare connection" : name}
-      submit={adding ? "Add" : "Save"}
-      ready={dirty}
-      busy={busy}
-      dirty={dirty}
-      actions={failed && <ErrorBox error={failed} />}
-      onSubmit={save}
-      onClose={() => props.onDone(false)}
-    >
-      {elsewhere.map((error, index) => (
-        <FieldError key={index} aside>
-          {error.message}
-        </FieldError>
-      ))}
-      {adding && props.choices.length > 1 && (
+    <DraftDialog label={adding ? "Add Compare connection" : name} submit={adding ? "Add" : "Save"} onClose={props.onClose}>
+      {adding && (
         <div className="field" data-key="app">
-          <FieldKey plain name="App" htmlFor="compare-connection-app" />
+          <FieldKey plain name="App" htmlFor={choices.length > 1 ? "compare-connection-app" : undefined} />
           <div className="field-value">
-            <select id="compare-connection-app" value={source} onChange={(event) => setSource(event.target.value as Source)}>
-              {props.choices.map((choice) => (
-                <option key={choice} value={choice}>
-                  {SOURCES.find((s) => s.source === choice)?.name}
-                </option>
-              ))}
-            </select>
+            {choices.length > 1 ? (
+              <select id="compare-connection-app" value={source} onChange={(event) => pick(event.target.value as Source)}>
+                {choices.map((choice) => (
+                  <option key={choice} value={choice}>
+                    {SOURCES.find((s) => s.source === choice)?.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              name
+            )}
           </div>
         </div>
       )}
-      {adding && props.choices.length === 1 && (
-        <div className="field" data-key="app">
-          <FieldKey plain name="App" />
-          <div className="field-value">{name}</div>
-        </div>
-      )}
-      {row(
-        urlKey,
-        "url",
-        url,
-        url.trim() !== "",
-        <input
-          type="text"
-          className="text-long"
-          inputMode="url"
-          aria-label="url"
-          autoFocus
-          spellCheck={false}
-          placeholder={ADDRESS_PLACEHOLDER[source]}
-          value={url}
-          onChange={(event) => {
-            setUrl(event.target.value);
-            edited(urlKey);
-          }}
-        />,
-      )}
-      {row(
-        keyKey,
-        "api_key",
-        key,
-        stored?.keyName != null || key !== "",
-        <SecretBox
-          label="api_key"
-          stored={stored?.keySet ?? false}
-          typed={key}
-          onType={(text) => {
-            setKey(text);
-            edited(keyKey);
-          }}
-        />,
-      )}
-    </Dialog>
+      {/* Left empty, the key set stays, so neither can be none. */}
+      <SettingRows page="connections" only={keys} needs={keys} own={(field) => ({ ...field, required: true, nullable: false, ...(field.shape === "text" && { example: ADDRESS_PLACEHOLDER[source] }) })} />
+    </DraftDialog>
   );
 }

@@ -19,7 +19,7 @@ import { RULE_KINDS, TAG_MAX_CHARS, addedId, kindSwitched, kindsWord, lacking, l
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
-import { defaults, same } from "../draft";
+import { defaults, lastKey, same } from "../draft";
 import { storedOn, turned } from "../lets-encrypt";
 import { inShadow } from "../nav";
 import { DraftDialog, DraftPage } from "../form";
@@ -141,8 +141,11 @@ export function SettingValues({ page, only, needs, title, add, after, under }: {
   return <Values page={page} only={only} needs={needs} title={title} add={add} after={after} under={under} />;
 }
 
-/** Just the settings `only`, as rows of a panel around them. `needs`: those that have to be given here, though the setting is optional. */
-export function SettingRows({ page, only, needs }: { page: SettingsPage; only: string[]; needs?: string[] }) {
+/**
+ * Just the settings `only`, as rows of a panel around them. `needs`: those that have to be given here, though the setting is optional.
+ * `own`: a form's own take on a field. Its form names what they are of, so each reads by the last part of its key.
+ */
+export function SettingRows({ page, only, needs, own }: { page: SettingsPage; only: string[]; needs?: string[]; own?: (field: Field) => Field }) {
   const loaded = useSettings();
   const draft = useDraft();
   if (loaded.status === "loading") return <Loading />;
@@ -151,7 +154,7 @@ export function SettingRows({ page, only, needs }: { page: SettingsPage; only: s
   if (needs) access.given = (key) => (needs.includes(key) ? [draft.secrets[key], access.read(key).value].some((value) => value != null && value !== "") : undefined);
   return only.flatMap((key) => {
     const field = fieldAt(loaded.value.fields, key);
-    return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
+    return field ? [<FieldEditor key={key} field={own?.(field) ?? field} access={access} label={own && lastKey(key)} />] : [];
   });
 }
 

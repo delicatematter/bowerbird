@@ -5247,7 +5247,11 @@ impl Engine {
                     &reason,
                 )?);
                 if feed::answered(&transaction, &id)? {
-                    logged.extend(warning::tracker_answering(&transaction, &id)?);
+                    logged.extend(warning::close_all(
+                        &transaction,
+                        &Subject::Indexer(id.clone()),
+                        WarningKind::TrackerUnavailable,
+                    )?);
                 }
                 transaction.commit()?;
                 Ok(logged)
@@ -5280,10 +5284,18 @@ impl Engine {
                 let unanswered = feed::answered(&transaction, &id)?;
                 let mut closed = Vec::new();
                 if failing {
-                    closed.extend(warning::indexer_working(&transaction, &id)?);
+                    closed.extend(warning::close_all(
+                        &transaction,
+                        &Subject::Indexer(id.clone()),
+                        WarningKind::IndexerFailing,
+                    )?);
                 }
                 if unanswered {
-                    closed.extend(warning::tracker_answering(&transaction, &id)?);
+                    closed.extend(warning::close_all(
+                        &transaction,
+                        &Subject::Indexer(id.clone()),
+                        WarningKind::TrackerUnavailable,
+                    )?);
                 }
                 transaction.commit()?;
                 Ok((failing || unanswered || first).then_some(closed))
@@ -5423,8 +5435,16 @@ impl Engine {
                 let mut closed = Vec::new();
                 for id in &removed {
                     feed::removed(&transaction, id)?;
-                    closed.extend(warning::indexer_working(&transaction, id)?);
-                    closed.extend(warning::tracker_answering(&transaction, id)?);
+                    closed.extend(warning::close_all(
+                        &transaction,
+                        &Subject::Indexer(id.clone()),
+                        WarningKind::IndexerFailing,
+                    )?);
+                    closed.extend(warning::close_all(
+                        &transaction,
+                        &Subject::Indexer(id.clone()),
+                        WarningKind::TrackerUnavailable,
+                    )?);
                 }
                 transaction.commit()?;
                 Ok(closed)
@@ -7104,20 +7124,19 @@ impl Engine {
         } = refusing;
         let warning = incomplete.map(|(file, why)| {
             let found = why.words();
+            let subject = Subject::Title(title.id.clone());
+            let message = format!(
+                "{}: {file} refused · {found} · {}",
+                title.name, release.name
+            );
             NewWarning {
-                kind: WarningKind::FileIncomplete,
-                subject: Subject::Title(title.id.clone()),
                 want_id: job.want_id.clone(),
                 part_ids: parts.clone(),
-                message: format!(
-                    "{}: {file} refused · {found} · {}",
-                    title.name, release.name
-                ),
                 paths: vec![file],
                 reason: Some(found),
-                client: None,
                 release_id: Some(release.id.clone()),
                 release_name: Some(release.name.clone()),
+                ..NewWarning::new(WarningKind::FileIncomplete, subject, message)
             }
         });
         let mut seed_out = None;
@@ -7623,7 +7642,11 @@ impl Engine {
                             .collect()
                     }
                     ClientSaid::Answered => warning::client_available(&transaction)?,
-                    ClientSaid::Settled => warning::client_settled(&transaction)?,
+                    ClientSaid::Settled => warning::close_all(
+                        &transaction,
+                        &Subject::DownloadClient,
+                        WarningKind::ClientUnavailable,
+                    )?,
                 };
                 transaction.commit()?;
                 Ok(logged)
@@ -9627,19 +9650,16 @@ impl Engine {
             beside.join(", ")
         );
         let new = NewWarning {
-            kind: WarningKind::VideosBeside,
-            subject: Subject::Title(title.id.clone()),
-            want_id: None,
             part_ids: vec![file.part_id.clone()],
             paths: beside
                 .iter()
                 .map(|name| format!("{folder}/{name}"))
                 .collect(),
-            reason: None,
-            client: None,
-            release_id: None,
-            release_name: None,
-            message,
+            ..NewWarning::new(
+                WarningKind::VideosBeside,
+                Subject::Title(title.id.clone()),
+                message,
+            )
         };
         let logged = self
             .inner

@@ -200,16 +200,12 @@ async fn all_open_warnings_are_dismissed_at_once_and_one_is_restored() {
             warning::raise(
                 c,
                 &warning::NewWarning {
-                    kind: WarningKind::IndexerFailing,
-                    subject: warning::Subject::Indexer(IndexerId::new("fake")),
-                    want_id: None,
-                    part_ids: Vec::new(),
-                    paths: Vec::new(),
                     reason: Some("refused key".to_owned()),
-                    client: None,
-                    release_id: None,
-                    release_name: None,
-                    message: "fake: refused key".to_owned(),
+                    ..warning::NewWarning::new(
+                        WarningKind::IndexerFailing,
+                        warning::Subject::Indexer(IndexerId::new("fake")),
+                        "fake: refused key".to_owned(),
+                    )
                 },
             )
         })

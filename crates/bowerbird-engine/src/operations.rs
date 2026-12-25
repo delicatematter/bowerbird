@@ -2915,16 +2915,12 @@ mod tests {
                             warning::raise(
                                 connection,
                                 &warning::NewWarning {
-                                    kind: bowerbird_core::WarningKind::FileGone,
-                                    subject: warning::Subject::Title(want.title.id.clone()),
-                                    want_id: None,
                                     part_ids: vec![part_id],
-                                    paths: Vec::new(),
-                                    reason: None,
-                                    client: None,
-                                    release_id: None,
-                                    release_name: None,
-                                    message: "gone".into(),
+                                    ..warning::NewWarning::new(
+                                        bowerbird_core::WarningKind::FileGone,
+                                        warning::Subject::Title(want.title.id.clone()),
+                                        "gone".into(),
+                                    )
                                 },
                             )?;
                             continue;

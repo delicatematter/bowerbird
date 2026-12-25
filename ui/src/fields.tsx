@@ -1109,7 +1109,8 @@ function SecretInput(props: {
     const typed = secretTyped({ value: props.value, before: pending === undefined ? undefined : before }, own, text);
     draft.setSecret(typed.name, typed.pending);
     setBefore(typed.field.before);
-    if (!same(typed.field.value, props.value)) props.onChange(typed.field.value);
+    // A name that stays is written too: a refusal of this field was about what it holds.
+    if (named !== null || !same(typed.field.value, props.value)) props.onChange(typed.field.value);
   };
   function clear() {
     draft.setSecret(name, undefined);
