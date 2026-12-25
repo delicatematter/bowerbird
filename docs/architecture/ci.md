@@ -145,6 +145,13 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 
 ## Publishing
 
+### Only main publishes
+**Chose:** image.yml's two builds run only on main, and every later job needs them. A run started by hand on a branch skips every job. relay.yml and pages.yml do the same. On a branch, release.yml and prune-images.yml only do a dry run.
+**Over:** building on a branch without the push, which still leaves binaries to download from the run.
+**Because:** what people can download was reviewed and passed CI.
+**The exception:** ci-image.yml pushes the CI image from a branch, so that the [pull request that changes it](#the-pull-request-that-changes-the-image-rebuilds-it) can run in it.
+**Watch for:** a run by hand uses the branch's own copy of the workflow. A branch from before this rule still publishes until it is rebased.
+
 ### One image tag for amd64 and arm64
 **Chose:** image.yml builds a binary per architecture in its own job. A third job joins them under one OCI index with crane. Every tag, and the digest on the `Image:` line, is the index's.
 **Over:** a tag per architecture, which each user would have to pick; both builds in one job, which takes twice as long.
@@ -176,7 +183,7 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 ### Main's newest push waits its turn
 **Chose:** GitHub's default for main's image runs (`cancel-in-progress: false`): one runs and one waits, and a newer push replaces the one that waits.
 **Over:** `queue: max`, which builds every push in turn and never catches up.
-**Because:** a run that has started is never canceled, so main always gets a finished image. Main cannot go ahead of branch runs, because GitHub has no priority among runs on the same runners ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
+**Because:** a run that has started is never canceled, so main always gets a finished image. Main cannot go ahead of a pull request's runs, because GitHub has no priority among runs on the same runners ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
 
 ### The published image restarts in place under rootless runc
 **Chose:** after the push, image.yml's `hardened-restart` job starts the image by digest under the CI image's runc, without root. It runs under strict settings: user 65534, a read-only root, no capabilities, no new privileges and Docker's default seccomp profile. The check reads these back from the running process, checks that a new install starts in Shadow, saves Active and checks that Bowerbird restarted in place. A second start hides `/proc`. There, a save must exit non-zero and name `/proc/self/exe`. ci.yml's `test` job runs the same script on the binary its tests built, so a change that breaks it is red before it merges.
