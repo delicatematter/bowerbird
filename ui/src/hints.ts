@@ -168,7 +168,7 @@ export const HINTS: Record<string, string> = {
   "jellyfin_sink.path_mappings": "For when Jellyfin sees your folders under other paths.",
   "connections.plex_server": "Tells Plex which folders changed and, with Sync watch data on, reads when each film and show was last played.",
   "plex_server.path_mappings": "For when Plex sees your folders under other paths.",
-  "plex_server.token": "In Plex Web, on a film: ⋯ → Get Info → View XML → address.",
+  "plex_server.token": "In Plex Web, on a film: ⋯ → Get Info → View XML → address, the value after `X-Plex-Token=`.",
   "reached.down": "It gave no answer, or an error, at this address.",
   "reached.refused": "Unauthorized",
   "reached.wrong_app": "Another app answered at this address.",

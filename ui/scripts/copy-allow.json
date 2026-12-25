@@ -121,6 +121,11 @@
   },
   {
     "file": "src/hints.ts",
+    "text": "In Plex Web, on a film: ⋯ → Get Info → View XML → address, the value after `X-Plex-Token=`.",
+    "reason": "This hint needs the longer text to be clear."
+  },
+  {
+    "file": "src/hints.ts",
     "text": "On TMDB: Settings → API → API Key.",
     "reason": "Another program's menu label, as it reads there."
   },
