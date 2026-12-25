@@ -156,15 +156,16 @@ async fn a_start_scans_a_media_path_never_scanned() {
     let world = World::new();
     let [films, shows] = ["films", "shows"].map(|name| (name, world.path(name)));
     std::fs::create_dir_all(&shows.1).unwrap();
-    let one = library(std::slice::from_ref(&films));
-    for (configured, scanned) in [(one, "films"), (library(&[films, shows]), "shows")] {
-        let (_config, receiver) = watch::channel(configured);
-        let library_config = LibraryConfig::new(receiver);
-        let engine = world.engine_in(world.settings(), world.plugins(), library_config);
-        let mut nudges = world.bus.subscribe_nudges();
-        engine.start();
-        assert_eq!(next_scanned(&mut nudges).await, scanned);
-    }
+    let engine = |library| {
+        let library_config = LibraryConfig::new(watch::channel(library).1);
+        world.engine_in(world.settings(), world.plugins(), library_config)
+    };
+    // Never started: left running, it could take the next one's scan, of a path it does not know.
+    let before = engine(library(std::slice::from_ref(&films)));
+    before.scan_library().await.unwrap();
+    let mut nudges = world.bus.subscribe_nudges();
+    engine(library(&[films, shows])).start();
+    assert_eq!(next_scanned(&mut nudges).await, "shows");
 }
 
 /// A Media path that never held a file, refused because its folder was missing: a start creates
