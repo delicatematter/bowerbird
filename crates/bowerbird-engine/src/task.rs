@@ -25,12 +25,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::engine::Engine;
+use crate::feed;
 use crate::job;
 use crate::last_search;
 use crate::moving::MoveMethod;
 use crate::task_handlers::{
-    HANDLERS, OnFiles, TITLE_PREVIEW, TITLE_SEARCH, TITLE_SEARCH_MISSING, TaskHandler,
-    missing_change, search_change,
+    HANDLERS, MEDIA_PATH_SCAN, OnFiles, TITLE_PREVIEW, TITLE_SEARCH, TITLE_SEARCH_MISSING,
+    TaskHandler, missing_change, search_change,
 };
 
 /// Titles marked by [`Engine::queuing`], until dropped.
@@ -1495,6 +1496,22 @@ impl Engine {
 
     pub(crate) fn now(&self) -> i64 {
         self.inner.task_clock.now()
+    }
+
+    /// Whether Bowerbird follows new Releases with nothing of a first Import left to do: a Feed
+    /// was read, and no scan and no search of what is missing waits or runs.
+    pub fn follows_releases(&self, connection: &Connection) -> Result<bool, StoreError> {
+        let feeds = feed::all(connection)?;
+        if feeds.iter().all(|feed| feed.row.succeeded_at.is_none()) {
+            return Ok(false);
+        }
+        let kinds = self.kinds();
+        for kind in [MEDIA_PATH_SCAN, TITLE_SEARCH_MISSING] {
+            if !waiting_tasks(connection, &kinds, kind)?.is_empty() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Queues each change its kind's handler plans, or with `plan` only plans it; a refused

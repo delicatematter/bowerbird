@@ -26,8 +26,8 @@ pub const IMPORT_EVERY: u64 = 4;
 /// the same second is not missed, and the overlap is kept once.
 const OVERLAP: i64 = 60;
 
-/// How far back a source's history is first read: their grabs are judged at once instead of
-/// waiting for both sides to act on the same film or episode.
+/// How far back a source's history is first read, so Compare knows what they grabbed before it
+/// compares them: a choice of Bowerbird's there must not say that they chose nothing.
 pub(crate) const READ_BACK: i64 = 30 * 86_400;
 
 /// Shadow's loop: every `POLL_EVERY` it keeps what each stored Sonarr and Radarr's history
@@ -122,6 +122,7 @@ impl Poller {
         }
         // Kept, quiet or failed: an open Compare page's last read and Late follow each round.
         self.bus.nudge(Nudge::Compare);
+        let sources: Vec<ImportSource> = read.iter().map(|(source, _)| *source).collect();
         let since = (read.iter())
             .map(|(source, _)| self.imported.get(source).copied())
             .collect::<Option<Vec<i64>>>()
@@ -133,9 +134,34 @@ impl Poller {
             }
             _ => self.import(read, None).await,
         }
-        if self.search().await > 0 {
+        let began = self.begin(sources).await;
+        if self.search().await > 0 || began {
             self.bus.nudge(Nudge::Compare);
         }
+    }
+
+    /// Compares each of `sources` from now on, once its import is in and Bowerbird reads its Feeds.
+    /// Whether one began.
+    async fn begin(&self, sources: Vec<ImportSource>) -> bool {
+        let engine = self.engine.clone();
+        let now = date::now_seconds();
+        let began = self
+            .store
+            .call(move |connection| {
+                if !engine.follows_releases(connection)? {
+                    return Ok(false);
+                }
+                let mut began = false;
+                for source in sources {
+                    began |= compare_record::compare_from(connection, source, now)?;
+                }
+                Ok(began)
+            })
+            .await;
+        began.unwrap_or_else(|error| {
+            tracing::error!(%error, "keeping from when to compare");
+            false
+        })
     }
 
     /// Searches once for each grab due (`compare_search::due`), one at a time; how many

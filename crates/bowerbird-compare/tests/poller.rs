@@ -452,6 +452,7 @@ async fn the_hourly_import_keeps_each_files_cutoff_and_a_whole_read_drops_a_file
         let release = format!("{}.1080p.WEB-DL-GRP", name.replace(' ', "."));
         world.shadowed_film(name, tmdb_id, &release).await;
     }
+    world.feed_read().await;
     let mut poller = world.poller(None, radarr.clone());
 
     stand_in.set(3);
@@ -548,49 +549,73 @@ async fn a_source_with_no_last_read_is_read_back_and_a_kept_record_gains_its_siz
     );
 }
 
-/// A grab read back is judged at once, with no Tracker: Bowerbird reads only its name
-/// and size from their history.
+/// Right after setup: their grabs from before Bowerbird could judge them are no rows. A source is
+/// compared once its import is in, a Feed was read and no Task of that import is left.
 #[tokio::test]
-async fn a_first_read_judges_their_grabs_with_no_tracker() {
+async fn compare_begins_once_the_import_is_in_and_a_feed_is_read() {
     let stand_in = StandIn::default();
     let url = stand_in.serve().await;
-    let world = World::new();
-    world
-        .store
-        .call(|c| {
-            let input = want::NewWant {
-                kind: Kind::Film,
-                name: "Paper Lanterns".into(),
-                year: Some(2025),
-                ids: ExternalIds {
-                    tmdb_id: Some(910101),
-                    ..ExternalIds::default()
-                },
-                scope: bowerbird_core::Scope::default(),
-                profile_id: ProfileId::new("2160p-compressed"),
-            };
-            let bus = bowerbird_core::EventBus::default();
-            let title = want::add(c, &bus, input, "test")?.title;
-            want::film_part(c, &title.id)?;
-            c.execute(
-                "UPDATE want SET body = json_set(body, '$.matched_at', '2026-01-01T00:00:00Z')",
-                [],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
     let radarr = Some(format!("{url}/radarr"));
-    stand_in.set(1);
-    world.poller(None, radarr.clone()).round(1).await;
+    let search = json!({"kind": "title.search_missing", "title_id": "title_0VdiXxKILCbPcajs5"});
+    let scan = json!({"kind": "media_path.scan", "media_path_id": "films"});
+    // The case, a Media path to import into, a Feed read, a Task still queued.
+    for (case, path, feed, queued, compared) in [
+        ("the import was refused", false, true, None, false),
+        ("no Feed read", true, false, None, false),
+        (
+            "a search of what is missing waits",
+            true,
+            true,
+            Some(search),
+            false,
+        ),
+        ("a scan waits", true, true, Some(scan), false),
+        ("all done", true, true, None, true),
+    ] {
+        let world = match path {
+            true => World::with_media_path(Some(dir.path().join("films"))),
+            false => World::new(),
+        };
+        if feed {
+            world.feed_read().await;
+        }
+        if let Some(change) = queued {
+            let body = json!({
+                "id": "task_0VdydslcM5axCbP2E", "state": "queued", "by": "bowerbird",
+                "change": change, "queued_at": "2026-12-16T14:49:28Z",
+            })
+            .to_string();
+            let queue = move |c: &mut rusqlite::Connection| {
+                let run = "task_0VdydslcM5axCbP2E";
+                c.execute(
+                    "INSERT INTO task (id, run, body) VALUES (?1, ?1, ?2)",
+                    (run, body),
+                )?;
+                c.execute(
+                    "INSERT INTO task_counts VALUES (?1, 1, 0, 0, 0, 0, NULL)",
+                    [run],
+                )?;
+                Ok(())
+            };
+            world.store.call(queue).await.unwrap();
+        }
+        stand_in.set(1);
+        world.poller(None, radarr.clone()).round(0).await;
 
-    let input = json!({"since": "2026-12-01T00:00:00Z", "outcome": "differed"});
-    let list = world.compare_list_with(None, radarr, input).await;
-    let row = &list["items"][0];
-    assert_eq!(row["name"], "Paper Lanterns", "{list}");
-    assert_eq!(
-        row["bowerbird"]["nothing"],
-        json!({"cause": "not_seen", "verdict": {"verdict": "takes", "level": "Level 1, 2160p compressed"}}),
-        "{list}"
-    );
+        let input = json!({"since": "2026-12-01T00:00:00Z"});
+        let list = world.compare_list_with(None, radarr.clone(), input).await;
+        assert_eq!(world.ids(ImportSource::Radarr).await, [201, 202], "{case}");
+        assert_eq!(list["total"], 0, "{case}: {list}");
+        assert_eq!(
+            list["counts"],
+            json!({"matched": 0, "differed": 0}),
+            "{case}"
+        );
+        assert_eq!(
+            world.compares(ImportSource::Radarr).await,
+            compared,
+            "{case}"
+        );
+    }
 }

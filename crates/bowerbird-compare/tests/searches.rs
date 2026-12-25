@@ -1,6 +1,6 @@
 //! Compare's own search for a grab Bowerbird has no choice for, and the poll's import of
-//! what they added. Times are the wall clock's, as the poller reads it. Reading begins at
-//! the first poll, so a grab after it is written after that poll.
+//! what they added. Times are the wall clock's, as the poller reads it. Radarr is
+//! compared from the first poll on, so a grab after it is written after that poll.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
 use crate::common;
@@ -50,6 +50,7 @@ impl Setup {
         stand_in.since_date();
         let world = World::with_media_path(Some(dir.path().join("films")));
         world.tracker.find(vec![release(OURS)]);
+        world.feed_read().await;
         Self {
             _dir: dir,
             stand_in,
@@ -160,10 +161,9 @@ async fn a_film_added_and_grabbed_there_reads_both_choices_after_one_poll() {
     );
 }
 
-/// The first read goes back 30 days and keeps an older grab, but searches only for
-/// grabs since reading began.
+/// A grab from before the source is compared is kept, and is neither searched for nor a row.
 #[tokio::test]
-async fn a_grab_from_before_reading_began_costs_no_tracker_call() {
+async fn a_grab_from_before_compare_began_costs_no_tracker_call() {
     let setup = Setup::new(|file, now| {
         let older = (
             vec![film(now - 3 * 3600, Some(file))],
@@ -177,13 +177,10 @@ async fn a_grab_from_before_reading_began_costs_no_tracker_call() {
     poller.round(1).await;
 
     assert_eq!(setup.world.tracker.searches(), 0);
-    let row = setup.row().await;
-    assert_eq!(row["differs"], json!(["bowerbird_nothing"]), "{row}");
-    assert_eq!(
-        row["theirs"]["lines"][0]["seen"],
-        Value::Null,
-        "not searched: {row}"
-    );
+    let list = (setup.world)
+        .compare_list(None, Some(setup.radarr.clone()))
+        .await;
+    assert_eq!(list["total"], 0, "{list}");
 }
 
 /// A film with no file yet is the engine's own to search for.
