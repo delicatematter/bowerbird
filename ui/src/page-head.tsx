@@ -17,11 +17,11 @@ export function PageHead(props: { title: ReactNode; summary?: ReactNode; actions
   );
 }
 
-/** A section's heading, its action (`Add`) at the line's end. On a Settings page every block stands under one (rule 56). */
-export function ListHead(props: { title: ReactNode; add?: ReactNode }) {
+/** A section's heading, its action (`Add`) at the line's end. On a Settings page a block stands under one, unless it would repeat the page's title (rule 56). */
+export function ListHead(props: { title?: ReactNode; add?: ReactNode }) {
   return (
     <div className="list-head">
-      <h2 className="section-title">{props.title}</h2>
+      {drawn(props.title) && <h2 className="section-title">{props.title}</h2>}
       {props.add}
     </div>
   );

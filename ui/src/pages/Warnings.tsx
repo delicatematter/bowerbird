@@ -329,7 +329,7 @@ const PATHS_SHOWN = 20;
 const IMPORT_TAB = "/?unmatched";
 
 /** A `not_imported`'s subject: how many paths wait. */
-const notImportedWords = (warning: Warning) => countOf(warning.paths.length, "path");
+const notImportedWords = (warning: Warning) => countOf(warning.paths.length, "file or folder", "files and folders");
 
 /** A `metadata_expired`'s subject: the Titles' stored metadata, named in its `titles`. */
 const EXPIRED_SUBJECT = "Metadata";

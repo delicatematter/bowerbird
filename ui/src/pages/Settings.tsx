@@ -124,8 +124,8 @@ function DownloadSettings() {
 
 /** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. Storage's Media paths save themselves. */
 export function SettingsSubpage(props: { page: SettingsPage; user: User; onChanged: () => void }) {
-  // No setting lives on Warnings: no Save beside Dismiss all. The Tuner saves by its own Apply (rule 38).
-  if (props.page === "warnings" || props.page === "tuner") return <Blocks {...props} />;
+  // Warnings has no setting, the Tuner saves by its own Apply (rule 38), and Trackers saves each thing where it is edited.
+  if (["warnings", "tuner", "trackers"].includes(props.page)) return <Blocks {...props} />;
   return (
     <DraftProvider key={props.page} inHead={props.page === "storage"}>
       <Blocks {...props} />

@@ -26,7 +26,7 @@ import { FilterBar, FilterChips, MoreOnScroll } from "../paged-list";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
-import { TrackerName, useNames } from "../tracker-names";
+import { TrackerName, useNames, useTrackerList } from "../tracker-names";
 import { ColumnTable, type Columns } from "../columns";
 import { TableRow } from "../table-row";
 import { Tasks, useTaskRun } from "../task-bar";
@@ -38,8 +38,10 @@ import {
   HOSTS_ADDED_LABEL,
   NOT_READ_LABEL,
   FEED_GAP_LABEL,
+  failedRunWords,
+  feedTroubleWord,
   changedValueWords,
-  warningClosedWord,
+  warningClosedWords,
   canceledByLabel,
   configItemWords,
   capitalized,
@@ -364,12 +366,12 @@ const EVENTS: Record<EventName, Described> = {
   refusal_cleared: { label: "Refusals cleared", group: "downloads" },
   part_available: { label: "In Library", group: "downloads" },
   library_scanned: { label: SCANNED_LABEL, group: "library" },
-  library_adopted: { label: "Adopted", group: "library" },
+  library_adopted: { label: "File matched", group: "library" },
   library_ignored: { label: "Ignored", group: "library" },
-  library_unignored: { label: "Unignored", group: "library" },
+  library_unignored: { label: "Stopped ignoring", group: "library" },
   file_kept: { label: "Kept", group: "library" },
   seasons_deleted: { label: "Season deleted", group: "library" },
-  feed_gap: { label: "Feed gap", group: "trackers" },
+  feed_gap: { label: "Releases missed", group: "trackers" },
   indexer_tested: { label: "Tested", group: "trackers" },
   sign_in_hold_cleared: { label: "Sign-in hold cleared", group: "trackers" },
   sink_failing: { label: "Connection failing", group: "settings" },
@@ -683,14 +685,14 @@ function partsOf(parts: Part[]): string {
 }
 
 /**
- * A re-scope by its Title's kind: a film is wanted again; a show counts the episodes it
+ * A re-scope by its Title's kind: a film is wanted again; a show counts the episodes its Want
  * gained and lost, or names its Scope when only new episodes or specials changed.
  */
 function rescopedWords(want: Want, more: number, fewer: number): [string, string] {
   if (!isShow(want.title.kind)) return ["wanted", " again"];
-  const counts = [more > 0 && `${more} more`, fewer > 0 && `${fewer} fewer`].filter(Boolean).join(" and ");
-  if (!counts) return ["changed the episodes of", ` to ${scopeLabel(want.scope, want.title.kind)}`];
-  return [`wanted ${counts} ${more + fewer === 1 ? "episode" : "episodes"} of`, ""];
+  if (more + fewer === 0) return ["changed the episodes of", ` to ${scopeLabel(want.scope, want.title.kind)}`];
+  if (more === 0) return [`removed ${countOf(fewer, "episode")} of`, " from its Want"];
+  return [`added ${countOf(more, "episode")} of`, ` to its Want${fewer > 0 ? ` and removed ${fewer}` : ""}`];
 }
 
 /** Who caused the Event, as stored; `null` when Bowerbird did it itself. */
@@ -776,7 +778,7 @@ function describe(event: LoggedEvent, who: Who) {
       );
     }
     case "warning_closed":
-      return <><WarningSubject warning={event.warning} /> {warningClosedWord(event.warning)}</>;
+      return <><WarningSubject warning={event.warning} />{warningClosedWords(event.warning)}</>;
     case "warning_dismissed":
       return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
     case "warning_restored":
@@ -869,7 +871,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "library_adopted":
       return (
         <>
-          {who(event.by)} adopted <code>{event.path}</code> in <b>{event.media_path_id}</b>: <TitleName title={event.title} />
+          {who(event.by)} matched <code>{event.path}</code> in <b>{event.media_path_id}</b> to <TitleName title={event.title} />
         </>
       );
     case "library_ignored":
@@ -888,7 +890,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "library_unignored":
       return (
         <>
-          {who(event.by)} unignored <code>{event.path}</code> in <b>{event.media_path_id}</b>
+          {who(event.by)} stopped ignoring <code>{event.path}</code> in <b>{event.media_path_id}</b>
         </>
       );
     case "config_applied":
@@ -900,9 +902,10 @@ function describe(event: LoggedEvent, who: Who) {
     case "feed_gap":
       return (
         <>
-          Feed gap on <b>
+          <b>
             <TrackerName id={event.indexer_id} />
-          </b>: {FEED_GAP_LABEL}
+          </b>{" "}
+          {FEED_GAP_LABEL}
         </>
       );
     case "indexer_tested":
@@ -967,7 +970,7 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           {who(event.by)} ran <code>{event.schedule}</code>
           {event.cause && <> · {RUN_CAUSE_LABEL[event.cause]}</>}: {event.failed ? "failed, " : ""}
-          {event.failed ? shownError(event.outcome) : event.outcome}
+          {event.failed ? shownError(failedRunWords(event.outcome)) : event.outcome}
         </>
       );
     case "schedule_changed":
@@ -1124,8 +1127,10 @@ function Feeds() {
       (change.kind === "nudge" && change.nudge.name === "feed") ||
       (change.kind === "event" && ["feed_gap", "config_applied"].includes(change.event.name)),
   );
-  if (loaded.status === "loading") return <Loading />;
+  const trackers = useTrackerList();
+  if (loaded.status === "loading" || trackers.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  if (trackers.status === "failed") return <ErrorBox error={trackers.error} />;
   const feeds = loaded.value.feeds.filter((feed) => feed.has_feed);
   if (feeds.length === 0) return <Empty title="No Feeds" />;
   return (
@@ -1139,7 +1144,7 @@ function Feeds() {
               </b>
             </td>
             <td className="muted">
-              {feed.error && <span className="pill pill-trouble">Failing</span>}{" "}
+              {feed.error && <span className="pill pill-trouble">{feedTroubleWord(trackers.value.trackers.find((one) => one.id === feed.indexer_id), feed)}</span>}{" "}
               {feed.polled_at && feed.error ? (
                 <span>
                   Tried <When at={feed.polled_at} />
@@ -1163,7 +1168,7 @@ function Feeds() {
               )}
               {feed.gap_open && (
                 <span className="cell-note">
-                  {FEED_GAP_LABEL}
+                  {capitalized(FEED_GAP_LABEL)}
                 </span>
               )}
               {feed.error && <span className="cell-note">{shownError(feed.error)}</span>}

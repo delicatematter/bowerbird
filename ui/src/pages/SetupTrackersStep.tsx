@@ -218,7 +218,7 @@ function FoundTrackers({ found, ...asking }: { found: Found } & Asking) {
               {found.keyLabel}
               <RequiredMark when />
             </th>
-            <th>Found In</th>
+            <th>From</th>
             <th />
           </TableRow>
         </thead>
@@ -271,7 +271,7 @@ function FoundLine({ row, found, answers, ask, forget }: { row: OfferRow; found:
         )}
         {said(noKey, errors.filter((error) => !atUrl.includes(error)))}
       </td>
-      <td data-label="Found In">{sourcesWords(row.from)}</td>
+      <td data-label="From">{sourcesWords(row.from)}</td>
       <td className="row-actions">
         <ConnectButton name={row.name} typed={typed} disabled={!isComplete(row, typed) || errors.length > 0} known={id === undefined || edited ? undefined : answers[id]} connect={connect}>
           {id === undefined ? (

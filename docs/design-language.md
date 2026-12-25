@@ -101,7 +101,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 - **4. Settings holds settings.** It never links to Onboarding or another one-time setup.
   Checked.
-- **56. A Settings page is its title, then sections.** Every block stands under a section heading, also when the page has one block: Trackers has a Trackers section. An action on a list, such as `Add`, is on its heading's line. A name inside a section is smaller than the heading. Warnings has no section heading: its tabs name the list.
+- **56. A Settings page is its title, then sections.** Every block stands under a section heading, also when the page has one block. The one exception is a heading that would repeat the page's title: that block has none, such as the Trackers on Trackers. An action on a list, such as `Add`, is on its heading's line, or on the page title's when the list has no heading. A name inside a section is smaller than the heading. Warnings has no section heading: its tabs name the list.
   Code: `ListHead`, and `SettingsGroup` which draws it (`page-head.tsx`): one size, one gap above and below, with or without an `Add`.
 - **2. Every setting sits in a group:** its h2 above, its rows in one panel, as Connections draws it. Related settings share a group, such as `qbittorrent.username` and `qbittorrent.password`.
   Code: `SettingsGroup` (`page-head.tsx`); `ListHead` for a list.
@@ -431,7 +431,8 @@ What `design-check` lets through, each with its reason:
 | `input` | `src/pages/Account.tsx (2)` `src/pages/SignIn.tsx (3)` | A password being chosen or typed to sign in, not a stored Secret |
 | `count` | `src/setup-arr.ts (4)` `src/scan.tsx (2)` | What a scan reads or misses: files on disk, whose Titles are not known until it ends |
 | `count` | `src/pages/UnseenFolders.tsx (2)` | The files of a folder that is not found, against those there |
-| `count` | `src/pages/Warnings.tsx` | The files one Warning is about |
+| `count` | `src/pages/Warnings.tsx (2)` | The files one Warning is about, and the files and folders one says are not imported |
+| `count` | `src/pages/Activity.tsx (2)` | The episodes one show's Want gained and lost |
 | `count` | `src/words.ts (16)` `src/title-draft.ts (5)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx` `src/title-preview.tsx` `src/title-seasons.tsx` `src/title-side.tsx` | One Title's files or episodes, on its page and its dialogs |
 | `count` | `src/import-screen.tsx (2)` | How far an import is, and the seasons a show on disk opens to |
 | `count` | `src/film.tsx` `src/library-search.tsx` | How far a run is, in files read or in Titles |
