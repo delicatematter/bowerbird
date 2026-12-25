@@ -56,6 +56,13 @@ impl CopyChecks {
         checks.len() != before
     }
 
+    /// What a file placed from `folder` into `path` becomes, where that was checked.
+    pub fn placed(&self, id: &MediaPathId, path: &Path, folder: &Path) -> Option<PlacedAs> {
+        (self.lock().get(id))
+            .filter(|last| last.path == *path && last.download_folder == *folder)?
+            .placed
+    }
+
     /// Whether files are copied into the Media path.
     pub fn copies(&self, id: &MediaPathId) -> bool {
         self.lock().get(id).is_some_and(CopyCheck::copies)

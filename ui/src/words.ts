@@ -51,6 +51,7 @@ import type {
   SignInHold,
   Item,
   JobOutcome,
+  JobState,
   JobSummary,
   Kind,
   LevelSummary,
@@ -393,10 +394,16 @@ type Running = Pick<TitleReadOutput, "media_files"> & { downloads: DownloadProgr
 
 const fetched = (downloads: DownloadProgress[]): Set<string> => new Set(downloads.flatMap((download) => download.part_ids));
 
-/** What stands under a Title page's state: how far its Download is, or when a film comes out. */
-export function stateNote(got: Running & Pick<TitleReadOutput, "title">, parts: DatedPart[], now: number): string | undefined {
+/** Why a running Job does not start its download yet: its Media path has no room. */
+export const noRoom = (job: { state: JobState; no_room?: string | null }): string | undefined =>
+  job.state === "running" && job.no_room ? capitalized(shownError(job.no_room)) : undefined;
+
+/** What stands under a Title page's state: how far its Download is, what it waits for, or when a film comes out. */
+export function stateNote(got: Running & Pick<TitleReadOutput, "title" | "jobs">, parts: DatedPart[], now: number): string | undefined {
   const downloads = got.downloads.filter((download) => !download.stopping);
   const [first] = downloads;
+  const waits = got.jobs.map((job) => noRoom(job)).find(Boolean);
+  if (!first && waits) return waits;
   if (!first) return !isShow(got.title.kind) && got.media_files.length === 0 ? outWords(parts[0], now, true) : undefined;
   if (downloads.every(isMoving)) return undefined;
   if (upgradesOnly({ ...got, downloads })) return downloads.length === 1 ? "A better file is downloading" : "Better files are downloading";
@@ -1947,13 +1954,14 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
 /** A Job's one word and its tone: a running one's Stage, or in Fetch its `download`'s word; an ended one's outcome. */
 export function jobWord(
   job: Pick<JobSummary, "state" | "stage"> &
-    Partial<Pick<JobSummary, "placed" | "shadowed_at" | "canceled" | "taken_over" | "outcome">>,
+    Partial<Pick<JobSummary, "placed" | "shadowed_at" | "canceled" | "taken_over" | "outcome" | "no_room">>,
   download?: DownloadWordOf | null,
 ): Said & { tip?: string } {
   const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
   if (placed) return placed;
   if (job.state === "running") {
     if (job.shadowed_at) return { word: SHADOWED_LABEL };
+    if (job.no_room) return STATES.queued;
     return STATES[job.stage === "fetch" && download ? downloadState(download) : job.stage];
   }
   if (job.state === "failed") {
@@ -2244,6 +2252,7 @@ const STEP_WORDS: Record<string, string> = {
   "media file": "Choosing",
   choose: "Choosing",
   "download client": "Download",
+  room: "Download",
   refuse: "Refused",
   replace: "Replaced",
   "finish first": "Finishing",

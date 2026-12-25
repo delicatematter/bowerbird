@@ -1549,6 +1549,8 @@ export type Job = {
   /** The Download's latest progress while the Job is running and the client has it. */
   download: DownloadProgress | null;
   id: JobId;
+  /** Why it waits at Fetch: its Media path has no room for the Release. */
+  no_room?: string | null;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
   part_ids: PartId[];
   /** A person picked its Release (Pick Release): nothing replaces it, and a refusal ends the Job. */
@@ -1623,6 +1625,8 @@ export type JobSummary = {
    * ended on, and why.
    */
   last_step: StepResult | null;
+  /** Why it waits at Fetch: its Media path has no room for the Release. */
+  no_room?: string | null;
   /** What a failed Job came to; null for any other. */
   outcome: JobOutcome | null;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */

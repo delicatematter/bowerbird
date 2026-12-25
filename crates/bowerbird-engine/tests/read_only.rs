@@ -15,18 +15,18 @@ use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacementMethod, Placer, Retire,
-    SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacedAs, PlacementMethod, Placer,
+    Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::{
-    ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Want, WarningAnswer,
-    WarningKind,
+    ErrorKind, Event, ExternalIds, Kind, Mode, OperationError, PartState, Release, Want,
+    WarningAnswer, WarningKind,
 };
-use bowerbird_files::placer::PlacementError;
+use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::media_path_storage;
 use bowerbird_wants::{want, warning};
-use common::{Rig, World, hd, now, release_from};
+use common::{Rig, World, hd, levels, now, release_from};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -550,22 +550,28 @@ async fn a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot
     }
 }
 
-/// Every Media path has `free` bytes, and a file it has no room for fails as a full disk's does.
+/// Every folder is on one disk with `free` bytes, and a file it has no room for fails as a full
+/// disk's does.
 struct Filling {
     free: AtomicU64,
+    /// No file fits, whatever is `free`, as under a quota.
+    quota: AtomicBool,
 }
 
 impl Placer for Filling {
     fn place(
         &self,
         source: SourcePath,
-        _: DestinationPath,
-        _: &JobId,
-        _: &[PlacementMethod],
-        _: Option<Retire>,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let bytes = std::fs::metadata(source.as_path()).unwrap().len();
-        assert!(bytes > self.free.load(Ordering::SeqCst), "only full here");
+        let full = self.quota.load(Ordering::SeqCst);
+        if !full && bytes < self.free.load(Ordering::SeqCst) {
+            return FilePlacer.place(source, destination, job, methods, retire);
+        }
         let error = PlacementError::Method {
             method: PlacementMethod::Copy,
             source: std::io::ErrorKind::StorageFull.into(),
@@ -575,6 +581,18 @@ impl Placer for Filling {
 
     fn probe(&self, _: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
         Box::pin(std::future::ready(Ok(probe(false))))
+    }
+
+    fn check_copy(
+        &self,
+        _: PathBuf,
+        _: PathBuf,
+    ) -> BoxFuture<'_, Result<PlacedAs, OperationError>> {
+        Box::pin(std::future::ready(Ok(PlacedAs::HardLink)))
+    }
+
+    fn shares_room(&self, _: &Path, _: &Path) -> bool {
+        true
     }
 
     fn free_bytes(&self, _: &Path) -> Option<u64> {
@@ -593,6 +611,7 @@ async fn a_full_media_path_has_one_warning_until_the_file_has_room() {
         .collect();
     let placer = Arc::new(Filling {
         free: AtomicU64::new(5),
+        quota: AtomicBool::new(false),
     });
     let rig = Rig::with(World::new(), hd(), |plugins| {
         plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
@@ -617,7 +636,7 @@ async fn a_full_media_path_has_one_warning_until_the_file_has_room() {
     };
     // Each open one's Media path and whether it shows.
     let open = async || {
-        rig.engine.close_media_paths_with_room().await.unwrap();
+        rig.engine.follow_room().await.unwrap();
         let open = rig.open_warnings(WarningKind::MediaPathFull).await;
         (open.into_iter())
             .map(|w| (w.media_path_id.unwrap().to_string(), w.dismissed.is_none()))
@@ -641,4 +660,206 @@ async fn a_full_media_path_has_one_warning_until_the_file_has_room() {
     placer.free.store(5, Ordering::SeqCst);
     fills(3, 6).await;
     assert_eq!(open().await, shown, "full again");
+}
+
+/// 5.49: a Release waits at Fetch, across a restart, until its Media path has room for it, counted
+/// twice while it is not known that files there are hard links. The Media path loop lets it go on.
+#[tokio::test]
+async fn a_release_with_no_room_waits_until_there_is() {
+    let release = Release {
+        bytes: Some(10),
+        ..release_from("tracker", "Dune.2021.1080p.WEB-DL-GROUP")
+    };
+    let placer = Arc::new(Filling {
+        free: AtomicU64::new(15),
+        quota: AtomicBool::new(false),
+    });
+    for (case, checked, short, enough) in [
+        ("not known: a copy", false, 19, 20),
+        ("a hard link", true, 9, 10),
+    ] {
+        placer.free.store(short, Ordering::SeqCst);
+        let mut rig = Rig::with(World::new(), hd(), |plugins| {
+            let tracker = FakeFeed::finding(vec![release.clone()]);
+            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.placer = placer.clone();
+        });
+        if checked {
+            std::fs::create_dir_all(rig.path("films")).unwrap();
+            std::fs::create_dir_all(rig.path("downloads")).unwrap();
+            rig.engine.check_copies(true).await.unwrap();
+        }
+        let (want, _) = rig
+            .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+            .await;
+        let job = (rig.engine.search(want.id.clone()).await.unwrap()).remove(0);
+        let waits = async |rig: &Rig, step: &str| {
+            assert!(rig.taken().is_empty(), "{case}, {step}: no download");
+            let output = rig.job_output(&rig.engine, &job).await;
+            let steps = output["steps"].as_array().unwrap().iter();
+            let said = steps.filter(|step| step["step"] == "room").count();
+            assert_eq!(said, 1, "{case}, {step}: said once");
+            let open = rig.open_warnings(WarningKind::MediaPathFull).await;
+            assert_eq!(open.len(), 1, "{case}, {step}: one Warning");
+            let got = rig.call("title_read", json!({"want_id": want.id})).await;
+            let reason = got["jobs"][0]["no_room"].as_str().unwrap();
+            assert!(reason.starts_with("disk_full · "), "{case}, {step}: {got}");
+        };
+        rig.tick().await;
+        waits(&rig, "short").await;
+        rig.engine.follow_room().await.unwrap();
+        rig.tick().await;
+        waits(&rig, "still short").await;
+        rig.restart();
+        placer.free.store(enough, Ordering::SeqCst);
+        rig.tick().await;
+        waits(&rig, "before the Media paths are looked at").await;
+
+        if checked {
+            rig.engine.check_copies(true).await.unwrap();
+        }
+        rig.engine.follow_room().await.unwrap();
+        // The Warning goes with the wait: the Download may use up the room at once.
+        placer.free.store(0, Ordering::SeqCst);
+        let open = rig.open_warnings(WarningKind::MediaPathFull).await;
+        assert!(open.is_empty(), "{case}: room again");
+        rig.tick().await;
+        assert!(rig.taken().is_empty(), "{case}: checked again at Fetch");
+        placer.free.store(enough, Ordering::SeqCst);
+        rig.engine.follow_room().await.unwrap();
+        rig.tick().await;
+        assert_eq!(rig.taken().len(), 1, "{case}: it starts");
+    }
+}
+
+/// 5.8: a download whose file did not fit is placed once there is room, with no search and no new
+/// download, and tried once each time. One a person picked needs no Profile's yes.
+#[tokio::test]
+async fn a_kept_download_is_placed_once_its_file_has_room() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Of {
+        Film,
+        Upgrade,
+        Picked,
+        Episode,
+    }
+    for (case, of) in [
+        ("a film", Of::Film),
+        ("a better file for a film", Of::Upgrade),
+        ("a picked film", Of::Picked),
+        ("an episode", Of::Episode),
+    ] {
+        let name = match of {
+            Of::Film | Of::Upgrade => "Dune.2021.1080p.WEB-DL-GROUP",
+            Of::Picked => "Dune.2021.480p.WEB-DL-GROUP",
+            Of::Episode => "Glass.Harbor.S01E01.1080p.WEB-DL-GROUP",
+        };
+        let tracker = FakeFeed::finding(vec![release_from("tracker", name)]);
+        let placer = Arc::new(Filling {
+            free: AtomicU64::new(5),
+            quota: AtomicBool::new(false),
+        });
+        let profile = json!({"hd": levels(&["1080p", "720p"])});
+        let mut rig = Rig::with(World::new(), profile, |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.placer = placer.clone();
+        });
+        let want = if of == Of::Episode {
+            rig.matched_show("Glass Harbor", 2021, "hd", &[(1, 1)], None)
+                .await
+        } else {
+            let state = match of {
+                Of::Upgrade => PartState::Available,
+                _ => PartState::Missing,
+            };
+            let (want, part) = rig.matched_film("Dune", 2021, "hd", state, None).await;
+            if of == Of::Upgrade {
+                let old = "Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
+                let path = rig.path("films").join(old);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, b"old").unwrap();
+                let from = release_from("tracker", "Dune.2021.720p.WEB-DL-GROUP");
+                (rig.store)
+                    .call(move |c| {
+                        let file = NewMediaFile {
+                            quality: serde_json::from_str(
+                                r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
+                            )?,
+                            ..NewMediaFile::new(
+                                part,
+                                MediaPathId::new("films"),
+                                LibraryPath::new(old),
+                                3,
+                            )
+                        };
+                        media_file::record_placed(c, &file, &from)?;
+                        c.execute(
+                            "UPDATE media_file
+                             SET body = json_set(body, '$.added_at', '2021-10-22T00:00:00Z')",
+                            [],
+                        )?;
+                        Ok(())
+                    })
+                    .await
+                    .unwrap();
+            }
+            want
+        };
+        if of == Of::Picked {
+            let title = json!({"title_id": want.title.id});
+            rig.call("title_list_releases", title).await;
+            let pick = json!({"title_id": want.title.id, "release_name": name});
+            rig.call("title_set_pick", pick).await;
+        } else {
+            rig.engine.search(want.id.clone()).await.unwrap();
+        }
+        rig.tick().await;
+        let path = rig.path(format!("downloads/{name}.mkv"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, vec![0; 8]).unwrap();
+        let file = DownloadFile { path, bytes: 8 };
+        (rig.client).complete(&ClientDownloadId::new("fake-1"), vec![file]);
+        rig.tick().await;
+        let new_files = async |rig: &Rig| {
+            let live = rig.live().await;
+            live.iter().filter(|path| !path.contains("720p")).count()
+        };
+        assert_eq!(new_files(&rig).await, 0, "{case}: full");
+        let (made, asked) = (rig.jobs_made().await, tracker.searches());
+
+        rig.engine.follow_room().await.unwrap();
+        rig.tick().await;
+        assert_eq!(rig.jobs_made().await, made, "{case}: still full");
+
+        rig.world.mode = Mode::Shadow;
+        rig.restart();
+        placer.free.store(9, Ordering::SeqCst);
+        rig.engine.follow_room().await.unwrap();
+        assert_eq!(rig.jobs_made().await, made, "{case}: Shadow starts none");
+        rig.world.mode = Mode::Active;
+        rig.restart();
+
+        // Read as free and full all the same: tried once, and again only with more free.
+        placer.quota.store(true, Ordering::SeqCst);
+        placer.free.store(9, Ordering::SeqCst);
+        for _ in 0..2 {
+            rig.engine.follow_room().await.unwrap();
+            rig.tick().await;
+        }
+        assert_eq!(rig.jobs_made().await, made + 1, "{case}: tried again");
+        assert_eq!(new_files(&rig).await, 0, "{case}: and full again");
+
+        placer.quota.store(false, Ordering::SeqCst);
+        placer.free.store(10, Ordering::SeqCst);
+        for _ in 0..2 {
+            rig.engine.follow_room().await.unwrap();
+            rig.tick().await;
+        }
+        assert_eq!(new_files(&rig).await, 1, "{case}: placed");
+        assert_eq!(rig.jobs_made().await, made + 2, "{case}: once");
+        assert_eq!(rig.taken().len(), 1, "{case}: from the one download");
+        assert_eq!(tracker.searches(), asked, "{case}: no Tracker asked");
+        let open = rig.open_warnings(WarningKind::MediaPathFull).await;
+        assert!(open.is_empty(), "{case}: no Warning left");
+    }
 }

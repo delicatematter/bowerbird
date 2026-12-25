@@ -713,9 +713,9 @@ fn test_code_is_found() {
 const MODE_ASKED: &[(&str, usize, &str)] = &[
     (
         "crates/bowerbird-engine/src/engine.rs",
-        4,
-        "start probes no Media path; remove_title and keep_file refuse to delete files; the Fetch arm: in Shadow \
-         a pick is recorded and waits, in Active one goes back to Search",
+        5,
+        "start probes no Media path; remove_title and keep_file refuse to delete files; follow_room starts no Job; \
+         the Fetch arm: in Shadow a pick is recorded and waits, in Active one goes back to Search",
     ),
     (
         "crates/bowerbird-engine/src/moving.rs",

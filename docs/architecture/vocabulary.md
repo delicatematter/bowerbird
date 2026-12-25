@@ -285,7 +285,7 @@ A Stuck Download's word reads with its span: "Stalled for 3 d". An old figure re
 
 | Fault | Line |
 |---|---|
-| `disk_full` | no space left on Media path films |
+| `disk_full` | no space left on Media path films; before a download starts: no room on Media path films: needs 20 GB, has 12 GB |
 | `read_only` | Bowerbird cannot write to Media path films |
 | `no_permission` | no permission to put the file on Media path films |
 | `disk_error` | the file could not be put on Media path films |
@@ -341,6 +341,7 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Managed | `SeedingRule::enabled`, `RemoveWhen` (`remove_when`) | `enabled: true`, `ratio`, `seed_time`, `remove_when` (`any`, `all`) | Bowerbird removes a complete Download once its conditions are met: the first of them (`any`) or all (`all`). |
 | Seed time | `SeedingRule::seed_time` | `seed_time` | How long a Download seeds before Managed removes it, counted from when it was placed or its Job let go of it. `0s` removes it at once. |
 | Put off | `JobRecord::put_off`, `Transition::put_off`, `job::OtherTitleHolds`, `DownloadHolder::placed_as` | `job.put_off` | A Release whose Download another Title's Job already runs. The Job waits at Fetch, across restarts too, until that Job lets go: then it takes the Release, or refuses it if the other Job placed files from it. |
+| No room | `JobRecord::no_room`, `Transition::no_room`, `SeedingOut::no_room`, `Engine::room_for`, `Engine::follow_room` | `job.no_room` | A Release whose Media path has too little free space for it. The Job waits at Fetch, across restarts too, until the Media path loop finds the room. On a Download kept in the client: what must be exceeded for its file to be tried again. |
 | Profile check | `ProfileCheck`, `job::ask_profile_check`, `job::profile_checked`, `Engine::ruled_out_by_edit`, `SaveNote::ruled_out` | `job.profile_check`, `ruled_out` (`settings_save`'s written Profile) | Whether a running Download is to be judged again under its Title's Profile (`asked`). Older Jobs say `out` for one already ruled out, which reads the same. Only a change that starts its searches asks. |
 | Found missing | `PartRecord::found_missing_at`, `want::found_missing` | `part.found_missing_at` | When an Import or a scan found the Part missing. Pacing reads it as searched then. |
 | Seeding out | `SeedingOut`, `job::Seeding` (`job::Hold::SeedingOut`) | `job.seeding_out`, `title_list_refusals.seeding` | A complete Download that was refused, canceled or left by a failed Job, with nothing placed from it. It stays in the client as long as its Tracker's Seeding rule says. |
