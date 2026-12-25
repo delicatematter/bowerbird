@@ -447,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn films_are_named_as_radarr_names_them() {
+    fn a_film_is_named_by_its_title_year_quality_and_hdr() {
         let cases = [
             (
                 "Dune",
