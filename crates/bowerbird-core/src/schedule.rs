@@ -16,6 +16,8 @@ text_enum! {
         SearchAgain = "search_again" (was "needs_upgrading"),
         StuckDownloads = "stuck_downloads",
         LibraryScan = "library_scan",
+        MetadataRefresh = "metadata_refresh",
+        /// Only in what an older build stored: `metadata_refresh` took its place.
         TitleRefresh = "title_refresh",
         Pruning = "pruning",
         WatchSync = "watch_sync",

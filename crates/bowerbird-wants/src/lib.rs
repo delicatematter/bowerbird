@@ -32,7 +32,7 @@ pub const TABLES: Tables = Tables {
 
 fn at_open(connection: &Connection) -> Result<(), StoreError> {
     let rewritten = old_kinds::rewrite(connection)?;
-    warning::close_refused_hardlinks(connection)?;
+    warning::close_no_longer_raised(connection)?;
     let started = first_start(connection)?;
     let rounded = whole_seasons::round_down(connection)?;
     if rounded > 0 {

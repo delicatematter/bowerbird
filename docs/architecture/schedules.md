@@ -15,7 +15,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 | `search_again` | 1d | searches again for each Title flagged `search_again` whose Download is done and whose Media path is loaded |
 | `stuck_downloads` | 1h | cancels each [stuck](downloads.md#a-stuck-download-is-canceled-by-a-schedule) Download |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
-| `title_refresh` | 1d | looks Titles up again |
+| `metadata_refresh` | 1h | looks up again each Title whose facts are too old |
 | `pruning` | 1d | deletes old Events and finished Jobs |
 | `watch_sync` | 6h | reads what was watched; follows its feature |
 | `certificate` | 1d | gets and renews the certificate; follows its feature |
@@ -40,7 +40,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Revisit if:** people ask to run an Engine loop now. Then give it a Schedule rather than a setting.
 
 ### Kept in the store; defaults only seed it
-**Chose:** each Schedule's on or off, `when` and next run are a row in `schedule`, with its last 10 runs in `schedule_run`. A row missing at start is filled from `SCHEDULE_DEFAULTS`. `schedule_set` changes it at once, with no restart.
+**Chose:** each Schedule's on or off, `when` and next run are a row in `schedule`, with its last 10 runs and its last Run now in `schedule_run`. A row missing at start is filled from `SCHEDULE_DEFAULTS`. `schedule_set` changes it at once, with no restart.
 **Over:** Schedules as Config items; settings read at every start; a settings key per default.
 **Because:** people and agents change them while Bowerbird runs. A default only seeds the store, so saving a new default would change nothing.
 **Revisit if:** people want Schedules in Git. Then a Config kind, with `schedule_set` writing it.
@@ -77,7 +77,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 - `library_scan` finds what was added or removed while Bowerbird was down. It changes nothing on a Media path that is not loaded ([library.md](library.md#the-unmounted-disk-guard-refuses-one-media-path-not-the-scan)), as a disk not mounted yet is.
 - `watch_sync` keeps the plays it has when a Jellyfin or Plex does not answer.
 - `prowlarr_sync` changes nothing unless Prowlarr gives its whole list.
-- `title_refresh` keeps what is stored when a lookup fails.
+- `metadata_refresh` keeps what is stored when a lookup fails.
 - `pruning` goes by age, and keeps the Events a Sink has not read.
 
 **Revisit if:** restarts come more often than every hour, so stuck Downloads are never canceled and flagged Titles never searched.
@@ -99,27 +99,10 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Chose:** an older build's `missing_search` is gone. `ScheduleName::MissingSearch` stays so that its stored rows and Events read, and `schedule_list` leaves it out.
 **Because:** only a Feed, a person, an agent, an added Tracker or a gap brings what is missing ([searching.md](searching.md#follow-feeds-search-on-add)).
 
-### A Title's refresh follows its release date
-**Chose:** how often `title_refresh` looks a Title up depends on what is still to come:
-
-| The Title | Least time between lookups |
-|---|---|
-| every Part is out and, for a show, its status is ended | 150 days, by age only |
-| a show with an episode airing within 7 days | none: every run |
-| any other show with more to come | a week |
-| a film not out yet | a day |
-| one an older build stored without the facts Tag rules read | none: once, at the next run |
-
-An open Want does not make lookups more frequent.
-**Over:** daily for every open Want's show and unreleased film, and weekly for an ended show; weekly for a show in mid-season too.
-**Because:** what is out changes rarely, so it is looked up only as often as its age needs. Weekly in mid-season would list a new episode up to a week late, and the [lookup a Feed starts](searching.md#a-feed-release-for-an-unlisted-episode-looks-its-show-up-again) catches only an episode a Tracker posts. A film's digital date can appear any day.
-**Revisit if:** shows whose status stays continuing for years after their last episode make up many of the weekly lookups.
-
-### A refresh rests from the stored fill time
-**Chose:** a `title_refresh` rest counts from this process's last lookup, else from the stored `metadata_at`, which a match and every successful lookup set.
-**Over:** memory alone, where the first run after a restart looked up every such Title; a table of refresh times.
-**Because:** `metadata_at` is already stored. A failed lookup does not set it, so after a restart that Title is tried again at the next run, at one call per failed Title.
-**Revisit if:** failed lookups are so common that trying them all after a restart costs real calls.
+### `metadata_refresh` took the place of `title_refresh`
+**Chose:** the hourly Schedule has a name of its own. `ScheduleName::TitleRefresh` stays so that its stored rows and Events read, and `schedule_list` leaves it out. How old a Title's facts may get is in [metadata.md](metadata.md#every-filled-title-is-looked-up-again-by-its-release-date).
+**Over:** a new default under the old name; rewriting the stored row.
+**Because:** a default only seeds the store, so an installed Bowerbird would have gone on once a day. The cost: a person who switched `title_refresh` off or retimed it sets that again.
 
 ## What a run records
 

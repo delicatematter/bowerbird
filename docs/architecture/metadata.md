@@ -316,28 +316,43 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Because:** a Task is counted in the bar, resumes after a restart and keeps its own failure. The Schedule's refresh covers only shows that are due and may run beside the Tasks, so a show can be looked up twice.
 **Revisit if:** a caller needs to know which Parts each show gained.
 
-### Every filled Title is refreshed at five months
-**Chose:** each Title is looked up again once its facts are 150 days old, one at a time, with the whole library spread over 30 days (`AgedRefresh`). A failed one waits a day, then longer, up to a week. The clock is in memory. One `metadata_expired` Warning names the Titles past 180 days. A removed film is refreshed the same way, with no Event, no Warning and no new id, so it never merges with a Title of the Library.
-**Over:** only Titles filled from TMDB; spreading refreshes over the whole five months; a daily cap in the store.
-**Because:** TMDB's terms forbid keeping its data for more than six months. The store does not say which source filled a Title, and a show can switch. A library that aged on one day still finishes before the limit. A restart costs one lookup, never a burst.
-**Revisit if:** a source's terms set a shorter limit, or the store records which source filled a Title.
+### Every filled Title is looked up again by its release date
+**Chose:** one Schedule, `metadata_refresh`, hourly. A run queues each filled Title whose stored facts are too old:
+
+| The Title | Its facts are good for |
+|---|---|
+| a show that still airs: its status is not ended | 1 day |
+| a film released under a month ago, not released yet, or undated | 7 days |
+| a film released at least a month ago, or a show that has ended | 30 days |
+| a film released, or a show ended, at least 5 years ago | 180 days |
+
+- An ended show counts from its last air date, a film from its earliest date (`pacing::refresh_age`).
+- The age counts from `metadata_at`, which every match and every successful lookup set, whoever answered: the source, the relay or the File cache.
+- The worker takes one Title each start spacing, a minute by default, from the same pacer as matches. The shortest-lived facts go first. The next run queues what is left again.
+- A failed lookup keeps the stored facts and waits a day, then longer, up to a week. Those waits are in memory.
+- A removed film is looked up at 180 days, with no Event and no new id, so it never merges with a Title of the Library.
+- No Warning says that facts are old.
+- [A feed Release for an unlisted episode](searching.md#a-feed-release-for-an-unlisted-episode-looks-its-show-up-again) still looks its show up at once.
+
+**Over:** every Title at one age, five months, with a Warning past six; a second rule for wanted shows and films not out yet; asking as rarely as the relay does.
+**Because:** a show that airs changes daily, and an old film hardly ever. The relay keeps its own cache with its own clock, so it is what spares the sources, and Bowerbird can ask often enough that its own facts are not stale. One minute between lookups bounds a run whatever is due: a 5,000-Title library whose facts are all too old after an upgrade takes about 83 hours at 60 lookups an hour. With 300 shows that air, 100 films new or to come, 1,600 Titles under 5 years and 3,000 older, it then sends about 16 an hour.
+**Revisit if:** a library holds more than about 1,400 shows that air, which is all that 60 lookups an hour can renew in a day.
 
 ### Text that nothing refreshes is dropped
-**Chose:** the text a source describes a Title with (`title::DESCRIBED`) goes once a Title is `METADATA_LIMIT` past its last refresh, or `METADATA_REFRESH_AGE` for a removed show, which nothing refreshes. A show in the Library keeps its status and Episode orders. A new Event never stores the text. Retention removes it from Events older than `METADATA_REFRESH_AGE`, by deleting each such Event and inserting it again with its id and `seq`. A Title keeps `metadata_at`, so it stays Expired, and asking for a removed one again refreshes it at once.
+**Chose:** the text a source describes a Title with (`title::DESCRIBED`) goes once a Title is `METADATA_LIMIT` past its last refresh, or `METADATA_UNREFRESHED_LIMIT` for a removed show, which nothing refreshes. A show in the Library keeps its status and Episode orders. A new Event never stores the text. Retention removes it from Events older than `METADATA_UNREFRESHED_LIMIT`, by deleting each such Event and inserting it again with its id and `seq`. A Title keeps `metadata_at`, so asking for a removed one again refreshes it at the next run. `METADATA_LIMIT` is 181 days, the shortest six months: the oldest facts are due at 180, which leaves a day of runs to renew them.
 **Over:** deleting those Events, which loses an open Want's history; dropping the text when the Title is removed; clearing `metadata_at`, after which nothing would refill a canceled Want's Title.
 **Because:** Activity names a Title by name and year, and the rest serves no history. A show's status and orders decide whether its Want is done and which episodes a pack holds, so dropping them would change what is downloaded. The log refuses updates and the store is frozen, so delete and insert is the only way.
 **Revisit if:** something that reads Events needs one of those fields.
 
-### Run now of `title_refresh` looks up every filled Title once
-**Chose:** a `schedule_run` of `title_refresh` makes every filled Title due, whatever its age, one a minute by default. A run on time keeps the five-month age.
-**Over:** a shorter age for all; a second Schedule; `title_refresh` without an id taking films too, which would run them back to back.
-**Because:** a Title already out is fetched only as often as its license needs. A fact a newer build stores, such as a rating, would take five months to arrive; Run now brings it in hours.
-**Revisit if:** facts such as the rating should be renewed more often than the license needs.
+### Run now of `metadata_refresh` looks up every filled Title once
+**Chose:** a `schedule_run` of `metadata_refresh` makes every filled Title due, whatever its age, one a minute by default. A run on time keeps the ages.
+**Over:** a second Schedule; `title_refresh` without an id taking films too, which would run them back to back.
+**Because:** a fact a newer build stores, such as a rating, would take up to 180 days to reach an old film. Run now brings it in hours.
 
 ### A Run now goes on after a restart
-**Chose:** a start resumes the last Run now that `schedule_run` stored. A filled Title is still due while its `metadata_at` is before that run's start.
+**Chose:** a start resumes the last Run now that `schedule_run` stored, which is kept past the ten runs a Schedule keeps. A filled Title is still due while its `metadata_at` is before that run's start.
 **Over:** a stored list of what is left; a new stored field.
-**Because:** the store is frozen, and the two times already say what is left. The cost: a Title whose lookup always fails is asked again at each start, while the run is among the ten a Schedule keeps.
+**Because:** the store is frozen, and the two times already say what is left. The cost: a Title whose lookup always fails is asked again at each start.
 **Revisit if:** many Titles fail every lookup.
 
 ## Code and tests

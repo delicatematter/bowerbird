@@ -47,7 +47,7 @@ pub enum Subject {
     /// A `client_unavailable`'s: there is one download client.
     DownloadClient,
     /// A `no_media_path`'s: what the Library's Media paths take; its `reason` is `films` or `shows`.
-    /// A `metadata_expired`'s or `not_imported`'s: the Library's, no `reason`.
+    /// A `not_imported`'s: the Library's, no `reason`.
     Library,
     /// A `history_unreadable`'s: its `reason` is `sonarr` or `radarr`.
     History,
@@ -93,7 +93,7 @@ pub(crate) struct WarningRecord {
     pub message: String,
     pub raised_at: String,
     pub dismissed: Option<Dismissal>,
-    /// A `no_media_path`'s or `metadata_expired`'s Titles; a `not_merged`'s other Title.
+    /// A `no_media_path`'s Titles; a `not_merged`'s other Title.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub title_ids: Vec<TitleId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1106,11 +1106,16 @@ fn about_sign_in(
     Ok(vec![insert(connection, &new, Vec::new())?])
 }
 
-/// Closes the `hardlink_refused` an older build raised, dismissed or not: nothing raises it now.
-pub(crate) fn close_refused_hardlinks(connection: &Connection) -> Result<(), StoreError> {
-    let kind = WarningKind::HardlinkRefused;
-    for id in open_ids(connection, &Subject::DownloadClient, kind)? {
-        close(connection, &id)?;
+/// Closes the `hardlink_refused` and `metadata_expired` an older build raised, dismissed or not:
+/// nothing raises them now.
+pub(crate) fn close_no_longer_raised(connection: &Connection) -> Result<(), StoreError> {
+    for (subject, kind) in [
+        (Subject::DownloadClient, WarningKind::HardlinkRefused),
+        (Subject::Library, WarningKind::MetadataExpired),
+    ] {
+        for id in open_ids(connection, &subject, kind)? {
+            close(connection, &id)?;
+        }
     }
     Ok(())
 }
@@ -1300,64 +1305,6 @@ pub fn no_media_path(
         logged.push(insert(connection, &new, ids(titles))?);
     }
     Ok(logged)
-}
-
-/// Makes the one `metadata_expired` name `titles`: raised when one expires, raised again
-/// when another joins, closed when none is left. A Title leaving is taken off in place, with
-/// no Event and the dismissal kept.
-/// Logs in the caller's transaction.
-pub fn metadata_expired(
-    connection: &Connection,
-    titles: &[Title],
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let kind = WarningKind::MetadataExpired;
-    let ids: Vec<TitleId> = titles.iter().map(|title| title.id.clone()).collect();
-    let plural = if ids.len() == 1 { "" } else { "s" };
-    let message = format!(
-        "stored metadata older than six months: {} Title{plural}",
-        ids.len()
-    );
-    let open = open_ids(connection, &Subject::Library, kind)?;
-    let Some(open) = open.first() else {
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let new = NewWarning {
-            kind,
-            subject: Subject::Library,
-            want_id: None,
-            part_ids: Vec::new(),
-            paths: Vec::new(),
-            reason: None,
-            client: None,
-            release_id: None,
-            release_name: None,
-            message,
-        };
-        return Ok(vec![insert(connection, &new, ids)?]);
-    };
-    if ids.is_empty() {
-        return Ok(vec![close(connection, open)?]);
-    }
-    let mut record = read(connection, open)?;
-    if record.title_ids == ids {
-        return Ok(Vec::new());
-    }
-    let joined = ids.iter().any(|id| !record.title_ids.contains(id));
-    record.title_ids = ids;
-    record.message = message;
-    if joined {
-        record.dismissed = None;
-    }
-    write(connection, &record)?;
-    if !joined {
-        return Ok(Vec::new());
-    }
-    let warning = get(connection, open)?;
-    Ok(vec![event_log::append(
-        connection,
-        &Event::WarningRaised { warning },
-    )?])
 }
 
 /// Makes the one `not_imported` name `paths`: raised when a scan finds one, raised again when
@@ -2062,7 +2009,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_hardlink_an_older_build_warned_of_is_closed() {
+    async fn what_an_older_build_warned_of_and_nothing_raises_now_is_closed() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::testing::store(&dir);
         let left = store
@@ -2076,13 +2023,22 @@ mod tests {
                     "INSERT INTO warning (id, body) VALUES ('warning_0VdityugBYurizRqu', ?1)",
                     [body],
                 )?;
+                let expired = r#"{"id":"warning_0VdityugBYurizRqv","kind":"metadata_expired",
+                    "title_id":null,"media_path_id":null,"indexer_id":null,"client":null,
+                    "want_id":null,"part_ids":[],"paths":[],"reason":null,"title_ids":[],
+                    "message":"expired","raised_at":"2026-12-22T00:00:00Z",
+                    "dismissed":null}"#;
+                c.execute(
+                    "INSERT INTO warning (id, body) VALUES ('warning_0VdityugBYurizRqv', ?1)",
+                    [expired],
+                )?;
                 let raised = list(c)?.len();
-                close_refused_hardlinks(c)?;
+                close_no_longer_raised(c)?;
                 Ok::<_, StoreError>((raised, list(c)?.len()))
             })
             .await
             .unwrap();
-        assert_eq!(left, (1, 0));
+        assert_eq!(left, (2, 0));
     }
 
     /// A Warning stored about Skyhook, a source that is gone, reads, and closes; one

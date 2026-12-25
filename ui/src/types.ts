@@ -3707,7 +3707,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of Bowerbird's timed jobs. */
-export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "missing_search";
+export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "missing_search" | "title_refresh";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -5365,7 +5365,7 @@ export type Warning = {
    */
   title?: Title | null;
   /**
-   * The Titles a `no_media_path` holds back or a `metadata_expired` names; the other Title
+   * The Titles a `no_media_path` holds back; the other Title
    * a `not_merged` names.
    */
   titles?: Title[];
@@ -5429,7 +5429,7 @@ export type WarningDetail = {
    */
   title_want: Want | null;
   /**
-   * The Titles a `no_media_path` holds back or a `metadata_expired` names; the other Title
+   * The Titles a `no_media_path` holds back; the other Title
    * a `not_merged` names.
    */
   titles?: Title[];
@@ -6940,7 +6940,7 @@ export type WarningGetOutput = {
    */
   title_want: Want | null;
   /**
-   * The Titles a `no_media_path` holds back or a `metadata_expired` names; the other Title
+   * The Titles a `no_media_path` holds back; the other Title
    * a `not_merged` names.
    */
   titles?: Title[];

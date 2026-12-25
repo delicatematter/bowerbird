@@ -43,17 +43,17 @@ impl Numbering {
 
 const DAY: i64 = 86_400;
 
-/// How long TMDB's terms let its data be kept, Unix seconds: six months, never fewer than
-/// 180 days (section 3). A Title's stored metadata older than this is Expired.
-pub const METADATA_LIMIT: i64 = 180 * DAY;
+/// How long TMDB's terms let its data be kept, in seconds: six months, never fewer than 181
+/// days (section 3). The oldest facts are looked up again from 180 days, so a day is left for it.
+pub const METADATA_LIMIT: i64 = 181 * DAY;
 
-/// From this age a Metadata source's text is looked up again, or dropped where nothing looks
-/// it up: five months, leaving a month before [`METADATA_LIMIT`].
-pub const METADATA_REFRESH_AGE: i64 = 150 * DAY;
+/// From this age a Metadata source's text is dropped where nothing looks it up again: five
+/// months.
+pub const METADATA_UNREFRESHED_LIMIT: i64 = 150 * DAY;
 
 /// The fields of a [`Title`] by which a Metadata source describes it, as serialized. Its
 /// id, Kind, name, year and ids name it and stay; these go from an Event past
-/// [`METADATA_REFRESH_AGE`] and from a Title as `want::forget_described` says.
+/// [`METADATA_UNREFRESHED_LIMIT`] and from a Title as `want::forget_described` says.
 pub const DESCRIBED: [&str; 7] = [
     "poster",
     "aliases",

@@ -17,7 +17,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::tag_rule::{Given, Known};
 use bowerbird_core::title::{
-    LanguageName, METADATA_LIMIT, METADATA_REFRESH_AGE, comparable, comparable_without_year,
+    LanguageName, METADATA_LIMIT, METADATA_UNREFRESHED_LIMIT, comparable, comparable_without_year,
     name_and_year,
 };
 use bowerbird_core::want::whole_seasons;
@@ -3178,34 +3178,10 @@ pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError
     )
 }
 
-/// Matched films still in the Library whose open Want waits on a Part reading Unreleased:
-/// a lookup may bring the date it lacks or move the one it has. Oldest first.
-pub fn unreleased_films(connection: &Connection) -> Result<Vec<Title>, StoreError> {
-    titles_where(
-        connection,
-        concat!(
-            "json_extract(title.body, '$.kind') = ?1
-             AND (json_extract(title.body, '$.ids.tmdb_id') IS NOT NULL
-                 OR json_extract(title.body, '$.ids.imdb_id') IS NOT NULL)
-             AND json_extract(title.body, '$.removed_at') IS NULL
-             AND EXISTS (SELECT 1 FROM part WHERE part.title_id = title.id
-                 AND json_extract(part.body, '$.state') = ?2)
-             AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
-                 AND json_extract(want.body, '$.matched_at') IS NOT NULL
-                 AND ",
-            open_want!(),
-            ")
-             ORDER BY title.id"
-        ),
-        [Kind::Film.as_str(), PartState::Unreleased.as_str()],
-    )
-}
-
 /// Drops the text a source described a Title with ([`DESCRIBED`]) once it is too old at `now`,
 /// Unix seconds: past [`METADATA_LIMIT`] when every refresh since failed, and past
-/// [`METADATA_REFRESH_AGE`] for a removed show, which nothing refreshes. Name, year, ids,
-/// Tags and Parts stay. So does `metadata_at`: a Title in the Library stays Expired, and one
-/// asked for again is due for a refresh by age at once. Answers how many.
+/// [`METADATA_UNREFRESHED_LIMIT`] for a removed show, which nothing refreshes. Name, year, ids,
+/// Tags and Parts stay. So does `metadata_at`: one asked for again is due for a refresh at once. Answers how many.
 ///
 /// A show in the Library keeps its status and Episode orders: they decide whether its Want is
 /// done and which episodes a Release holds. TMDB gives no orders.
@@ -3221,7 +3197,7 @@ pub fn forget_described(connection: &Connection, now: i64) -> Result<u64, StoreE
     for record in records {
         let removed_show = record.removed_at.is_some() && record.kind.is_show();
         let kept_for = if removed_show {
-            METADATA_REFRESH_AGE
+            METADATA_UNREFRESHED_LIMIT
         } else {
             METADATA_LIMIT
         };
@@ -3252,18 +3228,34 @@ pub fn forget_described(connection: &Connection, now: i64) -> Result<u64, StoreE
     Ok(forgot)
 }
 
-/// Every Title refreshed by age, with when a Metadata source last filled it in, Unix seconds:
-/// those in the Library, and removed films, whose name, ids and dates TMDB's terms cap the age
-/// of too. A removed show is not: its text is dropped instead ([`forget_described`]).
+/// Every Title `metadata_refresh` looks up, with when a Metadata source last filled it in, Unix
+/// seconds: those in the Library, and removed films, whose name, ids and dates TMDB's terms cap
+/// the age of too. A removed show is not: its text is dropped instead ([`forget_described`]).
 pub fn filled_titles(connection: &Connection) -> Result<Vec<(Title, i64)>, StoreError> {
+    filled_where(connection, None)
+}
+
+/// `id`'s row of [`filled_titles`].
+pub fn filled_title(
+    connection: &Connection,
+    id: &TitleId,
+) -> Result<Option<(Title, i64)>, StoreError> {
+    Ok(filled_where(connection, Some(id))?.pop())
+}
+
+fn filled_where(
+    connection: &Connection,
+    id: Option<&TitleId>,
+) -> Result<Vec<(Title, i64)>, StoreError> {
     let records = title_records_where(
         connection,
         concat!(
             matched_title!(),
             " AND (json_extract(title.body, '$.removed_at') IS NULL
-                 OR json_extract(title.body, '$.kind') = ?1) ORDER BY title.id"
+                 OR json_extract(title.body, '$.kind') = ?1)
+              AND (?2 IS NULL OR title.id = ?2) ORDER BY title.id"
         ),
-        [Kind::Film.as_str()],
+        (Kind::Film.as_str(), id.map(TitleId::as_str)),
     )?;
     Ok(records
         .into_iter()

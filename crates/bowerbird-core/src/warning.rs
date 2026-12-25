@@ -58,7 +58,7 @@ pub struct Warning {
     /// Left out of the Warnings count, still open; raising it again clears this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<Dismissal>,
-    /// The Titles a `no_media_path` holds back or a `metadata_expired` names; the other Title
+    /// The Titles a `no_media_path` holds back; the other Title
     /// a `not_merged` names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub titles: Vec<Title>,
@@ -183,9 +183,8 @@ text_enum! {
         /// per key, `reason` naming it, as `environment: tmdb.api_key`. It takes no answer: a
         /// start that no longer finds it closes it. An older build raised it for a file's key too.
         UnknownKey = "unknown_key",
-        /// Some Titles' stored metadata is older than TMDB's terms let it be kept (six
-        /// months): one open at a time, naming them in `titles`. It takes no answer: each Title's
-        /// next refresh, or its leaving the Library, takes it off.
+        /// An older build raised it for Titles whose stored metadata was past six months old.
+        /// Nothing raises it now, and a start closes it; the log still names it.
         MetadataExpired = "metadata_expired",
         /// Every relay address refuses this Bowerbird as too old, by its 426 or its served
         /// `min_version`: one at a time, about the relay. It takes no answer: a call once an

@@ -189,7 +189,7 @@ The list holds the best 20 (`job::ALTERNATIVES_KEPT`). A Feed's Release that arr
 
 ### A Feed Release for an unlisted episode looks its show up again
 **Chose:** a Feed may name a season or episode its show's Title does not list, but its Scope would take. Before the pass judges, that show is refreshed at once, past the File cache, unless this process refreshed it in the last hour. The lookup runs inside `past_the_cache`, a task-local that the Metadata sources' client reads. It takes no turn from the match pacer. What the source still lacks is kept as a `not_listed` Feed reject, ahead of Decide's own.
-**Over:** waiting for the daily `title_refresh`; a lookup per poll; a `fresh` flag passed through every source; a stored lookup time.
+**Over:** waiting for the hourly `metadata_refresh`, which renews a show that airs once a day; a lookup per poll; a `fresh` flag passed through every source; a stored lookup time.
 **Because:** a new season can come out before the Title lists it, and then the Want holds no Part a Release could match. The File cache keeps a lookup for 24 hours, so a cached one returns the answer that lacked the season. A task-local reaches the one HTTP client without changing every source and its fake. The pacer is skipped because a Feed shows a Release once. The Rate limit still holds, and the hour caps a show at 24 lookups a day.
 **Revisit if:** a busy Feed makes these lookups show in a source's Rate limit.
 

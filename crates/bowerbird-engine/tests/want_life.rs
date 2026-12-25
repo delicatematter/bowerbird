@@ -30,7 +30,7 @@ use bowerbird_core::{
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
 use bowerbird_wants::want;
-use common::{DAY, Rig, WEEK, World, levels, unsized_release};
+use common::{Rig, WEEK, World, levels, unsized_release};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -642,26 +642,26 @@ async fn a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once() {
     assert_eq!(life.feed.searches(), 1, "two days on");
 }
 
-/// BEHAVIORS.md 6.11: a film not out yet is looked up a day after its last lookup,
-/// the match included, and not before. A digital date in the past, learned at one, makes it
-/// Missing, and it is searched.
+/// BEHAVIORS.md 6.3: a film not out yet is looked up a week after its last lookup, the match
+/// included, and not before. A digital date in the past, learned at one, makes it Missing, and it
+/// is searched.
 #[tokio::test(start_paused = true)]
-async fn a_film_not_out_yet_is_looked_up_daily_until_it_is_out() {
+async fn a_film_not_out_yet_is_looked_up_weekly_until_it_is_out() {
     let mut life = Life::film("Saltmere").await;
     life.source.lists(undated("Saltmere"));
     life.run().await;
     assert_eq!(life.word().await, "unreleased", "matched");
     let matched = life.source.lookups();
-    for (days, lookups) in [("half a", 0), ("a", 1), ("one and a half", 1), ("two", 2)] {
-        life.now += DAY / 2;
+    for (weeks, lookups) in [("half a", 0), ("a", 1), ("one and a half", 1), ("two", 2)] {
+        life.now += WEEK / 2;
         life.refresh(undated("Saltmere")).await;
         let made = life.source.lookups() - matched;
-        assert_eq!(made, lookups, "{days} days after the match");
+        assert_eq!(made, lookups, "{weeks} weeks after the match");
     }
-    assert_eq!(life.word().await, "unreleased", "two days on");
-    assert_eq!(life.feed.searches(), 0, "two days on");
+    assert_eq!(life.word().await, "unreleased", "two weeks on");
+    assert_eq!(life.feed.searches(), 0, "two weeks on");
 
-    life.now += DAY;
+    life.now += WEEK;
     let yesterday = date::date(date::days(&date::today()).unwrap() - 1);
     let dated = TitleMetadata {
         parts: vec![PartMetadata {
@@ -677,22 +677,6 @@ async fn a_film_not_out_yet_is_looked_up_daily_until_it_is_out() {
     assert_eq!(life.word().await, "missing", "the date learned");
     life.run().await;
     assert!(life.feed.searches() > 0, "searched once out");
-}
-
-/// BEHAVIORS.md 6.11: a film out when it was matched is not looked up daily or weekly.
-#[tokio::test(start_paused = true)]
-async fn a_film_that_is_out_is_not_looked_up_daily_or_weekly() {
-    let mut life = Life::film("Saltmere").await;
-    let out = cinema_only("Saltmere", "2007-11-19");
-    life.source.lists(out.clone());
-    life.run().await;
-    assert_eq!(life.word().await, "missing");
-    let matched = life.source.lookups();
-    for (rest, when) in [(DAY, "a day"), (WEEK, "a week")] {
-        life.now += rest;
-        life.refresh(out.clone()).await;
-        assert_eq!(life.source.lookups(), matched, "{when} on");
-    }
 }
 
 fn down() -> OperationError {

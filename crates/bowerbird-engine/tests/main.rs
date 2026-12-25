@@ -1,7 +1,6 @@
 //! One program for this crate's tests: each file is a module, so the crate links once.
 
 mod adopted;
-mod aged_refresh;
 mod anime;
 mod asked_again;
 mod better_copies;
@@ -53,6 +52,7 @@ mod long_unpack;
 mod matched_asks;
 mod matching;
 mod metadata_at_start;
+mod metadata_refresh;
 mod moved_before_scan;
 mod moved_files;
 mod moving;

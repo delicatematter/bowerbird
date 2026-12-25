@@ -37,7 +37,7 @@ async fn episodes(world: &World, title_id: &TitleId) -> Vec<(u32, u32, String)> 
     episodes
 }
 
-/// The `title_refresh` run started at `at`, and the worker's pace at `at`.
+/// The `metadata_refresh` run started at `at`, and the worker's pace at `at`.
 async fn run(engine: &Engine, at: i64) {
     engine.refresh_titles_since(at, false).await.unwrap();
     engine.pace_at(at).await;
@@ -48,11 +48,11 @@ fn asking(world: World, source: Arc<dyn MetadataSource>) -> Rig {
     Rig::with(world, json!({}), |plugins| plugins.metadata_source = source)
 }
 
-/// A running show with more to come is looked up once a week, and takes the
-/// source's new episode and changed air date. An ended one, every episode out, is looked
-/// up only by age. A match is a lookup, and its stored time outlives the process.
+/// A show that still airs is looked up once a day, and takes the
+/// source's new episode and changed air date. An ended one, every episode out, is
+/// not. A match is a lookup, and its stored time outlives the process.
 #[tokio::test(start_paused = true)]
-async fn a_show_with_more_to_come_is_looked_up_weekly_from_its_match_and_an_ended_one_by_age() {
+async fn a_show_that_still_airs_is_looked_up_daily_from_its_match_and_an_ended_one_is_not() {
     let world = World::new();
     let source = Arc::new(ChangingSource::default());
     let running = show(
@@ -78,11 +78,11 @@ async fn a_show_with_more_to_come_is_looked_up_weekly_from_its_match_and_an_ende
     run(&rig.engine, matched).await;
     assert_eq!(lookups(), (0, 0), "just matched");
     rig.restart();
-    run(&rig.engine, matched + DAY).await;
+    run(&rig.engine, matched + DAY / 2).await;
     assert_eq!(lookups(), (0, 0), "a restart owes no lookup");
-    let start = matched + WEEK;
+    let start = matched + DAY;
     run(&rig.engine, start).await;
-    assert_eq!(lookups(), (1, 0), "a week after the match");
+    assert_eq!(lookups(), (1, 0), "a day after the match");
     rig.engine.pace_at(start + 3600).await;
     assert_eq!(lookups(), (1, 0), "once per run");
 
@@ -98,13 +98,13 @@ async fn a_show_with_more_to_come_is_looked_up_weekly_from_its_match_and_an_ende
         ],
     );
     source.set(changed);
-    for day in 1..7 {
-        run(&rig.engine, start + day * DAY).await;
+    for hour in 1..24 {
+        run(&rig.engine, start + hour * 3600).await;
     }
-    assert_eq!(lookups(), (1, 0), "it rests a week");
+    assert_eq!(lookups(), (1, 0), "it rests a day");
 
-    run(&rig.engine, start + 7 * DAY).await;
-    assert_eq!(lookups(), (2, 0), "a week on");
+    run(&rig.engine, start + DAY).await;
+    assert_eq!(lookups(), (2, 0), "a day on");
     assert_eq!(
         episodes(&rig, &running_id).await,
         [
@@ -112,7 +112,7 @@ async fn a_show_with_more_to_come_is_looked_up_weekly_from_its_match_and_an_ende
             (1, 2, "2099-04-01".to_owned()),
             (1, 3, "2099-04-08".to_owned()),
         ],
-        "a week on"
+        "a day on"
     );
 }
 

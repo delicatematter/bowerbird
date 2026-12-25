@@ -3,11 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bowerbird_core::date;
 use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::plugin::{ReleaseDates, ShowStatus};
-use bowerbird_core::title::{METADATA_LIMIT, METADATA_REFRESH_AGE};
-use bowerbird_core::{Frequency, Kind, Numbering, Part, Title, part};
+use bowerbird_core::{Frequency, Numbering, Part, Title};
 
 use crate::job::JobState;
 
@@ -111,109 +109,70 @@ pub(crate) fn match_due_at(attempted_at: i64, attempts: u32, backoff: Backoff) -
     attempted_at.saturating_add(backoff.wait(attempts))
 }
 
-/// The least time between two `title_refresh` lookups of a show with something to come.
-pub(crate) const TO_COME_REST: i64 = 7 * DAY;
-
-/// The least time between two `title_refresh` lookups of a film not out yet: a digital
-/// date can appear any day. A whole day, not nothing, so a run started by hand the
-/// day of a lookup does not look it up again. A daily run started just before the day is
-/// up still catches it: the run's rounds pick it up minutes later, so not 23 hours.
-pub(crate) const FILM_TO_COME_REST: i64 = DAY;
-
-/// How many days ahead an episode's air date makes its show's lookup daily.
-const AIRING_SOON_DAYS: i64 = 7;
-
-/// The least time between two `title_refresh` lookups of `title` and its stored `parts`,
-/// by release date. `None` once the Title is out: only its age refreshes it
-/// ([`AgedRefresh`]). A show with an episode airing within [`AIRING_SOON_DAYS`] rests nothing.
-/// A film not out rests [`FILM_TO_COME_REST`].
-pub(crate) fn refresh_rest(title: &Title, parts: &[Part], now: i64) -> Option<i64> {
-    let today = now.div_euclid(DAY);
-    let today_iso = date::date(today);
-    let film_year = ReleaseDates::film_year(title.kind, title.year);
-    let every_part_out = !parts.is_empty()
-        && (parts.iter()).all(|p| part::is_out(p, parts, film_year, Some(p.state), &today_iso));
-    let film = title.kind == Kind::Film;
-    if every_part_out && (film || title.status == Some(ShowStatus::Ended)) {
-        return None;
-    }
-    if film {
-        return Some(FILM_TO_COME_REST);
-    }
-    let airing_soon = (parts.iter())
-        .filter_map(|p| p.release_dates.air.as_deref().and_then(date::days))
-        .any(|air| (today..=today + AIRING_SOON_DAYS).contains(&air));
-    Some(if airing_soon { 0 } else { TO_COME_REST })
-}
-
-/// When a Title is due for a refresh, given the start of the last `title_refresh` run: if
-/// it was last looked up or filled (`last_at`) before then and at least `rest` before
-/// `now`, or never.
-pub(crate) fn refresh_due_at(last_at: Option<i64>, rest: i64, since: i64, now: i64) -> Option<i64> {
-    let Some(at) = last_at else {
-        return Some(since);
-    };
-    (at < since && at.saturating_add(rest) <= now).then_some(since)
-}
-
 const DAY: i64 = 86_400;
 
-/// What refreshes by age are spread over: a whole library aging on one day is refreshed
-/// within it, so before the limit.
-const AGE_SPREAD: i64 = METADATA_LIMIT - METADATA_REFRESH_AGE;
+/// How old the stored facts of `title`, its Parts `parts`, may get before `metadata_refresh`
+/// looks it up again, in seconds (metadata.md). A film counts from its earliest date, an ended
+/// show from its last air date: the year a show began says nothing of its news.
+pub(crate) fn refresh_age(title: &Title, parts: &[Part], now: i64) -> i64 {
+    const MONTH: i64 = 30;
+    const FIVE_YEARS: i64 = 1826;
+    if title.removed {
+        return 180 * DAY;
+    }
+    let show = title.kind.is_show();
+    if show && title.status != Some(ShowStatus::Ended) {
+        return DAY;
+    }
+    let film_year = ReleaseDates::film_year(title.kind, title.year);
+    let out = (parts.iter())
+        .filter_map(|part| part.release_dates.out_day(film_year))
+        .max();
+    match out.map(|day| now.div_euclid(DAY) - day) {
+        Some(FIVE_YEARS..) => 180 * DAY,
+        Some(MONTH..) => 30 * DAY,
+        _ if show => 30 * DAY,
+        _ => 7 * DAY,
+    }
+}
 
-/// The wait before a Title whose refresh by age failed is tried again.
-const AGE_BACKOFF: Backoff = Backoff {
+/// The wait before a Title whose lookup failed is tried again.
+const FAILED_BACKOFF: Backoff = Backoff {
     first: DAY,
     max: 7 * DAY,
 };
 
-/// Refreshes by age: one Title at a time, [`AGE_SPREAD`] over the count of filled
-/// Titles apart, oldest first. 1,000 Titles is at most one each 43 minutes, 33 a day. Kept in memory: a restart owes no wait, so its first refresh is at once.
+/// This process's last lookup of each Title, Unix seconds, and how many failed in a row.
 #[derive(Debug, Default)]
-pub(crate) struct AgedRefresh {
-    next: i64,
-    /// Failed tries in a row and the last one's time, by Title.
-    failed: HashMap<TitleId, (u32, i64)>,
-}
+pub(crate) struct Lookups(HashMap<TitleId, (i64, u32)>);
 
-impl AgedRefresh {
-    /// The Title to refresh by age at `now`, given every filled Title and when it was last
-    /// filled, Unix seconds; `None` before the spacing has passed.
-    pub fn due(&mut self, now: i64, filled: &[(Title, i64)]) -> Option<Title> {
-        self.failed
-            .retain(|id, _| filled.iter().any(|(title, _)| title.id == *id));
-        if now < self.next {
-            return None;
-        }
-        let count = i64::try_from(filled.len()).unwrap_or(i64::MAX).max(1);
-        let (title, _) = (filled.iter())
-            .filter(|(title, at)| {
-                let retry = (self.failed.get(&title.id)).map_or(i64::MIN, |&(fails, tried)| {
-                    tried.saturating_add(AGE_BACKOFF.wait(fails))
-                });
-                at.saturating_add(METADATA_REFRESH_AGE) <= now && retry <= now
-            })
-            .min_by_key(|(_, at)| *at)?;
-        self.next = now.saturating_add(AGE_SPREAD / count);
-        Some(title.clone())
-    }
-
-    /// The refresh of `id` at `now` ended, `refreshed` or not.
-    pub fn tried(&mut self, id: &TitleId, now: i64, refreshed: bool) {
-        if refreshed {
-            self.failed.remove(id);
+impl Lookups {
+    /// The lookup of `id` at `now` ended, `refreshed` or not.
+    pub fn ended(&mut self, id: &TitleId, now: i64, refreshed: bool) {
+        let failed = self.0.get(id).map_or(0, |(_, failed)| *failed);
+        let failed = if refreshed {
+            0
         } else {
-            let fails = self.failed.get(id).map_or(0, |(fails, _)| *fails);
-            self.failed
-                .insert(id.clone(), (fails.saturating_add(1), now));
+            failed.saturating_add(1)
+        };
+        self.0.insert(id.clone(), (now, failed));
+    }
+
+    /// When `id` was last looked up, failed or not.
+    pub fn last(&self, id: &TitleId) -> Option<i64> {
+        self.0.get(id).map(|(at, _)| *at)
+    }
+
+    /// When `id`, last filled at `filled_at`, is due with facts good for `age`.
+    pub fn due_at(&self, id: &TitleId, filled_at: i64, age: i64) -> i64 {
+        match self.0.get(id) {
+            None => filled_at.saturating_add(age),
+            Some((at, 0)) => filled_at.max(*at).saturating_add(age),
+            Some((at, failed)) => {
+                (filled_at.saturating_add(age)).max(at.saturating_add(FAILED_BACKOFF.wait(*failed)))
+            }
         }
     }
-}
-
-/// Whether stored metadata filled at `at` is past [`METADATA_LIMIT`] at `now`.
-pub(crate) fn expired(at: i64, now: i64) -> bool {
-    at.saturating_add(METADATA_LIMIT) < now
 }
 
 /// The due items, most overdue first.
@@ -374,8 +333,8 @@ impl CallBudget {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::PartState;
     use bowerbird_core::id::TitleId;
+    use bowerbird_core::{Kind, PartState, date};
 
     use super::*;
 
@@ -508,38 +467,73 @@ mod tests {
         assert_eq!(match_due_at(0, 0, backoff), HOUR, "never below the first");
     }
 
+    /// How many days the facts of a Title are good for, by how long ago it came out.
     #[test]
-    fn a_title_refreshes_once_per_run_and_one_resting_a_week_waits_it() {
-        let titles = |since, now| {
-            [
-                ("yesterday", refresh_due_at(Some(0), 0, since, now)),
-                ("never", refresh_due_at(None, TO_COME_REST, since, now)),
-                ("just now", refresh_due_at(Some(20 * HOUR), 0, since, now)),
-                (
-                    "a week's rest from yesterday",
-                    refresh_due_at(Some(0), TO_COME_REST, since, now),
-                ),
-            ]
+    fn facts_age_by_release_date() {
+        const TODAY: i64 = 20_000;
+        let title = |kind, year, status| Title {
+            status,
+            ..Title::new(kind, "Quay", year)
         };
-        assert_eq!(
-            due(24 * HOUR, titles(10 * HOUR, 24 * HOUR)),
-            ["yesterday", "never"]
-        );
-        assert_eq!(
-            due(24 * HOUR, titles(24 * HOUR, 24 * HOUR)),
-            ["yesterday", "never", "just now"],
-            "a run after the last refresh"
-        );
-        assert_eq!(
-            due(7 * 24 * HOUR, titles(7 * 24 * HOUR, 7 * 24 * HOUR)),
-            [
-                "yesterday",
-                "never",
-                "just now",
-                "a week's rest from yesterday"
-            ],
-            "a week on"
-        );
+        let part = |dates: ReleaseDates| Part {
+            id: part_id(1),
+            title_id: TitleId::generate(),
+            state: PartState::Available,
+            season: None,
+            number: None,
+            name: None,
+            release_dates: dates,
+            absolute: None,
+            tvdb_id: None,
+        };
+        let film = |ago: Option<i64>, year| {
+            let digital = ago.map(|ago| date::date(TODAY - ago));
+            let dates = ReleaseDates {
+                digital,
+                ..ReleaseDates::default()
+            };
+            (title(Kind::Film, year, None), vec![part(dates)])
+        };
+        // An episode is out the day after it airs.
+        let show = |status, aired: &[i64]| {
+            let parts = (aired.iter())
+                .map(|ago| {
+                    part(ReleaseDates {
+                        air: Some(date::date(TODAY - ago)),
+                        ..ReleaseDates::default()
+                    })
+                })
+                .collect();
+            (title(Kind::Show, Some(1990), Some(status)), parts)
+        };
+        let (running, ended) = (ShowStatus::Continuing, ShowStatus::Ended);
+        for (case, (title, parts), days) in [
+            ("film with no date or year", film(None, None), 7),
+            ("film of this year, no date", film(None, Some(2024)), 7),
+            ("film of an old year, no date", film(None, Some(2004)), 180),
+            ("film not out yet", film(Some(-90), None), 7),
+            ("film out 29 days", film(Some(29), None), 7),
+            ("film out 30 days", film(Some(30), None), 30),
+            ("film out just under 5 years", film(Some(1825), None), 30),
+            ("film out 5 years", film(Some(1826), None), 180),
+            (
+                "running show, old episodes",
+                show(running, &[9000, 8000]),
+                1,
+            ),
+            ("running show, none listed", show(running, &[]), 1),
+            ("show ended last week", show(ended, &[9000, 7]), 30),
+            (
+                "show ended just under 5 years ago",
+                show(ended, &[9000, 1826]),
+                30,
+            ),
+            ("show ended 5 years ago", show(ended, &[9000, 1827]), 180),
+            ("ended show, no dates", show(ended, &[]), 30),
+        ] {
+            let age = refresh_age(&title, &parts, TODAY * DAY + HOUR);
+            assert_eq!(age / DAY, days, "{case}");
+        }
     }
 
     #[test]
