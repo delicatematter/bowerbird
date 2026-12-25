@@ -230,7 +230,7 @@ A list with nothing at all shows no filter, sort or tab. Two pages keep their ta
 | --- | --- |
 | 901 px to 75rem | the search takes a row under the navigation |
 | 900 px and below | the navigation takes its own row, and its entries wrap |
-| 40rem and below, in Shadow 45rem | brand, account and Sign out on one row; search on the next |
+| 40rem and below, in Shadow 45rem | brand, account and Sign out on one row; search on the next. In Shadow, Sign out is on the account's page instead |
 
 The search is never narrower than its placeholder. A long account name gives way first.
 **Over:** a navigation row that scrolls sideways; hiding the account name; a shorter placeholder.

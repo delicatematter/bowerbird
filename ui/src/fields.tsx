@@ -600,10 +600,10 @@ export function StateMarks(props: { tip?: string; text?: ReactNode; name: string
  * `aside` is said of something that is no value of the form, such as a check's finding, and holds nothing. `field`: the key it names, in code, where
  * no input of its own shows it.
  */
-export function FieldError({ children, role, field, aside = false, held = false }: { children: ReactNode; role?: "alert"; field?: string; aside?: boolean; /** Only its room. */ held?: boolean }) {
+export function FieldError({ children, role, field, aside = false }: { children: ReactNode; role?: "alert"; field?: string; aside?: boolean }) {
   useHold(!aside);
   return (
-    <span className={`field-error${held ? " held-room" : ""}`} role={role} aria-hidden={held || undefined}>
+    <span className="field-error" role={role}>
       {field && <code>{field}</code>}
       {field && " "}
       {typeof children === "string" ? withCode(field ? children : capitalized(children)) : children}

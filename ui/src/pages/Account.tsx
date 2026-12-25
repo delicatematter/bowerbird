@@ -14,6 +14,7 @@ import type { Token, TokenAddOutput, TokenListOutput, User, UserListOutput } fro
 import { displayNameProblem, emailProblem, NOT_SET, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 import { Help } from "../help";
 import { SecretBox } from "../secret-box";
+import { SignOut } from "../sign-out";
 import { TableRow } from "../table-row";
 import { SettingValues, SignInMethods } from "./SettingsBlocks";
 
@@ -33,6 +34,11 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
         <SignInMethods
           signIn={methods.value}
           account={<Username user={user} onChanged={onChanged} />}
+          signOut={
+            <span className="account-sign-out">
+              <SignOut onDone={onChanged} />
+            </span>
+          }
           lists={
             <>
               <Users user={user} />

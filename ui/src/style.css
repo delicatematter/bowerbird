@@ -941,6 +941,21 @@ button[aria-busy="true"] {
   white-space: nowrap;
 }
 
+.account-sign-out {
+  display: none;
+}
+
+/* The header has no room for it beside the mode: it stands on the account's page. In setup, which shuts that page, it stays. */
+@media (max-width: 45rem) {
+  .site-mode + nav ~ .account > :not(a) {
+    display: none;
+  }
+
+  body:has(.site-mode) .account-sign-out {
+    display: contents;
+  }
+}
+
 .restart-line {
   margin: 0;
   padding: var(--space-3) var(--gutter);
@@ -963,7 +978,7 @@ button[aria-busy="true"] {
 /* As wide as the list that hangs from it. */
 .task-box {
   position: relative;
-  width: max(50%, min(100%, 32rem));
+  width: max(50%, min(100%, 40rem));
   background: var(--panel);
   border: 1px solid var(--line-faint);
   border-top: 0;
@@ -1020,14 +1035,14 @@ button[aria-busy="true"] {
   transform: rotate(180deg);
 }
 
-/* Over the page. Eight rows, then the list scrolls inside itself. */
+/* Over the page. Eight rows under their heads, then the list scrolls inside itself. */
 .task-scroll {
   position: absolute;
   z-index: var(--layer-popover);
   top: calc(100% + var(--space-2));
   right: 0;
   left: 0;
-  max-height: min(calc(8 * var(--row-height)), calc(100vh - 11rem));
+  max-height: min(calc(9 * var(--row-height)), calc(100vh - 11rem));
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--panel);
@@ -1037,9 +1052,7 @@ button[aria-busy="true"] {
     var(--shadow-dialog);
 }
 
-/* Fixed, so no column moves as rows change. */
 .task-list {
-  table-layout: fixed;
   margin: 0;
 }
 
@@ -1047,26 +1060,6 @@ button[aria-busy="true"] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.task-list td:nth-child(2) {
-  width: 20%;
-}
-
-.task-list td:nth-child(3) {
-  /* Holds a state with its time beside Cancel. */
-  width: 18.5rem;
-}
-
-/* `.stack` draws the row as lines. */
-@media (max-width: 45rem) {
-  .task-list td:nth-child(n + 2) {
-    width: auto;
-  }
-}
-
-.task-list .task-alive {
-  color: var(--dim);
 }
 
 .task-end {
@@ -2620,11 +2613,6 @@ td .field-error {
   visibility: hidden;
 }
 
-/* A state, what is missing and the last search. */
-.setting-line-stack.release-room {
-  min-height: 70px;
-}
-
 /* Under the value it is about. */
 .setting-line > .field-error {
   padding-left: calc(124px + var(--space-7));
@@ -2638,13 +2626,11 @@ td .field-error {
 }
 
 .refused-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
   margin-top: var(--space-6);
-}
-
-.refused-answer {
-  display: block;
-  margin-top: var(--space-4);
-  min-height: 1lh;
 }
 
 /* The mark of a Settings row, in the gutter. */
@@ -3849,7 +3835,8 @@ code.release.inline {
 }
 
 td.nowrap,
-span.nowrap {
+span.nowrap,
+.comparison-table td.nowrap {
   white-space: nowrap;
 }
 
@@ -4362,14 +4349,17 @@ td .download {
   margin-bottom: var(--space-9);
 }
 
-/* The last thing on its page, but on a Title's: there it holds its room. */
 .save-bar.bottom.idle {
   display: none;
 }
 
-.title-page .save-bar.bottom.idle {
-  display: flex;
-  visibility: hidden;
+/* In the place of Remove… while the draft has something to save. */
+.title-page .save-bar.bottom {
+  margin-top: var(--space-8);
+}
+
+.page-remove:has(~ .save-bar.bottom:not(.idle)) {
+  display: none;
 }
 
 /* A count of changes not yet applied reads pending. */
@@ -4491,7 +4481,7 @@ button.fold:hover {
 /* The mark sits in the gutter, so marking a row never moves its inputs. */
 .field.changed::before,
 .field.invalid::before,
-.field:has(> .field-value > .field-error:not(.held-room))::before {
+.field:has(> .field-value > .field-error)::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 -10px;
@@ -4500,7 +4490,7 @@ button.fold:hover {
 }
 
 .field.invalid::before,
-.field:has(> .field-value > .field-error:not(.held-room))::before {
+.field:has(> .field-value > .field-error)::before {
   background: var(--red);
 }
 
@@ -5202,7 +5192,7 @@ main:only-child > .not-found {
 .sign-in-form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-7);
   margin: var(--space-7) 0;
 }
 
@@ -5215,20 +5205,6 @@ main:only-child > .not-found {
 
 .sign-in-form label input {
   color: var(--ink);
-}
-
-/* A refusal takes the room under its input that is always there, so the button below never moves. */
-.sign-in-form.steady label {
-  position: relative;
-  padding-bottom: 1.5em;
-}
-
-.sign-in-form.steady label > .field-error {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  /* A long one runs into the card's padding, not onto a second line over the input. */
-  white-space: nowrap;
 }
 
 .sign-in-form label.check {
@@ -5717,30 +5693,18 @@ li.skipped .setup-step-word {
     padding-left: calc(116px + var(--space-7));
   }
 
-  /* Why a search started nothing goes under the buttons, its room held (rule 34). */
+  /* Why a search started nothing goes under the buttons. */
   .setting-line-actions > [role="status"] {
     flex-basis: 100%;
-    min-height: 1lh;
     order: 1;
   }
 
-  /* A show's drafted words wrap to three lines, over a state and its last search in two. */
-  .setting-line-stack:has(> span > .pill) {
-    min-height: 70px;
-  }
-
-  /* Where Search now comes. */
-  .setting-line:has(.release-room) > .setting-line-actions {
-    min-height: var(--control);
+  .setting-line-actions > [role="status"]:empty {
+    display: none;
   }
 
   .setting-line > .field-error {
     padding-left: calc(116px + var(--space-7));
-  }
-
-  /* The picked Profile's size wraps to its own line and takes the held room. */
-  .setting-line:has(.profile-pick-line > .type-small) > .held-room {
-    display: none;
   }
 
   .pick-dialog .release-table :is(th, td):is(:nth-child(2), :nth-child(4), :nth-child(5)) {
@@ -5989,10 +5953,6 @@ li.skipped .setup-step-word {
     padding: var(--space-6) var(--gutter);
     border-top: 1px solid var(--line);
     background: var(--page);
-  }
-
-  .title-page .save-bar.bottom.idle {
-    display: none;
   }
 
   .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
@@ -6581,6 +6541,12 @@ td .compare-title .fold {
   color: var(--dim);
 }
 
+@media (max-width: 45rem) {
+  .comparison-table :is(th, td) {
+    padding-inline: var(--space-4);
+  }
+}
+
 .comparison-table tr.decided th[scope="row"],
 .comparison-table tr.decided td {
   color: var(--result);
@@ -6770,12 +6736,11 @@ td .compare-title .fold {
     width: 100%;
   }
 
-  /* Room for a refusal under the button (rule 34). */
+  /* A refusal goes under the button. */
   .switch-press {
     flex-wrap: wrap;
     align-content: start;
     row-gap: var(--space-2);
-    min-height: calc(var(--control) + var(--space-2) + 20px);
   }
 
   .switch-press > .field-error {

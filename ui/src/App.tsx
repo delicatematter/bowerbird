@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { SESSION_KEY, SIGNED_OUT, call } from "./api";
-import { session, signOut } from "./auth";
-import { ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } from "./common";
+import { session } from "./auth";
+import { ErrorBox, Loading, forgetLoaded, useLoad } from "./common";
 import { NotFound } from "./not-found";
 import { keepFor } from "./kept-for";
 import { startLive, useRestartLine } from "./live";
@@ -22,6 +22,7 @@ import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage } from 
 import { WARNINGS_PATH, WarningPage, useOpenWarnings } from "./pages/Warnings";
 import { Closed, Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
+import { SignOut } from "./sign-out";
 import { ONBOARDING_PATH, closedBySetup } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { Mode, AppearanceSettings, SystemInfoOutput, User, TitleReadOutput } from "./types";
@@ -199,32 +200,6 @@ function SkipLink() {
     <a href="#main" className="button skip-link" onClick={skip}>
       Skip to content
     </a>
-  );
-}
-
-function SignOut({ onDone }: { onDone: () => void }) {
-  const [failed, setFailed] = useState<string>();
-  const run = () =>
-    signOut().then(
-      () => {
-        forgetLoaded();
-        navigate("/");
-        onDone();
-      },
-      (e: unknown) => setFailed(toOperationError(e).message),
-    );
-  return (
-    <>
-      <button type="button" onClick={run}>
-        Sign out
-      </button>
-      {failed && (
-        <>
-          <span className="trouble">Failed</span>
-          <Help text={failed} about="Sign out" />
-        </>
-      )}
-    </>
   );
 }
 

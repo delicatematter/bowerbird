@@ -150,7 +150,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ### Media paths are one table in their order
 **Chose:** `MediaPaths` draws a row for each Media path, in Config's order.
 
-- The Kinds it takes are glyphs before its name. Its Tags are one list, eight at most, then a count that opens to the rest. Any marks the last of a Kind.
+- The Kinds it takes are glyphs before its name. Its Tags are one list, two at most, then a count that opens to the rest. Any marks the last of a Kind.
 - ↑ and ↓ move a row past the next one that shares a Kind with it (`stepPast`), since only between those two does order decide anything. A move saves at once. One that leaves a Media path in need of a Tag opens its editor on the moved Library instead.
 - What is wrong stands in red in the cell it is about, on a row with a red edge (`invalid`).
 - With no Kind shared there are no numbers and no arrows.

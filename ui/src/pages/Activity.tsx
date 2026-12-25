@@ -1135,6 +1135,12 @@ function Feeds() {
   if (feeds.length === 0) return <Empty title="No Feeds" />;
   return (
     <ColumnTable columns={FEED_COLUMNS} className="stack">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>Tracker</th>
+          <th>Last read</th>
+        </TableRow>
+      </thead>
       <tbody>
         {feeds.map((feed) => (
           <TableRow rowStyle="plain" key={feed.indexer_id}>
@@ -1143,36 +1149,38 @@ function Feeds() {
                 <TrackerName id={feed.indexer_id} />
               </b>
             </td>
-            <td className="muted">
-              {feed.error && <span className="pill pill-trouble">{feedTroubleWord(trackers.value.trackers.find((one) => one.id === feed.indexer_id), feed)}</span>}{" "}
-              {feed.polled_at && feed.error ? (
+            <td className="muted" data-label="Last read">
+              <div className="cell-lines">
                 <span>
-                  Tried <When at={feed.polled_at} />
+                  {feed.error && <span className="pill pill-trouble">{feedTroubleWord(trackers.value.trackers.find((one) => one.id === feed.indexer_id), feed)}</span>}{" "}
+                  {feed.polled_at && feed.error ? (
+                    <span>
+                      Tried <When at={feed.polled_at} />
+                    </span>
+                  ) : feed.quota_resets_at ? (
+                    <QuotaSpent resetsAt={feed.quota_resets_at} />
+                  ) : feed.waits_until ? (
+                    <Waiting until={feed.waits_until} />
+                  ) : feed.polled_at ? (
+                    <Joined
+                      parts={[
+                        <When at={feed.polled_at} />,
+                        countOf(feed.seen, "new Release"),
+                        `${feed.matched} wanted`,
+                      ]}
+                    />
+                  ) : (
+                    NOT_READ_LABEL
+                  )}
                 </span>
-              ) : feed.quota_resets_at ? (
-                <QuotaSpent resetsAt={feed.quota_resets_at} />
-              ) : feed.waits_until ? (
-                <Waiting until={feed.waits_until} />
-              ) : feed.polled_at ? (
-                <Joined
-                  parts={[
-                    <>
-                      Read <When at={feed.polled_at} />
-                    </>,
-                    countOf(feed.seen, "new Release"),
-                    `${feed.matched} wanted`,
-                  ]}
-                />
-              ) : (
-                NOT_READ_LABEL
-              )}
-              {feed.gap_open && (
-                <span className="cell-note">
-                  {capitalized(FEED_GAP_LABEL)}
-                </span>
-              )}
-              {feed.error && <span className="cell-note">{shownError(feed.error)}</span>}
-              {feed.failing && feed.failing !== feed.error && <span className="cell-note">{shownError(feed.failing)}</span>}
+                {feed.gap_open && (
+                  <span className="cell-note">
+                    {capitalized(FEED_GAP_LABEL)}
+                  </span>
+                )}
+                {feed.error && <span className="cell-note">{shownError(feed.error)}</span>}
+                {feed.failing && feed.failing !== feed.error && <span className="cell-note">{shownError(feed.failing)}</span>}
+              </div>
             </td>
           </TableRow>
         ))}
