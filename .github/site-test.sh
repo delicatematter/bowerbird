@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 readme=$(awk '/^## /{on = $0 == "## Install"; next} !on {next} /^```/{code = !code; if (code) print "--- block"; next} code' README.md)
-page=$(.github/site-build.sh | awk '
+page=$(.github/site-build.sh index.html | awk '
   sub(/^.*<pre[^>]*><code>/, "") {code = 1; print "--- block"}
   /<\/code><\/pre>/ {code = 0}
   code' | sed 's/<[^>]*>//g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g')

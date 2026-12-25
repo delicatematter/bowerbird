@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Questions and answers about Bowerbird." />
+    <meta name="theme-color" content="#080808" />
+    <link rel="icon" type="image/svg+xml" href="bowerbird-icon-small.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icon-32.png" />
+    <link rel="icon" href="favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <!-- .github/site-build.sh writes the site's address in place of SITE_URL. -->
+    <link rel="canonical" href="SITE_URL/faq" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="SITE_URL/faq" />
+    <meta property="og:title" content="Bowerbird FAQ" />
+    <meta property="og:description" content="Questions and answers about Bowerbird." />
+    <meta property="og:image" content="SITE_URL/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Bowerbird logo" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Bowerbird FAQ" />
+    <meta name="twitter:description" content="Questions and answers about Bowerbird." />
+    <link rel="stylesheet" href="site.css" />
+    <title>Bowerbird FAQ</title>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./"><img src="bowerbird-icon.svg" alt="" width="40" height="40" />Bowerbird</a>
+      <a class="faq" href="faq" aria-current="page">FAQ</a>
+      <!-- site-build.sh fills in COUNT, here and in the label, or leaves the stars out when it has no count. -->
+      <a class="repo" href="https://github.com/delicatematter/bowerbird" aria-label="bowerbird on GitHub, COUNT stars">
+        <span class="name">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path
+              d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
+            />
+          </svg>
+          <span>bowerbird</span>
+        </span>
+        <span class="stars"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z" /></svg>COUNT</span>
+      </a>
+    </header>
+    <main class="questions">
+      <h1>FAQ</h1>
+      <h2 id="access">Install and access</h2>
+      <h3>Do I need an AI agent?</h3>
+      <p>
+        No. Every setting has a place on the settings pages. An agent helps when a tracker needs an adapter of its own,
+        which is a short script.
+      </p>
+      <h3>Which apps does it work with?</h3>
+      <p>It needs qBittorrent. It also connects to Jellyfin, Plex and Prowlarr if you have them. There is no usenet.</p>
+      <h3>Does it need root?</h3>
+      <p>
+        No. It runs as the ordinary user you choose, with no special Linux rights. That user must be able to write every
+        folder you give Bowerbird.
+      </p>
+      <h3>Can I let someone only request titles?</h3>
+      <p>
+        No. There are no roles. Every person you add can do everything you can, except change another person's password.
+      </p>
+      <h3>Does it have an API?</h3>
+      <p>
+        No, there is no official API at present. Bowerbird is under active development, and its API changes very often.
+      </p>
+      <h2 id="move">Moving from Sonarr and Radarr</h2>
+      <h3>What gets brought over during import?</h3>
+      <p>
+        Your films and shows with their files, their tags, the rules that add tags, and what you monitor. Files stay
+        where they are, and each quality profile is matched to a Bowerbird profile that you can change. Setup also fills
+        in your folders and the addresses of qBittorrent and your indexers. Custom formats, naming, lists, blocklists
+        and history do not come over, and nothing changes in Sonarr or Radarr.
+      </p>
+      <h3>Does the import start replacing my files?</h3>
+      <p>
+        No. An import starts no search, and in Shadow Bowerbird only shows what it would choose. When you switch to
+        Active it starts to fill in what is missing, and you choose there if files below their profile are upgraded.
+      </p>
+      <h2 id="files">Files and storage</h2>
+      <h3>Does Bowerbird rename or move the files I have?</h3>
+      <p>No. Files move only when you use Move to. A new file joins the folder its film or show already has.</p>
+      <h3>Can I choose how files are named?</h3>
+      <p>
+        No. A new film is named <code>Title (Year) [WEBDL-2160p][HDR10].mkv</code>. A new episode is named <code>Title -
+        S01E05 [WEBDL-1080p].mkv</code>, in a season folder.
+      </p>
+      <h3>Does Bowerbird delete files?</h3>
+      <p>
+        Yes, when a better file replaces the old one, and the old one stays until the new one is checked and in place.
+        It also deletes files when you remove a film or show, delete a season, keep one of two copies, or move files to
+        another disk, once each copy is checked. To keep the files of what you remove, turn off
+        <code>storage.delete_files_of_removed_titles</code>. There is no recycle bin.
+      </p>
+      <h3>Does it support shallow copies (reflinks) on ZFS, Btrfs, XFS and ext4?</h3>
+      <p>
+        Yes on ZFS, within one pool, and on Btrfs and XFS, within one filesystem. ext4 has no reflinks. Bowerbird tries
+        a hard link first, which works on all four within one filesystem and one mount, and makes a full copy only when
+        nothing else works.
+      </p>
+      <h3>Can my library be on several disks or pools?</h3>
+      <p>
+        Yes. Add a media path for each folder, and tags decide which one a film or show goes to. Bowerbird does not
+        spread files by free space.
+      </p>
+      <h3>Does it get subtitles?</h3>
+      <p>No. It places only the video, with the subtitle tracks inside it.</p>
+      <h2 id="releases">Releases and metadata</h2>
+      <h3>How does it choose which release to take?</h3>
+      <p>
+        Your profile lists quality levels, best first, each with a resolution and a size range. A release that fits gets
+        points, most of them for a higher level and then for a size near your target. The highest score wins, and you
+        can pick another one yourself with Choose.
+      </p>
+      <h3>How often does it check for new releases?</h3>
+      <p>
+        Every 15 minutes, and you can change that. It also searches at once when you ask for a film or show, and when a
+        film or episode you want comes out.
+      </p>
+      <h3>How does it keep wrong and broken files out?</h3>
+      <p>
+        It checks every new video before it goes into the library. The video must open, be complete and have sound in a
+        language you take, and a film must run at least half its listed time. If a check fails, Bowerbird tries the next
+        best release.
+      </p>
+      <h3>Where does its metadata come from?</h3>
+      <p>
+        Films come from TMDB and shows from TheTVDB. By default both come through the project's relay, which needs no
+        key or account. You can turn the relay off and use your own keys.
+      </p>
+      <h2 id="how">How do I…</h2>
+      <h3>…add films and shows I already have?</h3>
+      <p>
+        Add their folder as a media path in Settings &gt; Storage, and Bowerbird scans it. Then open the Import tab in
+        the Library, check the matches and press Import. The files stay where they are.
+      </p>
+      <h3>…keep kids' titles in their own folder?</h3>
+      <p>
+        Add that folder as a media path in Settings &gt; Storage and give it the tag <code>kids</code>. Keep it above
+        the media path that takes everything else. New titles with that tag then go there.
+      </p>
+      <h3>…move a show to another disk?</h3>
+      <p>
+        Open its page, use Move to, pick the media path and save. Each file is copied and checked before the old one is
+        deleted. To move many at once, use Organize on the Library page.
+      </p>
+      <h3>…limit file sizes?</h3>
+      <p>
+        Open the Tuner in Settings and set the smallest, target and largest size of each level. Sizes are per hour of
+        running time, so one level fits a short episode and a long film. Preview shows what the change would replace
+        before you save.
+      </p>
+      <h3>…stop a file from being replaced?</h3>
+      <p>
+        Turn on Locked on the page of the film or show and save. Better releases then leave its files alone, and missing
+        episodes still come.
+      </p>
+      <h3>…fix a film matched to the wrong title?</h3>
+      <p>Use Change match on its page, pick the right one and save. Its files, profile and folder stay.</p>
+      <h3>…find bad files in my library?</h3>
+      <p>
+        Press Organize on the Library page, then Run Doctor. It finds films that are too short or too long, files it
+        cannot read, files with no sound, and duplicates. Nothing changes until you mark what to do and press Apply.
+      </p>
+      <h3>…get back in if I forgot my password?</h3>
+      <p>
+        Ask another signed-in person to remove you and add you again, or sign in through OIDC if you set it up. With
+        neither, Bowerbird must be wiped and set up again.
+      </p>
+    </main>
+  </body>
+</html>
