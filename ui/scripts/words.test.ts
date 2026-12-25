@@ -33,6 +33,7 @@ import {
   JOB_OUTCOME_LABEL,
   jobWord,
   priorityWords,
+  lastSearchWord,
   missedLead,
   momentLabel,
   nameAndYear,
@@ -170,6 +171,12 @@ test("a card on Wants reads its Want's own word, with the percent only while it 
   assert.equal(wantCardState("downloading", [download]).word, `${STATES.downloading.word} 40%`);
   assert.equal(wantCardState("downloading", []).word, STATES.downloading.word, "the list is older than the Download's end");
   assert.deepEqual(wantCardState("no_place", [download]), STATES.no_place, "trouble comes before a Download");
+});
+
+test("a show's last search says its word only when it took nothing", () => {
+  for (const outcome of ["nothing_found_yet", "none_fit", "failed", "canceled"] as const) assert.equal(lastSearchWord(outcome), ATTEMPT_OUTCOME_LABEL[outcome], outcome);
+  for (const outcome of ["taken", "shadowed", "searching", "choosing"] as const) assert.equal(lastSearchWord(outcome), undefined, outcome);
+  assert.equal(lastSearchWord(undefined), undefined, "never searched");
 });
 
 test("a show with everything out held reads In Library", () => {

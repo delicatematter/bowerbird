@@ -20,7 +20,7 @@ import { ChangeMatch, MediaPathLine, SearchNow, TagEditor, canPick, missedLines,
 import { movingPlaces } from "./title-places";
 import { useNames } from "./tracker-names";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, releaseWords, troubled, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 export function TitleLines(props: {
@@ -240,8 +240,12 @@ function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLo
   const missing = parts.some((part) => part.state === "missing");
   const last = detail?.last_attempt?.at ?? detail?.searched_at;
   const missed = missing && detail ? missedLines(detail, parts) : [];
-  // Only a film's one miss fits the line; a show's are behind the mark.
-  const lead = !isShow(title.kind) && detail?.missed.length === 1 && detail.missed[0].releases > 0 && missedLead(detail.missed[0], names.tracker);
+  const show = isShow(title.kind);
+  const attempt = detail?.last_attempt;
+  // A film's word stands above, so its one miss fits here; a show's misses are behind the mark.
+  const lead = show ? lastSearchWord(attempt?.outcome) : detail?.missed.length === 1 && detail.missed[0].releases > 0 && missedLead(detail.missed[0], names.tracker);
+  // A show never searched, or whose last search took a Release or still runs, has nothing to say here.
+  const quiet = show && !!detail && (!last || (!!attempt && !lead && missed.length === 0));
   return (
     <>
       {drafted && <span className="tone-pending">{drafted}</span>}
@@ -261,16 +265,24 @@ function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLo
             {words === ATTEMPT_OUTCOME_LABEL.failed && <Help tip="attempt.failed" about={words} />}
           </span>
         )}
-        {missing && (
+        {missing && !quiet && (
           // Its height is held while it is read.
           <span className="type-small tone-info last-search">
             {last && (
               <>
                 Last search <When at={last} />
-                {lead && `: ${lead}`}
+                {lead && ": "}
               </>
             )}
-            {missed.length > 0 && <Help details about="Last search" text={missed.map((line, at) => <div key={at}>{line}</div>)} />}
+            {/* A show's one word keeps its mark beside it. */}
+            <span className={show ? "nowrap" : undefined}>
+              {last && lead}
+              {missed.length > 0 ? (
+                <Help details about="Last search" text={missed.map((line, at) => <div key={at}>{line}</div>)} />
+              ) : (
+                lead === ATTEMPT_OUTCOME_LABEL.failed && <Help tip="attempt.failed" about={lead} />
+              )}
+            </span>
           </span>
         )}
       </div>
