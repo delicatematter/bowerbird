@@ -53,6 +53,7 @@ import {
   warningAnswerLabel,
   warningWord,
   sizesFound,
+  WARNING_FOUND_LABEL,
   countOf,
   warningReason,
 } from "../words";
@@ -205,7 +206,7 @@ export function Warnings() {
   );
 }
 
-const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["20%", "180px", null, "130px", "320px"], narrow: ["20%", "27%", null, "17%", "19%"] };
+const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["20%", "210px", null, "130px", "320px"], narrow: ["20%", "27%", null, "17%", "19%"] };
 
 /** A Warning in one line: what it is about, what was found, and its answer at the end of the row. */
 function WarningLine({ warning, control }: { warning: WarningDetail; control: ReactNode }) {
@@ -220,6 +221,7 @@ function WarningLine({ warning, control }: { warning: WarningDetail; control: Re
         </td>
         <td data-label="Warning">
           <WarningPill warning={warning} />
+          {warning.kind === "parts_unlisted" && <Help tip="warning.parts_unlisted" about={warningWord(warning)} />}
         </td>
         <td data-label="Found">
           <Found warning={warning} />
@@ -246,7 +248,10 @@ function WarningLine({ warning, control }: { warning: WarningDetail; control: Re
   );
 }
 
-/** Its reason, else the Titles, the Release or the files it names. */
+/** Files or folders named in Found; the About column and the Warning's own page give the rest. */
+const NAMES_SHOWN = 3;
+
+/** Its reason, else the Titles, the Release or the files it names, else its kind's fixed words. */
 function Found({ warning }: { warning: WarningDetail }) {
   if (hasReason(warning))
     return (
@@ -275,12 +280,18 @@ function Found({ warning }: { warning: WarningDetail }) {
       </>
     );
   if (warning.release_name) return <ReleaseName name={warning.release_name} />;
-  // Its subject counts them, and a show is a folder of files.
-  if (warning.kind === "not_imported") return null;
-  if (warning.paths.length > 1) return <>{countOf(warning.paths.length, "file")}</>;
-  const path = warning.paths[0];
-  // Its Title names the folder; the whole path is the row's `title`.
-  return path ? <ReleaseName name={warning.title ? path.slice(path.lastIndexOf("/") + 1) : path} /> : null;
+  if (warning.paths.length === 0) return <>{WARNING_FOUND_LABEL[warning.kind]}</>;
+  return (
+    <div className="cell-lines">
+      {warning.paths.slice(0, NAMES_SHOWN).map((path) => (
+        // Its Title names the folder; the whole path is the row's `title`.
+        <div key={path}>
+          <ReleaseName name={warning.title ? path.slice(path.lastIndexOf("/") + 1) : path} />
+        </div>
+      ))}
+      {warning.paths.length > NAMES_SHOWN && <span className="tone-info">and more</span>}
+    </div>
+  );
 }
 
 /** What a Warning is about, by name, linked to its page: a Title, Metadata source, Tracker or Media path. */
@@ -407,7 +418,7 @@ export function WarningItem({ warning }: { warning: WarningDetail }) {
               {warning.paths.slice(0, PATHS_SHOWN).map((path) => (
                 <code key={path}>{path}</code>
               ))}
-              {warning.paths.length > PATHS_SHOWN && <span className="tone-info">{warning.paths.length - PATHS_SHOWN} more</span>}
+              {warning.paths.length > PATHS_SHOWN && <span className="tone-info">and more</span>}
             </dd>
           </>
         )}

@@ -434,7 +434,7 @@ What `design-check` lets through, each with its reason:
 | `input` | `src/pages/Account.tsx (2)` `src/pages/SignIn.tsx (3)` | A password being chosen or typed to sign in, not a stored Secret |
 | `count` | `src/setup-arr.ts (4)` `src/scan.tsx (2)` | What a scan reads or misses: files on disk, whose Titles are not known until it ends |
 | `count` | `src/pages/UnseenFolders.tsx (2)` | The files of a folder that is not found, against those there |
-| `count` | `src/pages/Warnings.tsx (2)` | The files one Warning is about, and the files and folders one says are not imported |
+| `count` | `src/pages/Warnings.tsx` | The files and folders one Warning says are not imported |
 | `count` | `src/pages/Activity.tsx (2)` | The episodes one show's Want gained and lost |
 | `count` | `src/words.ts (16)` `src/title-draft.ts (5)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx` `src/title-preview.tsx` `src/title-seasons.tsx` `src/title-side.tsx` | One Title's files or episodes, on its page and its dialogs |
 | `count` | `src/import-screen.tsx (2)` | How far an import is, and the seasons a show on disk opens to |

@@ -5212,7 +5212,8 @@ export type Warning = {
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows.
+   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+   * `parts_unlisted`'s files on disk now.
    */
   paths: string[];
   /** RFC 3339, UTC. */
@@ -5270,7 +5271,8 @@ export type WarningDetail = {
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows.
+   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+   * `parts_unlisted`'s files on disk now.
    */
   paths: string[];
   /** RFC 3339, UTC. */
@@ -6773,7 +6775,8 @@ export type WarningGetOutput = {
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows.
+   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+   * `parts_unlisted`'s files on disk now.
    */
   paths: string[];
   /** RFC 3339, UTC. */

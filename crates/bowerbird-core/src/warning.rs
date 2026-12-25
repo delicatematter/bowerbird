@@ -36,7 +36,8 @@ pub struct Warning {
     pub parts: Vec<Part>,
     /// The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
     /// `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-    /// `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows.
+    /// `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+    /// `parts_unlisted`'s files on disk now.
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
     /// `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
@@ -142,7 +143,7 @@ text_enum! {
         /// A match or refresh found episodes held on disk that the Metadata source does not
         /// list: a scan numbered them as the source never did, or the source dropped them,
         /// as after switching sources. Their files stay with them. `keep` stops refreshes
-        /// asking about them again.
+        /// asking about them again. The source listing them all closes it.
         PartsUnlisted = "parts_unlisted",
         /// An Indexer refused a Feed poll or search, turned down a link, or its Adapter is
         /// out of step with its site: one per Indexer, since it first failed. It takes no

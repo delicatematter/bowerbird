@@ -330,6 +330,17 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
     for part_id in &warning.part_ids {
         parts.push(want::part(connection, part_id)?);
     }
+    let mut paths = warning.paths;
+    if warning.kind == WarningKind::PartsUnlisted {
+        for part in &parts {
+            for (_, path) in want::live_files(connection, &part.id)? {
+                // One file can hold several episodes.
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+        }
+    }
     // A Title deleted since the last pass is left out until the next one rewrites the list.
     let mut titles = Vec::new();
     for title_id in &warning.title_ids {
@@ -362,7 +373,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         client: warning.client,
         want_id: warning.want_id,
         parts,
-        paths: warning.paths,
+        paths,
         reason: warning.reason,
         release_id: warning.release_id,
         release_name: warning.release_name,
@@ -453,6 +464,19 @@ pub fn again(connection: &Connection, id: &WarningId) -> Result<Option<LoggedEve
     write(connection, &record)?;
     let warning = get(connection, id)?;
     event_log::append(connection, &Event::WarningRaised { warning }).map(Some)
+}
+
+/// Takes settled Parts off an open Warning in place: no Event, and the dismissal stays.
+pub(crate) fn narrow(
+    connection: &Connection,
+    id: &WarningId,
+    part_ids: Vec<PartId>,
+    message: String,
+) -> Result<(), StoreError> {
+    let mut record = read(connection, id)?;
+    record.part_ids = part_ids;
+    record.message = message;
+    write(connection, &record)
 }
 
 /// Closes a Warning nobody answered because what it asked about settled itself; logs
