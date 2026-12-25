@@ -163,12 +163,16 @@ export const HINTS: Record<string, string> = {
   "tokens": "An agent gets one by MCP login. Add makes one for metrics.",
   "connections.prowlarr": "Its sites are the Trackers marked Prowlarr.",
   "connections.compare": "Shadow checks its picks against these Sonarr and Radarr.",
-  "connections.jellyfin_sink": "Tells Jellyfin which folders changed, so it rescans only those. With Sync watch data on, also reads when each film and show was last played.",
+  "connections.jellyfin_sink": "Tells Jellyfin which folders changed and, with Sync watch data on, reads when each film and show was last played.",
   "jellyfin_sink.api_key": "In Jellyfin: Dashboard → API Keys.",
-  "connections.plex_server": "With Sync watch data on, reads when each film and show was last played.",
+  "jellyfin_sink.path_mappings": "For when Jellyfin sees your folders under other paths.",
+  "connections.plex_server": "Tells Plex which folders changed and, with Sync watch data on, reads when each film and show was last played.",
+  "plex_server.path_mappings": "For when Plex sees your folders under other paths.",
+  "plex_server.token": "In Plex Web, on a film: ⋯ → Get Info → View XML → address.",
   "reached.down": "It gave no answer, or an error, at this address.",
   "reached.refused": "Unauthorized",
   "reached.wrong_app": "Another app answered at this address.",
+  "reached.wrong_path": "A path mapping points into none of its libraries.",
   "reached.off": "No `api_key` is set.",
 
   // A Want's state

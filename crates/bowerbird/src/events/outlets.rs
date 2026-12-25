@@ -12,8 +12,9 @@ use bowerbird_secrets::Secrets;
 use bowerbird_settings::config::KindReceiver;
 use tokio::task::AbortHandle;
 
-use crate::events::jellyfin_sink::{self, Jellyfin, JellyfinPace, JellyfinSink};
+use crate::events::jellyfin_sink::{Jellyfin, JellyfinSink};
 use crate::events::live::Live;
+use crate::events::media_server::{self, SinkPace};
 use crate::events::plex::{Plex, PlexServer};
 use crate::events::sink::SinkName;
 use crate::events::sink_runner;
@@ -26,7 +27,7 @@ pub struct Outlets {
     pub(crate) plex_servers: KindReceiver<PlexServer>,
     pub(crate) runner: Runner,
     live: Live,
-    jellyfin_pace: JellyfinPace,
+    sink_pace: SinkPace,
 }
 
 impl Outlets {
@@ -42,7 +43,7 @@ impl Outlets {
             jellyfin_sinks,
             plex_servers,
             live: Live::new(store.clone(), bus.clone()),
-            jellyfin_pace: JellyfinPace::default(),
+            sink_pace: SinkPace::default(),
             runner: Runner {
                 store,
                 bus,
@@ -52,8 +53,8 @@ impl Outlets {
         }
     }
 
-    pub fn with_jellyfin_pace(mut self, pace: JellyfinPace) -> Self {
-        self.jellyfin_pace = pace;
+    pub fn with_sink_pace(mut self, pace: SinkPace) -> Self {
+        self.sink_pace = pace;
         self
     }
 
@@ -61,22 +62,22 @@ impl Outlets {
     /// its cursor, so no later Event is missed.
     pub async fn start_sinks(&self) -> Result<(), StoreError> {
         let runner = self.runner.clone();
-        let pace = self.jellyfin_pace;
+        let pace = self.sink_pace;
         self.runner
             .watch(self.jellyfin_sinks.clone(), move |name, sink, cursor| {
-                jellyfin_sink::run(
-                    runner.store.clone(),
-                    runner.bus.clone(),
-                    name.clone(),
-                    Jellyfin::new(
-                        name,
-                        sink.clone(),
-                        runner.http.clone(),
-                        runner.secrets.clone(),
-                    ),
-                    cursor,
-                    pace,
-                )
+                let (http, secrets) = (runner.http.clone(), runner.secrets.clone());
+                let jellyfin = Jellyfin::new(name.clone(), sink.clone(), http, secrets);
+                let (store, bus) = (runner.store.clone(), runner.bus.clone());
+                media_server::run(store, bus, name, jellyfin, cursor, pace)
+            })
+            .await?;
+        let runner = self.runner.clone();
+        self.runner
+            .watch(self.plex_servers.clone(), move |name, server, cursor| {
+                let (http, secrets) = (runner.http.clone(), runner.secrets.clone());
+                let plex = Plex::new(name.clone(), server.clone(), http, secrets);
+                let (store, bus) = (runner.store.clone(), runner.bus.clone());
+                media_server::run(store, bus, name, plex, cursor, pace)
             })
             .await
     }
@@ -102,14 +103,14 @@ impl Outlets {
         let servers = Arc::clone(&self.plex_servers.borrow());
         for (id, server) in servers.iter().filter(|(_, server)| server.sync_watch_data) {
             any = true;
+            let name = SinkName::of::<PlexServer>(id);
             let plex = Plex::new(
-                id.clone(),
+                name.clone(),
                 server.clone(),
                 self.runner.http.clone(),
                 self.runner.secrets.clone(),
             );
-            (plex.watch_history(&mut history).await)
-                .map_err(|error| format!("{}: {error}", plex.name()))?;
+            (plex.watch_history(&mut history).await).map_err(|error| format!("{name}: {error}"))?;
         }
         Ok(any.then_some(history))
     }

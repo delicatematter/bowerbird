@@ -10,7 +10,8 @@ base=$(git merge-base origin/main HEAD)
 diff=$(git diff "$base" HEAD -- ui/src 'ui/*.html' ':!*.test.ts' ':!*.test.tsx')
 [ -n "$diff" ] || { echo "no change to the UI"; exit 0; }
 id=$(git patch-id --stable <<<"$diff" | cut -d' ' -f1)
-recorded() { git log --format='%(trailers:key=Design-review,valueonly)' "$base..HEAD" | grep -qx "pass $id"; }
+# No grep -q: it stops at the match, git log then fails on the closed pipe, and pipefail reads that as no pass.
+recorded() { git log --format='%(trailers:key=Design-review,valueonly)' "$base..HEAD" | grep -x "pass $id" >/dev/null; }
 
 if [ "${1:-}" = check ]; then
   recorded || { echo "The UI changed and no design review passed this version. Commit, then run .github/design-review.sh <screenshots>"; exit 1; }

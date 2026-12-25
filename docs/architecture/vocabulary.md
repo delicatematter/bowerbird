@@ -459,7 +459,7 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Matcher | `bowerbird_library::match_files` | `matcher` | Files to Parts. |
 | File match | `bowerbird_library::FileMatch` | | A file the Matcher assigned to a Part. |
 | Placer | `Placer` | `placer` | Puts files in the Library. |
-| Sink | | `sink` | Sends Events out from the event log, by its own cursor. The Jellyfin sink is one. |
+| Sink | | `sink` | Sends Events out from the event log, by its own cursor. The Jellyfin sink and the Plex server are the two. |
 | Unpack folder | `Engine::remove_unpack_folders` | | The hidden `.bowerbird-unpack-<job id>` at the root of a Job's Media path, where its Processor writes. |
 | Move folder | `moving::move_folder_name` | | The hidden `.bowerbird-move-<task id>` at the root of the destination Media path, where a move Task writes its copy before the rename. |
 | Unpack | `Unpack` | `unpack` | The Processor that extracts videos from RAR and zip archives. |
@@ -726,8 +726,8 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Jellyfin sink | `JellyfinSink`, `JellyfinSinkId` | `jellyfin_sink` | A Sink that tells Jellyfin which folders changed. Pages call one a Jellyfin server. |
 | Watch data | `WatchData`, `WatchHistory`, `watched::store` | `watched`, `sync_watch_data`, `watch_sync`, `unwatched` | What a player last said was watched of a Title. The Library's Never watched filter and Last watched sort read it. Not `bowerbird_metadata::Watched`, a wrapper around the Metadata source. |
 | Jellyfin test | `Jellyfin::reach`, `Reached` | `jellyfin_test` | One call to each Jellyfin sink with its key, answered in the Client state's words. `wrong_app`: something else answered. |
-| Plex server | `PlexServer`, `PlexServerId`, `Plex` | `plex_server`, `url`, `token` | A Plex that Bowerbird reads Watch data from. Its token is a Secret under `plex_server.<id>.`. |
-| Plex test | `Plex::reach`, `Reached` | `plex_test` | One call to each Plex server with its token, answered in the Client state's words. `wrong_app`: something else answered. |
+| Plex server | `PlexServer`, `PlexServerId`, `Plex` | `plex_server`, `url`, `token` | A Sink that tells Plex which folders changed, and a Plex that Bowerbird reads Watch data from. Its token is a Secret under `plex_server.<id>.`. |
+| Plex test | `Plex::reach`, `Reached` | `plex_test` | Whether each Plex server answers with its token, in the Client state's words. `wrong_app`: something else answered. `wrong_path`: a path mapping points into none of its libraries. |
 | Script | `Script` | `source` | The Rhai code in an Adapter's `source`. |
 | Script host | `ScriptHost`, `ScriptLimits` | `script_host` | Compiles Scripts and runs them under limits. |
 | Host function | `host_functions`, `HOST_FUNCTIONS` | | A Rust function the Script host hands to Scripts: their only way to reach outside. |

@@ -217,7 +217,9 @@ impl Poller {
             let why = match cause {
                 Reached::Refused => UNAUTHORIZED,
                 Reached::WrongApp => "answered in a shape Bowerbird cannot read",
-                Reached::Down | Reached::Ready => "did not answer, or answered an error",
+                Reached::Down | Reached::Ready | Reached::WrongPath => {
+                    "did not answer, or answered an error"
+                }
             };
             format!("{}'s history: {why}", source.display_name())
         });

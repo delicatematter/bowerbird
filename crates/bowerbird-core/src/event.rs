@@ -134,6 +134,9 @@ pub enum Event {
         dropped: Vec<String>,
         /// They were deleted from disk; otherwise they stay and are ignored.
         files_deleted: bool,
+        /// The files deleted, absolute; empty when none were, or when logged by an older build.
+        #[serde(default)]
+        files: Vec<PathBuf>,
     },
     /// Seasons no longer wanted, their files deleted from disk by a person.
     SeasonsDeleted {
@@ -466,7 +469,9 @@ pub enum Event {
     SinkFailing {
         /// The Sink's Config kind, e.g. `jellyfin_sink`.
         kind: String,
-        id: ConfigItemId,
+        /// Not `id`, which is the Event's own beside it in a [`crate::LoggedEvent`].
+        #[serde(alias = "id")]
+        sink_id: ConfigItemId,
         reason: String,
     },
     /// Retention deleted Events and finished Jobs older than `pruning.keep_activity` and

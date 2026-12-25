@@ -932,7 +932,10 @@ function describe(event: LoggedEvent, who: Who) {
     case "sink_failing":
       return (
         <>
-          <b>{configItemWords(event.kind, event.id)}</b> failing: {shownError(event.reason)}
+          <b>
+            <Link to="/settings/connections">{configItemWords(event.kind, event.sink_id)}</Link>
+          </b>{" "}
+          failing: {shownError(event.reason)}
         </>
       );
     case "history_pruned":

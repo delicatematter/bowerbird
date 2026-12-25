@@ -2318,6 +2318,8 @@ export type LoggedEvent = {
   by: string;
   /** The files taken out, relative to their Media paths. */
   dropped: string[];
+  /** The files deleted, absolute; empty when none were, or when logged by an older build. */
+  files: string[];
   /** They were deleted from disk; otherwise they stay and are ignored. */
   files_deleted: boolean;
   media_path_id: MediaPathId;
@@ -2622,11 +2624,12 @@ export type LoggedEvent = {
   indexer_id: IndexerId;
   name: "sign_in_hold_cleared";
 } | {
-  id: ConfigItemId;
   /** The Sink's Config kind, e.g. `jellyfin_sink`. */
   kind: string;
   name: "sink_failing";
   reason: string;
+  /** Not `id`, which is the Event's own beside it in a [`crate::LoggedEvent`]. */
+  sink_id: ConfigItemId;
 } | {
   events: number;
   jobs: number;
@@ -3315,7 +3318,7 @@ export type RateLimit = {
  * What a Test of a stored connection (a Radarr, a Sonarr, a Jellyfin server) found, in
  * `ClientState`'s words.
  */
-export type Reached = "ready" | "down" | "refused" | "wrong_app";
+export type Reached = "ready" | "down" | "refused" | "wrong_app" | "wrong_path";
 
 /**
  * One Site request and what came back, as the Adapter wrote and saw them: markers, never

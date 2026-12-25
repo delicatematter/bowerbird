@@ -4,7 +4,7 @@ Everything that happens in Bowerbird is one Event in one log, and Activity, othe
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/events-dark.svg">
-  <img src="../diagrams/events-light.svg" alt="A change writes an Event to the log and wakes the bus. Three readers then read the log in order, each from its own cursor: a Sink tells Jellyfin and moves its cursor only once Jellyfin took it, the Live stream sends Events to the browser, and an agent pages through event_list. Progress goes past the log as a Nudge, to the browser only. A Nudge that is lost makes the browser reload its pages.">
+  <img src="../diagrams/events-light.svg" alt="A change writes an Event to the log and wakes the bus. Three readers then read the log in order, each from its own cursor: a Sink tells Jellyfin or Plex and moves its cursor only once that server took it, the Live stream sends Events to the browser, and an agent pages through event_list. Progress goes past the log as a Nudge, to the browser only. A Nudge that is lost makes the browser reload its pages.">
 </picture>
 
 The log is the source; the bus only says "look again". Every reader keeps its own place in the log (a cursor), so a restart or a slow receiver loses nothing. Progress that nobody needs later is a Nudge: it goes to open pages and is never logged.
@@ -48,28 +48,35 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 ## Sinks
 
 ### Sinks are Config
-**Chose:** a Sink is a Config item of kind `jellyfin_sink`, picked up while `serve` runs. A removed Sink's cursor is forgotten. A Secret that is not set leaves the Sink `ignored` until it is.
+**Chose:** a Sink is a Config item of kind `jellyfin_sink` or `plex_server`, picked up while `serve` runs. A removed Sink's cursor is forgotten. A Secret that is not set leaves the Sink `ignored` until it is.
 **Over:** the `events` settings section.
 **Because:** agents add and change Sinks, and that needs no restart.
 
 ### A new Sink starts at the newest Event
 **Chose:** a Sink id without a cursor starts after the newest Event.
 **Over:** replaying the whole log.
-**Because:** adding a Jellyfin server should not announce the whole history. The cost: a renamed Sink skips what the old id had not sent.
+**Because:** adding a server should not announce the whole history. The cost: a renamed Sink skips what the old id had not sent.
 
-### Jellyfin hears of folders, batched, and is retried until it hears
-**Chose:** a Jellyfin sink has its own runner.
+### A media server hears of folders, batched, and is retried until it hears
+**Chose:** the Jellyfin and Plex Sinks share one runner (`media_server.rs`).
 
-- It collects the folders of placed, moved and deleted files for 10 s and sends them in one `POST /Library/Media/Updated`. Calls are at least 10 s apart.
-- More than 100 folders at once, as after a long outage, is one full refresh.
+- It collects the folders of placed, moved and deleted files for 10 s, then tells the server. It tells it at most every 10 s.
+- Jellyfin gets one `POST /Library/Media/Updated` with every folder. More than 100 folders at once, as after a long outage, is one full refresh.
+- Plex has no such call. The Sink reads `GET /library/sections` and asks for `/library/sections/<key>/refresh?path=<folder>` once per folder, in each section with a `Location` above it. For more than 100 folders it leaves out `path`, once per section that has one of them.
 - On a failure it keeps the batch and the cursor. It tries again after 5 s, then doubles the wait up to 10 minutes.
 
 **Over:** sending each Event as it comes, and skipping it after a few tries.
-**Because:** a season pack is one Event but many files, and Jellyfin rescans by folder. A refresh is safe to repeat. A skipped one leaves Jellyfin out of date until something else touches the folder.
+**Because:** a season pack is one Event but many files, and both servers rescan by folder. A rescan is safe to repeat. A skipped one leaves the server out of date until something else touches the folder.
 **Revisit if:** a replaced file lands in another folder than the one it replaces: only the new folder is announced.
 
+### A Plex section that never held a file is scanned whole
+**Chose:** a section whose `contentChangedAt` is -1 gets a refresh without `path`.
+**Over:** the folder alone, as everywhere else.
+**Because:** Plex 1.43 answers 200 to a folder rescan of such a section and scans nothing, so the first film of a new library never showed. The section holds nothing, so a whole scan reads only what is new.
+**Revisit if:** Plex scans the folder there too.
+
 ### Events carry absolute file paths
-**Chose:** `release_placed` and `title_removed` list their files by absolute path, as the engine worked them out from the Media path.
+**Chose:** `release_placed`, `title_removed`, `seasons_deleted` and `file_kept` list their files by absolute path, as the engine worked them out from the Media path.
 **Over:** a Sink that reads media file rows and the Library's Media paths.
 **Because:** an Event is a snapshot. If the Media path moved or the row was replaced since, the Sink would announce the wrong place. A receiver that sees the Library at another path maps it (`path_mappings`).
 

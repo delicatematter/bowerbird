@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Days a patch tag (v0.7.0) stays. What latest, main, v0 or v0.7 names stays for good.
+  # Days a patch tag (v0.8.0) stays. What latest, main, v0 or v0.8 names stays for good.
   KEEP_PATCHES_DAYS: 90
   # Days an image stays after :main moved on. A deploy may still pin it by digest.
   KEEP_LEFTOVERS_DAYS: 2

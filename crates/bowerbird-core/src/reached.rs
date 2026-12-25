@@ -11,5 +11,7 @@ text_enum! {
         Refused = "refused",
         /// It answered, but as some other app, or with a status it cannot read.
         WrongApp = "wrong_app",
+        /// It answered, but a path mapping points into none of its libraries.
+        WrongPath = "wrong_path",
     }
 }

@@ -97,7 +97,7 @@ async fn told(url: &str) -> Told {
         http,
         secrets,
     )
-    .with_jellyfin_pace(bowerbird::events::JellyfinPace {
+    .with_sink_pace(bowerbird::events::SinkPace {
         window: Duration::from_millis(200),
         first_retry: Duration::from_millis(100),
     });

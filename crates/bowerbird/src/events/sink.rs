@@ -38,8 +38,13 @@ pub enum SinkError {
     Http(#[from] HttpError),
     #[error("{UNAUTHORIZED}")]
     Unauthorized,
-    #[error("receiver answered {0}")]
+    #[error("the server answered {0}")]
     Status(StatusCode),
+    /// What was asked, and what is wrong with the answer.
+    #[error("{0}")]
+    Answer(String),
+    #[error("a path mapping points into none of its libraries")]
+    WrongPath,
     #[error("encoding the request: {0}")]
     Encode(#[from] serde_json::Error),
     #[error("Secret {0} is not set")]

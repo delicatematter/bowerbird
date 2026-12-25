@@ -96,7 +96,7 @@ docker run -d --name bowerbird --restart unless-stopped \
 
 To update, run `docker pull ghcr.io/delicatematter/bowerbird:latest`, `docker stop bowerbird` and `docker rm bowerbird`, then the command above again.
 
-There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.7`. A single release, like `v0.7.0`, is kept for 90 days only.
+There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.8`. A single release, like `v0.8.0`, is kept for 90 days only.
 
 </details>
 
