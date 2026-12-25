@@ -182,6 +182,7 @@ async fn a_start_creates_a_missing_folder_before_it_scans_it() {
     let library_config = LibraryConfig::new(receiver);
     let engine = world.engine_in(world.settings(), world.plugins(), library_config);
     engine.scan_library().await.unwrap();
+    #[allow(clippy::disallowed_methods, reason = "the folder the test made")]
     std::fs::remove_dir(&shows).unwrap();
     engine.scan_library().await.unwrap();
     let refused = world.open_warnings(WarningKind::ScanRefused).await;
