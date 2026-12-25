@@ -48,9 +48,9 @@ impl Deref for Harness {
     }
 }
 
-/// `hd`: any resolution, chosen at once.
+/// `hd`: any resolution, chosen at once. `best`: 2160p over 1080p.
 fn hd() -> Value {
-    json!({ "hd": levels(&["any"]) })
+    json!({ "hd": levels(&["any"]), "best": levels(&["2160p", "1080p"]) })
 }
 
 /// The one Tracker, with a Feed.
@@ -1032,47 +1032,183 @@ async fn a_partly_placed_pack_stays_until_the_rest_is_placed_from_it() {
     assert_eq!(h.client.removed(), [fake_1()], "all placed");
 }
 
-/// The disk fills before the last of three episodes: a search and a Feed both place it from the
-/// pack in the client, and refuse the same pack once the client no longer has it (4.5).
+/// The disk fills before a pack's last episodes. A search and a Feed find only an episode of its
+/// own, and place from the pack in the client first; with the pack gone, or its file no longer in
+/// it, that episode is downloaded (5.8).
 #[tokio::test]
-async fn the_last_missing_episode_is_placed_from_the_pack_in_the_client() {
-    for (by_feed, kept) in [(false, true), (true, true), (false, false), (true, false)] {
-        let case = format!("by a Feed: {by_feed}, in the client: {kept}");
+async fn missing_episodes_are_placed_from_the_download_in_the_client_before_a_new_one() {
+    #[derive(Clone, Copy)]
+    struct Case {
+        name: &'static str,
+        placed: &'static [&'static str],
+        by_feed: bool,
+        listed: bool,
+        single: &'static str,
+        still_full: bool,
+        pack: Pack,
+        downloads: usize,
+    }
+    #[derive(Clone, Copy)]
+    enum Pack {
+        Kept,
+        Gone,
+        Unfinished,
+        WithoutTheRest,
+    }
+    let last = Case {
+        name: "a search for the last one",
+        placed: &["E01", "E02"],
+        by_feed: false,
+        listed: true,
+        single: "Glass.Harbor.1984.S01E03.1080p.BluRay.x264-NEW",
+        still_full: false,
+        pack: Pack::Kept,
+        downloads: 1,
+    };
+    let cases = [
+        Case {
+            name: "a Feed's Release of the last one",
+            by_feed: true,
+            ..last
+        },
+        Case {
+            name: "a Feed's better Release, taken once the pack's is placed",
+            by_feed: true,
+            single: "Glass.Harbor.1984.S01E03.2160p.BluRay.x265-NEW",
+            downloads: 2,
+            ..last
+        },
+        Case {
+            name: "a search for two",
+            placed: &["E01"],
+            ..last
+        },
+        Case {
+            name: "a search no Tracker answers with anything",
+            listed: false,
+            ..last
+        },
+        Case {
+            name: "a disk still full",
+            still_full: true,
+            ..last
+        },
+        Case {
+            name: "the pack gone",
+            pack: Pack::Gone,
+            downloads: 2,
+            ..last
+        },
+        Case {
+            name: "the pack not finished",
+            pack: Pack::Unfinished,
+            downloads: 2,
+            ..last
+        },
+        Case {
+            name: "the pack without its file",
+            pack: Pack::WithoutTheRest,
+            downloads: 2,
+            ..last
+        },
+        last,
+    ];
+    for case in cases {
+        let name = case.name;
         let full = Arc::new(AtomicBool::new(true));
         let h = harness_with(FakeFeed::new(true), |plugins| {
             removing_at_once(plugins);
             plugins.placer = Arc::new(Filling {
                 placer: Arc::default(),
-                fits: &["E01", "E02"],
+                fits: case.placed,
                 full: Arc::clone(&full),
             });
         });
         let start = now();
         h.engine.follow(start).await;
         let season = [(1, 1), (1, 2), (1, 3)];
-        let show = (h.matched_show("Glass Harbor", 1984, "hd", &season, None)).await;
+        let show = (h.matched_show("Glass Harbor", 1984, "best", &season, None)).await;
         h.pace(start).await;
         let pack = "Glass.Harbor.1984.S01.1080p.BluRay.x264-OLD";
         h.brings(carrying(pack, 3), start + 15 * MINUTE, 1).await;
-        h.completes((1..=3).map(|number| episode(pack, number)).collect())
-            .await;
-        assert_eq!(h.live().await.len(), 2, "{case}: two of three placed");
-        full.store(false, Ordering::Relaxed);
-        if !kept {
-            h.client.forget(&fake_1());
-            h.ticks(1).await;
+        let files: Vec<DownloadFile> = (1..=3).map(|number| episode(pack, number)).collect();
+        h.completes(files.clone()).await;
+        assert_eq!(h.live().await.len(), case.placed.len(), "{name}: placed");
+        full.store(case.still_full, Ordering::Relaxed);
+        match case.pack {
+            Pack::Kept => {}
+            Pack::Gone => {
+                h.client.forget(&fake_1());
+                h.ticks(1).await;
+            }
+            Pack::Unfinished => h.client.set_status(
+                &fake_1(),
+                DownloadState::Downloading,
+                0.5,
+                DownloadFigures::default(),
+            ),
+            Pack::WithoutTheRest => h.client.set_files(&fake_1(), files[..2].to_vec()),
         }
 
-        if by_feed {
-            // A Feed's Release is judged once: the same torrent, named another way.
-            let again = carrying(&pack.replace('.', " "), 3);
-            h.brings(again, start + 30 * MINUTE, 4).await;
+        let single = release(case.single);
+        if case.listed {
+            h.indexer.find(vec![single.clone()]);
+        }
+        if case.by_feed {
+            h.brings(single, start + 30 * MINUTE, 4).await;
         } else {
-            h.indexer.find(vec![carrying(pack, 3)]);
             h.engine.search_title(show.title.id).await.unwrap();
             h.ticks(4).await;
         }
-        let live = h.live().await.len();
-        assert_eq!(live, if kept { 3 } else { 2 }, "{case}");
+        assert_eq!(h.client.added().len(), case.downloads, "{name}: downloads");
+        let every = (case.downloads == 1 && !case.still_full) || case.single.contains("2160p");
+        let placed = if every { 3 } else { case.placed.len() };
+        assert_eq!(h.live().await.len(), placed, "{name}: placed after");
     }
+}
+
+/// A search for three episodes, one of them unplaced in the client from a Tracker switched off
+/// since: that one is placed, and the rest are searched for.
+#[tokio::test]
+async fn what_no_download_in_the_client_holds_is_searched_for() {
+    let full = Arc::new(AtomicBool::new(true));
+    let first_on = Arc::new(AtomicBool::new(true));
+    let feed = FakeFeed::new(true);
+    let h = harness_with(feed.clone(), |plugins| {
+        plugins.placer = Arc::new(Filling {
+            placer: Arc::default(),
+            fits: &[],
+            full: Arc::clone(&full),
+        });
+        let first_on = Arc::clone(&first_on);
+        plugins.indexers = Arc::new(move || {
+            let on = if first_on.load(Ordering::Relaxed) {
+                "tracker"
+            } else {
+                "other"
+            };
+            let indexer: Arc<dyn IndexerProtocol> = feed.clone();
+            BTreeMap::from([(IndexerId::new(on), indexer)])
+        });
+    });
+    let start = now();
+    h.engine.follow(start).await;
+    let season = [(1, 1), (1, 2), (1, 3)];
+    let show = (h.matched_show("Glass Harbor", 1984, "hd", &season, None)).await;
+    h.pace(start).await;
+    let second = "Glass.Harbor.1984.S01E02.1080p.BluRay.x264-OLD";
+    h.brings(carrying(second, 1), start + 15 * MINUTE, 1).await;
+    h.completes(vec![video(second)]).await;
+    assert_eq!(h.live().await, [""; 0], "the disk is full");
+
+    full.store(false, Ordering::Relaxed);
+    first_on.store(false, Ordering::Relaxed);
+    let third = "Glass.Harbor.1984.S01E03.1080p.BluRay.x264-NEW";
+    h.indexer.find(vec![common::release_from("other", third)]);
+    h.engine.search_title(show.title.id).await.unwrap();
+    h.ticks(6).await;
+    assert_eq!(h.live().await.len(), 1, "the one in the client is placed");
+    let added = h.client.added();
+    let added: Vec<&str> = added.iter().map(|release| release.name.as_str()).collect();
+    assert_eq!(added, [second, third], "the rest searched for");
 }

@@ -4290,6 +4290,51 @@ impl Engine {
             .iter()
             .map(|kept| (kept.release.id.clone(), kept.published_at))
             .collect();
+        if let Some(chosen) = self.kept_download(&profile, title, held, &parts).await {
+            let left: Vec<PartId> = (job.part_ids.iter())
+                .filter(|part| !chosen.held.contains(part))
+                .cloned()
+                .collect();
+            let brought = (running.offered.iter().chain(&running.from_feed).cloned())
+                .chain(collected.into_iter().map(|kept| kept.release));
+            let mut choose = NewStepResult::new(
+                Stage::Decide,
+                "choose",
+                StepOutcome::Ok,
+                "its download is still in the download client",
+            );
+            choose.release_name = Some(chosen.release.name.clone());
+            let event = Event::ReleaseChosen {
+                by: None,
+                job_id: job.id.clone(),
+                title: title.clone(),
+                want_id: job.want_id.clone(),
+                parts: (parts.into_iter())
+                    .filter(|part| chosen.held.contains(&part.id))
+                    .collect(),
+                release_id: chosen.release.id.clone(),
+                release_name: chosen.release.name.clone(),
+                why: None,
+            };
+            return Transition {
+                events: vec![event],
+                // Judged against the files once they are placed.
+                alternatives: Alternatives::Set(brought.collect()),
+                starts: (!left.is_empty()).then(|| Starts {
+                    groups: vec![left],
+                    offered: running.offered.clone(),
+                }),
+                parts: Some(chosen.held.clone()),
+                steps: vec![judged_step(&chosen, &profile), choose],
+                release: Some(chosen.release),
+                ..ended(
+                    Stage::Fetch,
+                    JobState::Running,
+                    PartState::Searching,
+                    Vec::new(),
+                )
+            };
+        }
         // A Feed's Job not yet judged has collected nothing: it judges what was offered.
         let from_collected = match judging {
             Judging::Search => false,
@@ -4635,6 +4680,73 @@ impl Engine {
             owed,
             ..ended(Stage::Fetch, JobState::Running, PartState::Searching, steps)
         }
+    }
+
+    /// The best Release a missing episode of `held` can be placed from with no new download: the
+    /// client still has it, finished, and Decide takes it, whether or not its Tracker is on. One
+    /// whose files were at fault was refused, so Decide turns it down and a search goes on.
+    async fn kept_download(
+        &self,
+        profile: &CompiledProfile,
+        title: &Title,
+        held: &[Part],
+        parts: &[Part],
+    ) -> Option<Judged> {
+        let missing: Vec<PartId> = (held.iter())
+            .filter(|part| matches!(part.state, PartState::Missing | PartState::Searching))
+            .map(|part| part.id.clone())
+            .collect();
+        if title.kind != Kind::Show || missing.is_empty() {
+            return None;
+        }
+        let kept = self.in_client(title).await;
+        if kept.is_empty() {
+            return None;
+        }
+        let releases: Vec<Release> = kept.into_iter().map(|(_, release)| release).collect();
+        let trackers = releases.iter().map(|one| one.indexer_id.clone()).collect();
+        let under = (profile.clone(), trackers);
+        let judged = match (self.judge_under(under, title, parts, &missing, None, releases)).await {
+            Ok((judged, ..)) => judged,
+            Err(error) => {
+                tracing::warn!(title_id = %title.id, %error, "judging the Downloads still in the client");
+                return None;
+            }
+        };
+        for one in decide::best_first(judged) {
+            if one.held.iter().any(|part| missing.contains(part))
+                && self.finished(&one.release, title).await.is_some()
+            {
+                return Some(one);
+            }
+        }
+        None
+    }
+
+    /// The Title's finished Downloads the client still has, by their Releases.
+    async fn in_client(&self, title: &Title) -> Vec<(ClientDownloadId, Release)> {
+        let title_id = title.id.clone();
+        let kept = (self.inner.store).call(move |c| job::in_client(c, &title_id));
+        kept.await.unwrap_or_else(|error| {
+            tracing::error!(title_id = %title.id, %error, "reading the Downloads still in the client");
+            Vec::new()
+        })
+    }
+
+    /// The Download of `release` the client still has finished, and no other Title's Job has. A
+    /// client that cannot be reached does not say no: the Job waits for it at Fetch.
+    async fn finished(&self, release: &Release, title: &Title) -> Option<ClientDownloadId> {
+        let kept = self.in_client(title).await;
+        let (id, _) = kept.into_iter().find(|(_, known)| known.id == release.id)?;
+        let client = (self.inner.plugins.download_client)()?;
+        let read = client.downloads(std::slice::from_ref(&id)).await.map(by_id);
+        self.client_said(&read).await;
+        let finished = match read {
+            Ok(read) => (read.get(&id)).is_some_and(|one| one.state == DownloadState::Completed),
+            Err(error) => error.kind == ErrorKind::Unavailable,
+        };
+        let ours = matches!(self.held_for_another(&id, &title.id).await, Ok(None));
+        (finished && ours).then_some(id)
     }
 
     /// The Releases a Feed or the Job `found_by` offered, or each Indexer's search: `Err`
@@ -5450,6 +5562,27 @@ impl Engine {
                     return None;
                 }
             }
+        }
+        // Placed from as it is: no link is asked of the Tracker, which may be off.
+        if title.kind == Kind::Show
+            && let Some(id) = self.finished(release, title).await
+        {
+            let mut step = NewStepResult::new(
+                Stage::Fetch,
+                "download client",
+                StepOutcome::Ok,
+                "downloaded before",
+            );
+            step.release_name = Some(release.name.clone());
+            return Some(Transition {
+                client_download_id: Some(id),
+                ..ended(
+                    Stage::Fetch,
+                    JobState::Running,
+                    PartState::Downloading,
+                    vec![step],
+                )
+            });
         }
         // The add would fail too: the torrent file would cost a call to the Indexer for
         // nothing.
@@ -6479,9 +6612,10 @@ impl Engine {
             if wanted.is_empty() {
                 continue;
             }
+            let used = decide::used(self.inner.plugins.indexers.as_ref(), &title);
             let judged = self
                 .judge_under(
-                    compiled.clone(),
+                    (compiled.clone(), used),
                     &title,
                     &parts,
                     &wanted,
@@ -6537,14 +6671,22 @@ impl Engine {
         let profile = (self.inner.plugins.profiles)
             .compiled(profile_id)
             .map_err(|error| error.message)?;
-        self.judge_under(profile, title, parts, job_parts, ruled_out, releases)
-            .await
+        let used = decide::used(self.inner.plugins.indexers.as_ref(), title);
+        self.judge_under(
+            (profile, used),
+            title,
+            parts,
+            job_parts,
+            ruled_out,
+            releases,
+        )
+        .await
     }
 
-    /// [`Engine::judge_kept`] under `profile`, which need not be saved.
+    /// [`Engine::judge_kept`] under `profile`, which need not be saved, of the Trackers in `used`.
     async fn judge_under(
         &self,
-        profile: CompiledProfile,
+        (profile, used): (CompiledProfile, HashSet<IndexerId>),
         title: &Title,
         parts: &[Part],
         job_parts: &[PartId],
@@ -6569,7 +6711,6 @@ impl Engine {
             }
         }
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
-        let used = decide::used(self.inner.plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let allow_unchecked_files = self.allow_unchecked_files();
         let names = self.name_checks();
@@ -10077,7 +10218,9 @@ pub(crate) fn decide_inputs_at(
         held_from,
         same_named: want::same_named(connection, &title)?,
         file_lists: same_file::file_lists(connection, &title.id)?,
-        in_client: job::in_client(connection, &title.id)?,
+        in_client: (job::in_client(connection, &title.id)?.into_iter())
+            .map(PlacedFrom::in_client)
+            .collect(),
         orders,
     })
 }

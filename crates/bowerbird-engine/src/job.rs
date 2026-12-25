@@ -30,7 +30,6 @@ use serde::{Deserialize, Serialize};
 use crate::decide::{self, Holder};
 use crate::pacing::{Asks, PastJob};
 use crate::refusal::{self, NewRefusal};
-use crate::same_file::PlacedFrom;
 use crate::task::Owed;
 
 pub const TABLES: Tables = Tables {
@@ -2085,7 +2084,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
 pub(crate) fn in_client(
     connection: &Connection,
     title_id: &TitleId,
-) -> Result<Vec<PlacedFrom>, StoreError> {
+) -> Result<Vec<(ClientDownloadId, Release)>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, body FROM job WHERE title_id = ?1
              AND (json_extract(body, '$.seeding_since') IS NOT NULL
@@ -2115,13 +2114,7 @@ pub(crate) fn in_client(
                 .map(|out| out.client_download_id)
         };
         if let Some(download) = own.or_else(out) {
-            releases.push(PlacedFrom {
-                info_hash: (release.info_hash).or_else(|| download.as_str().parse().ok()),
-                name: release.name,
-                indexer_id: Some(release.indexer_id),
-                site_id: release.site_id,
-                bytes: release.bytes,
-            });
+            releases.push((download, release));
         }
     }
     Ok(releases)
@@ -3771,10 +3764,14 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            let hashes: Vec<Option<&str>> = (releases.iter())
-                .map(|from| from.info_hash.as_ref().map(InfoHash::as_str))
+            let hashes: Vec<Option<InfoHash>> = (releases.into_iter())
+                .map(|kept| crate::same_file::PlacedFrom::in_client(kept).info_hash)
                 .collect();
-            let known: &[Option<&str>] = if expected { &[Some(hash)] } else { &[] };
+            let known: &[Option<InfoHash>] = if expected {
+                &[Some(hash.parse().unwrap())]
+            } else {
+                &[]
+            };
             assert_eq!(hashes, known, "{case}");
         }
     }

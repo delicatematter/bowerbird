@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 
 use bowerbird_core::id::{IndexerId, PartId, ReleaseId, TitleId};
-use bowerbird_core::plugin::{DownloadFile, FailingCause, FetchedLink, IndexerProtocol};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadFile, FailingCause, FetchedLink, IndexerProtocol,
+};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     ErrorKind, HdrFrom, InfoHash, Languages, ParsedRelease, Part, PartState, Quality, Release,
@@ -37,6 +39,17 @@ impl PlacedFrom {
             info_hash: file.info_hash.clone(),
             bytes: file.release_bytes,
         })
+    }
+
+    /// `release`, whose Download the client has as `id`: a torrent client's id is the hash.
+    pub(crate) fn in_client((id, release): (ClientDownloadId, Release)) -> Self {
+        Self {
+            info_hash: (release.info_hash).or_else(|| id.as_str().parse().ok()),
+            name: release.name,
+            indexer_id: Some(release.indexer_id),
+            site_id: release.site_id,
+            bytes: release.bytes,
+        }
     }
 
     /// The very torrent: by hash, or by its Tracker's id for it. By its Tracker's name for it
