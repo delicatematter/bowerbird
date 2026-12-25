@@ -6,7 +6,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: [site/**, docs/library.png, ui/public/**, README.md, .github/site-build.sh, .github/site-test.sh, .github/workflows/pages.yml]
+    paths: [site/**, docs/previews/**, ui/public/**, README.md, .github/site-build.sh, .github/site-test.sh, .github/workflows/pages.yml]
   schedule: # the star count
     - cron: "37 6 * * *"
   workflow_dispatch:
@@ -44,9 +44,6 @@ jobs:
       - name: the page installs as the README does
         run: .github/site-test.sh
 
-      - name: add the screenshot, once there is one
-        run: if [ -f docs/library.png ]; then cp docs/library.png site/; fi
-
       # base_url is the custom domain once one is set in Settings > Pages.
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         id: pages
@@ -61,7 +58,7 @@ jobs:
           .github/site-build.sh "$SITE_URL" "$stars" > "$RUNNER_TEMP/index.html"
           cp "$RUNNER_TEMP/index.html" site/index.html
 
-      # Follows the links in site/ to ui/public.
+      # Follows the links in site/ to ui/public and docs/previews.
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
