@@ -293,6 +293,7 @@ impl Subject {
             left_out: &self.inputs.left_out,
             same_named: &self.inputs.same_named,
             file_lists: &self.inputs.file_lists,
+            in_client: &self.inputs.in_client,
         }
     }
 
@@ -1633,6 +1634,7 @@ impl Engine {
         };
         let inputs = DecideInputs {
             file_lists: crate::same_file::FileLists::new(),
+            in_client: Vec::new(),
             on_disk: HashMap::new(),
             incomplete: HashMap::new(),
             sharing: HashMap::new(),

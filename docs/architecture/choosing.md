@@ -153,7 +153,7 @@ A Want added after release chooses at once, since its publish time is long past.
 | A PROPER or REPACK is never a reason to download again | it changes no Level and no target |
 | Nothing collected is kept past the choice. At most 100 Releases per Part are kept, the best by Decide's rank | a choice needs few, and a Feed that floods one Title must not grow the store |
 | A Profile change while collecting judges the collected Releases again and takes the best at once. It does not search. A Feed's Job not yet judged does the same | a change is an ask, and an ask ends the wait. It costs no Tracker call. What the old Profile turned down was never collected, so if nothing fits, the Job fails and the Part, missing again, is searched at once |
-| A season pack is judged per episode. It is taken when one of its seasons has at least two episodes it fills or betters, and it replaces only those | a full season wins for a missing season, not for one missing episode. An episode already good enough is not downloaded again |
+| A season pack is judged per episode. It is taken when one of its seasons has at least two episodes it fills or betters, and it replaces only those. One whose download the client still has is also taken for a single missing episode | a full season wins for a missing season, not for one missing episode. An episode already good enough is not downloaded again |
 
 ### Running times
 **Chose:** the running time comes from the metadata source, a film's and each episode's. A season pack's is the sum of its episodes. When unknown, a film counts as 120 minutes and an episode as 45, and the reason says it was assumed. A Release ruled out for its episodes is measured over the episodes it names, with nothing assumed.

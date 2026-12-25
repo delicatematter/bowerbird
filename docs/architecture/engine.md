@@ -108,7 +108,7 @@ A multi-episode file is one media file row per Part. It is deleted only when no 
 **Revisit if:** a partly skipped season is often offered only as a pack, or the media file key (Media path, path, Part) gets in a rescan's way.
 
 ### A full season wins, but never for one missing episode
-**Chose:** a season pack is taken only when it fills or betters at least two episodes of a season. It takes every missing episode, and of those with a file only the ones it betters.
+**Chose:** a season pack is taken only when it fills or betters at least two episodes of a season, or when the client still has its finished download and one episode is missing: that one costs no download. It takes every missing episode, and of those with a file only the ones it betters.
 
 | The episode's own Job | What the pack does |
 |---|---|
