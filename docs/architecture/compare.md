@@ -33,16 +33,18 @@ The poller fills the store: their history, and one search for some of their grab
 **Chose:** `compare_from` holds one time per source, set once by the first poll that finds all of these:
 - an Import has read the source whole (`compare_cutoff_read`)
 - a Feed was read
-- no `media_path.scan` or `title.search_missing` Task waits or runs (`Engine::follows_releases`).
+- no `media_path.scan` Task waits or runs (`Engine::follows_releases`).
 
 A grab before it is no row and is not searched for. A film or episode whose only grabs are from before has no row either, whatever Bowerbird chose. A source with no time yet has no row at all.
+
+A grab of a Part whose first search still waits is no row until that search has run. `first_searches` reads it from the Part's `title.search_missing` Task and `last_search_result`, so nothing more is stored.
 **Over:** when its history was first read; a mark on each record or Title; working the time out from the Event log at each call.
 **Because:** the history is read before the first Import has run, so weeks of grabs read Not wanted or Not seen, though Bowerbird was not there or did not know the Title. `compare_list` checks the time as it reads, so the records an older build kept need no change. The costs:
 - A store from before this begins at the first such poll after the update, so its older rows go.
 - With no Tracker whose Feed is read, Compare stays empty.
-- A large first search of what is missing, one a minute, holds Compare back until it ends.
+- While first searches run, one a minute, a Part they grabbed has no row, even one Bowerbird already chose from a Feed.
 
-**Revisit if:** that search keeps Compare empty for days.
+**Revisit if:** the scans of a first Import keep Compare empty for days.
 
 ### The last read is stored
 **Chose:** each poll that answers writes its time to `compare_last_read`, in the transaction that moves `compare_read`. `compare_list` serves both, and `late` once the last read is over two polls old.

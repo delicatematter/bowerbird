@@ -1373,6 +1373,35 @@ pub(crate) fn waiting_tasks(
     decoded(statement.query_map(params![run.as_str(), kind], pair)?)
 }
 
+/// Those Parts of `title_ids` whose first search still waits or runs: a `title.search_missing`
+/// is to search them, and no search of them was answered before. One queued for a new Tracker or
+/// a missed stretch of a Feed is no first search.
+pub fn first_searches(
+    connection: &Connection,
+    title_ids: &BTreeSet<&TitleId>,
+) -> Result<HashSet<PartId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM task
+         WHERE json_extract(body, '$.change.title_id') IN (SELECT value FROM json_each(?1))
+             AND json_extract(body, '$.state') IN ('queued', 'running')
+             AND json_extract(body, '$.change.kind') = ?2",
+    )?;
+    let title_ids = serde_json::to_string(title_ids)?;
+    let tasks = decoded(statement.query_map((title_ids, TITLE_SEARCH_MISSING), pair)?)?;
+    let mut waiting = HashSet::new();
+    for task in tasks {
+        let Some(title_id) = &task.change.title_id else {
+            continue;
+        };
+        let searched: HashSet<PartId> = (last_search::of_title(connection, title_id)?.into_iter())
+            .flat_map(|search| search.part_ids)
+            .collect();
+        let part_ids = task.owed.into_iter().flat_map(|owed| owed.part_ids);
+        waiting.extend(part_ids.filter(|id| !searched.contains(id)));
+    }
+    Ok(waiting)
+}
+
 /// Cancels every queued Task of `kind`; a running one is not queued again.
 pub(crate) fn cancel_kind(
     connection: &Connection,
@@ -1498,20 +1527,14 @@ impl Engine {
         self.inner.task_clock.now()
     }
 
-    /// Whether Bowerbird follows new Releases with nothing of a first Import left to do: a Feed
-    /// was read, and no scan and no search of what is missing waits or runs.
+    /// Whether Bowerbird follows new Releases and knows what it holds: a Feed was read, and no
+    /// scan waits or runs. The searches a first read queues are per Part: [`first_searches`].
     pub fn follows_releases(&self, connection: &Connection) -> Result<bool, StoreError> {
         let feeds = feed::all(connection)?;
         if feeds.iter().all(|feed| feed.row.succeeded_at.is_none()) {
             return Ok(false);
         }
-        let kinds = self.kinds();
-        for kind in [MEDIA_PATH_SCAN, TITLE_SEARCH_MISSING] {
-            if !waiting_tasks(connection, &kinds, kind)?.is_empty() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        Ok(waiting_tasks(connection, &self.kinds(), MEDIA_PATH_SCAN)?.is_empty())
     }
 
     /// Queues each change its kind's handler plans, or with `plan` only plans it; a refused

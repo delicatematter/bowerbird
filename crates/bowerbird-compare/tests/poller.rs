@@ -550,7 +550,8 @@ async fn a_source_with_no_last_read_is_read_back_and_a_kept_record_gains_its_siz
 }
 
 /// Right after setup: their grabs from before Bowerbird could judge them are no rows. A source is
-/// compared once its import is in, a Feed was read and no Task of that import is left.
+/// compared once its import is in, a Feed was read and no scan is left. A search of what is
+/// missing holds back only its own Parts (`compare_list`).
 #[tokio::test]
 async fn compare_begins_once_the_import_is_in_and_a_feed_is_read() {
     let stand_in = StandIn::default();
@@ -568,7 +569,7 @@ async fn compare_begins_once_the_import_is_in_and_a_feed_is_read() {
             true,
             true,
             Some(search),
-            false,
+            true,
         ),
         ("a scan waits", true, true, Some(scan), false),
         ("all done", true, true, None, true),
