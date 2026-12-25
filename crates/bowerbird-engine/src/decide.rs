@@ -206,7 +206,7 @@ pub(crate) struct Wanted<'a> {
     /// The newest live media file of each `available` Part.
     pub on_disk: &'a HashMap<PartId, Held>,
     /// A Part's file that is incomplete, so not in `on_disk`: shown in the comparison as
-    /// `held_incomplete`, never judged.
+    /// `held_incomplete`, never judged but for whether the Release is its own (5.8).
     pub incomplete: &'a HashMap<PartId, Held>,
     /// For a Part in `on_disk` whose file is multi-episode, the other Parts it holds.
     pub sharing: &'a HashMap<PartId, Vec<PartId>>,
@@ -885,7 +885,7 @@ pub(crate) fn judge_offered(
         kind: wanted.title.kind,
     };
     if full_season {
-        let pack = PackParts::of(wanted, &held);
+        let pack = PackParts::of(wanted, &held, &same);
         let in_client = wanted.in_client.iter().any(|from| from.is(&release));
         let (outcome, why, ruled_out, taking, compared) =
             pack.judge(profile, wanted, (&held, &same), offered, in_client);
@@ -943,7 +943,7 @@ struct PackParts {
 }
 
 impl PackParts {
-    fn of(wanted: &Wanted<'_>, held: &[PartId]) -> Self {
+    fn of(wanted: &Wanted<'_>, held: &[PartId], same: &SameParts) -> Self {
         let mut pack = Self {
             missing: Vec::new(),
             with_file: Vec::new(),
@@ -955,8 +955,9 @@ impl PackParts {
             }
             if part.state == PartState::Skipped {
                 pack.outside.push(part.id.clone());
-            } else if wanted.on_disk.contains_key(&part.id) {
-                // A file too short is not in `on_disk`: no copy to better, so it reads missing.
+            } else if wanted.on_disk.contains_key(&part.id) || same.of(&part.id).is_some() {
+                // A file too short is not in `on_disk`: no copy to better, so it reads missing
+                // unless it is the pack's own.
                 pack.with_file.push(part.id.clone());
             } else {
                 pack.missing.push(part.id.clone());
@@ -1169,7 +1170,8 @@ fn upgrades(
     Ok(grouped(wanted, compared))
 }
 
-/// The Part's file against `offered`: `None` when it has none, `Err` when not bettered.
+/// The Part's file against `offered`: `None` when it has none, `Err` when not bettered, or when
+/// an incomplete file is `offered`'s own.
 fn upgrade(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
@@ -1178,7 +1180,12 @@ fn upgrade(
     offered: Offered<'_>,
 ) -> Result<Option<Comparison>, Box<Comparison>> {
     let Some(on_disk) = wanted.on_disk.get(part_id) else {
-        return Ok(incomplete(profile, wanted, part_id, offered));
+        return match incomplete(profile, wanted, part_id, offered) {
+            Some(comparison) if same.of(part_id).is_some() => {
+                Err(Box::new(comparison.with_reason(ComparisonReason::SameFile)))
+            }
+            comparison => Ok(comparison),
+        };
     };
     let mut comparison = betters(profile, (on_disk, wanted.languages), offered);
     comparison.parts = runs(wanted, std::slice::from_ref(part_id));
@@ -1755,7 +1762,7 @@ mod tests {
         run_season_with(
             profile,
             episodes,
-            on_disk,
+            (on_disk, &HashMap::new()),
             (sharing, &FileLists::new(), &[]),
             names,
         )
@@ -1771,7 +1778,7 @@ mod tests {
         run_season_with(
             profile,
             episodes,
-            on_disk,
+            (on_disk, &HashMap::new()),
             (&HashMap::new(), file_lists, &[]),
             &[name],
         )
@@ -1780,7 +1787,7 @@ mod tests {
     fn run_season_with(
         profile: &CompiledProfile,
         episodes: i64,
-        on_disk: &HashMap<PartId, Held>,
+        (on_disk, incomplete): (&HashMap<PartId, Held>, &HashMap<PartId, Held>),
         (sharing, file_lists, in_client): (
             &HashMap<PartId, Vec<PartId>>,
             &FileLists,
@@ -1815,7 +1822,7 @@ mod tests {
             pack_for: None,
             parts: &parts,
             on_disk,
-            incomplete: &HashMap::new(),
+            incomplete,
             sharing,
             refused: &HashMap::new(),
             running: &HashMap::new(),
@@ -2332,8 +2339,8 @@ mod tests {
         }
     }
 
-    /// A pack in the client is placed from for any missing episode (4.5), and never only to
-    /// better one.
+    /// A pack in the client is placed from for any missing episode (4.5), never only to better
+    /// one, and never for one whose damaged file is its own (5.8).
     #[test]
     fn a_pack_in_the_client_is_taken_for_any_missing_episode() {
         const PACK: &str = "Show.S04.1080p.WEB-DL-B";
@@ -2354,29 +2361,65 @@ mod tests {
         };
         let one = |tag: &str| (part_id(9), file(&format!("Show.S04E01.{tag}.WEB-DL-B")));
         let two = |tag: &str| (part_id(10), file(&format!("Show.S04E02.{tag}.WEB-DL-B")));
+        let damaged = |from: &str| {
+            let (part, file) = two("1080p");
+            let placed_from = Some(placed_from(release(from)));
+            HashMap::from([(
+                part,
+                Held {
+                    placed_from,
+                    ..file
+                },
+            )])
+        };
+        let (own, others) = (damaged(PACK), damaged("Show.S04E02.1080p.WEB-DL-A"));
+        let whole = HashMap::new();
         let last_missing = HashMap::from([one("1080p")]);
         let one_to_better = HashMap::from([one("1080p"), two("720p")]);
         let held = from(PACK);
-        let cases: [(&str, _, &[PlacedFrom], bool); 3] = [
-            ("in the client", &last_missing, &held, true),
-            ("not in the client", &last_missing, &[], false),
-            ("one to better, none missing", &one_to_better, &held, false),
+        let (one_missing, not_better) = (Some(RuledOut::OneMissing), Some(RuledOut::NotUpgrade));
+        let cases: [(&str, _, _, &[PlacedFrom], _); 6] = [
+            ("in the client", &last_missing, &whole, &held, None),
+            ("not in the client", &last_missing, &whole, &[], one_missing),
+            ("none missing", &one_to_better, &whole, &held, one_missing),
+            (
+                "its own file damaged",
+                &last_missing,
+                &own,
+                &held,
+                not_better,
+            ),
+            (
+                "its own, not in the client",
+                &last_missing,
+                &own,
+                &[],
+                one_missing,
+            ),
+            ("another's damaged", &last_missing, &others, &held, None),
         ];
-        for (case, on_disk, in_client, taken) in cases {
+        for (case, on_disk, incomplete, in_client, ruled_out) in cases {
             let (judged, best) = run_season_with(
                 &by_resolution(),
                 2,
-                on_disk,
+                (on_disk, incomplete),
                 (&HashMap::new(), &FileLists::new(), in_client),
                 &[PACK],
             );
-            assert_eq!(best.is_some(), taken, "{case}: {judged:?}");
-            if taken {
+            assert_eq!(judged[0].ruled_out, ruled_out, "{case}: {judged:?}");
+            if best.is_some() {
                 assert_eq!(judged[0].held, [part_id(10)], "{case}");
-            } else {
-                assert_eq!(judged[0].ruled_out, Some(RuledOut::OneMissing), "{case}");
             }
         }
+
+        let (judged, _) = run_season_with(
+            &by_resolution(),
+            2,
+            (&HashMap::new(), &own),
+            (&HashMap::new(), &FileLists::new(), &held),
+            &[PACK],
+        );
+        assert_eq!(judged[0].held, [part_id(9)], "one missing, one damaged");
 
         let in_client = from(FIVE_SEASONS);
         let two_seasons = [(7, 9), (9, 9)];

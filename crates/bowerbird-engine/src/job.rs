@@ -2132,7 +2132,7 @@ pub(crate) fn placed_from(
     for row in rows {
         let (id, body) = row?;
         let file: MediaFile = record::decode("media_file", &id, &body)?;
-        if PlacedFrom::of(&file).is_some_and(|from| from.is(release)) {
+        if PlacedFrom::of_path(&file).is_some_and(|from| from.is(release)) {
             placed.insert(file.part_id);
         }
     }

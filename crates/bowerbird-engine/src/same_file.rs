@@ -41,6 +41,20 @@ impl PlacedFrom {
         })
     }
 
+    /// As [`Self::of`], or the Release of the file that was at its path before its size changed.
+    pub(crate) fn of_path(file: &MediaFile) -> Option<Self> {
+        Self::of(file).or_else(|| {
+            let before = file.placed_before.clone()?;
+            Some(Self {
+                name: before.release_name,
+                indexer_id: before.indexer_id,
+                site_id: before.site_id,
+                info_hash: before.info_hash,
+                bytes: before.release_bytes,
+            })
+        })
+    }
+
     /// `release`, whose Download the client has as `id`: a torrent client's id is the hash.
     pub(crate) fn in_client((id, release): (ClientDownloadId, Release)) -> Self {
         Self {
@@ -170,14 +184,27 @@ pub(crate) fn parts(
     };
     let found = (held.iter())
         .filter_map(|part_id| {
-            let file = wanted.on_disk.get(part_id)?;
-            Some((part_id.clone(), held_as(file)?))
+            let same = match wanted.on_disk.get(part_id) {
+                Some(file) => held_as(file)?,
+                None => damaged(wanted, part_id, release).then_some(HeldAs::Kept)?,
+            };
+            Some((part_id.clone(), same))
         })
         .collect();
     SameParts {
         found,
         held: held.len(),
     }
+}
+
+/// Whether the episode's file is incomplete and came from `release`, whose Download the client
+/// still has: it is not placed from it again (5.8). A film's is.
+fn damaged(wanted: &Wanted<'_>, part_id: &PartId, release: &Release) -> bool {
+    wanted.title.kind.is_show()
+        && (wanted.in_client.iter()).any(|from| from.is(release))
+        && (wanted.incomplete.get(part_id))
+            .and_then(|file| file.placed_from.as_ref())
+            .is_some_and(|from| from.is(release))
 }
 
 /// Trackers write dots, spaces and case their own way.

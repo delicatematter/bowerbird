@@ -49,8 +49,9 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<MediaP
 }
 
 /// The poll is 30 seconds; the scan comes at the change, and only of the added path.
-/// In Shadow too: a scan writes nothing to the library (BEHAVIORS.md 8.2).
-#[tokio::test(start_paused = true)]
+/// In Shadow too: a scan writes nothing to the library (BEHAVIORS.md 8.2). The clock is real,
+/// since a paused one can pass `wait` while the scan reads the disk.
+#[tokio::test]
 async fn a_media_path_added_is_scanned_at_once() {
     for mode in [Mode::Active, Mode::Shadow] {
         let mut world = World::new();
@@ -64,23 +65,19 @@ async fn a_media_path_added_is_scanned_at_once() {
     }
 }
 
-/// The Media path whose scan ends next.
+/// The Media path whose scan ends next. With no timeout: a paused clock can pass one while the
+/// scan reads the disk.
 #[allow(clippy::unwrap_used, reason = "test helper")]
 async fn next_scanned(nudges: &mut broadcast::Receiver<Nudge>) -> String {
-    let next = async {
-        loop {
-            if let Nudge::Scan {
-                media_path_id,
-                running: false,
-            } = nudges.recv().await.unwrap()
-            {
-                return media_path_id.to_string();
-            }
+    loop {
+        if let Nudge::Scan {
+            media_path_id,
+            running: false,
+        } = nudges.recv().await.unwrap()
+        {
+            return media_path_id.to_string();
         }
-    };
-    tokio::time::timeout(Duration::from_secs(10), next)
-        .await
-        .unwrap()
+    }
 }
 
 /// `library` with `change` made to it.

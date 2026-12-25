@@ -904,6 +904,7 @@ pub fn replace_in_place(
             site_id: None,
             torrent_name: None,
             release_bytes: None,
+            placed_before: PlacedBefore::of(&old),
             recognized: None,
             grabbed_at: None,
             category_language: None,
@@ -1877,6 +1878,12 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub release_bytes: Option<u64>,
+    /// The Release a Job placed the file from that was at this path before a scan found another
+    /// size there. None for a file that never changed, and for one that changed before this was
+    /// kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub placed_before: Option<PlacedBefore>,
     /// The Release a file with no `release_name` was recognized as.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recognized: Option<Recognized>,
@@ -1900,6 +1907,36 @@ text_enum! {
         Size = "size",
         /// The torrent's file list holds a video exactly as long as the file.
         FileList = "file_list",
+    }
+}
+
+/// What tells a Release again, of a file a Job placed ([`MediaFile::placed_before`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PlacedBefore {
+    pub release_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indexer_id: Option<IndexerId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info_hash: Option<InfoHash>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_bytes: Option<u64>,
+}
+
+impl PlacedBefore {
+    /// `file`'s own Release, else the one it kept of the file before it.
+    fn of(file: &MediaFile) -> Option<Self> {
+        let Some(release_name) = file.release_name.clone() else {
+            return file.placed_before.clone();
+        };
+        Some(Self {
+            release_name,
+            indexer_id: file.indexer_id.clone(),
+            site_id: file.site_id.clone(),
+            info_hash: file.info_hash.clone(),
+            release_bytes: file.release_bytes,
+        })
     }
 }
 
@@ -2095,6 +2132,7 @@ fn record_with(
             .filter(|name| placed_from.is_some_and(|release| release.name != *name))
             .map(str::to_owned),
         release_bytes: placed_from.and_then(|release| release.bytes),
+        placed_before: None,
         recognized: None,
         grabbed_at: origin.and_then(|origin| origin.grabbed_at.map(str::to_owned)),
         category_language: placed_from.and_then(|release| release.category_language),
@@ -2135,6 +2173,7 @@ pub fn unrecorded(file: &NewMediaFile, read: &Result<Option<Container>, ReadFail
         site_id: None,
         torrent_name: None,
         release_bytes: None,
+        placed_before: None,
         recognized: None,
         grabbed_at: None,
         category_language: None,

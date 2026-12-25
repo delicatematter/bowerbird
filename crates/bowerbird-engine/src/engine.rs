@@ -10487,7 +10487,10 @@ pub(crate) fn decide_inputs_at(
         // leaves its Part missing, so any state counts.
         if media_file::part_incomplete(connection, &part.id)? {
             let others = media_file::sharing(connection, &file)?;
-            let held = held_file(&file, &part.id, &others, kind, &running);
+            let held = Held {
+                placed_from: PlacedFrom::of_path(&file),
+                ..held_file(&file, &part.id, &others, kind, &running)
+            };
             incomplete.insert(part.id.clone(), held);
             continue;
         }
