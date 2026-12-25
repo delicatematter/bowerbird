@@ -48,7 +48,7 @@ import { FileCopies } from "../file-copies";
 import { liveFindings } from "../library-filter";
 import { GridRow } from "../table-row";
 import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { DOING_LABEL, HDR_SHORT, doctorWords, RUNNING_LABEL, YOUR_FILES, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, shownError } from "../words";
+import { DOING_LABEL, HDR_SHORT, doctorWords, RUNNING_LABEL, YOUR_FILES, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, taskRefusalWords } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -223,7 +223,7 @@ type RowWord = { word: string; why: string | null };
  * one Task by its state, `Unlock queued`; none once all are done.
  */
 function taskSaid(counts: TitleTasks, running: Task[]): RowWord | undefined {
-  if (counts.failed > 0) return { word: TASK_WORDS.failed, why: shownError(counts.reason) ?? null };
+  if (counts.failed > 0) return { word: TASK_WORDS.failed, why: counts.reason ? taskRefusalWords(counts.reason) : null };
   if (counts.done >= counts.tasks) return undefined;
   const what = counts.next ? changeWords(counts.next) : undefined;
   const done = `${counts.done} / ${counts.tasks}`;
@@ -559,7 +559,7 @@ function Board(props: {
             const why = new Map<TitleId, string>();
             answer.items.forEach((item, i) => {
               const id = titles[i];
-              if (item.refused && id) why.set(id, why.has(id) ? `${why.get(id)}; ${item.refused}` : item.refused);
+              if (item.refused && id) why.set(id, [why.get(id), taskRefusalWords(item.refused)].filter(Boolean).join("; "));
             });
             setMarks(left);
             setRefused(new Map([...why].map(([id, text]) => [id, { why: text, mark: JSON.stringify(left[id] ?? {}) }])));
@@ -953,7 +953,10 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
   };
   const refused = (i: number) => planned?.[i]?.refused;
   const searched = asked.filter((_, i) => planned && !refused(i));
-  const left = asked.flatMap((row, i): [ListedTitle, string][] => (refused(i) ? [[row, refused(i) ?? ""]] : []));
+  const left = asked.flatMap((row, i): [ListedTitle, string][] => {
+    const why = refused(i);
+    return why ? [[row, taskRefusalWords(why)]] : [];
+  });
   return (
     <Modal label="Search" className="organizer-dialog" busy={busy || (!planned && !error)} onClose={onClose}>
       <h2>Search</h2>
@@ -1043,7 +1046,7 @@ function Group({ head, lines }: { head: string; lines: [ListedTitle, string, (st
               {row.title.year != null && <span className="organizer-dim"> {row.title.year}</span>}
             </span>
             <span>{line}</span>
-            {refused && <span className="apply-refused">{refused}</span>}
+            {refused && <span className="apply-refused">{taskRefusalWords(refused)}</span>}
           </li>
         ))}
       </ul>

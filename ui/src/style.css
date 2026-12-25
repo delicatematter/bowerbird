@@ -5876,7 +5876,7 @@ li.skipped .setup-step-word {
   }
 
   /* One place for every dialog's buttons: the screen's foot. */
-  .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog, .title-preview, .delete-dialog) > .actions {
+  .dialog[aria-modal] > .actions {
     margin-top: auto;
   }
 
