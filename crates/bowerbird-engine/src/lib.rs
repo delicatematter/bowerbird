@@ -67,5 +67,5 @@ pub use release_rank::RankedRelease;
 pub use schedule_settings::ScheduleSettings;
 pub use scoring_settings::{ScoringSettings, scoring_of};
 pub use storage_settings::StorageSettings;
-pub use task::{OWN, Task, TaskAdded, TaskChange, TaskListOutput, TaskState};
+pub use task::{OWN, Task, TaskAdded, TaskChange, TaskListInput, TaskListOutput, TaskState};
 pub use tuning::{Estimate, Replacement, Tuning, TuningWork};

@@ -4362,7 +4362,7 @@ export type TaskChange = {
 /** A `task_` id. */
 export type TaskId = string;
 
-/** How far the Tasks that run or may start now are. */
+/** The Tasks that run and those just ended. A queued one is not counted. */
 export type TaskProgress = {
   ended: number;
   /** With `ended`. */
@@ -6245,7 +6245,7 @@ export type TaskListOutput = {
   items: Task[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
-  /** Null while nothing runs or could: every queued one waits for its `not_before`. */
+  /** Null while nothing runs. */
   progress: TaskProgress | null;
   queued: number;
   /** Every running one, also when not on this page. */
@@ -7416,6 +7416,8 @@ export type TaskCancelInput = {
 };
 
 export type TaskListInput = {
+  /** Only the Tasks `progress` counts: those running and those just ended. */
+  in_progress?: boolean;
   /** The page's size. */
   limit?: number;
   /** The previous page's `next_offset`. */

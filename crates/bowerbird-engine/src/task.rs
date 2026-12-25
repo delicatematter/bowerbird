@@ -1577,18 +1577,13 @@ impl Engine {
     }
 
     /// The newest run's Tasks, a page of them: running, then queued, then ended, last queued first;
-    /// with its counts, and with `titles` each Title's.
-    pub async fn list_tasks(
-        &self,
-        offset: Offset,
-        limit: Limit,
-        titles: bool,
-    ) -> Result<TaskListOutput, OperationError> {
+    /// with its counts.
+    pub async fn list_tasks(&self, input: TaskListInput) -> Result<TaskListOutput, OperationError> {
         let (kinds, now) = (self.kinds(), self.now());
         Ok(self
             .inner
             .store
-            .read(move |c| list(c, &kinds, offset, limit, titles, now))
+            .read(move |c| list(c, &kinds, &input, now))
             .await?)
     }
 
@@ -1821,11 +1816,10 @@ impl Engine {
 fn list(
     connection: &Connection,
     kinds: &Kinds,
-    offset: Offset,
-    limit: Limit,
-    titles: bool,
+    input: &TaskListInput,
     now: i64,
 ) -> Result<TaskListOutput, StoreError> {
+    let (offset, limit) = (input.offset, input.limit);
     let Some((run, _)) = newest_run(connection, kinds)? else {
         return Ok(TaskListOutput {
             queued: 0,
@@ -1878,6 +1872,9 @@ fn list(
             not_before: task.not_before,
         })
     };
+    let ended = done + failed + canceled;
+    let ended_shown = ended_shown(connection, kinds, &run, now)?;
+    let progress = progress(connection, kinds, &run, (running, ended), &ended_shown, now)?;
     // Running, then queued oldest first, then ended last queued first; each part an index walk.
     let running_records = in_state(connection, kinds, &run, TaskState::Running, i64::MAX)?;
     let (from, mut left) = (offset.get() as usize, limit.get() as usize);
@@ -1887,29 +1884,32 @@ fn list(
     left -= records.len();
     let from = from.saturating_sub(running_records.len());
     let queued_count = usize::try_from(queued).unwrap_or_default();
-    let parts = [
-        ("= 'queued'", "id", from),
-        (
-            "NOT IN ('queued', 'running')",
-            "id DESC",
-            from.saturating_sub(queued_count),
-        ),
-    ];
-    for (state, order, from) in parts {
+    let parts = if !input.in_progress {
+        vec![
+            ("json_extract(body, '$.state') = 'queued'", "id", from),
+            (ENDED, "id DESC", from.saturating_sub(queued_count)),
+        ]
+    } else if progress.is_some() {
+        vec![(ended_shown.as_str(), "id DESC", from)]
+    } else {
+        Vec::new()
+    };
+    for (shown, order, from) in parts {
         if left == 0 {
             break;
         }
         let mut statement = connection.prepare(&format!(
-            "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.state') {state}
-                 AND {} ORDER BY {order} LIMIT ?2 OFFSET ?3",
-            handled(4)
+            "SELECT id, body FROM task WHERE run = ?1 AND {shown}
+                 AND {} ORDER BY {order} LIMIT ?4 OFFSET ?5",
+            handled(3)
         ))?;
         let (left_sql, from_sql) = (i64::try_from(left), i64::try_from(from));
         let page = params![
             run.as_str(),
+            date::timestamp(now),
+            kinds.handled,
             left_sql.unwrap_or(i64::MAX),
-            from_sql.unwrap_or(i64::MAX),
-            kinds.handled
+            from_sql.unwrap_or(i64::MAX)
         ];
         let part = decoded(statement.query_map(page, pair)?)?;
         left -= part.len();
@@ -1921,7 +1921,7 @@ fn list(
     let items = (records.into_iter())
         .map(&served)
         .collect::<Result<_, _>>()?;
-    let titles = if titles {
+    let titles = if input.titles {
         let mut statement = connection.prepare(
             "SELECT title_id, tasks, done, failed, reason FROM task_title_counts WHERE run = ?1
              AND tasks > 0 ORDER BY title_id",
@@ -1945,9 +1945,11 @@ fn list(
     } else {
         Vec::new()
     };
-    let ended = done + failed + canceled;
-    let progress = progress(connection, kinds, &run, (queued, running, ended), now)?;
-    let total = queued + running + ended;
+    let total = if input.in_progress {
+        progress.as_ref().map_or(0, |progress| progress.total)
+    } else {
+        count(queued + running + ended)
+    };
     Ok(TaskListOutput {
         queued: count(queued),
         running: running_tasks,
@@ -1956,58 +1958,74 @@ fn list(
         canceled: count(canceled),
         progress,
         titles,
-        page: Page::new(items, count(total), offset),
+        page: Page::new(items, total, offset),
     })
 }
 
-/// The run without what is put off past `now`. While something is, the run can stay open for
-/// weeks, so only what ended since the oldest Task now due came due counts as ended.
+const ENDED: &str = "json_extract(body, '$.state') NOT IN ('queued', 'running')";
+
+/// Which ended Tasks of the run (?1) show beside the running ones: every one, unless some Task is
+/// put off past `now` (?2). The run can then stay open for weeks, so only those that ended since
+/// the oldest Task now due came due.
+fn ended_shown(
+    connection: &Connection,
+    kinds: &Kinds,
+    run: &TaskId,
+    now: i64,
+) -> Result<String, StoreError> {
+    let handled = handled(3);
+    let put_off: bool = connection.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM task WHERE run = ?1
+                 AND json_extract(body, '$.state') = 'queued'
+                 AND json_extract(body, '$.not_before') > ?2 AND {handled})"
+        ),
+        params![run.as_str(), date::timestamp(now), kinds.handled],
+        |row| row.get(0),
+    )?;
+    if !put_off {
+        return Ok(ENDED.to_owned());
+    }
+    Ok(format!(
+        "{ENDED} AND coalesce(json_extract(body, '$.not_before'), '')
+                 <= json_extract(body, '$.ended_at')
+             AND json_extract(body, '$.ended_at') >= (
+                 SELECT min(max(json_extract(body, '$.queued_at'),
+                                coalesce(json_extract(body, '$.not_before'), '')))
+                 FROM task WHERE run = ?1
+                     AND json_extract(body, '$.state') IN ('queued', 'running')
+                     AND coalesce(json_extract(body, '$.not_before'), '') <= ?2
+                     AND {handled})"
+    ))
+}
+
+/// The running Tasks and the ended ones shown beside them; none while nothing runs.
 fn progress(
     connection: &Connection,
     kinds: &Kinds,
     run: &TaskId,
-    (queued, running, ended): (i64, i64, i64),
+    (running, ended): (i64, i64),
+    ended_shown: &str,
     now: i64,
 ) -> Result<Option<TaskProgress>, StoreError> {
-    let asked = params![run.as_str(), date::timestamp(now), kinds.handled];
-    let put_off: i64 = connection.query_row(
-        &format!(
-            "SELECT count(*) FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
-                 AND json_extract(body, '$.not_before') > ?2 AND {}",
-            handled(3)
-        ),
-        asked,
-        |row| row.get(0),
-    )?;
-    let due = queued + running - put_off;
-    if due == 0 {
+    if running == 0 {
         return Ok(None);
     }
-    let ended = if put_off == 0 {
+    let ended = if ended_shown == ENDED {
         ended
     } else {
         connection.query_row(
             &format!(
-                "SELECT count(*) FROM task WHERE run = ?1
-                     AND json_extract(body, '$.state') NOT IN ('queued', 'running') AND {handled}
-                     AND coalesce(json_extract(body, '$.not_before'), '')
-                         <= json_extract(body, '$.ended_at')
-                     AND json_extract(body, '$.ended_at') >= (
-                         SELECT min(max(json_extract(body, '$.queued_at'),
-                                        coalesce(json_extract(body, '$.not_before'), '')))
-                         FROM task WHERE run = ?1
-                             AND json_extract(body, '$.state') IN ('queued', 'running')
-                             AND coalesce(json_extract(body, '$.not_before'), '') <= ?2
-                             AND {handled})",
-                handled = handled(3)
+                "SELECT count(*) FROM task WHERE run = ?1 AND {ended_shown} AND {}",
+                handled(3)
             ),
-            asked,
+            params![run.as_str(), date::timestamp(now), kinds.handled],
             |row| row.get(0),
         )?
     };
     Ok(Some(TaskProgress {
         ended: count(ended),
-        total: count(ended + due),
+        total: count(ended + running),
     }))
 }
 
@@ -2077,6 +2095,9 @@ pub struct TaskListInput {
     /// Also each Title's counts.
     #[serde(default)]
     pub titles: bool,
+    /// Only the Tasks `progress` counts: those running and those just ended.
+    #[serde(default)]
+    pub in_progress: bool,
 }
 
 /// The newest run: the Tasks queued since none was waiting.
@@ -2088,7 +2109,7 @@ pub struct TaskListOutput {
     pub done: u32,
     pub failed: u32,
     pub canceled: u32,
-    /// Null while nothing runs or could: every queued one waits for its `not_before`.
+    /// Null while nothing runs.
     pub progress: Option<TaskProgress>,
     /// With `titles`; else empty.
     pub titles: Vec<TitleTasks>,
@@ -2097,7 +2118,7 @@ pub struct TaskListOutput {
     pub page: Page<Task>,
 }
 
-/// How far the Tasks that run or may start now are.
+/// The Tasks that run and those just ended. A queued one is not counted.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TaskProgress {
     pub ended: u32,
@@ -2121,9 +2142,7 @@ impl Operation for TaskList {
         _: CallContext,
         input: TaskListInput,
     ) -> Result<TaskListOutput, OperationError> {
-        self.engine
-            .list_tasks(input.offset, input.limit, input.titles)
-            .await
+        self.engine.list_tasks(input).await
     }
 }
 
@@ -2233,15 +2252,14 @@ mod tests {
                     scanning: Vec::new(),
                 };
                 queue(c, &kinds, &tasks)?;
-                let one = Limit::try_from(1).unwrap();
+                let one = one(false);
                 let mut most = 0;
                 for _ in 0..RUN {
                     let (next, took) = steps(c, |c| take_next(c, &kinds, 0));
                     let id = next?.map(|task| task.id).unwrap();
                     let (ended, ending) = steps(c, |c| end(c, &id, Ok(None)));
                     ended?;
-                    let (listed, counting) =
-                        steps(c, |c| list(c, &kinds, Offset::default(), one, false, 0));
+                    let (listed, counting) = steps(c, |c| list(c, &kinds, &one, 0));
                     listed?;
                     most = most.max(took).max(ending).max(counting);
                     assert!(most < 2_000, "{most} steps for one Task of {RUN}");
@@ -2253,10 +2271,19 @@ mod tests {
             .unwrap();
     }
 
-    /// Progress leaves out what is put off, and then counts as ended only what ended since the
-    /// oldest Task now due came due. With nothing put off it is the whole run's.
+    fn one(titles: bool) -> TaskListInput {
+        TaskListInput {
+            limit: Limit::try_from(1).unwrap(),
+            titles,
+            ..TaskListInput::default()
+        }
+    }
+
+    /// In progress are the running Tasks and those just ended: every one of the run, or, while a
+    /// Task is put off, those ended since the oldest Task now due came due. A queued one is never
+    /// there, due, held back by its Trackers or put off. With none running nothing is.
     #[tokio::test]
-    async fn progress_counts_only_the_tasks_that_can_run_now() {
+    async fn only_running_and_just_ended_tasks_are_in_progress() {
         let held = crate::moving::testing::held().await;
         let kinds = held.engine.kinds();
         let now = date::now_seconds();
@@ -2287,28 +2314,63 @@ mod tests {
                 };
                 let tasks = [None, Some(-1), Some(-2), Some(24)].map(&mut task);
                 queue(c, &kinds, &tasks)?;
-                let ended = |c: &mut Connection, task: &TaskRecord, hours: i64| {
+                let ids = tasks.each_ref().map(|task| task.id.clone());
+                let start = |c: &mut Connection, task: usize, now: i64| {
                     let taken = take_next(c, &kinds, now)?.unwrap();
-                    assert_eq!(taken.id, task.id);
-                    end(c, &task.id, Ok(None))?;
-                    let set =
-                        "UPDATE task SET body = json_set(body, '$.ended_at', ?2) WHERE id = ?1";
-                    c.execute(set, params![task.id.as_str(), at(hours)])?;
+                    assert_eq!(taken.id, ids[task]);
                     Ok::<_, StoreError>(())
                 };
-                let read = |c: &mut Connection, now: i64| {
-                    let one = Limit::try_from(1).unwrap();
-                    let listed = list(c, &kinds, Offset::default(), one, false, now)?;
-                    Ok::<_, StoreError>(listed.progress.map(|one| (one.ended, one.total)))
+                let ended = |c: &mut Connection, task: usize, hours: i64| {
+                    end(c, &ids[task], Ok(None))?;
+                    let set =
+                        "UPDATE task SET body = json_set(body, '$.ended_at', ?2) WHERE id = ?1";
+                    c.execute(set, params![ids[task].as_str(), at(hours)])?;
+                    Ok::<_, StoreError>(())
                 };
-                ended(c, &tasks[0], -70)?;
-                assert_eq!(read(c, now)?, Some((0, 2)), "ended before both came due");
-                ended(c, &tasks[1], 0)?;
-                assert_eq!(read(c, now)?, Some((1, 2)));
-                ended(c, &tasks[2], 0)?;
-                assert_eq!(read(c, now)?, None, "the last waits for tomorrow");
+                // The counts, and which Tasks are listed.
+                let read = |c: &mut Connection, now: i64| {
+                    let input = TaskListInput {
+                        in_progress: true,
+                        ..TaskListInput::default()
+                    };
+                    let listed = list(c, &kinds, &input, now)?;
+                    let counts = listed.progress.map(|one| (one.ended, one.total));
+                    let total = counts.map_or(0, |(_, total)| total);
+                    assert_eq!(listed.page.total, total, "the list is what is counted");
+                    let places: Vec<usize> = (listed.page.items.iter())
+                        .map(|task| ids.iter().position(|id| *id == task.id).unwrap())
+                        .collect();
+                    Ok::<_, StoreError>((counts, places))
+                };
+                assert_eq!(
+                    read(c, now)?,
+                    (None, vec![]),
+                    "three could start, none runs"
+                );
+                start(c, 0, now)?;
+                assert_eq!(read(c, now)?, (Some((0, 1)), vec![0]));
+                ended(c, 0, -70)?;
+                assert_eq!(read(c, now)?, (None, vec![]), "between two Tasks");
+                start(c, 1, now)?;
+                let first_left_out = (Some((0, 1)), vec![1]);
+                assert_eq!(read(c, now)?, first_left_out, "ended before both came due");
+                ended(c, 1, 0)?;
+                start(c, 2, now)?;
+                assert_eq!(read(c, now)?, (Some((1, 2)), vec![2, 1]));
+
+                // Its Trackers hold it back: queued again until they answer.
+                let held_back = "UPDATE task SET body = json_set(body, '$.waits',
+                    json_object('why', 'rate_limited', 'until', ?2)) WHERE id = ?1";
+                c.execute(held_back, params![ids[2].as_str(), at(1)])?;
+                assert_eq!(end(c, &ids[2], Ok(None))?, TaskState::Queued);
+                assert_eq!(read(c, now)?, (None, vec![]), "one held back, one put off");
+                let whole = list(c, &kinds, &TaskListInput::default(), now)?;
+                assert_eq!((whole.page.total, whole.queued), (4, 2), "the whole list");
+
                 let tomorrow = now + 24 * 3600;
-                assert_eq!(read(c, tomorrow)?, Some((3, 4)), "nothing put off");
+                start(c, 3, tomorrow)?;
+                let every_ended = (Some((2, 3)), vec![3, 1, 0]);
+                assert_eq!(read(c, tomorrow)?, every_ended, "nothing put off");
                 Ok(())
             })
             .await
@@ -2358,8 +2420,7 @@ mod tests {
                 let moves = ["1.mkv", "2.mkv"].map(|file| task("file.move", Some(file), -60));
                 queue(c, &kinds, &moves)?;
                 let read = |c: &mut Connection| {
-                    let one = Limit::try_from(1).unwrap();
-                    let mut listed = list(c, &kinds, Offset::default(), one, true, now)?;
+                    let mut listed = list(c, &kinds, &one(true), now)?;
                     let row = listed.titles.remove(0);
                     let next = row.next.map(|next| next.kind).unwrap_or_default();
                     Ok::<_, StoreError>((next, row.done, row.tasks, row.failed))
@@ -2658,9 +2719,7 @@ mod tests {
 
         async fn listed(&self) -> TaskListOutput {
             let engine = self.engine();
-            (engine.list_tasks(Offset::default(), Limit::default(), false))
-                .await
-                .unwrap()
+            (engine.list_tasks(TaskListInput::default())).await.unwrap()
         }
 
         /// Each listed Task's state and reason, in the order queued.
@@ -2787,7 +2846,7 @@ mod tests {
                 let first = take_next(c, &kinds, 0)?.unwrap();
                 end(c, &first.id, Ok(None))?;
                 queue(c, &kinds, std::slice::from_ref(&planned))?;
-                let listed = list(c, &kinds, Offset::default(), Limit::default(), false, 0)?;
+                let listed = list(c, &kinds, &TaskListInput::default(), 0)?;
                 let next = take_next(c, &kinds, 0)?;
                 Ok((listed.queued, next.map(|task| task.id) == Some(planned.id)))
             })

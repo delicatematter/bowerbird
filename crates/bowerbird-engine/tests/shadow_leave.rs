@@ -114,11 +114,15 @@ impl Library {
         names
     }
 
-    /// Queued Tasks, first to start first.
-    async fn progress(&self) -> Value {
-        self.call("task_list", json!({})).await["progress"].clone()
+    /// How many queued Tasks may start by `now`.
+    async fn due(&self, now: i64) -> usize {
+        let starts = |task: &Value| task["not_before"].as_str().and_then(date::seconds);
+        (self.queued().await.iter())
+            .filter(|task| starts(task).is_none_or(|at| at <= now))
+            .count()
     }
 
+    /// Queued Tasks, first to start first.
     async fn queued(&self) -> Vec<Value> {
         let listed = self.call("task_list", json!({ "limit": 100 })).await;
         let mut queued: Vec<Value> = (listed["items"].as_array().unwrap().iter())
@@ -292,8 +296,7 @@ async fn lock_changes_nothing_while_a_title_listed_is_moving_in() {
 }
 
 /// Ten a day, the first at once, each Title once however often Queue is pressed. One Locked or
-/// removed by its turn is not searched, and one put off can still be searched now. Progress
-/// counts only what may start now.
+/// removed by its turn is not searched, and one put off can still be searched now.
 #[tokio::test(start_paused = true)]
 async fn queued_upgrades_are_searched_ten_a_day() {
     let mut library = Library::new();
@@ -321,7 +324,7 @@ async fn queued_upgrades_are_searched_ten_a_day() {
     assert!((starts[0] - start).abs() <= 5, "the first at once");
     let gaps: Vec<i64> = starts.windows(2).map(|pair| pair[1] - pair[0]).collect();
     assert_eq!(gaps, [DAY / 10; 11]);
-    assert_eq!(library.progress().await, json!({ "ended": 0, "total": 1 }));
+    assert_eq!(library.due(now()).await, 1);
 
     library.rig.world.mode = Mode::Active;
     library.rig.restart();
@@ -333,7 +336,7 @@ async fn queued_upgrades_are_searched_ten_a_day() {
         json!({ "search": true, "changes": [{ "kind": "title.search", "title_id": titles[11] }] });
     let added = library.call("task_add", now_too).await;
     assert_eq!(added["items"][0]["refused"], Value::Null, "{added}");
-    assert_eq!(library.progress().await, json!({ "ended": 0, "total": 2 }));
+    assert_eq!(library.due(now()).await, 2);
 
     let clock = Instant::now();
     let mut searched = Vec::new();
@@ -345,7 +348,8 @@ async fn queued_upgrades_are_searched_ten_a_day() {
             library.work(30).await;
         }
         library.work(120).await;
-        assert_eq!(library.progress().await, Value::Null, "the rest put off");
+        let passed = i64::try_from(clock.elapsed().as_secs()).unwrap();
+        assert_eq!(library.due(now() + passed).await, 0, "the rest put off");
         assert_eq!(library.queued().await.is_empty(), half_days == 3);
         let mut names: Vec<String> = (library.tracker.queries().into_iter())
             .map(|query| query.name)
