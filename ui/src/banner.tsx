@@ -22,7 +22,7 @@ export function Banner({ lines, label, page }: { lines?: BannerLine[]; label: st
       {shown.map((line) => (
         <li key={line.key} className="hard-error" role="alert">
           <span>{line.text}</span>
-          <Link to={line.to}>{line.fix}</Link>
+          {line.to !== page && <Link to={line.to}>{line.fix}</Link>}
         </li>
       ))}
     </ul>

@@ -67,7 +67,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
   Not checked.
 - **66. A page is dense, so it takes little scrolling.** A page's main list uses the height the window has. First rule 8 says what shows with no scrolling at all.
-- **26. What keeps Bowerbird from working shows in one banner,** under the menu and above the page, on every page. It has one row per page it sends to, and one per Config file that does not load. A row the page itself says is left out there: Downloads heads with the client's state, and Warnings lists its Warnings. A row raised while a page is open waits for the next page, so the page never moves down.
+- **26. What keeps Bowerbird from working shows in one banner,** under the menu and above the page, on every page. It has one row per page it sends to, and one per Config file that does not load. A row the page itself says is left out there: Downloads heads with the client's state, and Warnings lists its Warnings. A row has no link on the page its link opens. A row raised while a page is open waits for the next page, so the page never moves down.
   Code: `HardErrors` (`hard-errors.tsx`).
 
 ## Words, hints and states

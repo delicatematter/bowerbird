@@ -205,7 +205,7 @@ export function Warnings() {
   );
 }
 
-const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["20%", "180px", null, "130px", "360px"], narrow: ["20%", "27%", null, "17%", "19%"] };
+const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["20%", "180px", null, "130px", "320px"], narrow: ["20%", "27%", null, "17%", "19%"] };
 
 /** A Warning in one line: what it is about, what was found, and its answer at the end of the row. */
 function WarningLine({ warning, control }: { warning: WarningDetail; control: ReactNode }) {
@@ -250,10 +250,10 @@ function WarningLine({ warning, control }: { warning: WarningDetail; control: Re
 function Found({ warning }: { warning: WarningDetail }) {
   if (hasReason(warning))
     return (
-      <>
+      <div className="cell-lines">
         {warning.kind === "no_match" && "Tried "}
         <ReasonValue warning={warning} />
-      </>
+      </div>
     );
   if (warning.kind === "files_copied")
     return (
@@ -278,7 +278,9 @@ function Found({ warning }: { warning: WarningDetail }) {
   // Its subject counts them, and a show is a folder of files.
   if (warning.kind === "not_imported") return null;
   if (warning.paths.length > 1) return <>{countOf(warning.paths.length, "file")}</>;
-  return warning.paths[0] ? <code>{warning.paths[0]}</code> : null;
+  const path = warning.paths[0];
+  // Its Title names the folder; the whole path is the row's `title`.
+  return path ? <ReleaseName name={warning.title ? path.slice(path.lastIndexOf("/") + 1) : path} /> : null;
 }
 
 /** What a Warning is about, by name, linked to its page: a Title, Metadata source, Tracker or Media path. */

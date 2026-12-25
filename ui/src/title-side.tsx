@@ -99,7 +99,7 @@ function filmFacts(got: TitleReadOutput): Row[] {
 function showFacts(got: TitleReadOutput): Row[] {
   const files = got.media_files;
   return filled([
-    ["Episodes", `${got.parts_available} of ${got.parts_out_all}`],
+    ["Episodes", got.parts_out_all > 0 && `${got.parts_available} of ${got.parts_out_all}`],
     ["Files", notFound(notFoundLabel(got.title.kind, got.not_found))],
     ["Size", got.bytes > 0 && sizeLabel(got.bytes)],
     ["Quality", sharedWords(files.map((file) => shortQuality({ ...file.quality, hdr: null })))],

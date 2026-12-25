@@ -1649,7 +1649,7 @@ export function findingWords(finding: Finding): string {
   const reason = finding.other ?? finding.reason ?? "";
   // Only a file cut short is given by its size, and its Warning says Incomplete.
   const word = /^[\d.]+ ?([KMGT]B|bytes)\b/.test(reason) ? WARNING_KIND_LABEL.file_incomplete : FINDING_WORDS[finding.kind];
-  return dotJoined([word, ...(reason ? [sizesFound(reason)] : [])]);
+  return dotJoined([word, ...(reason && reason !== word.toLowerCase() ? [sizesFound(reason)] : [])]);
 }
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */

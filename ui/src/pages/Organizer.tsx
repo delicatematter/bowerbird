@@ -448,8 +448,8 @@ function Board(props: {
               about="Keys"
               label={countWords}
               head={
-                <span className="organizer-count">
-                  <b style={{ minWidth: `${String(rows.length).length}ch` }}>{pickedCount}</b>/{shown.length}
+                <span className="organizer-count" style={{ minWidth: `${2 * String(rows.length).length + 1}ch` }}>
+                  <b>{pickedCount}</b>/{shown.length}
                 </span>
               }
               text={<KeyList />}

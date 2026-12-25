@@ -122,7 +122,7 @@ export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: 
 const REMOVED = "bowerbird.setup.dismissed_offers";
 const removedOffers = (): string[] => JSON.parse(sessionStorage.getItem(REMOVED) ?? "[]") as string[];
 
-const FOUND_COLUMNS: Columns = { name: "found-trackers", widths: ["120px", "96px", null, "200px", "110px", "380px"], narrow: ["96px", "84px", null, "150px", "90px", "250px"] };
+const FOUND_COLUMNS: Columns = { name: "found-trackers", widths: ["120px", "96px", null, "200px", "150px", "380px"], narrow: ["96px", "84px", null, "150px", "90px", "250px"] };
 const SAVED_COLUMNS: Columns = { name: "saved-trackers", widths: ["200px", null, "560px"], narrow: ["150px", null, "400px"] };
 
 /**
@@ -264,10 +264,10 @@ function FoundLine({ row, found, answers, ask, forget }: { row: OfferRow; found:
       <td data-label={`${found.keyLabel}${keyless ? "" : " *"}`} onBlur={leaveKey}>
         <SecretBox label={`${row.name} ${found.keyLabel}`} stored={false} typed={key} disabled={keyless} onType={(api_key) => found.type(row, { api_key })} />
         {row.tracker && (
-          <span className="switch-word">
+          <label className="switch-word">
             <Checkbox type="inside-table-row" on={keyless} label={`${row.name}: ${NO_API_KEY}`} onChange={(no_key) => found.type(row, { no_key, api_key: "" })} />
             {NO_API_KEY}
-          </span>
+          </label>
         )}
         {said(noKey, errors.filter((error) => !atUrl.includes(error)))}
       </td>

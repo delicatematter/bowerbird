@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { ErrorWords, Loading, useChoices } from "./common";
 import { Link } from "./router";
 import { levelBrief, ProfileLevels } from "./profile-levels";
-import { DEFAULT_PROFILE_LABEL, NOT_SET } from "./words";
+import { DEFAULT_PROFILE_LABEL, dotJoined, NOT_SET } from "./words";
 
 export function ProfileSelect(props: {
   value: string;
@@ -30,7 +30,7 @@ export function ProfileSelect(props: {
   // The current one stays listed when Config no longer has it, or the list did not load.
   const ids = profiles.map((p) => p.id);
   if (value !== "" && !ids.includes(value)) ids.unshift(value);
-  // The name alone in the box, so a phone shows it whole; its Levels go below.
+  // The name alone in the box, so it shows whole; Default stands beside it, its Levels below.
   const chosen = profiles.find((p) => p.id === value);
   const failed = choices.status === "failed";
   return (
@@ -52,7 +52,7 @@ export function ProfileSelect(props: {
           )}
           {ids.map((profileId) => (
             <option key={profileId} value={profileId}>
-              {profileId === defaultId && !alone ? `${profileId} · ${DEFAULT_PROFILE_LABEL}` : profileId}
+              {profileId === defaultId && profileId !== value && !alone ? `${profileId} · ${DEFAULT_PROFILE_LABEL}` : profileId}
             </option>
           ))}
         </select>
@@ -63,7 +63,9 @@ export function ProfileSelect(props: {
         ) : (
           beside
         )}
-        {alone ? null : brief ? chosen && <span className="type-small tone-info">{levelBrief(chosen.levels[0])}</span> : <Link to={TUNER_PATH}>Tuner</Link>}
+        {alone ? null : brief ? chosen && <span className="type-small tone-info">{dotJoined([value === defaultId && DEFAULT_PROFILE_LABEL, levelBrief(chosen.levels[0])])}</span> : <Link to={TUNER_PATH}>Tuner</Link>}
+        {/* Last, so a pick moves no link (rule 34). */}
+        {value !== "" && value === defaultId && !alone && !brief && <span className="type-small tone-info">{DEFAULT_PROFILE_LABEL}</span>}
       </span>
       {chosen && !brief && !alone && <ProfileLevels levels={chosen.levels} minutes={minutes} />}
     </span>

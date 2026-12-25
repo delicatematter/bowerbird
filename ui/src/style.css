@@ -341,6 +341,7 @@ button.help-mark {
 
 .type-code,
 code,
+code.cell-note,
 textarea,
 .section-title .muted,
 .search-key,
@@ -1167,6 +1168,10 @@ main {
   margin: 0 auto 0 0;
 }
 
+.list-head > .actions {
+  margin-top: 0;
+}
+
 /* The Library's scan: state and Scan at the head's end, on one line that ellipsizes. */
 .library-scan {
   display: flex;
@@ -1437,7 +1442,7 @@ main {
   padding: var(--space-7) var(--space-8);
   background: var(--panel);
   border-radius: var(--radius);
-  box-shadow: 0 0 0 1px var(--line-faint);
+  border: 1px solid var(--line-faint);
 }
 
 .panel > h2:first-child,
@@ -1466,7 +1471,7 @@ main {
   padding: var(--space-2) var(--space-6);
   background: var(--panel);
   border-radius: var(--radius);
-  box-shadow: 0 0 0 1px var(--line-faint);
+  border: 1px solid var(--line-faint);
   color: var(--dim);
 }
 
@@ -1499,7 +1504,7 @@ main {
   background: var(--red-ground);
   box-shadow:
     inset 2px 0 0 var(--red),
-    0 0 0 1px var(--red-dim);
+    inset 0 0 0 1px var(--red-dim);
 }
 
 .error-box p {
@@ -1992,7 +1997,15 @@ td .field-error {
 }
 
 .job-download {
-  padding: 0 var(--space-7) var(--space-5);
+  padding: 0 var(--space-7);
+}
+
+.job-download > .download {
+  margin: 0;
+}
+
+.job-download > .download ~ * {
+  margin-top: var(--space-4);
 }
 
 /* ---- Library */
@@ -2241,8 +2254,9 @@ td .field-error {
   font-variant-numeric: normal;
 }
 
+/* It ends where the poster does. */
 .card .card-body {
-  padding: var(--space-5) var(--space-1) var(--space-2);
+  padding: var(--space-5) calc(2 * var(--stack-step)) var(--space-2) var(--space-1);
 }
 
 /* The gate: black film gate around the cover, its corners an aperture's. Library cards drop it (`.card .gate`). */
@@ -2350,7 +2364,7 @@ td .field-error {
   background: var(--red-ground);
   box-shadow:
     inset 2px 0 0 var(--red),
-    0 0 0 1px var(--red-dim);
+    inset 0 0 0 1px var(--red-dim);
 }
 
 .hard-error {
@@ -2586,7 +2600,7 @@ td .field-error {
   color: var(--ink);
 }
 
-.setting-line .help-mark {
+.setting-line-name .help-mark {
   margin: 0;
 }
 
@@ -2620,6 +2634,10 @@ td .field-error {
   flex: none;
   align-items: center;
   gap: var(--space-4);
+}
+
+.refused-foot {
+  margin-top: var(--space-6);
 }
 
 .refused-answer {
@@ -3224,18 +3242,18 @@ td .field-error {
   margin-bottom: var(--space-4);
   border-radius: var(--radius);
   background: var(--panel);
-  box-shadow: 0 0 0 1px var(--line-faint);
+  border: 1px solid var(--line-faint);
 }
 
 .season[open] {
-  box-shadow: 0 0 0 1px var(--line-strong);
+  border-color: var(--line-strong);
 }
 
 /* One grid for every season of every show (ui.md, "A list keeps fixed columns"): each part keeps its column whether
  * or not the season before it has a switch or a Pick Release. Episode columns are `EPISODE_COLUMNS` in TitlePage.tsx. */
 .season > summary {
   display: grid;
-  grid-template-columns: 10px 8rem 7.5rem 8.5rem max-content minmax(0, 1fr);
+  grid-template-columns: 10px max-content minmax(0, 1fr);
   align-items: center;
   gap: var(--space-4) var(--space-6);
   min-height: 60px;
@@ -3286,7 +3304,7 @@ td .field-error {
 }
 
 .season > summary .count {
-  grid-column: 5;
+  grid-column: 3;
   color: var(--dim);
 }
 
@@ -3841,9 +3859,7 @@ span.nowrap {
 }
 
 .warning {
-  box-shadow:
-    inset 2px 0 0 var(--red),
-    0 0 0 1px var(--line-faint);
+  border-left: 2px solid var(--red);
 }
 
 /* A Warning's answers and its Dismiss, at the row's end; three or a long one take a second line. */
@@ -4487,11 +4503,11 @@ button.fold:hover {
   background: var(--red);
 }
 
-.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor, .search-for) {
+.field:has(.map-input > .map-row, .list-input.has-rows, .table-scroll tbody > tr, textarea, .item-editor, .search-for) {
   align-items: start;
 }
 
-.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor, .search-for) .field-key {
+.field:has(.map-input > .map-row, .list-input.has-rows, .table-scroll tbody > tr, textarea, .item-editor, .search-for) .field-key {
   padding-top: var(--space-5);
 }
 
@@ -4717,6 +4733,11 @@ select {
 
 .list-input > .table-scroll {
   max-width: 100%;
+}
+
+/* Empty, it would push Add under its key's line. */
+.list-input > .table-scroll:not(:has(tr)) {
+  display: none;
 }
 
 .list-row > .field-error {
@@ -5157,7 +5178,7 @@ main:only-child > .not-found {
   padding: var(--space-10);
   border-radius: var(--radius);
   background: var(--panel);
-  box-shadow: 0 0 0 1px var(--line-faint);
+  border: 1px solid var(--line-faint);
 }
 
 /* The padding alone sets the card's edges, so top and bottom match. */
@@ -5475,10 +5496,9 @@ li.skipped .setup-step-word {
   min-width: 0;
   margin: 0;
   padding: var(--space-6) var(--space-7) var(--space-7);
-  border: 0;
+  border: 1px solid var(--line-faint);
   border-radius: var(--radius);
   background: var(--panel);
-  box-shadow: 0 0 0 1px var(--line-faint);
 }
 
 .import-step legend {
@@ -5749,7 +5769,7 @@ li.skipped .setup-step-word {
   }
 
   .seasons :is(th, td):nth-child(4) {
-    width: 72px;
+    width: 66px;
     white-space: nowrap;
   }
 
@@ -5776,7 +5796,7 @@ li.skipped .setup-step-word {
   }
 
   .seasons th:nth-child(6) {
-    width: 134px;
+    width: 130px;
   }
 
   .season > summary {
@@ -5851,6 +5871,15 @@ li.skipped .setup-step-word {
     border-radius: 0;
   }
 
+  .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog, .title-preview) {
+    padding: var(--space-7);
+  }
+
+  /* One place for every dialog's buttons: the screen's foot. */
+  .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog, .title-preview, .delete-dialog) > .actions {
+    margin-top: auto;
+  }
+
   .dialog-scroll {
     flex: 1;
     align-content: start;
@@ -5916,6 +5945,19 @@ li.skipped .setup-step-word {
 
   .library-scan-state {
     white-space: normal;
+  }
+
+  /* Scan and Organize share the line under the figures. */
+  .page-head:has(.library-scan) .head-actions {
+    flex-wrap: wrap;
+  }
+
+  .page-head .library-scan {
+    display: contents;
+  }
+
+  .page-head .library-scan-state:not(:only-child) {
+    flex-basis: 100%;
   }
 
   .library-scan .confirm {
@@ -6047,7 +6089,7 @@ li.skipped .setup-step-word {
   }
 
   /* Beside its label, wrapping in place rather than dropping below it whole. */
-  .stack td > :is(.joined, .download) {
+  .stack td > :is(.joined, .download, .cell-lines) {
     flex: 1 1 0;
   }
 
@@ -6296,12 +6338,22 @@ td.row-actions {
 .page-remove {
   display: flex;
   justify-content: flex-end;
-  margin-top: var(--space-4);
+  margin-top: var(--space-8);
 }
 
 .compare .page-head {
   flex-wrap: wrap;
   align-items: center;
+}
+
+/* A summary that does not fit takes the next line whole. */
+.compare .head-actions {
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+}
+
+.compare .head-actions > a {
+  white-space: nowrap;
 }
 
 .compare-counts {
@@ -7028,14 +7080,13 @@ td .compare-title .fold {
 }
 
 .organizer-count {
+  display: inline-block;
   color: var(--faint);
   white-space: nowrap;
 }
 
 .organizer-count b {
-  display: inline-block;
   color: var(--ink);
-  text-align: right;
   font-weight: 600;
 }
 
@@ -7620,7 +7671,8 @@ table.file-copies .file-copies-path {
 /* Every Profile in one group: a heading, then its Levels as a table. */
 .tuner-profiles {
   container-type: inline-size;
-  padding: var(--space-6) var(--space-7) var(--space-7);
+  /* The frame's own line is part of it: a phone's Level row needs the two pixels. */
+  padding: var(--space-6) calc(var(--space-7) - 1px) var(--space-7);
 }
 
 .tuner-profile + .tuner-profile {
@@ -7956,12 +8008,13 @@ table.file-copies .file-copies-path {
     flex-wrap: wrap;
   }
 
-  .tuner-levels thead tr {
-    justify-content: flex-end;
-  }
-
   .tuner-levels th:not(:last-child) {
     display: none;
+  }
+
+  /* The head's one cell, so its line runs edge to edge. */
+  .tuner-levels th:last-child {
+    flex: 1;
   }
 
   .tuner-levels td:is(:nth-child(4), :nth-child(5), :nth-child(6), :nth-child(8)) {
@@ -8379,8 +8432,12 @@ button.bin-button:active {
   display: inline;
 }
 
-/* Show all, under the list. */
-.release-pick > button {
+/* Show all and what failed, under the list. */
+.release-pick > :is(button, .trouble) {
+  margin-top: var(--space-6);
+}
+
+.dialog.pick-dialog .release-pick > .trouble {
   margin-top: var(--space-6);
 }
 
@@ -8424,13 +8481,14 @@ button.bin-button:active {
 /* Library search: the Tuner's line for it, and its page. */
 .library-search-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-5);
   margin-bottom: var(--space-7);
 }
 
 .library-search-line > p {
-  flex: 1;
+  flex: 1 1 16rem;
   margin: 0;
 }
 
@@ -8648,7 +8706,7 @@ button.bin-button:active {
   list-style: none;
   border-radius: var(--radius);
   background: var(--panel);
-  box-shadow: 0 0 0 1px var(--line-faint);
+  border: 1px solid var(--line-faint);
 }
 .scan-paths > li {
   display: grid;

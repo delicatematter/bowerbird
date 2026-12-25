@@ -364,7 +364,10 @@ function Row(props: {
               <OnDisk row={row} name={path} refused={props.refused} />
             </button>
           ) : (
-            <OnDisk row={row} name={path} refused={props.refused} />
+            <span className="season-open">
+              <span className="chevron held-room" />
+              <OnDisk row={row} name={path} refused={props.refused} />
+            </span>
           )}
         </td>
         <td className="num" data-label="Files">
