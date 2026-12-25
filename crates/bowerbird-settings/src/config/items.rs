@@ -134,6 +134,13 @@ pub struct Change {
     pub renamed_from: Option<ConfigItemId>,
 }
 
+impl Change {
+    /// The id its `was` was read under.
+    fn read_as(&self) -> &ConfigItemId {
+        self.renamed_from.as_ref().unwrap_or(&self.id)
+    }
+}
+
 /// An item a save wrote, or would with `plan`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Written {
@@ -540,7 +547,7 @@ impl Config {
             let Some(was) = change.was.take() else {
                 continue;
             };
-            let clashes = match (self.current(any.as_ref(), &change.id)?, &change.item) {
+            let clashes = match (self.current(any.as_ref(), change.read_as())?, &change.item) {
                 (None, _) => vec![String::new()],
                 (Some(now), None) if now == was => Vec::new(),
                 (Some(_), None) => vec![String::new()],
@@ -635,7 +642,7 @@ impl Config {
             }
             // Changed after `onto_current` read it, by a save that came between.
             if let Some(was) = &change.was
-                && self.current(any.as_ref(), &change.id)?.as_ref() != Some(was)
+                && self.current(any.as_ref(), change.read_as())?.as_ref() != Some(was)
             {
                 errors.push(error("", CHANGED_SINCE.to_owned()));
                 save_items.insert(key, &change.id, InSave::Refused);

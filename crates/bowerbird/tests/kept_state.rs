@@ -1858,7 +1858,7 @@ async fn decisions_stored_before_the_points_ranking_read() {
     });
     bowerbird.call("release_explain", explain).await;
 
-    // Its last search is newer than the Job's, so `release_rank` ranks it.
+    // `release_rank` ranks its last search, never the Job's steps.
     let ranked = bowerbird
         .call("release_rank", json!({"title_id": title_id}))
         .await;

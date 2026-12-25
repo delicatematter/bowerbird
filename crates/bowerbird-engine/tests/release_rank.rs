@@ -396,6 +396,21 @@ async fn a_search_stands_without_a_tracker_that_has_no_search() {
     assert_eq!(feed_only.searches(), 0);
 }
 
+/// A Job's search that a Tracker failed ranks what the others found, and does not stand.
+#[tokio::test]
+async fn a_jobs_search_that_a_tracker_failed_does_not_stand() {
+    let other = Arc::new(FakeFeed::default());
+    *other.down.lock().unwrap() = true;
+    let h = Harness::with(vec![("other", other.clone())]).await;
+    h.search().await;
+    assert_eq!(ranked(&h.rank(json!({})).await), as_saved());
+
+    *other.down.lock().unwrap() = false;
+    let asked = other.searches();
+    h.rank_searched().await;
+    assert!(other.searches() > asked, "the card's ask searches again");
+}
+
 /// The Tuner shown twice at once asks twice for a Title: one search. Both asks
 /// answer, and end, while the Tracker still waits; the search goes on and its answers are kept.
 #[tokio::test]
@@ -446,41 +461,6 @@ async fn a_failed_search_is_not_kept() {
     assert_eq!(h.tracker.searches(), 2, "the failed search was not kept");
     assert_eq!(ranked(&answer).len(), 2);
     assert_eq!(answer["search_failed"], Value::Null);
-}
-
-/// Judged steps as an older build stored them: `size`, per Part, and `parts`, no `bytes`.
-#[tokio::test]
-async fn a_search_stored_before_bytes_ranks_with_its_whole_size() {
-    let h = Harness::new().await;
-    h.search().await;
-    // Over two hours.
-    for (size, parts, per_hour) in [
-        (Some(10_000_000_000_i64), 1, json!(5 * GB)),
-        // A pack of three.
-        (Some(2_000_000_000), 3, json!(3 * GB)),
-        (None, 1, Value::Null),
-    ] {
-        h.world
-            .store
-            .call(move |c| {
-                c.execute(
-                    "UPDATE step_result
-                     SET body = json_set(json_remove(body, '$.detail.bytes', '$.detail.size'),
-                                         '$.detail.size', ?1, '$.detail.parts', ?2)
-                     WHERE json_extract(body, '$.step') = 'rule chain'
-                         AND json_extract(body, '$.detail.name') = 'judged'",
-                    (size, parts),
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let answer = h.rank(json!({})).await;
-        let rates: Vec<&Value> = (answer["releases"].as_array().unwrap().iter())
-            .map(|row| &row["per_hour"])
-            .collect();
-        assert_eq!(rates, [&per_hour, &per_hour], "{size:?} for {parts} Parts");
-    }
 }
 
 /// Every row is scored, a refused one too; a row says its whole size, whether the

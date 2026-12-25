@@ -2026,7 +2026,13 @@ async fn a_renamed_profile_keeps_its_titles_and_the_default() {
         );
     }
 
-    let answer = call(&app, "settings_save", rename("kept", "mine")).await;
+    // An edit saved with the name goes onto the item as it was read under the old one.
+    let edited = json!({"levels": levels, "tolerance": "20%"});
+    let read_as = |was: &Value| json!({"config": [{"kind": "profile", "id": "mine", "item": edited, "was": was, "renamed_from": "kept"}]});
+    let stale = json!({"levels": levels, "tolerance": "5%"});
+    let answer = call(&app, "settings_save", read_as(&stale)).await;
+    assert_eq!(refusals(&answer).len(), 1, "changed since: {answer}");
+    let answer = call(&app, "settings_save", read_as(&profile)).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     drop(app);
     let app = start(dir.path());
@@ -2039,7 +2045,9 @@ async fn a_renamed_profile_keeps_its_titles_and_the_default() {
         named.next().cloned()
     };
     assert_eq!(found("kept"), None, "{listed}");
-    assert_eq!(found("mine").expect("renamed")["item"]["levels"], levels);
+    let renamed = found("mine").expect("renamed");
+    assert_eq!(renamed["item"]["levels"], levels);
+    assert_eq!(renamed["item"]["tolerance"], "20%");
     let title = call(&app, "title_read", json!({"title_id": title_id})).await;
     assert_eq!(title["title"]["profile_id"], "mine", "{title}");
 }

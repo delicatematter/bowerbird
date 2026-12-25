@@ -4,14 +4,14 @@
 //! `search`: a Title with no search younger than 12 hours is searched then, in a task
 //! of its own that outlives the ask. Every search is kept (last_search.rs).
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::PoisonError;
 
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    Access, Caller, DownloadLink, ErrorKind, Languages, Nudge, OperationError, Profile, Quality,
-    Release, RuledOut, Score, SearchTerms, date,
+    Caller, ErrorKind, Languages, Nudge, OperationError, Profile, Quality, RuledOut, Score,
+    SearchTerms, date,
 };
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -21,8 +21,8 @@ use serde_json::{Map, Value};
 
 use crate::decide::Judged;
 use crate::engine::Engine;
-use crate::job::{self, JobState, Stage, StepDetail, StepResult};
-use crate::last_search;
+use crate::job::{self, JobState, Stage};
+use crate::last_search::{self, LastSearch};
 use crate::pick::{RankedBy, Subject, judge, ruled_out_words, ruling_rule, stored};
 use crate::{EngineSettings, ScoringSettings};
 use bowerbird_library::media_file;
@@ -133,58 +133,6 @@ pub struct RankedRelease {
     pub rule: Option<String>,
 }
 
-/// A Release as its `rule chain` step stored what its Tracker said. Its link is never fetched.
-fn found(step: StepResult) -> Option<Release> {
-    let name = step.release_name?;
-    let Some(StepDetail::Judged {
-        indexer_id,
-        seeders,
-        parts,
-        size,
-        release_id,
-        bytes,
-        published_at,
-        category_language,
-        added_dub,
-        category,
-        ids,
-        ..
-    }) = step.detail
-    else {
-        return None;
-    };
-    // A step stored by an older build has `size`, per Part, and no `bytes`.
-    let bytes = bytes.or_else(|| size.map(|per_part| per_part.saturating_mul(parts.max(1) as u64)));
-    Some(Release {
-        id: release_id.unwrap_or_else(|| ReleaseId::of(&indexer_id, &name)),
-        indexer_id,
-        name,
-        link: DownloadLink::marked("", &Access::default()),
-        bytes,
-        seeders,
-        peers: None,
-        published_at,
-        ids: ids.unwrap_or_default(),
-        info_url: None,
-        info_hash: None,
-        category_language,
-        added_dub,
-        category,
-        site_id: None,
-    })
-}
-
-/// Each Tracker's sighting of a name once, the newest: a Feed may have judged it again.
-fn newest_each(steps: Vec<StepResult>) -> Vec<Release> {
-    let mut seen = HashSet::new();
-    let mut releases: Vec<Release> = (steps.into_iter().rev())
-        .filter_map(found)
-        .filter(|release| seen.insert((release.indexer_id.clone(), release.name.clone())))
-        .collect();
-    releases.reverse();
-    releases
-}
-
 /// What a person is trying, over what is saved: [`ReleaseRankInput`]'s, and a save's before it
 /// is written.
 #[derive(Debug, Clone, Default)]
@@ -193,45 +141,6 @@ pub(crate) struct Tried {
     pub scoring: Map<String, Value>,
     pub trackers: BTreeMap<IndexerId, TrackerPoints>,
     pub profiles: BTreeMap<ProfileId, Value>,
-}
-
-/// A Title's newest search, a Job's or the Tuner's: when, Unix seconds, the Parts it asked
-/// for, and its Releases.
-pub(crate) struct Searched {
-    pub(crate) at: i64,
-    /// The Trackers that answered; none known for a Job's.
-    answered: Option<BTreeSet<IndexerId>>,
-    pub(crate) asked: Vec<PartId>,
-    pub(crate) releases: Vec<Release>,
-}
-
-pub(crate) fn last_searched(
-    c: &Connection,
-    title_id: &TitleId,
-) -> Result<Option<Searched>, StoreError> {
-    let by_job = match job::last_search(c, title_id)? {
-        Some((job_id, at, steps)) => Some(Searched {
-            at: date::seconds(&at).unwrap_or(0),
-            answered: None,
-            asked: job::get(c, &job_id)?.job.part_ids,
-            releases: newest_each(steps),
-        }),
-        None => None,
-    };
-    let kept = (last_search::of_title(c, title_id)?.into_iter())
-        .next()
-        .map(|row| Searched {
-            at: row.at,
-            answered: Some(row.answered),
-            asked: row.part_ids,
-            releases: row.releases,
-        });
-    // A Job's steps also hold what a Feed offered since; one no Tracker answered holds nothing.
-    Ok(match (by_job, kept) {
-        (Some(job), Some(kept)) if kept.at > job.at || job.releases.is_empty() => Some(kept),
-        (Some(job), _) => Some(job),
-        (None, kept) => kept,
-    })
 }
 
 /// `one`, judged for `subject` under `profile`, as a row.
@@ -281,7 +190,7 @@ impl Engine {
         let title_id = input.title_id.clone();
         let read = move |c: &mut rusqlite::Connection| {
             let subject = stored(c, &title_id, None)?;
-            let last = last_searched(c, &title_id)?;
+            let last = last_search::of_title(c, &title_id)?.into_iter().next();
             let filter = job::Filter {
                 title_id: Some(title_id.clone()),
                 state: Some(JobState::Running),
@@ -319,9 +228,9 @@ impl Engine {
             profiles: input.profiles,
         };
         let tried = self.tried(&tried, &profile_id, &subject.title)?;
-        let Some(Searched {
+        let Some(LastSearch {
             at,
-            asked,
+            part_ids: asked,
             releases,
             ..
         }) = last
@@ -408,14 +317,14 @@ impl Engine {
         let id = title_id.clone();
         let read = move |c: &mut Connection| {
             let title = want::title(c, &id)?;
-            Ok((title, last_searched(c, &id)?, job::searching(c, &id)?))
+            let last = last_search::of_title(c, &id)?.into_iter().next();
+            Ok((title, last, job::searching(c, &id)?))
         };
         let (title, last, searching) = self.inner.store.call(read).await?;
         let used = self.searched_trackers(&title);
         // One a Tracker did not answer does not stand: its short list would for 12 hours.
         let stands = last.is_some_and(|last| {
-            now - last.at < last_search::FRESH_FOR
-                && (last.answered).is_none_or(|answered| used.is_subset(&answered))
+            now - last.at < last_search::FRESH_FOR && used.is_subset(&last.answered)
         });
         {
             let mut all =

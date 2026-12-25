@@ -515,7 +515,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   None is not a profile. A profile can be changed but not taken away. Lock the film or show to stop upgrades (2.10), or cancel its request (1.4). One from an older version may have no profile. It reads Not set until you give it one.
   - Tests: `a_profile_for_a_held_film_asks_for_it_and_none_takes_it_away` (`crates/bowerbird-engine/tests/held_picks.rs`); `title_set_profile_refuses_a_profile_for_a_title_with_no_want_and_no_file` (`crates/bowerbird-engine/tests/asked_again.rs`)
   - Code: `Engine::set_title`; `want::ask_held_in` (`bowerbird-wants/src/want.rs`)
-- **2.12** Click a profile's name on the Tuner to rename it. You can rename any profile that loads (2.14). Save or Enter renames it at once, and other edits you have not saved stay on the page. Escape puts the old name back. An empty name and a name another profile has are refused at the box.
+- **2.12** A profile's name on the Tuner is a field, for any profile that loads (2.14). A new name is saved with the page's other changes (2.20). An empty name and a name another profile has are refused at the field.
 
   Everything that uses the profile follows the new name:
   - every film and show on it
@@ -526,8 +526,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   An agent renames a profile with `renamed_from` in `settings_save`. Only an agent can set a profile's description.
 
   Your own default profile is `profiles.default` in the Tuner's General. It is saved with the page's other changes.
-  - Tests: `a_renamed_profile_keeps_its_titles_and_the_default` (`crates/bowerbird/src/settings_save.rs`); "a rename sends the Profile as it is saved, and unsaved edits move", "the default is a change of its own", "a name is refused when empty or a Profile's already here" (`ui/scripts/tuner.test.ts`)
-  - Code: `Change::renamed_from`, `Config::rename_with` (`bowerbird-settings/src/config/items.rs`); `want::rename_profile` (`bowerbird-wants/src/want.rs`); `rename_new_want_profile` (`bowerbird-auth/src/user.rs`); `rename_profile` (`bowerbird-engine/src/job.rs`); `General`, `ProfilePanel` (`ui/src/pages/Tuner.tsx`); `EditableTitle` (`ui/src/editable-title.tsx`); `renameChanges`, `renamed`, `nameRefusal` (`ui/src/tuner.ts`)
+  - Tests: `a_renamed_profile_keeps_its_titles_and_the_default` (`crates/bowerbird/src/settings_save.rs`); "a new name is a change, sent with the Profile's other edits and the name it had", "the default is a change of its own", "a name is refused when empty or another Profile's" (`ui/scripts/tuner.test.ts`)
+  - Code: `Change::renamed_from`, `Config::rename_with` (`bowerbird-settings/src/config/items.rs`); `want::rename_profile` (`bowerbird-wants/src/want.rs`); `rename_new_want_profile` (`bowerbird-auth/src/user.rs`); `rename_profile` (`bowerbird-engine/src/job.rs`); `General`, `ProfilePanel` (`ui/src/pages/Tuner.tsx`); `rename`, `changesOf`, `nameRefusal` (`ui/src/tuner.ts`)
 - **2.13** A profile change can rule out a download that is still running. Two things count as a change: a film or show gets another profile, or someone saves new levels for its profile and starts the searches of that save (2.20). Bowerbird then judges the running download again. Without those searches the download ends as if nothing changed. An edit to anything but the levels does not do this. The Tuner says before the save how many running downloads the edit rules out (2.20).
 
   Bowerbird searches for another release right away, once. When one fits, Bowerbird cancels the ruled-out download and takes that one. The canceled release is not blocked.
@@ -593,9 +593,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A refused release has a score too. Its row is dimmed and shows the reason.
   - A click on a release shows each part of its score and the total.
   - When the search found nothing, the list says Nothing.
-  - Tests: `a_tried_number_or_profile_ranks_as_it_does_once_saved`, `a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours`, `asks_answer_before_their_one_search_ends_and_it_outlives_them`, `a_failed_search_is_not_kept`, `a_search_stands_without_a_tracker_that_has_no_search`, `a_pick_moved_to_the_same_name_on_another_tracker_differs`, `every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own` (`crates/bowerbird-engine/tests/release_rank.rs`); "a list shows ten by score, the held and the recommended among them where their scores put them" (`ui/scripts/release-pick.test.ts`)
-  - Code: `Engine::rank_releases`, `Engine::tuner_search`, `last_searched`, `found` (`bowerbird-engine/src/release_rank.rs`); `Engine::tuner_answers` (`bowerbird-engine/src/pick.rs`); table `last_search_result`; `RankedBy`, `judge` (`bowerbird-engine/src/pick.rs`); `job::last_search` (`bowerbird-engine/src/job.rs`); `TitleSort::Added` (`bowerbird-wants/src/want.rs`); `rankInput` (`ui/src/tuner.ts`); `topRows` (`ui/src/release-pick.ts`)
-- **2.20** The Tuner saves through its Preview dialog, which first shows what the save would lead to. Only a new name for a profile saves at once (2.12). The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. A film's or show's Preview (1.40), and Apply and Search in Organize (8.40) wait the same way. Then the Tuner's Preview shows:
+  - Tests: `a_tried_number_or_profile_ranks_as_it_does_once_saved`, `a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours`, `asks_answer_before_their_one_search_ends_and_it_outlives_them`, `a_failed_search_is_not_kept`, `a_jobs_search_that_a_tracker_failed_does_not_stand`, `a_search_stands_without_a_tracker_that_has_no_search`, `a_pick_moved_to_the_same_name_on_another_tracker_differs`, `every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own` (`crates/bowerbird-engine/tests/release_rank.rs`); "a list shows ten by score, the held and the recommended among them where their scores put them" (`ui/scripts/release-pick.test.ts`)
+  - Code: `Engine::rank_releases`, `Engine::tuner_search`, `Engine::start_tuner_search` (`bowerbird-engine/src/release_rank.rs`); `last_search::of_title` (`bowerbird-engine/src/last_search.rs`); `Engine::tuner_answers` (`bowerbird-engine/src/pick.rs`); table `last_search_result`; `RankedBy`, `judge` (`bowerbird-engine/src/pick.rs`); `TitleSort::Added` (`bowerbird-wants/src/want.rs`); `rankInput` (`ui/src/tuner.ts`); `topRows` (`ui/src/release-pick.ts`)
+- **2.20** The Tuner saves through its Preview dialog, which first shows what the save would lead to. The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. A film's or show's Preview (1.40), and Apply and Search in Organize (8.40) wait the same way. Then the Tuner's Preview shows:
   - about how many films and shows are searched
   - about how many films and shows those searches replace a file of. Each file is listed beside the release that would likely replace it, with both sizes, both scores and the date of that search.
   - how many films and shows were never searched, so the estimate leaves them out
@@ -2547,7 +2547,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - An agent makes every change through one save. Bowerbird checks the whole save first. If anything in it is refused, nothing is saved.
   - An agent can ask what a save would do before it saves. The answer lists each setting and field that would change, with its value before and after, each item added or removed, and each secret that would be deleted. For a secret it says only that it changes.
   - On the settings pages, adding or editing something opens its form. The changes wait there until you save.
-  - Some changes save at once: a removal you confirmed, moving a media path up or down (5.35), a new name for a profile (2.12), the mode when setup's Import step goes on (8.12), and the Enabled tick in the list of trackers.
+  - Some changes save at once: a removal you confirmed, moving a media path up or down (5.35), the mode when setup's Import step goes on (8.12), and the Enabled tick in the list of trackers.
   - A save changes only what you edited. A change made elsewhere since you opened the form stays, for example in another tab or by an agent.
   - If the other change was to the same key, your save is refused at that key. An agent's save is refused so when it says what it read (`was`); otherwise it replaces the key.
   - Bowerbird judges a save by what it leaves behind. For example, one save can replace the only media path with two folders inside it.
@@ -2623,7 +2623,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Cancel puts every changed field back. On a page it is off until something changed, as Save is. In a dialog it stays on, because it closes the dialog. While a save runs, it is off in both.
   - Escape cancels a dialog. If something was changed, the dialog asks first. On a page, leaving with unsaved changes asks first too.
   - Escape in one field of a page never silently drops what you changed in the others.
-  - Enter never saves a form. The exception is where one field is the whole edit, such as a profile's name.
+  - Enter never saves a form.
   - In a list of texts or of a tracker's rules (4.10), Enter opens the next empty row.
   - In a list of choices, such as `engine.languages`, nothing is added until you pick a choice. The box offers only choices that are not in the list yet. Typing narrows them, and Enter takes the last one left.
   - A value you must give has an asterisk after its name, on every page. While it is empty, Save stays off. The field says Required once you leave it. The pages before the app show no asterisk, because every field there must be given: sign-in, the first account, and your name. The Sign in button stays on, and an empty field says Required when you press it.

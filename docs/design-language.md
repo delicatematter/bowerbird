@@ -169,7 +169,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   - An edit reads as pending until the page shows it saved, and never after.
 
   Code: `SaveButton` and `useSaving` (`save-cancel.tsx`). Checked.
-- **62. Enter never saves a form; only its button does.** In a field, Enter does that field's own job: the next row, the option left, a new line. It saves only where one field is the whole edit, as a Profile's name.
+- **62. Enter never saves a form; only its button does.** In a field, Enter does that field's own job: the next row, the option left, a new line.
   Code: `enterStays` (`modal.tsx`). Checked.
 - **38. In a view that collects changes (Organizer, Tuner), a click only marks.** `Apply` carries the marks out; on the Tuner it is `Preview`, then `Save`. Leaving the view drops them.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
@@ -437,7 +437,6 @@ What `design-check` lets through, each with its reason:
 | `button` | `src/pages/SignIn.tsx` | Never held: a password manager's fill may reach the page only at the press |
 | `heading` | `src/pages/SignIn.tsx` `src/title-head.tsx` | The sign-in card and a Title's page have no PageHead |
 | `enter` | `src/pages/SignIn.tsx (3)` | Signing in saves nothing |
-| `enter` | `src/editable-title.tsx` | One field is the whole edit (rule 62) |
 | `enter` | `src/unmatched.tsx` | A search |
 | `input` | `src/pages/Account.tsx (2)` `src/pages/SignIn.tsx (3)` | A password being chosen or typed to sign in, not a stored Secret |
 | `count` | `src/setup-arr.ts (3)` `src/scan.tsx (2)` | What a scan reads or misses: files on disk, whose Titles are not known until it ends |
