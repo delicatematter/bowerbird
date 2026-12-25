@@ -275,6 +275,7 @@ If you only use the CLI, run `tailscale serve --bg 7979` in step 1 instead. That
 
 ## Docs
 
+- [FAQ](https://bowerbird.sh/faq)
 - [How it behaves](BEHAVIORS.md)
 - [Metrics and alerts](docs/metrics.md)
 - [The demo library](docs/demo-library.md)

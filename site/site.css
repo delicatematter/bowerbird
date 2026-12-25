@@ -91,6 +91,12 @@ header::before {
   letter-spacing: -0.01em;
 }
 
+a.brand {
+  color: inherit;
+  text-decoration: none;
+}
+
+.faq,
 .repo,
 .install {
   border: 1px solid var(--line-strong);
@@ -105,17 +111,25 @@ header::before {
 /* One link in two parts: the repository, then its stars. */
 .repo {
   display: flex;
-  margin-left: auto;
 }
 
+.faq,
 .install {
   display: inline-flex;
   align-items: center;
   height: 32px;
-  margin-top: 24px;
   padding-inline: 16px;
 }
 
+.faq {
+  margin-inline: auto 8px;
+}
+
+.install {
+  margin-top: 24px;
+}
+
+.faq:hover,
 .repo:hover,
 .install:hover,
 .close:hover {
@@ -143,6 +157,10 @@ header::before {
   .name,
   .stars {
     padding-inline: 10px;
+  }
+
+  .faq {
+    padding-inline: 12px;
   }
 }
 
@@ -180,6 +198,19 @@ h3 {
 
 p {
   margin: 16px 0 8px;
+}
+
+.questions h3 {
+  margin-top: 24px;
+}
+
+.questions p {
+  margin: 6px 0 0;
+  color: var(--dim);
+}
+
+.questions code {
+  overflow-wrap: anywhere;
 }
 
 ul {

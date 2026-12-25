@@ -55,8 +55,10 @@ jobs:
         run: |
           # Without a count the page shows the link alone.
           stars=$(curl -fsS --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY" | jq -e .stargazers_count) || stars=""
-          .github/site-build.sh "$SITE_URL" "$stars" > "$RUNNER_TEMP/index.html"
-          cp "$RUNNER_TEMP/index.html" site/index.html
+          for page in index.html faq.html; do
+            .github/site-build.sh "$page" "$SITE_URL" "$stars" > "$RUNNER_TEMP/$page"
+            cp "$RUNNER_TEMP/$page" "site/$page"
+          done
 
       - name: the dnf source of the newest release
         run: |
