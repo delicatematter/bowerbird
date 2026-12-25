@@ -9659,6 +9659,8 @@ impl Engine {
                 .filter_map(|entry| entry.ok())
                 .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
                 .filter_map(|entry| entry.file_name().into_string().ok())
+                // As a scan: macOS puts a hidden `._` file beside each one on exFAT.
+                .filter(|name| !name.starts_with('.'))
                 .filter(|name| bowerbird_library::is_main_video(Path::new(name)))
                 .collect::<Vec<String>>()
         })

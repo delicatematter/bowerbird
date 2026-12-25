@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorBox, Spinner, toOperationError } from "./common";
 import { ButtonPrimary } from "./button";
-import { useStepHeld } from "./form-hold";
+import { useStepAsks, useStepHeld } from "./form-hold";
 import { CheckIcon } from "./icons";
 import { canGoOn, pressNext, type NextMark, type StepNow } from "./onboarding";
 import type { OperationError } from "./types";
@@ -42,7 +42,7 @@ export function useStepNext(go: () => void): StepNext {
 
 export function StepButtons(props: {
   next: StepNext;
-  /** What the step holds; what its fields refuse is known by itself (`StepHold`). */
+  /** What the step holds; what its fields refuse and its Connects ask is known by itself (`StepHold`). */
   now: Omit<StepNow, "refused"> & { refused?: boolean };
   /** Work the step started by itself. */
   busy?: boolean;
@@ -55,13 +55,14 @@ export function StepButtons(props: {
 }) {
   const { next, busy, now } = props;
   const held = useStepHeld();
+  const asks = useStepAsks();
   const working = next.mark === "working" || busy;
   return (
     <>
       {next.error && <ErrorBox error={next.error} />}
       <div className="actions step-buttons">
         {props.work}
-        <ButtonPrimary disabled={busy || !!next.mark || !canGoOn({ ...now, refused: held || !!now.refused })} onClick={props.onNext}>
+        <ButtonPrimary disabled={busy || !!next.mark || !canGoOn({ ...now, asking: asks || now.asking, refused: held || !!now.refused })} onClick={props.onNext}>
           Next
         </ButtonPrimary>
         {props.note}

@@ -51,9 +51,9 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Place under a free name:** `Placer::place` gives its placing file the destination's name
 - **Starts from:** Place of every Job, where nothing is retired.
 - **Can touch:** nothing. A file at the destination fails the step.
-- **Held by:** the Media path is loaded, asked before the copy and again right before the rename. `guard::overwrite` first: nothing may be there, or only this placement's own file left by a restart, and then nothing is placed. The rename itself refuses to replace (`renameat2` `RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link and an unlink. A file that came after the check is kept and is a `guard` Step.
+- **Held by:** the Media path is loaded, asked before the copy and again right before the rename. `guard::overwrite` first: nothing may be there, or only this placement's own file left by a restart, and then nothing is placed. The rename itself refuses to replace (`renameat2` `RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link and an unlink, else an empty file made only where nothing is, and a rename over it while it is still empty. A file that came after the check is kept and is a `guard` Step.
 - **Tests:**
-  - `placer`: `a_file_already_at_the_destination_is_never_replaced`, `without_a_noreplace_rename_it_links_and_still_never_replaces`, `with_neither_nothing_is_placed`
+  - `placer`: `a_file_already_at_the_destination_is_never_replaced`, `without_a_noreplace_rename_it_links_and_still_never_replaces`, `with_neither_it_is_placed_and_still_never_replaces`
   - `a_file_put_at_the_destination_after_the_check_is_kept`
   - `a_placement_cut_short_finishes_and_a_strangers_file_is_kept`
   - `unmounted_disk.rs`: `a_finished_download_waits_for_the_disk_and_is_placed_once_it_is_back`, `a_disk_that_goes_while_a_file_is_placed_gives_it_no_final_name`
@@ -242,10 +242,10 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 ## Placing without losing a file
 
 ### Placing never replaces, except the old file under the same name, in one rename
-**Chose:** a rename that fails on an existing name, else a hard link then an unlink; when neither works, the step fails. An upgrade under the old file's name writes and syncs the placing file. Then the Guard checks the old file's inode and renames the new one over it.
+**Chose:** a rename that fails on an existing name, else a hard link then an unlink. Where the filesystem has neither, as exFAT on macOS, an empty file takes the name first, which fails on an existing one, and the new file is renamed over it while it is still empty. An upgrade under the old file's name writes and syncs the placing file. Then the Guard checks the old file's inode and renames the new one over it.
 **Over:** deleting the old file, then naming the new one; renaming the old one aside first.
-**Because:** a rename replaces in one step, so the name holds the old file or the whole new one. A failed copy, sync or rename, or a crash at any point, keeps the old file. Deleting first lost both files when the rename after it failed. A file a person put there after the check is a different inode and is kept. Between the inode check and the rename a person's file could still be replaced; `guard::delete` has the same short gap.
-**Revisit if:** that gap matters: an exchange rename (`RENAME_EXCHANGE`, macOS `RENAME_SWAP`), then a check of what came out, closes it. Or a filesystem in use has neither a rename that refuses to replace nor hard links (some FUSE and SMB mounts).
+**Because:** a rename replaces in one step, so the name holds the old file or the whole new one. A failed copy, sync or rename, or a crash at any point, keeps the old file. Deleting first lost both files when the rename after it failed. A file a person put there after the check is a different inode and is kept. Between the inode check and the rename a person's file could still be replaced; `guard::delete` has the same short gap, and so has the empty file. A crash between making it and the rename leaves it there: it is kept, and the next placement says the name is taken.
+**Revisit if:** that gap matters: an exchange rename (`RENAME_EXCHANGE`, macOS `RENAME_SWAP`), then a check of what came out, closes it.
 
 ### A film's pieces replace the old pieces all or none
 **Chose:** each new piece under an old piece's name waits under its placing name. Once every piece is placed, every old piece is checked, then each is renamed over. When an old piece is missing or changed, none is renamed and the waiting files are removed.

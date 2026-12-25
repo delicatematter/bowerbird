@@ -6167,16 +6167,20 @@ li.skipped .setup-step-word {
     display: none;
   }
 
-  /* A day's table keeps its day. */
-  .task-days .stack thead {
+  /* A day's table keeps its day, a head line above its rows. */
+  .task-days .stack :is(thead, thead tr, th:first-child) {
     display: block;
+  }
+
+  .task-days .stack th {
+    padding-inline: var(--space-5);
   }
 
   .task-days .stack th:not(:first-child) {
     display: none;
   }
 
-  .stack tr:not(:where(.comparison-table *)) {
+  .stack tr:not(:where(.comparison-table *, thead *)) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     padding: var(--space-4) var(--space-5);

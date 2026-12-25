@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, AskingButton, type Asked } from "./button";
 import { Spinner, withCode } from "./common";
-import { useHeld } from "./form-hold";
+import { useHeld, useStepAsk } from "./form-hold";
 import { capitalized, CHECKING_LABEL, CONNECTED_LABEL, shownError } from "./words";
 
 /**
@@ -36,6 +36,7 @@ export function ConnectButton(props: {
     if (!now.current) setAnswer(undefined);
   }, [typed, seen]);
   const waits = asking || known === "asking";
+  useStepAsk(waits);
   // While it asks, the last mark keeps its room, so a long reason moves nothing (rule 34).
   const last = useRef<Asked>(undefined);
   const mark = waits ? last.current : (answer ?? (known as Asked | undefined));

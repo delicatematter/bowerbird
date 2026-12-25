@@ -1690,6 +1690,9 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
     let two = "Dune (2021)/Dune (2021) Part 2 [WEBDL-720p].mkv";
     h.held_720p(one).await;
     std::fs::write(library.join(two), b"720p").unwrap();
+    // macOS keeps one beside each file on exFAT.
+    let hidden = "Dune (2021)/._Dune (2021) Part 2 [WEBDL-720p].mkv";
+    std::fs::write(library.join(hidden), b"attributes").unwrap();
 
     let title_id = want.title.id;
     let jobs = h.engine.search_title(title_id.clone()).await.unwrap();
@@ -1718,6 +1721,7 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
         message.contains("Dune (2021) Part 2 [WEBDL-720p].mkv"),
         "{message}"
     );
+    assert!(!message.contains("._"), "a hidden file: {message}");
     assert_eq!(warnings[0].answers, [bowerbird_core::WarningAnswer::Keep]);
 
     let shown = async |h: &Harness| {
