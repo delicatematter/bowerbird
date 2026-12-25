@@ -37,6 +37,7 @@ Keep tests apart when a merge would hide something or make them wait for each ot
 
 - **An engine test starts from `Rig`** ([`rig.rs`](../../crates/bowerbird-engine/tests/common/rig.rs)): a store, an Engine and the calls on both. When two files need the same helper, it goes in `common/`.
 - **A crate's test files are one program**, modules of its `tests/main.rs` ([build.md](../architecture/build.md#one-test-program-per-crate)).
+- **A new test that needs a whole library can read [the demo library](../demo-library.md).**
 - **No sleep.** Set the clock, or wait for the event the test is about.
 - **No real site or server.** A stand-in serves fixture files. A test that needs a real service is `#[ignore]`d and run by hand.
 - **It leaves no file behind.**

@@ -6,9 +6,24 @@ Bowerbird manages your film and show library. It keeps the library organized, fi
 
 It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpackerr. Your AI agent sets it up and runs it over MCP. You browse the library and ask for things in the web UI.
 
-<!-- Library screenshot goes here. Save it as docs/library.png, then replace this comment with:
-![The Library page](docs/library.png)
--->
+![The Library page: posters under a tab for each Media path](docs/previews/library.webp)
+
+<details>
+<summary>More pages</summary>
+
+Change the profile, place and lock of many titles at once.
+
+![The Organize Library page: a table of titles with their profile and place](docs/previews/organize.webp)
+
+Set the quality you want and how large a file can be.
+
+![The Tuner's profiles: sizes and a bar for each level](docs/previews/profiles.webp)
+
+See the size of each title against its target.
+
+![A show's page: the size of its episodes against the target](docs/previews/title.webp)
+
+</details>
 
 ## Install
 
@@ -134,6 +149,7 @@ If you only use the CLI, run `tailscale serve --bg 7979` in step 1 instead. That
 
 - [How it behaves](BEHAVIORS.md)
 - [Metrics and alerts](docs/metrics.md)
+- [The demo library](docs/demo-library.md)
 - [Ideas for later](IDEAS.md)
 - [Report a bug or ask for a feature](CONTRIBUTING.md)
 

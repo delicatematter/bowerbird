@@ -162,12 +162,34 @@ p {
   color: var(--dim);
 }
 
-object {
+/* Wider than the text: the Library across, the others two by two. */
+.pictures {
+  --width: min(1100px, 100vw - 40px);
+
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  gap: 32px 24px;
+  width: var(--width);
+  margin: 32px 0 0 calc(50% - var(--width) / 2);
+}
+
+.pictures > a {
+  grid-column: 1 / -1;
+}
+
+.pictures img {
   display: block;
-  max-width: 100%;
+  width: 100%;
   height: auto;
-  margin-top: 32px;
-  border-radius: 8px;
+}
+
+figure {
+  margin: 0;
+}
+
+figcaption {
+  margin-top: 10px;
+  color: var(--dim);
 }
 
 code {
