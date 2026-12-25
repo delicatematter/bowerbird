@@ -1219,13 +1219,13 @@ function useTagsShown(line: RefObject<HTMLElement | null>, tags: string[], last:
     if (!at) return;
     const widths = (of: string) => [...at.querySelectorAll(`:scope > ${of}`)].map((one) => one.getBoundingClientRect().width);
     const count = () => {
-      const [more = 0] = widths(".nowrap.no-room");
+      const [more = 0] = widths(".media-tags-whole > .nowrap");
       const [after = 0] = widths(".kind");
-      setShown(tagsFitting(widths(".tag"), { room: at.getBoundingClientRect().width, gap: parseFloat(getComputedStyle(at).columnGap), more, after }));
+      setShown(tagsFitting(widths(".media-tags-whole > .tag"), { room: at.getBoundingClientRect().width, gap: parseFloat(getComputedStyle(at).columnGap), more, after }));
     };
     count();
     const observer = new ResizeObserver(count);
-    for (const one of [at, ...at.children]) observer.observe(one);
+    for (const one of [at, ...at.querySelectorAll(":scope > *, .media-tags-whole > *")]) observer.observe(one);
     return () => observer.disconnect();
   }, [tags.join(), last.join()]);
   return shown;
@@ -1233,7 +1233,8 @@ function useTagsShown(line: RefObject<HTMLElement | null>, tags: string[], last:
 
 /**
  * A Media path's Tags, `+` joining those a Title must have together, then Any where it is the `last` of a Kind and takes
- * the rest. The Tags its line has no room for are in the tip of their count; they stay in the page unseen, to be measured.
+ * the rest. The Tags its line has no room for are in the tip of their count, and a first one too long for it is cut. Each
+ * is in the page a second time, unseen and whole, to be measured.
  */
 function PathTags({ one, last }: { one: Placed; last: RuleKind[] }) {
   const tags = one.tags.map((entry) => entry.join(" + "));
@@ -1244,15 +1245,22 @@ function PathTags({ one, last }: { one: Placed; last: RuleKind[] }) {
   if (tags.length === 0 && last.length === 0) return null;
   return (
     <span ref={line} className="media-line media-tags">
-      {tags.map((tag, index) => (
-        <span key={tag} className={index < shown ? "tag" : "tag no-room"}>
+      <span className="media-tags-whole">
+        {tags.map((tag) => (
+          <span key={tag} className="tag">
+            {tag}
+          </span>
+        ))}
+        <span className="nowrap type-small">+{tags.length} more</span>
+      </span>
+      {tags.slice(0, shown).map((tag) => (
+        <span key={tag} className="tag" title={tag}>
           {tag}
         </span>
       ))}
-      <span className="nowrap type-small no-room">+{tags.length} more</span>
       {more.length > 0 && (
         <span className="nowrap type-small">
-          <Help text={more.join(", ")} about={one.id} head={`+${more.length} more`} label={`${countOf(more.length, "more Tag")} on ${one.id}`} />
+          <Help text={more.join(", ")} about={one.id} head={shown > 0 ? `+${more.length} more` : countOf(more.length, "Tag")} label={`${countOf(more.length, shown > 0 ? "more Tag" : "Tag")} on ${one.id}`} />
         </span>
       )}
       {last.length > 0 && (

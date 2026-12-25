@@ -1,5 +1,6 @@
 //! `folder_list`: the folders on this server, to pick a Media path's folder from.
 
+use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -9,6 +10,9 @@ use bowerbird_core::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+use crate::library_config::LibraryConfig;
+use crate::own_folders::OwnFolders;
 
 /// How long one folder may take: a network share that is gone can hold a read forever.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
@@ -43,12 +47,15 @@ pub struct FolderListOutput {
     pub page: Page<String>,
 }
 
-pub struct FolderList;
+pub struct FolderList {
+    pub library_config: LibraryConfig,
+}
 
 impl Operation for FolderList {
     const NAME: &'static str = "folder_list";
     const DESCRIPTION: &'static str = "The folders in a folder on Bowerbird's server, to find \
-        one for a Media path. Names no files, and at `/` none of the system's own folders.";
+        one for a Media path. Names no files, none of Bowerbird's own folders, and at `/` none of \
+        the system's.";
     const READ_ONLY: bool = true;
     type Input = FolderListInput;
     type Output = FolderListOutput;
@@ -68,7 +75,8 @@ impl Operation for FolderList {
             ));
         }
         let (read, until) = (path.clone(), Instant::now() + ANSWERS_WITHIN);
-        let reading = tokio::task::spawn_blocking(move || folders_in(&read, until));
+        let own = self.library_config.own_folders().clone();
+        let reading = tokio::task::spawn_blocking(move || folders_in(&read, &own, until));
         let folders = match tokio::time::timeout(ANSWERS_WITHIN, reading).await {
             Ok(read) => {
                 read.map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
@@ -111,11 +119,13 @@ fn too_slow() -> io::Error {
 }
 
 /// The names of the folders in `path`, links to folders too, sorted without regard to capitals, less
-/// the system's own at the top. It gives up at `until`.
-fn folders_in(path: &Path, until: Instant) -> io::Result<Vec<String>> {
+/// Bowerbird's `own` and, at the top, the system's. It gives up at `until`.
+fn folders_in(path: &Path, own: &OwnFolders, until: Instant) -> io::Result<Vec<String>> {
     let mut folders = Vec::new();
     let top = path.parent().is_none();
-    for entry in path.read_dir()? {
+    let entries = path.read_dir()?;
+    let (at, own) = (fs::canonicalize(path)?, own.resolved_paths());
+    for entry in entries {
         if Instant::now() >= until {
             return Err(too_slow());
         }
@@ -123,6 +133,14 @@ fn folders_in(path: &Path, until: Instant) -> io::Result<Vec<String>> {
         let kind = entry.file_type()?;
         // Only a link is looked at itself: its target says if it leads to a folder.
         if !kind.is_dir() && !(kind.is_symlink() && entry.path().is_dir()) {
+            continue;
+        }
+        let leads_to = if kind.is_symlink() {
+            fs::canonicalize(entry.path()).unwrap_or_else(|_| entry.path())
+        } else {
+            at.join(entry.file_name())
+        };
+        if own.contains(&leads_to) {
             continue;
         }
         // A name that is no text could not be saved as a Media path's.
@@ -140,19 +158,27 @@ fn folders_in(path: &Path, until: Instant) -> io::Result<Vec<String>> {
 mod tests {
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::sync::Arc;
 
     use bowerbird_core::Caller;
     use bowerbird_core::id::UserId;
     use serde_json::{Value, json};
+    use tokio::sync::watch;
 
     use super::*;
 
     async fn list(input: Value) -> Result<Value, OperationError> {
+        list_beside(OwnFolders::default(), input).await
+    }
+
+    async fn list_beside(own: OwnFolders, input: Value) -> Result<Value, OperationError> {
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };
         let input = serde_json::from_value(input).unwrap();
-        let output = FolderList.call(context, input).await?;
+        let library_config =
+            LibraryConfig::new(watch::channel(Arc::default()).1).with_own_folders(own);
+        let output = FolderList { library_config }.call(context, input).await?;
         Ok(serde_json::to_value(output).unwrap())
     }
 
@@ -203,6 +229,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bowerbirds_own_folders_are_left_out_wherever_they_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        for folder in [
+            "cache",
+            "elsewhere",
+            "films/cache",
+            "state/config",
+            "state/shows",
+        ] {
+            fs::create_dir_all(at(folder)).unwrap();
+        }
+        symlink(at("elsewhere"), at("secrets")).unwrap();
+        symlink(at("state"), at("to-state")).unwrap();
+        let own = OwnFolders::state(at("state"))
+            .with("the cache folder", at("cache"))
+            .with("the secrets folder", at("secrets"))
+            .with("the key folder", at("not-made-yet"))
+            .with("the Config folder", at("state/config"));
+        for (case, path, items) in [
+            ("links to one too", dir.path().into(), json!(["films"])),
+            ("only the name is the same", at("films"), json!(["cache"])),
+            ("what stands beside them", at("state"), json!(["shows"])),
+        ] {
+            let listed = list_beside(own.clone(), json!({"path": path})).await;
+            assert_eq!(listed.unwrap()["items"], items, "{case}");
+        }
+    }
+
+    #[tokio::test]
     async fn folder_list_refuses_what_is_no_folder() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("film.mkv");
@@ -238,7 +294,7 @@ mod tests {
             assert!(listed["error"].is_string(), "{listed}");
         }
 
-        let late = folders_in(dir.path(), Instant::now()).unwrap_err();
+        let late = folders_in(dir.path(), &OwnFolders::default(), Instant::now()).unwrap_err();
         assert_eq!(
             late.kind(),
             io::ErrorKind::TimedOut,

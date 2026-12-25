@@ -74,9 +74,9 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** writing into a folder a person only typed, during setup, is ever unwelcome.
 
 ### Browse lists any folder the process can read
-**Chose:** `folder_list` names the folders in one folder, a page at a time, anywhere on the server. It names no files, and one read ends after 10 s. At the top it leaves out the system's own folders, such as `/proc` (`SYSTEM_FOLDERS`).
+**Chose:** `folder_list` names the folders in one folder, a page at a time, anywhere on the server. It names no files, and one read ends after 10 s. It leaves out Bowerbird's own folders (`OwnFolders`) and, at the top, the system's, such as `/proc` (`SYSTEM_FOLDERS`).
 **Over:** only some folders, such as those under `/media`; a limit on how many entries are read.
-**Because:** a Media path may be anywhere, and a signed-in person or a Token may already save any folder as one. A local folder of 50,000 entries took 34 ms, while a network share that is gone may never answer, so the bound is time. The system's folders hold no media, and a container's runtime adds some to every image. A folder in one of them can still be typed, and Browse then opens there.
+**Because:** a Media path may be anywhere, and a signed-in person or a Token may already save any folder as one. A local folder of 50,000 entries took 34 ms, while a network share that is gone may never answer, so the bound is time. No Media path may be one of Bowerbird's own folders. The system's hold no media, and a container's runtime adds some to every image. A folder in one of them can still be typed, and Browse then opens there.
 **Revisit if:** accounts get different rights.
 
 ### `reflink`, then `block_share`

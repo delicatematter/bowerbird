@@ -41,7 +41,9 @@ pub fn register(
             scanning: scan.scanning(),
             copy_checks: scan.copy_checks().clone(),
         })?
-        .register(FolderList)?
+        .register(FolderList {
+            library_config: library_config.clone(),
+        })?
         .register(scan.unmatched(facts_of))?
         .register(LibraryAdopt {
             store: store.clone(),
