@@ -1,10 +1,9 @@
 // Settings > Trackers: the Prowlarr whose indexers are Trackers here, one row under the list once it is connected.
 import { useState } from "react";
-import { AddressCell } from "../address-cell";
 import { BinButton } from "../bin";
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { ErrorBox, Loading, announceChange } from "../common";
-import { ConnectButton } from "../connect-button";
+import { ConnectionRow } from "../connection-row";
 import { DraftProvider, SecretNamesUnder } from "../fields";
 import { DraftDialog } from "../form";
 import { Help, HintScope } from "../help";
@@ -56,7 +55,6 @@ export function ProwlarrConnection() {
 function Connection({ url, pinned }: { url: string; pinned?: string }) {
   const { answer, testing, failed, test } = useReachTest<ProwlarrTestOutput>("prowlarr_test");
   const [editing, setEditing] = useState(false);
-  const edit = () => setEditing(true);
   return (
     <>
       <ListHead
@@ -75,26 +73,15 @@ function Connection({ url, pinned }: { url: string; pinned?: string }) {
           </TableRow>
         </thead>
         <tbody>
-          <TableRow rowStyle="plain" data-connection="prowlarr" opens={pinned ? undefined : edit}>
-            <td className="row-name">{PROWLARR}</td>
-            <AddressCell url={url} />
-            <td className="row-actions">
-              <ConnectButton name={PROWLARR} connect={askRow(test, (answer) => answer.prowlarr)} known={reachedAsked(answer?.prowlarr, failed, testing)}>
-                {pinned ? (
-                  <span>
-                    Pinned <Help text={pinned} about={`${PROWLARR} pinned`} />
-                  </span>
-                ) : (
-                  <>
-                    <button type="button" aria-label={`Edit ${PROWLARR}`} onClick={edit}>
-                      Edit
-                    </button>
-                    <ProwlarrBin />
-                  </>
-                )}
-              </ConnectButton>
-            </td>
-          </TableRow>
+          <ConnectionRow
+            id="prowlarr"
+            name={PROWLARR}
+            url={url}
+            pinned={pinned}
+            connect={{ connect: askRow(test, (answer) => answer.prowlarr), known: reachedAsked(answer?.prowlarr, failed, testing) }}
+            onEdit={() => setEditing(true)}
+            bin={<ProwlarrBin />}
+          />
         </tbody>
       </ColumnTable>
       {editing && (

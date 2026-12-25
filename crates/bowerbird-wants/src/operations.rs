@@ -1130,16 +1130,12 @@ mod tests {
                     warning::raise(
                         connection,
                         &warning::NewWarning {
-                            kind: WarningKind::FileGone,
-                            subject: warning::Subject::Title(title_id.clone()),
-                            want_id: None,
                             part_ids: vec![part_id],
-                            paths: Vec::new(),
-                            reason: None,
-                            client: None,
-                            release_id: None,
-                            release_name: None,
-                            message: "gone".into(),
+                            ..warning::NewWarning::new(
+                                WarningKind::FileGone,
+                                warning::Subject::Title(title_id.clone()),
+                                "gone".into(),
+                            )
                         },
                     )?;
                 }

@@ -93,24 +93,14 @@ pub fn record(
                 logged.push(warning::raise(
                     &transaction,
                     &NewWarning {
-                        kind: WarningKind::ReadOnly,
-                        subject,
-                        want_id: None,
-                        part_ids: Vec::new(),
-                        paths: Vec::new(),
                         reason: found.denied.clone(),
-                        client: None,
-                        release_id: None,
-                        release_name: None,
-                        message: media_path.fact(),
+                        ..NewWarning::new(WarningKind::ReadOnly, subject, media_path.fact())
                     },
                 )?);
             }
         }
         Ok(_) => {
-            for open in open {
-                logged.push(warning::close(&transaction, &open.id)?);
-            }
+            logged = warning::close_all(&transaction, &subject, WarningKind::ReadOnly)?;
         }
         Err(_) => {}
     }

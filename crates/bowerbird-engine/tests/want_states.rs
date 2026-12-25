@@ -441,16 +441,12 @@ async fn every_operation_serving_a_want_gives_it_the_same_word() {
             for title_id in titles {
                 let part_ids = vec![want::parts(c, &title_id)?[0].id.clone()];
                 let gone = warning::NewWarning {
-                    kind: WarningKind::FileGone,
-                    subject: warning::Subject::Title(title_id),
-                    want_id: None,
                     part_ids,
-                    paths: Vec::new(),
-                    reason: None,
-                    client: None,
-                    release_id: None,
-                    release_name: None,
-                    message: "gone".into(),
+                    ..warning::NewWarning::new(
+                        WarningKind::FileGone,
+                        warning::Subject::Title(title_id),
+                        "gone".into(),
+                    )
                 };
                 warning::raise(c, &gone)?;
             }

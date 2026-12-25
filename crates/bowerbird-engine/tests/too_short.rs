@@ -326,16 +326,15 @@ async fn scan_short_episode(video: Vec<u8>, warned_before: bool) -> (Vec<String>
                 warning::raise(
                     c,
                     &NewWarning {
-                        kind: WarningKind::FileIncomplete,
-                        subject: Subject::Title(title_id),
                         want_id: Some(want_id),
                         part_ids: vec![part_id],
                         paths: vec![relative.to_owned()],
                         reason: Some("15 min listed, 7 min found".to_owned()),
-                        client: None,
-                        release_id: None,
-                        release_name: None,
-                        message: format!("Copper Kettle: {relative} · 15 min listed, 7 min found"),
+                        ..NewWarning::new(
+                            WarningKind::FileIncomplete,
+                            Subject::Title(title_id),
+                            format!("Copper Kettle: {relative} · 15 min listed, 7 min found"),
+                        )
                     },
                 )?;
                 Ok(())
