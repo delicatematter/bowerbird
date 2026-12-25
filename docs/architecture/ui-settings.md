@@ -209,7 +209,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ## Connections
 
 ### A Connect answers for the values in view
-**Chose:** a Connect beside fields saves what is typed, then asks, and an edit clears its mark. A line of setup's Trackers saves only itself. Setup's Import is the exception: its Connect sends what is typed to `import_check` and saves nothing.
+**Chose:** a Connect beside fields saves what is typed, then asks, and an edit clears its mark. A line of setup's Trackers saves only itself, and one found with all it needs presses its own Connect, once. Setup's Import is the exception: its Connect sends what is typed to `import_check` and saves nothing.
 **Over:** a disabled Connect until Save; a test of unsaved values, which needs an operation that takes an address.
 **Because:** a state beside a typed address reads as an answer about that address. In setup Connect is the only Save of a connection, and Next waits for its success, so a Connect that waited for a Save could never run. On Import a saved address starts Shadow's own import before Next is pressed.
 **Revisit if:** an operation tests unsaved settings.

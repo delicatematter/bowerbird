@@ -2,7 +2,7 @@
 // BEHAVIORS.md 8.12: setup's Download client and Trackers steps start with what Radarr and Sonarr use.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clientFilled, isComplete, offerRows, offerSave, type OfferTyped } from "../src/import-offers.ts";
+import { clientFilled, connectsItself, isComplete, offerRows, offerSave, type OfferTyped } from "../src/import-offers.ts";
 import type { ImportOffers, ListedAdapter } from "../src/types.ts";
 
 const OFFERS: ImportOffers = {
@@ -63,4 +63,17 @@ test("a found line is complete with its key, or once it says it has none, and ke
     config: [{ kind: "tracker", id: "lantern", item: { ...common, name: "Lantern", url: "https://lantern.example", variables: { path: "feed" } } }],
     secrets: {},
   });
+});
+
+test("a found line connects by itself while it has all it needs as found, and never once typed in or saved", () => {
+  const [prowlarr, quay, lantern] = offerRows(OFFERS, {}, [], []);
+  const cases: [string, typeof quay, OfferTyped | undefined, boolean, boolean][] = [
+    ["a site with no key", lantern, undefined, false, true],
+    ["a site whose key is to type", quay, undefined, false, false],
+    ["a Prowlarr, whose key is to type", prowlarr, undefined, false, false],
+    ["its key was typed", quay, { api_key: "k" }, false, false],
+    ["its address was changed", lantern, { url: "https://other.example" }, false, false],
+    ["saved, whatever it answered", lantern, undefined, true, false],
+  ];
+  for (const [name, row, typed, saved, itself] of cases) assert.equal(connectsItself(row, typed, saved), itself, name);
 });

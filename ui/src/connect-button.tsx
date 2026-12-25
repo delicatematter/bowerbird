@@ -21,6 +21,8 @@ export function ConnectButton(props: {
   known?: Asked | "asking";
   /** The values in its fields: an edit takes the last answer away. */
   typed?: unknown;
+  /** Presses itself, once. */
+  itself?: boolean;
   /** Told each mark it shows; undefined while it asks. */
   onMark?: (mark: Asked | undefined) => void;
   /** The other buttons of its row. */
@@ -57,6 +59,12 @@ export function ConnectButton(props: {
     setAsking(false);
     now.current = false;
   };
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!props.itself || pressed.current) return;
+    pressed.current = true;
+    void press();
+  }, [props.itself]);
   return (
     <div className="connect">
       <AskingButton label={name && `Connect ${name}`} waits={waits} disabled={props.disabled || (props.form && held)} onClick={() => void press()}>
