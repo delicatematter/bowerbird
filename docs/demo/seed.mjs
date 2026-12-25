@@ -7,7 +7,7 @@ import { EPISODES, MEDIA_PATHS, TITLES, posterFile } from "./library.mjs";
 import { bytesOf, code, releaseName } from "./releases.mjs";
 
 /** Where a page finds the posters: a page shows no picture from another address without HTTPS. */
-export const POSTERS_URL = "https://raw.githubusercontent.com/delicatematter/bowerbird/main/demo/posters/";
+export const POSTERS_URL = "https://raw.githubusercontent.com/delicatematter/bowerbird/main/docs/demo/posters/";
 const DAY = 86_400_000;
 /** Activity shows how each Title of the last days came in. */
 const RECENT = 15;

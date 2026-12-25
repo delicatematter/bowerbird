@@ -8,22 +8,22 @@ It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpacker
 
 [Install](#install)
 
-![The Library page: posters under a tab for each Media path](docs/previews/library.webp)
+![The Library page: posters under a tab for each Media path](docs/previews/pictures/library.webp)
 
 <details>
 <summary>More pages</summary>
 
 Change the profile, place and lock of many titles at once.
 
-![The Organize Library page: a table of titles with their profile and place](docs/previews/organize.webp)
+![The Organize Library page: a table of titles with their profile and place](docs/previews/pictures/organize.webp)
 
 Set the quality you want and how large a file can be.
 
-![The Tuner's profiles: sizes and a bar for each level](docs/previews/profiles.webp)
+![The Tuner's profiles: sizes and a bar for each level](docs/previews/pictures/profiles.webp)
 
 See the size of each title against its target.
 
-![A show's page: the size of its episodes against the target](docs/previews/title.webp)
+![A show's page: the size of its episodes against the target](docs/previews/pictures/title.webp)
 
 </details>
 
