@@ -379,7 +379,7 @@ The fills that say something, the text on them, and what wears them. A surface (
 | `--white` | `--black` | `button.primary` `button.switch[aria-checked="true"]::after` |
 | `--red` | `--ink` | `button.danger` `button.switch[aria-checked="true"]::before` `button.tick[aria-checked="true"]::before` `.nav-count.alert` `.field.invalid::before` `.field::before` |
 | `--error` | `--black` | `button.danger` |
-| `--selected` | `--selected-ink` | `.search-row.on` `.frame-held` `.bar-fill` `button.on` `.size-slider-dot` `.match-row[aria-pressed="true"]` `.match-row[aria-pressed="true"] *` `tr.current` `.settings-side::before` `a[aria-current="page"]` `.organizer-row.current` `.dot-now::after` `li.done::after` `.setup-step-sign` |
+| `--selected` | `--selected-ink` | `.search-row.on` `.frame-held` `.bar-fill` `button.on` `.size-slider-dot` `.match-row[aria-pressed="true"]` `.match-row[aria-pressed="true"] *` `.folder-row[aria-pressed="true"]` `.folder-row[aria-pressed="true"] *` `tr.current` `.settings-side::before` `a[aria-current="page"]` `.organizer-row.current` `.dot-now::after` `li.done::after` `.setup-step-sign` |
 | `--beam` |  | `.frame-fetching` `.bar-fill.fetching` |
 | `gradient` |  | `.frame-fetching[style]` |
 | `--success` |  | `.size-slider-target` |
@@ -405,7 +405,7 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-Three steps of setup, one page, two tables, one dialog and one cover break a rule by design, and nothing else may cite them:
+Three steps of setup, one page, two tables, two dialogs and one cover break a rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
@@ -414,6 +414,7 @@ Three steps of setup, one page, two tables, one dialog and one cover break a rul
 - **The comparison table** (first rule 0) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
 - **The Media paths table** (first rule 0, rules 8, 10, 15, 30, 36 and 60) shows only what decides something. Path and Download folder are as wide as their folders, and Tags takes the rest: as many Tags as fit on one line, then a count whose tip has the others. With one Media path there is no Tags column and no Remove, and with no two that share a kind there is no Order and no arrow. The `?` beside its name says in two sentences how the order works. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a Media path in need of a Tag opens its dialog, and Cancel there undoes the move. One that takes neither kind says Films, shows or both among its Tags, where there is room for it. On a phone the download folder is labeled Downloads, so its path stays on the same line.
 - **The Media path dialog** (rule 22) names the setting `tags` as Tags, the word the table has over the same Tags.
+- **The folder picker** (first rule 0, rules 32 and 34) cuts a long name in a column, so that three columns fit and every row has one height; the path line, the button and the tooltip have the whole name. An empty folder and a refusal are plain text in their column, since a box there would read as a fourth column. The path line keeps its room while no folder is selected, so the first click moves no column. A path too long for its line wraps at any width, in the path line, the button and the message that names a missing folder: a path is never cut there, and what is under it moves.
 - **The cover on the way to the Library** (first rule 5, rules 41, 53 and 75) turns the whole window to the page's own black over 1 second, with a few words and the one emoji of the UI. It stands for 2 seconds or until the Library is drawn, whichever is later. It stands in place of the spinner, so nothing half drawn shows while Bowerbird restarts.
 
 What `design-check` lets through, each with its reason:
@@ -456,6 +457,7 @@ What `design-check` lets through, each with its reason:
 | `effect` | `.poster` | A card's poster is lit under the pointer; no token can color a picture |
 | `scroll` | `.table-scroll` | A table wider than its box scrolls in the box, never the page |
 | `scroll` | `code.path` | A path longer than its box |
+| `scroll` | `.folder-columns` | A column for each folder on the way to the lit one |
 | `scroll` | `.source-editor` | Code, whose lines do not wrap |
 | `scroll` | `.organizer-scroll` `.organizer-foot` | The Organizer has a column per Profile and Media path |
 | `popup` | `a.skip-link` | The keyboard's link past the menu |

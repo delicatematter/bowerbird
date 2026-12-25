@@ -13,6 +13,13 @@ use serde::{Deserialize, Serialize};
 /// How long one folder may take: a network share that is gone can hold a read forever.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
 
+/// The system's own folders at the top, which hold no media: a container's runtime adds some to
+/// every image.
+const SYSTEM_FOLDERS: [&str; 13] = [
+    "bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "proc", "run", "sbin", "sys",
+    "usr",
+];
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FolderListInput {
@@ -41,7 +48,7 @@ pub struct FolderList;
 impl Operation for FolderList {
     const NAME: &'static str = "folder_list";
     const DESCRIPTION: &'static str = "The folders in a folder on Bowerbird's server, to find \
-        one for a Media path. Names no files.";
+        one for a Media path. Names no files, and at `/` none of the system's own folders.";
     const READ_ONLY: bool = true;
     type Input = FolderListInput;
     type Output = FolderListOutput;
@@ -103,10 +110,11 @@ fn too_slow() -> io::Error {
     )
 }
 
-/// The names of the folders in `path`, links to folders too, sorted without regard to capitals. It
-/// gives up at `until`.
+/// The names of the folders in `path`, links to folders too, sorted without regard to capitals, less
+/// the system's own at the top. It gives up at `until`.
 fn folders_in(path: &Path, until: Instant) -> io::Result<Vec<String>> {
     let mut folders = Vec::new();
+    let top = path.parent().is_none();
     for entry in path.read_dir()? {
         if Instant::now() >= until {
             return Err(too_slow());
@@ -118,7 +126,9 @@ fn folders_in(path: &Path, until: Instant) -> io::Result<Vec<String>> {
             continue;
         }
         // A name that is no text could not be saved as a Media path's.
-        if let Ok(name) = entry.file_name().into_string() {
+        if let Ok(name) = entry.file_name().into_string()
+            && !(top && SYSTEM_FOLDERS.contains(&name.as_str()))
+        {
             folders.push(name);
         }
     }
@@ -171,6 +181,25 @@ mod tests {
             .unwrap();
         assert_eq!(last["items"], json!(["shows"]));
         assert_eq!(last["next_offset"], Value::Null);
+    }
+
+    /// `/dev` and `/etc` are on every system the tests run on.
+    #[tokio::test]
+    async fn the_top_leaves_out_the_systems_own_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["dev", "etc"] {
+            assert!(Path::new("/").join(folder).is_dir(), "/{folder}");
+            fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        let top = list(json!({"path": "/"})).await.unwrap();
+        let names: Vec<&str> = (top["items"].as_array().unwrap().iter())
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(names.contains(&"tmp"), "{top}");
+        assert!(!names.contains(&"dev") && !names.contains(&"etc"), "{top}");
+
+        let below = list(json!({"path": dir.path()})).await.unwrap();
+        assert_eq!(below["items"], json!(["dev", "etc"]), "only at the top");
     }
 
     #[tokio::test]

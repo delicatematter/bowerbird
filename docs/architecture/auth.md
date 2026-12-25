@@ -65,8 +65,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 ### Onboarding comes after setup and needs a sign-in
 **Chose:** until setup is ended, a signed-in person is sent from every page to `/start`, and the header has no menu. Its steps are Import (Radarr and Sonarr), Download client, Media paths, Scan, Trackers, and Complete. Each step uses the same fields as its Settings page and calls the same operations, so an agent can do all of it too. The last page opens once each step is done or was passed with Next or Skip, and its button calls `onboarding_skip`, which ends setup for good. With a `step`, the same operation only records that step as passed (`onboarding_step_passed`), so a restart or another browser keeps what was skipped. The API and MCP stay open. No step connects an agent: that needs a public address or Tailscale, which a first run rarely has.
 **Over:** asking for media paths on the setup page, before any sign-in; and leading only the home page to setup, with the rest of the menu open.
-**Because:** a half set up Bowerbird shows empty pages and errors that setup is about to answer. Adding a Media path writes Config, which only a signed-in caller may do. `ANONYMOUS_PATHS` did not grow. A person types a path; a folder picker would show the server's disk to the browser.
-**Revisit if:** people often mistype paths. An operation that lists folders under an allowed prefix would do.
+**Because:** a half set up Bowerbird shows empty pages and errors that setup is about to answer. Adding a Media path writes Config, which only a signed-in caller may do. `ANONYMOUS_PATHS` did not grow.
 
 ### A new install starts in Shadow, and setup's Import step settles it
 **Chose:** the first start in an empty state folder saves `server.mode: shadow` (`setup_mode::run`). Skip on Import saves Active; giving a first Radarr or Sonarr saves Shadow again (`modeAfterImport`).
