@@ -711,6 +711,27 @@ async fn an_import_that_waits_comes_in_once_setup_has_ended() {
     assert_eq!(world.titles().await, 1, "Andor");
 }
 
+/// Setup ended with no Media path: what the import read comes in as soon as one is saved.
+#[tokio::test]
+async fn an_import_that_waits_comes_in_once_a_media_path_is_added_after_setup() {
+    let world = World::new(&[HEAT, RONIN], &[]).await;
+    world.put("movies", &[HEAT, RONIN]);
+    let saved = world.libraries.send_replace(Arc::default());
+    world.importer.resume().await.unwrap();
+    world.import().await;
+    world
+        .run_sql("INSERT INTO onboarding_skipped (id) VALUES (1)")
+        .await;
+    let mut nudges = world.bus.subscribe_nudges();
+    world.libraries.send_replace(saved);
+    let ended =
+        async { while nudges.recv().await.unwrap() != (Nudge::Import { running: false }) {} };
+    (tokio::time::timeout(std::time::Duration::from_secs(10), ended).await).unwrap();
+    let state = world.call("import_get", json!({})).await.unwrap();
+    assert_eq!(state["waits_for_path"], false, "{state}");
+    assert_eq!(world.titles().await, 2);
+}
+
 /// The step shows what was connected after the import too, and after a restart: the counts, and
 /// each quality profile with the Profile a person gave it since.
 #[tokio::test]

@@ -11,7 +11,7 @@ use crate::common;
 use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bowerbird_core::fake::FakeFeed;
@@ -332,6 +332,53 @@ async fn a_media_path_moved_while_an_upgrade_is_placed_keeps_its_held_file() {
     assert_eq!(disk.job_state(&job).await, JobState::Succeeded);
     assert!(disk.path(PLACED).exists(), "placed in the old folder");
     assert!(held.exists(), "deleted");
+}
+
+/// The real Placer, counting its calls.
+#[derive(Default)]
+struct Counting(AtomicUsize);
+
+impl Placer for Counting {
+    fn place(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        FilePlacer.place(source, destination, job, methods, retire)
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+}
+
+/// An upgrade deletes the file the last look at the disk found, and another film is placed before
+/// that look is 30 seconds old: it is written once.
+#[tokio::test(start_paused = true)]
+async fn a_film_placed_right_after_an_upgrade_is_copied_once() {
+    let placer = Arc::new(Counting::default());
+    let disk = Disk::placing(placer.clone()).await;
+    disk.downloading().await;
+    disk.completes().await;
+    assert!(!disk.path(HELD).exists(), "replaced");
+    assert_eq!(placer.0.load(Ordering::Relaxed), 1, "the upgrade");
+
+    let (heat, _) = disk.wanted_heat().await;
+    let release = release_from("tracker", "Heat.1995.1080p.WEB-DL-GROUP");
+    disk.feed.find(vec![release]);
+    let job = disk.engine.search_title(heat).await.unwrap().remove(0);
+    disk.engine.tick().await.unwrap();
+    let path = disk.path("downloads/heat.mkv");
+    std::fs::write(&path, b"another file").unwrap();
+    let files = vec![DownloadFile { path, bytes: 12 }];
+    (disk.client).complete(&ClientDownloadId::new("fake-2"), files);
+    disk.tick().await;
+    assert_eq!(disk.job_state(&job).await, JobState::Succeeded);
+    assert_eq!(placer.0.load(Ordering::Relaxed), 2, "copied once");
 }
 
 /// With `films` not loaded, a Feed's Release for a Title there is passed over and noted, and a

@@ -203,6 +203,16 @@ impl Looks {
         there
     }
 
+    /// Bowerbird deleted a file there. When it was the one last found, its absence says nothing of
+    /// the disk: the next answer comes of a new look. Blocks on file I/O.
+    pub(crate) fn deleted(&self, id: &MediaPathId) {
+        let last = (self.lock().get(id))
+            .and_then(|look| Some(look.path.join(look.last.as_ref()?.as_str())));
+        if last.is_some_and(|last| !on_disk(&last)) {
+            self.lock().remove(id);
+        }
+    }
+
     /// A scan of the Media path succeeded, and found the recorded file `found`: a fresh answer.
     pub(crate) fn scanned(&self, media_path: &MediaPath, found: Option<LibraryPath>) {
         match found {

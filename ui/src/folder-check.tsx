@@ -5,7 +5,7 @@ import { CheckedMark } from "./button";
 import { toOperationError } from "./common";
 import { folderAsked } from "./folder-mark";
 import { afterPress } from "./press";
-import type { MediaPathCheckOutput } from "./types";
+import type { MediaPathCheckInput, MediaPathCheckOutput } from "./types";
 import { shownError } from "./words";
 
 /** How long typing rests before the folder is checked. */
@@ -17,27 +17,40 @@ export type Check = MediaPathCheckOutput & { failed?: boolean };
 /** A folder as typed, without a trailing `/`. */
 export const folderOf = (typed: string) => typed.trim().replace(/(?<=.)\/+$/, "");
 
-/** Each of `folders` checked once typing rests; `check` asks at once, as leaving the field does. `idAt`: the Media path a folder is of, which it does not overlap. `downloads`: they are download folders. `downloadsAt`: the download folder a Media path's folder is given, asked again with another. */
-export function useFolderCheck(folders: string[], idAt: (folder: string) => string | undefined, downloads = false, downloadsAt: (folder: string) => string = () => "") {
-  const inputOf = (folder: string) => (downloads ? { path: folder, downloads } : { path: folder, media_path_id: idAt(folder), download_folder: downloadsAt(folder) });
+/** Each Media path as an edit holds it, for a check to look at in place of those saved. */
+type Edited = NonNullable<MediaPathCheckInput["media_paths"]>;
+
+/** Each of `folders` checked once typing rests; `check` asks at once, as leaving the field does. `idAt`: the Media path a folder is of, which it does not overlap. `downloads`: they are download folders. `downloadsAt`: the download folder a Media path's folder is given, asked again with another. `edited`: every Media path as edited; each folder is asked again once one of them changes. */
+export function useFolderCheck(folders: string[], edited: Edited, idAt: (folder: string) => string | undefined, downloads = false, downloadsAt: (folder: string) => string = () => "") {
+  // By name: their order changes no answer.
+  const media_paths = edited.filter((one) => one.path.startsWith("/")).sort((a, b) => a.id.localeCompare(b.id));
+  const among = JSON.stringify(media_paths);
+  const inputOf = (folder: string): MediaPathCheckInput => (downloads ? { path: folder, downloads, media_paths } : { path: folder, media_path_id: idAt(folder), download_folder: downloadsAt(folder), media_paths });
   const keyOf = (folder: string) => `${folder}\n${downloadsAt(folder)}`;
-  const keys = folders.map(keyOf).join("\n");
-  const [checks, setChecks] = useState<Record<string, Check>>({});
+  const keys = [among, ...folders.map(keyOf)].join("\n");
+  const [answers, setAnswers] = useState<Record<string, { among: string; answer: Check }>>({});
+  const answersOf = (kept: typeof answers): Record<string, Check> => Object.fromEntries(Object.entries(kept).map(([folder, { answer }]) => [folder, answer]));
+  /** The last answers, which rows keep while their folders are asked again, so none moves. */
+  const checks = answersOf(answers);
+  /** Those among the Media paths as they are now: a field shows the spinner until its next. */
+  const fresh = answersOf(Object.fromEntries(Object.entries(answers).filter(([, one]) => one.among === among)));
   // By both folders, so an answer for the download folder typed before says nothing of this one.
   const [copied, setCopied] = useState<Record<string, boolean>>({});
   const keep = (key: string, folder: string, answer: Check) => {
-    setChecks((was) => ({ ...was, [folder]: answer }));
+    setAnswers((was) => ({ ...was, [folder]: { among, answer } }));
     setCopied((was) => ({ ...was, [key]: answer.copies }));
   };
   // Folders in flight or found, so the pause and leaving the field ask once. A folder not found
   // is dropped: made on the host after its cross, the next pause or blur finds it. So is one
   // qBittorrent did not answer for.
-  const asked = useRef(new Set<string>());
+  const asked = useRef(new Map<string, string>());
   const check = (folder: string) => {
     const key = keyOf(folder);
-    if (folder === "" || asked.current.has(key)) return;
-    asked.current.add(key);
+    if (folder === "" || asked.current.get(key) === among) return;
+    asked.current.set(key, among);
     const answered = (answer: Check) => {
+      // Asked again among other Media paths meanwhile: that answer counts.
+      if (asked.current.get(key) !== among) return;
       if (!answer.folder || answer.save_path_unknown) asked.current.delete(key);
       afterPress(() => keep(key, folder, answer));
     };
@@ -68,7 +81,7 @@ export function useFolderCheck(folders: string[], idAt: (folder: string) => stri
   };
   /** Whether files would be copied into the folder; absent until that is known. */
   const copiesInto = (folder: string) => copied[keyOf(folder)];
-  return { checks, check, recheck, copiesInto };
+  return { checks, fresh, check, recheck, copiesInto };
 }
 
 /** A folder's mark, after its field: the spinner while it is checked, then a check, or a cross with the reason. */

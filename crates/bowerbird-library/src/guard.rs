@@ -112,6 +112,8 @@ pub struct Cleared {
     path: PathBuf,
     media_path: PathBuf,
     identity: Identity,
+    media_path_id: MediaPathId,
+    looks: Looks,
 }
 
 impl Cleared {
@@ -230,6 +232,8 @@ pub fn clear(
         path: located.path,
         media_path: located.media_path,
         identity,
+        media_path_id: media_path_id.clone(),
+        looks: guard.looks.clone(),
     }))
 }
 
@@ -240,6 +244,7 @@ pub fn delete(cleared: &Cleared) -> io::Result<bool> {
         return Ok(false);
     }
     fs::remove_file(&cleared.path)?;
+    cleared.looks.deleted(&cleared.media_path_id);
     Ok(true)
 }
 
@@ -356,6 +361,8 @@ pub fn clear_copied(
         path: located.path,
         media_path: located.media_path,
         identity,
+        media_path_id: media_path_id.clone(),
+        looks: guard.looks.clone(),
     }))
 }
 
@@ -392,6 +399,8 @@ pub fn clear_unrecorded(
         path: located.path,
         media_path: located.media_path,
         identity,
+        media_path_id: media_path_id.clone(),
+        looks: guard.looks.clone(),
     }))
 }
 
@@ -487,6 +496,8 @@ pub fn overwrite(
             path: located.path,
             media_path: located.media_path,
             identity,
+            media_path_id: media_path_id.clone(),
+            looks: guard.looks.clone(),
         }));
     }
     Ok(Overwrite::Refused(format!(

@@ -2072,7 +2072,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 indexer_id: Some(out.indexer_id),
                 release_name: out.release_name,
                 hold: Hold::SeedingOut(out.since),
-                placeable: out.unplaced && waits(connection, &job.id)?,
+                placeable: out.unplaced && waits(connection, (&job.id, job.picked), out.since)?,
                 removal_unanswered: out.removal_unanswered,
             });
         }
@@ -2080,16 +2080,35 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
     Ok(seeding)
 }
 
-/// Whether a Part of the Job is still wanted and no later Job placed it.
-fn waits(connection: &Connection, id: &JobId) -> Result<bool, StoreError> {
+/// Whether a Part of the Job is still wanted, with no file since its Download was let go at
+/// `since` and none a later Job placed. A Locked Title wants no better file unless a person
+/// picked it.
+fn waits(
+    connection: &Connection,
+    (id, picked): (&JobId, bool),
+    since: i64,
+) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM job_part AS own JOIN part ON part.id = own.part_id
              WHERE own.job_id = ?1 AND json_extract(part.body, '$.state') != ?2
+                 AND (?3 OR json_extract(part.body, '$.state') != ?4
+                     OR NOT EXISTS (SELECT 1 FROM title WHERE id = part.title_id
+                         AND json_extract(body, '$.never_upgrade')))
+                 AND NOT EXISTS (SELECT 1 FROM media_file WHERE part_id = own.part_id
+                     AND json_extract(body, '$.replaced_by') IS NULL
+                     AND json_extract(body, '$.gone_at') IS NULL
+                     AND json_extract(body, '$.added_at') >= ?5)
                  AND NOT EXISTS (SELECT 1 FROM job_part AS later
                      JOIN job ON job.id = later.job_id
                      WHERE later.part_id = own.part_id AND later.job_id > ?1
                          AND json_extract(job.body, '$.state') = 'succeeded'))",
-        (id, PartState::Skipped.as_str()),
+        (
+            id,
+            PartState::Skipped.as_str(),
+            picked,
+            PartState::Available.as_str(),
+            date::timestamp(since),
+        ),
         |row| row.get(0),
     )?)
 }

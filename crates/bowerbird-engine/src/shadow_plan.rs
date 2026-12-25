@@ -313,6 +313,7 @@ impl Engine {
             .map(|title| title.title_id)
             .collect();
         if upgrades == LeaveUpgrades::Lock {
+            self.refuse_to_lock_moving(listed.clone()).await?;
             for title_id in &listed {
                 let lock = TitleChange {
                     locked: Some(true),
@@ -347,6 +348,35 @@ impl Engine {
         self.started(&changed);
         self.tasks_changed();
         Ok((titles, changed.len()))
+    }
+
+    /// Refuses before any is Locked: one of `titles` whose download is moving into the Library
+    /// would stop it after some were.
+    async fn refuse_to_lock_moving(&self, titles: Vec<TitleId>) -> Result<(), OperationError> {
+        let unplaceable_of = self.unplaceable_of();
+        (self.inner.store)
+            .call(move |c| {
+                // Dropping the transaction rolls it back.
+                let transaction = c.transaction()?;
+                let lock = TitleChange {
+                    locked: Some(true),
+                    ..TitleChange::default()
+                };
+                for id in &titles {
+                    let title = want::set_title_in(&transaction, id, &lock)?;
+                    want::refuse_to_stop_moving(&transaction, &unplaceable_of, id).map_err(
+                        |error| match error {
+                            StoreError::Conflict(why) => {
+                                StoreError::Conflict(format!("{}: {why}", title.name))
+                            }
+                            error => error,
+                        },
+                    )?;
+                }
+                Ok(())
+            })
+            .await?;
+        Ok(())
     }
 }
 

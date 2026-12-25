@@ -8,6 +8,7 @@ use crate::common;
 
 use std::collections::BTreeMap;
 use std::ops::Deref;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeFeed, FakePlacer};
@@ -958,10 +959,13 @@ async fn a_download_another_job_seeds_out_stays_for_its_trackers_rule() {
     assert_eq!(h.client.removed(), [fake_1()], "both rules met");
 }
 
-/// Places every episode but the third, whose copy fails as on a full disk.
-struct ThirdFails(Arc<FakePlacer>);
+/// Places the first episode; the copy of any other fails while the disk is `full`.
+struct Filling {
+    placer: Arc<FakePlacer>,
+    full: Arc<AtomicBool>,
+}
 
-impl Placer for ThirdFails {
+impl Placer for Filling {
     fn place(
         &self,
         source: SourcePath,
@@ -972,42 +976,54 @@ impl Placer for ThirdFails {
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         // File name only: the temp folder can hold the marker too.
         let name = destination.as_path().file_name().unwrap_or_default();
-        if name.to_string_lossy().contains("E03") {
+        if !name.to_string_lossy().contains("E01") && self.full.load(Ordering::Relaxed) {
             let error = OperationError::new(ErrorKind::Internal, "no space left on the device");
             return Box::pin(std::future::ready(Err(error)));
         }
-        self.0.place(source, destination, job, methods, retire)
+        self.placer.place(source, destination, job, methods, retire)
     }
 
     fn probe(
         &self,
         dir: std::path::PathBuf,
     ) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
-        self.0.probe(dir)
+        self.placer.probe(dir)
     }
 }
 
-/// A season pack places two of three episodes; the third's copy fails, so that episode is
-/// left out and missing again, and the Download goes by its Tracker's rule, 0s (5.8).
+/// A season pack places one of three episodes and the disk is full: the other two are missing
+/// again. The Download stays past its Tracker's rule, 0s, until a search has placed them from it
+/// (5.8).
 #[tokio::test]
-async fn a_partly_placed_pack_goes_by_its_rule_and_the_rest_is_missing() {
+async fn a_partly_placed_pack_stays_until_the_rest_is_placed_from_it() {
+    let full = Arc::new(AtomicBool::new(true));
     let h = harness_with(FakeFeed::new(true), |plugins| {
         removing_at_once(plugins);
-        plugins.placer = Arc::new(ThirdFails(Arc::default()));
+        plugins.placer = Arc::new(Filling {
+            placer: Arc::default(),
+            full: Arc::clone(&full),
+        });
     });
     let start = now();
     h.engine.follow(start).await;
     let season = [(1, 1), (1, 2), (1, 3)];
-    h.matched_show("Glass Harbor", 1984, "hd", &season, None)
-        .await;
+    let show = (h.matched_show("Glass Harbor", 1984, "hd", &season, None)).await;
     h.pace(start).await;
     let pack = "Glass.Harbor.1984.S01.1080p.BluRay.x264-OLD";
     h.brings(carrying(pack, 3), start + 15 * MINUTE, 1).await;
     h.completes((1..=3).map(|number| episode(pack, number)).collect())
         .await;
-    assert_eq!(h.live().await.len(), 2, "two of three placed");
+    assert_eq!(h.live().await.len(), 1, "one of three placed");
     let missing = "SELECT count(*) FROM part WHERE json_extract(body, '$.state') = 'missing'";
-    assert_eq!(h.count(missing).await, 1, "the third");
+    assert_eq!(h.count(missing).await, 2, "the rest");
     h.engine.tick_at(start + 60 * MINUTE).await.unwrap();
-    assert_eq!(h.client.removed(), [fake_1()]);
+    assert_eq!(h.client.removed(), [], "the rest is wanted");
+
+    full.store(false, Ordering::Relaxed);
+    h.indexer.find(vec![carrying(pack, 3)]);
+    h.engine.search_title(show.title.id).await.unwrap();
+    h.ticks(4).await;
+    assert_eq!(h.live().await.len(), 3, "the rest placed");
+    h.engine.tick_at(start + 120 * MINUTE).await.unwrap();
+    assert_eq!(h.client.removed(), [fake_1()], "all placed");
 }

@@ -14,10 +14,10 @@ use bowerbird_core::plugin::{
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::want::{Seeks, season_airing};
 use bowerbird_core::{
-    CallContext, ErrorKind, HdrSeen, JobOutcome, Kind, LibraryPath, Limit, NoInput, NotSearched,
-    Offset, Operation, OperationError, Page, PartNumber, PartState, Quality, Registry,
-    RegistryError, ReplacedFile, Resolution, Size, Tag, Title, TitleFlag, WantDetail, Warning,
-    WarningAnswer, WarningKind, date,
+    CallContext, ErrorKind, HdrSeen, JobOutcome, Kind, Library, LibraryPath, Limit, MediaPath,
+    NoInput, NotSearched, Offset, Operation, OperationError, Page, PartNumber, PartState, Quality,
+    Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, TitleFlag, WantDetail,
+    Warning, WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::doctor::{self, Finding};
@@ -2199,6 +2199,31 @@ pub struct MediaPathCheckInput {
     /// `path` is a `download_folder`.
     #[serde(default)]
     pub downloads: bool,
+    /// Every Media path as an edit not saved yet has it. Absent: those saved.
+    #[serde(default)]
+    pub media_paths: Option<Vec<EditedMediaPath>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditedMediaPath {
+    pub id: MediaPathId,
+    pub path: std::path::PathBuf,
+    #[serde(default)]
+    pub download_folder: Option<std::path::PathBuf>,
+}
+
+impl From<EditedMediaPath> for MediaPath {
+    fn from(edited: EditedMediaPath) -> Self {
+        Self {
+            id: edited.id,
+            path: edited.path,
+            download_folder: edited.download_folder,
+            films: false,
+            shows: false,
+            tags: Vec::new(),
+        }
+    }
 }
 
 pub struct MediaPathCheck {
@@ -2218,11 +2243,21 @@ impl Operation for MediaPathCheck {
         _: CallContext,
         input: MediaPathCheckInput,
     ) -> Result<FolderCheck, OperationError> {
+        let edited = input.media_paths.map(|edited| Library {
+            media_paths: edited.into_iter().map(MediaPath::from).collect(),
+        });
         if input.downloads {
-            return Ok(self.engine.check_download_folder(input.path).await);
+            return Ok((self.engine)
+                .check_download_folder(input.path, edited)
+                .await);
         }
         Ok((self.engine)
-            .check_folder(input.path, input.media_path_id, input.download_folder)
+            .check_folder(
+                input.path,
+                input.media_path_id,
+                input.download_folder,
+                edited,
+            )
             .await)
     }
 }

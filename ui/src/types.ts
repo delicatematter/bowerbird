@@ -1024,6 +1024,12 @@ export type DownloadSummary = {
 /** Why the contract check dropped a Listing. */
 export type DropReason = "no_name" | "bad_name" | "no_link" | "bad_link" | "no_published_at" | "bad_published_at" | "bad_bytes" | "bad_peers" | "bad_info_url" | "bad_info_hash";
 
+export type EditedMediaPath = {
+  download_folder?: string | null;
+  id: MediaPathId;
+  path: string;
+};
+
 /** Trimmed and lowercased. Nothing is ever sent to it. */
 export type Email = string;
 
@@ -7162,6 +7168,8 @@ export type MediaPathCheckInput = {
   downloads?: boolean;
   /** The Media path being moved to `path`. */
   media_path_id?: MediaPathId | null;
+  /** Every Media path as an edit not saved yet has it. Absent: those saved. */
+  media_paths?: EditedMediaPath[] | null;
   /** As Bowerbird sees it. */
   path: string;
 };

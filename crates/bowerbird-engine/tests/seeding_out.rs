@@ -608,6 +608,38 @@ async fn an_unplaced_download_stays_while_its_film_is_wanted_then_goes_by_its_ru
     }
 }
 
+/// What it was kept for is settled: a scan took in another file of the film since, or the film is
+/// Locked with the file it holds. The file it was to replace settles nothing.
+#[tokio::test]
+async fn an_unplaced_download_goes_by_its_rule_once_its_film_has_another_file_or_is_locked() {
+    const OLD: &str = "2020-01-01T00:00:00Z";
+    for (what, added_at, locked, removed) in [
+        ("another file since", None, false, vec![id()]),
+        ("the file it was to replace", Some(OLD), false, vec![]),
+        ("Locked", Some(OLD), true, vec![id()]),
+    ] {
+        let (rig, want_id, start) = unplaced(at_once()).await;
+        let part_id = part(&rig, &want_id).await.id;
+        let quality = r#"{"source":"web_dl","resolution":"720p"}"#;
+        let hold = move |c: &mut rusqlite::Connection| {
+            common::hold(c, &part_id, "films", "Heron (2020)/h.mkv", 8, quality)?;
+            want::set_part_state(c, &part_id, PartState::Available)?;
+            if let Some(at) = added_at {
+                let sql = "UPDATE media_file SET body = json_set(body, '$.added_at', ?1)";
+                c.execute(sql, [at])?;
+            }
+            Ok(want::get(c, &want_id)?.title.id)
+        };
+        let title_id = rig.store.call(hold).await.unwrap();
+        if locked {
+            let lock = json!({"title_id": title_id, "locked": true});
+            rig.call("title_update", lock).await;
+        }
+        rig.engine.tick_at(start + HOUR).await.unwrap();
+        assert_eq!(rig.client.removed(), removed, "{what}");
+    }
+}
+
 /// The client saves into a Media path, so the Job fails. Removing the Download once the film
 /// is not wanted leaves its files, which a scan may take for the Library's.
 #[tokio::test]
