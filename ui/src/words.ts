@@ -325,6 +325,10 @@ export const troubled = (state: WantState): boolean => TROUBLED.includes(state);
 /** The words a missing film rests on after its last search; one that took a Release or still runs is no answer. */
 const RESTS: AttemptOutcome[] = ["failed", "canceled", "none_fit"];
 
+/** What a show's last search took nothing for, as a missing film's page words it; undefined when it took a Release or still runs. */
+export const lastSearchWord = (last: AttemptOutcome | undefined): string | undefined =>
+  last && (last === "nothing_found_yet" || RESTS.includes(last)) ? ATTEMPT_OUTCOME_LABEL[last] : undefined;
+
 /** What a held file's Want takes in its place, one word for several: "better" where they differ. */
 export function seeksOf(files: Pick<TitleFile, "seeks">[]): Seeks | null {
   const all = new Set(files.flatMap(({ seeks }) => seeks ?? []));
