@@ -1,8 +1,8 @@
-<img src="docs/banner.png" alt="Bowerbird, a film and show library manager" width="100%" />
+<img src="docs/banner.png" alt="Bowerbird manages your media library" width="100%" />
 
 # Bowerbird
 
-Bowerbird manages your film and show library. It keeps the library organized, fills in what is missing and finds better copies. It is for people who run their own media server.
+Bowerbird manages your media library. It keeps the library organized, fills in what is missing and finds better copies. It is for people who run their own media server.
 
 It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpackerr. Your AI agent sets it up and runs it over MCP. You browse the library and ask for things in the web UI.
 
