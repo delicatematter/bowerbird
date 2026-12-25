@@ -1,0 +1,17 @@
+[
+  {
+    "id": 1,
+    "name": "Silent",
+    "removeTagsAutomatically": false,
+    "tags": [],
+    "specifications": [
+      {
+        "name": "Genre",
+        "implementation": "GenreSpecification",
+        "negate": false,
+        "required": false,
+        "fields": [{ "order": 1, "name": "value", "value": ["Comedy"] }]
+      }
+    ]
+  }
+]

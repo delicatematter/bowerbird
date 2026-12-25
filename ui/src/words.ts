@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  RuleLeftOut,
   Compression,
   NotSearched,
   SaveLooks,
@@ -136,13 +137,22 @@ export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
 export const REMOVED_LABEL = "Removed";
 
 /** What the check beside a Save or Add button means. */
-export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Add: "Added", Search: "Searching", "Switch to Active": "Switched" } as const;
+export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Add: "Added", Done: "Done", Search: "Searching", "Switch to Active": "Switched" } as const;
 
 /** The Tuner's Save, when only its last step failed. */
 export const DEFAULT_NOT_SAVED = "Saved. Default Profile unchanged";
 
+/** Why one of Radarr's or Sonarr's Tag rules is not brought in. */
+export const RULE_LEFT_OUT: Record<RuleLeftOut, string> = {
+  quality_profile: "Not imported: tests a quality profile",
+  root_folder: "Not imported: tests a root folder",
+  monitored: "Not imported: tests the monitored state",
+  runtime: "Not imported: tests the length",
+  other: "Not imported: no Tag rule can say it",
+};
+
 /** What the same button reads while its request runs. */
-export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Add: "Adding…", Search: "Searching…", "Switch to Active": "Switching…" } as const;
+export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Add: "Adding…", Done: "Done", Search: "Searching…", "Switch to Active": "Switching…" } as const;
 
 /** The save button while what it would do is asked. */
 export const CHECKING_LABEL = "Checking…";
@@ -1412,6 +1422,7 @@ const CONFIG_KIND_WORDS: Record<string, string> = {
   adapter: "Adapter",
   profile: "Profile",
   library: "Library",
+  tag_rule_set: "Tag rule set",
   jellyfin_sink: "Jellyfin server",
   plex_server: "Plex server",
 };
@@ -2387,6 +2398,7 @@ export const PREVIEW_WORDS = {
   replacements: "Replacements",
   unknown: "Left out: Never searched",
   nothing: "Nothing is searched or replaced.",
+  no_tags: "No Title's Tags change",
   /** The switch of a change of many Titles. */
   start: "Start searches and replacements",
   searched: "searched",

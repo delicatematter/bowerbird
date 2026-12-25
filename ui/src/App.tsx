@@ -12,6 +12,7 @@ import { COMPARE_PATH, SWITCH_PATH } from "./compare";
 import { addressedId, inShadow } from "./nav";
 import { Library } from "./pages/Library";
 import { TrackerPage } from "./pages/TrackerPage";
+import { TagRuleSetPage } from "./pages/TagRules";
 import { ADAPTERS, AdapterPage } from "./pages/AdapterPage";
 import { AdaptersAddress } from "./pages/Adapters";
 import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, SIGN_IN_PAGE, Setup, SignIn } from "./pages/SignIn";
@@ -277,6 +278,8 @@ function pageAt(path: string): ((props: PageProps) => ReactNode) | undefined {
   if (adapter) return () => <AdapterPage id={adapter} />;
   const tracker = addressedId(path, "/settings/trackers");
   if (tracker) return () => <TrackerPage id={tracker} />;
+  const ruleSet = addressedId(path, "/settings/metadata");
+  if (ruleSet) return () => <TagRuleSetPage key={ruleSet} id={ruleSet} />;
   const title = itemId(path, "/titles", "title");
   if (title) return ({ onTitleTab }) => <TitlePage key={title} titleId={title} onTab={onTitleTab} />;
   const want = itemId(path, "/wants", "want");

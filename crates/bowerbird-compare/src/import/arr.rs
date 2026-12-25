@@ -15,7 +15,7 @@ use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body, refuses_the_key,
 };
 use futures::{Stream, StreamExt};
-use reqwest::{Method, Url};
+use reqwest::{Method, StatusCode, Url};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -26,6 +26,7 @@ use crate::import::monitored::{
 };
 use crate::import::offered::Offered;
 use crate::import::source_profile::{ProfileMapped, SourceProfile};
+use crate::import::source_tag_rule::{self, AutoTag, SourceTagRule};
 
 /// Shows read at once: a real Sonarr answers each call in tens of milliseconds.
 const AT_ONCE: usize = 4;
@@ -69,6 +70,7 @@ pub struct Listed {
     series: Vec<Series>,
     tags: HashMap<u64, String>,
     profiles: Vec<SourceProfile>,
+    auto_tags: Vec<AutoTag>,
 }
 
 impl Listed {
@@ -107,6 +109,11 @@ impl Listed {
                 .collect(),
             ..self
         }
+    }
+
+    /// The rules `source` gives its tags by.
+    pub(crate) fn tag_rules(&self, source: ImportSource) -> Vec<SourceTagRule> {
+        source_tag_rule::rules(source, self.auto_tags.clone(), &self.tags)
     }
 
     /// Each source profile by id with the Profile its items take; `titles` counts them.
@@ -167,8 +174,8 @@ impl Arr {
         self.source
     }
 
-    /// Every film or show, the tag labels and the quality profiles: three calls at once, so an
-    /// address that never answers fails within one call's timeout.
+    /// Every film or show, the tag labels, the quality profiles and the rules that give tags: four
+    /// calls at once, so an address that never answers fails within one call's timeout.
     pub async fn list(&self) -> Result<Listed, OperationError> {
         let titles = async {
             Ok(match self.source {
@@ -176,9 +183,10 @@ impl Arr {
                 ImportSource::Sonarr => (Vec::new(), self.get("/api/v3/series", &[]).await?),
             })
         };
-        let (tags, profiles, (films, series)) = tokio::try_join!(
+        let (tags, profiles, auto_tags, (films, series)) = tokio::try_join!(
             self.get::<Vec<SourceTag>>("/api/v3/tag", &[]),
             self.get("/api/v3/qualityprofile", &[]),
+            self.auto_tags(),
             titles
         )?;
         let tags = tags.into_iter().map(|tag| (tag.id, tag.label)).collect();
@@ -187,7 +195,19 @@ impl Arr {
             series,
             tags,
             profiles,
+            auto_tags,
         })
+    }
+
+    /// None from a version older than the rules.
+    async fn auto_tags(&self) -> Result<Vec<AutoTag>, OperationError> {
+        match self.body("/api/v3/autotagging", &[]).await {
+            Ok(body) => serde_json::from_slice(&body).map_err(|error| self.unreadable(&error)),
+            Err(HttpError::Status { status, .. }) if status == StatusCode::NOT_FOUND => {
+                Ok(Vec::new())
+            }
+            Err(error) => Err(self.error(error)),
+        }
     }
 
     /// The download client and Trackers it uses: two calls.
@@ -589,7 +609,6 @@ mod tests {
     use super::*;
     use crate::import::import_item::{FoundFile, ImportCounts, MediaPaths};
     use crate::import::root_folder::RootFolders;
-    use axum::http::StatusCode;
     use axum::response::IntoResponse as _;
     use bowerbird_http::testing::{Answer, Call, replay};
 

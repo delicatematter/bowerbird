@@ -109,6 +109,7 @@ Paths are under `ui/src/`.
 | Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
 | Media paths | The Media paths as a table in the order a Title is matched, with Add, arrows, Edit and Remove; `page` for setup's step, `held` for a Library not saved yet | `MediaPaths` from `pages/SettingsBlocks.tsx` | table tokens, `.tag` |
 | Profile Levels | A Profile's Levels as values under its select | `ProfileLevels` from `profile-levels.tsx` | as Table |
+| Tag rule | What a Tag rule tests and the Tags it adds or removes, in a table | `RuleIf`, `RuleThen`, `RuleTags` from `tag-rule-words.tsx` | `--dim` `.tag` |
 | Release table | Releases to choose from; held and taken by look, and by `state`'s word where a row has one (`RELEASE_ROW_LABEL`); with scores, rows come sorted | `ReleaseTable` from `release-table.tsx` | as Table |
 | Held against chosen | A decision's reason in its fixed words ("Higher score: 541 → 712") over its table, open: only the facts that differ, never the Tracker, a Diff column where a fact is a number; Diff and the lit row only where the Release would replace the file; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | as Table; `--dim` cells, the deciding row `--result` |
 | Two copies | Two files for one film or episode, each with `Keep this` | `FileCopies` from `file-copies.tsx` | as Table; `--pending` on the kept one |
@@ -138,4 +139,7 @@ Paths are under `ui/src/`.
 | Preview | What a save would change, estimated, asked before it is saved. Only the Tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
 | Calculating | What a dialog shows while it works out what a change will do: a strip of film that fills, for 1 second at the least | `Calculating` from `film.tsx`; its answer goes through `leastWait` from `least-wait.ts` | `--line-strong` `--black` `--stack-plate` `--beam` `--white` `--dim` |
 | Start searches switch | Whether a change of many Titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` | `Checkbox` tokens, `--dim` |
+| Tag rule dialog | One Tag rule: its name, conditions, Tag changes and the Titles it matches | `TagRuleDialog` from `tag-rule-dialog.tsx` | `Dialog` tokens, `.tag` |
+| Tag Preview | Which Titles a save of Tag rules changes, for all Titles or new ones only, with a switch that moves files | `useTagPreview`, `saveOf` from `tag-preview.tsx` | `Dialog` tokens, `--pending` `--selected` |
+| Why these Tags | What gave or removed each of a Title's Tags | `WhyTags` from `title-tags-why.tsx` | `Dialog` tokens |
 | Title Preview | What a Title page's save will do, and nothing it will not; red Save and delete when files go | `TitlePreviewDialog` from `title-preview.tsx` | `Dialog` tokens, `--error` |

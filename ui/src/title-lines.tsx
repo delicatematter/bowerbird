@@ -1,9 +1,8 @@
 // The settings lines of a Title's page. Each edits the page's draft; Search now and Cancel… act at once.
 import { type ReactNode } from "react";
-import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { useCancelDownload } from "./cancel-download";
-import { ErrorBox, PathName, ReleaseName, WantLine, WantPill, When, useAction } from "./common";
+import { PathName, ReleaseName, WantLine, WantPill, When } from "./common";
 import { useHold } from "./form-hold";
 import { Help } from "./help";
 import { ProfileSelect } from "./profile-select";
@@ -18,6 +17,7 @@ import { useRoots } from "./title-dialogs";
 import { draftedWords, needsProfile, newEpisodesOn, type EditKey, type TitleEdits } from "./title-draft";
 import { ChangeMatch, MediaPathLine, SearchNow, TagEditor, canPick, missedLines, useAttempt, useSearchPlan, useTagOrder, type HeadPanel } from "./title-head";
 import { movingPlaces } from "./title-places";
+import { WhyTags } from "./title-tags-why";
 import { useNames } from "./tracker-names";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
 import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, releaseWords, troubled, withoutYear } from "./words";
@@ -44,6 +44,7 @@ export function TitleLines(props: {
   const unprofiled = needsProfile(title, edits);
   useHold(unprofiled);
   const attempt = useAttempt(title);
+  const tags = useTagOrder(title);
   const matched = (want ? want.matched : ids.tmdb_id != null || ids.tvdb_id != null || ids.imdb_id != null) && !(attempt.status === "ready" && attempt.value.items.length > 0);
   const source = show && ids.tvdb_id != null ? METADATA_SOURCE_LABEL.tvdb : METADATA_SOURCE_LABEL.tmdb;
   const entry = (one: { name: string; year?: number | null }) => `${source}: ${withoutYear(one.name, one.year)}${one.year == null ? "" : `, ${one.year}`}`;
@@ -74,11 +75,11 @@ export function TitleLines(props: {
       >
         <div className="setting-line-stack">
           {edits.move ? <Moved got={got} plan={edits.move} /> : <MediaPathLine title={title} files={got.media_files} />}
-          {got.suggested_media_path_id && !edits.move && <Suggested titleId={title.id} to={got.suggested_media_path_id} onMove={(move) => onEdit({ move })} />}
         </div>
       </SettingLine>
-      <SettingLine label="Tags" {...line("tags")}>
-        <TagLine got={got} edits={edits} onEdit={onEdit} />
+      <SettingLine label="Tags" {...line("tags")} actions={tags.from.length > 0 && <WhyTags tags={tags.from} />}>
+        {/* The head says `film` or `show`. */}
+        <TagEditor of={title} listed={tags.ordered.filter((tag) => !tags.fixed.includes(tag))} edits={edits.tags} onEdit={(next) => onEdit({ tags: next })} />
       </SettingLine>
       {show && offersNewEpisodes(title.status) && (
         <SettingLine
@@ -126,21 +127,6 @@ export function TitleLines(props: {
         <Checkbox type="switch" label="Locked" on={edits.locked ?? title.locked} onChange={(locked) => onEdit({ locked })} />
       </SettingLine>
     </div>
-  );
-}
-
-/** The Media path its Tags now match: a click drafts the move, Save makes it. */
-function Suggested({ titleId, to, onMove }: { titleId: string; to: string; onMove: (plan: TitleMoveOutput) => void }) {
-  const action = useAction();
-  const plan = () => call<TitleMoveOutput>("title_move", { title_id: titleId, media_path_id: to, plan: true });
-  return (
-    <span className="suggested">
-      Its Tags now pick {to}
-      <ButtonSecondary disabled={action.pending} onClick={() => void action.run(plan, onMove)}>
-        Move to {to}
-      </ButtonSecondary>
-      {action.error && <ErrorBox error={action.error} />}
-    </span>
   );
 }
 
@@ -309,11 +295,4 @@ function Moved({ got, plan }: { got: TitleReadOutput; plan: TitleMoveOutput }) {
       ))}
     </>
   );
-}
-
-/** Its Tags but `film` and `show`, which the head says. */
-function TagLine({ got, edits, onEdit }: { got: TitleReadOutput; edits: TitleEdits; onEdit: (change: TitleEdits) => void }) {
-  const { title } = got;
-  const { ordered, fixed } = useTagOrder(title);
-  return <TagEditor of={title} listed={ordered.filter((tag) => !fixed.includes(tag))} edits={edits.tags} onEdit={(tags) => onEdit({ tags })} />;
 }

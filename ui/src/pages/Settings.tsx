@@ -14,6 +14,7 @@ import { Tuner } from "./Tuner";
 import { ConfigItems, LetsEncrypt, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
+import { TagRules } from "./TagRules";
 import { Warnings } from "./Warnings";
 import { CompareConnections } from "./CompareConnections";
 
@@ -151,6 +152,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       return (
         <section>
           <PageHead title="Metadata" />
+          <TagRules />
           <MetadataInUse />
           <MetadataSources>
             <InstallId />

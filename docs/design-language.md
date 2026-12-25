@@ -247,7 +247,7 @@ Read this before touching ui/. Colors come from the theme the setting `appearanc
 | Role | Token | Value |
 |---|---|---|
 | Surfaces | `--page` `--sunken` `--panel` `--raised` | #080808 #0c0c0c #121212 #1b1b1b |
-| Table rows | `--row` `--row-alt` `--row-hover` | #121212 #181818 #1e1e1e |
+| Table rows | `--row` `--row-alt` `--row-hover` | #121212 #181818 #272727 |
 | Film strip | `--film-base` `--film-frame` | #101010 #181818 |
 | Lines | `--line-faint` `--line` `--line-strong` `--line-hover` `--line-bright` | #1b1b1b #272727 #313131 #3b3b3b #464646 |
 | Show card plate | `--stack-plate` | #4b4b4b |
@@ -379,7 +379,7 @@ The fills that say something, the text on them, and what wears them. A surface (
 | `--white` | `--black` | `button.primary` `button.switch[aria-checked="true"]::after` |
 | `--red` | `--ink` | `button.danger` `button.switch[aria-checked="true"]::before` `button.tick[aria-checked="true"]::before` `.nav-count.alert` `.field.invalid::before` `.field::before` |
 | `--error` | `--black` | `button.danger` |
-| `--selected` | `--selected-ink` | `.search-row.on` `.frame-held` `.bar-fill` `button.on` `.size-slider-dot` `.match-row[aria-pressed="true"]` `.match-row[aria-pressed="true"] *` `.folder-row[aria-pressed="true"]` `.folder-row[aria-pressed="true"] *` `tr.current` `.settings-side::before` `a[aria-current="page"]` `.organizer-row.current` `.dot-now::after` `li.done::after` `.setup-step-sign` |
+| `--selected` | `--selected-ink` | `.search-row.on` `.frame-held` `.bar-fill` `button.on` `.size-slider-dot` `.match-row[aria-pressed="true"]` `.match-row[aria-pressed="true"] *` `.folder-row[aria-pressed="true"]` `.folder-row[aria-pressed="true"] *` `tr.current` `.settings-side::before` `a[aria-current="page"]` `.organizer-row.current` `.dot-now::after` `li.done::after` `.setup-step-sign` `option:checked` |
 | `--beam` |  | `.frame-fetching` `.bar-fill.fetching` |
 | `gradient` |  | `.frame-fetching[style]` |
 | `--success` |  | `.size-slider-target` |
@@ -405,7 +405,7 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-Three steps of setup, one page, three tables, two dialogs and one cover break a rule by design, and nothing else may cite them:
+Three steps of setup, one page, three tables, three dialogs and one cover break a rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
@@ -414,6 +414,7 @@ Three steps of setup, one page, three tables, two dialogs and one cover break a 
 - **The comparison table** (first rule 0) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
 - **The Media paths table** (first rule 0, rules 8, 10, 15, 30, 32, 36 and 60) shows only what decides something. Name, Path and Download folder are as wide as what they hold, and Tags takes the rest: as many Tags as fit on one line, then a count whose tip has the others. A first Tag too long for the line is cut, and its tip has the whole Tag; with no room for that, the count stands alone, such as 3 Tags. With one Media path there is no Tags column and no Remove, and with no two that share a kind there is no Order and no arrow. The `?` beside its name says in two sentences how the order works. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a Media path in need of a Tag opens its dialog, and Cancel there undoes the move. One that takes neither kind says Films, shows or both among its Tags, where there is room for it. On a phone the download folder is labeled Downloads, so its path stays on the same line.
 - **The waiting Tasks** (rule 73) stand in one table for each day, whose first head is the day, such as Tomorrow, in place of Name. Only the first table names the other columns, since all of them line up.
+- **The Preview of Tag rules** (rule 34) brings the Titles whose files move to the top and highlights them when Move is turned on, since a list of hundreds would hide which ones they are.
 - **The Media path dialog** (rule 22) names the setting `tags` as Tags, the word the table has over the same Tags.
 - **The folder picker** (first rule 0, rules 32 and 34) cuts a long name in a column, so that three columns fit and every row has one height; the path line, the button and the tooltip have the whole name. An empty folder and a refusal are plain text in their column, since a box there would read as a fourth column. The path line keeps its room while no folder is selected, so the first click moves no column. A path too long for its line wraps at any width, in the path line, the button and the message that names a missing folder: a path is never cut there, and what is under it moves.
 - **The cover on the way to the Library** (first rule 5, rules 41, 53 and 75) turns the whole window to the page's own black over 1 second, with a few words and the one emoji of the UI. It stands for 2 seconds or until the Library is drawn, whichever is later. It stands in place of the spinner, so nothing half drawn shows while Bowerbird restarts.
@@ -441,11 +442,11 @@ What `design-check` lets through, each with its reason:
 | `count` | `src/words.ts (16)` `src/title-draft.ts (5)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx` `src/title-preview.tsx` `src/title-seasons.tsx` `src/title-side.tsx` | One Title's files or episodes, on its page and its dialogs |
 | `count` | `src/import-screen.tsx (2)` | How far an import is, and the seasons a show on disk opens to |
 | `count` | `src/film.tsx` `src/library-search.tsx` | How far a run is, in files read or in Titles |
-| `count` | `src/fields.tsx` `src/pages/ImportStep.tsx` | Which row of which list, for a screen reader; it counts no Title |
+| `count` | `src/fields.tsx` `src/pages/ImportStep.tsx (2)` | Which row of which list, for a screen reader; it counts no Title |
 | `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
 | `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused Media path |
 | `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |
-| `word` | `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` | The × inside a tag; its label says the word |
+| `word` | `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` `src/tag-rule-dialog.tsx` | The × inside a tag; its label says the word |
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |
 | `row` | `.organizer-row[data-odd]` | The alternating gray: the list draws only the rows in view, so CSS cannot count them |
 | `row` | `.organizer-row[data-keyed]` | The keyboard's place, an outline over any row style |

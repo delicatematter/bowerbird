@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import { call, type OperationError } from "../api";
 import { AskingButton, type Asked } from "../button";
+import { Checkbox } from "../checkbox";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, fieldOf, Loading, StatePill, toOperationError, useAction, useChoices, useLoad, withCode } from "../common";
 import { ADDRESS_PLACEHOLDER, connectionTyped, connectionsSave, keptConnection, urlShown, type Source } from "../compare-connection";
@@ -17,13 +18,15 @@ import { ProfileSelect } from "../profile-select";
 import { reachedAsked } from "../reach";
 import { SecretBox } from "../secret-box";
 import { atFields, saveSettings } from "../settings-save";
-import { arrInput, connected, connectionLacks, foundWith, goesOnInput, isAsked, isEdited, isFilled, onlyOf, shownFound, typedOver, type Arr } from "../setup-arr";
+import { arrInput, connected, connectionLacks, foundWith, goesOnInput, isAsked, isEdited, isFilled, onlyOf, ruleSetsSave, ruleTicked, shownFound, typedOver, type Arr } from "../setup-arr";
+import { RuleIf, RuleThen } from "../tag-rule-words";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
-import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound } from "../types";
-import { IMPORTED_LABEL, REQUIRED } from "../words";
+import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound, SourceTagRule } from "../types";
+import { IMPORTED_LABEL, REQUIRED, RULE_LEFT_OUT } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { fieldAt, useSettings } from "./SettingsBlocks";
+import { useRuleSets } from "./TagRules";
 
 export const ARR_SOURCES: { source: Source; name: string; titles: string }[] = [
   { source: "radarr", name: "Radarr", titles: "Films" },
@@ -56,6 +59,7 @@ const foundRows = (titles: string, found: SourceFound): Fact[] => [
   [titles, found.titles],
   ["Monitored", found.wanted],
   ["Locked", found.locked, "import.locked"],
+  ...((found.tag_rules ?? []).length > 0 ? [["Tag rules", found.tag_rules.length] satisfies Fact] : []),
 ];
 
 const PROFILE_COLUMNS: Columns = { name: "import-profiles", widths: [null, "72px", "232px"] };
@@ -79,6 +83,38 @@ function TheirProfiles(props: { app: string; titles: string; found: SourceFound;
             <td className="num" data-label={titles}>{theirs.titles.toLocaleString("en-US")}</td>
             <td data-label="Profile">
               <ProfileSelect alone label={`Profile for ${theirs.name} of ${app}`} value={picked[theirs.name] ?? theirs.profile_id} onChange={(id) => onPick(theirs.name, id)} />
+            </td>
+          </TableRow>
+        ))}
+      </tbody>
+    </ColumnTable>
+  );
+}
+
+const RULE_COLUMNS: Columns = { name: "import-rules", widths: ["20%", null, "26%", "72px"] };
+
+/** An app's rules that give tags, each with a tick; that each is about its own films or shows goes unsaid. One Bowerbird cannot say has why in place of what it tests. */
+function TheirRules(props: { app: string; found: SourceFound; ticked: (rule: SourceTagRule) => boolean; onTick: (name: string, on: boolean) => void }) {
+  return (
+    <ColumnTable columns={RULE_COLUMNS} className="stack">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>Tag rule</th>
+          <th>If</th>
+          <th>Then add</th>
+          <th>Import</th>
+        </TableRow>
+      </thead>
+      <tbody>
+        {props.found.tag_rules.map((one) => (
+          <TableRow rowStyle={one.left_out ? "off" : "plain"} key={one.rule.name}>
+            <td>{one.rule.name}</td>
+            <td data-label="If">{one.left_out ? <span className="tag type-small tone-bad">{RULE_LEFT_OUT[one.left_out]}</span> : <RuleIf rule={{ ...one.rule, conditions: one.rule.conditions.filter(({ fact }) => fact !== "kind") }} />}</td>
+            <td data-label="Then add">
+              <RuleThen rule={one.rule} adds />
+            </td>
+            <td data-label="Import">
+              <Checkbox type="inside-table-row" on={props.ticked(one)} disabled={!!one.left_out} label={`Import ${one.rule.name} of ${props.app}`} onChange={(on) => props.onTick(one.rule.name, on)} />
             </td>
           </TableRow>
         ))}
@@ -128,6 +164,7 @@ export function ImportStep(props: {
   const next = useStepNext(props.onNext);
   const settings = useSettings();
   const secrets = useSecretList();
+  const ruleSets = useRuleSets();
   // An answer about values typed over since says nothing.
   const now = useRef(given);
   now.current = given;
@@ -141,9 +178,11 @@ export function ImportStep(props: {
   useEffect(() => {
     if (following) next.press(importEnds, ENDED_MS);
   }, [following]);
-  if (choices.status === "loading" || run.status === "loading" || settings.status === "loading" || secrets.status === "loading" || mode === undefined) return <Loading />;
+  if (choices.status === "loading" || run.status === "loading" || settings.status === "loading" || secrets.status === "loading" || ruleSets.status === "loading" || mode === undefined) return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
+  if (ruleSets.status === "failed") return <ErrorBox error={ruleSets.error} />;
+  const sets = ruleSets.value;
   const keptOf = (source: Source) => (settings.status === "ready" && secrets.status === "ready" ? keptConnection(settings.value.values, secrets.value.secrets, source) : undefined);
   const fields = settings.status === "ready" ? settings.value.fields : [];
   const shadow = inShadow(mode);
@@ -215,9 +254,19 @@ export function ImportStep(props: {
     const saved = await saveSettings(saving).catch(atFields(setRefused));
     if (saved.restarting) await restarted(saved.restart_in ?? 0);
   };
+  /** Before their Titles come in, so each takes its Tags from the rules at once. */
+  const keepRules = async () => {
+    const shown = Object.fromEntries(ARR_SOURCES.map(({ source }) => [source, shownFound(arr, state.found, source)])) as ImportCheckOutput;
+    const config = ruleSetsSave(arr, shown, sets);
+    if (config.length > 0) await settle({ config, retag: true });
+  };
   const apply = async (): Promise<boolean> => {
-    // Kept from before: only a Profile picked since is left to keep.
-    if (apps.length === 0) return save.run(() => call<ImportGetOutput>("import_run", { ...goesOnInput(arr), keep_only: true }));
+    // Kept from before: only a Profile picked or a rule ticked since is left to keep.
+    if (apps.length === 0)
+      return save.run(async () => {
+        await call<ImportGetOutput>("import_run", { ...goesOnInput(arr), keep_only: true });
+        await keepRules();
+      });
     const from = onlyOf(arr, apps);
     const turned = modeAfterImport({ given: true, kept, shadow, pinned, ended });
     const connections = connectionsSave(from.given);
@@ -225,6 +274,7 @@ export function ImportStep(props: {
     const started = await save.run(async () => {
       // Before the addresses: Shadow imports by itself from its next poll on.
       await call<ImportGetOutput>("import_run", { ...arrInput(from, usual), keep_only: true });
+      await keepRules();
       if (connections) await settle({ ...connections, values: { ...connections.values, ...(turned && { "server.mode": turned }) } });
       onArr((was) => ({ ...was, edited: Object.fromEntries(Object.entries(was.edited ?? {}).filter(([key]) => !apps.some((app) => key.startsWith(app)))) }));
       await call<ImportGetOutput>("import_run", arrInput(from, usual)).catch(async (error: unknown) => {
@@ -304,6 +354,14 @@ export function ImportStep(props: {
                   found={held}
                   picked={profiles[source]}
                   onPick={(theirs, id) => onArr({ ...arr, profiles: { ...profiles, [source]: { ...profiles[source], [theirs]: id } } })}
+                />
+              )}
+              {held && (held.tag_rules ?? []).length > 0 && (
+                <TheirRules
+                  app={name}
+                  found={held}
+                  ticked={(rule) => ruleTicked(arr, sets, source, rule)}
+                  onTick={(rule, on) => onArr({ ...arr, rules: { ...arr.rules, [source]: { ...arr.rules?.[source], [rule]: on } } })}
                 />
               )}
             </fieldset>
