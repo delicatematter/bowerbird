@@ -29,17 +29,17 @@ The relay has no releases.
 | --- | --- | --- | --- |
 | `latest` | the newest release | each release | always |
 | `v0` | the newest release of a major version | each release of it | always |
-| `v0.5` | the newest release of a minor version | each release of it | always |
-| `v0.5.0` | one release | never | 90 days |
+| `v0.6` | the newest release of a minor version | each release of it | always |
+| `v0.6.0` | one release | never | 90 days |
 | `main` | the newest merge that passed its checks, to try before its release | each merge | always |
 
-- Someone who does not use `latest` should stay on `v0` or `v0.5`.
+- Someone who does not use `latest` should stay on `v0` or `v0.6`.
 
 ### How long an image stays
 
 `prune-images.yml` deletes old images each day, scheduled half an hour after the release. You can also run it by hand: that is a dry run unless you turn `dry_run` off. It logs each one. The numbers are at the top of the workflow.
 
-- **A patch release** goes 90 days after its build, unless `latest`, `v0`, `v0.5` or `main` still names it. Pulling it then fails with `manifest unknown`, by digest too. A container that already has the image keeps running. The GitHub release and its binaries stay.
+- **A patch release** goes 90 days after its build, unless `latest`, `v0`, `v0.6` or `main` still names it. Pulling it then fails with `manifest unknown`, by digest too. A container that already has the image keeps running. The GitHub release and its binaries stay.
 - **An image `main` has left**, never released, goes 2 days after its build. A deploy that pins `main` by digest has that long to move on.
 - **`bowerbird-ci` and `bowerbird-relay`**, both private, keep their 10 newest tagged images, the pinned CI image and the relay's `main`.
 
