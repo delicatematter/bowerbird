@@ -180,6 +180,9 @@ export const RUNNING_LABEL = "Running";
 /** A Schedule's last run that failed: its state word, before what it said. */
 export const RUN_FAILED_LABEL = "Failed";
 
+/** What a failed run said, beside its state word: "1 Feed failed, 2 waiting" reads "1 Feed, 2 waiting". */
+export const failedRunWords = (outcome: string) => outcome.replace(/^(\d+ Feeds?) failed\b/, "$1");
+
 /** What started a Schedule's run other than its time or a person. */
 export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   first_tracker: "Tracker",
@@ -669,7 +672,7 @@ export function reasonWords(line: string): string {
 }
 
 /** What a row of a Release list is, where the list says it in a word too: the held file, and the one Decide takes. */
-export const RELEASE_ROW_LABEL = { held: "Current", maybe: "Same file?", best: "Recommended" } as const;
+export const RELEASE_ROW_LABEL = { held: YOUR_FILE, maybe: "Same file?", best: "Recommended" } as const;
 
 /** What told that an adopted file is a Release's. */
 export const RECOGNIZED_BY: Record<RecognizedBy, string> = { size: "Inferred · size", file_list: "Inferred · file list" };
@@ -1500,8 +1503,8 @@ export function changedValueWords(value: unknown): string | undefined {
   return items.every((item, index) => item !== undefined && !Array.isArray(value[index])) ? items.join(", ") : undefined;
 }
 
-/** A Feed with a gap open (`feed_list` `gap_open`). */
-export const FEED_GAP_LABEL = "More Releases came out than Bowerbird read";
+/** A Feed with a gap open (`feed_list` `gap_open`), after its Tracker's name. */
+export const FEED_GAP_LABEL = "had more Releases than Bowerbird read";
 
 export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   disc: "Disc image",
@@ -1603,10 +1606,10 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   not_imported: "Not imported",
   still_wanted: "Still wanted?",
   file_gone: "File gone",
-  videos_beside: "Videos beside",
+  videos_beside: "Extra videos",
   scan_refused: "Scan refused",
   metadata_unavailable: "Not answering",
-  parts_unlisted: "Unlisted",
+  parts_unlisted: "Not in the episode list",
   indexer_failing: "Failing",
   read_only: "Read-only",
   client_unavailable: "Not answering",
@@ -1614,7 +1617,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   file_incomplete: "Incomplete",
   not_merged: "Not merged",
   tracker_unavailable: "Not answering",
-  history_unreadable: "Not read",
+  history_unreadable: "History not read",
   unknown_key: "Unknown",
   metadata_expired: "Expired",
   relay_too_old: "Too old",
@@ -1648,7 +1651,7 @@ export function findingWords(finding: Finding): string {
   return dotJoined([word, ...(reason && reason !== word.toLowerCase() ? [sizesFound(reason)] : [])]);
 }
 
-/** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
+/** A closed Warning's end, after its subject; "closed", said of its pill's word, where no truer word fits every way its kind closes. */
 export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   still_wanted: "no longer waiting",
   file_gone: "back on disk",
@@ -1670,7 +1673,8 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   metadata_expired: "closed",
   relay_too_old: "closed",
   save_path_overlap: "no longer overlaps",
-  password_sign_in: "closed",
+  // Its pill, "On", names no Warning beside "closed".
+  password_sign_in: "Warning closed",
   oidc_allows_no_one: "closed",
   no_match: "matched",
   file_longer: "closed",
@@ -1679,9 +1683,11 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   hardlink_refused: "closed",
 };
 
-/** `WARNING_CLOSED_LABEL`, or for a Media path that was not loaded, that it is. */
-export function warningClosedWord(warning: Pick<Warning, "kind" | "reason">): string {
-  return isNotLoaded(warning) ? "loaded again" : WARNING_CLOSED_LABEL[warning.kind];
+/** What follows a closed Warning's subject: " matched", or ": No Media path closed" where its word alone would not say which Warning it was. */
+export function warningClosedWords(warning: Pick<Warning, "kind" | "client" | "reason">): string {
+  if (isNotLoaded(warning)) return " loaded again";
+  const word = WARNING_CLOSED_LABEL[warning.kind];
+  return word === "closed" ? `: ${warningWord(warning)} closed` : ` ${word}`;
 }
 
 /** A Warning's pill: a `client_unavailable` says the client's state, an unreadable file the word its card uses, a file that will not open says so, a Media path not loaded says that. */
@@ -1756,6 +1762,12 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
   return "not_read";
 }
 
+/** The word Trackers says for a Tracker whose last Feed poll failed. */
+export function feedTroubleWord(listed: ListedTracker | undefined, feed: Feed): string {
+  const state = trackerState(listed, feed, true);
+  return TRACKER_STATE_WORDS[["unset", "working", "not_read"].includes(state) ? "down" : state];
+}
+
 /** What a field that holds a number before its unit says to anything else. */
 export const A_NUMBER = "A number, at least 0";
 
@@ -1785,7 +1797,6 @@ export const HOSTS_ADDED = "Hosts added";
 export const COPY_WORDS = { copied: "Copied", failed: "Failed" } as const;
 
 export const AGENT_INSTRUCTIONS = "Agent Instructions";
-export const COPY_INSTRUCTIONS = "Copy these instructions for your agent";
 
 /** A Config item the running process leaves out: its file is not valid YAML, or a field is refused. */
 export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | null {

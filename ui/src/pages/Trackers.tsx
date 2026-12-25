@@ -3,7 +3,7 @@
 import { Th } from "../columns";
 import type { ReactNode } from "react";
 import { call } from "../api";
-import { ListHead, PageHead } from "../page-head";
+import { PageHead } from "../page-head";
 import { When, Empty, ErrorBox, ItemTrouble, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { ButtonPrimary, type Asked } from "../button";
@@ -61,8 +61,7 @@ export function Trackers() {
   const feeds = useFeeds();
   const head = (count?: ReactNode) => (
     <>
-      <PageHead title="Trackers" summary={count} />
-      <ListHead title="Trackers" add={<ButtonPrimary label="Add Tracker" onClick={() => navigate(trackerPage())}>Add</ButtonPrimary>} />
+      <PageHead title="Trackers" summary={count} actions={<ButtonPrimary label="Add Tracker" onClick={() => navigate(trackerPage())}>Add</ButtonPrimary>} />
     </>
   );
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;

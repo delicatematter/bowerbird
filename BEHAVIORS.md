@@ -180,7 +180,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Some rows carry a word:
   - Recommended: the release Bowerbird would take. When it would take none, the list says None fits.
-  - Current: the release your file came from. When Bowerbird does not know it, the file has a row of its own.
+  - Your file: the release your file came from. When Bowerbird does not know it, the file has a row of its own.
   - A reason, in a word or two: the release is ruled out. A language reason names the audio, such as Hungarian audio. Opening the row gives the reason in full.
   - Running: a running download already holds that episode (1.24).
   - Not wanted: it holds only an episode your request leaves out. You can still pick it.
@@ -571,7 +571,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   What an open film or show lists:
   - It lists the ten best scores, highest first. The held file and the pick always have a row among them.
   - Each row shows the release's name, tracker, size, seeders, quality tags and score. A changed value shows the old score, then the new one.
-  - The held file reads Current. The pick reads Recommended.
+  - The held file reads Your file. The pick reads Recommended.
   - A refused release has a score too. Its row is dimmed and shows the reason.
   - A click on a release shows each part of its score and the total.
   - When the search found nothing, the list says Nothing.
@@ -650,7 +650,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - What is no longer missing when its turn comes is not searched for.
   - Trackers added together share each search.
 
-  After a gap of any length, the next poll reads on from the newest release. The feed in Activity reads More Releases came out than Bowerbird read until its next good poll. Activity logs a gap only when it is at least 2 hours, and once.
+  After a gap of any length, the next poll reads on from the newest release. The feed in Activity reads Had more Releases than Bowerbird read until its next good poll. Activity logs a gap only when it is at least 2 hours, and once.
 
   A restart starts no search.
   - Tests: `a_tracker_removed_and_added_again_starts_the_search_of_what_is_missing` (`crates/bowerbird/src/adding_an_adapter.rs`); `an_added_tracker_is_asked_once_a_season_a_minute_apart`, `a_film_no_longer_missing_at_its_turn_is_not_searched`, `trackers_added_together_share_each_search`, `a_gap_of_two_hours_searches_what_is_missing_at_most_once_a_day` (`crates/bowerbird-engine/tests/search_missing.rs`); `what_a_gap_missed_ends_at_the_oldest_release_read` (`crates/bowerbird-engine/src/feed.rs`); `an_import_asking_one_season_leaves_the_held_ones_in_the_library` (`crates/bowerbird-engine/tests/held_asks.rs`); `only_a_part_never_searched_or_asked_for_is_due` (`crates/bowerbird-engine/src/pacing.rs`); `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound` (`crates/bowerbird-engine/tests/feeds.rs`); `title_search_searches_a_held_episode_its_profile_wants_better_than`; `a_season_asked_for_is_searched_at_once_and_the_rest_waits` (`crates/bowerbird-engine/tests/asked_again.rs`); `a_film_goes_from_wanted_to_placed_across_a_restart` (`crates/bowerbird-engine/tests/flow.rs`)
@@ -856,6 +856,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Not answering: its feed checks and searches get no answer (7.4).
   - Working: a sign-in, a feed read, a search or a download link has worked.
   - Not checked: nothing has worked yet.
+
+  While a tracker's last feed check failed, its feed in Activity shows the same word.
 
   A restart keeps a tracker Working, and removing the tracker clears that. A list that is already open changes its word when a feed poll signs in or has its key answered.
 
@@ -1594,7 +1596,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Once a day, and no sooner than an hour after Bowerbird starts, the schedule `search_again` searches for each marked film and show whose download has ended and whose media path is loaded. The others keep the mark. One that by then wants no better file, such as a Locked one, loses the mark without a search. The mark goes once every tracker asked has answered. When a tracker does not answer, fails or cannot be searched, the mark stays and the next run searches again. A pick, a cancel and a download that fails also remove the mark.
 
-  You and your agents can always stop a download that is not finished (5.15). From the share on, the dialog or the agent's plan first says "This will likely trigger a Hit&Run on" and the tracker's name. It says so when you:
+  You and your agents can always stop a download that is not finished (5.15). From the share on, the dialog or the agent's plan first says "Counts as a Hit&Run on" and the tracker's name. It says so when you:
   - cancel the download
   - pick another release in its place
   - uncheck its season
@@ -2570,7 +2572,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Scan in the library reads Running until the scan ends. Then the Library's head says when it was scanned, or why the scan was refused. Activity says what the scan found.
   - Waits on #14: a local run, by hand
   - Code: `SaveCancel` (`ui/src/save-cancel.tsx`); `Dialog`, `FormPage` (`ui/src/form.tsx`); `searchedNothing` (`ui/src/title-head.tsx`); `DONE_LABEL`, `RUNNING_LABEL` (`ui/src/words.ts`)
-- **9.25** Every list, settings and form page has the same head. The page's name comes first, with one count or state beside it, and tabs sit on the line below. Add stands at the end of a list's heading. A list with no rows shows no column labels. The page of a film or show and the sign-in page have heads of their own.
+- **9.25** Every list, settings and form page has the same head. The page's name comes first, with one count or state beside it, and tabs sit on the line below. Add stands at the end of a list's heading, or of the page's name when the list has no heading of its own. A list with no rows shows no column labels. The page of a film or show and the sign-in page have heads of their own.
   - Waits on #14: a local run, by hand
   - Code: `PageHead`, `ListHead` (`ui/src/page-head.tsx`); `FieldKey`, `ListInput` (`ui/src/fields.tsx`)
 - **9.26** Reasons and names read in plain words, the same on every page.

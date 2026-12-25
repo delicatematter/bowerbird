@@ -133,7 +133,7 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
 /** Keys and sections a page draws with a block of its own, so the sections leave them out. */
 const APART = ["server", "matching"];
 
-/** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. */
+/** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. The section the page is named for has no heading (rule 56). */
 /** `after`: rows that are no setting, drawn after `only`'s in its group. `under`: what acts on a section, below its fields. */
 export function SettingValues({ page, only, needs, title, add, after, under }: { page: SettingsPage; only?: string[]; needs?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode; under?: Record<string, ReactNode> }) {
   if (HOMES[page].settings.length === 0) return null;
@@ -188,7 +188,7 @@ function Values({ page, only, needs, title, add, after, under }: Parameters<type
     <>
       {sections.map((section, index) => (
         <Fragment key={section.key}>
-          <SettingsGroup title={title ?? groupWords(section.key)} add={index === 0 && draft.bar} data-section={section.key}>
+          <SettingsGroup title={title ?? (section.key === page ? "" : groupWords(section.key))} add={index === 0 && draft.bar} data-section={section.key}>
             {draft.bar && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
             {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
           </SettingsGroup>

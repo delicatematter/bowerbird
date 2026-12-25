@@ -1159,6 +1159,7 @@ main {
 .list-head {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-6);
   min-height: var(--control);
   margin: var(--space-9) 0 var(--space-3);

@@ -5,7 +5,7 @@ import { ButtonCopy, ButtonSecondary } from "./button";
 import { ErrorBox, Loading, useCopy, useLoad } from "./common";
 import { Modal } from "./modal";
 import type { AdapterContractOutput } from "./types";
-import { AGENT_INSTRUCTIONS, COPY_INSTRUCTIONS } from "./words";
+import { AGENT_INSTRUCTIONS } from "./words";
 
 export function AgentInstructions() {
   const [open, setOpen] = useState(false);
@@ -32,7 +32,6 @@ function InstructionsDialog({ onClose }: { onClose: () => void }) {
       <div className="dialog-head">
         <h2>{AGENT_INSTRUCTIONS}</h2>
       </div>
-      <p>{COPY_INSTRUCTIONS}</p>
       {read.status === "failed" ? (
         <ErrorBox error={read.error} />
       ) : text === undefined ? (

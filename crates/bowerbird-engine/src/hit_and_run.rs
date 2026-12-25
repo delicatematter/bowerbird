@@ -66,7 +66,7 @@ impl HitAndRuns {
 }
 
 fn line(tracker: &str) -> String {
-    format!("This will likely trigger a Hit&Run on {tracker}.")
+    format!("Counts as a Hit&Run on {tracker}")
 }
 
 impl Engine {

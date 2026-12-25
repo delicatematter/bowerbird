@@ -23,6 +23,7 @@ import {
   countOfWhole,
   sizeLabel,
   withoutYear,
+  YOUR_FILES,
 } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
@@ -163,7 +164,7 @@ function WantTable({ wants }: { wants: ListedWant[] }) {
           <th>Title</th>
           <th>State</th>
           <th>Profile</th>
-          <th className="num">In Library</th>
+          <th className="num">{YOUR_FILES}</th>
           <th>Last try</th>
           <th>Next try</th>
         </TableRow>
@@ -195,7 +196,7 @@ function WantRow({ want }: { want: ListedWant }) {
           <WantPill state={want.state} kind={title.kind} />
         </td>
         <td data-label="Profile">{title.profile_id}</td>
-        <td className="num" data-label="In Library">
+        <td className="num" data-label={YOUR_FILES}>
           {summary.bytes > 0 && sizeLabel(summary.bytes)}
         </td>
         <td className="muted" data-label="Last try">

@@ -218,12 +218,12 @@ export const HINTS: Record<string, string> = {
   "activity.kept_since": "Activity older than `pruning.keep_activity` is deleted.",
 
   // A Title
-  "title.locked": "No upgrades. What is missing is still searched for.",
+  "title.locked": "Only missing files are searched for.",
   "title.no_match": "The metadata source has nothing for this name.",
   "title.not_found": "The last scan could not find the file where it was.",
   "tracker.unset": "Its key or password is missing.",
   "title.new_episodes": "Gets each new episode as it comes out.",
-  "organizer.locked": "No upgrades. What is missing is still searched for.",
+  "organizer.locked": "Only missing files are searched for.",
   "organizer.remove": "Removes the Title, and its files stay on disk.",
   "organizer.delete": "Removes the Title and deletes its files.",
   "organizer.target": "The size the Level's target gives this running time.",

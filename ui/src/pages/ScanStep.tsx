@@ -17,7 +17,7 @@ import { cardsOnce } from "../setup-cards";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TitleCard } from "../title-card";
 import type { Kind, LibraryScanOutput, LibraryUnmatchedOutput, MediaPathListOutput, MediaPathStatus, ScanProgress, TitleReadOutput, TitleListOutput, TitleRefreshOutput, TitleSummary } from "../types";
-import { wholeCountOf } from "../words";
+import { UNMATCHABLE_SHORT, wholeCountOf } from "../words";
 import { importRunChanged, loadImport } from "./ImportStep";
 import { UnseenFolders } from "./UnseenFolders";
 
@@ -139,7 +139,7 @@ async function loadScans() {
   const quiet = !run.running && media_paths.every((one) => !one.scanning);
   if (!quiet) return { media_paths, run, quiet, issues: 0, films: 0, shows: 0 };
   const [listed, films, shows] = await Promise.all([everyListed(), heldOf("film", 1), heldOf("show", 1)]);
-  // The list under Issues opens with it, not with Loading.
+  // The list under Not imported opens with it, not with Loading.
   remember(LISTED, listed);
   return { media_paths, run, quiet, issues: listed.rows.filter(isIssue).length, films: films.total, shows: shows.total };
 }
@@ -281,11 +281,11 @@ export function ScanStep(props: {
           <Outside paths={run.outside} />
         </div>
         {issues > 0 ? (
-          <section aria-label="Issues">
+          <section aria-label={UNMATCHABLE_SHORT.not_imported}>
             <ListHead
               title={
                 <>
-                  Issues <span className="count">{issues}</span> <Help tip="import.issues" about="Issues" />
+                  {UNMATCHABLE_SHORT.not_imported} <span className="count">{issues}</span> <Help tip="import.issues" about={UNMATCHABLE_SHORT.not_imported} />
                 </>
               }
             />

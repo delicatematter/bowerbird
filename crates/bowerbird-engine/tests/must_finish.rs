@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 const FIRST: &str = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
 const BETTER: &str = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
-const LINE: &str = "This will likely trigger a Hit&Run on Tracker One.";
+const LINE: &str = "Counts as a Hit&Run on Tracker One";
 
 /// A film whose [`FIRST`], 8 GB of a torrent, is downloading.
 struct Downloading {

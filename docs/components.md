@@ -27,7 +27,7 @@ Paths are under `ui/src/`.
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
 | Page head | A page's h1, its summary value, actions at the right, tabs below | `PageHead` from `page-head.tsx` | `--space-4` `--space-6` `--space-7` |
-| Section head | The h2 over every block of a Settings page (rule 56), a list's `Add` at the right | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
+| Section head | The h2 over a block of a Settings page (rule 56), a list's `Add` at the right | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
 | Settings group | A group of settings: h2 above, its `add` or Save bar at the right, rows in one panel, values beside the group's own widest key, two rows to a line where they fit (rule 61) | `SettingsGroup` from `page-head.tsx` | `--key-col` `--value-col` `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
 | Settings pane | What a Settings page's groups are drawn in | `SettingsPane` from `pages/Settings.tsx` | |
 | Step buttons | A setup step's buttons ([rule 72](design-language.md#buttons-and-actions)): its own, Next and its mark at the left, Skip at the right end. A refusal anywhere in the step's `StepHold` holds Next | `StepButtons`, `useStepNext` from `step-buttons.tsx`; `StepHold` from `form-hold.tsx` | `--page` `--success` |

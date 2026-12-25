@@ -18,6 +18,7 @@ import {
   downloadsLabel,
   episodeName,
   factCell,
+  failedRunWords,
   feedError,
   GONE_LABEL,
   HDR_WORDS,
@@ -911,4 +912,10 @@ test("a refused Task never shows a bare cause", () => {
   const several = taskRefusalWords("shadow; no_room: needs 3 GB, 1 GB free; loose");
   assert.equal(several.split("; ").length, 3);
   assert.ok(several.includes("needs 3 GB, 1 GB free") && !/no_room|shadow;|loose/.test(several));
+});
+
+test("a failed run's outcome says failed once, a stored one too", () => {
+  assert.equal(failedRunWords("1 Feed failed, 2 waiting"), "1 Feed, 2 waiting");
+  assert.equal(failedRunWords("3 Feeds failed"), "3 Feeds");
+  assert.equal(failedRunWords("2 Feeds read, 1 failed"), "2 Feeds read, 1 failed");
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
-import { ListHead, PageHead } from "../page-head";
+import { PageHead } from "../page-head";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, Waiting, When } from "../common";
 import { FieldError, judged, UnitInput, useDraft } from "../fields";
@@ -20,6 +20,7 @@ import {
   feedError,
   CLIENT_STATE_WORDS,
   capitalized,
+  failedRunWords,
   countOf,
   pillClass,
   shownError,
@@ -49,7 +50,6 @@ export function Schedules() {
   return (
     <section>
       <PageHead title="Schedules" />
-      <ListHead title="Schedules" />
       <div className="table-scroll">
         <ColumnTable columns={SCHEDULE_COLUMNS} className="schedules stack">
           <thead>
@@ -172,7 +172,7 @@ function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: s
   const said = capitalized(outcome ?? last.outcome ?? "");
   const waited = last.quota_resets_at && !last.failed ? [STATES.quota_spent.word] : [];
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
-  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [last.failed ? shownError(said) : said] : [])]} />;
+  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [last.failed ? shownError(failedRunWords(said)) : said] : [])]} />;
 }
 
 /** A `stuck_downloads` that reached no download client says why, in the client's own word. */
