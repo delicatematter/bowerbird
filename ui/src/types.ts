@@ -4730,11 +4730,18 @@ export type TitleTag = {
   tag: Tag;
 };
 
-/** A Title's Tasks in the newest run; canceled ones left out. */
+/**
+ * A Title's Tasks in the newest run; canceled ones left out, and a failed one queued again.
+ * While `next` is set, `tasks` and `done` count its kind alone, and none that ended before
+ * those still open were queued: a row says `Move 1 / 3` beside a search put off for days.
+ */
 export type TitleTasks = {
   done: number;
   failed: number;
-  /** The change of its first Task not ended, so a row names what waits: `Unlock`. */
+  /**
+   * The change of its running Task, else of the first queued one, those put off last, so a
+   * row names what waits: `Unlock`.
+   */
   next: TaskChange | null;
   /** The last failed one's reason. */
   reason: string | null;
