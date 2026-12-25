@@ -483,7 +483,6 @@ impl TagRuleSet {
             enabled: true,
             priority: 0,
             rules: vec![
-                own("Kind", vec![], TagFact::Kind),
                 own("Genres", vec![], TagFact::Genre),
                 own("Language", vec![], TagFact::OriginalLanguage),
                 own("Decade", vec![], TagFact::Decade),
@@ -978,8 +977,8 @@ mod tests {
         let (film, show) = (Kind::Film, Kind::Show);
         type Case<'a> = (Kind, Option<u16>, Option<TitleFacts>, &'a [&'a str]);
         let cases: Vec<Case<'_>> = vec![
-            (film, Some(1972), None, &["1970s", "film"]),
-            (film, None, Some(TitleFacts::default()), &["film"]),
+            (film, Some(1972), None, &["1970s"]),
+            (film, None, Some(TitleFacts::default()), &[]),
             // No country and no studio is a Tag.
             (
                 film,
@@ -990,7 +989,7 @@ mod tests {
                     original_language: Some("en".into()),
                     ..of(&["Drama", "Music"], &["copper gate"])
                 }),
-                &["2000s", "drama", "english", "film", "music"],
+                &["2000s", "drama", "english", "music"],
             ),
             (
                 show,
@@ -999,63 +998,38 @@ mod tests {
                     original_language: Some("xx".into()),
                     ..TitleFacts::default()
                 }),
-                &["show", "xx"],
+                &["xx"],
             ),
             (
                 film,
                 None,
                 Some(of(&[], &["stand-up comedy"])),
-                &["film", "standup"],
+                &["standup"],
             ),
-            (
-                film,
-                None,
-                Some(of(&["Family"], &[])),
-                &["family", "film", "kids"],
-            ),
-            (
-                show,
-                None,
-                Some(of(&[], &["children's"])),
-                &["kids", "show"],
-            ),
-            (
-                show,
-                None,
-                Some(of(&[], &["docuseries"])),
-                &["documentary", "show"],
-            ),
+            (film, None, Some(of(&["Family"], &[])), &["family", "kids"]),
+            (show, None, Some(of(&[], &["children's"])), &["kids"]),
+            (show, None, Some(of(&[], &["docuseries"])), &["documentary"]),
             (
                 show,
                 None,
                 Some(of(&[], &["anime"])),
-                &["animation", "anime", "show"],
+                &["animation", "anime"],
             ),
-            (
-                film,
-                None,
-                Some(of(&[], &["anime"])),
-                &["animation", "film"],
-            ),
-            (show, None, Some(typed(ShowType::Scripted)), &["show"]),
+            (film, None, Some(of(&[], &["anime"])), &["animation"]),
+            (show, None, Some(typed(ShowType::Scripted)), &[]),
             (
                 show,
                 None,
                 Some(typed(ShowType::Miniseries)),
-                &["miniseries", "show"],
+                &["miniseries"],
             ),
             (
                 show,
                 None,
                 Some(typed(ShowType::TalkShow)),
-                &["daily", "show", "talk-show"],
+                &["daily", "talk-show"],
             ),
-            (
-                show,
-                None,
-                Some(typed(ShowType::News)),
-                &["daily", "news", "show"],
-            ),
+            (show, None, Some(typed(ShowType::News)), &["daily", "news"]),
         ];
         let sets = TagRuleSet::built_in_alone();
         assert_eq!(TagRuleSet::built_in().validate(), []);

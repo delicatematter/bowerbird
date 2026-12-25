@@ -9751,12 +9751,16 @@ mod tests {
         .await;
     }
 
-    /// The Kind's Tags change in the same write, before any refresh. A person's Tag
-    /// stays.
+    /// A person's rule adds the Kind as a Tag, which no built-in rule does. It changes in the
+    /// same write, before any refresh. A Tag a person added stays.
     #[tokio::test]
-    async fn asking_again_with_another_kind_swaps_its_classifier_tags() {
+    async fn asking_again_with_another_kind_swaps_the_tag_a_rule_gave_for_it() {
         with_store(|connection| {
             let bus = EventBus::default();
+            let own: TagRuleSet = serde_json::from_value(serde_json::json!({
+                "name": "Mine", "rules": [{"name": "Kind", "add_facts": ["kind"]}]
+            }))?;
+            tag::write_rule_set(connection, &TagRuleSetId::new("mine"), &own)?;
             let want = add(connection, &bus, show(Scope::default()), "local")?;
             let title_id = want.title.id.clone();
             let kept = Tag::new("kids").unwrap();

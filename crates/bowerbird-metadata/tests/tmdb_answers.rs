@@ -176,7 +176,7 @@ async fn an_anime_has_its_romaji_name_as_an_alias() {
         comet.aliases
     );
     let tags = tags(&comet);
-    for tag in ["animation", "japanese", "show"] {
+    for tag in ["animation", "japanese"] {
         assert!(tags.iter().any(|t| t == tag), "{tag} in {tags:?}");
     }
 }

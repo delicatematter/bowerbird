@@ -211,8 +211,8 @@ async fn tagged(world: &World, id: &TitleId, tags: serde_json::Value) {
 }
 
 /// A film out for years is left alone until its facts are 180 days old, then looked up once. It
-/// takes the source's name, rating and genre, which it was stored without. A studio Tag an older
-/// build gave goes; a Tag a person added stays, and one a person removed stays removed.
+/// takes the source's name, rating and genre, which it was stored without. The studio and `film`
+/// Tags an older build gave go; a Tag a person added stays, and one a person removed stays removed.
 #[tokio::test(start_paused = true)]
 async fn a_title_is_looked_up_again_by_age_and_takes_what_the_source_says() {
     let start = now();
@@ -236,8 +236,8 @@ async fn a_title_is_looked_up_again_by_age_and_takes_what_the_source_says() {
     let tags: Vec<&str> = title.tags.iter().map(|tag| tag.as_str()).collect();
     assert_eq!(
         tags,
-        ["2000s", "film", "keeper"],
-        "studio gone, a person's kept"
+        ["2000s", "keeper"],
+        "the studio and `film` gone, a person's kept"
     );
 
     run(&library, start + 2 * DAY).await;
