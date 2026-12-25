@@ -2198,7 +2198,7 @@ td .field-error {
   background: var(--plate-back, var(--line-strong));
 }
 
-/* The plates take the poster's main hue once it is read (plate-colors.ts); gray until then. */
+/* The plates take the poster's average color once it is read (plate-colors.ts); gray until then. */
 .card.card-show .gate::after {
   inset: var(--stack-step);
   background: var(--plate-middle, var(--stack-plate));
