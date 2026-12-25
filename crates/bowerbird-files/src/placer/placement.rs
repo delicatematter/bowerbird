@@ -536,32 +536,55 @@ fn one_pool(zfs_pool: impl Fn(&Path) -> Option<String>, source: &Path, directory
 }
 
 /// Gives `temp` the name `destination`, never replacing a file there: a rename that refuses
-/// to replace, else, where the filesystem has none, a hard link, which never replaces
-/// either. `AlreadyExists` when the name is taken, unless by `temp`'s own file.
+/// to replace, else a hard link, which never replaces either, else [`claim`]: macOS has
+/// neither of the first two on exFAT. `AlreadyExists` when the name is taken, unless by
+/// `temp`'s own file.
 fn publish(
     temp: &Path,
     destination: &Path,
     rename: impl Fn(&Path, &Path) -> io::Result<()>,
     link: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    let refused = match rename(temp, destination) {
-        Ok(()) => return Ok(()),
-        Err(error) if rename_unsupported(&error) => error,
-        Err(error) => return already_there(temp, destination, error),
-    };
-    match link(temp, destination) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            already_there(temp, destination, error)
-        }
-        Err(error) => Err(io::Error::new(
-            error.kind(),
-            format!(
-                "this filesystem can neither rename without replacing ({refused}) nor hard \
-                 link ({error}); nothing is placed"
-            ),
-        )),
+    match rename(temp, destination) {
+        Err(error) if rename_unsupported(&error) => {}
+        done => return done.or_else(|error| already_there(temp, destination, error)),
     }
+    match link(temp, destination) {
+        Err(error)
+            if rename_unsupported(&error) || falls_back(PlacementMethod::Hardlink, &error) =>
+        {
+            claim(destination)?;
+            take_claimed(temp, destination)
+        }
+        done => done.or_else(|error| already_there(temp, destination, error)),
+    }
+}
+
+/// Makes an empty file at `destination`; `AlreadyExists` when anything is there.
+fn claim(destination: &Path) -> io::Result<()> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map(drop)
+}
+
+/// Renames `temp` over the empty file [`claim`] made. One written to since is a person's, and
+/// is kept. Its inode is not compared: exFAT gives an empty file none that lasts.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "replaces only an empty file, the one claim made"
+)]
+fn take_claimed(temp: &Path, destination: &Path) -> io::Result<()> {
+    let claimed = fs::symlink_metadata(destination)?;
+    if !claimed.is_file() || claimed.len() != 0 {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    fs::rename(temp, destination).inspect_err(|_| {
+        if let Some(directory) = destination.parent() {
+            let _ = confined::remove_file(directory, destination);
+        }
+    })
 }
 
 /// A destination that is already `temp`'s own file, as a hard link placed twice is, is
@@ -1141,24 +1164,47 @@ mod tests {
         assert_eq!(dir.library(), ["film.mkv"]);
     }
 
-    /// Neither a noreplace rename nor a hard link: fails with both reasons, and never falls
-    /// back to a rename that replaces.
+    /// Neither a noreplace rename nor a hard link, as exFAT on macOS: placed all the same,
+    /// and a file there, before or since the name was claimed, is kept.
     #[test]
-    fn with_neither_nothing_is_placed() {
+    fn with_neither_it_is_placed_and_still_never_replaces() {
         let dir = Dir::new();
         fs::create_dir(dir.path("library")).unwrap();
-        fs::write(dir.path("library/.film.mkv.x"), b"new").unwrap();
-        let unsupported = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::Unsupported));
-        let no_links = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::PermissionDenied));
-        let error = publish(
-            &dir.path("library/.film.mkv.x"),
-            &dir.path("library/film.mkv"),
-            unsupported,
-            no_links,
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("neither"), "{error}");
-        assert_eq!(dir.library(), [".film.mkv.x"]);
+        let (temp, film) = (
+            dir.path("library/.film.mkv.x"),
+            dir.path("library/film.mkv"),
+        );
+        for refusal in [
+            io::ErrorKind::Unsupported.into(),
+            io::ErrorKind::PermissionDenied.into(),
+            io::Error::from(rustix::io::Errno::NOTSUP),
+        ] {
+            let unsupported = |_: &Path, _: &Path| Err(io::ErrorKind::Unsupported.into());
+            let code = refusal.raw_os_error();
+            let no_links = |_: &Path, _: &Path| {
+                Err(code.map_or_else(|| refusal.kind().into(), io::Error::from_raw_os_error))
+            };
+            fs::write(&temp, b"new").unwrap();
+            publish(&temp, &film, unsupported, no_links).unwrap();
+            assert_eq!(fs::read(&film).unwrap(), b"new", "{refusal}");
+            assert_eq!(dir.library(), ["film.mkv"], "{refusal}");
+
+            fs::write(&temp, b"new").unwrap();
+            fs::write(&film, b"a person's").unwrap();
+            for result in [
+                publish(&temp, &film, unsupported, no_links),
+                take_claimed(&temp, &film),
+            ] {
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+                assert_eq!(fs::read(&film).unwrap(), b"a person's", "{refusal}");
+            }
+            fs::remove_file(&film).unwrap();
+        }
+        // The claim goes when the rename fails, so the next try finds the name free.
+        claim(&film).unwrap();
+        fs::remove_file(&temp).unwrap();
+        take_claimed(&temp, &film).unwrap_err();
+        assert!(dir.library().is_empty());
     }
 
     /// A held file at the destination, for an upgrade under the same name.

@@ -20,6 +20,8 @@ const AddContext = createContext<Hold["add"] | undefined>(undefined);
 const HeldContext = createContext(false);
 const StepAddContext = createContext<Hold["add"] | undefined>(undefined);
 const StepHeldContext = createContext(false);
+const StepAskContext = createContext<Hold["add"] | undefined>(undefined);
+const StepAsksContext = createContext(false);
 const TriedContext = createContext(false);
 
 /** One form's hold, for the component that owns the form: `held` while any field in its `FormHold` is refused. */
@@ -49,15 +51,29 @@ export function FormHold({ hold, children }: { hold?: Hold; children: ReactNode 
 /** One step of setup, around every form in it. */
 export function StepHold({ children }: { children: ReactNode }) {
   const { held, add } = useFormHold();
+  const { held: asks, add: ask } = useFormHold();
   return (
     <StepAddContext.Provider value={add}>
-      <StepHeldContext.Provider value={held}>{children}</StepHeldContext.Provider>
+      <StepAskContext.Provider value={ask}>
+        <StepHeldContext.Provider value={held}>
+          <StepAsksContext.Provider value={asks}>{children}</StepAsksContext.Provider>
+        </StepHeldContext.Provider>
+      </StepAskContext.Provider>
     </StepAddContext.Provider>
   );
 }
 
 /** Whether anything in the step around is refused. */
 export const useStepHeld = () => useContext(StepHeldContext);
+
+/** Whether a Connect in the step around has no answer yet. */
+export const useStepAsks = () => useContext(StepAsksContext);
+
+/** Holds the step's Next while `asking`: a Connect saves before it asks, and Next would save the same again. */
+export function useStepAsk(asking: boolean) {
+  const ask = useContext(StepAskContext);
+  useLayoutEffect(() => (asking && ask ? ask() : undefined), [asking, ask]);
+}
 
 /** Whether a field of the form around is refused. */
 export const useHeld = () => useContext(HeldContext);

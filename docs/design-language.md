@@ -191,10 +191,10 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: the check beside a save, `SaveButton` (`save-cancel.tsx`). Checked: anything fixed over the page fails, unless it is listed.
 - **72. Every step of setup has Next and Skip.** The buttons that do the step's work, and then Next, stand at the left. Skip stands alone at the right end of the same line, plain on every step, and on a line below where it does not fit. What Next found wrong, and what Import's Connect found, stands above the buttons and may move them (rule 34). What connects one thing, such as the download client's Connect, stands with that thing. Import's one Connect asks both apps, so it stands before Next, and each app's card shows its own answer. An app that refused it does not hold Next once the other is connected (rule 60).
   - Next applies and tests what the step holds. The spinner beside it turns meanwhile, then a check stands there, and only then the next step opens. When something fails, the step stays and says what.
-  - Next is enabled only when the step can go on as it stands, by the rule that holds a form's Save (rule 60): it has something to confirm, every required field and row is filled in, and nothing is refused. What is missing shows by its asterisk and its field's own state, never by a sentence. Skip always goes on.
+  - Next is enabled only when the step can go on as it stands, by the rule that holds a form's Save (rule 60): it has something to confirm, every required field and row is filled in, nothing is refused, and no Connect in the step is still being answered. What is missing shows by its asterisk and its field's own state, never by a sentence. Skip always goes on.
   - The line stays at the window's bottom on a long step.
 
-  Code: `StepButtons`, `useStepNext` (`step-buttons.tsx`); `canGoOn` (`onboarding.ts`) is the one rule, and `StepHold` (`form-hold.tsx`) counts every refusal in the step.
+  Code: `StepButtons`, `useStepNext` (`step-buttons.tsx`); `canGoOn` (`onboarding.ts`) is the one rule, and `StepHold` (`form-hold.tsx`) counts every refusal in the step, and every Connect with no answer yet.
 
 ## Lists and tables
 

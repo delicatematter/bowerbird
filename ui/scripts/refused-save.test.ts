@@ -29,3 +29,21 @@ test("a save that worked answers what it wrote", async () => {
   answer(200, { errors: [], settings: ["pruning.keep_jobs"] });
   assert.deepEqual((await saveSettings({})).settings, ["pruning.keep_jobs"]);
 });
+
+test("saves go one at a time, and one that failed holds up none after it", async () => {
+  answer(200, { errors: [] });
+  const answers: ((status: number) => void)[] = [];
+  globalThis.fetch = () =>
+    new Promise((done) => answers.push((status) => done(new Response(JSON.stringify(status === 200 ? { errors: [] } : { error: { kind: "conflict", message: "taken" } }), { status, headers: { "content-type": "application/json" } }))));
+  const turn = () => new Promise((done) => setImmediate(done));
+  const [first, second] = [saveSettings({}), saveSettings({})];
+  const refused = assert.rejects(first, /taken/);
+  await turn();
+  assert.equal(answers.length, 1, "the second waits for the first's answer");
+  answers[0]!(409);
+  await refused;
+  await turn();
+  assert.equal(answers.length, 2, "then it goes");
+  answers[1]!(200);
+  await second;
+});

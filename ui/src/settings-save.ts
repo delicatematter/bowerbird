@@ -12,9 +12,16 @@ class SaveRefused extends ApiError {
   }
 }
 
-/** Saves settings, Config items and Secrets, all or nothing. A refusal is a normal answer on the wire; here it throws. */
+let last: Promise<unknown> = Promise.resolve();
+
+/**
+ * Saves settings, Config items and Secrets, all or nothing. A refusal is a normal answer on the wire; here it throws.
+ * One save at a time: the server refuses one that another overtook, as when two Trackers' Connects are pressed.
+ */
 export async function saveSettings(input: SettingsSaveInput): Promise<SettingsSaveOutput> {
-  const saved = await call<SettingsSaveOutput>("settings_save", input);
+  const answer = last.then(() => call<SettingsSaveOutput>("settings_save", input));
+  last = answer.catch(() => undefined);
+  const saved = await answer;
   if (saved.errors.length > 0) throw new SaveRefused(saved.errors);
   return saved;
 }
