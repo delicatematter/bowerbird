@@ -3,6 +3,8 @@ import type {
   RuleLeftOut,
   Compression,
   NotSearched,
+  SearchFailure,
+  SearchTerms,
   SaveLooks,
   Seeks,
   TaskChange,
@@ -90,6 +92,7 @@ import type {
   FixtureExpect,
 } from "./types";
 import { STATES, type Said, type State, type Tone } from "./states.ts";
+import { trackerAnswers } from "./tracker-answers.ts";
 import { timeAmount } from "./units.ts";
 import KIND_PHRASES from "../../crates/bowerbird-files/src/process/track_kind_words.json" with { type: "json" };
 
@@ -1823,6 +1826,22 @@ export const TEST_FAILED = "Failed";
 export const TEST_PASSED = "Passed";
 /** A Check that passed, with something to know. */
 export const ATTENTION_LABEL = "Attention";
+
+/** Why a Tracker's search failed: one fixed line each, the Tracker state's own word where it has one. */
+export const SEARCH_FAILURE_WORDS: Record<SearchFailure, string> = {
+  refused: UNAUTHORIZED,
+  unanswered: TRACKER_STATE_WORDS.down,
+  rate_limited: TRACKER_STATE_WORDS.paused,
+  quota_spent: STATES.quota_spent.word,
+  unreadable: "Answer not understood",
+  failed: TEST_FAILED,
+};
+
+/** "Juniper Bay: Not answering, Fern: Unauthorized": the Trackers that failed, where a line has no room for `TrackerAnswers`. */
+export const failedWords = (terms: SearchTerms[], tracker: (id: string) => string): string =>
+  trackerAnswers(terms)
+    .flatMap(({ tracker: id, failed }) => (failed ? [`${tracker(id)}: ${SEARCH_FAILURE_WORDS[failed]}`] : []))
+    .join(", ");
 
 /** Bowerbird calls it: unset, ignored, off, sign_in_held and paused it does not. */
 export const trackerOn = (state: TrackerState) => !["unset", "ignored", "off", "sign_in_held", "paused"].includes(state);

@@ -27,7 +27,8 @@ import { TOP, topRows } from "../release-pick";
 import { ReleaseTable } from "../release-table";
 import { titleNamed, titleWords, useTitlesLookup } from "../titles-named";
 import { Checkbox } from "../checkbox";
-import { TrackerNames, useNames } from "../tracker-names";
+import { TrackerAnswers } from "../tracker-answers-table";
+import { useNames } from "../tracker-names";
 import {
   changeCount,
   changesOf,
@@ -1006,6 +1007,7 @@ function TitleRow(props: {
   );
   const failed = searchFailed ?? rankFailed ?? rank?.search_failed?.error;
   const unsearched = rank?.search_failed?.indexer_ids ?? [];
+  const answered = !searchFailed && !rankFailed && unsearched.length > 0;
   const differs = rank?.differs === true;
   const profile = rank ? draft.profiles[rank.profile_id] : undefined;
   return (
@@ -1037,18 +1039,17 @@ function TitleRow(props: {
         <span className="tuner-spring" />
         {props.onRemove && <BinButton word="Remove" what={`${title.name} from Fitting`} onDelete={props.onRemove} />}
       </div>
-      {open && failed && (
-        <p className="trouble tuner-failed">
-          {searchFailed || rankFailed || unsearched.length === 0 ? (
-            <ErrorWords error={failed} />
-          ) : (
-            <>
-              Not searched: <TrackerNames ids={unsearched} />
-            </>
-          )}
-        </p>
+      {open && failed && !answered && (
+        <div className="trouble tuner-failed">
+          <ErrorWords error={failed} />
+        </div>
       )}
       {open && rank !== undefined && (rank.releases.length === 0 ? !searching && !failed && <p className="muted tuner-empty">Nothing</p> : <Releases releases={rank.releases} was={savedRank?.releases ?? []} levels={profile?.levels ?? []} />)}
+      {open && answered && (
+        <div className="tuner-answers">
+          <TrackerAnswers terms={rank?.search_failed?.terms ?? []} unsearched={unsearched} />
+        </div>
+      )}
     </article>
   );
 }

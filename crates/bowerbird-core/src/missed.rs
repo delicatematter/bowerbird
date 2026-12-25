@@ -83,16 +83,37 @@ pub struct Missed {
     pub outcome: Option<JobOutcome>,
 }
 
-/// The Search terms one Tracker was sent.
+text_enum! {
+    /// Why a Tracker's search failed.
+    pub enum SearchFailure ("search failure") {
+        /// The site refused the key or the sign-in.
+        Refused = "refused",
+        /// The site gave no answer.
+        Unanswered = "unanswered",
+        /// Its Rate limit, or a pause the site asked for, holds the search back.
+        RateLimited = "rate_limited",
+        QuotaSpent = "quota_spent",
+        /// The site answered, and its Adapter could not read it.
+        Unreadable = "unreadable",
+        Failed = "failed",
+    }
+}
+
+/// One search of one Tracker. A Tracker failed when each of its searches did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SearchTerms {
     pub indexer_id: IndexerId,
-    /// The words or filter the search sent: `Made Up Show S01E07`.
-    pub terms: String,
+    /// The words or filter the search sent: `Made Up Show S01E07`. Null when its Adapter names
+    /// none.
+    pub terms: Option<String>,
     /// The Releases it brought.
     // Terms stored by an older build were kept only for a search that found nothing.
     #[serde(default)]
     pub releases: usize,
+    /// Absent when it was answered.
+    // An older build stored none that failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<SearchFailure>,
 }
 
 impl Missed {

@@ -23,6 +23,7 @@ import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { Progress } from "../progress";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
+import { TrackerAnswers } from "../tracker-answers-table";
 import { SampleMenu } from "../sample-menu";
 import { SaveCancel, type Saving } from "../save-cancel";
 import { Segment, Segmented } from "../segmented";
@@ -441,6 +442,15 @@ export function Components() {
         </Part>
         <Part name="ReleaseTable" from="release-table.tsx">
           <ReleaseTable rows={RELEASES} quality={false} score={true} />
+        </Part>
+        <Part name="TrackerAnswers" from="tracker-answers-table.tsx">
+          <TrackerAnswers
+            terms={[
+              { indexer_id: "juniperbay", terms: "imdbid=tt0000042", releases: 0 },
+              { indexer_id: "juniperbay", terms: "Glass Harbour 2021", releases: 2 },
+              { indexer_id: "fernlight", terms: "imdbid=tt0000042", releases: 0, failed: "unanswered" },
+            ]}
+          />
         </Part>
         <Part name="Comparisons" from="comparison.tsx">
           <Comparisons compared={COMPARED} />

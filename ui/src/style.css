@@ -4643,6 +4643,15 @@ button.tip-value:active {
   pointer-events: none;
 }
 
+/* Two searches of a Tracker fit one line. */
+.tooltip:has(.tracker-answers) {
+  max-width: min(800px, calc(100vw - 16px));
+}
+
+.tooltip * + .tracker-answers {
+  margin-top: var(--space-4);
+}
+
 .tooltip[hidden] {
   display: none;
 }
@@ -8515,6 +8524,10 @@ button.bin-button:active {
   padding: 0 var(--space-7) var(--space-6);
 }
 
+.tuner-answers {
+  margin-top: var(--space-6);
+}
+
 .tuner-list {
   overflow-y: auto;
   border-top: 1px solid var(--line-faint);
@@ -8562,13 +8575,39 @@ button.bin-button:active {
   display: inline;
 }
 
-/* Show all and what failed, under the list. */
-.release-pick > :is(button, .trouble) {
+/* Show all and each Tracker's answer, under the list. */
+.release-pick > * + * {
   margin-top: var(--space-6);
 }
 
-.dialog.pick-dialog .release-pick > .trouble {
+/* Under the Releases a Job found. */
+.story :not(h4) + .tracker-answers {
   margin-top: var(--space-6);
+}
+
+/* Its first two columns fit their words; what was asked takes the rest. */
+.tracker-answers :is(th, td):not(:last-child) {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.tracker-answers td:last-child {
+  overflow-wrap: anywhere;
+}
+
+/* A line breaks between two searches first. */
+.tracker-search {
+  display: inline-block;
+}
+
+.tracker-search + .tracker-search {
+  margin-left: var(--space-3);
+}
+
+.tracker-answer {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-3);
 }
 
 /* Room for `old → new`, so an edit moves no column. */

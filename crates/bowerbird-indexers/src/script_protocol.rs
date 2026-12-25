@@ -1399,14 +1399,21 @@ impl IndexerProtocol for AdapterIndexer {
         .boxed()
     }
 
-    /// `search_request` asked again for its first page: it is pure, so the terms are the
-    /// ones `search` sent.
+    /// `search_request` asked again for its first page, with what the site was last found to
+    /// find by: it is pure, so after a `search` the terms are the ones it sent.
     fn search_terms<'a>(&'a self, query: &'a SearchQuery) -> BoxFuture<'a, Option<String>> {
         async move {
             if !self.adapter.search.contains(&query.kind) {
                 return None;
             }
-            let input = to_input(&self.search_input(query, false)).ok()?;
+            let mut input = self.search_input(query, false);
+            let sites = self.sessions.capabilities();
+            let (own, url) = (&self.variables, &self.indexer.url);
+            if let Some(found) = sites.of(&self.indexer_id, url, own, &self.adapter) {
+                input.variables =
+                    variable::with_found(&self.adapter.variables, own.clone(), &found);
+            }
+            let input = to_input(&input).ok()?;
             let request: SiteRequest = self.call("search_request", input).await.ok()?;
             request.terms
         }

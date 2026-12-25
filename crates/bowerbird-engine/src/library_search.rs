@@ -11,8 +11,8 @@ use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::title::name_and_year;
 use bowerbird_core::want::SearchWait;
 use bowerbird_core::{
-    CallContext, ComparisonReason, ErrorKind, Operation, OperationError, PartState, Release, Word,
-    date,
+    CallContext, ComparisonReason, ErrorKind, Operation, OperationError, PartState, Release,
+    SearchTerms, Word, date,
 };
 use bowerbird_profiles::CompiledProfile;
 use bowerbird_wants::want;
@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Map;
 
 use crate::decide::Judged;
-use crate::engine::{Asker, Engine, search_now};
+use crate::engine::{Asker, Engine, asked_terms, search_now};
 use crate::job::{self, Job, StepOutcome};
 use crate::last_search::{self, LastSearch};
 use crate::pick::{RankedBy, Subject, judge_as_job, stored};
@@ -53,6 +53,9 @@ struct TitleSearched {
     done: bool,
     #[serde(default)]
     not_searched: Option<String>,
+    /// The searches of the Trackers that failed; none in a row an older build wrote.
+    #[serde(default)]
+    failed: Vec<SearchTerms>,
     #[serde(default)]
     found: Vec<Found>,
     /// Unix seconds: the oldest answer `found` was judged from.
@@ -138,6 +141,8 @@ pub struct TitleNotSearched {
     pub title_id: TitleId,
     pub title: String,
     pub reason: String,
+    /// When Trackers did not answer: what each was asked, and why it failed.
+    pub terms: Vec<SearchTerms>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -524,6 +529,7 @@ impl Engine {
             if !searched.found.is_empty() && now - searched.answered_at >= last_search::FRESH_FOR {
                 searched.found.clear();
                 searched.not_searched = Some(TOO_OLD.to_owned());
+                searched.failed.clear();
             }
             let waits = !searched.done && queued.contains_key(&title.id);
             if waits {
@@ -540,6 +546,7 @@ impl Engine {
                     title_id: title.id.clone(),
                     title: name_and_year(&title.name, title.year),
                     reason,
+                    terms: searched.failed,
                 });
             }
             let any = |held: bool| searched.found.iter().any(|one| one.held.is_some() == held);
@@ -608,6 +615,7 @@ impl Engine {
         } = self.read_for_preview(title_id).await?;
         let used = self.searched_trackers(&subject.title);
         let mut failed = BTreeSet::new();
+        let mut steps = Vec::new();
         let mut owed = Vec::new();
         let mut first: Option<SearchWait> = None;
         for group in &groups {
@@ -626,7 +634,7 @@ impl Engine {
                     &parts,
                     (&subject.parts, Some(&subject.inputs.orders)),
                     (&[], None),
-                    &mut Vec::new(),
+                    &mut steps,
                     date::now_seconds(),
                     Asker::Preview(&ask),
                 )
@@ -674,6 +682,11 @@ impl Engine {
             let names: Vec<&str> = failed.iter().map(IndexerId::as_str).collect();
             format!("{} did not answer", names.join(", "))
         });
+        if unanswered {
+            searched.failed = asked_terms(&steps);
+            (searched.failed)
+                .retain(|one| one.failed.is_some() && failed.contains(&one.indexer_id));
+        }
         self.previewed(title_id, searched).await
     }
 

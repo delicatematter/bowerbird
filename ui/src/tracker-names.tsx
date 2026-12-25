@@ -3,8 +3,7 @@ import { call } from "./api";
 import { useLoad } from "./common";
 import { configApplied, type LiveMessage } from "./live";
 import { Link } from "./router";
-import type { AdapterListOutput, SearchTerms, TrackerListOutput } from "./types";
-import { countOf } from "./words";
+import type { AdapterListOutput, TrackerListOutput } from "./types";
 
 // The `feed` Nudge too: a poll that signs in or has its key answered moves the Tracker's standing.
 const trackerChanged = (change: LiveMessage) =>
@@ -43,16 +42,6 @@ export const Named = ({ id, name }: { id: string; name: string }) => (name === i
 
 export function TrackerName({ id }: { id: string }) {
   return <Named id={id} name={useNames().tracker(id)} />;
-}
-
-/** Each Tracker a search asked, by name, with the terms it was sent and the Releases they brought. */
-export function AskedTerms({ terms }: { terms: SearchTerms[] }) {
-  return terms.map((one, index) => (
-    <span key={index}>
-      {index > 0 && ", "}
-      <TrackerName id={one.indexer_id} /> <code>{one.terms}</code> · {countOf(one.releases, "Release")}
-    </span>
-  ));
 }
 
 /** Several Trackers, comma-joined; `link` gives each name's page. */

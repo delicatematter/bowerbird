@@ -345,6 +345,9 @@ async fn a_title_no_tracker_answers_reads_not_searched() {
         search["not_searched"][0]["reason"], "tracker-0 did not answer",
         "{search:#}"
     );
+    let terms = &search["not_searched"][0]["terms"];
+    assert_eq!(terms[0]["indexer_id"], "tracker-0");
+    assert_eq!(terms[0]["failed"], "unanswered");
     assert_eq!(h.act("apply").await, 0);
 }
 
