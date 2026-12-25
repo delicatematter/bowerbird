@@ -196,7 +196,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A click on a release chooses it, and a second click unchooses it. Some rows carry a word:
   - Chosen: the release you clicked. A second word stays beside it, as in Chosen · Recommended.
-  - Recommended: the release Bowerbird would take. Lock does not count here (2.10).
+  - Recommended: the release Bowerbird would take. Lock does not count here (2.10). It can be the one that is downloading, which reads Running too.
   - Same Release: the release your file came from.
   - A reason, in a word or two: the release is ruled out. A language reason names the audio, such as Hungarian audio. One that is only no better than your file gives no reason, unless it cannot be picked.
   - Running: a running download already holds that episode (1.24).

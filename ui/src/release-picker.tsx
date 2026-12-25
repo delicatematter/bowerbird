@@ -65,9 +65,8 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
   return { loaded, listed };
 }
 
-/** The running Download's Release can be the best one, and is not to choose again. */
-const isBest = (release: ListedRelease) => release.best && release.pickable;
-const isRuledOut = (release: ListedRelease) => !isBest(release) && release.ruled_out != null && release.ruled_out !== RELEASE_ROW_LABEL.maybe;
+/** The best one can be the running Download's: it reads Recommended, and why it cannot be chosen. */
+const isRuledOut = (release: ListedRelease) => !(release.best && release.pickable) && release.ruled_out != null && release.ruled_out !== RELEASE_ROW_LABEL.maybe;
 
 /** Why Choose lists nothing, in a word or two; null over a list, whose rows say it all, and while Trackers are asked. */
 export function headWords(list: TitleListReleases): string | null {
@@ -102,7 +101,7 @@ function listedRow(release: ListedRelease, picked: boolean, onToggle: () => void
   const better = notBetter(release);
   const reason = isRuledOut(release) && !(better && release.pickable);
   const { chosen, best, same, maybe } = RELEASE_ROW_LABEL;
-  const is = isBest(release) ? best : release.held ? same : release.ruled_out === maybe && maybe;
+  const is = release.best ? best : release.held ? same : release.ruled_out === maybe && maybe;
   return {
     name: release.name,
     tracker: <TrackerName id={release.indexer_id} />,
@@ -113,7 +112,7 @@ function listedRow(release: ListedRelease, picked: boolean, onToggle: () => void
     state: dotJoined([picked && chosen, is]) || undefined,
     held: false,
     picked,
-    recommended: isBest(release),
+    recommended: release.best,
     // Faded as a button that is off: one a Rule refuses can still be chosen.
     out: !release.pickable,
     fewSeeders: release.rule === "min_seeders",

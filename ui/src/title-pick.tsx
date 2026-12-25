@@ -131,7 +131,7 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
           </ButtonPrimary>
           <Help
             about="Choose"
-            text={tipText(title.locked ? "choose.locked" : onChoose ? "choose.save" : "choose.now")}
+            text={tipText(`choose.${onChoose ? "save" : "now"}${title.locked ? "_locked" : ""}`)}
           />
         </span>
         <ButtonSecondary onClick={onClose}>Cancel</ButtonSecondary>
