@@ -9,6 +9,9 @@ image=ghcr.io/delicatematter/bowerbird
 api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
 work=$(mktemp -d)
 draft=
+# Out of the environment, so no program this starts has it.
+tag_key=${RELEASE_TAG_KEY:-}
+unset RELEASE_TAG_KEY
 
 fail() { echo "::error::$*"; exit 1; }
 call() { curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
@@ -66,7 +69,7 @@ echo "Files:"; (cd "$work/assets" && ls -l && cat SHA256SUMS)
 echo "Notes:"; cat "$work/notes"
 if [ "$mode" = dry-run ]; then echo "Dry run: nothing published"; exit 0; fi
 
-# A draft until its files are up: publishing it makes the tag.
+# A draft until its files are up. Publishing it makes the tag, unless the deploy key pushed it.
 jq -n --arg tag "$tag" --arg commit "$commit" --rawfile notes "$work/notes" \
   '{tag_name: $tag, name: $tag, target_commitish: $commit, body: $notes, draft: true}' >"$work/release"
 call "$api/releases" -d @"$work/release" >"$work/created"
@@ -76,5 +79,12 @@ for file in "$work"/assets/*; do
   call -H "Content-Type: application/octet-stream" --data-binary @"$file" "$upload?name=$(basename "$file")" >/dev/null
 done
 for name in "${image_tags[@]}"; do crane tag "$image@$digest" "$name"; done
-call -X PATCH "$api/releases/$draft" -d '{"draft": false, "make_latest": "true"}' | jq -r .html_url
+id=$draft
+if [ -n "$tag_key" ]; then
+  printf '%s\n' "$tag_key" | .github/push-tag.sh "$tag" "$commit"
+  # Nobody can delete the tag, so the draft stays too.
+  draft=
+  echo "Pushed $tag. If the next step fails, publish its draft release by hand."
+fi
+call --retry 5 --retry-all-errors -X PATCH "$api/releases/$id" -d '{"draft": false, "make_latest": "true"}' | jq -r .html_url
 draft=

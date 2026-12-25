@@ -19,6 +19,9 @@ Nobody writes the full version anywhere. `Cargo.toml` holds `X.Y.0`, and CI coun
 4. It makes the release `v<version>`, with the titles of the pull requests merged since the last one.
 5. It gives that same image, by digest, its release tags.
 
+The workflow pushes the tag with a deploy key, whose private half is the secret `RELEASE_TAG_KEY` of the `release` environment. Without that secret, publishing the release makes the tag.
+To make or replace the key, an admin runs `deploy/linux/tagkey.sh`.
+
 The relay has no releases.
 
 ## Image tags

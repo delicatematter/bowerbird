@@ -26,6 +26,8 @@ jobs:
     if: github.ref == 'refs/heads/main' || inputs.dry_run
     runs-on: catflap-linux
     timeout-minutes: 15
+    # Only main may use it, so a dry run goes without.
+    environment: ${{ !inputs.dry_run && 'release' || '' }}
     container:
       image: ghcr.io/delicatematter/bowerbird-ci:f7ec28785be03a63@sha256:ca21ee42138e83d356dc682866812ab6952d5d3b534e2a692fe3798e40577df4
       credentials:
@@ -43,5 +45,6 @@ jobs:
       - name: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG_KEY: ${{ secrets.RELEASE_TAG_KEY }} # without it the built-in token makes the tag
           MODE: ${{ inputs.dry_run && 'dry-run' || 'publish' }}
         run: .github/release.sh "$MODE"
