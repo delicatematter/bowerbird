@@ -31,7 +31,7 @@ export function MatchList(props: ReturnType<typeof useMatchSearch> & { picked?: 
             const now = isNow(one);
             const listed = held ? title.parts[0]?.running_minutes : undefined;
             return (
-              <button key={JSON.stringify(title.ids)} type="button" className="match-row" aria-pressed={picked ? picked === one : now} onClick={() => onPick(one)}>
+              <button key={JSON.stringify(title.ids)} type="button" className="match-row" aria-pressed={picked ? JSON.stringify(picked.title.ids) === JSON.stringify(title.ids) : now} onClick={() => onPick(one)}>
                 <Poster url={title.poster} small />
                 <span>
                   <span className="type-control">{withoutYear(title.name, title.year)}</span>
