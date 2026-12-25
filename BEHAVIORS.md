@@ -1266,7 +1266,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   It tests at the start, when you add a media path or change its path, and at once when a media path refuses a file. One that is not loaded (8.4) is tested once it is. A read-only one is tested again every 10 minutes. So one that turns read-only while Bowerbird runs is known without a restart.
 
-  A media path with no room for a file raises one Warning, which reads Full. It names the largest file that did not fit, and closes once the path has room for that file. If you set it aside, it returns for a larger file, or when the path fills up again.
+  A media path with no room for a file raises one Warning, which reads Full. It names the largest file that did not fit, and closes once the path has room for that file. A download that waits for room raises it too (5.49). If you set it aside, it returns for a larger file, or when the path fills up again.
 
   In Shadow, Bowerbird does not test for writing, and counts no media path as read-only. A film or show there is searched and chosen for like any other.
   - Tests: `each_method_is_tried_in_order_and_the_first_that_works_places`; `a_clone_of_a_file_not_on_disk_yet_is_tried_again`; `a_clone_never_ready_goes_on_to_copy_file_range`; `between_datasets_of_one_pool_copy_file_range_places_it`; `a_pool_it_cannot_name_is_tried`; `a_real_placement_takes_the_hard_link`; `a_media_path_saved_with_its_filesystem_loads_and_its_file_is_left_as_it_is`; `a_refused_hardlink_an_older_build_warned_of_is_closed`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_path`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `in_shadow_the_folder_check_does_not_probe_and_leaves_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
@@ -1299,7 +1299,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The profile and the rules must still allow the release.
   - An episode that already had a file from that download is not placed from it again. Its file is damaged or gone, so a search or a feed brings it as usual.
   - When the fault is in the download, such as a missing file, its release is refused. The search then goes on and chooses a new one.
-  - When the disk is still full, the download stays and nothing new is downloaded. The next search or feed release tries again.
+  - When the disk is still full, the download stays and nothing new is downloaded. It is placed once there is room (5.49).
   - A release that the feed brought is judged against the placed file. A better one is then taken as an upgrade (3.3).
   - What the download does not hold is searched for as usual.
 
@@ -1627,6 +1627,23 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_check_answers_with_what_its_file_was_placed_as`, `a_check_removes_a_crashed_ones_files_and_no_other`, `a_folder_that_is_not_there_has_no_answer` (`crates/bowerbird-files/src/placer/copy_check.rs`); `a_media_path_is_checked_again_only_when_a_folder_changes`, `a_start_raises_one_warning_naming_what_is_copied`, `a_dismissed_copy_warning_never_comes_back`, `with_no_client_nothing_is_checked`, `a_media_path_not_there_is_checked_once_it_is`, `a_typed_folder_says_whether_files_would_be_copied` (`crates/bowerbird-engine/tests/copy_checks.rs`); `in_shadow_the_folder_check_does_not_probe_and_leaves_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `ui/scripts/folder-mark.test.ts`
   - Code: `FilePlacer::check_copy` (`bowerbird-files/src/placer/copy_check.rs`); `Engine::check_copies` (`bowerbird-engine/src/engine.rs`); `CopyChecks` (`bowerbird-library/src/copy_checks.rs`); `warning::files_copied` (`bowerbird-wants/src/warning.rs`); `useFolderCheck` (`ui/src/folder-check.tsx`), `downloadsAsked` (`ui/src/folder-mark.ts`)
 
+- **5.49** Bowerbird starts a download only when its media path has room for it. What it needs depends on how files get into that media path (5.48):
+  - When they are hard links or shared, the size of the release has to be free in the download folder.
+  - When they are copied to another filesystem, that size has to be free in the download folder and in the media path.
+  - When they are copied on one filesystem, twice that size has to be free there.
+  - When Bowerbird does not know yet, it counts them as copied.
+
+  An upgrade needs the same, because the old file goes only after the new one is in place. A release that does not say its size is not checked.
+
+  With too little room, nothing is downloaded. The film or show page and Activity say why in one line, such as "No room on Media path films: needs 20 GB, has 12 GB". The media path's Full Warning opens (5.6).
+
+  Bowerbird looks at the free space every 30 seconds. Once there is room:
+  - A download that waited starts.
+  - A finished download whose file did not fit is placed from qBittorrent, for films and episodes alike. No tracker is asked, and nothing is downloaded again. The profile must still allow the release, unless you picked it. If it does not fit after all, Bowerbird waits until more is free.
+  - The Warning closes when nothing on that media path waits for room any more.
+  - Tests: `room_counts_a_copy_twice_where_the_folders_share_a_disk` (`crates/bowerbird-engine/src/engine.rs`); `a_release_with_no_room_waits_until_there_is`, `a_kept_download_is_placed_once_its_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`)
+  - Code: `Engine::room_for`, `Engine::follow_room` (`bowerbird-engine/src/engine.rs`); `job::waiting_for_room`, `job::kept_for_room`, `job::place_again` (`bowerbird-engine/src/job.rs`); `noRoom` (`ui/src/words.ts`)
+
 ## 6. When things come out
 
 - **6.1** A film or episode reads Not out yet until it counts as out. Once it is out, Bowerbird searches for it.
@@ -1737,7 +1754,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 - **7.1** Bad releases alone never stop Bowerbird.
   - When a release is to blame, Bowerbird refuses it and does not take it again, unless you clear the refusal with Forget (7.11). It tries the next best one, with nothing for you to do.
-  - When the release is not to blame, nothing is refused, and the job says what failed. Examples are a full disk and a file Bowerbird may not read. It says so in one plain line, with the system's own text behind the question mark. The film or episode stays missing, or keeps the file it has. A feed, or a search you ask for, tries it again.
+  - When the release is not to blame, nothing is refused, and the job says what failed. Examples are a full disk and a file Bowerbird may not read. It says so in one plain line, with the system's own text behind the question mark. The film or episode stays missing, or keeps the file it has. A feed, or a search you ask for, tries it again. A file that did not fit is also placed again by itself once there is room (5.49).
   - The film or show page lists every release given up on, and why (7.11).
   - Tests: `ten_refusals_in_a_row_and_the_eleventh_is_taken`; `a_part_an_old_build_stopped_after_refusals_goes_back_to_work`; `a_film_it_could_not_place_waits_for_an_ask`; `a_download_bowerbird_cannot_see_refuses_nothing_and_is_placed_once_it_can`; `a_damaged_file_bowerbird_can_read_still_refuses_its_release`; `an_archive_bowerbird_cannot_read_is_not_refused`; `blame_table`
   - Code: `refusal::back_to_work`, `Blame`

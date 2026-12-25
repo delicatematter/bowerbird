@@ -55,6 +55,7 @@ import {
   jobWord,
   MOVED_LABEL,
   nameAndYear,
+  noRoom,
   RUN_CAUSE_LABEL,
   SCANNED_LABEL,
   partNumbers,
@@ -542,9 +543,11 @@ function collapse(events: LoggedEvent[]): LoggedEvent[] {
   );
 }
 
-/** "chooses 14:05", "No Tracker", "try 2": what a Job waits on or how it ended. */
+/** "chooses 14:05", "No room on Media path films: …", "No Tracker", "try 2": what a Job waits on or how it ended. */
 function jobPhrase(job: JobSummary, tracker: (id: string) => string): string {
   if (job.state === "running") {
+    const waits = noRoom(job);
+    if (waits) return waits;
     const choosing = job.choose_at && (job.stage === "search" || job.stage === "decide");
     return choosing && job.choose_at ? `chooses ${momentLabel(job.choose_at, Date.now(), true)}` : "";
   }

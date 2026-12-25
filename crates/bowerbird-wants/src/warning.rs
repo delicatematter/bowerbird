@@ -105,6 +105,9 @@ pub(crate) struct WarningRecord {
     /// A `media_path_full`'s: the largest file that did not fit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
+    /// A `media_path_full`'s: raised for a Download that waits for room, not for a file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
 }
 
 /// The one write of a Warning.
@@ -187,6 +190,7 @@ fn insert_kept_apart(
         release_name: new.release_name.clone(),
         kept_apart,
         bytes: None,
+        waiting: false,
     };
     match &new.subject {
         Subject::Title(id) => warning.title_id = Some(id.clone()),
@@ -1098,13 +1102,15 @@ pub fn save_path_overlaps(
     Ok(logged)
 }
 
-/// Raises the Media path's `media_path_full`: a file of `bytes` did not fit. An open one stays
+/// Raises the Media path's `media_path_full`: a file of `bytes` did not fit, or a Download that
+/// needs them is `waiting`. An open one stays
 /// as it is, dismissed or not, unless this file is larger: then it is reworded and shows
 /// again. Logs `warning_raised` in the caller's transaction.
 pub fn media_path_full(
     connection: &Connection,
     media_path_id: &MediaPathId,
     bytes: u64,
+    waiting: bool,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let kind = WarningKind::MediaPathFull;
     let subject = Subject::MediaPath(media_path_id.clone());
@@ -1124,25 +1130,30 @@ pub fn media_path_full(
     for id in open_ids(connection, &subject, kind)? {
         let mut record = read(connection, &id)?;
         record.bytes = Some(bytes);
+        record.waiting = waiting;
         write(connection, &record)?;
     }
     Ok(logged)
 }
 
-/// An open `media_path_full`: `bytes` is the largest file that did not fit.
+/// An open `media_path_full`: `bytes` is the most that did not fit.
 #[derive(Debug, Clone)]
 pub struct FullMediaPath {
     pub id: WarningId,
     pub media_path_id: MediaPathId,
     pub bytes: u64,
+    /// Raised for a Download that waits for room, so it goes with the wait.
+    pub waiting: bool,
 }
 
 pub fn full_media_paths(connection: &Connection) -> Result<Vec<FullMediaPath>, StoreError> {
     let mut full = Vec::new();
     for open in open_of_kinds(connection, &[WarningKind::MediaPathFull])? {
         if let Some(media_path_id) = open.media_path_id {
+            let record = read(connection, &open.id)?;
             full.push(FullMediaPath {
-                bytes: read(connection, &open.id)?.bytes.unwrap_or_default(),
+                bytes: record.bytes.unwrap_or_default(),
+                waiting: record.waiting,
                 id: open.id,
                 media_path_id,
             });

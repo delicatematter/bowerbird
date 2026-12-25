@@ -12,7 +12,7 @@ use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
     Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, LoggedEvent, Missed,
-    OperationError, PartState, Quality, Release, ReplacedFile, Score, TitleFlag, Word, date,
+    OperationError, PartState, Quality, Release, ReplacedFile, Score, Title, TitleFlag, Word, date,
     text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison, Library};
@@ -123,6 +123,9 @@ pub struct Job {
     pub shadowed_at: Option<String>,
     /// A person picked its Release (Pick Release): nothing replaces it, and a refusal ends the Job.
     pub picked: bool,
+    /// Why it waits at Fetch: its Media path has no room for the Release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_room: Option<String>,
 }
 
 impl Job {
@@ -210,6 +213,10 @@ pub(crate) struct JobRecord {
     /// so a restart asks no Tracker for the link again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub put_off: Option<ClientDownloadId>,
+    /// The Job waits at Fetch for room on its Media path, for this reason, until
+    /// `Engine::follow_room` finds the room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_room: Option<String>,
     /// The Download whose file list Fetch read from its torrent file: its completion does
     /// not read it again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -442,6 +449,20 @@ pub(crate) struct SeedingOut {
     /// Its files were not placed for a cause outside the Release: see [`Seeding::placeable`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unplaced: bool,
+    /// A file of it did not fit: it is placed again once the Media path has more free than this,
+    /// the file's size or what was free then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_room: Option<u64>,
+}
+
+impl SeedingOut {
+    /// Whether it is still in the client as the Job's `release`. An entry of a Release the Job
+    /// went on from keeps too little to tell it by.
+    fn is_of(&self, release: &Release) -> bool {
+        !self.removal_unanswered
+            && self.indexer_id == release.indexer_id
+            && self.release_name.as_ref() == Some(&release.name)
+    }
 }
 
 impl JobRecord {
@@ -468,6 +489,7 @@ impl JobRecord {
                 choose_at: self.choose_at,
                 shadowed_at: self.shadowed_at,
                 picked: self.picked,
+                no_room: self.no_room,
             },
             release: self.release,
             offered: self.offered,
@@ -693,6 +715,8 @@ pub(crate) struct NewStepResult {
     pub release_name: Option<String>,
     /// Boxed: a `Judged` is large, and a `NewStepResult` travels in every `Transition`.
     pub detail: Option<Box<StepDetail>>,
+    /// As [`SeedingOut::no_room`]. Not stored with the step.
+    pub no_room: Option<u64>,
 }
 
 impl NewStepResult {
@@ -710,6 +734,7 @@ impl NewStepResult {
             error_kind: None,
             release_name: None,
             detail: None,
+            no_room: None,
         }
     }
 
@@ -858,6 +883,8 @@ pub(crate) struct Transition {
     pub shadowed: bool,
     /// The Job waits at Fetch on this Download; `None` ends a wait.
     pub put_off: Option<ClientDownloadId>,
+    /// The Job waits at Fetch for room, for this reason; `None` ends a wait.
+    pub no_room: Option<String>,
     /// Fetch read `client_download_id`'s file list from its torrent file.
     pub listed: bool,
     /// The name inside that torrent file.
@@ -877,6 +904,7 @@ pub(crate) struct NewSeedingOut {
     pub release_name: String,
     pub removal_unanswered: bool,
     pub unplaced: bool,
+    pub no_room: Option<u64>,
 }
 
 /// What a transition does to the Job's `alternatives`.
@@ -1042,6 +1070,7 @@ pub(crate) fn start_in(
                 shadowed_over: None,
                 cancel: None,
                 put_off: None,
+                no_room: None,
                 listed: None,
                 torrent_name: None,
                 profile_check: None,
@@ -1143,6 +1172,7 @@ pub(crate) fn start_picked(
             shadowed_over: Some(live_files(transaction, parts)?),
             cancel: None,
             put_off: None,
+            no_room: None,
             listed: None,
             torrent_name: None,
             profile_check: None,
@@ -1416,6 +1446,7 @@ pub(crate) fn apply(
     }
     // Written on every transition, not kept when `None`: that is how a wait ends.
     record.put_off = transition.put_off.clone();
+    record.no_room.clone_from(&transition.no_room);
     if seeding {
         record.seeding_since = Some(date::timestamp(now));
         record.placed = true;
@@ -1428,6 +1459,7 @@ pub(crate) fn apply(
             since: now,
             removal_unanswered: out.removal_unanswered,
             unplaced: out.unplaced,
+            no_room: out.no_room,
         });
     }
     match transition.alternatives {
@@ -2074,7 +2106,8 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 indexer_id: Some(out.indexer_id),
                 release_name: out.release_name,
                 hold: Hold::SeedingOut(out.since),
-                placeable: out.unplaced && waits(connection, (&job.id, job.picked), out.since)?,
+                placeable: out.unplaced
+                    && !unplaced_parts(connection, (&job.id, job.picked), out.since)?.is_empty(),
                 removal_unanswered: out.removal_unanswered,
             });
         }
@@ -2129,14 +2162,9 @@ pub(crate) fn in_client(
         let own = job
             .client_download_id
             .filter(|_| job.seeding_since.is_some());
-        // An entry of a Release the Job went on from keeps too little to tell it by.
         let out = || {
             (job.seeding_out.into_iter())
-                .find(|out| {
-                    !out.removal_unanswered
-                        && out.indexer_id == release.indexer_id
-                        && out.release_name.as_ref() == Some(&release.name)
-                })
+                .find(|out| out.is_of(&release))
                 .map(|out| out.client_download_id)
         };
         if let Some(download) = own.or_else(out) {
@@ -2146,16 +2174,16 @@ pub(crate) fn in_client(
     Ok(releases)
 }
 
-/// Whether a Part of the Job is still wanted, with no file since its Download was let go at
+/// The Job's Parts still wanted, with no file since its Download was let go at
 /// `since` and none a later Job placed. A Locked Title wants no better file unless a person
 /// picked it.
-fn waits(
+fn unplaced_parts(
     connection: &Connection,
     (id, picked): (&JobId, bool),
     since: i64,
-) -> Result<bool, StoreError> {
-    Ok(connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM job_part AS own JOIN part ON part.id = own.part_id
+) -> Result<Vec<PartId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT own.part_id FROM job_part AS own JOIN part ON part.id = own.part_id
              WHERE own.job_id = ?1 AND json_extract(part.body, '$.state') != ?2
                  AND (?3 OR json_extract(part.body, '$.state') != ?4
                      OR NOT EXISTS (SELECT 1 FROM title WHERE id = part.title_id
@@ -2167,16 +2195,126 @@ fn waits(
                  AND NOT EXISTS (SELECT 1 FROM job_part AS later
                      JOIN job ON job.id = later.job_id
                      WHERE later.part_id = own.part_id AND later.job_id > ?1
-                         AND json_extract(job.body, '$.state') = 'succeeded'))",
-        (
-            id,
-            PartState::Skipped.as_str(),
-            picked,
-            PartState::Available.as_str(),
-            date::timestamp(since),
-        ),
-        |row| row.get(0),
-    )?)
+                         AND json_extract(job.body, '$.state') = 'succeeded')",
+    )?;
+    let of = (
+        id,
+        PartState::Skipped.as_str(),
+        picked,
+        PartState::Available.as_str(),
+        date::timestamp(since),
+    );
+    Ok(statement
+        .query_map(of, |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// A Job waiting at Fetch for room on its Title's Media path.
+#[derive(Debug, Clone)]
+pub(crate) struct WaitsForRoom {
+    pub job_id: JobId,
+    pub title: Title,
+    pub release: Release,
+}
+
+pub(crate) fn waiting_for_room(connection: &Connection) -> Result<Vec<WaitsForRoom>, StoreError> {
+    let mut waiting = Vec::new();
+    for row in running(connection)? {
+        if let Some(release) = row.release.filter(|_| row.job.no_room.is_some()) {
+            waiting.push(WaitsForRoom {
+                title: want::title(connection, &row.job.title_id)?,
+                job_id: row.job.id,
+                release,
+            });
+        }
+    }
+    Ok(waiting)
+}
+
+/// There is room: Fetch takes the Job on.
+pub(crate) fn room_found(connection: &Connection, job_id: &JobId) -> Result<(), StoreError> {
+    let mut record = read(connection, job_id)?;
+    record.no_room = None;
+    write(connection, &record)
+}
+
+/// A Download kept in the client because the Media path had no room for a file of it.
+#[derive(Debug, Clone)]
+pub(crate) struct KeptForRoom {
+    pub job_id: JobId,
+    pub title: Title,
+    pub client_download_id: ClientDownloadId,
+    pub release: Release,
+    pub picked: bool,
+    /// Those still to be placed from it.
+    pub parts: Vec<PartId>,
+    /// As [`SeedingOut::no_room`].
+    pub no_room: u64,
+}
+
+pub(crate) fn kept_for_room(connection: &Connection) -> Result<Vec<KeptForRoom>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM job WHERE json_extract(body, '$.seeding_out') IS NOT NULL
+         ORDER BY id",
+    )?;
+    let bodies = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, JobId>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut kept = Vec::new();
+    for (id, body) in bodies {
+        let job: JobRecord = record::decode("job", id.as_str(), &body)?;
+        let Some(release) = job.release else {
+            continue;
+        };
+        let mut of = job.seeding_out.iter().filter(|out| out.is_of(&release));
+        let Some((out, no_room)) = of.find_map(|out| Some((out, out.no_room?))) else {
+            continue;
+        };
+        let parts = unplaced_parts(connection, (&id, job.picked), out.since)?;
+        if !parts.is_empty() {
+            kept.push(KeptForRoom {
+                title: want::title(connection, &job.title_id)?,
+                client_download_id: out.client_download_id.clone(),
+                release,
+                picked: job.picked,
+                parts,
+                no_room,
+                job_id: id,
+            });
+        }
+    }
+    Ok(kept)
+}
+
+/// Starts a Job that places from `kept` once more: Decide judges its Release again, unless a
+/// person picked it. None while another Job holds its Parts.
+pub(crate) fn place_again(
+    transaction: &Connection,
+    kept: &KeptForRoom,
+) -> Result<Vec<Job>, StoreError> {
+    let offered = std::slice::from_ref(&kept.release);
+    let jobs = start_found(transaction, &kept.title.id, kept.parts.clone(), offered)?;
+    if jobs.is_empty() {
+        return Ok(jobs);
+    }
+    for job in jobs.iter().filter(|_| kept.picked) {
+        let mut record = read(transaction, &job.id)?;
+        record.stage = Stage::Fetch;
+        record.release = Some(kept.release.clone());
+        record.offered.clear();
+        record.picked = true;
+        write(transaction, &record)?;
+    }
+    let mut record = read(transaction, &kept.job_id)?;
+    for out in &mut record.seeding_out {
+        if out.client_download_id == kept.client_download_id {
+            out.no_room = None;
+        }
+    }
+    write(transaction, &record)?;
+    Ok(jobs)
 }
 
 /// The Downloads the Jobs seed out.
@@ -3377,6 +3515,7 @@ mod tests {
             warning: None,
             shadowed: false,
             put_off: None,
+            no_room: None,
             listed: false,
             torrent_name: None,
             waits_with: None,
@@ -3690,6 +3829,7 @@ mod tests {
                 since: date::seconds("2026-01-01T00:00:00Z").unwrap(),
                 removal_unanswered: false,
                 unplaced: false,
+                no_room: None,
             }]
         );
         assert!(!left);

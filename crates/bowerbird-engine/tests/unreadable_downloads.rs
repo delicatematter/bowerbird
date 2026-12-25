@@ -164,8 +164,8 @@ fn names_the_cause(steps: &[String], step: &str, file: &str) {
 }
 
 /// A file Bowerbird cannot see refuses no Release and has no other taken. A person fixes the
-/// mapping: the next search takes the Release again, the client answers with the Download it
-/// holds, and its file is placed.
+/// mapping: the next search takes the Release again, and the file of the Download the client
+/// holds is placed.
 #[tokio::test]
 async fn a_download_bowerbird_cannot_see_refuses_nothing_and_is_placed_once_it_can() {
     for (file, step) in [
@@ -190,7 +190,7 @@ async fn a_download_bowerbird_cannot_see_refuses_nothing_and_is_placed_once_it_c
         h.engine.search(want).await.unwrap();
         h.engine.tick().await.unwrap();
         h.engine.tick().await.unwrap();
-        assert_eq!(h.taken(), [NAME, NAME], "{file}: mapped, the same Release");
+        assert_eq!(h.taken(), [NAME], "{file}: mapped, not sent again");
         let removed = h.client.removed();
         assert_eq!(removed, Vec::new(), "{file}: mapped, the Download stays");
         let state = part_state(&h, &part).await;

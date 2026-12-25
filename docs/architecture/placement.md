@@ -110,6 +110,14 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Because:** only a placement finds what two mounts, two datasets or an old kernel refuse.
 **Revisit if:** a check of a slow disk is ever unwelcome.
 
+### Room is checked before a Download, and followed by the Media path loop
+**Chose:** Fetch compares the Release's size with the free space, by what the copy check found: once for a hard link or shared blocks, once on each filesystem for a copy between two, twice for a copy within one. The 30 s Media path loop alone lets a waiting Job go on, and starts a Job for a kept Download whose file fits now. That Job judges the kept Release again and places it from the client.
+**Over:** counting what running Downloads still need; a Schedule of its own; a retry at every round.
+**Because:** a Download that cannot be placed fills the disk further. The free space is read off the worker's round, since a hung mount would hold it, and Fetch gives up on that read after 2 s and starts. A kept Download waits for more than its file's size and more than was free when it did not fit, so a quota the free space does not show starts no Job at every look.
+- Two Downloads that start together each count the same free space. When the second does not fit, it is kept and placed once there is room.
+
+**Revisit if:** Downloads started together often fill a disk.
+
 ### `copy` is a read/write loop over the data, keeping holes
 **Chose:** our own loop. It reads only the ranges `SEEK_DATA` and `SEEK_HOLE` name and sets the length, so a sparse source stays sparse. Where the filesystem refuses those seeks (`EINVAL`, `ENOTSUP`), it copies every byte. It stops at the source's length when placement began, since a finished download does not grow.
 **Over:** `std::fs::copy` or `std::io::copy`.

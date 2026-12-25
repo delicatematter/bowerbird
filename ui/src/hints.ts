@@ -187,7 +187,7 @@ export const HINTS: Record<string, string> = {
   "want.off_target": "Everything is here, but a file is off its size target.",
   "want.paused": "A download is paused in the download client.",
   "want.processing": "It is being unpacked, checked or moved into the Library.",
-  "want.queued": "A Release is picked and waits for the download client.",
+  "want.queued": "A Release is picked and waits for its download to start.",
   "want.read_only": "Its Media path takes no new files.",
   "want.searching": "Bowerbird is asking the Trackers now.",
   "want.stalled": "A download gets no data, or too little.",

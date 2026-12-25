@@ -349,6 +349,7 @@ test("a running Job in Fetch reads its Download's word", () => {
   const download = { state: "downloading", stopping: false, stuck: stuck("not_started") } as const;
   assert.equal(jobWord(job, download).word, downloadWord(download));
   assert.equal(jobWord(job).word, STATES.fetch.word, "no Download read yet");
+  assert.equal(jobWord({ ...job, no_room: "disk_full · no room" }).word, STATES.queued.word, "waits for room");
   assert.equal(jobWord({ ...job, stage: "process" }, download).word, STATES.process.word, "a done Download stays in the client");
 });
 
@@ -440,13 +441,16 @@ const running = (more: object) => ({ part_ids: ["part_1"], state: "downloading",
 
 test("under a Title's state: how far its Download is, or when it comes out", () => {
   const now = Date.parse("2026-12-22T12:00:00Z");
-  const note = (got: object, parts: object[] = []) => stateNote({ title: { kind: "film" }, media_files: [], downloads: [], ...got } as unknown as Parameters<typeof stateNote>[0], parts as Parameters<typeof stateNote>[1], now);
+  const note = (got: object, parts: object[] = []) => stateNote({ title: { kind: "film" }, media_files: [], downloads: [], jobs: [], ...got } as unknown as Parameters<typeof stateNote>[0], parts as Parameters<typeof stateNote>[1], now);
   assert.deepEqual(numbersIn(note({ downloads: [running({})] })), ["61", "4"], "percent, then minutes left");
   assert.deepEqual(numbersIn(note({ downloads: [running({ stuck: { kind: "stalled", reason: null, since: "2026-12-22T09:00:00Z" } })] })), ["3"], "stuck: hours, no percent");
   const better = note({ media_files: [{ part_id: "part_1" }], downloads: [running({})] });
   assert.ok(better && numbersIn(better).length === 0, "an upgrade says so, not how far");
   const dated = { release_dates: { digital: "2026-12-29" } } as Parameters<typeof outWords>[0];
   assert.equal(note({}, [dated as object]), outWords(dated, now, true));
+  const jobs = [{ state: "running", no_room: "disk_full · no room on Media path films: needs 20 GB, has 12 GB" }];
+  assert.deepEqual(numbersIn(note({ jobs })), ["20", "12"], "waits for room: needed, then free");
+  assert.deepEqual(numbersIn(note({ jobs, downloads: [running({})] })), ["61", "4"], "another download runs");
   const show = note({ title: { kind: "show" }, downloads: [running({})] }, [{ id: "part_1", state: "missing" }, { id: "part_2", state: "missing" }, { id: "part_3", state: "missing" }]);
   assert.deepEqual(numbersIn(show), ["1", "2"], "one on its way is not missing");
 });

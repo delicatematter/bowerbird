@@ -423,6 +423,58 @@ fn added_media_paths(before: Option<&Library>, after: &Library) -> Vec<MediaPath
         .collect()
 }
 
+/// Whether a Release has room where it is downloaded and placed.
+enum Room {
+    Fits,
+    Short(NoRoom),
+    /// A folder's free space cannot be read, or not in time.
+    Unknown,
+}
+
+/// A Media path with too little free for a Release.
+struct NoRoom {
+    media_path_id: MediaPathId,
+    needs: u64,
+    free: u64,
+}
+
+impl NoRoom {
+    fn reason(&self) -> String {
+        format!(
+            "{} · no room on Media path {}: needs {}, has {}",
+            DiskFault::Full,
+            self.media_path_id,
+            bowerbird_core::words::size(self.needs),
+            bowerbird_core::words::size(self.free)
+        )
+    }
+}
+
+/// What a Release of `bytes` needs, and what is free there, when that is too little: the
+/// Download's own size, and once more where placing it makes a copy. `shares`: the download
+/// folder and the library draw on the same free space.
+fn room_short(
+    bytes: u64,
+    placed: Option<PlacedAs>,
+    shares: bool,
+    (downloads, library): (u64, u64),
+) -> Option<(u64, u64)> {
+    let one_file = matches!(placed, Some(PlacedAs::HardLink | PlacedAs::Shared));
+    let (needs, free) = match (one_file, shares) {
+        (true, _) => (bytes, downloads),
+        (false, true) => (bytes.saturating_mul(2), downloads),
+        (false, false) => (bytes, downloads.min(library)),
+    };
+    (free < needs).then_some((needs, free))
+}
+
+/// The file's size; 0 when it cannot be read.
+async fn file_bytes(path: &Path) -> u64 {
+    let path = path.to_path_buf();
+    let read = tokio::task::spawn_blocking(move || std::fs::metadata(path));
+    read.await.ok().and_then(Result::ok).map_or(0, |m| m.len())
+}
+
 /// What one advance did: the worker keeps going while a Job moves.
 enum Advanced {
     Moved,
@@ -975,8 +1027,8 @@ impl Engine {
                     Ok(()) => starting = false,
                     Err(error) => tracing::error!(%error, "checking whether files are copied"),
                 }
-                if let Err(error) = library.close_media_paths_with_room().await {
-                    tracing::error!(%error, "closing the Warnings of full Media paths");
+                if let Err(error) = library.follow_room().await {
+                    tracing::error!(%error, "following the room on Media paths");
                 }
                 tokio::select! {
                     Ok(()) = changes.changed() => {}
@@ -1240,7 +1292,8 @@ impl Engine {
     ) -> Option<String> {
         let mut fault = error.disk_fault?;
         if fault == DiskFault::Full {
-            self.media_path_full(media_path_id, source).await;
+            let bytes = file_bytes(source).await;
+            self.media_path_full(media_path_id, bytes, false).await;
         }
         if matches!(fault, DiskFault::ReadOnly | DiskFault::NoPermission)
             && self.turned_read_only(media_path_id).await
@@ -1259,16 +1312,14 @@ impl Engine {
         ))
     }
 
-    /// Raises the Media path's `media_path_full`: it had no room for `source`.
-    async fn media_path_full(&self, media_path_id: &MediaPathId, source: &Path) {
-        let source = source.to_path_buf();
-        let read = tokio::task::spawn_blocking(move || std::fs::metadata(source));
-        let bytes = read.await.ok().and_then(Result::ok).map_or(0, |m| m.len());
+    /// Raises the Media path's `media_path_full`: it had no room for a file of `bytes`, or a
+    /// Download that needs them is `waiting`.
+    async fn media_path_full(&self, media_path_id: &MediaPathId, bytes: u64, waiting: bool) {
         let id = media_path_id.clone();
         let raised = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let logged = warning::media_path_full(&transaction, &id, bytes)?;
+                let logged = warning::media_path_full(&transaction, &id, bytes, waiting)?;
                 transaction.commit()?;
                 Ok(logged)
             })
@@ -1281,13 +1332,98 @@ impl Engine {
         }
     }
 
-    /// Closes the `media_path_full` of each Media path that has room again for the file that
-    /// did not fit, or left the Library. One whose free space cannot be read stays. Never in
-    /// the worker's round: a hung mount would hold it.
-    pub async fn close_media_paths_with_room(&self) -> Result<(), StoreError> {
-        let open = (self.inner.store)
-            .call(|c| warning::full_media_paths(c))
+    /// Whether `release` has room, by how files from the Title's download folder were last found
+    /// to be placed: counted as copies where that is not known. One of no known size fits.
+    async fn room_for(&self, title: &Title, release: &Release) -> Room {
+        /// A hung mount never holds up the worker's round.
+        const WAIT: Duration = Duration::from_secs(2);
+        let Some(bytes) = release.bytes else {
+            return Room::Fits;
+        };
+        let Ok((library, choice)) = self.choose_media_path(title).await else {
+            return Room::Fits;
+        };
+        let media_path_id = choice.media_path_id;
+        let Some((path, folder)) = library.media_path(&media_path_id).and_then(|media_path| {
+            let folder = media_path.own_download_folder()?;
+            Some((media_path.path.clone(), folder.to_owned()))
+        }) else {
+            return Room::Fits;
+        };
+        let checks = self.inner.scan.copy_checks();
+        let placed = checks.placed(&media_path_id, &path, &folder);
+        let placer = self.inner.plugins.placer.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            let free = (placer.free_bytes(&folder)?, placer.free_bytes(&path)?);
+            Some((placer.shares_room(&folder, &path), free))
+        });
+        match tokio::time::timeout(WAIT, read).await {
+            Ok(Ok(Some((shares, free)))) => match room_short(bytes, placed, shares, free) {
+                Some((needs, free)) => Room::Short(NoRoom {
+                    media_path_id,
+                    needs,
+                    free,
+                }),
+                None => Room::Fits,
+            },
+            _ => Room::Unknown,
+        }
+    }
+
+    /// What the room there is now allows: a Job waiting for it goes on, and a Download kept
+    /// because its file did not fit is placed again. Then closes the `media_path_full` of each
+    /// Media path that left the Library, or where neither is short and the file that did not fit
+    /// has room. Where the free space cannot be read all stays. Never in the worker's round: a
+    /// hung mount would hold it.
+    pub async fn follow_room(&self) -> Result<(), StoreError> {
+        // Shadow downloads and places nothing.
+        let shadow = self.inner.mode.is_shadow();
+        let (open, waiting, kept) = (self.inner.store)
+            .call(move |c| {
+                let open = warning::full_media_paths(c)?;
+                if shadow {
+                    return Ok((open, Vec::new(), Vec::new()));
+                }
+                Ok((open, job::waiting_for_room(c)?, job::kept_for_room(c)?))
+            })
             .await?;
+        let mut short = BTreeSet::new();
+        let mut go_on = Vec::new();
+        for waits in waiting {
+            match self.room_for(&waits.title, &waits.release).await {
+                Room::Fits => go_on.push(waits.job_id),
+                // Not warned of: the Title goes to another Media path since. Fetch says so.
+                Room::Short(no_room)
+                    if !open
+                        .iter()
+                        .any(|f| f.media_path_id == no_room.media_path_id) =>
+                {
+                    go_on.push(waits.job_id);
+                }
+                Room::Short(no_room) => {
+                    short.insert(no_room.media_path_id);
+                }
+                Room::Unknown => {
+                    if let Ok((_, choice)) = self.choose_media_path(&waits.title).await {
+                        short.insert(choice.media_path_id);
+                    }
+                }
+            }
+        }
+        let mut again = Vec::new();
+        for kept in kept {
+            let Ok((library, choice)) = self.choose_media_path(&kept.title).await else {
+                continue;
+            };
+            let id = choice.media_path_id;
+            let path = library.media_path(&id).map(|found| found.path.clone());
+            match self.free_bytes(path).await {
+                Some(free) if free > kept.no_room => again.push(kept),
+                _ => {
+                    short.insert(id);
+                }
+            }
+        }
         let library = self.inner.library_config.library();
         let mut settled = Vec::new();
         for full in open {
@@ -1296,27 +1432,46 @@ impl Engine {
                 settled.push(full.id);
                 continue;
             };
-            let placer = self.inner.plugins.placer.clone();
-            let free = tokio::task::spawn_blocking(move || placer.free_bytes(&path)).await;
-            if matches!(free, Ok(Some(free)) if free > full.bytes) {
+            if short.contains(&full.media_path_id) {
+                continue;
+            }
+            let fits = |free: u64| free > full.bytes;
+            if full.waiting || self.free_bytes(Some(path)).await.is_some_and(fits) {
                 settled.push(full.id);
             }
         }
-        if settled.is_empty() {
+        if settled.is_empty() && go_on.is_empty() && again.is_empty() {
             return Ok(());
         }
-        let closed = (self.inner.store).call(move |c| {
-            let transaction = c.transaction()?;
-            let logged = (settled.iter())
-                .map(|id| warning::close(&transaction, id))
-                .collect::<Result<Vec<_>, _>>()?;
-            transaction.commit()?;
-            Ok(logged)
-        });
-        for event in closed.await? {
+        let (logged, moved) = (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let logged = (settled.iter())
+                    .map(|id| warning::close(&transaction, id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let mut moved = go_on;
+                for job_id in &moved {
+                    job::room_found(&transaction, job_id)?;
+                }
+                for kept in &again {
+                    let started = job::place_again(&transaction, kept)?;
+                    moved.extend(started.into_iter().map(|job| job.id));
+                }
+                transaction.commit()?;
+                Ok((logged, moved))
+            })
+            .await?;
+        for event in logged {
             self.inner.bus.publish(event);
         }
+        self.started(&moved);
         Ok(())
+    }
+
+    async fn free_bytes(&self, path: Option<PathBuf>) -> Option<u64> {
+        let (path, placer) = (path?, self.inner.plugins.placer.clone());
+        let read = tokio::task::spawn_blocking(move || placer.free_bytes(&path));
+        read.await.ok().flatten()
     }
 
     async fn not_placed(
@@ -1326,10 +1481,19 @@ impl Engine {
         error: OperationError,
     ) -> NewStepResult {
         let line = self.disk_fault_line(media_path_id, source, &error).await;
+        let full = error.disk_fault == Some(DiskFault::Full);
         let mut step = NewStepResult::failed(Stage::Place, "placer", error);
         if let Some(line) = line {
             let error = std::mem::replace(&mut step.reason, line);
             step.detail = Some(Box::new(StepDetail::NotPlaced { error }));
+        }
+        if full {
+            // Full with more free than the file takes, as under a quota: tried again only once
+            // still more is free, not at every look.
+            let library = self.inner.library_config.library();
+            let media_path = library.as_ref().and_then(|l| l.media_path(media_path_id));
+            let free = self.free_bytes(media_path.map(|m| m.path.clone())).await;
+            step.no_room = Some(file_bytes(source).await.max(free.unwrap_or_default()));
         }
         step
     }
@@ -1947,6 +2111,7 @@ impl Engine {
                     release_name: release.name.clone(),
                     removal_unanswered: false,
                     unplaced: false,
+                    no_room: None,
                 }),
             });
         }
@@ -1976,6 +2141,7 @@ impl Engine {
         };
         let rule = (self.inner.plugins.seeding_rules)(&release.indexer_id);
         let mut steps = ended.steps;
+        let no_room = steps.iter().filter_map(|step| step.no_room).max();
         // The last step says why the Job ended.
         let at = steps.len().saturating_sub(1);
         steps.insert(at, Self::kept_step(ended.stage, rule.enabled));
@@ -1987,6 +2153,7 @@ impl Engine {
                 release_name: release.name.clone(),
                 removal_unanswered: false,
                 unplaced,
+                no_room,
             }),
             ..ended
         }
@@ -5578,9 +5745,7 @@ impl Engine {
             }
         }
         // Placed from as it is: no link is asked of the Tracker, which may be off.
-        if title.kind == Kind::Show
-            && let Some(id) = self.finished(release, title).await
-        {
+        if let Some(id) = self.finished(release, title).await {
             let mut step = NewStepResult::new(
                 Stage::Fetch,
                 "download client",
@@ -5598,6 +5763,9 @@ impl Engine {
                 )
             });
         }
+        if job.no_room.is_some() {
+            return None;
+        }
         // The add would fail too: the torrent file would cost a call to the Indexer for
         // nothing.
         if self.client_refusing_adds(now).await {
@@ -5608,6 +5776,23 @@ impl Engine {
         if let Err(why) = taken {
             *self.inner.folder_refused.lock().await = Some(why);
             return None;
+        }
+        if let Room::Short(short) = self.room_for(title, release).await {
+            self.media_path_full(&short.media_path_id, short.needs, true)
+                .await;
+            let reason = short.reason();
+            let mut step =
+                NewStepResult::new(Stage::Fetch, "room", StepOutcome::Ok, reason.clone());
+            step.release_name = Some(release.name.clone());
+            return Some(Transition {
+                no_room: Some(reason),
+                ..ended(
+                    Stage::Fetch,
+                    JobState::Running,
+                    PartState::Searching,
+                    vec![step],
+                )
+            });
         }
         let indexer_id = &release.indexer_id;
         if self.turning_down_links(indexer_id).await {
@@ -11365,6 +11550,7 @@ pub(crate) fn ended(
         warning: None,
         shadowed: false,
         put_off: None,
+        no_room: None,
         listed: false,
         torrent_name: None,
         waits_with: None,
@@ -11534,6 +11720,7 @@ fn left_in_client(stage: Stage, job: &Job, release: &Release, error: &OperationE
             release_name: release.name.clone(),
             removal_unanswered: true,
             unplaced: false,
+            no_room: None,
         }),
     }
 }
@@ -11703,6 +11890,30 @@ mod tests {
     use bowerbird_core::tag::{Tag, classify};
 
     use super::*;
+
+    /// 5.49: what a Release of 10 bytes needs, and what is free where it is short.
+    #[test]
+    fn room_counts_a_copy_twice_where_the_folders_share_a_disk() {
+        let (link, shared, copy) = (PlacedAs::HardLink, PlacedAs::Shared, PlacedAs::Copy);
+        for (placed, shares, downloads, library, short) in [
+            (Some(link), true, 10, 10, None),
+            (Some(link), true, 9, 9, Some((10, 9))),
+            (Some(shared), false, 10, 0, None),
+            (Some(copy), true, 20, 20, None),
+            (Some(copy), true, 19, 19, Some((20, 19))),
+            (Some(copy), false, 10, 10, None),
+            (Some(copy), false, 9, 30, Some((10, 9))),
+            (Some(copy), false, 30, 9, Some((10, 9))),
+            (None, true, 19, 19, Some((20, 19))),
+            (None, false, 30, 9, Some((10, 9))),
+        ] {
+            assert_eq!(
+                room_short(10, placed, shares, (downloads, library)),
+                short,
+                "{placed:?}, shares {shares}, {downloads} and {library}"
+            );
+        }
+    }
 
     #[test]
     fn a_saved_client_setting_wakes_the_worker() {
