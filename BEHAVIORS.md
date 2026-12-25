@@ -1207,7 +1207,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `decide::judge` reads `title_match` first, and `same_named` before the Levels; `decide::missed`
 - **4.52** A search, the Choose list, an agent's `release_explain` and a profile's Check (`profile_check`) judge a release by one rule. Given the same facts, each gives the same verdict and the same reason.
   - `release_explain` can name a film or show in the library. It then matches the release by the alternative titles, year and ids of that film or show, as a search does. It judges each release as a pick of that name would be judged, against the files held.
-  - A held file counts by its stored quality and by the HDR in its headers, not by its name. The file's tracker counts. A picked file, a file of a Locked film or show, and a shared file are kept as in a search. The release is measured over the stored running time.
+  - A held file counts by its stored quality and by the HDR in its headers, not by its name. The file's tracker counts. A picked file, a file of a Locked film or show, and a shared file are kept as in a search. Only the Choose list leaves Lock out (2.10). The release is measured over the stored running time.
   - When given, a release's publish time helps to read its episode number (4.13), and its tracker ids settle which film or show it is (4.2). A row on the Compare page carries those ids.
   - A release refused for its language names every language it holds: `Italian, German audio`.
   - The Check applies only the rules that read the name alone: language, burned-in subtitles, 3D, extras and disc images.
