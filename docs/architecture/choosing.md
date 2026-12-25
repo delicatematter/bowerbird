@@ -20,7 +20,7 @@ A Profile is a short list of Levels, best first. Each Level is a resolution with
 ## The rule
 
 1. **Meets.** A Release meets a Level when it has that resolution, is lossless or compressed as the Level asks, and its size is between min and max. A Release that meets none is not taken, however long nothing else appears.
-2. **On target.** A Release or file is on target when its size is within `tolerance` of `target`. This decides when a Want is done. It never decides if a file is replaced.
+2. **On target.** A Release or file is on target when its size is within `tolerance` of `target`. This decides when a Want is done. It also lets a held file of the Level's resolution meet the Level whatever compression its name gives. Past that, it never decides if a file is replaced.
 3. **Score.** A plain sum of the points in `scoring` (all rows: BEHAVIORS 4.3).
    - `level`: 5000 for each Level above the lowest.
    - `on_target`: 1000 at the target, falling in a straight line to 0 at the Level's min and max.
@@ -79,7 +79,7 @@ Two Levels may share a resolution. This one wants the disc copy and takes the we
 | Field | On | Meaning | When left out |
 |---|---|---|---|
 | `resolution` | Level | `2160p`, `1080p`, `720p`, `sd`, or `any` | required |
-| `compression` | Level | `lossless` (a remux or a full disc, by its name) or `compressed` (all else) | both |
+| `compression` | Level | `lossless` (a remux or a full disc, by its name) or `compressed` (all else); a held file of the resolution also meets either on target | both |
 | `min`, `max` | Level | the sizes per hour that meet it | half and double of `target`; no limit when that is also left out |
 | `target` | Level | the size to aim for | the largest in range wins |
 | `prefer_hdr` | Level | HDR adds points; never required | off; on for the shipped 2160p Levels |

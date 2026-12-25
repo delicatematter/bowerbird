@@ -1584,6 +1584,7 @@ pub(crate) mod testing {
                         bytes: 8,
                         quality: serde_json::from_str(r#"{"resolution":"720p"}"#)?,
                         revision: Revision::default(),
+                        resolution: Err(bowerbird_core::plugin::Unchecked::Unreadable),
                         unchecked: None,
                         judged_bytes: None,
                         header: Default::default(),

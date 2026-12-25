@@ -103,6 +103,7 @@ impl World {
             &EventBus::default(),
             &bowerbird_profiles::Profiles::shipped(),
             &LibraryConfig::new(libraries),
+            std::sync::Arc::new(bowerbird_core::fake::FakeContainerReader),
         );
         let served = root.clone();
         let url = replay(fixtures(), move |call| answer(&served, call))

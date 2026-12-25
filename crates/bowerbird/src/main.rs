@@ -287,8 +287,14 @@ fn app(
     });
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
     let schedule_settings = settings.section::<bowerbird_engine::ScheduleSettings>()?;
-    let importer =
-        bowerbird_compare::import::Importer::new(&http, &store, &bus, &profiles, &library_config);
+    let importer = bowerbird_compare::import::Importer::new(
+        &http,
+        &store,
+        &bus,
+        &profiles,
+        &library_config,
+        Arc::new(bowerbird_files::process::HeaderReader),
+    );
     bowerbird_compare::import::register(&mut registry, &importer)?;
     registry.register(download_folders::DownloadFolderList {
         client: Arc::clone(&download_client),

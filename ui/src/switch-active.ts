@@ -1,7 +1,7 @@
 // Switch to Active: what its list, its lines and its three choices read. BEHAVIORS 5.13.
 // node --test runs this file, and node needs the extension on a runtime import.
 import type { HeldQuality, LeaveUpgrades, LevelResolution, Resolution, ShadowPlanOutput, UnmetTitle } from "./types.ts";
-import { SOURCE_WORDS, UNKNOWN_FACT, capitalized, choiceWords, wholeCountOf, wholeNumber } from "./words.ts";
+import { SOURCE_WORDS, choiceWords, resolutionWord, wholeCountOf, wholeNumber } from "./words.ts";
 
 /** A Title judged again after its Profile changed; `row` unset once it meets it. */
 export type Judged = { at: number; row?: UnmetTitle };
@@ -41,7 +41,7 @@ export function qualityWords(row: UnmetTitle): { yours: string; target: string }
   const { target_resolution: resolution, target_compression: compression } = row;
   const held = (one: HeldQuality) =>
     [
-      one.resolution ?? capitalized(UNKNOWN_FACT),
+      resolutionWord(one),
       one.pre_release ? (SOURCE_WORDS[one.pre_release] ?? one.pre_release) : one.compression === "lossless" ? "lossless" : compression === "lossless" && within(one.resolution, resolution) && "compressed",
     ]
       .filter(Boolean)

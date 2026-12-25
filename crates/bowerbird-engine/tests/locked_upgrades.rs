@@ -158,6 +158,7 @@ impl Harness {
                 path: LibraryPath::new(path),
                 bytes: 5,
                 episodes: vec![PartNumber { season: 1, number }],
+                read: Some(bowerbird_library::FileRead::unread()),
             });
         }
         let mut item = sonarr_item(&self.held);

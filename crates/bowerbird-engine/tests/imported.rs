@@ -96,6 +96,7 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
             path: LibraryPath::new(path),
             bytes: 5,
             episodes: vec![PartNumber { season, number: 1 }],
+            read: Some(bowerbird_library::FileRead::unread()),
         });
     }
     let brought = world

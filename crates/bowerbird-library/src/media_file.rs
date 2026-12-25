@@ -9,7 +9,7 @@ use std::time::Duration;
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{IndexerId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, Container, Parser as _, ReadFailure, Tracks, Unchecked, unchecked,
+    ClientDownloadId, Container, Parser as _, Picture, ReadFailure, Tracks, Unchecked, unchecked,
 };
 use bowerbird_core::store::record::{decode, encode};
 use bowerbird_core::store::{StoreError, Tables};
@@ -35,7 +35,7 @@ use crate::unmatched;
 mod headers_read;
 
 use headers_read::take_read;
-pub use headers_read::{HeadersRead, READER};
+pub use headers_read::{HeadersRead, READER, resolution_read};
 
 pub const TABLES: Tables = Tables {
     area: "library",
@@ -220,6 +220,7 @@ pub fn adopt(
                     path: piece.path.clone(),
                     bytes: piece.bytes,
                     quality: file.film.parsed.quality,
+                    resolution: scanned_resolution(&file.film.parsed.quality),
                     revision: file.film.parsed.revision,
                     unchecked: unchecked_on_disk(&piece.path),
                     judged_bytes: None,
@@ -324,6 +325,7 @@ pub fn adopt(
                         path: episode.path.clone(),
                         bytes: episode.bytes,
                         quality: episode.quality,
+                        resolution: scanned_resolution(&episode.quality),
                         revision: episode.revision,
                         unchecked: unchecked_on_disk(&episode.path),
                         judged_bytes: None,
@@ -885,6 +887,7 @@ pub fn replace_in_place(
             quality,
             revision,
             unchecked: unchecked_on_disk(path),
+            no_resolution: None,
             added_at: date::timestamp(date::now_seconds()),
             replaced_by: None,
             gone_at: None,
@@ -1467,28 +1470,6 @@ pub fn to_read(
     Ok(to_read)
 }
 
-/// Gives the live files at `path` whose resolution is unknown `resolution`; any other is
-/// left as recorded.
-pub fn fill_resolution(
-    connection: &Connection,
-    media_path_id: &MediaPathId,
-    path: &LibraryPath,
-    resolution: Resolution,
-) -> Result<(), StoreError> {
-    for mut file in read(
-        connection,
-        "SELECT id, body FROM media_file
-         WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL
-             AND json_extract(body, '$.quality.resolution') IS NULL",
-        (media_path_id.as_str(), path.as_str()),
-    )? {
-        file.quality.resolution = Some(resolution);
-        write(connection, &file)?;
-    }
-    Ok(())
-}
-
 /// Gives the live files at `path` what a read of their headers found, the
 /// file then `modified`. A read that works gives what the headers say: Header, and HDR over
 /// the name's except on a file a Job placed (BEHAVIORS 8.1); a cut-short or empty file is
@@ -1698,7 +1679,8 @@ pub(crate) fn removed_title_at(
         .optional()?)
 }
 
-pub(crate) fn is_known(
+/// Whether the Media path has a row at the path that is not replaced, a gone one too.
+pub fn is_known(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
@@ -1737,6 +1719,9 @@ pub struct NewMediaFile {
     pub path: LibraryPath,
     pub bytes: u64,
     pub quality: Quality,
+    /// Its picture's, or why that is not known: `quality`'s then stands, or none. No default, so
+    /// nothing records a file without reading it.
+    pub resolution: Result<Resolution, Unchecked>,
     pub revision: Revision,
     /// Why Bowerbird did not read its container: one it does not read, or a scan could not
     /// read this file. A placed one had only its size held to the Profile's Levels; an
@@ -1751,9 +1736,10 @@ pub struct NewMediaFile {
     pub piece: Option<u32>,
 }
 
+#[cfg(any(test, feature = "testing"))]
 impl NewMediaFile {
-    /// Unread: default quality and revision, no header, tracks or piece; a struct update fills
-    /// the rest.
+    /// For tests. Unread: default quality and revision, no header, tracks or piece; a struct
+    /// update fills the rest.
     pub fn new(part_id: PartId, media_path_id: MediaPathId, path: LibraryPath, bytes: u64) -> Self {
         Self {
             part_id,
@@ -1761,6 +1747,7 @@ impl NewMediaFile {
             path,
             bytes,
             quality: Quality::default(),
+            resolution: Err(Unchecked::Unreadable),
             revision: Revision::default(),
             unchecked: None,
             judged_bytes: None,
@@ -1784,6 +1771,16 @@ pub struct Header {
     pub height: Option<u32>,
 }
 
+impl Header {
+    /// Its picture's, or why it has none, given why the file was not read.
+    pub fn resolution(self, unread: Option<Unchecked>) -> Result<Resolution, Unchecked> {
+        match (unread, self.width, self.height) {
+            (None, Some(width), Some(height)) => Ok(Picture { width, height }.resolution()),
+            (why, ..) => Err(why.unwrap_or(Unchecked::Unreadable)),
+        }
+    }
+}
+
 impl From<&Container> for Header {
     fn from(container: &Container) -> Self {
         Self {
@@ -1793,6 +1790,21 @@ impl From<&Container> for Header {
             width: container.picture.map(|picture| picture.width),
             height: container.picture.map(|picture| picture.height),
         }
+    }
+}
+
+/// The resolution a scan gave a file it read: its picture's, else its name's.
+fn scanned_resolution(quality: &Quality) -> Result<Resolution, Unchecked> {
+    quality.resolution.ok_or(Unchecked::Unreadable)
+}
+
+impl MediaFile {
+    /// The one way a held file's resolution is set: what its picture has, or why that is not
+    /// known. One it has already then stands.
+    fn set_resolution(&mut self, read: Result<Resolution, Unchecked>) {
+        let resolution = &mut self.quality.resolution;
+        *resolution = read.ok().or(*resolution);
+        self.no_resolution = read.err().filter(|_| resolution.is_none());
     }
 }
 
@@ -1810,6 +1822,11 @@ pub struct MediaFile {
     /// read this file. A placed one had only its size held to the Profile's Levels; an
     /// adopted one, like every adopted file, was not checked.
     pub unchecked: Option<Unchecked>,
+    /// Why `quality` has no resolution; none when it has one, or in a record made before this
+    /// was kept, until the next scan. [`Self::set_resolution`] writes both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub no_resolution: Option<Unchecked>,
     /// RFC 3339, UTC: when it was recorded, or last recorded again at its path.
     pub added_at: String,
     /// The file an upgrade put in its place; its own is gone from the Library. Left out of
@@ -1982,6 +1999,8 @@ pub fn recognize(
             quality.codec = quality.codec.or(named.codec);
             quality.audio = quality.audio.or(named.audio);
             quality.upscaled |= named.upscaled;
+            let known = quality.resolution.is_some();
+            file.no_resolution = file.no_resolution.filter(|_| !known);
             file.recognized = Some(Recognized {
                 by,
                 release_name: release.name.clone(),
@@ -2096,7 +2115,7 @@ fn record_with(
             |row| row.get(0),
         )
         .optional()?;
-    let recorded = MediaFile {
+    let mut recorded = MediaFile {
         id: taken_over.unwrap_or_else(MediaFileId::generate),
         part_id: file.part_id.clone(),
         media_path_id: file.media_path_id.clone(),
@@ -2105,6 +2124,7 @@ fn record_with(
         quality: file.quality.as_file(file.unchecked),
         revision: file.revision,
         unchecked: file.unchecked,
+        no_resolution: None,
         added_at: date::timestamp(date::now_seconds()),
         replaced_by: None,
         gone_at: None,
@@ -2138,6 +2158,7 @@ fn record_with(
         category_language: placed_from.and_then(|release| release.category_language),
         added_dub: placed_from.and_then(|release| release.added_dub),
     };
+    recorded.set_resolution(file.resolution);
     write(connection, &recorded)?;
     Ok(recorded.id)
 }
@@ -2154,6 +2175,7 @@ pub fn unrecorded(file: &NewMediaFile, read: &Result<Option<Container>, ReadFail
         quality: file.quality.as_file(file.unchecked),
         revision: file.revision,
         unchecked: file.unchecked,
+        no_resolution: None,
         added_at: date::timestamp(date::now_seconds()),
         replaced_by: None,
         gone_at: None,
@@ -3059,6 +3081,37 @@ mod tests {
             })
             .await
             .unwrap();
+    }
+
+    /// A placed file's resolution: its picture's over the claimed one, else that, else why not.
+    #[tokio::test]
+    async fn a_file_recorded_without_a_resolution_says_why() {
+        use Unchecked::Container as NotRead;
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_wants::testing::store(&dir);
+        let (hd, uhd) = (Some(Resolution::P720), Resolution::P2160);
+        for (claimed, read, resolution, why) in [
+            (hd, Ok(uhd), Some(uhd), None),
+            (hd, Err(NotRead), hd, None),
+            (None, Err(NotRead), None, Some(NotRead)),
+        ] {
+            let recorded = store
+                .call(move |c| {
+                    let ids = ExternalIds::default();
+                    let title = want::title_for(c, Kind::Film, "Dune", None, &ids)?;
+                    let part_id = want::film_part(c, &title.unwrap().0)?;
+                    let path = LibraryPath::new("Dune.mkv");
+                    let mut file = NewMediaFile::new(part_id, MediaPathId::new("films"), path, 100);
+                    file.quality.resolution = claimed;
+                    file.resolution = read;
+                    let id = record(c, &file)?;
+                    Ok(read_one(c, &id)?.unwrap())
+                })
+                .await
+                .unwrap();
+            let got = (recorded.quality.resolution, recorded.no_resolution);
+            assert_eq!(got, (resolution, why), "{claimed:?}, {read:?}");
+        }
     }
 
     #[tokio::test]

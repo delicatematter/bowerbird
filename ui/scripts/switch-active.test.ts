@@ -5,7 +5,7 @@ import { choicesOf, leadWords, missingWords, qualityWords, rowsNow } from "../sr
 import type { HeldQuality, UnmetTitle } from "../src/types.ts";
 import { numbersIn } from "./numbers-in.ts";
 
-const held = (resolution: HeldQuality["resolution"], compression: HeldQuality["compression"] = "compressed", pre_release: HeldQuality["pre_release"] = null): HeldQuality => ({ resolution, compression, pre_release });
+const held = (resolution: HeldQuality["resolution"], compression: HeldQuality["compression"] = "compressed", pre_release: HeldQuality["pre_release"] = null): HeldQuality => ({ resolution, compression, pre_release, no_resolution: null });
 
 const row = (over: Partial<UnmetTitle>): UnmetTitle => ({
   title_id: "title_a",
@@ -32,7 +32,8 @@ test("compressed is said only beside lossless at the resolution asked for", () =
     [[held("720p")], "1080p", "lossless", "720p", "1080p lossless"],
     [[held("576p", "lossless")], "sd", "compressed", "576p lossless", "SD compressed"],
     [[held("1080p", "compressed", "cam")], "1080p", "compressed", "1080p CAM", "1080p"],
-    [[held(null)], "1080p", null, "Unknown", "1080p"],
+    [[held(null)], "1080p", null, "Unread", "1080p"],
+    [[{ ...held(null), no_resolution: "unreadable" }], "1080p", null, "Unreadable", "1080p"],
   ];
   for (const [qualities, target_resolution, target_compression, yours, target] of cases)
     assert.deepEqual(qualityWords(row({ qualities, target_resolution, target_compression })), { yours, target });

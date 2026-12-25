@@ -66,6 +66,7 @@ import type {
   ShowStatus,
   Quality,
   RecognizedBy,
+  Resolution,
   Revision,
   RunCause,
   CertificateWord,
@@ -704,7 +705,7 @@ export function fileFactLines(fact: FileFact, side: FileFacts): string[] {
       if (side.audio == null) return ["unread"];
       return side.audio.length === 0 ? ["none"] : side.audio.map(audioLine);
     case "resolution":
-      return [side.resolution ?? UNKNOWN_FACT];
+      return [side.resolution ?? "unread"];
     case "size":
       return [side.bytes_per_hour == null ? UNKNOWN_FACT : `${sizeLabel(side.bytes_per_hour)}/h`];
   }
@@ -1519,6 +1520,10 @@ export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   empty: "Empty",
   cut_short: "Cut short",
 };
+
+/** A held file's resolution, or why it has none. */
+export const resolutionWord = (file: { resolution: Resolution | null; no_resolution: Unchecked | null }): string =>
+  file.resolution ?? (file.no_resolution ? UNCHECKED_LABEL[file.no_resolution] : HDR_SHORT.unread);
 
 /** The one word beside a file or a Title's size. */
 export const UNCHECKED_WORD: Record<Unchecked, string> = {

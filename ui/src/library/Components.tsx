@@ -72,8 +72,8 @@ const SAVE_STATES: [string, Saving["now"]][] = [
 const slowSave = () => new Promise<true>((done) => setTimeout(done, 1500, true));
 
 const COPIES: FileCopy[] = [
-  { media_path_id: "movies", path: "Quiet Orchard (1931)/Quiet Orchard (1931) 1080p BluRay.mkv", title_id: "title_1", bytes: 11_700_000_000, resolution: "1080p", hdr: "sdr", language: "english", score: 540 },
-  { media_path_id: "movies", path: "Quiet Orchard (1931)/Quiet Orchard (1931).mkv", title_id: null, bytes: 4_300_000_000, resolution: "720p", hdr: "sdr", language: "english", score: 120 },
+  { media_path_id: "movies", path: "Quiet Orchard (1931)/Quiet Orchard (1931) 1080p BluRay.mkv", title_id: "title_1", bytes: 11_700_000_000, resolution: "1080p", no_resolution: null, hdr: "sdr", language: "english", score: 540 },
+  { media_path_id: "movies", path: "Quiet Orchard (1931)/Quiet Orchard (1931).mkv", title_id: null, bytes: 4_300_000_000, resolution: "720p", no_resolution: null, hdr: "sdr", language: "english", score: 120 },
 ];
 
 function KeepSample() {

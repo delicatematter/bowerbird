@@ -421,7 +421,7 @@ async fn tide_and_timber(library: &Library) -> TitleId {
         library.extras().await,
         [json!([
             TIDE_DVD,
-            [[TIDE, true, "1080p"], [TIDE_DVD, false, "480p"]]
+            [[TIDE, true, "1080p"], [TIDE_DVD, false, "1080p"]]
         ])],
         "the second video, beside the held file"
     );
@@ -447,6 +447,11 @@ async fn keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other()
             let library = Library::deleting(Vec::new(), deleting);
             let title_id = tide_and_timber(&library).await;
             library.apply(keep(kept, dropped)).await;
+            let got = library
+                .call("title_read", json!({ "title_id": title_id }))
+                .await;
+            let resolution = &got["media_files"][0]["quality"]["resolution"];
+            assert_eq!(resolution, "1080p", "read when kept, {why}: {got:#}");
             library.scan().await;
             assert_eq!(library.held(&title_id).await, [json!(kept)], "{why}");
             assert_eq!(library.on_disk(dropped), !deleting, "{why}");

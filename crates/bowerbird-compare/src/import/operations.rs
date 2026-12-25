@@ -4,13 +4,16 @@ use std::pin::pin;
 use std::sync::Arc;
 
 use bowerbird_core::id::{MediaPathId, ProfileId};
+use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, NoInput, Nudge, Operation, OperationError, Registry,
     RegistryError, date,
 };
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_library::{LibraryConfig, judge_again, media_file, media_path_storage, onboarding};
+use bowerbird_library::{
+    FileRead, LibraryConfig, judge_again, media_file, media_path_storage, onboarding,
+};
 use bowerbird_profiles::Profiles;
 use futures::StreamExt;
 use schemars::JsonSchema;
@@ -20,7 +23,8 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::import::arr::{ApiKey, Arr, ArrAccess, Listed};
 use crate::import::import_item::{
-    ImportCounts, MediaPaths, SkippedItem, add_title, find_files, import_item, want_scope,
+    FoundFile, ImportCounts, MediaPaths, SkippedItem, add_title, find_files, import_item,
+    want_scope,
 };
 use crate::import::import_source::ImportSource;
 use crate::import::library_compared::{LibraryCompared, library_compared};
@@ -63,6 +67,7 @@ impl Importer {
         bus: &EventBus,
         profiles: &Profiles,
         library_config: &LibraryConfig,
+        reader: Arc<dyn ContainerReader>,
     ) -> Self {
         for source in [ImportSource::Radarr, ImportSource::Sonarr] {
             http.set_rate_limit(
@@ -76,6 +81,7 @@ impl Importer {
             bus: bus.clone(),
             profiles: profiles.clone(),
             library_config: library_config.clone(),
+            reader,
             state: Mutex::default(),
             waiting: Mutex::default(),
         }))
@@ -195,6 +201,7 @@ struct Shared {
     bus: EventBus,
     profiles: Profiles,
     library_config: LibraryConfig,
+    reader: Arc<dyn ContainerReader>,
     state: Mutex<ImportState>,
     /// Locked before `state` where both are.
     waiting: Mutex<Option<Waiting>>,
@@ -1208,6 +1215,30 @@ impl Shared {
         None
     }
 
+    /// Reads the headers of the files the Library has no row for.
+    async fn read_new(&self, mut found: Vec<FoundFile>) -> Result<Vec<FoundFile>, OperationError> {
+        let Some(library) = self.library_config.library() else {
+            return Ok(found);
+        };
+        let at: Vec<_> = (found.iter())
+            .map(|file| (file.media_path_id.clone(), file.path.clone()))
+            .collect();
+        let known = (self.store)
+            .call(move |connection| {
+                (at.iter())
+                    .map(|(id, path)| media_file::is_known(connection, id, path))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .await?;
+        for (file, _) in found.iter_mut().zip(known).filter(|(_, known)| !known) {
+            if let Some(media_path) = library.media_path(&file.media_path_id) {
+                let read = FileRead::of(self.reader.as_ref(), &media_path.path, &file.path);
+                file.read = Some(read.await);
+            }
+        }
+        Ok(found)
+    }
+
     /// The Media path of each of the item's files held under one that may not be mounted.
     async fn bring(
         &self,
@@ -1220,13 +1251,14 @@ impl Shared {
     ) -> Result<Vec<MediaPathId>, OperationError> {
         let (media_paths, root_folders) = (media_paths.clone(), root_folders.clone());
         let absent = absent.clone();
-        let (item, located) = tokio::task::spawn_blocking(move || {
+        let (item, mut located) = tokio::task::spawn_blocking(move || {
             item.files = root_folders.here(&item);
             let located = find_files(&media_paths, &absent, &item.files);
             (item, located)
         })
         .await
         .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        located.found = self.read_new(located.found).await?;
         let left_out = located.left_out();
         let (found, outside) = (located.found, located.outside);
         let held_absent: Vec<MediaPathId> = located.absent.into_iter().map(|(id, _)| id).collect();

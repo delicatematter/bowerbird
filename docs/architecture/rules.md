@@ -164,9 +164,10 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 **Revisit if:** the quality of every adopted file is read from the media.
 
 ### Lossless is read from the name
-**Chose:** with `Level.compression`, `lossless` takes the parser's `remux` and `disc`, and `compressed` all else. A Level without it takes both. A name that states no source is compressed. A held file goes by the name it is recognized by.
+**Chose:** with `Level.compression`, `lossless` takes the parser's `remux` and `disc`, and `compressed` all else. A Level without it takes both. A name that states no source is compressed. A held file goes by the name it is recognized by, or by its size: one of a Level's resolution within `tolerance` of that Level's target meets it.
 **Over:** size alone; every `UHD BluRay` as lossless.
 **Because:** 18% of 1080p remuxes are under 10 GB/h, the size of an encode. Most names with `UHD BluRay` and no more are encodes.
+A held file is on disk, so its size can stand in for a name that says nothing (on the owner's word).
 **Revisit if:** remuxes are often listed without saying so.
 
 ### A Level an earlier one covers is warned of

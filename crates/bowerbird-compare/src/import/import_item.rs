@@ -13,7 +13,7 @@ use bowerbird_core::{
     Event, ExternalIds, FileNumbering, Kind, Library, LibraryPath, LoggedEvent, PartNumber,
     PartState, Scope, Tag, TagOrigin, Title, WantState, date,
 };
-use bowerbird_library::{adopt_known, media_file};
+use bowerbird_library::{FileRead, adopt_known, media_file};
 use bowerbird_wants::{tag, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -187,6 +187,8 @@ pub struct FoundFile {
     pub path: LibraryPath,
     pub bytes: u64,
     pub episodes: Vec<PartNumber>,
+    /// What its headers say; `None` for a file the Library has a row for already.
+    pub read: Option<FileRead>,
 }
 
 /// Where each of an item's files is.
@@ -237,6 +239,7 @@ pub fn find_files(
                 path,
                 bytes: meta.len(),
                 episodes: file.episodes.clone(),
+                read: None,
             }),
             _ => located.not_found += 1,
         }
@@ -560,6 +563,7 @@ fn adopt(
             file.bytes,
             item.kind,
             &part_ids,
+            file.read.as_ref(),
         )?;
         if adopted.is_some() {
             counts.files_adopted += 1;
@@ -690,6 +694,7 @@ mod tests {
                 .iter()
                 .map(|&(season, number)| PartNumber { season, number })
                 .collect(),
+            read: Some(FileRead::unread()),
         }
     }
 
@@ -1066,6 +1071,7 @@ mod tests {
                 1000,
                 Kind::Film,
                 &[part_id],
+                Some(&FileRead::unread()),
             )?;
             let mut keeper = film("Lantern Keeper", 50_001, true);
             keeper.year = Some(2012);
@@ -1524,6 +1530,7 @@ mod tests {
                     bytes: 1000,
                     quality: Default::default(),
                     revision: Default::default(),
+                    resolution: Err(bowerbird_core::plugin::Unchecked::Unreadable),
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
@@ -1568,6 +1575,7 @@ mod tests {
                     bytes: 1000,
                     quality: Default::default(),
                     revision: Default::default(),
+                    resolution: Err(bowerbird_core::plugin::Unchecked::Unreadable),
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
