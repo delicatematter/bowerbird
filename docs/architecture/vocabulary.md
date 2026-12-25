@@ -60,7 +60,7 @@ Text a person reads is in sentence case. A product noun keeps its capital wherev
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04, before the Part exists. |
 | Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection, `future` and `specials`. Parts outside it are `skipped`. |
 | Selection | `Selection` | `selection` | The Parts known now that a Scope takes: `"all"`, or whole seasons and `seasonless` (Parts in no season). Never single episodes. |
-| Future | `Scope::future` | `future` | Whether Parts announced later join a Want's Scope. The show page calls it "Get new episodes". |
+| Future | `Scope::future` | `future` | Whether Parts announced later join a Want's Scope. The show page calls it "New episodes". |
 | Specials | `Scope::specials` | `specials` | Whether season 0 joins `"all"` and `future`. |
 | Announced | `Announced` | | When a Part became known: `Before` (the Selection decides), `Later` (Future decides) or `First` (a show's first list of episodes, where either decides). |
 | Held scope | `WantRecord::held_scope`, `want::held_scope`, `want::is_held_scope` | `held_scope` | A Want's Scope made from the seasons its Title holds whole, not set by a person since. Setting a whole Scope clears it; a Widen keeps it. |

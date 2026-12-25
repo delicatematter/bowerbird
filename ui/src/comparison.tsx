@@ -15,6 +15,7 @@ import {
   factCell,
   fileFactLines,
   litFact,
+  capitalized,
   reasonWords,
   targetLabel,
 } from "./words";
@@ -66,7 +67,7 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
   const facts = FILE_FACTS.filter((fact) => !held || fact === compared.decided || lines(fact, held) !== lines(fact, compared.new));
   return (
     <details className="comparison" open>
-      <summary>{reasonWords(line)}</summary>
+      <summary>{capitalized(reasonWords(line))}</summary>
       <FactTable
         columns={held ? [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.new] : [COMPARISON_COLUMN_LABEL.new]}
         rows={facts.map((fact) => ({

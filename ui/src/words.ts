@@ -636,7 +636,7 @@ export const FACT_LABEL: Record<Fact, string> = {
   level: "Level",
   source: "Source",
   hdr: "HDR",
-  size: "GB/h",
+  size: "Size per hour",
   language: "Language",
   tracker: "Tracker",
   score: "Score",
@@ -656,9 +656,9 @@ export const COMPARISON_COLUMN_LABEL = { held: YOUR_FILE, new: NEW_FILE, differe
 const COMPARISON_WORDS: Record<ComparisonReason, string> = {
   level_up: "Better Level",
   level_down: "Lower Level",
-  held_pre_release: "Current file a pre-release",
-  held_no_level: "Current file meets no Level",
-  held_incomplete: "Current file incomplete",
+  held_pre_release: "Your file a pre-release",
+  held_no_level: "Your file meets no Level",
+  held_incomplete: "Your file incomplete",
   language_unlisted: "Language not listed",
   language_up: "Better language",
   language_down: "Worse language",
@@ -668,7 +668,7 @@ const COMPARISON_WORDS: Record<ComparisonReason, string> = {
   same_file: "Same file",
   maybe_same_file: "Maybe the same file",
   file_shared: "File shared with other episodes",
-  picked: "Current file picked by hand",
+  picked: "Your file picked by hand",
   locked: "Locked",
 };
 
@@ -723,7 +723,7 @@ export const FILE_FACT_LABEL: Record<FileFact, string> = {
   running: "Running time",
   audio: "Audio",
   resolution: "Resolution",
-  size: "GB/h",
+  size: "Size per hour",
 };
 
 /** One side's cell in a refusal's comparison, as lines: audio one per track. */
@@ -1164,7 +1164,7 @@ export function seasonLabel(season?: number | null): string {
 }
 
 export const SHOW_STATUS_LABEL: Record<ShowStatus, string> = {
-  continuing: "Continuing",
+  continuing: "Ongoing",
   ended: "Ended",
 };
 
@@ -1723,7 +1723,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   unknown_key: "gone",
   metadata_expired: "closed",
   relay_too_old: "closed",
-  save_path_overlap: "apart",
+  save_path_overlap: "no longer overlaps",
   password_sign_in: "closed",
   oidc_allows_no_one: "closed",
   no_match: "matched",
