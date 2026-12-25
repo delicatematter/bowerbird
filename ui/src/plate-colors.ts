@@ -1,4 +1,4 @@
-// A show card's two plates in its poster's average color (the agreed Shade mock).
+// A show card's two plates in its poster's main color (the agreed Shade mock).
 
 export type Plates = { back: string; middle: string };
 
@@ -9,21 +9,26 @@ const MIDDLE_L = 0.34;
 const WIDTH = 60;
 const HEIGHT = 90;
 
+/** Pixels are averaged only with those of a like hue, because two strong colors average to gray. */
+const HUES = 8;
+
 /**
- * The plates from a poster's RGBA pixels: their average color, each weighted by its chroma. Near-black and
- * near-white count 0.3, so a dark ground loses to the art.
+ * The plates from a poster's RGBA pixels: the average color of the hue with the most color in it, each pixel
+ * weighted by its chroma. Near-black and near-white count 0.3, so a dark ground loses to the art.
  */
 export function platesOf(rgba: ArrayLike<number>): Plates {
-  let [sumA, sumB, weights] = [0, 0, 0];
+  const hues = Array.from({ length: HUES }, () => ({ a: 0, b: 0, weight: 0 }));
   for (let i = 0; i < rgba.length; i += 4) {
     const [l, a, b] = oklab(rgba[i], rgba[i + 1], rgba[i + 2]);
     const weight = (Math.hypot(a, b) + 0.015) * (l < 0.15 || l > 0.95 ? 0.3 : 1);
-    sumA += a * weight;
-    sumB += b * weight;
-    weights += weight;
+    const sum = hues[(Math.round((Math.atan2(b, a) / (2 * Math.PI)) * HUES) + HUES) % HUES];
+    sum.a += a * weight;
+    sum.b += b * weight;
+    sum.weight += weight;
   }
-  const chroma = Math.hypot(sumA, sumB) / weights;
-  const hue = Math.atan2(sumB, sumA);
+  const main = hues.reduce((most, one) => (Math.hypot(one.a, one.b) > Math.hypot(most.a, most.b) ? one : most));
+  const chroma = Math.hypot(main.a, main.b) / main.weight;
+  const hue = Math.atan2(main.b, main.a);
   return { back: fit(BACK_L, Math.min(chroma * 0.7, 0.06), hue), middle: fit(MIDDLE_L, Math.min(chroma * 0.85, 0.08), hue) };
 }
 
