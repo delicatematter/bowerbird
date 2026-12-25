@@ -170,6 +170,7 @@ impl Ask {
             left_out: &HashMap::new(),
             same_named: &[],
             file_lists: &FileLists::new(),
+            in_client: &[],
             orders: &Orders::default(),
         };
         let parser = bowerbird_profiles::parser::for_kind(self.kind);

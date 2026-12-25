@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use crate::decide::{self, Holder};
 use crate::pacing::{Asks, PastJob};
 use crate::refusal::{self, NewRefusal};
+use crate::same_file::PlacedFrom;
 use crate::task::Owed;
 
 pub const TABLES: Tables = Tables {
@@ -2080,6 +2081,52 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
     Ok(seeding)
 }
 
+/// The Release of each finished Download the client still has for the Title.
+pub(crate) fn in_client(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<PlacedFrom>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM job WHERE title_id = ?1
+             AND (json_extract(body, '$.seeding_since') IS NOT NULL
+                 OR json_extract(body, '$.seeding_out') IS NOT NULL)",
+    )?;
+    let bodies = statement.query_map([title_id], |row| {
+        Ok((row.get::<_, JobId>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut releases = Vec::new();
+    for body in bodies {
+        let (id, body) = body?;
+        let job: JobRecord = record::decode("job", id.as_str(), &body)?;
+        let Some(release) = job.release else {
+            continue;
+        };
+        let own = job
+            .client_download_id
+            .filter(|_| job.seeding_since.is_some());
+        // An entry of a Release the Job went on from keeps too little to tell it by.
+        let out = || {
+            (job.seeding_out.into_iter())
+                .find(|out| {
+                    !out.removal_unanswered
+                        && out.indexer_id == release.indexer_id
+                        && out.release_name.as_ref() == Some(&release.name)
+                })
+                .map(|out| out.client_download_id)
+        };
+        if let Some(download) = own.or_else(out) {
+            releases.push(PlacedFrom {
+                info_hash: (release.info_hash).or_else(|| download.as_str().parse().ok()),
+                name: release.name,
+                indexer_id: Some(release.indexer_id),
+                site_id: release.site_id,
+                bytes: release.bytes,
+            });
+        }
+    }
+    Ok(releases)
+}
+
 /// Whether a Part of the Job is still wanted, with no file since its Download was let go at
 /// `since` and none a later Job placed. A Locked Title wants no better file unless a person
 /// picked it.
@@ -3670,6 +3717,66 @@ mod tests {
         assert_eq!(left.len(), 1, "{left:?}");
         assert_eq!(left[0].indexer_id, IndexerId::new("two"));
         assert_eq!(last, [Hold::SeedingOut(second)], "the last entry holds it");
+    }
+
+    /// Which Releases the client still has: the one a Job placed from while it seeds, and the
+    /// one it let go of with files unplaced.
+    #[tokio::test]
+    async fn a_release_is_in_the_client_while_its_job_holds_its_download() {
+        let hash = "0123456789abcdef0123456789abcdef01234567";
+        let own = |since: &str| format!(r#"{{"client_download_id": "{hash}"{since}}}"#);
+        let out = |name: &str, more: &str| {
+            format!(
+                r#"{{"seeding_out": [{{"client_download_id": "{hash}", "indexer_id": "tracker",
+                     "release_name": "{name}", "since": "2026-01-01T00:00:00Z"{more}}}]}}"#
+            )
+        };
+        let cases = [
+            (
+                "seeding",
+                own(r#", "seeding_since": "2026-01-01T00:00:00Z""#),
+                true,
+            ),
+            ("no longer seeding", own(""), false),
+            ("let go of", out("Dune.Taken", ""), true),
+            (
+                "let go of before this Release",
+                out("Dune.Earlier", ""),
+                false,
+            ),
+            (
+                "being removed",
+                out("Dune.Taken", r#", "removal_unanswered": true"#),
+                false,
+            ),
+        ];
+        for (case, holds, expected) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let store = testing::store(&dir);
+            let releases = store
+                .call(move |c| {
+                    let (id, _) = started(c)?;
+                    let mut record = read(c, &id)?;
+                    record.release = Some(Release {
+                        indexer_id: IndexerId::new("tracker"),
+                        info_hash: None,
+                        ..release("Dune.Taken")
+                    });
+                    write(c, &record)?;
+                    c.execute(
+                        "UPDATE job SET body = json_patch(body, ?2) WHERE id = ?1",
+                        (&id, &holds),
+                    )?;
+                    in_client(c, &record.title_id)
+                })
+                .await
+                .unwrap();
+            let hashes: Vec<Option<&str>> = (releases.iter())
+                .map(|from| from.info_hash.as_ref().map(InfoHash::as_str))
+                .collect();
+            let known: &[Option<&str>] = if expected { &[Some(hash)] } else { &[] };
+            assert_eq!(hashes, known, "{case}");
+        }
     }
 
     #[tokio::test]

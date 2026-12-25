@@ -824,6 +824,7 @@ impl Engine {
                 left_out: &inputs.left_out,
                 same_named: &inputs.same_named,
                 file_lists: &inputs.file_lists,
+                in_client: &inputs.in_client,
             };
             let parser = bowerbird_profiles::parser::for_kind(title.kind);
             let decided = decide::decide(parser, &profile, &wanted, &order, &used, releases);

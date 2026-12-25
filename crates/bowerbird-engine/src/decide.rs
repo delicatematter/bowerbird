@@ -222,6 +222,8 @@ pub(crate) struct Wanted<'a> {
     pub left_out: &'a HashMap<PartId, LeftOut>,
     /// What each Release's torrent holds, where it was read.
     pub file_lists: &'a FileLists,
+    /// The Releases whose finished Download the client still has for the Title.
+    pub in_client: &'a [PlacedFrom],
     /// The other known Titles a Release under its name may be (`want::same_named`).
     pub same_named: &'a [Title],
 }
@@ -884,8 +886,9 @@ pub(crate) fn judge_offered(
     };
     if full_season {
         let pack = PackParts::of(wanted, &held);
+        let in_client = wanted.in_client.iter().any(|from| from.is(&release));
         let (outcome, why, ruled_out, taking, compared) =
-            pack.judge(profile, wanted, (&held, &same), offered);
+            pack.judge(profile, wanted, (&held, &same), offered, in_client);
         let reason = match (outcome, why) {
             (StepOutcome::Accepted, Some(why)) => format!("{reason}, {why}"),
             (StepOutcome::Accepted, None) => reason,
@@ -964,8 +967,8 @@ impl PackParts {
 
     /// Judged per episode, for every episode it would serve, not the Job's alone: a pack
     /// is taken when some season has more than one episode it would fill or better, and it
-    /// brings every such episode, of any season; the rest keep their files. `why` is the
-    /// refusal, or what it fills.
+    /// brings every such episode, of any season; the rest keep their files. One `in_client`
+    /// is also taken for a single missing episode. `why` is the refusal, or what it fills.
     /// Its Comparisons name only its Job's Parts: taken, those it takes; refused, the
     /// Job's own. A Part outside the Job is never the why.
     fn judge(
@@ -974,6 +977,7 @@ impl PackParts {
         wanted: &Wanted<'_>,
         held: (&[PartId], &SameParts),
         offered: Offered<'_>,
+        in_client: bool,
     ) -> (
         StepOutcome,
         Option<String>,
@@ -1040,7 +1044,9 @@ impl PackParts {
             );
             return rejected(why, RuledOut::Parts);
         }
-        if !any_season_takes_two(wanted, &taking) {
+        // The last missing episode is placed from a pack in the client with no new download.
+        let last_missing = in_client && count == 1 && better.is_empty();
+        if !last_missing && !any_season_takes_two(wanted, &taking) {
             let parts = labels(wanted, &taking);
             let why = match (count < 2, better.is_empty()) {
                 (true, true) => format!(
@@ -1714,6 +1720,7 @@ mod tests {
             left_out: &HashMap::new(),
             same_named: &[],
             file_lists,
+            in_client: &[],
             orders: &Orders::default(),
         };
         let used = trackers_of(&releases);
@@ -1749,7 +1756,7 @@ mod tests {
             profile,
             episodes,
             on_disk,
-            (sharing, &FileLists::new()),
+            (sharing, &FileLists::new(), &[]),
             names,
         )
     }
@@ -1765,7 +1772,7 @@ mod tests {
             profile,
             episodes,
             on_disk,
-            (&HashMap::new(), file_lists),
+            (&HashMap::new(), file_lists, &[]),
             &[name],
         )
     }
@@ -1774,7 +1781,11 @@ mod tests {
         profile: &CompiledProfile,
         episodes: i64,
         on_disk: &HashMap<PartId, Held>,
-        (sharing, file_lists): (&HashMap<PartId, Vec<PartId>>, &FileLists),
+        (sharing, file_lists, in_client): (
+            &HashMap<PartId, Vec<PartId>>,
+            &FileLists,
+            &[PlacedFrom],
+        ),
         names: &[&str],
     ) -> (Vec<Judged>, Option<usize>) {
         let releases: Vec<Release> = names.iter().map(|name| release(name)).collect();
@@ -1813,6 +1824,7 @@ mod tests {
             left_out: &HashMap::new(),
             same_named: &[],
             file_lists,
+            in_client,
             orders: &Orders::default(),
         };
         let (order, used) = (TrackerOrder::default(), trackers_of(&releases));
@@ -1868,6 +1880,7 @@ mod tests {
                 left_out: &HashMap::new(),
                 same_named: &[],
                 file_lists: &FileLists::new(),
+                in_client: &[],
                 orders: &Orders::default(),
             };
             let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
@@ -2081,6 +2094,7 @@ mod tests {
                 left_out: &HashMap::from([(part_id(11), LeftOut::ByNobody)]),
                 same_named: &[],
                 file_lists: &FileLists::new(),
+                in_client: &[],
                 orders: &Orders::default(),
             };
             let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
@@ -2183,6 +2197,7 @@ mod tests {
             left_out: &HashMap::new(),
             same_named: &[],
             file_lists: &FileLists::new(),
+            in_client: &[],
             orders: &orders,
         };
         let pack = vec![sized(name, 40)];
@@ -2294,9 +2309,94 @@ mod tests {
         assert_eq!(judged[0].reason, "file_shared · S04E01–E02");
     }
 
+    fn placed_from(release: Release) -> PlacedFrom {
+        PlacedFrom {
+            name: release.name,
+            indexer_id: Some(release.indexer_id),
+            site_id: release.site_id,
+            info_hash: release.info_hash,
+            bytes: release.bytes,
+        }
+    }
+
+    /// A Tracker that gives neither a hash nor an id: its name and size tell the torrent.
+    #[test]
+    fn a_torrent_with_no_hash_or_id_is_told_by_its_name_and_size() {
+        let sized = |bytes| Release {
+            bytes,
+            ..release("Show.S04.1080p.WEB-DL-B")
+        };
+        let kept = placed_from(sized(Some(3)));
+        for (listed, same) in [(Some(3), true), (Some(4), false), (None, true)] {
+            assert_eq!(kept.is(&sized(listed)), same, "listed at {listed:?}");
+        }
+    }
+
+    /// A pack in the client is placed from for the last missing episode (4.5), and for nothing
+    /// else a pack is refused for.
+    #[test]
+    fn a_pack_in_the_client_is_taken_for_the_last_missing_episode() {
+        const PACK: &str = "Show.S04.1080p.WEB-DL-B";
+        let from = |name: &str| [placed_from(release(name))];
+        let file = |name: &str| Held {
+            quality: ShowParser.parse(name).quality,
+            measured: Measured {
+                bytes: None,
+                running: Running::assumed_for(Kind::Show, 1),
+                hdr_unread: false,
+            },
+            picked: false,
+            stated: Vec::new(),
+            several_tracks: false,
+            indexer_id: None,
+            placed_from: None,
+            bytes: 0,
+        };
+        let one = |tag: &str| (part_id(9), file(&format!("Show.S04E01.{tag}.WEB-DL-B")));
+        let two = |tag: &str| (part_id(10), file(&format!("Show.S04E02.{tag}.WEB-DL-B")));
+        let last_missing = HashMap::from([one("1080p")]);
+        let one_to_better = HashMap::from([one("1080p"), two("720p")]);
+        let held = from(PACK);
+        let cases: [(&str, _, &[PlacedFrom], bool); 3] = [
+            ("in the client", &last_missing, &held, true),
+            ("not in the client", &last_missing, &[], false),
+            ("one to better, none missing", &one_to_better, &held, false),
+        ];
+        for (case, on_disk, in_client, taken) in cases {
+            let (judged, best) = run_season_with(
+                &by_resolution(),
+                2,
+                on_disk,
+                (&HashMap::new(), &FileLists::new(), in_client),
+                &[PACK],
+            );
+            assert_eq!(best.is_some(), taken, "{case}: {judged:?}");
+            if taken {
+                assert_eq!(judged[0].held, [part_id(10)], "{case}");
+            } else {
+                assert_eq!(judged[0].ruled_out, Some(RuledOut::OneMissing), "{case}");
+            }
+        }
+
+        let in_client = from(FIVE_SEASONS);
+        let two_seasons = [(7, 9), (9, 9)];
+        let judged = run_hid_lantern(false, &two_seasons, &[FIVE_SEASONS], &in_client);
+        let why = judged[0].ruled_out;
+        assert_eq!(
+            why,
+            Some(RuledOut::OneMissing),
+            "one missing in each of two"
+        );
+    }
+
     /// "Who Hid the Lantern?" seasons 6 to 11, nine episodes each, every one held at 1080p but
     /// `missing`; the Job is the missing ones. Each Release of `names`, judged.
-    fn run_hid_lantern(locked: bool, missing: &[(u32, u32)], names: &[&str]) -> Vec<Judged> {
+    fn run_hid_lantern(
+        locked: bool,
+        missing: &[(u32, u32)],
+        names: &[&str],
+        in_client: &[PlacedFrom],
+    ) -> Vec<Judged> {
         let parts: Vec<Part> = (6..=11)
             .flat_map(|season| (1..=9).map(move |number| (season, number)))
             .zip(1..)
@@ -2360,6 +2460,7 @@ mod tests {
             left_out: &HashMap::new(),
             same_named: &[],
             file_lists: &FileLists::new(),
+            in_client,
             orders: &Orders::default(),
         };
         let releases: Vec<Release> = names.iter().map(|name| release(name)).collect();
@@ -2391,6 +2492,7 @@ mod tests {
             false,
             &[(6, 9), (7, 9), (9, 9)],
             &[FIVE_SEASONS, SEASON_SIX],
+            &[],
         );
         assert_eq!(judged[0].outcome, StepOutcome::Rejected, "{judged:?}");
         assert_eq!(judged[0].ruled_out, Some(RuledOut::OneMissing));
@@ -2406,7 +2508,12 @@ mod tests {
     /// too.
     #[test]
     fn a_pack_of_several_seasons_is_taken_when_one_season_lacks_two() {
-        let judged = run_hid_lantern(false, &[(7, 9), (8, 8), (8, 9), (9, 9)], &[FIVE_SEASONS]);
+        let judged = run_hid_lantern(
+            false,
+            &[(7, 9), (8, 8), (8, 9), (9, 9)],
+            &[FIVE_SEASONS],
+            &[],
+        );
         assert_eq!(judged[0].outcome, StepOutcome::Accepted, "{judged:?}");
         assert_eq!(
             judged[0].held,
@@ -2423,10 +2530,15 @@ mod tests {
     /// passes 4.5.
     #[test]
     fn a_locked_titles_missing_episodes_are_filled_by_a_pack_of_several_seasons() {
-        let judged = run_hid_lantern(true, &[(7, 9), (8, 8), (8, 9), (9, 9)], &[FIVE_SEASONS]);
+        let judged = run_hid_lantern(
+            true,
+            &[(7, 9), (8, 8), (8, 9), (9, 9)],
+            &[FIVE_SEASONS],
+            &[],
+        );
         assert_eq!(judged[0].outcome, StepOutcome::Accepted, "{judged:?}");
         assert_eq!(judged[0].held.len(), 4, "{judged:?}");
-        let locked_refused = run_hid_lantern(true, &[(7, 9), (9, 9)], &[FIVE_SEASONS]);
+        let locked_refused = run_hid_lantern(true, &[(7, 9), (9, 9)], &[FIVE_SEASONS], &[]);
         assert_eq!(locked_refused[0].ruled_out, Some(RuledOut::OneMissing));
     }
 
@@ -2510,6 +2622,7 @@ mod tests {
             left_out: &HashMap::new(),
             same_named: &[],
             file_lists: &FileLists::new(),
+            in_client: &[],
             orders: &Orders::default(),
         };
         let releases: Vec<Release> = found.iter().map(|(name, gb)| sized(name, *gb)).collect();

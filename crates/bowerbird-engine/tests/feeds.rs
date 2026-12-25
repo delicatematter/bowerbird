@@ -959,9 +959,10 @@ async fn a_download_another_job_seeds_out_stays_for_its_trackers_rule() {
     assert_eq!(h.client.removed(), [fake_1()], "both rules met");
 }
 
-/// Places the first episode; the copy of any other fails while the disk is `full`.
+/// Places the episodes of `fits`; the copy of any other fails while the disk is `full`.
 struct Filling {
     placer: Arc<FakePlacer>,
+    fits: &'static [&'static str],
     full: Arc<AtomicBool>,
 }
 
@@ -976,7 +977,9 @@ impl Placer for Filling {
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         // File name only: the temp folder can hold the marker too.
         let name = destination.as_path().file_name().unwrap_or_default();
-        if !name.to_string_lossy().contains("E01") && self.full.load(Ordering::Relaxed) {
+        let name = name.to_string_lossy();
+        let fits = self.fits.iter().any(|episode| name.contains(episode));
+        if !fits && self.full.load(Ordering::Relaxed) {
             let error = OperationError::new(ErrorKind::Internal, "no space left on the device");
             return Box::pin(std::future::ready(Err(error)));
         }
@@ -1001,6 +1004,7 @@ async fn a_partly_placed_pack_stays_until_the_rest_is_placed_from_it() {
         removing_at_once(plugins);
         plugins.placer = Arc::new(Filling {
             placer: Arc::default(),
+            fits: &["E01"],
             full: Arc::clone(&full),
         });
     });
@@ -1026,4 +1030,49 @@ async fn a_partly_placed_pack_stays_until_the_rest_is_placed_from_it() {
     assert_eq!(h.live().await.len(), 3, "the rest placed");
     h.engine.tick_at(start + 120 * MINUTE).await.unwrap();
     assert_eq!(h.client.removed(), [fake_1()], "all placed");
+}
+
+/// The disk fills before the last of three episodes: a search and a Feed both place it from the
+/// pack in the client, and refuse the same pack once the client no longer has it (4.5).
+#[tokio::test]
+async fn the_last_missing_episode_is_placed_from_the_pack_in_the_client() {
+    for (by_feed, kept) in [(false, true), (true, true), (false, false), (true, false)] {
+        let case = format!("by a Feed: {by_feed}, in the client: {kept}");
+        let full = Arc::new(AtomicBool::new(true));
+        let h = harness_with(FakeFeed::new(true), |plugins| {
+            removing_at_once(plugins);
+            plugins.placer = Arc::new(Filling {
+                placer: Arc::default(),
+                fits: &["E01", "E02"],
+                full: Arc::clone(&full),
+            });
+        });
+        let start = now();
+        h.engine.follow(start).await;
+        let season = [(1, 1), (1, 2), (1, 3)];
+        let show = (h.matched_show("Glass Harbor", 1984, "hd", &season, None)).await;
+        h.pace(start).await;
+        let pack = "Glass.Harbor.1984.S01.1080p.BluRay.x264-OLD";
+        h.brings(carrying(pack, 3), start + 15 * MINUTE, 1).await;
+        h.completes((1..=3).map(|number| episode(pack, number)).collect())
+            .await;
+        assert_eq!(h.live().await.len(), 2, "{case}: two of three placed");
+        full.store(false, Ordering::Relaxed);
+        if !kept {
+            h.client.forget(&fake_1());
+            h.ticks(1).await;
+        }
+
+        if by_feed {
+            // A Feed's Release is judged once: the same torrent, named another way.
+            let again = carrying(&pack.replace('.', " "), 3);
+            h.brings(again, start + 30 * MINUTE, 4).await;
+        } else {
+            h.indexer.find(vec![carrying(pack, 3)]);
+            h.engine.search_title(show.title.id).await.unwrap();
+            h.ticks(4).await;
+        }
+        let live = h.live().await.len();
+        assert_eq!(live, if kept { 3 } else { 2 }, "{case}");
+    }
 }

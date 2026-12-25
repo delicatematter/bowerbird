@@ -4420,6 +4420,7 @@ impl Engine {
                 left_out: &inputs.left_out,
                 same_named: &inputs.same_named,
                 file_lists: &inputs.file_lists,
+                in_client: &inputs.in_client,
             };
             let (judged, best) = decide::decide(parser, &profile, &wanted, &order, &used, releases);
             let steps: Vec<NewStepResult> = judged
@@ -6594,6 +6595,7 @@ impl Engine {
                 left_out: &inputs.left_out,
                 same_named: &inputs.same_named,
                 file_lists: &inputs.file_lists,
+                in_client: &inputs.in_client,
             };
             let parser = bowerbird_profiles::parser::for_kind(title.kind);
             let (judged, _) = decide::decide(parser, &profile, &wanted, &order, &used, releases);
@@ -9962,6 +9964,7 @@ pub(crate) struct DecideInputs {
     pub held_from: Vec<String>,
     pub same_named: Vec<Title>,
     pub file_lists: FileLists,
+    pub in_client: Vec<PlacedFrom>,
     /// The Title's other Episode orders.
     pub orders: Vec<EpisodeOrder>,
 }
@@ -9995,6 +9998,7 @@ pub(crate) fn decide_inputs_at(
             held_from: Vec::new(),
             same_named: Vec::new(),
             file_lists: FileLists::new(),
+            in_client: Vec::new(),
             orders: Vec::new(),
         });
     };
@@ -10073,6 +10077,7 @@ pub(crate) fn decide_inputs_at(
         held_from,
         same_named: want::same_named(connection, &title)?,
         file_lists: same_file::file_lists(connection, &title.id)?,
+        in_client: job::in_client(connection, &title.id)?,
         orders,
     })
 }
