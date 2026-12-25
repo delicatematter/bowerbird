@@ -1315,6 +1315,17 @@ const ALLOWED_SERVER_TEXT: &[(&str, &str)] = &[
     ("crates/bowerbird-auth/src/public_address.rs", ""),
     // The local setup's own Docker network.
     ("local/compose.yaml", "172.31.79."),
+    // The packages' contact, which a deb must have.
+    ("deploy/linux/nfpm.yaml", "noreply@bowerbird.sh"),
+    // The public fingerprint of the key behind the packages.
+    (
+        "deploy/linux/rekey.sh",
+        "03509942658A152152446CDD6FE828CAF7320FA5",
+    ),
+    (
+        "docs/release.md",
+        "03509942658A152152446CDD6FE828CAF7320FA5",
+    ),
 ];
 
 /// Domains reserved for examples and tests (RFC 2606), plus the one the first sign-in creates

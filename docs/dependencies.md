@@ -99,6 +99,9 @@ Actions are pinned to a commit. Downloaded tools are pinned to a version and a c
 | `cargo-deny` | Checks advisories, licenses and banned crates | It reads the RustSec database | Embark Studios |
 | `actions/upload-artifact`, `actions/download-artifact` | Hand each architecture's binary to the job that joins them | GitHub's artifact API is only for its actions | GitHub. See the binaries that ship |
 | `crane` | Builds and pushes images without Docker | Registry protocols and image formats | Google. Sees the registry token |
+| `nfpm` | Builds the deb and the rpm of a release | Two package formats, from one description | GoReleaser. Packs the binary that ships |
+| `createrepo_c`, `rpm` | Write the list of packages that dnf reads, and sign the rpm files | The formats are theirs | The distribution's packages |
+| `gh` | Checks who built the image a release is made from | GitHub's attestations are read with its own tool | GitHub. Sees the job's read-only token |
 | `node`, `pnpm` | Run and install the UI's build | They are the npm toolchain | OpenJS Foundation; pnpm team |
 | `rustup` and the Rust toolchain | Compile Bowerbird | They are the compiler | Rust project |
 | `zig` | Its `zig cc` builds the C parts for x86-64 on an ARM runner | A C cross compiler with musl | Zig Software Foundation, before 1.0 |

@@ -34,6 +34,9 @@
   --success: #aac7aa;
   --attention: #f4c352;
   --beam: #fff1d6;
+  --row-alt: #181818;
+  --selected: #eeeeee;
+  --selected-ink: #0a0a0a;
   --scrim: rgb(0 0 0 / 0.7);
   --display: "Inter Tight", "Helvetica Neue", Arial, sans-serif;
   --text: "Inter", "Helvetica Neue", Arial, sans-serif;
@@ -169,8 +172,82 @@ h2 {
   letter-spacing: -0.02em;
 }
 
+h3 {
+  margin: 32px 0 0;
+  font: 600 17px/1.3 var(--display);
+  letter-spacing: -0.01em;
+}
+
 p {
   margin: 16px 0 8px;
+}
+
+ul {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+h3 + pre {
+  margin-top: 12px;
+}
+
+/* The app's tabs, `.segmented` in ui/src/style.css, as radio buttons: the page has no script. */
+.tabs {
+  display: inline-flex;
+  margin: 16px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.tabs legend,
+.tabs input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.tabs label {
+  position: relative;
+  padding: 0 16px;
+  color: var(--dim);
+  font: 500 13px/32px var(--text);
+  cursor: pointer;
+}
+
+.tabs label:hover {
+  background: var(--row-alt);
+  color: var(--ink);
+}
+
+.tabs label:has(:checked) {
+  background: var(--selected);
+  color: var(--selected-ink);
+}
+
+/* Inside, so the clipped edge does not cut the ring. */
+.tabs label:has(:focus-visible) {
+  outline: 2px solid var(--beam);
+  outline-offset: -2px;
+}
+
+/* A browser that does not know :has() shows every system's steps. */
+@supports selector(:has(a)) {
+  main > section {
+    display: none;
+  }
+
+  main:has(#docker:checked) > .docker,
+  main:has(#linux:checked) > .linux,
+  main:has(#windows:checked) > .windows,
+  main:has(#macos:checked) > .macos {
+    display: block;
+  }
 }
 
 .intro {

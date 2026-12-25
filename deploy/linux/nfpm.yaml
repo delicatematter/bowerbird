@@ -1,0 +1,36 @@
+# The deb and the rpm, built by .github/packages.sh from a release's binary.
+name: bowerbird
+arch: ${ARCH}
+version: ${VERSION}
+maintainer: Bowerbird <noreply@bowerbird.sh>
+description: Manages your media library
+homepage: https://bowerbird.sh
+license: MIT
+section: video
+depends: [systemd]
+contents:
+  - src: ${BUILT}/bowerbird
+    dst: /usr/bin/bowerbird
+    expand: true
+    file_info: { mode: 0755 }
+  - src: ${BUILT}/THIRD-PARTY-NOTICES
+    dst: /usr/share/doc/bowerbird/THIRD-PARTY-NOTICES
+    expand: true
+    file_info: { mode: 0644 }
+  - src: LICENSE
+    dst: /usr/share/doc/bowerbird/copyright
+    file_info: { mode: 0644 }
+  - src: deploy/linux/bowerbird.service
+    dst: /usr/lib/systemd/system/bowerbird.service
+    file_info: { mode: 0644 }
+  - src: deploy/linux/bowerbird.sysusers
+    dst: /usr/lib/sysusers.d/bowerbird.conf
+    file_info: { mode: 0644 }
+  - src: ${PUBLIC_KEY}
+    dst: /
+    type: tree
+    expand: true
+scripts:
+  postinstall: deploy/linux/after-install.sh
+  preremove: deploy/linux/before-remove.sh
+  postremove: deploy/linux/after-remove.sh
