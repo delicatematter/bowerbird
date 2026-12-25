@@ -11,7 +11,7 @@ permissions:
   contents: read
   packages: read # the CI image; only `image` and `main` may push
 
-# A dispatch on a branch gets its own group, so main's pushes cannot replace it while it waits.
+# A dispatch on a branch runs no job, but in main's group it would replace a push that waits.
 concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: false
@@ -25,6 +25,8 @@ jobs:
   # On either architecture: the CI image cross-builds x86_64 on arm64.
   amd64:
     name: static binary (amd64)
+    # Only main publishes. Every job after the two builds needs both, so it is skipped with them.
+    if: github.ref == 'refs/heads/main'
     runs-on: catflap-linux
     timeout-minutes: 28
     container: &ci
@@ -113,6 +115,7 @@ jobs:
   # On catflap: only the arm64 CI image is sure to build arm64.
   arm64:
     name: static binary (arm64)
+    if: github.ref == 'refs/heads/main'
     runs-on: catflap
     timeout-minutes: 28
     container: *ci
