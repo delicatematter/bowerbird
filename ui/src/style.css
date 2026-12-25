@@ -3925,7 +3925,8 @@ span.nowrap,
   display: block;
   min-width: 0;
   overflow: hidden;
-  line-height: calc(var(--control-xs) - 2px);
+  padding-bottom: 2px;
+  line-height: calc(var(--control-xs) - 4px);
   text-overflow: ellipsis;
 }
 
