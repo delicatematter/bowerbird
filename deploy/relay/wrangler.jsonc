@@ -22,5 +22,9 @@
     }
   ],
   "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "Relay" }] },
-  "exports": { "Relay": { "type": "durable-object", "storage": "sqlite" } }
+  "exports": {
+    "Relay": { "type": "durable-object", "storage": "sqlite" },
+    // The container's own calls: never an edge copy.
+    "RelayStore": { "type": "worker", "cache": { "enabled": false } }
+  }
 }

@@ -6,8 +6,6 @@ export const INSTANCE = "relay";
 type Stub = { fetch(request: Request): Promise<Response> };
 export type Env = { RELAY: { getByName(name: string): Stub } };
 
-export default {
-  fetch(request: Request, env: Env): Promise<Response> {
-    return env.RELAY.getByName(INSTANCE).fetch(request);
-  },
-};
+export function forward(request: Request, env: Env): Promise<Response> {
+  return env.RELAY.getByName(INSTANCE).fetch(request);
+}

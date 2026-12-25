@@ -5,11 +5,12 @@
 
 # The container's port the Worker forwards to; the instance has no public address.
 listen = "0.0.0.0:8080"
-metrics_listen = "127.0.0.1:9090"
+# Reached by the Durable Object alone, which asks for the feed run there.
+metrics_listen = "0.0.0.0:9090"
+# The answers: the Durable Object's SQLite (worker/answers.ts). The container's own disk is lost
+# on sleep.
+store_url = "http://store.relay"
 cache_dir = "/cache"
-# The lite instance's disk is 2 GB and holds the image too. Copies are lost on sleep; the
-# edge copies in front cover them.
-cache_max_bytes = 1500000000
 max_body_bytes = 8388608
 request_timeout_secs = 30
 min_version = "0.1.0"
@@ -31,8 +32,6 @@ paths = [
   { prefix = "/tv/", query = ["append_to_response"], values = { append_to_response = ["external_ids", "alternative_titles", "keywords", "translations", "season/*"] } },
   { prefix = "/find/", query = ["external_source"], values = { external_source = ["imdb_id", "tvdb_id"] } },
 ]
-lifetime_secs = 86400
-max_stale_secs = 604800
 calls_per_second = 20.0
 burst = 20
 timeout_secs = 10
@@ -50,8 +49,6 @@ paths = [
   { prefix = "/search/remoteid/" },
   { prefix = "/series/", query = ["meta", "short", "page"], values = { meta = ["translations"], short = ["true"] } },
 ]
-lifetime_secs = 86400
-max_stale_secs = 604800
 calls_per_second = 10.0
 burst = 10
 attribution = "Metadata provided by TheTVDB."

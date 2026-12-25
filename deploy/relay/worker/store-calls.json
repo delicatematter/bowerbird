@@ -1,0 +1,34 @@
+[
+  {
+    "path": "/write",
+    "sent": "{\"key\":\"/show/tvdb/81001\",\"tags\":[\"/show/tvdb/81001\"],\"asked_at\":1000,\"expires_at\":5000,\"seasons\":[71],\"episodes\":[91,92],\"size\":4}\nbody",
+    "answer": null
+  },
+  {
+    "path": "/write",
+    "sent": "{\"key\":\"/show/imdb/tt0810010\",\"tags\":[\"/show/imdb/tt0810010\"],\"asked_at\":1000,\"expires_at\":2000,\"names\":\"/show/tvdb/81001\",\"size\":0}\n",
+    "answer": null
+  },
+  {
+    "path": "/read",
+    "sent": "{\"key\":\"/show/tvdb/81001\",\"now\":4999}",
+    "answer": "{\"key\":\"/show/tvdb/81001\",\"tags\":[\"/show/tvdb/81001\"],\"asked_at\":1000,\"expires_at\":5000,\"size\":4}\nbody"
+  },
+  {
+    "path": "/read",
+    "sent": "{\"key\":\"/show/imdb/tt0810010\",\"now\":1999}",
+    "answer": "{\"key\":\"/show/imdb/tt0810010\",\"tags\":[\"/show/imdb/tt0810010\"],\"asked_at\":1000,\"expires_at\":2000,\"names\":\"/show/tvdb/81001\",\"size\":0}\n"
+  },
+  { "path": "/read", "sent": "{\"key\":\"/show/tvdb/81001\",\"now\":5000}", "answer": null },
+  { "path": "/sweep", "sent": "{\"now\":900}", "answer": null },
+  { "path": "/reached", "sent": "{\"ran_at\":1200,\"through\":600,\"upstream\":\"tvdb\"}", "answer": null },
+  { "path": "/positions", "sent": "", "answer": "{\"tvdb\":{\"through\":600,\"ran_at\":1200}}" },
+  {
+    "path": "/drop",
+    "sent": "{\"titles\":{\"/film/tmdb/1\":1100},\"seasons\":{\"7\":1100},\"episodes\":{\"92\":1100}}",
+    "answer": null
+  },
+  { "path": "/read", "sent": "{\"key\":\"/show/tvdb/81001\",\"now\":4999}", "answer": null },
+  { "path": "/shorten", "sent": "{\"until\":1500}", "answer": null },
+  { "path": "/read", "sent": "{\"key\":\"/show/imdb/tt0810010\",\"now\":1500}", "answer": null }
+]

@@ -151,6 +151,8 @@ pub struct Alias {
 
 #[derive(Debug, Deserialize)]
 pub struct Season {
+    #[serde(default)]
+    pub id: Option<u64>,
     #[serde(rename = "type", default)]
     pub season_type: Option<SeasonType>,
 }

@@ -2,13 +2,17 @@
 //! joins the contract only when it is added here too.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
 use crate::config::{Pace, PathRule, Startup};
+use crate::metrics::Counters;
 use crate::relay::titles::{FILMS, SHOWS, paths};
+use crate::store::Position;
 use crate::upstream::Upstream;
 use bowerbird_upstream::metadata_types::build::Version;
+use bowerbird_upstream::metadata_types::date;
 
 #[derive(Serialize)]
 pub struct Document<'a> {
@@ -151,6 +155,74 @@ impl<'a> Document<'a> {
             keep_secs: config.keep_secs,
             version: bowerbird_upstream::metadata_types::build::version(),
             build: BUILD,
+        }
+    }
+}
+
+/// The document as it is served: with what a deploy and the feed runs are watched by. Totals
+/// only, nothing about a client.
+#[derive(Serialize)]
+pub struct Live<'a> {
+    #[serde(flatten)]
+    document: &'a serde_json::Value,
+    /// By upstream; one never read is absent.
+    feeds: BTreeMap<String, Feed>,
+    counts: Counts<'a>,
+}
+
+#[derive(Serialize)]
+struct Feed {
+    /// Every change before this is applied.
+    through: String,
+    ran_at: String,
+}
+
+#[derive(Serialize)]
+struct Counts<'a> {
+    /// The process started then, with every count at 0.
+    since: String,
+    upstreams: BTreeMap<&'a str, Served>,
+}
+
+#[derive(Serialize)]
+struct Served {
+    requests: u64,
+    /// Answered without an upstream call.
+    hits: u64,
+    upstream_calls: u64,
+}
+
+impl<'a> Live<'a> {
+    pub fn new(
+        document: &'a serde_json::Value,
+        started_at: u64,
+        feeds: BTreeMap<String, Position>,
+        counters: impl Iterator<Item = (&'a str, &'a Counters)>,
+    ) -> Self {
+        let time = |secs: u64| date::timestamp(i64::try_from(secs).unwrap_or(i64::MAX));
+        let count = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
+        Self {
+            document,
+            feeds: feeds
+                .into_iter()
+                .map(|(name, at)| {
+                    let (through, ran_at) = (time(at.through), time(at.ran_at));
+                    (name, Feed { through, ran_at })
+                })
+                .collect(),
+            counts: Counts {
+                since: time(started_at),
+                upstreams: counters
+                    .map(|(name, counters)| {
+                        let served = Served {
+                            requests: count(&counters.requests),
+                            hits: count(&counters.hits),
+                            upstream_calls: count(&counters.upstream_calls),
+                        };
+                        (name, served)
+                    })
+                    .collect(),
+            },
         }
     }
 }

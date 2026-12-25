@@ -3,10 +3,12 @@
 mod about;
 mod common;
 mod design;
+mod feeds;
 mod films;
 mod hosted;
 mod no_store;
 mod relay;
 mod server;
 mod shows;
+mod store;
 mod unread;

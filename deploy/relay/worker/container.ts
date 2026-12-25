@@ -1,4 +1,8 @@
 export const PORT = 8080;
+/** The relay's private listener: `POST /run`. */
+export const METRICS_PORT = 9090;
+/** `store_url` in cloudflare.toml. Not in any DNS: the container's calls to it come to the Worker. */
+export const STORE_HOST = "store.relay";
 /** Asleep after 10 idle minutes; a wake takes 1 to 3 seconds by Cloudflare's docs, 8 measured cold. */
 export const IDLE_MS = 10 * 60_000;
 /** The relay finishes answers in flight within its `request_timeout_secs` of 30 on SIGTERM. */
@@ -33,11 +37,14 @@ export class OneContainer {
   readonly #container: Container;
   readonly #kv: Kv;
   readonly #keys: Keys;
+  readonly #beforeStart: () => Promise<void>;
 
-  constructor(container: Container, kv: Kv, keys: Keys) {
+  /** `beforeStart` sets up what lasts only until the container stops. */
+  constructor(container: Container, kv: Kv, keys: Keys, beforeStart: () => Promise<void>) {
     this.#container = container;
     this.#kv = kv;
     this.#keys = keys;
+    this.#beforeStart = beforeStart;
   }
 
   /** Resolves once the container answers. Concurrent misses share one start. */
@@ -57,6 +64,7 @@ export class OneContainer {
     const newKeys = container.running && this.#kv.get(STARTED_WITH) !== keys;
     if (newImage || newKeys) await this.#drain();
     if (container.running) return;
+    await this.#beforeStart();
     container.start({ image, instance: "lite", enableInternet: true, env: { ...this.#keys } });
     this.#kv.put(STARTED_WITH, keys);
     await container.setInactivityTimeout(IDLE_MS);

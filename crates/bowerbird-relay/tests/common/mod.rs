@@ -345,13 +345,6 @@ async fn answer(state: &State, request: Request<Incoming>) -> Response<Full<Byte
     let Some(route) = route else {
         return reply(404, fixture_bytes("not-found.json").await, None, false);
     };
-    let if_none_match = parts
-        .headers
-        .get("if-none-match")
-        .and_then(|v| v.to_str().ok());
-    if route.etag.is_some() && if_none_match == route.etag.as_deref() {
-        return reply(304, Bytes::new(), route.etag, false);
-    }
     let mut body = route.body.to_vec();
     if route.echo_query {
         body.extend_from_slice(parts.uri.query().unwrap_or_default().as_bytes());
@@ -448,7 +441,6 @@ impl Drop for TempDir {
 }
 
 pub struct Options {
-    pub tmdb_lifetime_secs: u64,
     pub tmdb_rate: f64,
     pub tmdb_burst: u32,
     pub egress_soft: u64,
@@ -463,7 +455,6 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            tmdb_lifetime_secs: 3600,
             tmdb_rate: 100.0,
             tmdb_burst: 100,
             egress_soft: 1 << 60,
@@ -520,7 +511,6 @@ paths = [
   {{ prefix = "/search/movie", query = ["query", "year"], search = true }},
   {{ prefix = "/find/", query = ["external_source"], values = {{ external_source = ["imdb_id", "tvdb_id"] }} }},
 ]
-lifetime_secs = {tmdb_lifetime}
 calls_per_second = {tmdb_rate:?}
 burst = {tmdb_burst}
 attribution = "This product uses the TMDB API but is not endorsed or certified by TMDB."
@@ -537,7 +527,6 @@ paths = [
   {{ prefix = "/series/", query = ["meta", "short", "page"] }},
   {{ prefix = "/search", query = ["query", "type", "year"], search = true }},
 ]
-lifetime_secs = 86400
 calls_per_second = {tvdb_rate:?}
 attribution = "Metadata provided by TheTVDB."
 terms = "https://thetvdb.com/tos"
@@ -553,7 +542,6 @@ link = "https://thetvdb.com"
             tvdb_enabled = options.tvdb_enabled,
             cache_max_bytes = options.cache_max_bytes,
             max_body_bytes = options.max_body_bytes,
-            tmdb_lifetime = options.tmdb_lifetime_secs,
             tmdb_rate = options.tmdb_rate,
             tmdb_burst = options.tmdb_burst,
         );

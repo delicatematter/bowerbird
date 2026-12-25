@@ -36,6 +36,9 @@ pub struct Startup {
     /// Meant to stay private: `/metrics` answers only here.
     pub metrics_listen: SocketAddr,
     pub cache_dir: PathBuf,
+    /// Where answers are stored in place of `cache_dir`. Only the hosted relay sets it: the
+    /// Durable Object in front of its container.
+    pub store_url: Option<String>,
     #[serde(default = "default_cache_max_bytes")]
     pub cache_max_bytes: u64,
     #[serde(default = "default_max_body_bytes")]
@@ -116,9 +119,10 @@ pub struct UpstreamConfig {
     pub attach: Attach,
     /// A prefix matches itself and paths under it.
     pub paths: Vec<PathRule>,
-    pub lifetime_secs: u64,
-    #[serde(default = "default_max_stale_secs")]
-    pub max_stale_secs: u64,
+    /// This and the next do nothing: an answer's kind sets its lifetime. A config written for an
+    /// older relay still starts.
+    pub lifetime_secs: Option<u64>,
+    pub max_stale_secs: Option<u64>,
     pub calls_per_second: f64,
     #[serde(default = "default_burst")]
     pub burst: u32,
@@ -200,7 +204,6 @@ impl Startup {
                 return Err(StartupError::Rate(name.clone()));
             }
             for (value, key) in [
-                (upstream.lifetime_secs, "lifetime_secs"),
                 (upstream.timeout_secs, "timeout_secs"),
                 (u64::from(upstream.burst), "burst"),
             ] {
@@ -247,6 +250,7 @@ const KEYS: &[&str] = &[
     "listen",
     "metrics_listen",
     "cache_dir",
+    "store_url",
     "cache_max_bytes",
     "max_body_bytes",
     "request_timeout_secs",
@@ -318,9 +322,6 @@ fn default_failure_memory_secs() -> u64 {
 fn default_request_timeout_secs() -> u64 {
     30
 }
-fn default_max_stale_secs() -> u64 {
-    7 * 86_400
-}
 fn default_burst() -> u32 {
     10
 }
@@ -336,6 +337,13 @@ mod tests {
     fn the_example_config_parses() {
         let config = Startup::from_toml(include_str!("../relay.example.toml")).unwrap();
         assert_eq!(config.upstreams.len(), 2, "both upstreams");
+    }
+
+    #[test]
+    fn a_config_for_an_older_relay_still_starts() {
+        let upstream = "[[upstream]]\nname = \"u\"\nbase = \"https://example.org\"\nkey_file = \"/k\"\nattach = { mode = \"bearer\" }\npaths = []\ncalls_per_second = 1.0\n";
+        let older = "lifetime_secs = 86400\nmax_stale_secs = 604800\n";
+        Startup::from_toml(&with(&format!("{upstream}{older}"))).unwrap();
     }
 
     /// The hosted config is a second file only because Cloudflare mounts nothing: its path
@@ -425,7 +433,7 @@ mod tests {
 
     #[test]
     fn a_zero_that_would_stop_the_relay_is_refused() {
-        let upstream = "[[upstream]]\nname = \"u\"\nbase = \"https://example.org\"\nkey_file = \"/k\"\nattach = { mode = \"bearer\" }\npaths = []\nlifetime_secs = 1\ncalls_per_second = 1.0\n";
+        let upstream = "[[upstream]]\nname = \"u\"\nbase = \"https://example.org\"\nkey_file = \"/k\"\nattach = { mode = \"bearer\" }\npaths = []\ncalls_per_second = 1.0\n";
         for (extra, key) in [
             ("request_timeout_secs = 0", "request_timeout_secs"),
             ("max_body_bytes = 0", "max_body_bytes"),

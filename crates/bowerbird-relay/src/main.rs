@@ -12,7 +12,7 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 
 const SAVE_EVERY: Duration = Duration::from_secs(60);
-const SWEEP_EVERY: Duration = Duration::from_secs(3600);
+const RUN_EVERY: Duration = Duration::from_secs(3600);
 /// How late past its deadline an unread answer may be cut.
 const CUT_EVERY: Duration = Duration::from_secs(1);
 
@@ -71,14 +71,18 @@ async fn serve() -> anyhow::Result<()> {
         config.metrics_listen
     ));
 
-    let sweeper = relay.clone();
+    // The hosted relay sleeps between requests: the Durable Object in front of it asks for its
+    // runs (`POST /run`).
+    let runner = config.store_url.is_none().then(|| relay.clone());
     tokio::spawn(async move {
-        let mut every = tokio::time::interval(SWEEP_EVERY);
+        let mut every = tokio::time::interval(RUN_EVERY);
         loop {
             every.tick().await;
-            sweeper.sweep().await;
             // The served certificate is the one read at start, whatever the file holds now.
             warn_validity();
+            if let Some(relay) = &runner {
+                relay.run().await;
+            }
         }
     });
     let cutter = relay.clone();

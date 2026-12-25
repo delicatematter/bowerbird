@@ -14,8 +14,6 @@ pub struct Counters {
     pub requests: AtomicU64,
     pub hits: AtomicU64,
     pub misses: AtomicU64,
-    pub stale: AtomicU64,
-    pub revalidated: AtomicU64,
     pub upstream_calls: AtomicU64,
     pub bytes_out: AtomicU64,
 }
@@ -83,12 +81,10 @@ impl Metrics {
         names.sort_by_key(|(name, _)| *name);
         names.push(("none", &self.unrouted));
         type Field = fn(&Counters) -> &AtomicU64;
-        let series: [(&str, Field); 7] = [
+        let series: [(&str, Field); 5] = [
             ("relay_requests_total", |c| &c.requests),
             ("relay_cache_hits_total", |c| &c.hits),
             ("relay_cache_misses_total", |c| &c.misses),
-            ("relay_cache_stale_total", |c| &c.stale),
-            ("relay_cache_revalidated_total", |c| &c.revalidated),
             ("relay_upstream_calls_total", |c| &c.upstream_calls),
             ("relay_bytes_out_total", |c| &c.bytes_out),
         ];

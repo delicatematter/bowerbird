@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::header::{
-    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, HeaderValue,
+    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, HeaderName, HeaderValue,
     LAST_MODIFIED, RETRY_AFTER, USER_AGENT, VARY,
 };
 use hyper::http::request::Parts;
@@ -13,33 +13,44 @@ use hyper::{Method, Response, StatusCode};
 use tokio::sync::{OnceCell, Semaphore};
 
 use crate::about;
-use crate::cache::{Entry, FileCache, Meta};
 use crate::clock::{Clock, next_day_start, next_month_start};
-use crate::config::{PathRule, Startup};
+use crate::config::{PathRule, Startup, UpstreamConfig};
 use crate::encoding::{Unpack, accepts_gzip, gunzip};
 use crate::limit::{Cap, Egress, retry_after_secs};
 use crate::log::Log;
 use crate::metrics::{Metrics, add};
 use crate::names::{CacheKey, UpstreamName};
 use crate::plaintext::Plaintext;
+use crate::store::files::FileStore;
+use crate::store::object::ObjectStore;
+use crate::store::{Row, Store};
 use crate::unsent::{Handover, Unsent};
-use crate::upstream::{Budget, Conditional, FetchError, KeyError, Share, Upstream};
+use crate::upstream::{Budget, FetchError, Fetched, KeyError, Share, Upstream};
 use bowerbird_upstream::metadata_types::build::Version;
 
 pub type Body = Full<Bytes>;
 
+mod feeds;
 pub(crate) mod titles;
+
+/// Cloudflare reads it, purges by it and takes it off what a client gets.
+const CACHE_TAG: HeaderName = HeaderName::from_static("cache-tag");
 
 /// A client's own key, dropped from every query.
 const CLIENT_KEY_PARAM: &str = "api_key";
 
-/// An upstream error is kept this long, so a missing id cannot be used to hammer the upstream.
-pub const ERROR_LIFETIME: Duration = Duration::from_secs(300);
-/// Failed fetches remembered at once; past it a new one is not, and costs a call again.
+/// An upstream error or a missing title is remembered this long, so a missing id cannot be used
+/// to hammer the upstream. In memory: it is shorter than the hosted container's idle time.
+const ERROR_LIFETIME: Duration = Duration::from_secs(300);
+/// Failures remembered at once; past it a new one is not, and costs a call again.
 const MAX_FAILURES: usize = 10_000;
+/// A longer error body is not remembered, so the memory above stays small.
+const MAX_ERROR_BODY: usize = 4096;
 
-/// The longest pass-through key. The cache index holds every key in memory, and an honest
-/// one is far shorter.
+/// How long a client and an edge may keep an answer passed through. The relay stores none.
+const PASSED_LIFETIME: Duration = Duration::from_secs(86_400);
+
+/// The longest pass-through key; an honest one is far shorter.
 const MAX_KEY: usize = 1024;
 
 pub struct Deps {
@@ -65,14 +76,22 @@ pub enum StartError {
 enum How {
     Hit,
     Miss,
-    Revalidated,
-    Stale,
 }
 
 #[derive(Clone)]
 struct Answer {
-    entry: Entry,
     how: How,
+    status: u16,
+    content_type: Option<String>,
+    /// The body is stored compressed.
+    gzip: bool,
+    etag: Option<String>,
+    last_modified: Option<String>,
+    body: Bytes,
+    /// Unix seconds; `None` may not be kept by anyone.
+    keep_until: Option<u64>,
+    /// The keys of the Titles it holds, for the edge to purge it by.
+    tags: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -86,6 +105,21 @@ pub(crate) struct Refused {
     status: StatusCode,
     reason: &'static str,
     retry_after: Option<u64>,
+}
+
+/// A failed call, and how long it is answered from memory.
+struct Failed {
+    refusal: Refused,
+    remember: Duration,
+}
+
+impl From<Refused> for Failed {
+    fn from(refusal: Refused) -> Self {
+        Self {
+            refusal,
+            remember: Duration::ZERO,
+        }
+    }
 }
 
 type Flight = Arc<OnceCell<Outcome>>;
@@ -141,23 +175,25 @@ impl Drop for Seat<'_> {
 
 pub struct Handler {
     upstreams: HashMap<UpstreamName, Upstream>,
-    cache: FileCache,
+    store: Box<dyn Store>,
     egress: Egress,
     egress_soft: Option<u64>,
     egress_hard: Option<u64>,
     egress_daily_soft: Option<u64>,
     flights: Flights,
-    /// An outside id's key, the ask by the upstream's own id, and when it is forgotten.
-    ids: Mutex<HashMap<CacheKey, (titles::Ask, Duration)>>,
-    /// Failed fetches by key, with when they are forgotten.
-    failures: Mutex<HashMap<CacheKey, (Refused, Duration)>>,
+    /// What failed or was not there, by key, with when it is forgotten.
+    failures: Mutex<HashMap<CacheKey, (Outcome, Duration)>>,
+    unfinished: titles::Unfinished,
+    /// Held by a feed run.
+    running: tokio::sync::Mutex<()>,
     failure_memory: Duration,
     metrics: Metrics,
     deps: Deps,
     request_timeout: Duration,
     unsent: Arc<Unsent>,
     max_body: u64,
-    about: Bytes,
+    about: serde_json::Value,
+    started_at: u64,
     min_version: Version,
 }
 
@@ -190,10 +226,17 @@ impl Handler {
             .await?;
             upstreams.insert(name, built);
         }
-        let entries = config.cache_dir.join("entries");
-        let cache = FileCache::open(entries, config.cache_max_bytes)
+        tokio::fs::create_dir_all(&config.cache_dir)
             .await
             .map_err(StartError::Cache)?;
+        let store: Box<dyn Store> = match &config.store_url {
+            Some(url) => Box::new(ObjectStore::new(url, client)),
+            None => Box::new(
+                FileStore::open(&config.cache_dir, config.cache_max_bytes)
+                    .await
+                    .map_err(StartError::Cache)?,
+            ),
+        };
         let (egress, damaged) = Egress::open(config.cache_dir.join("egress.json"))
             .await
             .map_err(StartError::Cache)?;
@@ -201,27 +244,32 @@ impl Handler {
             deps.log
                 .line("egress.json is damaged: the month's egress counts from zero");
         }
-        let relay = Self {
+        let ignored = |u: &UpstreamConfig| u.lifetime_secs.is_some() || u.max_stale_secs.is_some();
+        if config.upstreams.iter().any(ignored) {
+            deps.log
+                .line("config: lifetime_secs and max_stale_secs do nothing now, remove them");
+        }
+        Ok(Self {
             metrics: Metrics::new(upstreams.keys().cloned()),
             about: about(config, &upstreams),
+            started_at: now.as_secs(),
             min_version: config.min_version,
             upstreams,
-            cache,
+            store,
             egress,
             egress_soft: config.monthly_egress_soft_bytes,
             egress_hard: config.monthly_egress_hard_bytes,
             egress_daily_soft: config.daily_egress_soft_bytes,
             flights: Flights::default(),
             failures: Mutex::new(HashMap::new()),
-            ids: Mutex::new(HashMap::new()),
+            unfinished: titles::Unfinished::default(),
+            running: tokio::sync::Mutex::new(()),
             failure_memory: Duration::from_secs(config.failure_memory_secs),
             deps,
             request_timeout: Duration::from_secs(config.request_timeout_secs),
             unsent: Unsent::new(config.max_body_bytes),
             max_body: config.max_body_bytes,
-        };
-        relay.sweep().await;
-        Ok(relay)
+        })
     }
 
     pub fn request_timeout(&self) -> Duration {
@@ -232,7 +280,7 @@ impl Handler {
         let (month, day) = self.egress.bytes(self.deps.clock.now());
         let cap = self.cap().map(|(cap, _)| cap);
         self.metrics
-            .render(self.cache.bytes(), month, day, cap, self.unsent.bytes())
+            .render(self.store.bytes(), month, day, cap, self.unsent.bytes())
     }
 
     /// Keeps the month's egress across a restart. Called every minute and at shutdown.
@@ -281,22 +329,6 @@ impl Handler {
         }
     }
 
-    /// Deletes every entry past its upstream's hard limit, so the terms hold on disk too.
-    pub async fn sweep(&self) -> usize {
-        let now = self.deps.clock.now().as_secs();
-        self.cache
-            .sweep(|meta| {
-                self.upstream_of(meta)
-                    .is_some_and(|up| now < hard_until(meta, up))
-            })
-            .await
-    }
-
-    fn upstream_of(&self, meta: &Meta) -> Option<&Upstream> {
-        let name = UpstreamName::parse(meta.key.split(' ').next()?)?;
-        self.upstreams.get(&name)
-    }
-
     pub async fn handle(&self, parts: Parts) -> Response<Body> {
         let version = parts
             .headers
@@ -312,7 +344,7 @@ impl Handler {
             self.metrics.count_version(version);
         }
         if parts.uri.path() == "/about" {
-            let mut response = json(StatusCode::OK, self.about.clone());
+            let mut response = json(StatusCode::OK, self.about_now().await);
             // No edge copy: each install's fetch reaches the hosted relay's Worker, which counts
             // installs by it.
             (response.headers_mut()).insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -368,17 +400,10 @@ impl Handler {
             return self.refuse(label, refused(StatusCode::URI_TOO_LONG, "too_long", None));
         }
 
-        let outcome = match self.fresh(&key, upstream).await {
-            Some(entry) => Outcome::Answer(Answer {
-                entry,
-                how: How::Hit,
-            }),
-            None => {
-                self.flights
-                    .share(&key, || self.fill(&key, upstream, sub, &query))
-                    .await
-            }
-        };
+        let outcome = self
+            .flights
+            .share(&key, || self.fill(&key, upstream, sub, &query))
+            .await;
         self.deliver(&parts, label, outcome).await
     }
 
@@ -420,8 +445,6 @@ impl Handler {
                 let field = match answer.how {
                     How::Hit => &counters.hits,
                     How::Miss => &counters.misses,
-                    How::Revalidated => &counters.revalidated,
-                    How::Stale => &counters.stale,
                 };
                 add(field, 1);
                 let gzip = accepts_gzip(
@@ -456,213 +479,172 @@ impl Handler {
             .filter(|up| up.enabled)
     }
 
-    async fn fresh(&self, key: &CacheKey, upstream: &Upstream) -> Option<Entry> {
-        let now = self.deps.clock.now().as_secs();
-        let meta = self.cache.meta(key, now)?;
-        if now >= meta.fresh_until.min(hard_until(&meta, upstream)) {
-            return None;
-        }
-        self.cache.read(key).await
-    }
-
-    async fn stale(&self, key: &CacheKey, upstream: &Upstream) -> Option<Entry> {
-        let now = self.deps.clock.now().as_secs();
-        let meta = self.cache.meta(key, now)?;
-        if now >= hard_until(&meta, upstream) {
-            return None;
-        }
-        self.cache.read(key).await
-    }
-
+    /// An answer passed through, which is not stored: each miss at the edge is a call.
     async fn fill(&self, key: &CacheKey, upstream: &Upstream, sub: &str, query: &str) -> Outcome {
-        // A flight that just ended may have stored it between our miss and this flight.
-        if let Some(entry) = self.fresh(key, upstream).await {
-            return answer(entry, How::Hit);
-        }
-        // Any `stale` entry can be revalidated; only `fallback` may be served in place of an answer.
-        let stale = self.stale(key, upstream).await;
         let now = self.deps.clock.now();
-        let fallback = stale.clone().filter(|e| {
-            now.as_secs()
-                < e.meta
-                    .fresh_until
-                    .saturating_add(upstream.max_stale.as_secs())
-        });
-        if let Some(refusal) = self.remembered(key, now) {
-            return fallback.map_or(Outcome::Refused(refusal), |entry| answer(entry, How::Stale));
+        if let Some(outcome) = self.remembered(key, now) {
+            return outcome;
         }
-        // Cache only: past a soft cap, or with the upstream budget spent.
-        let cache_only = if let Some((_, wait)) = self.cap() {
-            Some(("egress_soft_cap", Some(wait)))
-        } else {
-            let search = upstream.rule(sub).is_some_and(|rule| rule.search);
-            upstream
-                .admit(search.then_some(Share::Search), now)
-                .err()
-                .map(|(budget, wait)| {
-                    let reason = match budget {
-                        Budget::Search => "search_budget",
-                        Budget::All => "upstream_budget",
-                    };
-                    (reason, Some(wait))
-                })
+        if let Some((_, wait)) = self.cap() {
+            let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+            return Outcome::Refused(refused(unavailable, "egress_soft_cap", Some(wait)));
+        }
+        let search = upstream.rule(sub).is_some_and(|rule| rule.search);
+        if let Err(spent) = upstream.admit(search.then_some(Share::Search), now) {
+            return Outcome::Refused(over_budget(spent));
+        }
+        let fetched = match self.ask(upstream, sub, query).await {
+            Ok((fetched, _)) => fetched,
+            Err(failed) => return self.fail(key, failed),
         };
-        if let Some((reason, wait)) = cache_only {
-            return fallback.map_or_else(
-                || Outcome::Refused(refused(StatusCode::SERVICE_UNAVAILABLE, reason, wait)),
-                |entry| answer(entry, How::Stale),
-            );
+        let ok = (200..300).contains(&fetched.status);
+        let mut answer = Answer {
+            how: How::Miss,
+            status: fetched.status,
+            content_type: fetched.content_type,
+            gzip: fetched.content_encoding.is_some(),
+            etag: fetched.etag,
+            last_modified: fetched.last_modified,
+            body: fetched.body,
+            keep_until: ok.then(|| (now + PASSED_LIFETIME).as_secs()),
+            tags: titles::passed_tag(upstream.name.as_str(), sub)
+                .into_iter()
+                .collect(),
+        };
+        if !ok && answer.body.len() <= MAX_ERROR_BODY {
+            answer.how = How::Hit;
+            self.remember(key, Outcome::Answer(answer.clone()), ERROR_LIFETIME);
+            answer.how = How::Miss;
         }
-        let conditional = stale
-            .as_ref()
-            .filter(|e| (200..300).contains(&e.meta.status))
-            .map(|e| Conditional {
-                etag: e.meta.etag.clone(),
-                last_modified: e.meta.last_modified.clone(),
-            })
-            .unwrap_or_default();
+        Outcome::Answer(answer)
+    }
+
+    /// One call to `upstream`, under a budget already taken: what it answered and the body
+    /// unpacked. An answer that is damaged, too large or holds a key is refused.
+    async fn ask(
+        &self,
+        upstream: &Upstream,
+        path: &str,
+        query: &str,
+    ) -> Result<(Fetched, Bytes), Failed> {
+        let now = self.deps.clock.now();
         let counters = self.metrics.of(Some(&upstream.name));
         let on_call = || add(&counters.upstream_calls, 1);
         let on_bytes = |bytes| self.egress.add(bytes, self.deps.clock.now());
+        let refuse = |status, reason, remember, why: &str| {
+            let name = &upstream.name;
+            self.deps.log.line(&format!("upstream {name}: {why}"));
+            Failed {
+                refusal: refused(status, reason, None),
+                remember,
+            }
+        };
         let fetched = upstream
-            .fetch(sub, query, &conditional, now, &on_call, &on_bytes)
-            .await;
-        let secs = now.as_secs();
-        let fetched = match fetched {
-            Ok(fetched) => fetched,
-            Err(e) => {
-                self.deps
-                    .log
-                    .line(&format!("upstream {}: {e}", upstream.name));
+            .fetch(path, query, now, &on_call, &on_bytes)
+            .await
+            .map_err(|e| {
                 let (status, reason) = match e {
                     FetchError::Timeout => (StatusCode::GATEWAY_TIMEOUT, "upstream_timeout"),
                     FetchError::TooLarge(_) => (StatusCode::BAD_GATEWAY, "too_large"),
                     _ => (StatusCode::BAD_GATEWAY, "upstream_error"),
                 };
-                let refusal = refused(status, reason, None);
                 // Each would fail the same way again at once, at the cost of a call and bytes.
-                if matches!(
-                    e,
-                    FetchError::Timeout | FetchError::TooLarge(_) | FetchError::Unreachable(_)
-                ) {
-                    self.remember(key, &refusal, now);
-                }
-                if let Some(entry) = fallback {
-                    return answer(entry, How::Stale);
-                }
-                return Outcome::Refused(refusal);
-            }
-        };
-        if fetched.status == 304 {
-            let Some(mut entry) = stale else {
-                return Outcome::Refused(refused(StatusCode::BAD_GATEWAY, "upstream_error", None));
-            };
-            entry.meta.stored_at = secs;
-            entry.meta.fresh_until = secs + upstream.lifetime().as_secs();
-            self.store_entry(&entry).await;
-            return answer(entry, How::Revalidated);
-        }
+                let remember = match e {
+                    FetchError::Timeout | FetchError::TooLarge(_) | FetchError::Unreachable(_) => {
+                        self.failure_memory
+                    }
+                    _ => Duration::ZERO,
+                };
+                refuse(status, reason, remember, &e.to_string())
+            })?;
         let plain = match fetched.content_encoding {
             Some(_) => gunzip(fetched.body.clone(), self.max_body).await,
             None => Ok(fetched.body.clone()),
         };
-        let plain = match plain {
-            Ok(plain) => plain,
-            Err(e) => {
-                let reason = match e {
-                    Unpack::Damaged => "upstream_error",
-                    Unpack::TooLarge => "too_large",
-                };
-                let refusal = refused(StatusCode::BAD_GATEWAY, reason, None);
-                if matches!(e, Unpack::TooLarge) {
-                    self.remember(key, &refusal, now);
-                }
-                self.deps.log.line(&format!(
-                    "upstream {}: a gzip answer was refused: {reason}",
-                    upstream.name
-                ));
-                return Outcome::Refused(refusal);
-            }
-        };
-        let secrets = upstream.secrets().await;
-        if secrets.iter().any(|s| holds(&plain, s)) {
-            self.deps.log.line(&format!(
-                "upstream {}: an answer carried the key and was refused",
-                upstream.name
+        let plain = plain.map_err(|e| {
+            let reason = match e {
+                Unpack::Damaged => "upstream_error",
+                Unpack::TooLarge => "too_large",
+            };
+            let why = format!("a gzip answer was refused: {reason}");
+            let remember = match e {
+                Unpack::Damaged => Duration::ZERO,
+                Unpack::TooLarge => self.failure_memory,
+            };
+            refuse(StatusCode::BAD_GATEWAY, reason, remember, &why)
+        })?;
+        if upstream.secrets().await.iter().any(|s| holds(&plain, s)) {
+            let why = "an answer carried the key and was refused";
+            return Err(refuse(
+                StatusCode::BAD_GATEWAY,
+                "key_in_answer",
+                Duration::ZERO,
+                why,
             ));
-            return Outcome::Refused(refused(StatusCode::BAD_GATEWAY, "key_in_answer", None));
         }
-        let ok = (200..300).contains(&fetched.status);
-        if (fetched.status == 429 || fetched.status >= 500)
-            && let Some(entry) = fallback
-        {
-            return answer(entry, How::Stale);
-        }
-        let lifetime = if ok {
-            upstream.lifetime()
-        } else {
-            ERROR_LIFETIME.min(upstream.lifetime())
-        };
-        let entry = Entry {
-            meta: Meta {
-                key: key.as_str().to_owned(),
-                status: fetched.status,
-                content_type: fetched.content_type,
-                content_encoding: fetched.content_encoding,
-                etag: fetched.etag,
-                last_modified: fetched.last_modified,
-                stored_at: secs,
-                fresh_until: secs + lifetime.as_secs(),
-                size: u64::try_from(fetched.body.len()).unwrap_or(u64::MAX),
-            },
-            body: fetched.body,
-        };
-        self.store_entry(&entry).await;
-        answer(entry, How::Miss)
+        Ok((fetched, plain))
     }
 
-    fn remembered(&self, key: &CacheKey, now: Duration) -> Option<Refused> {
+    fn fail(&self, key: &CacheKey, failed: Failed) -> Outcome {
+        let outcome = Outcome::Refused(failed.refusal);
+        self.remember(key, outcome.clone(), failed.remember);
+        outcome
+    }
+
+    fn remembered(&self, key: &CacheKey, now: Duration) -> Option<Outcome> {
         let failures = self.failures.lock().unwrap_or_else(|p| p.into_inner());
         failures
             .get(key)
             .filter(|(_, until)| now < *until)
-            .map(|(refusal, _)| refusal.clone())
+            .map(|(outcome, _)| outcome.clone())
     }
 
-    fn remember(&self, key: &CacheKey, refusal: &Refused, now: Duration) {
-        if self.failure_memory.is_zero() {
+    fn remember(&self, key: &CacheKey, outcome: Outcome, lifetime: Duration) {
+        if lifetime.is_zero() {
             return;
         }
+        let now = self.deps.clock.now();
         let mut failures = self.failures.lock().unwrap_or_else(|p| p.into_inner());
         // Random ids that all fail could otherwise grow it without bound.
         if failures.len() >= MAX_FAILURES {
             failures.retain(|_, (_, until)| now < *until);
         }
         if failures.len() < MAX_FAILURES {
-            failures.insert(key.clone(), (refusal.clone(), now + self.failure_memory));
+            failures.insert(key.clone(), (outcome, now + lifetime));
         }
     }
 
-    async fn store_entry(&self, entry: &Entry) {
-        if let Err(e) = self.cache.put(entry).await {
-            self.deps
-                .log
-                .line(&format!("cannot write a cache entry: {e}"));
+    /// `None` too when the store does not answer: the upstream budgets still bound the calls.
+    async fn read_row(&self, key: &CacheKey) -> Option<Row> {
+        let now = self.deps.clock.now().as_secs();
+        match self.store.read(key.as_str(), now).await {
+            Ok(row) => row,
+            Err(e) => {
+                self.deps.log.line(&format!("cannot read a row: {e}"));
+                None
+            }
+        }
+    }
+
+    /// Until when an answer made of `row` may be kept: `None` when the row could not be stored,
+    /// since a change feed then finds nothing to purge.
+    async fn write_row(&self, row: Row) -> Option<u64> {
+        let until = row.head.expires_at;
+        match self.store.write(row).await {
+            Ok(()) => Some(until),
+            Err(e) => {
+                self.deps.log.line(&format!("cannot write a row: {e}"));
+                None
+            }
         }
     }
 
     /// The answer and the body bytes it sends. Gzip goes out as stored to a client that takes it.
     async fn respond(&self, answer: Answer, takes_gzip: bool) -> (Response<Body>, u64) {
-        let meta = &answer.entry.meta;
         let now = self.deps.clock.now().as_secs();
-        let max_age = match answer.how {
-            How::Stale => 0,
-            _ => meta.fresh_until.saturating_sub(now),
-        };
-        let stored_gzip = meta.content_encoding.is_some();
-        let body = if stored_gzip && !takes_gzip {
-            // Checked when it was stored; a failure here means the file changed under us.
-            match gunzip(answer.entry.body.clone(), self.max_body).await {
+        let body = if answer.gzip && !takes_gzip {
+            // Checked when it was stored; a failure here means the row changed under us.
+            match gunzip(answer.body, self.max_body).await {
                 Ok(plain) => plain,
                 Err(_) => {
                     let refusal = refused(StatusCode::BAD_GATEWAY, "too_large", None);
@@ -670,38 +652,36 @@ impl Handler {
                 }
             }
         } else {
-            answer.entry.body.clone()
+            answer.body
         };
         let sent = u64::try_from(body.len()).unwrap_or(u64::MAX);
         let mut response = Response::new(Full::new(body));
         *response.status_mut() =
-            StatusCode::from_u16(meta.status).unwrap_or(StatusCode::BAD_GATEWAY);
+            StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY);
         let headers = response.headers_mut();
-        if let Some(value) = meta
-            .content_type
-            .as_deref()
-            .and_then(|ct| HeaderValue::from_str(ct).ok())
-        {
-            headers.insert(CONTENT_TYPE, value);
-        }
-        if stored_gzip && takes_gzip {
+        if answer.gzip && takes_gzip {
             headers.insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
         }
-        for (name, value) in [(ETAG, &meta.etag), (LAST_MODIFIED, &meta.last_modified)] {
-            if let Some(value) = value.as_deref().and_then(|v| HeaderValue::from_str(v).ok()) {
+        // No answer is particular to a client, so an edge may share it. It may not serve one
+        // past its end, not even while the relay is down.
+        let cache_control = match answer.keep_until {
+            Some(until) if answer.status < 400 => format!(
+                "public, max-age={}, must-revalidate",
+                until.saturating_sub(now)
+            ),
+            _ => "no-store".to_owned(),
+        };
+        let tags = (!answer.tags.is_empty()).then(|| answer.tags.join(","));
+        for (name, value) in [
+            (CONTENT_TYPE, answer.content_type),
+            (ETAG, answer.etag),
+            (LAST_MODIFIED, answer.last_modified),
+            (CACHE_CONTROL, Some(cache_control)),
+            (CACHE_TAG, tags),
+        ] {
+            if let Some(value) = value.and_then(|v| HeaderValue::from_str(&v).ok()) {
                 headers.insert(name, value);
             }
-        }
-        let cache_control = if meta.status >= 400 {
-            "no-store".to_owned()
-        } else if titles::is_own(&meta.key) {
-            // No answer is particular to a client, so an edge may share it.
-            format!("public, max-age={max_age}")
-        } else {
-            format!("max-age={max_age}")
-        };
-        if let Ok(value) = HeaderValue::from_str(&cache_control) {
-            headers.insert(CACHE_CONTROL, value);
         }
         // An edge keys on the path alone: without the version, a client below `min_version`
         // would get the copy a newer one was sent instead of its 426.
@@ -724,10 +704,25 @@ impl Handler {
         }
         response
     }
+
+    async fn about_now(&self) -> Bytes {
+        let feeds = self.store.positions().await.unwrap_or_else(|e| {
+            self.deps.log.line(&format!("cannot read the feeds: {e}"));
+            BTreeMap::new()
+        });
+        let enabled = self.upstreams.values().filter(|u| u.enabled);
+        let counted = enabled.map(|u| (u.name.as_str(), self.metrics.of(Some(&u.name))));
+        let live = about::Live::new(&self.about, self.started_at, feeds, counted);
+        Bytes::from(serde_json::to_vec(&live).unwrap_or_default())
+    }
 }
 
-fn answer(entry: Entry, how: How) -> Outcome {
-    Outcome::Answer(Answer { entry, how })
+fn over_budget((budget, wait): (Budget, Duration)) -> Refused {
+    let reason = match budget {
+        Budget::Search => "search_budget",
+        Budget::All => "upstream_budget",
+    };
+    refused(StatusCode::SERVICE_UNAVAILABLE, reason, Some(wait))
 }
 
 fn refused(status: StatusCode, reason: &'static str, wait: Option<Duration>) -> Refused {
@@ -736,10 +731,6 @@ fn refused(status: StatusCode, reason: &'static str, wait: Option<Duration>) -> 
         reason,
         retry_after: wait.map(retry_after_secs),
     }
-}
-
-fn hard_until(meta: &Meta, upstream: &Upstream) -> u64 {
-    meta.stored_at.saturating_add(upstream.hard_max.as_secs())
 }
 
 fn holds(body: &[u8], secret: &Plaintext) -> bool {
@@ -836,10 +827,10 @@ fn encode(bytes: &[u8]) -> String {
     out
 }
 
-fn about(config: &Startup, upstreams: &HashMap<UpstreamName, Upstream>) -> Bytes {
+fn about(config: &Startup, upstreams: &HashMap<UpstreamName, Upstream>) -> serde_json::Value {
     let document = about::Document::new(config, upstreams.values());
     // Strings and numbers only: it cannot fail to serialize.
-    Bytes::from(serde_json::to_vec(&document).unwrap_or_default())
+    serde_json::to_value(&document).unwrap_or_default()
 }
 
 pub fn text(status: StatusCode, body: &'static str) -> Response<Body> {
@@ -950,7 +941,7 @@ mod tests {
     #[tokio::test]
     async fn a_flight_its_last_caller_leaves_is_forgotten() {
         let flights = Flights::default();
-        let key = CacheKey::from_stored("tmdb /movie/1 ".to_owned());
+        let key = CacheKey::own("/film/tmdb/1".to_owned());
         let mut first = Box::pin(flights.share(&key, std::future::pending));
         let mut second = Box::pin(flights.share(&key, || async { landed() }));
         assert!(

@@ -4,21 +4,13 @@ use std::time::Duration;
 
 use hyper::body::Bytes;
 use reqwest::header::{
-    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, ETAG,
-    IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED,
+    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, ETAG, LAST_MODIFIED,
 };
 
 use crate::config::{Attach, PathRule, UpstreamConfig};
 use crate::limit::RateLimit;
 use crate::names::UpstreamName;
 use crate::plaintext::Plaintext;
-
-/// TMDB API Terms of Use (2023-10-20), section 1.C: no one may "Cache, for longer than
-/// 6 months, any information obtained through or from TMDB". 180 days stays under it.
-pub const TMDB_MAX_LIFETIME: Duration = Duration::from_secs(180 * 86_400);
-
-/// The hard limit for an upstream whose terms state none.
-pub const DEFAULT_MAX_LIFETIME: Duration = Duration::from_secs(365 * 86_400);
 
 #[derive(Debug, thiserror::Error)]
 pub enum KeyError {
@@ -48,12 +40,6 @@ pub enum FetchError {
     Login(u16),
     #[error("sign-in answer had no token")]
     LoginAnswer,
-}
-
-#[derive(Debug, Default, Clone)]
-pub struct Conditional {
-    pub etag: Option<String>,
-    pub last_modified: Option<String>,
 }
 
 pub struct Fetched {
@@ -122,14 +108,10 @@ pub struct Upstream {
     pub name: UpstreamName,
     pub enabled: bool,
     pub about: About,
-    pub hard_max: Duration,
-    /// How long past its lifetime an answer may stand in when the upstream cannot be asked.
-    pub max_stale: Duration,
     base: String,
     key: Plaintext,
     attach: KeyAttach,
     paths: Vec<PathRule>,
-    lifetime: Duration,
     bucket: Mutex<RateLimit>,
     searches: Mutex<RateLimit>,
     builds: Mutex<RateLimit>,
@@ -165,11 +147,6 @@ impl Upstream {
                 },
             },
         };
-        let hard_max = if is_tmdb(&name, &config.base) {
-            TMDB_MAX_LIFETIME
-        } else {
-            DEFAULT_MAX_LIFETIME
-        };
         Ok(Self {
             enabled: config.enabled,
             about: About {
@@ -177,13 +154,10 @@ impl Upstream {
                 terms: config.terms.clone(),
                 link: config.link.clone(),
             },
-            hard_max,
-            max_stale: Duration::from_secs(config.max_stale_secs),
             base: config.base.trim_end_matches('/').to_owned(),
             key,
             attach,
             paths: config.paths.clone(),
-            lifetime: Duration::from_secs(config.lifetime_secs),
             bucket: Mutex::new(RateLimit::new(config.calls_per_second, config.burst, now)),
             searches: Mutex::new(RateLimit::new(
                 config.calls_per_second * SEARCH_SHARE,
@@ -234,10 +208,6 @@ impl Upstream {
             KeyAttach::Login { path, .. } => Some(path),
             _ => None,
         }
-    }
-
-    pub fn lifetime(&self) -> Duration {
-        self.lifetime.min(self.hard_max)
     }
 
     /// One call from the upstream budget, or which budget is spent and how long until it is
@@ -291,20 +261,17 @@ impl Upstream {
         &self,
         path: &str,
         query: &str,
-        conditional: &Conditional,
         now: Duration,
         on_call: &(dyn Fn() + Sync),
         on_bytes: &(dyn Fn(u64) + Sync),
     ) -> Result<Fetched, FetchError> {
         let KeyAttach::Login { .. } = &self.attach else {
             on_call();
-            return self.send(path, query, conditional, None, on_bytes).await;
+            return self.send(path, query, None, on_bytes).await;
         };
         let token = self.token(now, on_call, on_bytes).await?;
         on_call();
-        let fetched = self
-            .send(path, query, conditional, Some(&token), on_bytes)
-            .await?;
+        let fetched = self.send(path, query, Some(&token), on_bytes).await?;
         if fetched.status != 401 {
             return Ok(fetched);
         }
@@ -317,8 +284,7 @@ impl Upstream {
         }
         let token = self.token(now, on_call, on_bytes).await?;
         on_call();
-        self.send(path, query, conditional, Some(&token), on_bytes)
-            .await
+        self.send(path, query, Some(&token), on_bytes).await
     }
 
     async fn token(
@@ -414,7 +380,6 @@ impl Upstream {
         &self,
         path: &str,
         query: &str,
-        conditional: &Conditional,
         token: Option<&Plaintext>,
         on_bytes: &(dyn Fn(u64) + Sync),
     ) -> Result<Fetched, FetchError> {
@@ -436,15 +401,9 @@ impl Upstream {
         if let Some(bearer) = bearer {
             request = request.header(AUTHORIZATION, format!("Bearer {bearer}"));
         }
-        if let Some(etag) = &conditional.etag {
-            request = request.header(IF_NONE_MATCH, etag);
-        }
-        if let Some(modified) = &conditional.last_modified {
-            request = request.header(IF_MODIFIED_SINCE, modified);
-        }
         let response = request.send().await.map_err(fetch_error)?;
         let status = response.status();
-        if status.is_redirection() && status.as_u16() != 304 {
+        if status.is_redirection() {
             return Err(FetchError::Redirect);
         }
         let header = |name| {
@@ -482,17 +441,6 @@ impl Upstream {
 fn under(path: &str, prefix: &str) -> bool {
     path.strip_prefix(prefix)
         .is_some_and(|rest| rest.is_empty() || prefix.ends_with('/') || rest.starts_with('/'))
-}
-
-fn is_tmdb(name: &UpstreamName, base: &str) -> bool {
-    let host = base
-        .split_once("://")
-        .map_or(base, |(_, rest)| rest)
-        .split(['/', ':'])
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    name.as_str() == "tmdb" || host == "themoviedb.org" || host.ends_with(".themoviedb.org")
 }
 
 fn len(bytes: &[u8]) -> u64 {
@@ -553,17 +501,5 @@ mod tests {
         assert!(!under("/finder", "/find"), "a longer word");
         assert!(under("/movie/1", "/movie/"), "slash prefix");
         assert!(!under("/movies", "/movie/"), "not under a slash prefix");
-    }
-
-    #[test]
-    fn tmdb_is_known_by_name_or_host() {
-        let other = UpstreamName::parse("films").unwrap();
-        let tmdb = UpstreamName::parse("tmdb").unwrap();
-        assert!(is_tmdb(&tmdb, "http://127.0.0.1:1/3"), "by name");
-        assert!(
-            is_tmdb(&other, "https://api.themoviedb.org/3"),
-            "by host under another name"
-        );
-        assert!(!is_tmdb(&other, "https://example.org/3"), "neither");
     }
 }

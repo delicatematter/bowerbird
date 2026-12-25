@@ -60,7 +60,10 @@ async fn a_show_by_tvdb_id_is_the_mapping_as_json() {
         "the mapping"
     );
     assert_eq!(plain.header("content-type"), Some("application/json"));
-    assert_eq!(plain.header("cache-control"), Some("public, max-age=86400"));
+    assert_eq!(
+        plain.header("cache-control"),
+        Some("public, max-age=15552000, must-revalidate")
+    );
     assert_eq!(
         zipped.header("content-encoding"),
         Some("gzip"),
@@ -256,7 +259,7 @@ async fn a_show_by_any_id_is_kept_once() {
         .unwrap()
         .filter(|item| {
             let body = std::fs::read(item.as_ref().unwrap().path()).unwrap();
-            body.windows(7).any(|w| w == b"@/show/")
+            body.starts_with(br#"{"key":"/show/tvdb/"#)
         })
         .count();
     assert_eq!(shows, 1, "no copies");

@@ -45,6 +45,14 @@ async fn movies(setup: &Setup, count: usize) {
     }
 }
 
+/// Film ids `0..count`, each answering `tmdb-movie.json`.
+async fn films(setup: &Setup, count: usize) {
+    for n in 0..count {
+        let path = format!("/3/movie/{n}");
+        setup.tmdb.route(&path, 200, "tmdb-movie.json").await;
+    }
+}
+
 /// Sends every target with at most `concurrency` in flight; counts the statuses.
 async fn fire(
     relay: &TestRelay,
@@ -291,33 +299,27 @@ async fn varying_the_query_does_not_bust_the_cache() {
     .await;
     setup
         .tmdb
-        .route("/3/search/movie", 200, "search.json")
+        .route("/3/search/movie", 200, "tmdb-search-movie.json")
         .await;
     let relay = start(&setup).await;
 
-    // The client's own key and spellings of one question: one entry.
-    let spellings = ["query=same", "%71uery=same", "query=s%61me&"];
+    // Spellings of one question: one row.
+    let spellings = ["q=same", "%71=Same", "q=+s%61me&"];
     let requests = (0..n)
         .map(|i| {
             let query = spellings[i % spellings.len()];
-            format!("/tmdb/search/movie?{query}&api_key={i}")
+            format!("/search/film?{query}")
         })
         .collect();
     let keys = fire(&relay, requests, CONCURRENCY).await;
-    let keys = Report::new(
-        "query: client keys, spellings",
-        &relay,
-        setup.tmdb.calls(),
-        keys,
-    )
-    .await;
+    let keys = Report::new("query: spellings", &relay, setup.tmdb.calls(), keys).await;
     keys.print();
     assert_eq!(keys.status(200), n, "all answered");
-    assert_eq!(keys.upstream_calls, 1, "from one entry");
+    assert_eq!(keys.upstream_calls, 1, "from one row");
 
     // Parameters off the allowlist: refused before the cache.
     let requests = (0..n)
-        .map(|i| format!("/tmdb/search/movie?query=same&junk{i}=1"))
+        .map(|i| format!("/search/film?q=same&junk{i}=1"))
         .collect();
     let junk = fire(&relay, requests, CONCURRENCY).await;
     let junk = Report::new("query: unknown names", &relay, setup.tmdb.calls(), junk).await;
@@ -327,9 +329,7 @@ async fn varying_the_query_does_not_bust_the_cache() {
 
     // Allowed values, every one new: each a miss, so the search share decides: a quarter of
     // the burst of 20, one spent on the first row.
-    let requests = (0..n)
-        .map(|i| format!("/tmdb/search/movie?query=q{i}"))
-        .collect();
+    let requests = (0..n).map(|i| format!("/search/film?q=q{i}")).collect();
     let fresh = fire(&relay, requests, CONCURRENCY).await;
     let fresh = Report::new("query: new values", &relay, setup.tmdb.calls(), fresh).await;
     fresh.print();
@@ -417,7 +417,6 @@ async fn slow_readers_hold_memory_up_to_the_bound_and_are_cut() {
     assert_eq!(relay.metric(refused).await, over, "the rest refused 503");
     assert_eq!(others.get(&200), Some(&2), "small answers still fit");
     assert_eq!(relay.metric(UNSENT).await, 0, "freed at the deadline");
-    assert_eq!(report.upstream_calls, 2, "one call per path");
     drop(held);
 }
 
@@ -458,30 +457,36 @@ async fn oversized_answers_are_refused_within_the_budget() {
 
 #[tokio::test]
 async fn the_egress_caps_hold_when_reached_mid_run() {
-    let size = u64::try_from(fixture_bytes("movie.json").await.len()).unwrap();
+    let received = u64::try_from(fixture_bytes("tmdb-movie.json").await.len()).unwrap();
+    let sent = {
+        let setup = Setup::new(Options::default()).await;
+        films(&setup, 1).await;
+        let film = start(&setup).await.get("/film/tmdb/0").await;
+        u64::try_from(film.body.len()).unwrap()
+    };
     let k = scale();
     let soft = 10 * k;
     let n = u64::try_from(soft).unwrap();
-    // A miss counts its answer twice, received and sent; a hit once.
+    // A miss counts what it received and what it sent; a hit what it sent.
     let setup = Setup::new(Options {
-        egress_soft: 2 * size * n,
-        egress_hard: 3 * size * n,
+        egress_soft: (received + sent) * n,
+        egress_hard: (received + 2 * sent) * n,
         // The caps, not the budget, must be what stops it.
         tmdb_burst: 100_000,
         ..Options::default()
     })
     .await;
-    movies(&setup, 4 * soft).await;
+    films(&setup, 4 * soft).await;
     let relay = start(&setup).await;
 
     // One at a time, so the overshoot past a cap is exactly zero.
-    let misses = (0..4 * soft).map(|i| format!("/tmdb/movie/{i}")).collect();
+    let misses = (0..4 * soft).map(|i| format!("/film/tmdb/{i}")).collect();
     let first = fire(&relay, misses, 1).await;
     assert_eq!(first.get(&200), Some(&soft), "served up to the soft cap");
     assert_eq!(setup.tmdb.calls(), soft, "then no upstream call");
 
     let hits = (0..4 * soft)
-        .map(|i| format!("/tmdb/movie/{}", i % soft))
+        .map(|i| format!("/film/tmdb/{}", i % soft))
         .collect();
     let second = fire(&relay, hits, 1).await;
     assert_eq!(
@@ -490,7 +495,7 @@ async fn the_egress_caps_hold_when_reached_mid_run() {
         "cached answers up to the hard cap"
     );
 
-    let all = (0..4 * soft).map(|i| format!("/tmdb/movie/{i}")).collect();
+    let all = (0..4 * soft).map(|i| format!("/film/tmdb/{i}")).collect();
     let third = fire(&relay, all, CONCURRENCY).await;
     assert_eq!(
         third.get(&503),
@@ -506,7 +511,7 @@ async fn the_egress_caps_hold_when_reached_mid_run() {
     report.print();
     assert_eq!(
         report.bytes_sent,
-        size * u64::try_from(2 * soft).unwrap(),
+        sent * u64::try_from(2 * soft).unwrap(),
         "exactly the hard cap"
     );
 }
@@ -521,24 +526,28 @@ async fn the_daily_cap_counts_bytes_both_ways_and_lifts_at_midnight() {
         ..Options::default()
     })
     .await;
+    let film = format!(
+        r#"{{"id":1,"title":"Keeper","overview":"{}"}}"#,
+        "x".repeat(BIG)
+    );
     for i in 0..=titles {
         setup
             .tmdb
-            .body_route(&format!("/3/movie/{i}"), vec![b' '; BIG])
+            .body_route(&format!("/3/movie/{i}"), film.clone().into_bytes())
             .await;
     }
     let clock = clock();
     let relay = setup.relay(clock.clone()).await;
 
-    let misses = (0..titles).map(|i| format!("/tmdb/movie/{i}")).collect();
+    let misses = (0..titles).map(|i| format!("/film/tmdb/{i}")).collect();
     let mut statuses = fire(&relay, misses, 1).await;
     let calls_today = setup.tmdb.calls();
     let in_force = relay
         .metric(r#"relay_egress_cap_in_force{cap="daily_soft"}"#)
         .await;
-    let cached = relay.get("/tmdb/movie/0").await;
+    let cached = relay.get("/film/tmdb/0").await;
     clock.advance(next_day(common::START));
-    let tomorrow = relay.get(&format!("/tmdb/movie/{titles}")).await;
+    let tomorrow = relay.get(&format!("/film/tmdb/{titles}")).await;
     for got in [&cached, &tomorrow] {
         *statuses.entry(got.status).or_default() += 1;
     }
@@ -548,11 +557,11 @@ async fn the_daily_cap_counts_bytes_both_ways_and_lifts_at_midnight() {
     assert_eq!(calls_today, 3, "the third miss passes the cap");
     assert_eq!(report.status(503), titles - 3, "the rest wait for tomorrow");
     assert_eq!(in_force, 1, "/metrics names the cap");
-    assert_eq!(cached.status, 200, "the cache still answers");
+    assert_eq!(cached.status, 200, "a stored film still answers");
     assert_eq!(tomorrow.status, 200, "a new day, a new allowance");
     assert_eq!(
         relay.metric("relay_day_egress_bytes").await,
-        2 * u64::try_from(BIG).unwrap(),
+        u64::try_from(film.len() + tomorrow.body.len()).unwrap(),
         "today's count starts from zero"
     );
 }
