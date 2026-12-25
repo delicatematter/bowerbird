@@ -199,6 +199,11 @@ export function ImportStep(props: {
   const apps = connected(arr);
   const busy = next.mark !== undefined || running;
   const asked = ARR_SOURCES.map(({ source }) => source).filter((source) => isAsked(arr, source, !!keptOf(source)?.keySet));
+  /** What stands under an app's fields. */
+  const answerOf = (source: Source): Asked | "asking" | undefined => {
+    const why = whyNot(source, ran);
+    return asking.has(source) ? "asking" : why ? { ok: false, reason: why } : (answers[source] ?? (shownFound(arr, state.found, source) ? { ok: true } : undefined));
+  };
   /** Asks one app by itself, so each shows its answer as it comes. `test` asks the saved connections. */
   const ask = async (source: Source, test: () => Promise<CompareTestOutput>): Promise<Asked | undefined> => {
     const sent = given[source];
@@ -305,7 +310,6 @@ export function ImportStep(props: {
           const lacks = connectionLacks(arr, source, !!stored);
           const url = urlShown(given[source], stored, !!arr.edited?.[`${source}.url`]);
           const held = shownFound(arr, state.found, source);
-          const why = whyNot(source, ran);
           const imported = !!held && !!state.found?.[source] && !isEdited(arr, source) && !state.error;
           // Until its lists are read, an import counts none; Connect counted them.
           const listing = busy && state.counts.films + state.counts.shows === 0 && apps.includes(source) && !!held?.titles;
@@ -345,7 +349,7 @@ export function ImportStep(props: {
               >
                 <SecretBox label={`${name} api_key`} stored={stored?.keySet ?? false} typed={given[source].api_key} onType={(text) => edit(source, "api_key", text)} />
               </ConnectionField>
-              <ConnectAnswer asked={asking.has(source) ? "asking" : why ? { ok: false, reason: why } : (answers[source] ?? (held ? { ok: true } : undefined))} />
+              <ConnectAnswer asked={answerOf(source)} />
               {held && <Facts rows={foundRows(titles, held)} />}
               {held && held.profiles.length > 0 && (
                 <TheirProfiles
@@ -387,7 +391,7 @@ export function ImportStep(props: {
           </AskingButton>
         }
         // What is typed is saved only once Connect read it.
-        now={{ given: importGiven({ connected: apps.length > 0, kept: kept || importDone(state, false), typed }), asking: asking.size > 0 }}
+        now={{ given: importGiven({ connected: apps.length > 0, kept: ARR_SOURCES.filter(({ source }) => keptOf(source)).map(({ source }) => ({ answer: answerOf(source) })), typed, imported: importDone(state, false) }), asking: asking.size > 0 }}
         onNext={() => next.press(apply, apps.length > 0 ? ENDED_MS : undefined)}
         skip={skip(without)}
       />

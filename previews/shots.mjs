@@ -76,6 +76,8 @@ export const SHOTS = [
       await step("client");
       await on.until(`!!document.querySelector('input[placeholder="http://qbittorrent:8080"]')`, "the client step");
       await on.run(type('input[placeholder="http://qbittorrent:8080"]', "http://qbittorrent:8080"));
+      await on.run(press("Connect"));
+      await on.until(`![...document.querySelectorAll("button")].find((one) => one.textContent.trim() === "Next").disabled`, "the client to answer");
       await on.run(press("Next"));
       await step("paths");
     }

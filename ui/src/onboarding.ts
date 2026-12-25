@@ -34,7 +34,7 @@ export const skipped = (step: Step, mediaPaths: number | undefined): Step[] => (
 
 /** A step as its Next sees it. */
 export type StepNow = {
-  /** It holds something to confirm. */
+  /** It holds something to confirm, and what it connects is connected. */
   given: boolean;
   /** What decides is still being read or looked at. */
   asking?: boolean;
@@ -45,8 +45,18 @@ export type StepNow = {
 /** Whether Next can go on with a step as it stands, by one rule for all of them. Skip never asks. */
 export const canGoOn = ({ given, asking = false, refused }: StepNow): boolean => given && !asking && !refused;
 
-/** Import: an app is connected here, or one is `kept` and nothing is typed over it. */
-export const importGiven = ({ connected, kept, typed }: { connected: boolean; kept: boolean; typed: boolean }): boolean => connected || (kept && !typed);
+/** One thing a step connects: what it answered last, and whether its fields were `edited` since. */
+export type Connection = { answer?: { ok: boolean } | "asking"; edited?: boolean };
+
+/** Whether the last Connect succeeded with the values now in the fields. */
+export const isConnected = ({ answer, edited = false }: Connection): boolean => !edited && typeof answer === "object" && answer.ok;
+
+/**
+ * Import: an app is `connected` here, or nothing is typed over and one is `kept` whose last answer, if any, was no
+ * failure. An app is kept only once it connected. `imported`: an import has their items, with neither kept.
+ */
+export const importGiven = ({ connected, kept, typed, imported }: { connected: boolean; kept: Connection[]; typed: boolean; imported: boolean }): boolean =>
+  connected || (!typed && (kept.length > 0 ? kept.some((app) => app.answer === undefined || isConnected(app)) : imported));
 
 type FolderNow = { folder: boolean; overlaps?: string | null; failed?: boolean };
 
@@ -60,8 +70,9 @@ export const pathsNow = (checks: (FolderNow | undefined)[]): StepNow => ({
   refused: checks.some((check) => check !== undefined && !check.failed && !folderTaken(check)),
 });
 
-/** Trackers: one that is on is saved, or one is found or picked to save. */
-export const trackersGiven = ({ on, found, picked }: { on: number; found: number; picked: boolean }): boolean => on > 0 || found > 0 || picked;
+/** Trackers: each of `own`, saved or not, is connected. Of `theirs`, a Prowlarr and the Trackers read from it, one is enough. */
+export const trackersConnected = ({ own, theirs }: { own: Connection[]; theirs: Connection[] }): boolean =>
+  own.length + theirs.length > 0 && own.every(isConnected) && (theirs.length === 0 || theirs.some(isConnected));
 
 /** What stands beside Next: the spinner while it applies the step, then the check. */
 export type NextMark = "working" | "confirmed";

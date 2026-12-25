@@ -1,5 +1,5 @@
-// Setup's Trackers step: Next saves what is typed, then tests each Tracker.
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+// Setup's Trackers step: each Connect saves and tests one Tracker, and Next goes on once they answered.
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
 import { ButtonSecondary, type Asked } from "../button";
@@ -14,7 +14,7 @@ import { Help, HintScope } from "../help";
 import { TORZNAB, hasNoKey, isComplete, offerRows, offerSave, sourcesWords, urlOf, type OfferRow, type OfferTyped } from "../import-offers";
 import { useKeyColumn } from "../key-column";
 import { enterStays } from "../modal";
-import { trackersGiven } from "../onboarding";
+import { isConnected, trackersConnected, type Connection } from "../onboarding";
 import { PageHead } from "../page-head";
 import { PICKED_PROWLARR, PROWLARR, throughProwlarr } from "../prowlarr";
 import { askRow } from "../reach";
@@ -33,8 +33,6 @@ import { ProwlarrBin } from "./ProwlarrConnection";
 import { NewSite, trackerAsked } from "./TrackerPage";
 import { AdapterOf, StateWord, stateAsked, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
-/** What Next does with what is typed: `typed` holds a value not saved yet, `save` is false where it was refused. `prowlarr`: one was saved here, whose Trackers may not be listed yet. */
-type Typed = { typed: boolean; save: () => Promise<boolean>; prowlarr?: boolean };
 /** What each Tracker answered on this page, by its id; a Prowlarr's is under `PICKED_PROWLARR`. */
 type Answers = Record<string, Asked | "asking">;
 
@@ -50,7 +48,6 @@ const prowlarrAsked = askRow(
 
 export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
   const next = useStepNext(onNext);
-  const tracker = useRef<Typed>({ typed: false, save: async () => true });
   const [given, setGiven] = useState(false);
   const [answers, setAnswers] = useState<Answers>({});
   const [lacks, setLacks] = useState<string>();
@@ -65,8 +62,8 @@ export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: 
   /** One added again under the name of one deleted is asked itself. */
   const forget = (ids: string[]) => setAnswers((was) => Object.fromEntries(Object.entries(was).filter(([id]) => !ids.includes(id))));
   const trackersWork = async () => {
-    if (tracker.current.typed && !(await tracker.current.save())) return false;
-    if (tracker.current.prowlarr && !(await ask(PICKED_PROWLARR)).ok) return false;
+    // The Trackers of one connected here may not be listed yet.
+    if (answers[PICKED_PROWLARR] && !(await ask(PICKED_PROWLARR)).ok) return false;
     const [config, listed, feeds] = await Promise.all([
       call<ConfigListOutput>("config_list", { kind: "tracker" }),
       call<TrackerListOutput>("tracker_list"),
@@ -79,7 +76,8 @@ export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: 
         feeds.feeds.find((one) => one.indexer_id === file.id),
         switchedOn(file.item),
       );
-      return { id: file.id, state, prowlarr: throughProwlarr(file.item) };
+      // One that just answered its Connect is not called again.
+      return { id: file.id, state: state !== "off" && isConnected({ answer: answers[file.id] }) ? "working" : state, prowlarr: throughProwlarr(file.item) };
     });
     if (!all.some(({ state }) => state !== "off")) {
       setLacks("No Trackers");
@@ -106,7 +104,7 @@ export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: 
         }
       />
       <DraftProvider inHead onSaved={() => undefined}>
-        <Trackers answers={answers} ask={ask} forget={forget} half={tracker} onTyped={() => setLacks(undefined)} onGiven={setGiven} offers={imported.status === "ready" ? imported.value.offers : undefined} loading={asking} />
+        <Trackers answers={answers} ask={ask} forget={forget} onTyped={() => setLacks(undefined)} onGiven={setGiven} offers={imported.status === "ready" ? imported.value.offers : undefined} loading={asking} />
       </DraftProvider>
       {lacks && (
         <ErrorBox>
@@ -192,11 +190,10 @@ function useFound(offers: ImportOffers | null | undefined, saved: ConfigListOutp
     announceChange();
     return Object.fromEntries(sent.map(({ row, id }) => [row.key, id]));
   };
-  const saveAll = async () => unsaved.length === 0 || !!(await save(unsaved));
   const keyLabel = torznab?.variables.find((one) => one.name === "api_key")?.label ?? "";
   /** What goes with the Prowlarr once it is deleted. */
   const ofProwlarr = (saved ?? []).filter((file) => throughProwlarr(file.item)).map((file) => file.id);
-  return { rows: all, ofProwlarr, adapter: torznab?.name, typed, kept, edited, keyLabel, refused, saving, unsaved, type, drop, save, saveAll, guard };
+  return { rows: all, ofProwlarr, adapter: torznab?.name, typed, kept, edited, keyLabel, refused, saving, unsaved, type, drop, save, guard };
 }
 
 type Found = ReturnType<typeof useFound>;
@@ -300,7 +297,7 @@ function FoundLine({ row, found, answers, ask, forget }: { row: OfferRow; found:
 }
 
 /** Each Tracker saved, those Radarr and Sonarr use, then Settings > Trackers' Site form for one more: Connect saves it, and one that answers joins the list. */
-function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask, forget }: { half: RefObject<Typed>; onTyped: () => void; /** Whether there is a Tracker to test. */ onGiven: (given: boolean) => void; offers?: ImportOffers | null; loading: boolean } & Asking) {
+function Trackers({ onTyped, onGiven, offers, loading, answers, ask, forget }: { onTyped: () => void; /** Whether what is listed is connected. */ onGiven: (given: boolean) => void; offers?: ImportOffers | null; loading: boolean } & Asking) {
   const listed = useTrackerList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
@@ -317,7 +314,24 @@ function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask, forge
   const edited = draft.changes > 0;
   const typed = edited || found.unsaved.length > 0;
   useEffect(onTyped, [typed]);
-  const given = trackersGiven({ on: (stored ?? []).filter((file) => switchedOn(file.item)).length, found: found.rows.length, picked: picked !== undefined });
+  /** What a saved Tracker's line shows. */
+  const lineOf = (file: NonNullable<typeof stored>[number]) => {
+    const tracker = listed.status === "ready" ? listed.value.trackers.find((t) => t.id === file.id) : undefined;
+    const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === file.id) : undefined;
+    const state = trackerState(tracker, feed, switchedOn(file.item), !!trackerTroubleWord(file));
+    return { tracker, feed, state, known: answers[file.id] ?? stateAsked(state, feed) };
+  };
+  const on = saved.filter((file) => switchedOn(file.item));
+  const lines = (prowlarr: boolean): Connection[] => on.filter((file) => throughProwlarr(file.item) === prowlarr).map((file) => ({ answer: lineOf(file).known }));
+  const given = trackersConnected({
+    own: [
+      ...lines(false),
+      ...found.rows.map((row) => ({ answer: answers[found.kept[row.key]?.id ?? ""], edited: found.edited(row) })),
+      // In the form until it answers.
+      ...(picked !== undefined || edited ? [{}] : []),
+    ],
+    theirs: [...(answers[PICKED_PROWLARR] ? [{ answer: answers[PICKED_PROWLARR] }] : []), ...lines(true)],
+  });
   useEffect(() => onGiven(given), [given]);
   const answered = picked === undefined ? undefined : answers[picked];
   const works = !edited && typeof answered === "object" && answered.ok;
@@ -326,11 +340,6 @@ function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask, forge
     if (!works || !picked) return;
     setPicked(undefined);
   }, [works]);
-  half.current = {
-    typed,
-    save: async () => (await found.saveAll()) && (!edited || (await draft.save(true))),
-    prowlarr: elsewhere.includes(PICKED_PROWLARR),
-  };
   const connect = async (id: string) => (edited && !(await draft.save(true)) ? undefined : ask(id));
   const clear = () => {
     draft.cancel();
@@ -349,10 +358,7 @@ function Trackers({ half, onTyped, onGiven, offers, loading, answers, ask, forge
           </thead>
           <tbody>
             {saved.map((file) => {
-              const tracker = listed.status === "ready" ? listed.value.trackers.find((t) => t.id === file.id) : undefined;
-              const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === file.id) : undefined;
-              const state = trackerState(tracker, feed, switchedOn(file.item), !!trackerTroubleWord(file));
-              const known = answers[file.id] ?? stateAsked(state, feed);
+              const { tracker, feed, state, known } = lineOf(file);
               const name = names.tracker(file.id);
               return (
                 <TableRow rowStyle="plain" key={file.id}>

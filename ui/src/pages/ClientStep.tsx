@@ -1,14 +1,15 @@
-// Setup's Download client step: Next saves what is typed and goes on once the client answers.
-import { useEffect, useRef, type ReactNode } from "react";
+// Setup's Download client step: Connect saves what is typed and tests the client, and Next goes on once it answered.
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
+import type { Asked } from "../button";
 import { Loading, announceChange, useLoad } from "../common";
 import { DraftProvider, useDraft } from "../fields";
 import { Refusals } from "../form";
 import { clientFilled } from "../import-offers";
 import { enterStays } from "../modal";
+import { isConnected } from "../onboarding";
 import { StepButtons, useStepNext } from "../step-buttons";
 import type { DownloadListOutput } from "../types";
-import { at } from "../tree";
 import { DOWNLOAD_CLIENT_NAME } from "../words";
 import { ClientConnect, type useClientState } from "./Downloads";
 import { importRunChanged, loadImport } from "./ImportStep";
@@ -33,18 +34,18 @@ export function ClientStep(props: Props) {
   const offers = imported.status === "ready" ? imported.value.offers : undefined;
   return (
     <DraftProvider inHead onSaved={() => undefined} suggested={settings.status === "ready" ? clientFilled(offers, settings.value.values) : undefined}>
-      <Client {...props} url={settings.status === "ready" ? at(settings.value.values, URL_KEY) : undefined} />
+      <Client {...props} />
     </DraftProvider>
   );
 }
 
-function Client({ shown, url, onNext, skip }: Props & { /** As saved. */ url: unknown }) {
+function Client({ shown, onNext, skip }: Props) {
   const next = useStepNext(onNext);
   const draft = useDraft();
+  const [answer, setAnswer] = useState<Asked>();
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => form.current?.querySelector("input")?.focus(), []);
   const apply = async () => {
-    if (draft.changes > 0 && !(await draft.save(true))) return false;
     const { client } = await call<DownloadListOutput>("download_list", { limit: 1 });
     announceChange();
     return client === "ready";
@@ -53,11 +54,11 @@ function Client({ shown, url, onNext, skip }: Props & { /** As saved. */ url: un
     <>
       <form noValidate onKeyDown={enterStays} onSubmit={(event) => event.preventDefault()} ref={form}>
         <SettingValues page="downloads" title={DOWNLOAD_CLIENT_NAME} only={SIGN_IN} needs={[URL_KEY]} />
-        <ClientConnect shown={shown} />
+        <ClientConnect shown={shown} onMark={setAnswer} />
         {/* A client that does not answer says so above already. */}
         {!(shown?.error && draft.failed?.kind === "unavailable") && <Refusals />}
       </form>
-      <StepButtons next={next} now={{ given: String(draft.settings[URL_KEY] ?? url ?? "").trim() !== "" }} onNext={() => next.press(apply)} skip={skip} />
+      <StepButtons next={next} now={{ given: isConnected({ answer, edited: draft.changes > 0 }) }} onNext={() => next.press(apply)} skip={skip} />
     </>
   );
 }
