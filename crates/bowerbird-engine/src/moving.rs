@@ -1,7 +1,7 @@
 //! Move to: a Title's files to another Media path, only when a person asks, as one Task
 //! per file. Each path it writes or deletes is in docs/architecture/file-safety.md.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
@@ -214,6 +214,26 @@ impl Engine {
         let _queuing = self.queuing([title_id.clone()]).await;
         let planned = self.plan_move(&title_id, Some(to)).await?;
         self.apply_move(planned, Some(shown), &by).await
+    }
+
+    /// Queues each Title's move, or only checks it with `plan`: why, for each refused.
+    pub async fn move_titles(
+        &self,
+        moves: &[(TitleId, MediaPathId)],
+        by: String,
+        plan: bool,
+    ) -> Result<BTreeMap<TitleId, String>, OperationError> {
+        let changes = (moves.iter())
+            .map(|(title_id, to)| TaskChange {
+                kind: FILE_MOVE.into(),
+                title_id: Some(title_id.clone()),
+                fields: serde_json::Map::from_iter([("media_path_id".into(), to.as_str().into())]),
+            })
+            .collect();
+        let added = self.add_tasks(changes, by, plan, false).await?;
+        Ok((moves.iter().zip(added))
+            .filter_map(|((title_id, _), added)| Some((title_id.clone(), added.refused?)))
+            .collect())
     }
 
     /// Queues `planned`, or picks its Media path for a Title with no file. The caller holds

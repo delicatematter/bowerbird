@@ -535,18 +535,21 @@ export function AddDialog(props: {
     ...numberingBox(tag, looked, numbering[tag]),
   }));
   const titleTags = { kind, tags: looked?.tags ?? [] };
-  const tags: TagEdits = { added: [...edits.added, ...boxes.filter((box) => box.checked && !box.fixed).map((box) => box.tag)], removed: edits.removed };
+  const turned = (on: boolean) => boxes.filter((box) => box.checked === on && box.given !== on).map((box) => box.tag);
+  const tags: TagEdits = { added: [...edits.added, ...turned(true)], removed: [...edits.removed, ...turned(false)] };
   // Where its files go with those Tags; what was last read stays shown until it is.
   const placing = useLookup(pick, tags);
   const lastPlaced = useRef<MetadataLookupOutput>(undefined);
   if (placing.status === "ready") lastPlaced.current = placing.value;
   const placed = lastPlaced.current;
   const failed = [lookup, placing].find((one) => one.status === "failed");
-  // A Numbering Tag typed turns its switch on.
+  // A Numbering Tag typed or taken off turns its switch.
   const editTags = ({ added, removed }: TagEdits) => {
-    const typed = boxes.map((box) => box.tag).filter((tag) => hasTag(added, tag));
-    if (typed.length > 0) setNumbering((now) => ({ ...now, ...Object.fromEntries(typed.map((tag) => [tag, true])) }));
-    setEdits({ added: added.filter((tag) => !hasTag(typed, tag)), removed });
+    const own = boxes.filter((box) => !box.fixed);
+    const turn = own.flatMap(({ tag, given }) => (hasTag(added, tag) ? [[tag, true]] : given ? [[tag, !hasTag(removed, tag)]] : []));
+    setNumbering((now) => ({ ...now, ...Object.fromEntries(turn) }));
+    const others = (tags: Tag[]) => tags.filter((tag) => !own.some((box) => hasTag([box.tag], tag)));
+    setEdits({ added: others(added), removed: others(removed) });
   };
   const chosen = profile ?? (choices.status === "ready" ? choices.value.new_want_profile_id : undefined);
   const choice = placed?.media_path_choice;
@@ -697,7 +700,7 @@ export function AddDialog(props: {
           <TagEditor
             of={titleTags}
             listed={titleTags.tags.filter((tag) => tag !== kind && !boxes.some((box) => box.tag === tag))}
-            edits={edits}
+            edits={{ added: edits.added, removed: tags.removed }}
             onEdit={editTags}
           />
         </dd>

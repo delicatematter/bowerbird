@@ -441,7 +441,7 @@ pub fn import_item(
                 connection,
                 new,
                 Some(title_id.clone()),
-                &[],
+                &want::Picked::default(),
                 // An import never brings a removed Title back (`SkipReason::Removed`): nothing
                 // kept to adopt.
                 &want::adopts_nothing(),
@@ -583,6 +583,7 @@ fn add_tags(
 ) -> Result<u32, StoreError> {
     let mut had: BTreeSet<Tag> = tag::list(connection, title_id)?
         .into_iter()
+        .filter(|tagged| tagged.shown || tagged.origin == TagOrigin::Removed)
         .map(|tagged| tagged.tag)
         .collect();
     let mut added = 0;
@@ -2008,8 +2009,14 @@ mod tests {
                 profile_id: ProfileId::new("any"),
             };
             let adopts = want::adopts_nothing();
-            let (want_id, _) =
-                want::add_in(connection, new, Some(title_id.clone()), &[], &adopts, None)?;
+            let (want_id, _) = want::add_in(
+                connection,
+                new,
+                Some(title_id.clone()),
+                &want::Picked::default(),
+                &adopts,
+                None,
+            )?;
             let bus = bowerbird_core::EventBus::default();
             want::cancel(connection, &bus, &want_id, "local")?;
             let first = run(connection, &[(copper_street(), copper_street_files())]);

@@ -21,6 +21,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::{Store, StoreError, event_log};
+use bowerbird_core::title::METADATA_REFRESH_AGE;
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
@@ -323,7 +324,8 @@ type Refreshable = (Title, Option<i64>, Option<i64>);
 /// time from `filled` ([`want::filled_titles`]): shows a lookup may add to or redate, and
 /// films waiting on a date, until out. Every other filled Title is looked up by age
 /// ([`AgedRefresh`]), or, with `every` (a Run now going on) and unless removed, once in the
-/// run: those have no rest.
+/// run: those have no rest. One with no stored facts for Tag rules rests nothing and counts as
+/// never filled, so the next run takes it once; past [`METADATA_REFRESH_AGE`] its age does.
 fn refreshed_titles(
     connection: &rusqlite::Connection,
     now: i64,
@@ -341,6 +343,21 @@ fn refreshed_titles(
             rested.push((title, Some(rest), at));
         }
     }
+    let missing = want::without_facts(connection)?;
+    for (title, rest, at) in &mut rested {
+        if missing.contains(&title.id) {
+            (*rest, *at) = (Some(0), None);
+        }
+    }
+    let unfilled: Vec<_> = (filled.iter())
+        .filter(|(title, at)| {
+            missing.contains(&title.id)
+                && at.saturating_add(METADATA_REFRESH_AGE) > now
+                && !rested.iter().any(|(t, _, _)| t.id == title.id)
+        })
+        .map(|(title, _)| (title.clone(), Some(0), None))
+        .collect();
+    rested.extend(unfilled);
     if every {
         let others: Vec<_> = (filled.iter())
             .filter(|(title, _)| !title.removed && !rested.iter().any(|(t, _, _)| t.id == title.id))
@@ -12007,8 +12024,8 @@ fn store_refused(reason: String) -> NoMatch {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::PartState;
-    use bowerbird_core::plugin::{ReleaseDates, TitleFacts};
-    use bowerbird_core::tag::{Tag, classify};
+    use bowerbird_core::plugin::ReleaseDates;
+    use bowerbird_core::tag::Tag;
 
     use super::*;
 
@@ -12102,12 +12119,11 @@ mod tests {
         }
     }
 
-    /// A Title as the store hands it: the Classifier's Tags for its Kind, plus `added`.
+    /// A Title as the store hands it: the Tags of its Kind and decade, plus `added`.
     fn title(kind: Kind, added: &[&str]) -> Title {
-        let mut tags: Vec<Tag> = classify(kind, Some(2015), &TitleFacts::default())
-            .into_iter()
+        let tags = (["2010s", kind.as_str()].iter().chain(added))
+            .filter_map(|tag| Tag::new(tag))
             .collect();
-        tags.extend(added.iter().filter_map(|tag| Tag::new(tag)));
         Title {
             id: TitleId::generate(),
             tags,

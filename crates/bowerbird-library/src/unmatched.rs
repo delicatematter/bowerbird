@@ -494,7 +494,14 @@ fn ask_for(
     let id = Some(title_id.clone());
     // `picked` refused a removed Title: nothing kept to adopt.
     let adopts = want::adopts_nothing();
-    let (want_id, added) = want::add_in(connection, new, id, &[], &adopts, Some(&by))?;
+    let (want_id, added) = want::add_in(
+        connection,
+        new,
+        id,
+        &want::Picked::default(),
+        &adopts,
+        Some(&by),
+    )?;
     want::set_from_disk(connection, &want_id)?;
     logged.extend(added);
     Ok((want::title(connection, title_id)?, logged))

@@ -494,3 +494,37 @@ async fn run_now_looks_up_every_held_title_once_one_a_minute_across_a_restart() 
     run(&library, start + 151 * DAY).await;
     assert_eq!(library.source.total(), 6, "age applies again");
 }
+
+/// Titles an older build filled have no facts for Tag rules: each run takes those once, and one
+/// whose lookup fails again at the next run.
+#[tokio::test]
+async fn a_title_with_no_stored_facts_is_looked_up_once_at_the_next_run() {
+    let start = now();
+    let (library, ids) = Library::new(&films("Quay Film", 7700, 3), start, DAY).await;
+    let without = ids[..2].to_vec();
+    (library.store)
+        .call(move |c| {
+            for id in &without {
+                c.execute(
+                    "UPDATE title SET body = json_remove(body, '$.facts') WHERE id = ?1",
+                    [id],
+                )?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    library.source.down.lock().unwrap().insert(7701);
+    let mut seen = Vec::new();
+    for day in 0..3 {
+        if day == 2 {
+            library.source.down.lock().unwrap().clear();
+        }
+        run(&library, start + day * DAY).await;
+        library.engine.pace_at(start + day * DAY + HOUR).await;
+        seen.push([7700, 7701, 7702].map(|id| library.source.lookups(id)));
+    }
+    assert_eq!(seen, [[1, 1, 0], [1, 2, 0], [1, 3, 0]]);
+    run(&library, start + 3 * DAY).await;
+    assert_eq!(library.source.total(), 4, "all have their facts");
+}

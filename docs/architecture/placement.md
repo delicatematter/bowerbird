@@ -43,7 +43,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 
 ### Refuse placement into a read-only Media path before fetching
 **Chose:** the Probe's `read_only` decides. For a Title whose Media path is read-only, `title_create` and a `file_gone`'s `want` refuse, and the worker starts no Job.
-- `title_create` judges the Media path the Title's Kind and Tags pick, not the default: the person's Tags and the Classifier's. While some Media path is read-only it asks the metadata source for the Classifier's and stores them with the Title, so its Want does not read `read_only` until the match.
+- `title_create` judges the Media path the Title's Kind and Tags pick, not the default: the person's Tags and the Tag rules'. While some Media path is read-only it asks the metadata source for the rules' and stores them with the Title, so its Want does not read `read_only` until the match.
 - A Probe that finds the Media path read-only raises its `read_only` Warning, unless one is open or a person kept it.
 - `keep` is marked on the probe row (`kept`), and a Probe error carries it. A Probe that writes there closes the Warning and clears it.
 

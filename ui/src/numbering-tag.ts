@@ -2,14 +2,16 @@
 import type { Tag, MetadataLookupOutput } from "./types";
 
 /**
- * The add dialog's switch for a Numbering Tag: the person's choice, else `suggested_tags`. A Title
- * that already has the Tag keeps it, since title_create only adds Tags, so the switch is `fixed` on.
+ * The add dialog's switch for a Numbering Tag: the person's choice, else on when the Title's Tags
+ * hold it. One in the Library already keeps the Tag, so the switch is `fixed` on. `given`: the
+ * switch only says what to add or take off.
  */
 export function numberingBox(
   tag: Tag,
-  lookup: Pick<MetadataLookupOutput, "tags" | "suggested_tags"> | undefined,
+  lookup: Pick<MetadataLookupOutput, "tags" | "known"> | undefined,
   chosen: boolean | undefined,
-): { checked: boolean; fixed: boolean } {
-  const fixed = !!lookup?.tags.includes(tag);
-  return { fixed, checked: fixed || (chosen ?? !!lookup?.suggested_tags.includes(tag)) };
+): { checked: boolean; fixed: boolean; given: boolean } {
+  const given = !!lookup?.tags.includes(tag);
+  const fixed = given && !!lookup?.known;
+  return { fixed, given, checked: fixed || (chosen ?? given) };
 }

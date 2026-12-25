@@ -255,25 +255,23 @@ async fn title_create_tagged_anime_finds_several_missing_episodes_of_a_season() 
     assert_eq!(taken(&rig), wanted);
 }
 
-/// The Classifier never adds `anime`; a person or agent does. A show the
-/// source calls Anime, added with no Tag, is searched by season and episode.
+/// The built-in rules tag a show the source calls Anime. With the Tag taken off it is searched by
+/// season and episode.
 #[tokio::test]
-async fn a_show_the_source_calls_anime_is_searched_by_season_and_episode() {
+async fn a_show_with_its_anime_tag_taken_off_is_searched_by_season_and_episode() {
     let tracker = FakeFeed::finding(Vec::new());
     let mut anime = metadata();
     anime.facts.genres = vec!["Animation".into(), "Anime".into()];
     let rig = rig(anime.clone(), tracker.clone());
     let want = season_two_wanted(&rig, false).await;
     rig.match_keeping(&want.id, anime, &[(2, 2)]).await;
+    let off = move |c: &mut rusqlite::Connection| {
+        let anime = Tag::new("anime").unwrap();
+        bowerbird_wants::tag::set(c, &want.title.id, &anime, TagOrigin::Removed)
+    };
+    assert!(rig.store.call(off).await.unwrap(), "it had the Tag");
     search(&rig).await;
 
-    let tags = (rig.store)
-        .call(move |c| bowerbird_wants::tag::list(c, &want.title.id))
-        .await
-        .unwrap();
-    let words: Vec<&str> = tags.iter().map(|t| t.tag.as_str()).collect();
-    assert!(words.contains(&"animation"), "matched: {words:?}");
-    assert!(!words.contains(&"anime"), "{words:?}");
     // Finding nothing, the episode is then asked as its season, as any show's is.
     assert_eq!(
         asked(tracker.queries()),

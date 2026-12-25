@@ -39,6 +39,7 @@ pub mod start;
 #[cfg(feature = "sqlite")]
 pub mod store;
 pub mod tag;
+pub mod tag_rule;
 pub mod title;
 mod title_flag;
 mod torrent_hashes;
@@ -89,6 +90,7 @@ pub use seeding_rule::{RemoveWhen, SeedingRule};
 pub use size::{Percent, Rate, Size};
 pub use span::{Span, duration_words};
 pub use tag::{Tag, TagOrigin};
+pub use tag_rule::{TagRuleRef, TagRuleSet};
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use title_flag::TitleFlag;
 pub use torrent_hashes::{TorrentHashes, torrent_files};

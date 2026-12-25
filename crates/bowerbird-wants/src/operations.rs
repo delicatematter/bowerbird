@@ -117,7 +117,7 @@ pub struct TitleCreateInput {
     /// air date, one tagged `anime` by its absolute number too.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// Tags to take off, the Classifier's too: its match does not bring them back.
+    /// Tags to take off, the Tag rules' too: its match does not bring them back.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
     /// The Release to take, by its name as title_list_releases lists it. Needs `ids`. It is
@@ -353,12 +353,10 @@ impl TitleCreate {
             Some(profile_id) => profile_id,
             None => self.new_want_profile(context).await?,
         };
-        let classified = (self.pick_of.classified)(input.kind, input.ids.clone()).await;
-        let mut tags = with_origins(input.tags, input.tags_removed);
-        tags.extend((classified.into_iter()).map(|tag| (tag, TagOrigin::Classifier)));
         let picked = want::Picked {
             media_path_id: input.media_path_id,
-            tags,
+            tags: with_origins(input.tags, input.tags_removed),
+            described: (self.pick_of.described)(input.kind, input.ids.clone()).await,
         };
         let new = want::NewWant {
             kind: input.kind,

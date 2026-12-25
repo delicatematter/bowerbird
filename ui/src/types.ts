@@ -2790,6 +2790,18 @@ export type MediaPathProbe = {
 
 export type MediaPathReason = "already_there" | "picked" | "rule" | "default";
 
+/** Where a Title's files are, or its next would go, and where its new Tags send them. */
+export type MediaPathShift = {
+  /** Null when no Media path takes it. */
+  from: MediaPathId | null;
+  /** It has files in `from`: they move only with `move_titles`. */
+  has_files: boolean;
+  /** With `move_titles`: why its files stay in `from`. */
+  refused?: string | null;
+  /** The same as `from` when its new Tags change nothing. */
+  to: MediaPathId | null;
+};
+
 export type MediaPathStatus = {
   /**
    * Files are copied here from its download folder, so each takes its space twice. False also
@@ -3545,6 +3557,12 @@ export type RuleDecision = {
   verdict: Verdict;
 };
 
+export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "tag";
+
+export type RuleMatch = "all" | "any";
+
+export type RuleTest = "is" | "is_not" | "contains" | "from" | "to";
+
 /** Why Decide rejected a Release. */
 export type RuledOut = "parts" | "left_out" | "refused" | "rules" | "no_level" | "not_upgrade" | "one_missing" | "narrower" | "unsure";
 
@@ -3922,7 +3940,7 @@ export type ShowSource = "tmdb" | "tvdb" | "relay";
 export type ShowStatus = "continuing" | "ended";
 
 /**
- * What sort of show the source says a show is. Tags only, apart from `tag::suggested`:
+ * What sort of show the source says a show is. Tags only:
  * a miniseries is placed and numbered like any show.
  */
 export type ShowType = "scripted" | "miniseries" | "talk_show" | "news" | "reality" | "documentary";
@@ -4273,8 +4291,84 @@ export type Sure = "yes" | "no" | "several" | "none";
 /** Lowercase letters and digits, words joined with `-`: `science-fiction`, `1990s`. */
 export type Tag = string;
 
-/** Where a Title's Tag comes from. A refresh replaces only the Classifier's. */
-export type TagOrigin = "classifier" | "added" | "removed";
+/** A Title whose Tags the Tag rules change. */
+export type TagChange = {
+  after: Tag[];
+  before: Tag[];
+  kind: Kind;
+  media_path: MediaPathShift;
+  name: string;
+  title_id: TitleId;
+  year: number | null;
+};
+
+/**
+ * One test of one fact. Text is compared by its letters and digits, whatever the case or
+ * accents.
+ */
+export type TagCondition = {
+  /**
+   * What to read of the Title.
+   * 
+   * `studio` is a film's, `network` a show's. `tag` is a Tag an earlier rule gave and none
+   * took away.
+   */
+  fact: RuleFact;
+  /**
+   * How the fact is compared with the values.
+   * 
+   * `is`: a value is the fact. `is_not`: none is, also when the source does not say.
+   * `contains`: a value is part of the fact, for text such as a genre or a studio. `from`
+   * and `to`: at least and at most the one value, for year, rating and votes.
+   */
+  test: RuleTest;
+  /**
+   * What to compare it with: any one is enough.
+   * 
+   * A kind, show_type or status takes its word, a country its two-letter code, a language its
+   * code or English name.
+   */
+  values: string[];
+};
+
+/** A fact a rule can add as a Tag. */
+export type TagFact = "kind" | "genre" | "keyword" | "studio" | "network" | "country" | "show_type" | "original_language" | "decade";
+
+/** Where a Title's Tag comes from. A refresh replaces all but a person's. */
+export type TagOrigin = "classifier" | "rule" | "added" | "removed";
+
+/** If its conditions hold for a Title, it adds and removes Tags. */
+export type TagRule = {
+  /**
+   * Tags to add.
+   * 
+   * `anime` and `daily` change how a show is searched and numbered.
+   */
+  add?: Tag[];
+  /** Facts to add as Tags, such as each genre. */
+  add_facts?: TagFact[];
+  /**
+   * What to test.
+   * 
+   * With none, the rule holds for every Title.
+   */
+  conditions: TagCondition[];
+  /** If all conditions must hold, or any one. */
+  match: RuleMatch;
+  /** Its own in the set: each Tag it gives names it. */
+  name: string;
+  /** Tags to remove that an earlier rule gave. */
+  remove?: Tag[];
+};
+
+/** A rule, by its set and name. */
+export type TagRuleRef = {
+  rule: string;
+  rule_set: TagRuleSetId;
+};
+
+/** Its Config item's name. */
+export type TagRuleSetId = string;
 
 /** A Level's target and the band around it that counts as on target. */
 export type Target = {
@@ -4488,14 +4582,13 @@ export type Title = {
   show_type?: ShowType | null;
   /** A show's, as of the last match or refresh; absent when the source does not say. */
   status?: ShowStatus | null;
-  /** The Classifier's, with what people added and without what they removed. */
+  /** The Tag rules', with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;
 };
 
 /**
- * What the source says a Title is, as it words it. The Classifier reads genres, keywords,
- * `original_language` and `show_type`, never studios or countries; search ranks by
+ * What the source says a Title is, as it words it. Tag rules read it; search ranks by
  * `votes`.
  */
 export type TitleFacts = {
@@ -4733,9 +4826,16 @@ export type TitleSummary = {
   watched: WatchData | null;
 };
 
+/** What the rules made of one Tag. */
 export type TitleTag = {
+  /** The rules that gave it, in the order they ran. */
+  given_by: TagRuleRef[];
   origin: TagOrigin;
+  /** Whether the Title has it: not one a person or a rule took away. */
+  shown: boolean;
   tag: Tag;
+  /** The rule that then took it away. */
+  taken_by?: TagRuleRef | null;
 };
 
 /**
@@ -5880,14 +5980,8 @@ export type MetadataLookupOutput = {
    */
   out_dates: Array<string | null>;
   /**
-   * Tags it does not have that the source suggests: `daily` for a talk or news show,
-   * `anime` for a show the source calls anime. Only offered; pass them to title_create's
-   * `tags` or title_update's `tags_added` to take them.
-   */
-  suggested_tags: Tag[];
-  /**
-   * Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it,
-   * with the input's `tags` and without its `tags_removed`.
+   * Its Tags: the stored Title's when Bowerbird has it, else what the Tag rules make
+   * of it, with the input's `tags` and without its `tags_removed`.
    */
   tags: Tag[];
   title: TitleMetadata;
@@ -6172,10 +6266,17 @@ export type SettingsSaveOutput = {
    * reset of one it lacks, is left out.
    */
   settings: string[];
+  /** The Titles whose Tags its Tag rules change: for a plan, and with `retag`. */
+  tag_changes?: TagChange[];
   /** With `plan`, those of `searches` never searched. */
   unknown?: number;
   /** `settings` with their values before and after. */
   values?: ChangedValue[];
+  /**
+   * Titles the Tag rules cannot read yet, and so not in `tag_changes`. Each is looked up by
+   * itself, within a day or so.
+   */
+  without_facts?: number;
 };
 
 export type ShadowLeaveOutput = {
@@ -6419,10 +6520,7 @@ export type TitleListReleasesOutput = {
 };
 
 export type TitleListTagsOutput = {
-  /**
-   * By Tag, removed ones too: `origin` says which came from the Classifier and which a
-   * person added or removed.
-   */
+  /** By Tag, those taken away too, each with where it came from. */
   tags: TitleTag[];
 };
 
@@ -7365,10 +7463,20 @@ export type SettingsGetInput = Record<string, never>;
 export type SettingsSaveInput = {
   /** Config items to create, replace or delete. */
   config?: Change[];
+  /** With `retag`: move each Title in `tag_changes` with files to its new Media path. */
+  move_titles?: boolean;
   /** Check only: answers `errors`, or what the save would change, delete and start. */
   plan?: boolean;
   /** Dotted keys to return to their default. */
   reset?: string[];
+  /**
+   * Run the Tag rules over every Title once saved, also those saved before.
+   * 
+   * Without it the Titles there are keep their Tags until a save with it: only new ones take
+   * the change. With `plan` and nothing else, `tag_changes` lists the Titles that keep Tags
+   * from older rules.
+   */
+  retag?: boolean;
   /** Start what the plan counts, its searches and replacements: only a person may. */
   search?: boolean;
   /**
@@ -7476,7 +7584,7 @@ export type TitleCreateInput = {
    * air date, one tagged `anime` by its absolute number too.
    */
   tags?: Tag[];
-  /** Tags to take off, the Classifier's too: its match does not bring them back. */
+  /** Tags to take off, the Tag rules' too: its match does not bring them back. */
   tags_removed?: Tag[];
   /** Tells remakes apart. */
   year?: number | null;
@@ -7564,7 +7672,7 @@ export type TitleListReleasesInput = {
   season?: number | null;
   /** For one not added. `daily` searches by air date. */
   tags?: Tag[];
-  /** For one not added: the Classifier's, taken off. */
+  /** For one not added: the Tag rules', taken off. */
   tags_removed?: Tag[];
   /** A Title in the Library, with or without a Want. */
   title_id?: TitleId | null;
@@ -7673,7 +7781,7 @@ export type TitleUpdateInput = {
    * Refused over 40 characters.
    */
   tags_added?: Tag[];
-  /** The Classifier does not bring them back. */
+  /** No Tag rule brings them back. */
   tags_removed?: Tag[];
   title_id: TitleId;
   /** A film's Want: on or off. */
@@ -7895,6 +8003,25 @@ export type TvdbSettings = {
 export type AppearanceSettings = {
   /** The colors every page is drawn in. */
   theme: Theme;
+};
+
+/**
+ * Rules that add and remove Tags by what the metadata source says of a Title. A Tag a person
+ * added or removed on a Title stays whatever a rule says.
+ */
+export type TagRuleSet = {
+  /** If its rules run. */
+  enabled: boolean;
+  /** What people call it. */
+  name: string;
+  /**
+   * The set with the highest number has the last word.
+   * 
+   * Sets run from the lowest number to the highest. Two of one number run by id. The built-in set always runs first.
+   */
+  priority: number;
+  /** Run top to bottom. */
+  rules: TagRule[];
 };
 
 /** The operations that only read. */

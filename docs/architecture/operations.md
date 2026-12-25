@@ -119,7 +119,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 ### `show`, not `series`, names the Kind
 **Chose:** the Kind is `show`. `series` is refused with an error that names `show`.
 **Over:** `series`, Sonarr's word; accepting both.
-**Because:** people, the pages, the docs and the Classifier's tag all say show, and TMDB says `tv`, so no outside word is shared anyway. Two accepted words would split callers and stored rows.
+**Because:** people, the pages, the docs and the built-in Tag all say show, and TMDB says `tv`, so no outside word is shared anyway. Two accepted words would split callers and stored rows.
 **Revisit if:** agents hit the refusal often.
 
 ### A Schedule is named by its name or its id

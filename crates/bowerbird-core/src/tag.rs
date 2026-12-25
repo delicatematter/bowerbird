@@ -1,18 +1,15 @@
-//! Tags and the Classifier that fills them from metadata.
+//! Tags. Tag rules (`tag_rule`) give a Title its own.
 
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::language::Language;
 use crate::operation::{ErrorKind, OperationError};
-use crate::plugin::{ShowType, TitleFacts};
 use crate::text_enum;
-use crate::title::{Kind, Numbering};
+use crate::title::Numbering;
 
 /// Lowercase letters and digits, words joined with `-`: `science-fiction`, `1990s`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -74,7 +71,7 @@ impl Tag {
     }
 
     /// What Tags are compared by.
-    fn key(&self) -> impl Iterator<Item = char> {
+    pub(crate) fn key(&self) -> impl Iterator<Item = char> {
         self.0.chars().filter(|c| *c != '-')
     }
 
@@ -90,7 +87,7 @@ impl Tag {
         Ok(())
     }
 
-    /// `film` or `show`: the Classifier gives every Title one of them, so any other Tag is
+    /// `film` or `show`: the built-in rules give every Title one of them, so any other Tag is
     /// narrower.
     pub fn is_broad(&self) -> bool {
         Self::broad().contains(self)
@@ -125,89 +122,31 @@ impl<'de> Deserialize<'de> for Tag {
 }
 
 text_enum! {
-    /// Where a Title's Tag comes from. A refresh replaces only the Classifier's.
+    /// Where a Title's Tag comes from. A refresh replaces all but a person's.
     pub enum TagOrigin ("tag origin") {
+        /// An older build gave it, before the built-in rules.
         Classifier = "classifier",
+        /// A Tag rule gave it.
+        Rule = "rule",
         /// A person or agent added it.
         Added = "added",
-        /// A person or agent took it away; the Classifier does not bring it back.
+        /// A person or agent took it away; no rule brings it back.
         Removed = "removed",
     }
 }
 
-/// The Classifier: what a Title is, from its metadata. Kind and decade always; genres,
-/// language and the descriptive words below when the metadata names them. Never where it
-/// comes from or who made it, and never `daily` or `anime`: see `suggested`.
-pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<Tag> {
-    let mut tags = BTreeSet::new();
-    let mut add = |raw: &str| tags.extend(Tag::new(raw));
-    add(kind.as_str());
-    if let Some(year) = year {
-        add(&format!("{}s", year / 10 * 10));
+impl TagOrigin {
+    /// Set by a person or agent on the Title: it outlasts every refresh.
+    pub fn is_by_hand(self) -> bool {
+        matches!(self, Self::Added | Self::Removed)
     }
-    for genre in &facts.genres {
-        add(genre);
-    }
-    if let Some(code) = &facts.original_language {
-        add(Language::from_code(code).map_or(code.as_str(), |language| language.as_str()));
-    }
-    if let Some(tag) = facts.show_type.and_then(ShowType::tag) {
-        add(tag);
-    }
-    if named(
-        facts,
-        &["stand-up", "standup", "stand-up-comedy", "stand-up-special"],
-    ) {
-        add("standup");
-    }
-    if named(facts, &["documentary", "docuseries"]) {
-        add("documentary");
-    }
-    if named(facts, &["animation", "anime", "animated"]) {
-        add("animation");
-    }
-    if named(facts, &["kids", "family", "children", "children-s"]) {
-        add("kids");
-    }
-    // `daily` and `anime` change how a show is searched and numbered, so they are only
-    // ever `suggested`, whatever genre carries the word.
-    tags.retain(|tag| !tag.is_numbering());
-    tags
-}
-
-/// The Tags a person may want and the Classifier does not give: `daily` for a talk or news
-/// show, `anime` for a show the source calls anime. Each changes how the show is numbered.
-pub fn suggested(kind: Kind, facts: &TitleFacts) -> BTreeSet<Tag> {
-    let mut tags = BTreeSet::new();
-    if matches!(facts.show_type, Some(ShowType::TalkShow | ShowType::News)) {
-        tags.extend(Numbering::AirDate.tag());
-    }
-    if kind.is_show() && named(facts, &["anime"]) {
-        tags.extend(Numbering::Absolute.tag());
-    }
-    tags
-}
-
-/// Whether a genre or keyword is one of `words`, compared as Tags.
-fn named(facts: &TitleFacts, words: &[&str]) -> bool {
-    facts
-        .genres
-        .iter()
-        .chain(&facts.keywords)
-        .any(|said| words.contains(&Tag::new(said).as_ref().map_or("", Tag::as_str)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::BTreeSet;
 
-    fn facts(genres: &[&str], keywords: &[&str]) -> TitleFacts {
-        TitleFacts {
-            genres: genres.iter().map(|g| (*g).to_owned()).collect(),
-            keywords: keywords.iter().map(|k| (*k).to_owned()).collect(),
-            ..TitleFacts::default()
-        }
-    }
+    use super::*;
 
     fn words(tags: BTreeSet<Tag>) -> Vec<String> {
         tags.into_iter().map(|tag| tag.0).collect()
@@ -252,176 +191,5 @@ mod tests {
         assert_eq!(refused.kind, ErrorKind::InvalidInput);
         // Characters, not bytes: 40 accented letters are 80 bytes.
         assert!(Tag::check_added([&Tag::new(&"é".repeat(40)).unwrap()]).is_ok());
-    }
-
-    #[test]
-    fn the_classifier_reads_everything_the_metadata_says() {
-        let cases: &[(Kind, Option<u16>, TitleFacts, &[&str])] = &[
-            (Kind::Film, None, TitleFacts::default(), &["film"]),
-            (
-                Kind::Film,
-                Some(1972),
-                TitleFacts {
-                    genres: vec!["Drama".into(), "Crime".into()],
-                    studios: vec!["Paramount".into()],
-                    original_language: Some("en".into()),
-                    countries: vec!["US".into()],
-                    keywords: vec!["mafia".into()],
-                    show_type: None,
-                    rating: None,
-                    votes: None,
-                    name_languages: None,
-                },
-                &["1970s", "crime", "drama", "english", "film"],
-            ),
-            (
-                Kind::Film,
-                Some(2021),
-                facts(&["Comedy"], &["stand-up comedy"]),
-                &["2020s", "comedy", "film", "standup"],
-            ),
-            (
-                Kind::Film,
-                Some(2019),
-                facts(&["Documentary"], &[]),
-                &["2010s", "documentary", "film"],
-            ),
-            (
-                Kind::Film,
-                Some(1995),
-                facts(&["Animation", "Family"], &[]),
-                &["1990s", "animation", "family", "film", "kids"],
-            ),
-            (
-                Kind::Show,
-                Some(2008),
-                facts(&["Kids"], &[]),
-                &["2000s", "kids", "show"],
-            ),
-            (
-                Kind::Show,
-                Some(2013),
-                TitleFacts {
-                    original_language: Some("ja".into()),
-                    ..facts(&["Action & Adventure", "Anime"], &[])
-                },
-                &["2010s", "action-adventure", "animation", "japanese", "show"],
-            ),
-            (
-                Kind::Show,
-                None,
-                facts(&["Anime"], &["anime"]),
-                &["animation", "show"],
-            ),
-            (
-                Kind::Show,
-                None,
-                TitleFacts {
-                    original_language: Some("xx".into()),
-                    ..facts(&["Talk"], &[])
-                },
-                &["show", "talk", "xx"],
-            ),
-            (
-                Kind::Show,
-                Some(2019),
-                TitleFacts {
-                    show_type: Some(ShowType::Miniseries),
-                    ..facts(&["Drama"], &[])
-                },
-                &["2010s", "drama", "miniseries", "show"],
-            ),
-            (
-                Kind::Show,
-                Some(2017),
-                TitleFacts {
-                    show_type: Some(ShowType::TalkShow),
-                    ..TitleFacts::default()
-                },
-                &["2010s", "show", "talk-show"],
-            ),
-            (
-                Kind::Show,
-                None,
-                TitleFacts {
-                    show_type: Some(ShowType::Scripted),
-                    ..TitleFacts::default()
-                },
-                &["show"],
-            ),
-        ];
-        for (kind, year, facts, expected) in cases {
-            assert_eq!(
-                words(classify(*kind, *year, facts)),
-                *expected,
-                "{kind} {year:?} {facts:?}"
-            );
-        }
-    }
-
-    /// Where a Title comes from and who made it are not what it is. Made-up answers.
-    #[test]
-    fn no_country_studio_or_network_is_a_tag() {
-        let cases: &[(Kind, TitleFacts, &[&str])] = &[
-            (
-                Kind::Film,
-                TitleFacts {
-                    studios: vec!["Lantern Hill Pictures".into(), "Copper Gate".into()],
-                    countries: vec!["US".into(), "GB".into()],
-                    original_language: Some("en".into()),
-                    ..facts(&["Documentary", "Music"], &["concert film", "copper gate"])
-                },
-                &["2000s", "documentary", "english", "film", "music"],
-            ),
-            (
-                Kind::Film,
-                TitleFacts {
-                    studios: vec!["Stand-Up Studios".into()],
-                    countries: vec!["FR".into()],
-                    ..facts(&["Comedy"], &["stand-up special"])
-                },
-                &["2000s", "comedy", "film", "standup"],
-            ),
-            (
-                Kind::Show,
-                TitleFacts {
-                    studios: vec!["Kids Channel One".into()],
-                    countries: vec!["JP".into()],
-                    original_language: Some("ja".into()),
-                    ..facts(&["Animation"], &[])
-                },
-                &["2000s", "animation", "japanese", "show"],
-            ),
-        ];
-        for (kind, facts, expected) in cases {
-            assert_eq!(
-                words(classify(*kind, Some(2004), facts)),
-                *expected,
-                "{kind} {facts:?}"
-            );
-        }
-    }
-
-    /// `daily` and `anime` are offered, never classified.
-    #[test]
-    fn numbering_tags_are_only_suggested() {
-        let talk = TitleFacts {
-            show_type: Some(ShowType::TalkShow),
-            ..TitleFacts::default()
-        };
-        let cases: &[(Kind, TitleFacts, &[&str])] = &[
-            (Kind::Show, talk, &["daily"]),
-            (Kind::Show, facts(&["Animation", "Anime"], &[]), &["anime"]),
-            (Kind::Show, facts(&["Animation"], &["anime"]), &["anime"]),
-            (Kind::Show, facts(&["Animation"], &[]), &[]),
-            (Kind::Film, facts(&["Anime"], &[]), &[]),
-        ];
-        for (kind, facts, expected) in cases {
-            assert_eq!(
-                words(suggested(*kind, facts)),
-                *expected,
-                "{kind} {facts:?}"
-            );
-        }
     }
 }

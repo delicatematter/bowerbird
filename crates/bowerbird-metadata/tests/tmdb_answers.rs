@@ -1,4 +1,4 @@
-//! Bowerbird's TMDB client, `find` and `pick` and the Classifier over made-up answers in
+//! Bowerbird's TMDB client, `find` and `pick` and the built-in Tag rules over made-up answers in
 //! TMDB's format (`fixtures/tmdb/README.md`). What a missing or wrong field does is in
 //! `bowerbird-upstream`'s `tests/format.rs`.
 
@@ -13,8 +13,9 @@ use axum::response::IntoResponse as _;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::part::is_out;
 use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata};
-use bowerbird_core::tag::{Tag, classify};
-use bowerbird_core::{ExternalIds, Kind, Title};
+use bowerbird_core::tag::Tag;
+use bowerbird_core::tag_rule::{evaluate, shown};
+use bowerbird_core::{ExternalIds, Kind, TagRuleSet, Title};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_http::testing::Answer;
@@ -92,10 +93,8 @@ fn seasons(title: &TitleMetadata) -> BTreeSet<u32> {
 }
 
 fn tags(title: &TitleMetadata) -> Vec<String> {
-    classify(title.kind, title.year, &title.facts)
-        .into_iter()
-        .map(|tag| tag.to_string())
-        .collect()
+    let given = evaluate(&title.into(), &TagRuleSet::built_in_alone());
+    shown(&given).map(|tag| tag.to_string()).collect()
 }
 
 /// The source names countries and studios, and none of them is a Tag.

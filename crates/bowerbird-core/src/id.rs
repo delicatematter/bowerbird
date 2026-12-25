@@ -399,6 +399,8 @@ config_id! {
     LibraryId,
     /// A Media path's id, as the Library's Config item names it.
     MediaPathId,
+    /// Its Config item's name.
+    TagRuleSetId,
     /// A Jellyfin sink's id: its Config item's name.
     JellyfinSinkId,
     /// A Plex server's id: its Config item's name.

@@ -260,7 +260,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A tag is saved in lowercase, with its words joined by `-`. The page shows that form as you type, so `Favorite Films!!` reads `favorite-films`. A tag you add has at most 40 characters. The page refuses a longer one as you type, and an agent's call is refused too.
 
-  Tags that Bowerbird's Classifier gave come first, then those people added. Each group is in alphabetical order. Adding a tag leaves the Classifier's tags in place. Saving tags alone starts no search.
+  Tags that tag rules gave come first, then those people added. Each group is in alphabetical order. Adding a tag leaves the others in place. Saving tags alone starts no search.
   - Tests: `a_tag_over_forty_characters_is_refused`; `a_tag_added_holds_at_most_forty_characters`; `tags_are_plain_lowercase_words`; `a_tag_taken_off_in_add_judges_no_release` (`crates/bowerbird-engine/tests/picks.rs`); `a_want_that_joins_a_held_title_brings_its_tags` (`crates/bowerbird-wants/src/want.rs`)
   - Code: `Tag::MAX_CHARS`, `Tag::check_added` (`bowerbird-core/src/tag.rs`), called by `title_update` and `title_create`; `tagOf`, `tagTooLong` (`ui/src/placement-rules.ts`), held to Rust's by `tag_forms.json`; `TagEditor` (`ui/src/title-head.tsx`)
 - **1.35** A film or show has one page, whether you asked for it or hold it. The Library and Wants both lead there, and an old link to a request opens it.
@@ -892,7 +892,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A tag comes before a year: a show tagged daily or anime keeps its own way of searching.
 
-  When you ask for a show, the web UI offers the daily and anime tags. Daily is already on for a talk or news show, and anime for a show the source calls anime.
+  When you ask for a show, the web UI has a switch for the daily tag and one for the anime tag. Each is on when the built-in rules give that tag (5.7), and you can turn it off.
   - Tests: `a_year_season_is_asked_as_the_season_only_and_an_ordinary_ones_single_episode_alone_too` (`crates/bowerbird-engine/tests/year_season.rs`); `a_season_is_asked_by_each_season_another_order_gives_it` (`crates/bowerbird-engine/tests/readings.rs`); `a_season_of_an_anime_is_one_search_by_name_and_each_file_is_placed_on_its_episode`; `one_episode_is_asked_for_as_sxxeyy_when_its_absolute_number_finds_none_of_it`; `title_create_tagged_anime_finds_several_missing_episodes_of_a_season`; `a_show_added_tagged_daily_takes_the_release_dated_each_air_date`; `metadata_lookup_shows_a_known_titles_stored_tags`; `ui/scripts/numbering-tag.test.ts`
   - Code: `by_year`, `search_query`, `queries_after` (`bowerbird-engine/src/engine.rs`)
 - **3.37** A search asks all its trackers at once, and waits only at the trackers it asks. Each tracker takes one search at a time, and its turn goes round the films and shows waiting there.
@@ -1271,19 +1271,19 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   In Shadow, Bowerbird does not test for writing, and counts no media path as read-only. A film or show there is searched and chosen for like any other.
   - Tests: `each_method_is_tried_in_order_and_the_first_that_works_places`; `a_clone_of_a_file_not_on_disk_yet_is_tried_again`; `a_clone_never_ready_goes_on_to_copy_file_range`; `between_datasets_of_one_pool_copy_file_range_places_it`; `a_pool_it_cannot_name_is_tried`; `a_real_placement_takes_the_hard_link`; `a_media_path_saved_with_its_filesystem_loads_and_its_file_is_left_as_it_is`; `a_refused_hardlink_an_older_build_warned_of_is_closed`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_path`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `in_shadow_the_folder_check_does_not_probe_and_leaves_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
-- **5.7** Bowerbird tags every film and show on its own: film or show, genres, original language and decade.
-  - A show is also tagged when it is a miniseries, talk show, news, reality or documentary.
-  - A genre or keyword that names stand-up, documentary, animation or kids gives that tag. A close word counts too, such as `family` for kids or `animated` for animation.
-  - A country, studio or network never becomes a tag.
-  - Bowerbird never gives the tags `daily` and `anime` by itself, because they change how a show is numbered. When you add a show, the web UI offers them, and the one that fits is already on (3.35). `daily` is offered for a talk or news show, `anime` for a show the source calls anime.
+- **5.7** The built-in tag rules (5.50) tag each film and show. They give these tags:
+  - Film or show, each genre, the original language and the decade.
+  - The show type, when it is a miniseries, talk show, news, reality or documentary.
+  - `standup`, `documentary`, `animation` or `kids`, when a genre or keyword names it. A close word counts too, such as `family` for kids or `animated` for animation.
+  - `daily` for a talk or news show, and `anime` for a show with the genre or keyword anime. These two change how a show is searched (3.35).
 
-  If an older build gave a country, studio, network or `anime` tag, the next refresh takes it away.
+  No built-in rule makes a country, studio or network a tag. When the built-in rules are off, none of these tags are given.
 
   Tags are compared by their letters and digits alone. `stand-up`, `standup` and `stand up` are one tag everywhere: in the tags of a media path, a tracker's tags, filters, and when you add or remove one. A film or show keeps the spelling it got first.
 
   Where you type several tags in one field, a comma separates them. A space does not, so `talk show` is the one tag `talk-show`.
-  - Tests: `the_classifier_reads_everything_the_metadata_says`; `a_stand_up_special_from_tmdb_is_tagged_standup`; `no_country_studio_or_network_is_a_tag`; `a_name_without_its_accent_finds_the_film`; `numbering_tags_are_only_suggested`; `a_show_the_source_calls_anime_is_searched_by_season_and_episode`; `a_refresh_drops_a_classified_anime`; `stand_up_standup_and_stand_up_are_one_tag` (`crates/bowerbird-core/src/tag.rs`); `a_rule_matches_a_tag_in_any_spelling`; `an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it` (`crates/bowerbird-engine/tests/adopted.rs`)
-  - Code: `tag::classify`, `tag::suggested` (`bowerbird-core/src/tag.rs`), run at match and refresh (`bowerbird-wants/src/tag.rs`); `media_path_choice::choose` (`bowerbird-library`); `MediaPaths` (`ui/src/pages/SettingsBlocks.tsx`), `movedPast` (`ui/src/placement-rules.ts`); `Tag` (`bowerbird-core/src/tag.rs`); `hasTag`, `tagsOf` (`ui/src/placement-rules.ts`)
+  - Tests: `the_built_in_set_tags_what_a_title_is` (`crates/bowerbird-core/src/tag_rule.rs`); `a_stand_up_special_from_tmdb_is_tagged_standup`; `a_name_without_its_accent_finds_the_film`; `a_show_with_its_anime_tag_taken_off_is_searched_by_season_and_episode`; `the_rules_replace_what_an_older_build_gave`; `stand_up_standup_and_stand_up_are_one_tag` (`crates/bowerbird-core/src/tag.rs`); `a_rule_matches_a_tag_in_any_spelling`; `an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it` (`crates/bowerbird-engine/tests/adopted.rs`)
+  - Code: `TagRuleSet::built_in` (`bowerbird-core/src/tag_rule.rs`), run at match and refresh (`bowerbird-wants/src/tag.rs`); `media_path_choice::choose` (`bowerbird-library`); `MediaPaths` (`ui/src/pages/SettingsBlocks.tsx`), `movedPast` (`ui/src/placement-rules.ts`); `Tag` (`bowerbird-core/src/tag.rs`); `hasTag`, `tagsOf` (`ui/src/placement-rules.ts`)
 - **5.8** Each tracker has a seeding rule, which says when Bowerbird removes a finished download from qBittorrent. The library file always stays.
   - Unmanaged is the default. Bowerbird removes no finished download by itself, and qBittorrent's own limits apply. A question mark beside the word says so.
   - Under Managed, with `seeding.enabled` on, Bowerbird removes a finished download once it reaches the share ratio or the seed time you set. You choose whether one is enough or both are needed.
@@ -1646,6 +1646,23 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The Warning closes when nothing on that media path waits for room any more.
   - Tests: `room_counts_a_copy_twice_where_the_folders_share_a_disk`, `downloads_underway_claim_room_only_on_their_own_disks` (`crates/bowerbird-engine/src/engine.rs`); `a_release_with_no_room_waits_until_there_is`, `two_downloads_never_count_the_same_room`, `a_kept_download_is_placed_once_its_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`)
   - Code: `Engine::room_for`, `Engine::follow_room`, `Claims` (`bowerbird-engine/src/engine.rs`); `job::underway`, `job::waiting_for_room`, `job::kept_for_room`, `job::place_again` (`bowerbird-engine/src/job.rs`); `noRoom` (`ui/src/words.ts`)
+- **5.50** A tag rule adds or removes tags when its conditions hold for a film or show. Rules come in rule sets, and an agent makes them. No page shows them yet.
+  - A condition tests one fact: film or show, genre, keyword, studio, network, country, original language, show type, status, year, rating, number of votes, or a tag that an earlier rule gave. A rule needs all of its conditions, or any one of them, as you choose. A rule with no condition holds for every film and show.
+  - A fact the source does not give meets only a condition that says "is not".
+  - A rule adds the tags you name, or a fact as a tag, such as each genre.
+  - The built-in rules run first, then your sets from the lowest priority number to the highest. Inside a set, rules run from top to bottom. The last one has the last word.
+  - A tag you added or removed on a film or show stays as you left it, whatever a rule says.
+  - The rules run when a film or show is matched and each time it is looked up again.
+  - A save of rules is for new films and shows only, or for all. After a save for new ones only, those already there keep the tags the rules gave them, also when they are looked up again. They change at the next save for all. Changing the match of one runs the rules on it at once.
+  - Checking a save first lists each film and show whose tags would change, with the tags before and after, and its media path before and after. An agent can also ask which films and shows keep tags from older rules.
+  - A save for all can also move files to the new media path. It does so only when asked. Each move is queued as Move to queues one (8.33). One that cannot move stays, and the answer says why. Files stay where a person picked their media path.
+  - A film or show whose tags a save changes gets one line in Activity. A changed tag starts no search.
+  - Each tag says which rules gave it and which one took it away, or that a person did.
+  - A rule set is one item of Config, so an agent can read it out whole and save it on another Bowerbird.
+
+  The built-in rule set can be turned on and off, and nothing else in it can change. Each Bowerbird version brings its own built-in rules. A film or show already there takes changed ones when it is next looked up. The first version with tag rules is the exception: films and shows tagged by an older one keep those tags until a save for all.
+  - Tests: `a_condition_reads_each_fact`, `all_or_any_of_a_rules_conditions`, `the_last_set_has_the_last_word`, `a_fact_is_added_as_a_tag`, `the_built_in_set_tags_what_a_title_is`, `a_set_is_refused_by_field` (`crates/bowerbird-core/src/tag_rule.rs`); `tag_rules_run_at_a_match_a_refresh_and_a_retag_and_a_person_wins` (`crates/bowerbird-wants/src/want.rs`); `the_first_rule_sets_hold_what_an_older_build_tagged` (`crates/bowerbird-wants/src/want.rs`); `a_save_of_tag_rules_changes_the_titles_there_are_only_when_asked`, `a_save_of_tag_rules_moves_files_only_when_asked`, `new_tags_send_files_where_the_tags_put_them`, `the_built_in_set_is_this_builds_and_only_its_switch_is_saved` (`crates/bowerbird/src/tag_rules_save.rs`); `titles_move_in_bulk_and_each_refusal_says_why` (`crates/bowerbird-engine/tests/moving.rs`)
+  - Code: `tag_rule::evaluate`, `TagRuleSet::built_in` (`bowerbird-core/src/tag_rule.rs`); `tag::run_rules`, `tag::retag`, `tag::hold` (`bowerbird-wants/src/tag.rs`); `tag_rules_save::joint_check`, `tag_rules_save::place_built_in` (`bowerbird/src/tag_rules_save.rs`); `Engine::move_titles` (`bowerbird-engine/src/moving.rs`)
 
 ## 6. When things come out
 
@@ -1710,15 +1727,16 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **6.15** Bowerbird looks each matched film and show up again once its stored data is five months old, because TMDB's terms let its data be kept six months.
   - These look-ups start at the first `title_refresh` run after a start. They go one at a time, spaced so a whole library is done within a month. For 500 films and 150 shows that is at most 22 a day.
   - A first start over an old library sends one look-up, then waits the spacing.
+  - A film or show stored without the facts that tag rules read (5.50) is looked up once, whatever its age. An older Bowerbird stored them so. Each `title_refresh` run, daily by default, takes those left, one per start spacing, a minute by default. A failed one is tried at the next run. A removed one is left out.
   - A failed look-up keeps what is stored, up to six months from the last good answer (6.16). It is tried again after a day, then two, up to a week.
   - One Warning shows only when stored data is older than six months. It names those films and shows, never a removed one, and closes once none is left.
   - Run now on `title_refresh` looks up every matched film and show that is not removed once, whatever its age. It takes one per start spacing, a minute by default, so 650 take about 11 hours.
   - A Run now goes on through a restart and a scheduled run. Whatever was looked up since it started is not looked up again.
   - A removed film is looked up by age too. It leaves no line in Activity, and it stays removed. A removed show is not looked up. Its text is dropped instead (6.16).
   - Posters are not stored. The browser loads them from the source.
-  - Tests: `a_title_is_refreshed_at_five_months_and_takes_what_the_source_says`, `an_old_library_is_refreshed_one_at_a_time_and_never_bursts`, `a_failing_refresh_keeps_the_stored_data_and_backs_off`, `a_removed_film_is_refreshed_at_five_months_and_says_nothing`, `run_now_looks_up_every_held_title_once_one_a_minute_across_a_restart` (`crates/bowerbird-engine/tests/aged_refresh.rs`), `a_start_resumes_the_last_run_now_of_title_refresh` (`crates/bowerbird/src/schedule_work.rs`)
+  - Tests: `a_title_is_refreshed_at_five_months_and_takes_what_the_source_says`, `an_old_library_is_refreshed_one_at_a_time_and_never_bursts`, `a_failing_refresh_keeps_the_stored_data_and_backs_off`, `a_removed_film_is_refreshed_at_five_months_and_says_nothing`, `run_now_looks_up_every_held_title_once_one_a_minute_across_a_restart`, `a_title_with_no_stored_facts_is_looked_up_once_at_the_next_run` (`crates/bowerbird-engine/tests/aged_refresh.rs`), `a_start_resumes_the_last_run_now_of_title_refresh` (`crates/bowerbird/src/schedule_work.rs`)
   - Code: `AgedRefresh` (`bowerbird-engine/src/pacing.rs`); `refreshed_titles`, `Engine::resume_run_now` (`bowerbird-engine/src/engine.rs`); `schedule_work::resume` (`bowerbird/src/schedule_work.rs`); `METADATA_LIMIT`, `METADATA_REFRESH_AGE` (`bowerbird-core/src/title.rs`); `want::filled_titles`; `warning::metadata_expired`
-- **6.16** Bowerbird drops the text a source describes a film or show with once it is too old. That text is its poster link, other names, genre, rating, show type and status.
+- **6.16** Bowerbird drops the text a source describes a film or show with once it is too old. That text is its poster link, other names, genre, rating, show type, status and the other facts that tag rules read (5.50).
   - A film or show whose look-ups keep failing loses the text 180 days after the last good answer. A removed film does too. The Warning of 6.15 stays until a look-up succeeds, and that look-up brings the text back.
   - A removed show loses the text at five months.
   - The name, year, ids, tags, release dates and episodes stay. A show that is not removed also keeps its status and its other episode orders, because they decide which episodes a release holds.
@@ -1728,9 +1746,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_event_keeps_a_titles_name_and_year_and_not_how_its_source_describes_it` (`crates/bowerbird-core/src/store/event_log.rs`); `an_event_older_than_five_months_loses_its_titles_source_text_and_keeps_its_place`, `a_title_not_refreshed_loses_its_source_text_and_keeps_what_names_it`, `a_title_asked_for_again_after_its_text_went_is_due_for_a_refresh` (`crates/bowerbird-wants/src/retention.rs`)
   - Code: `DESCRIBED` (`bowerbird-core/src/title.rs`); `event_log::append`, `event_log::forget_described_before`; `want::forget_described`; `Retention::forget_described`
 - **6.17** A look-up that changes what a film or show shows leaves one line in Activity, unless the film is removed. The line names a new name, the tags added and removed, and a new poster. A look-up that changes none of these leaves no line.
-  - A look-up changes only the tags the Classifier gave. A tag a person added or removed stays as it is.
+  - A look-up changes only the tags that tag rules gave, and none that a save for new ones only keeps (5.50). A tag a person added or removed stays as it is.
   - Tests: `a_refresh_logs_the_tags_and_poster_it_changed_but_keeps_a_persons_tags`, `a_refresh_that_changes_nothing_logs_nothing`, `a_refresh_takes_the_new_name_and_keeps_the_old_as_an_alias` (`crates/bowerbird-wants/src/want.rs`)
-  - Code: `want::refresh_change`, `tag::replace_classified` (`bowerbird-wants`)
+  - Code: `want::refresh_change`, `tag::replace_given` (`bowerbird-wants`)
 - **6.18** Bowerbird follows the pace and the paths each relay gives, and leaves a relay alone when the relay asks for that. While it does, your own key answers if you set it (6.14).
   - Pace: Bowerbird reads the pace and paths at the first call after a start, and again when the relay says they expire. The last ones read hold through a restart while the relay is down.
   - A relay that gives no pace is asked at most 120 times a minute, 20 at once. A relay that lists no paths is asked for any path. Otherwise Bowerbird never asks for a path the relay does not serve.

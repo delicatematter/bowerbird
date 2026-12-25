@@ -48,7 +48,7 @@ pub struct TitleUpdateInput {
     /// Refused over 40 characters.
     #[serde(default)]
     pub tags_added: Vec<Tag>,
-    /// The Classifier does not bring them back.
+    /// No Tag rule brings them back.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
     /// As title_set_profile's.

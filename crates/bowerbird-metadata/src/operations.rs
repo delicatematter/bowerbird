@@ -6,7 +6,7 @@ use bowerbird_core::plugin::{
     MetadataSource, ReleaseDates, TitleMetadata, TitleQuery, past_the_cache,
 };
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::tag::{classify, suggested};
+use bowerbird_core::tag_rule::{evaluate, shown};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
     Registry, RegistryError, Scope, Tag, Title, Want, WantState,
@@ -15,8 +15,8 @@ use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
 use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
-use bowerbird_wants::want;
 use bowerbird_wants::want::Served;
+use bowerbird_wants::{tag, want};
 use futures::future;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -397,8 +397,8 @@ pub struct MetadataLookupInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MetadataLookupOutput {
     pub title: TitleMetadata,
-    /// Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it,
-    /// with the input's `tags` and without its `tags_removed`.
+    /// Its Tags: the stored Title's when Bowerbird has it, else what the Tag rules make
+    /// of it, with the input's `tags` and without its `tags_removed`.
     pub tags: Vec<Tag>,
     /// Where its files would go, why, and every Media path whose
     /// Tags take it. Null without a Library, or when no Media path takes it.
@@ -407,10 +407,6 @@ pub struct MetadataLookupOutput {
     /// or not. Empty without a Library.
     pub media_paths: Vec<MediaPathOffer>,
     pub known: Option<Known>,
-    /// Tags it does not have that the source suggests: `daily` for a talk or news show,
-    /// `anime` for a show the source calls anime. Only offered; pass them to title_create's
-    /// `tags` or title_update's `tags_added` to take them.
-    pub suggested_tags: Vec<Tag>,
     /// One per `title.parts`, in order: out today (`part::is_out`). Pick Release lists only
     /// what is out.
     pub out: Vec<bool>,
@@ -452,9 +448,6 @@ impl Operation for MetadataLookup {
             OperationError::new(ErrorKind::InvalidInput, "pass tmdb_id, tvdb_id or imdb_id")
         })?;
         let title = self.source.lookup(input.kind, &ids).await?;
-        let classified: Vec<Tag> = classify(title.kind, title.year, &title.facts)
-            .into_iter()
-            .collect();
         // Never stored: the Media path choice reads only its Tags.
         let unsaved = Title {
             id: TitleId::generate(),
@@ -468,7 +461,7 @@ impl Operation for MetadataLookup {
             locked: false,
             removed: false,
             needs_pick: false,
-            tags: classified,
+            tags: Vec::new(),
             show_type: title.facts.show_type,
             status: title.status,
             namesakes: None,
@@ -487,7 +480,8 @@ impl Operation for MetadataLookup {
                     title: metadata,
                 }];
                 with_states(connection, &served, &mut found)?;
-                let [Found { known, .. }] = found;
+                let [found] = found;
+                let known = found.known;
                 // A Title Bowerbird has goes where its files and its pick say.
                 let stored = match &known {
                     Some(known) => Some((
@@ -497,8 +491,17 @@ impl Operation for MetadataLookup {
                     )),
                     None => None,
                 };
-                let (mut title, placed, parts) =
-                    stored.unwrap_or((unsaved, TitleMediaPaths::default(), Vec::new()));
+                let (mut title, placed, parts) = match stored {
+                    Some(stored) => stored,
+                    None => {
+                        let given = evaluate(&(&found.title).into(), &tag::rule_sets(connection)?);
+                        let title = Title {
+                            tags: shown(&given).cloned().collect(),
+                            ..unsaved
+                        };
+                        (title, TitleMediaPaths::default(), Vec::new())
+                    }
+                };
                 title.tags.retain(|tag| !input.tags_removed.contains(tag));
                 for tag in input.tags {
                     if !title.tags.contains(&tag) {
@@ -519,10 +522,6 @@ impl Operation for MetadataLookup {
                 Ok((known, choice, offers, title.tags, parts))
             })
             .await?;
-        let suggested_tags = suggested(title.kind, &title.facts)
-            .into_iter()
-            .filter(|tag| !tags.contains(tag))
-            .collect();
         let today = bowerbird_core::date::today();
         let state = |season, number| {
             (stored_parts.iter())
@@ -545,7 +544,6 @@ impl Operation for MetadataLookup {
             media_path_choice,
             media_paths,
             known,
-            suggested_tags,
             out,
             out_dates,
         })

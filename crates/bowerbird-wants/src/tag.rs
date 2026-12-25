@@ -1,13 +1,12 @@
-//! A Title's Tags: the Classifier's, and what people added or removed. They live in its
+//! A Title's Tags: the Tag rules' and what people added or removed. They live in its
 //! `TitleRecord`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, btree_map};
 
-use bowerbird_core::id::TitleId;
-use bowerbird_core::plugin::TitleFacts;
-use bowerbird_core::store::event_log;
-use bowerbird_core::tag::classify;
-use bowerbird_core::{Event, Kind, LoggedEvent, Tag, TagOrigin};
+use bowerbird_core::id::{TagRuleSetId, TitleId};
+use bowerbird_core::store::{event_log, record};
+use bowerbird_core::tag_rule::{Given, Known, Ruled, evaluate, in_order, shown};
+use bowerbird_core::{Event, Kind, LoggedEvent, Tag, TagOrigin, TagRuleSet, Title};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -19,43 +18,245 @@ use bowerbird_core::store::StoreError;
 pub struct TitleTag {
     pub tag: Tag,
     pub origin: TagOrigin,
+    /// Whether the Title has it: not one a person or a rule took away.
+    pub shown: bool,
+    /// What the rules made of it. A person's word outlasts them.
+    #[serde(flatten)]
+    pub ruled: Ruled,
 }
 
-/// Replaces the Classifier's Tags; one a person added or removed stays as it is.
-pub(crate) fn replace_classified(title: &mut TitleRecord, tags: BTreeSet<Tag>) {
-    title
-        .tags
-        .retain(|_, origin| *origin != TagOrigin::Classifier);
-    for tag in tags {
-        title.tags.entry(tag).or_insert(TagOrigin::Classifier);
+/// The Tag rule sets, disabled ones too, by id. The built-in one is there before Config wrote it.
+pub fn rule_sets(
+    connection: &Connection,
+) -> Result<BTreeMap<TagRuleSetId, TagRuleSet>, StoreError> {
+    let mut statement = connection.prepare("SELECT id, body FROM tag_rule_set")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut sets = BTreeMap::new();
+    for row in rows {
+        let (id, body) = row?;
+        let set = record::decode("tag_rule_set", &id, &body)?;
+        sets.insert(TagRuleSetId::new(id), set);
     }
+    if let btree_map::Entry::Vacant(missing) = sets.entry(built_in_id()) {
+        missing.insert(TagRuleSet::built_in());
+    }
+    Ok(sets)
 }
 
-/// Gives the Title another Kind and the Classifier's Tags for it, so it is not numbered
-/// and searched as the old Kind until a refresh. The metadata's Tags are not stored, so
-/// only those the Kind alone gives are swapped.
-pub(crate) fn set_kind(title: &mut TitleRecord, kind: Kind) {
-    let kind_tags = |kind| classify(kind, None, &TitleFacts::default());
-    let new = kind_tags(kind);
-    for old in kind_tags(title.kind).difference(&new) {
-        if title.tags.get(old) == Some(&TagOrigin::Classifier) {
-            title.tags.remove(old);
+fn built_in_id() -> TagRuleSetId {
+    TagRuleSetId::new(TagRuleSet::BUILT_IN)
+}
+
+/// Makes `sets`, as Config loaded them, the stored ones. The first start of a build that has any
+/// holds the Titles an older build tagged ([`hold`]).
+pub fn replace_rule_sets(
+    connection: &mut Connection,
+    sets: &BTreeMap<TagRuleSetId, TagRuleSet>,
+) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    if transaction.execute("DELETE FROM tag_rule_set", [])? == 0 {
+        hold(&transaction)?;
+    }
+    for (id, set) in sets {
+        write_rule_set(&transaction, id, set)?;
+    }
+    Ok(transaction.commit()?)
+}
+
+pub fn write_rule_set(
+    connection: &Connection,
+    id: &TagRuleSetId,
+    set: &TagRuleSet,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO tag_rule_set (id, body) VALUES (?1, ?2)
+         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
+        (id.as_str(), record::encode(set)?),
+    )?;
+    Ok(())
+}
+
+pub fn delete_rule_set(connection: &Connection, id: &TagRuleSetId) -> Result<(), StoreError> {
+    connection.execute("DELETE FROM tag_rule_set WHERE id = ?1", [id.as_str()])?;
+    Ok(())
+}
+
+/// Keeps the Tags of every matched Title as they are, whatever a refresh reads, until
+/// [`retag`]: its rules were saved for new Titles only.
+pub fn hold(connection: &Connection) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE title SET body = json_set(body, '$.tags_held', json('true'))
+         WHERE json_extract(body, '$.metadata_at') IS NOT NULL",
+        [],
+    )?;
+    Ok(())
+}
+
+/// Whether both give the same Tags for every Title.
+pub fn same_rules(
+    a: &BTreeMap<TagRuleSetId, TagRuleSet>,
+    b: &BTreeMap<TagRuleSetId, TagRuleSet>,
+) -> bool {
+    let rules = |sets| -> Vec<_> {
+        (in_order(sets).into_iter())
+            .map(|(_, set)| &set.rules)
+            .collect()
+    };
+    rules(a) == rules(b)
+}
+
+/// Replaces the Tags the rules gave; one a person added or removed stays as it is.
+fn replace_given(title: &mut TitleRecord, given: Given) {
+    title.tags.retain(|_, origin| origin.is_by_hand());
+    for tag in shown(&given) {
+        title.tags.entry(tag.clone()).or_insert(TagOrigin::Rule);
+    }
+    title.tag_rules = given;
+}
+
+/// Gives the Title what the stored rule sets make of `known`.
+pub(crate) fn run_rules(
+    connection: &Connection,
+    title: &mut TitleRecord,
+    known: &Known<'_>,
+) -> Result<(), StoreError> {
+    replace_given(title, evaluate(known, &rule_sets(connection)?));
+    title.tags_held = false;
+    Ok(())
+}
+
+/// What running rule sets over every Title's stored facts changes.
+#[derive(Debug, Default)]
+pub struct Retag {
+    /// Each Title in the Library whose Tags change, before and after.
+    pub changed: Vec<(Title, Title)>,
+    /// How many Titles in the Library have no stored facts yet: the rules reach each at its
+    /// next refresh.
+    pub without_facts: usize,
+}
+
+/// What [`retag`] would do with `sets` stored.
+pub fn plan_retag(
+    connection: &Connection,
+    sets: &BTreeMap<TagRuleSetId, TagRuleSet>,
+) -> Result<Retag, StoreError> {
+    let mut plan = Retag::default();
+    for before in want::matched_records(connection)? {
+        if before.removed_at.is_some() {
+            continue;
+        }
+        let Some(after) = retagged(&before, sets) else {
+            plan.without_facts += 1;
+            continue;
+        };
+        let (before, after) = (before.title(), after.title());
+        if before.tags != after.tags {
+            plan.changed.push((before, after));
         }
     }
-    for tag in new {
-        title.tags.entry(tag).or_insert(TagOrigin::Classifier);
-    }
-    title.kind = kind;
+    Ok(plan)
 }
 
-/// Every Tag, removed ones too, by Tag.
+/// Runs the stored rule sets over every Title's stored facts, and ends [`hold`]. Logs one `title_changed` by `by`
+/// for each Title in the Library whose Tags changed, to publish after commit. It starts no
+/// search.
+pub fn retag(transaction: &Connection, by: &str) -> Result<Vec<LoggedEvent>, StoreError> {
+    transaction.execute(
+        "UPDATE title SET body = json_remove(body, '$.tags_held')
+         WHERE json_type(body, '$.tags_held') IS NOT NULL",
+        [],
+    )?;
+    let sets = rule_sets(transaction)?;
+    let mut logged = Vec::new();
+    for before in want::matched_records(transaction)? {
+        let Some(after) = retagged(&before, &sets).filter(|after| *after != before) else {
+            continue;
+        };
+        want::write_title(transaction, &after)?;
+        let change = want::tags_changed(&before.title(), &after.title());
+        if before.removed_at.is_some() || change.is_empty() {
+            continue;
+        }
+        let event = Event::TitleChanged {
+            by: Some(by.to_owned()),
+            title: after.title(),
+            change: change.join(" · "),
+        };
+        logged.push(event_log::append(transaction, &event)?);
+    }
+    Ok(logged)
+}
+
+/// `None` without stored facts.
+fn retagged(title: &TitleRecord, sets: &BTreeMap<TagRuleSetId, TagRuleSet>) -> Option<TitleRecord> {
+    let tags = evaluate(&title.known()?, sets);
+    let mut after = title.clone();
+    replace_given(&mut after, tags);
+    Some(after)
+}
+
+/// Gives the Title another Kind and the Tags for it, so it is not numbered and searched as
+/// the old Kind until a refresh. The facts of another Kind's entry say nothing of it, so only
+/// the Tags the Kind alone gives are swapped.
+pub(crate) fn set_kind(
+    connection: &Connection,
+    title: &mut TitleRecord,
+    kind: Kind,
+) -> Result<(), StoreError> {
+    if title.kind == kind {
+        return Ok(());
+    }
+    let sets = rule_sets(connection)?;
+    let by_kind = |kind| {
+        let known = Known {
+            kind,
+            year: None,
+            status: None,
+            facts: None,
+        };
+        evaluate(&known, &sets)
+    };
+    let new = by_kind(kind);
+    for old in by_kind(title.kind).keys() {
+        if !new.contains_key(old) {
+            title.tag_rules.remove(old);
+            title
+                .tags
+                .retain(|tag, origin| tag != old || origin.is_by_hand());
+        }
+    }
+    for tag in shown(&new) {
+        title.tags.entry(tag.clone()).or_insert(TagOrigin::Rule);
+    }
+    title.tag_rules.extend(new);
+    // They describe the other Kind's entry.
+    title.facts = None;
+    title.kind = kind;
+    Ok(())
+}
+
+/// Every Tag by Tag, those a person or a rule took away too.
 pub fn list(connection: &Connection, title_id: &TitleId) -> Result<Vec<TitleTag>, StoreError> {
     let title = want::read_title(connection, title_id)?;
-    Ok(title
-        .tags
-        .into_iter()
-        .map(|(tag, origin)| TitleTag { tag, origin })
-        .collect())
+    let mut ruled = title.tag_rules;
+    let mut tags: Vec<TitleTag> = (title.tags.into_iter())
+        .map(|(tag, origin)| TitleTag {
+            shown: origin != TagOrigin::Removed,
+            ruled: ruled.remove(&tag).unwrap_or_default(),
+            tag,
+            origin,
+        })
+        .collect();
+    tags.extend(ruled.into_iter().map(|(tag, ruled)| TitleTag {
+        tag,
+        origin: TagOrigin::Rule,
+        shown: false,
+        ruled,
+    }));
+    tags.sort_by(|a, b| a.tag.cmp(&b.tag));
+    Ok(tags)
 }
 
 /// Every Tag some Title shows, by Tag.
@@ -76,7 +277,7 @@ pub fn in_use(connection: &Connection) -> Result<Vec<Tag>, StoreError> {
 }
 
 /// Sets the Tag's origin to `added` or `removed`, whatever it was: a person's word outlasts
-/// every refresh. True when that changed whether the Title shows the Tag, so a Classifier
+/// every refresh. True when that changed whether the Title shows the Tag, so a rule's
 /// Tag added again, or one it never had removed, is no change.
 pub fn set(
     connection: &Connection,
@@ -113,7 +314,7 @@ pub fn change(
             format!("tag {tag} removed"),
             Event::TagRemoved { by, title, tag },
         ),
-        TagOrigin::Added | TagOrigin::Classifier => (
+        TagOrigin::Added | TagOrigin::Classifier | TagOrigin::Rule => (
             format!("tag {tag} added"),
             Event::TagAdded { by, title, tag },
         ),
@@ -133,10 +334,9 @@ mod tests {
         Tag::new(raw).unwrap()
     }
 
-    /// A refresh drops the `anime` an older build classified from a genre, and
-    /// keeps the `daily` a person added.
+    /// The rules replace what an older build gave, and keep the `daily` a person added.
     #[test]
-    fn a_refresh_drops_a_classified_anime() {
+    fn the_rules_replace_what_an_older_build_gave() {
         let mut title = TitleRecord {
             id: "title_0Vdgmkd00000Anime".parse().unwrap(),
             kind: Kind::Show,
@@ -156,7 +356,7 @@ mod tests {
             metadata_at: None,
             tags: BTreeMap::from([
                 (tag("show"), TagOrigin::Classifier),
-                (tag("anime"), TagOrigin::Classifier),
+                (tag("us"), TagOrigin::Classifier),
                 (tag("daily"), TagOrigin::Added),
             ]),
             namesakes: None,
@@ -167,13 +367,24 @@ mod tests {
             first_file_id: None,
             flags: std::collections::BTreeMap::new(),
             language_names: Vec::new(),
+            facts: None,
+            tag_rules: BTreeMap::new(),
+            tags_held: false,
         };
-        let facts = TitleFacts {
-            genres: vec!["Anime".into()],
-            ..TitleFacts::default()
+        let known = Known {
+            kind: Kind::Show,
+            year: Some(2013),
+            status: None,
+            facts: None,
         };
-        replace_classified(&mut title, classify(Kind::Show, Some(2013), &facts));
-        assert!(!title.tags.contains_key(&tag("anime")), "{:?}", title.tags);
-        assert_eq!(title.tags.get(&tag("daily")), Some(&TagOrigin::Added));
+        replace_given(&mut title, evaluate(&known, &TagRuleSet::built_in_alone()));
+        assert_eq!(
+            title.tags,
+            BTreeMap::from([
+                (tag("2010s"), TagOrigin::Rule),
+                (tag("show"), TagOrigin::Rule),
+                (tag("daily"), TagOrigin::Added),
+            ])
+        );
     }
 }

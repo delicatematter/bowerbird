@@ -66,6 +66,7 @@ mod setup_mode;
 mod setup_profiles;
 mod state_lock;
 mod system;
+mod tag_rules_save;
 #[cfg(test)]
 mod test_router;
 #[cfg(test)]
@@ -240,6 +241,7 @@ fn app(
             "Adapters placed: each is yours to edit and remove"
         );
     }
+    tag_rules_save::place_built_in(&config_dir)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_settings::config::Config::new(
         config_dir,
@@ -253,6 +255,7 @@ fn app(
         bowerbird_library::validate_library(&own_folders),
         bowerbird_library::library_on_save,
     )?;
+    let tag_rule_sets = tag_rules_save::claim(&mut config, &store)?;
     let files = config.clone();
     let library_config = bowerbird_library::LibraryConfig::new(libraries.clone())
         .with_own_folders(own_folders)
@@ -583,6 +586,13 @@ fn app(
             adapter_save::joint_check(Arc::clone(&saving)),
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
             password_sign_in::joint_check(),
+            tag_rules_save::joint_check(
+                tag_rule_sets,
+                store.clone(),
+                bus.clone(),
+                library_config.clone(),
+                engine.clone(),
+            ),
             schedule_work::prowlarr_saved(prowlarr, schedules.clone()),
         ],
     )?;
