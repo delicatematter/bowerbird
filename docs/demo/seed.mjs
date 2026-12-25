@@ -123,6 +123,8 @@ export function seed(database, library, lacking = {}) {
   for (const path of MEDIA_PATHS) insert("library_last_scan", path.id, { at: iso(now - 7_200_000), adopted: 0, known: 0, unmatched: 0, gone: 0, seconds: 2.4, path: join(library, path.id) });
   // The first Event kept: Activity says since when.
   db.prepare("INSERT INTO event VALUES (?, 0, ?, 'user_added', ?)").run(id("event", now - 120 * DAY), iso(now - 120 * DAY), JSON.stringify({ name: "user_added", by: "setup", user_id: id("user", now - 120 * DAY), user: "Robin", display_name: "Robin" }));
+  // Compared since before the stand-ins' grabs: an earlier grab is no row in Compare.
+  for (const source of ["radarr", "sonarr"]) insert("compare_from", source, iso(now - DAY));
   // No Schedule of its own runs while the pictures are taken.
   db.prepare("UPDATE schedule SET body = json_set(body, '$.next_run_at', ?) WHERE json_extract(body, '$.next_run_at') IS NOT NULL").run(iso(now + 5 * 3_600_000));
   db.exec("INSERT OR IGNORE INTO onboarding_skipped VALUES (1)");
