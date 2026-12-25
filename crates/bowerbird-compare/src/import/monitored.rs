@@ -47,6 +47,9 @@ pub struct SourceFile {
     pub episodes: Vec<PartNumber>,
     /// The source says its quality cutoff is met; none when it did not say.
     pub cutoff_met: Option<bool>,
+    /// When the source took the file in, in Unix seconds.
+    #[serde(default)]
+    pub imported_at: Option<i64>,
 }
 
 /// Whether a file's quality cutoff is met, by the ids of its film or show: what Compare

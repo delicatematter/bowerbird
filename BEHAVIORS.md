@@ -149,7 +149,15 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Each filter that is on shows above the list, and one click takes it off. With two or more on, Clear filters takes them all off. The media path is a tab instead. While a filter is on, the count reads like `0 of 17 Titles`.
 
-  You can sort by name, year, size or when it arrived. The Library starts at Recently added. The page's address keeps the filters and the sort, so a reload or a shared link shows the same list.
+  You can sort by name, year, size or when it was added. The Library starts at Recently added: the film or show whose newest file arrived last comes first. When a file arrived is decided like this:
+  - For a file Bowerbird placed, it is when it was placed.
+  - For a file a scan or an import found, it is the date Radarr or Sonarr gives for taking it in. Without one, it is the file's time on disk. It is never later than when Bowerbird found the file.
+  - A file that replaces another, such as an upgrade, keeps the date of the file it replaced. A move changes no date.
+  - A show takes the date of its episode that arrived last. A film or show with no file sorts after those with one, the one added to Bowerbird last first.
+
+  The film's or show's own page and `title_list` give the same date. The first scan dates the files an older version recorded.
+
+  The page's address keeps the filters and the sort, so a reload or a shared link shows the same list.
 
   You type the name, tag and year filters. They follow these rules:
   - A filter applies after a short pause in typing, or at once on Enter. Emptying the box takes the filter off.
@@ -158,8 +166,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A name matches whatever its punctuation, spaces and capitals. For example, `pj hollow` finds P.J. Hollow. A name of punctuation alone filters nothing.
 
   The name filter on Wants works the same way.
-  - Tests: `the_library_narrows_by_every_filter_together_and_sorts_four_ways`; `a_title_is_under_the_media_path_it_belongs_to`; `complete_is_every_part_out_held_wanted_or_not` (`crates/bowerbird-engine/tests/library_tabs.rs`); `ui/scripts/library-filter.test.ts`; `a_film_lists_what_the_organizer_sorts_and_filters_by_from_the_store_alone` (`crates/bowerbird-engine/tests/listed_title.rs`), `a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at_once` (`crates/bowerbird-engine/tests/held_below_profile.rs`); `reading_the_library_page_by_page_judges_each_title_once` (`crates/bowerbird-engine/src/operations.rs`); `a_name_filter_reads_past_punctuation_and_case` (`crates/bowerbird-engine/tests/library_tabs.rs`); `every_state_is_counted_whatever_the_filter_keeps`
-  - Code: `title_list` (`crates/bowerbird-engine/src/operations.rs`), `TitleFilter`, `PartCounts::complete`, `want::warned` (`bowerbird-wants/src/want.rs`); `filterOf`, `addressOf`, `chipsOf`, `libraryView` (`ui/src/library-filter.ts`); `Library`, `FilterBar` (`ui/src/pages/Library.tsx`); `Checkbox` (`ui/src/checkbox.tsx`); `FilterChips` (`ui/src/paged-list.tsx`); `TitleCard` (`ui/src/title-card.tsx`); `comparable` (`bowerbird-upstream/src/metadata_types/title.rs`), registered in SQL by `add_comparable` (`bowerbird-core/src/store/database.rs`); `name_has` (`bowerbird-wants/src/want.rs`); `TextFilter` (`ui/src/paged-list.tsx`); `countOfWhole` (`ui/src/words.ts`)
+  - Tests: `the_library_narrows_by_every_filter_together_and_sorts_four_ways`; `the_title_whose_newest_file_arrived_last_is_first` (`crates/bowerbird-engine/tests/recently_added.rs`), `an_upgrade_at_the_same_path_keeps_the_titles_place_in_recently_added` (`crates/bowerbird-library/src/media_file.rs`); `a_title_is_under_the_media_path_it_belongs_to`; `complete_is_every_part_out_held_wanted_or_not` (`crates/bowerbird-engine/tests/library_tabs.rs`); `ui/scripts/library-filter.test.ts`; `a_film_lists_what_the_organizer_sorts_and_filters_by_from_the_store_alone` (`crates/bowerbird-engine/tests/listed_title.rs`), `a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at_once` (`crates/bowerbird-engine/tests/held_below_profile.rs`); `reading_the_library_page_by_page_judges_each_title_once` (`crates/bowerbird-engine/src/operations.rs`); `a_name_filter_reads_past_punctuation_and_case` (`crates/bowerbird-engine/tests/library_tabs.rs`); `every_state_is_counted_whatever_the_filter_keeps`
+  - Code: `title_list` (`crates/bowerbird-engine/src/operations.rs`), `TitleFilter`, `PartCounts::complete`, `want::warned`, `want::added_at` (`bowerbird-wants/src/want.rs`); `MediaFile::arrived`, `media_file::date_by_source` (`bowerbird-library/src/media_file.rs`); `filterOf`, `addressOf`, `chipsOf`, `libraryView` (`ui/src/library-filter.ts`); `Library`, `FilterBar` (`ui/src/pages/Library.tsx`); `Checkbox` (`ui/src/checkbox.tsx`); `FilterChips` (`ui/src/paged-list.tsx`); `TitleCard` (`ui/src/title-card.tsx`); `comparable` (`bowerbird-upstream/src/metadata_types/title.rs`), registered in SQL by `add_comparable` (`bowerbird-core/src/store/database.rs`); `name_has` (`bowerbird-wants/src/want.rs`); `TextFilter` (`ui/src/paged-list.tsx`); `countOfWhole` (`ui/src/words.ts`)
 - **1.12** Each request shows one word for where it stands, such as Stalled, Downloading, Choosing or Missing. While a better file downloads, the word is the download's, and a done request stays done.
 
   Pages use the same word for a request, with these exceptions:
@@ -552,7 +560,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **2.19** Fitting shows what your Tuner values would pick, before you save them. It writes nothing, takes nothing and changes no request.
 
   Which films and shows it lists:
-  - It offers the 10 films and shows whose first file arrived last. The search box adds another one from the library by name, and a bin takes it off again.
+  - It offers the 10 films and shows added last (1.11). The search box adds another one from the library by name, and a bin takes it off again.
   - Enter adds the one whose name matches exactly, or the only one offered. Otherwise the page says No Title named, with your text.
 
   How it ranks:
@@ -2383,7 +2391,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `Library` (`ui/src/pages/Library.tsx`), `Organizer` (`ui/src/pages/Organizer.tsx`), `ui/src/organizer.ts`, the Organizer section of `ui/src/style.css`
 - **8.41** `title_list` gives these facts for each film and show, and the Library and the Organizer read them:
   - The media path it is listed under.
-  - When its first file arrived.
+  - When it was added (1.11).
   - The HDR of its held files. It is `unread` when one file's HDR is not known, else `sdr` when one file has none.
   - Its size per hour, and the target of the level it meets, or of the first level when it meets none. A show's are the average over its held episodes.
   - What its files would weigh at that target. The film's page shows the same size.

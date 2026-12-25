@@ -664,7 +664,7 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Ignored finding | `doctor::set_ignored`, `FileIgnore` | `finding_ignored`, `file.ignore`, `ignored` | A file whose Findings a person set aside. It is still listed, and reads Ignored. Not an Ignored path. |
 | Replace (mark) | `doctor::ask_replace`, `FileReplace`, `warning::want_parts_again`, `FileMark` (UI) | `replace_asked`, `file.replace` | A person's ask to fetch one held file again, past Locked and the Upgrade threshold. The file stays until a new one passes every check. Not Pick Release. |
 | Pick (row) | `picked` (UI) | | Organizer rows chosen to be marked together. Not Pick Release. |
-| Listed Title | `ListedTitle` | `media_path_id`, `added_at`, `hdr`, `per_hour`, `target` | A Title as `title_list` serves it: its summary, its Media path, when its first file arrived, and its files' HDR and size per hour. |
+| Listed Title | `ListedTitle` | `media_path_id`, `added_at`, `hdr`, `per_hour`, `target` | A Title as `title_list` serves it: its summary, its Media path, when its newest file arrived, and its files' HDR and size per hour. |
 | Build | `bowerbird_core::build` | `version`, `commit`, `stamp`, `BOWERBIRD_VERSION`, `build::Version` | Which Bowerbird a binary is: its version, `X.Y.N`, and the commit it was built from. [release.md](../release.md). |
 
 ## Auth

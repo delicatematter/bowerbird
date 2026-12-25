@@ -870,10 +870,11 @@ pub fn replace_in_place(
     let mut replaced = Vec::new();
     for row in rows.collect::<Result<Vec<_>, _>>()? {
         let (id, body, title_id, title_name) = row;
-        let old: MediaFile = decode("media_file", &id, &body)?;
+        let mut old: MediaFile = decode("media_file", &id, &body)?;
         if old.bytes == bytes {
             continue;
         }
+        old.date_from_read();
         let (quality, revision) = named.unwrap_or((
             Quality {
                 resolution: None,
@@ -889,6 +890,8 @@ pub fn replace_in_place(
             unchecked: unchecked_on_disk(path),
             no_resolution: None,
             added_at: date::timestamp(date::now_seconds()),
+            arrived_at: Some(old.arrived().to_owned()),
+            arrival_kept: true,
             replaced_by: None,
             gone_at: None,
             header: Header::default(),
@@ -914,7 +917,6 @@ pub fn replace_in_place(
             added_dub: None,
             ..old.clone()
         };
-        want::keep_first_file(connection, &old.part_id)?;
         connection.execute(
             "UPDATE media_file SET id = ?1 WHERE id = ?2",
             (&new.id, &old.id),
@@ -1320,7 +1322,6 @@ pub fn relink(
         match spare.pop() {
             Some(mut row) => {
                 clear_retired(connection, media_path_id, path, part_id)?;
-                want::keep_first_file(connection, &row.part_id)?;
                 row.part_id = part_id.clone();
                 connection.execute(
                     "UPDATE media_file SET part_id = ?2, body = ?3 WHERE id = ?1",
@@ -1333,7 +1334,6 @@ pub fn relink(
         }
     }
     for row in spare {
-        want::keep_first_file(connection, &row.part_id)?;
         connection.execute("DELETE FROM media_file WHERE id = ?1", [&row.id])?;
     }
     left.sort();
@@ -1384,7 +1384,6 @@ fn clear_retired(
     path: &LibraryPath,
     part_id: &PartId,
 ) -> Result<(), StoreError> {
-    want::keep_first_file(connection, part_id)?;
     connection.execute(
         "DELETE FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3",
         (media_path_id.as_str(), path.as_str(), part_id),
@@ -1470,6 +1469,64 @@ pub fn to_read(
     Ok(to_read)
 }
 
+/// Live paths of the Media path whose files have no [`MediaFile::arrived_at`] though Bowerbird
+/// placed none of them: an older build recorded them.
+pub fn undated(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<HashSet<LibraryPath>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT path FROM media_file
+         WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+             AND json_extract(body, '$.arrived_at') IS NULL
+             AND json_extract(body, '$.release_name') IS NULL",
+    )?;
+    let rows = statement.query_map([media_path_id.as_str()], |row| {
+        row.get::<_, String>(0).map(LibraryPath::new)
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Dates the adopted files at each path by its `modified` time.
+pub fn date_all(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    modified: &[(LibraryPath, u64)],
+) -> Result<(), StoreError> {
+    for (path, modified) in modified {
+        for mut file in live_rows_at(connection, media_path_id, path)? {
+            file.date_by(Some(*modified));
+            write(connection, &file)?;
+        }
+    }
+    Ok(())
+}
+
+/// Dates the adopted file at `path` by when Radarr or Sonarr took it in, `at` in Unix seconds,
+/// over its time on disk. One that took another file's place keeps that one's arrival.
+pub fn date_by_source(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    at: i64,
+) -> Result<(), StoreError> {
+    let at = date::timestamp(at);
+    for mut file in live_rows_at(connection, media_path_id, path)? {
+        // A date after it was recorded here is of another file, which no scan has found yet.
+        if file.release_name.is_some()
+            || file.arrival_kept
+            || at > file.added_at
+            || file.arrived() == at
+        {
+            continue;
+        }
+        file.arrived_at = Some(at.clone());
+        write(connection, &file)?;
+    }
+    Ok(())
+}
+
 /// Gives the live files at `path` what a read of their headers found, the
 /// file then `modified`. A read that works gives what the headers say: Header, and HDR over
 /// the name's except on a file a Job placed (BEHAVIORS 8.1); a cut-short or empty file is
@@ -1492,6 +1549,7 @@ pub fn fill_read(
     )? {
         let before = file.clone();
         take_read(&mut file, found, modified);
+        file.date_by(modified);
         if file != before {
             write(connection, &file)?;
         }
@@ -1702,7 +1760,6 @@ fn make_room(
     path: &LibraryPath,
     part_id: &PartId,
 ) -> Result<(), StoreError> {
-    want::keep_first_file(connection, part_id)?;
     connection.execute(
         "DELETE FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3
              AND json_extract(body, '$.replaced_by') IS NOT NULL",
@@ -1827,8 +1884,20 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub no_resolution: Option<Unchecked>,
-    /// RFC 3339, UTC: when it was recorded, or last recorded again at its path.
+    /// RFC 3339, UTC: when it arrived; an upgrade has the time of the file it replaced.
+    // That is what `title_read` serves ([`Self::arrived`]). In the store it is when the file was
+    // recorded, or last recorded again at its path.
     pub added_at: String,
+    /// RFC 3339, UTC: when its film or episode arrived, where that is not `added_at`: an adopted
+    /// file's time on disk, or when Radarr or Sonarr took it in. A file that takes another's place
+    /// keeps that one's. Stored, not served.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub arrived_at: Option<String>,
+    /// `arrived_at` is of the file whose place it took.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(skip)]
+    pub arrival_kept: bool,
     /// The file an upgrade put in its place; its own is gone from the Library. Left out of
     /// the schema: only `job_list`'s `replaced` serves a replaced file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2018,6 +2087,27 @@ pub fn recognize(
 }
 
 impl MediaFile {
+    /// When its film or episode arrived, as Recently added sorts it (`want::added_at`).
+    pub fn arrived(&self) -> &str {
+        self.arrived_at.as_deref().unwrap_or(&self.added_at)
+    }
+
+    /// Dates an adopted file with no date yet by its `modified` time, never after it was recorded.
+    fn date_by(&mut self, modified: Option<u64>) {
+        if self.arrived_at.is_some() || self.release_name.is_some() {
+            return;
+        }
+        let Some(seconds) = modified.and_then(|at| i64::try_from(at / 1_000_000_000).ok()) else {
+            return;
+        };
+        self.arrived_at = Some(date::timestamp(seconds).min(self.added_at.clone()));
+    }
+
+    /// [`Self::date_by`] the time the last read of its headers found.
+    fn date_from_read(&mut self) {
+        self.date_by(self.headers_read.as_ref().and_then(|read| read.modified));
+    }
+
     /// The Release it came from: the one a Job placed, else the one it was recognized as.
     pub fn from_release(&self) -> Option<&str> {
         (self.release_name.as_deref()).or_else(|| Some(&self.recognized.as_ref()?.release_name))
@@ -2096,6 +2186,21 @@ pub fn record_by_hand(
     record_with(connection, file, true, None)
 }
 
+/// When the film or episode arrived that `file` is a new file of: a replacement is no arrival.
+/// None when its Part holds none. A film's pieces come together, so none keeps another's.
+fn arrival_kept_by(
+    connection: &Connection,
+    file: &NewMediaFile,
+) -> Result<Option<String>, StoreError> {
+    let mut held = live(connection, &file.part_id)?;
+    held.retain(|held| held.arrival_kept || held.piece.is_none() || file.piece.is_none());
+    let arrivals = held.iter_mut().map(|held| {
+        held.date_from_read();
+        held.arrived().to_owned()
+    });
+    Ok(arrivals.min())
+}
+
 fn record_with(
     connection: &Connection,
     file: &NewMediaFile,
@@ -2103,6 +2208,7 @@ fn record_with(
     origin: Option<Origin<'_>>,
 ) -> Result<MediaFileId, StoreError> {
     let placed_from = origin.map(|origin| origin.release);
+    let kept = arrival_kept_by(connection, file)?;
     make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
     let taken_over: Option<MediaFileId> = connection
         .query_row(
@@ -2126,6 +2232,8 @@ fn record_with(
         unchecked: file.unchecked,
         no_resolution: None,
         added_at: date::timestamp(date::now_seconds()),
+        arrival_kept: kept.is_some(),
+        arrived_at: kept,
         replaced_by: None,
         gone_at: None,
         piece: file.piece,
@@ -2177,6 +2285,8 @@ pub fn unrecorded(file: &NewMediaFile, read: &Result<Option<Container>, ReadFail
         unchecked: file.unchecked,
         no_resolution: None,
         added_at: date::timestamp(date::now_seconds()),
+        arrived_at: None,
+        arrival_kept: false,
         replaced_by: None,
         gone_at: None,
         piece: None,
@@ -2762,7 +2872,6 @@ pub fn let_go(connection: &Connection, file: &MediaFile) -> Result<(), StoreErro
 }
 
 fn drop_row(connection: &Connection, file: &MediaFile) -> Result<(), StoreError> {
-    want::keep_first_file(connection, &file.part_id)?;
     connection.execute("DELETE FROM media_file WHERE id = ?1", [&file.id])?;
     Ok(())
 }
@@ -2998,8 +3107,8 @@ mod tests {
         assert_eq!(names(unknown).await, [show]);
     }
 
-    /// An upgrade placed at the old file's path deletes the replaced row; the Title
-    /// still arrived when its first file did.
+    /// An upgrade placed at the old file's path deletes the replaced row; the film still
+    /// arrived when the file before it did.
     #[tokio::test]
     async fn an_upgrade_at_the_same_path_keeps_the_titles_place_in_recently_added() {
         use bowerbird_wants::want::{self, TitleFilter, TitleSort};
@@ -3024,6 +3133,13 @@ mod tests {
                 record(c, &file(&first, "First/First.mkv"))?;
                 let later = film("Later")?;
                 record(c, &file(&later, "Later/Later.mkv"))?;
+                for (part, day) in [(&first, "2026-12-01"), (&later, "2026-12-02")] {
+                    c.execute(
+                        "UPDATE media_file SET body = json_set(body, '$.added_at', ?2 || 'T00:00:00Z')
+                         WHERE part_id = ?1",
+                        (part, day),
+                    )?;
+                }
                 // The upgrade: placed beside the old file, which it replaces, then renamed onto
                 // the old file's path.
                 let upgrade = record(c, &file(&first, "First/First.upgrade.mkv"))?;

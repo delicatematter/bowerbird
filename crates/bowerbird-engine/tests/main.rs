@@ -79,6 +79,7 @@ mod rate_wait;
 mod read_only;
 mod readers_agree;
 mod readings;
+mod recently_added;
 mod refresh;
 mod release_rank;
 mod release_rules;
