@@ -60,13 +60,10 @@ jobs:
 
       - name: the dnf source of the newest release
         run: |
-          status=$(curl -sSL --retry 3 -o "$RUNNER_TEMP/repodata.tar.gz" -w '%{http_code}' \
-            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/rpm-repodata.tar.gz")
-          case $status in
-            200) mkdir site/rpm && tar -xzf "$RUNNER_TEMP/repodata.tar.gz" -C site/rpm --no-same-owner ;;
-            404) echo "The newest release is from before the dnf source" ;;
-            *) echo "::error::rpm-repodata.tar.gz answered $status"; exit 1 ;;
-          esac
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/repodata.tar.gz" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/rpm-repodata.tar.gz"
+          mkdir site/rpm
+          tar -xzf "$RUNNER_TEMP/repodata.tar.gz" -C site/rpm --no-same-owner
 
       # Follows the links in site/ to ui/public and docs/previews.
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

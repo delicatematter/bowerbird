@@ -70,8 +70,8 @@ services:
       - ./cache:/cache
       # The key that opens the secrets. Back it up apart from them.
       - ./key:/key
-      # The folder that holds /mnt/films, /mnt/shows and /mnt/downloads. Bowerbird hardlinks inside one
-      # mount.
+      # The folder that holds /mnt/films, /mnt/shows and /mnt/downloads. Bowerbird hardlinks inside
+      # one mount.
       - /mnt:/mnt
 ```
 
