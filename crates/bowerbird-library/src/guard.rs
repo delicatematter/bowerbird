@@ -295,7 +295,8 @@ pub fn path_of(
 /// Renames the file `from` to `path` in the Media path, in one rename that never replaces
 /// anything there. `from` is a file [`path_of`] gave, or a move's copy of one. Where
 /// the filesystem has no rename that refuses to replace, nothing is renamed, and the error is
-/// `Unsupported` and says [`NO_SAFE_MOVE`].
+/// `Unsupported` and says [`NO_SAFE_MOVE`]. A failure removes the folders this call made for
+/// `path`, while they are empty.
 pub fn move_file(
     guard: &Guard,
     from: &Path,
@@ -323,16 +324,39 @@ fn move_file_with(
             format!("{} is not a file", from.display()),
         ));
     }
-    if let Some(parent) = to.path.parent() {
-        fs::create_dir_all(parent)?;
+    let mut made = Vec::new();
+    let moved = match to.path.parent() {
+        Some(parent) => make_folders(parent, &mut made),
+        None => Ok(()),
     }
-    rename(from, &to.path).map_err(|error| {
+    .and_then(|()| rename(from, &to.path));
+    moved.map_err(|error| {
+        for folder in made.iter().rev() {
+            // `remove_dir` fails while anything is in it, and then its parents stay too.
+            if fs::remove_dir(folder).is_err() {
+                break;
+            }
+        }
         if no_safe_rename(&error) {
             io::Error::new(io::ErrorKind::Unsupported, NO_SAFE_MOVE)
         } else {
             error
         }
     })
+}
+
+/// Makes `folder` and the folders above it that are missing. `made` gets only those this call
+/// made, topmost first: one that something else made in the meantime is not in it.
+fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
+    let missing: Vec<&Path> = folder.ancestors().take_while(|at| !at.is_dir()).collect();
+    for at in missing.into_iter().rev() {
+        match fs::create_dir(at) {
+            Ok(()) => made.push(at.to_path_buf()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && at.is_dir() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// After a move has recorded a copied file in its new place: whether the old file at `path`
@@ -878,6 +902,44 @@ mod tests {
         }
         move_file(&guard, &file, &id, &path).unwrap();
         assert_eq!(fs::read(films.join("Dune/dune.mkv")).unwrap(), b"film");
+    }
+
+    #[test]
+    fn a_failed_move_removes_only_the_folders_it_made() {
+        let (show, season) = ("Dune", "Dune/Season 1");
+        for (case, before, arrives, left) in [
+            ("both made", &[][..], false, &[][..]),
+            ("an empty show folder was there", &[show], false, &[show]),
+            ("both were there", &[show, season], false, &[show, season]),
+            ("a file arrived meanwhile", &[], true, &[show, season]),
+        ] {
+            let (_dir, films, file) = setup();
+            let guard = Guard {
+                library: library(&[("films", films.clone())]),
+                overlaps: BTreeMap::new(),
+                absent: BTreeMap::new(),
+                looks: Looks::default(),
+            };
+            for folder in before {
+                fs::create_dir(films.join(folder)).unwrap();
+            }
+            let path = LibraryPath::new("Dune/Season 1/dune.mkv");
+            move_file_with(&guard, &file, &MediaPathId::new("films"), &path, |_, to| {
+                assert!(to.parent().unwrap().is_dir(), "{case}");
+                if arrives {
+                    fs::write(to.with_file_name("other.mkv"), b"other")?;
+                }
+                Err(rustix::io::Errno::NOTSUP.into())
+            })
+            .unwrap_err();
+            for folder in [show, season] {
+                let there = films.join(folder).exists();
+                assert_eq!(there, left.contains(&folder), "{case}: {folder}");
+            }
+            let other = films.join(season).join("other.mkv");
+            assert_eq!(other.exists(), arrives, "{case}");
+            assert_eq!(fs::read(&file).unwrap(), b"film", "{case}");
+        }
     }
 
     #[test]
