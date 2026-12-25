@@ -7,34 +7,10 @@ use bowerbird_core::id::UserId;
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
+use crate::testing::{call_as as call, first_user};
+
 async fn start(dir: &Path) -> crate::App {
     crate::onboarding_steps::app_with_a_media_path(dir).await
-}
-
-async fn call(app: &crate::App, caller: &Caller, name: &str, input: Value) -> Value {
-    let context = CallContext {
-        caller: caller.clone(),
-    };
-    app.registry
-        .call(context, name, input)
-        .await
-        .unwrap_or_else(|error| panic!("{name}: {error:?}"))
-}
-
-/// The first user, signed in through setup: user_add needs a signed-in caller.
-async fn first_user(app: &crate::App) -> Caller {
-    let email = "ada@example.com".parse().expect("email");
-    let session = app
-        .auth
-        .setup(email, None, "secret".into())
-        .await
-        .expect("setup")
-        .expect("no user yet");
-    app.auth
-        .verify(&session)
-        .await
-        .expect("verify")
-        .expect("signed in")
 }
 
 async fn user(app: &crate::App, by: &Caller, email: &str) -> Caller {

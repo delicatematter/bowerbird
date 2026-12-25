@@ -80,7 +80,6 @@ import type {
   Unchecked,
   Unmatchable,
   WantDetail,
-  WantProgress,
   WantState,
   Warning,
   WarningAnswer,
@@ -456,44 +455,6 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   refused: "Match refused",
   unanswered: "No answer",
 };
-
-/** A show's Parts by state after the one in the Library, the same words in lower case. */
-const COUNTED: [Exclude<keyof WantProgress, "wants_better_reason">, string][] = [
-  ["error", "error"],
-  ["stalled", "stalled"],
-  ["not_started", "not started"],
-  ["paused", "paused"],
-  ["downloading", "downloading"],
-  ["queued", "queued"],
-  ["processing", "processing"],
-  ["choosing", "choosing"],
-  ["searching", "searching"],
-  ["missing", "missing"],
-  ["unreleased", "not out yet"],
-];
-
-/**
- * "23 of 27 wanted episodes in library · 4 not out yet", the same on every page. `parts` is
- * the base `unit` names, the Parts out: never one not out yet, on any page.
- * `said`, the word of a State beside it, is left out: each state is said once.
- */
-export function countsWords(
-  progress: Partial<WantProgress> & { parts: number; available: number },
-  unit = "wanted episode",
-  said?: string,
-): string {
-  const total = countOf(progress.parts, unit);
-  const held = said === STATES.available.word ? "" : " in Library";
-  return [`${progress.available} of ${total}${held}`, ...restWords(progress, said)].join(" · ");
-}
-
-function restWords(progress: Partial<WantProgress>, said?: string): string[] {
-  return COUNTED.flatMap(([field, word]) => {
-    const n = progress[field] ?? 0;
-    if (n === 0 || STATES[field as WantState].word === said) return [];
-    return [`${n} ${word}`];
-  });
-}
 
 /**
  * A Want's second line, the counts behind its word: `2 missing · 3 to upgrade · next 14 Jan
@@ -1201,17 +1162,6 @@ export const WANTED_LABEL = "Wanted";
 export function heldPicture(row: Pick<TitleSummary, "resolution"> & { hdr: HdrSeen | null }): string {
   const hdr = row.hdr !== null && row.hdr !== "sdr" && row.hdr !== "unread";
   return `${row.resolution ?? HDR_SHORT.unread}${hdr ? " HDR" : ""}`;
-}
-
-/**
- * A Part's date, the one reading on every page: an episode not out yet by the day it airs, else the
- * served `out_date`, which for an episode is the day after it airs. `bare` drops the word.
- */
-export function partDateLabel(part: { episode: boolean; out: boolean; out_date: string | null; air?: string | null }, bare = false): string | null {
-  const airs = part.episode && !part.out;
-  const date = airs ? (part.air ?? part.out_date) : part.out_date;
-  if (!date) return null;
-  return bare ? dateLabel(date) : `${airs ? "Airs" : "Out"} ${dateLabel(date)}`;
 }
 
 /** "14:05", local time. */

@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasTag, kindSwitched, lacking, lastFor, libraryChanges, libraryWithout, movedPast, put, ruleOf, stepPast, tagSuggestions, tagsOf, tagsText } from "../src/placement-rules.ts";
+import { hasTag, kindSwitched, lacking, lastFor, libraryChanges, libraryWithout, movedPast, put, stepPast, tagSuggestions, tagsOf, tagsText } from "../src/placement-rules.ts";
 
 /** A Media path that takes the Kinds of its letters: `f` films, `s` shows. */
 const path = (id: string, kinds: string, ...tags: string[]) => ({
@@ -51,13 +51,9 @@ test("a Media path given a Kind goes just above the last of it, so that one stil
   assert.deepEqual([lastFor(both, "show")?.id, lastFor(both, "film")?.id], ["series", "movies"]);
 });
 
-test("a rule of film and comedy saves as Config writes it", () => {
-  assert.deepEqual(ruleOf("film", "Comedy"), { kind: "film", tags: ["comedy"] });
-});
-
 test("typed Tags are split, normalized and kept once", () => {
-  assert.deepEqual(ruleOf("film", " comedy, Horror , comedy"), { kind: "film", tags: ["comedy", "horror"] });
-  assert.deepEqual(ruleOf("show", " , "), { kind: "show" });
+  assert.deepEqual(tagsOf(" comedy, Horror , comedy"), ["comedy", "horror"]);
+  assert.deepEqual(tagsOf(" , "), []);
 });
 
 test("suggestions keep what is typed and skip Tags already in it", () => {
@@ -66,7 +62,7 @@ test("suggestions keep what is typed and skip Tags already in it", () => {
 });
 
 test("a Tag typed with a space is one Tag, and reads back as one", () => {
-  assert.deepEqual(ruleOf("show", "talk show"), { kind: "show", tags: ["talk-show"] });
+  assert.deepEqual(tagsOf("talk show"), ["talk-show"]);
   assert.deepEqual(tagsOf("Stand-Up Comedy, late-night show"), ["stand-up-comedy", "late-night-show"]);
   assert.deepEqual(tagsOf(tagsText(["talk-show", "comedy"])), ["talk-show", "comedy"]);
 });

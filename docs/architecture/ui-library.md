@@ -121,7 +121,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Because:** one click added Wants under the wrong Profile.
 
 ### The add dialog starts on the user's New Want Profile
-**Chose:** the dialog has the Profile, a show's seasons, and the Media path when there are several. The Profile is the Title's own when it has one, else the user's New Want Profile, from `profile_list`. On a Title that holds files, a different pick reads Sets Profile. A pick is for that Title only. Nothing offers new episodes of an ended show, but a saved `future` stays, so a show that returns still takes them.
+**Chose:** the dialog has the Profile, a show's seasons, and the Media path when there are several. The Profile is the Title's own when it has one, else the user's New Want Profile, from `profile_list`. A pick is for that Title only. Nothing offers new episodes of an ended show, but a saved `future` stays, so a show that returns still takes them.
 **Over:** the last pick becoming the default; the New Want Profile for every Title.
 **Because:** a pick made for one Title should not decide the next. `title_create` replaces a Title's Profile, so starting on another would change a whole show to add one season.
 **Revisit if:** people want a Profile per Kind remembered.

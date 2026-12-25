@@ -1034,7 +1034,7 @@ pub struct TitleListInput {
     #[serde(default)]
     pub tags: Vec<Tag>,
     /// Only Titles under this Media path: the one their files are in, else the one picked at
-    /// title_create, else the first with a placement rule they match.
+    /// title_create, else the one their Kind and Tags pick.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
     /// Only Titles whose every file on disk is at least this resolution; unknown is
@@ -1382,7 +1382,7 @@ pub struct TitleReadOutput {
     /// The file lists read of its Releases' torrents, when asked for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub file_lists: Vec<ReleaseFiles>,
-    /// Another Media path whose placement rule its Tags match: a move to offer. Null when its
+    /// Another Media path whose Tags it has: a move to offer. Null when its
     /// files are there, or where a person put them.
     pub suggested_media_path_id: Option<MediaPathId>,
     /// `search_again`: what it wants had to wait for a download to finish or for its Media path

@@ -1,4 +1,4 @@
-//! A Title no Media path's placement rules take: refused when added, never searched or placed,
+//! A Title no Media path takes: refused when added, never searched or placed,
 //! and one `no_media_path` Warning for films and one for shows until a rule takes them.
 //! Else it goes to the last Media path that takes its Kind.
 #![allow(clippy::unwrap_used, reason = "tests")]
@@ -99,8 +99,8 @@ async fn title_create_is_refused_while_no_media_path_takes_the_title() {
     assert_eq!(refused.kind, ErrorKind::Conflict, "a film no rule takes");
     assert_eq!(
         refused.message,
-        "no Media path takes this film: add a placement rule in Settings > Storage, or give \
-         title_create a media_path_id",
+        "no Media path takes this film: turn on `films` for one in Settings > Storage, or \
+         give title_create a media_path_id",
         "a film no rule takes"
     );
     let picked = json!({"kind": "film", "name": "Dune", "media_path_id": "films"});

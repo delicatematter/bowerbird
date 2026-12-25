@@ -190,9 +190,8 @@ function Nothing({ empty, clear }: { empty: ReturnType<typeof emptyOf>; clear: (
 }
 
 /** A part of a cell, highlighted when the row differs in it. */
-function Part({ on, children, className }: { on: boolean; children: ReactNode; className?: string }) {
-  const classes = [className, on ? "differs" : undefined].filter(Boolean).join(" ");
-  return <span className={classes || undefined}>{children}</span>;
+function Part({ on, children }: { on: boolean; children: ReactNode }) {
+  return <span className={on ? "differs" : undefined}>{children}</span>;
 }
 
 /** The present items, a dot between each. */

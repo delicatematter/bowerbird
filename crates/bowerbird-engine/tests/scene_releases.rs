@@ -128,10 +128,7 @@ async fn run(scene: &Scene) {
         .collect();
     assert_eq!(placed.len(), 1, "{release}: one video placed: {placed:#?}");
     let (path, body) = &placed[0];
-    assert_eq!(
-        path, scene.placed,
-        "{release}: named as Radarr or Sonarr names it"
-    );
+    assert_eq!(path, scene.placed, "{release}: named in the fixed layout");
     let read = (
         body["running_seconds"].as_u64(),
         body["width"].as_u64(),

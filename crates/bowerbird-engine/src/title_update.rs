@@ -258,8 +258,7 @@ pub struct TitleUpdateOutput {
     pub new_episodes: Option<bool>,
     /// A plan's: any one refuses the whole save.
     pub refused: Vec<SaveRefusal>,
-    /// Another Media path whose placement rule its Tags match once saved: a move to offer. Null
-    /// when the save changes no Tag or moves it.
+    /// Another Media path whose Tags it has once saved: a move to offer. Null when the save changes no Tag or moves it.
     pub suggested_media_path_id: Option<MediaPathId>,
     /// False for a plan.
     pub applied: bool,

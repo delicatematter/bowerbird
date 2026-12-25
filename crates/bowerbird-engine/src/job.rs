@@ -1,7 +1,6 @@
 //! Jobs and their step results, stored as records (`JobRecord`, `StepRecord`).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::str::FromStr;
 use std::time::Duration;
 
 pub(crate) use bowerbird_core::RuledOut;
@@ -23,8 +22,7 @@ use bowerbird_library::{file_longer, in_flight, media_file};
 use bowerbird_profiles::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
-use rusqlite::types::Type;
-use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -2246,7 +2244,7 @@ pub(crate) fn download_holders(
                 let holder = DownloadHolder {
                     job_id: row.get(0)?,
                     title_id: row.get(1)?,
-                    state: parsed(row, 2)?,
+                    state: record::parsed(row, 2)?,
                     hold: Hold::Own,
                     seeding: row.get(4)?,
                 };
@@ -2396,7 +2394,7 @@ pub fn history(
     )?;
     let rows = statement.query_map((serde_json::to_string(&ids)?, HISTORY), |row| {
         let job = PastJob {
-            state: parsed(row, 1)?,
+            state: record::parsed(row, 1)?,
             updated_at: row.get(2)?,
         };
         Ok((row.get::<_, PartId>(0)?, job))
@@ -2692,19 +2690,6 @@ fn decode_step(id: &str, body: &str) -> Option<StepResult> {
         detail.write_words();
     }
     Some(step.step)
-}
-
-pub(crate) fn parsed<T>(row: &Row<'_>, index: usize) -> rusqlite::Result<T>
-where
-    T: FromStr,
-    T::Err: std::error::Error + Send + Sync + 'static,
-{
-    let text: String = row.get(index)?;
-    text.parse().map_err(|e| invalid(index, e))
-}
-
-fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
 }
 
 /// Kept per Part at most, the best by [`Ranking`]. A choice needs few, and a Feed that

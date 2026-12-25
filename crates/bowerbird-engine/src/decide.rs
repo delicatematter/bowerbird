@@ -636,23 +636,14 @@ pub(crate) fn releases_words(n: usize) -> String {
     format!("{n} {}", if n == 1 { "Release" } else { "Releases" })
 }
 
-/// `Level 1, 2160p, on target`.
-pub(crate) fn fit_words(profile: &CompiledProfile, fit: &Fit) -> String {
-    let mut words = profile.level_name(fit.level);
-    if fit.on_target {
-        words.push_str(", on target");
-    }
-    words
-}
-
-/// [`fit_words`], then the Release's language when the list holds several.
+/// [`CompiledProfile::fit_words`], then the Release's language when the list holds several.
 pub(crate) fn chosen_words(
     profile: &CompiledProfile,
     fit: &Fit,
     languages: &Languages,
     language: Language,
 ) -> String {
-    let mut words = fit_words(profile, fit);
+    let mut words = profile.fit_words(fit);
     if languages.several() {
         words.push_str(&format!(", {}", language_words(language)));
     }

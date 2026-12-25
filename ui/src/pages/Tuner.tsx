@@ -16,7 +16,7 @@ import { MoveArrows, type Moved } from "../move-arrows";
 import { RangeScale, RangeTrack, SizeFor } from "../range-track";
 import { BinButton } from "../bin";
 import { Help } from "../help";
-import { onChange, type LiveMessage } from "../live";
+import { configApplied, onChange } from "../live";
 import { Modal } from "../modal";
 import { previewed } from "../preview-dialog";
 import { refusedFields, saveSettings } from "../settings-save";
@@ -74,8 +74,6 @@ const COMPRESSIONS: Compression[] = ["lossless", "compressed"];
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
 /** How many Titles whose files arrived last Fitting offers. */
 const OFFERED = 10;
-
-const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
 export function Tuner() {
   const settings = useSettings();

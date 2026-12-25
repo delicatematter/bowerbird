@@ -89,7 +89,7 @@ In setup a folder not seen is asked about ([above](#in-setup-a-run-waits-while-a
 | --- | --- |
 | named in `radarr_root_folders` or `sonarr_root_folders` | the one named, wherever it is |
 | at the path of a Media path (a trailing `/` aside) | that Media path |
-| neither | none, listed so: the placement rules choose |
+| neither | none, listed so: Tags and order choose |
 
 **Over:** the Tag the Media path held (`holds`, since removed); the folder's name as a Tag (`/standup` → `standup`); a Media path guessed from a similar path.
 **Because:** a Radarr or Sonarr may sort by root folder and use no tags. A pick says where the source kept a Title without inventing a Tag the rules would then have to name. The folder's name is the source's word. `import_run` keeps the names its input gives in the table `import_root_folder`, so Shadow's hourly run follows them.

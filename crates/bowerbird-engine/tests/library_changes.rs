@@ -93,7 +93,7 @@ fn changed(
 }
 
 /// BEHAVIORS.md 8.2: a Media path added or moved is scanned and probed, that one alone. New
-/// placement rules, defaults and order do neither. None of it searches or reads a Feed, though
+/// Kinds, Tags and order do neither. None of it searches or reads a Feed, though
 /// a film is missing.
 #[tokio::test(start_paused = true)]
 async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() {

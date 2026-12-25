@@ -1,4 +1,3 @@
-import type { PlacementRule } from "./types";
 import { same } from "./draft.ts";
 
 /** The Kinds a placement rule may name, also the broad Tags (Rust `Tag::broad`); `show` matches every show. */
@@ -43,12 +42,6 @@ export const tagsOf = (typed: string) =>
 
 /** Tags as a field shows them, read back by `tagsOf`. */
 export const tagsText = (tags: string[]) => tags.join(", ");
-
-/** A rule of `kind` needing every typed Tag; `tags` left out when there are none, as Config writes it. */
-export const ruleOf = (kind: RuleKind, typed: string): PlacementRule => {
-  const tags = tagsOf(typed);
-  return tags.length > 0 ? { kind, tags } : { kind };
-};
 
 type Library = Record<string, unknown>;
 

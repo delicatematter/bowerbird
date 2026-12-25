@@ -193,7 +193,7 @@ fn every_field_set() -> TitleMetadata {
             original_language: Some("fr".to_owned()),
             countries: vec!["FR".to_owned()],
             show_type: Some(ShowType::Miniseries),
-            rating: Rating::from_tenths(78),
+            rating: Rating::out_of_ten(7.8, 1),
             votes: Some(1_234),
             name_languages: Some(7),
         },
@@ -235,7 +235,7 @@ fn a_missing_value_stays_apart_from_an_empty_one() {
         PartMetadata::default(),
     ];
     title.facts = TitleFacts {
-        rating: Rating::from_tenths(0),
+        rating: Rating::out_of_ten(0.0, 1),
         votes: Some(0),
         ..TitleFacts::default()
     };

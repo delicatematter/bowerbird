@@ -88,10 +88,9 @@ function ReallyGone(props: { recorded: number; busy: boolean; onGone: () => void
  * The Library head's scan: what one Media path holds, its free space and last scan, and Scan;
  * with no `mediaPath`, every Media path's totals, the oldest last scan and Scan for all. A
  * refusal shows until a scan of its Media path succeeds, its Warning dismissed or not: in full
- * on its own tab, by name with no `mediaPath`. Without `figures`, only a refusal, Scan and its
- * error; without `scan`, no Scan.
+ * on its own tab, by name with no `mediaPath`. Without `scan`, no Scan.
  */
-export function ScanHead({ mediaPath, figures = true, scan = true }: { mediaPath: string; figures?: boolean; scan?: boolean }) {
+export function ScanHead({ mediaPath, scan = true }: { mediaPath: string; scan?: boolean }) {
   const loaded = useMediaPaths();
   if (loaded.status !== "ready") return null;
   const listed = loaded.value.media_paths;
@@ -105,7 +104,7 @@ export function ScanHead({ mediaPath, figures = true, scan = true }: { mediaPath
   const scans = covered.map((media_path) => media_path.last_scan?.at);
   const oldest = scans.every((at) => !!at) ? scans.sort().at(0) : undefined;
   // A first scan that found nothing yet has no figures, only its button's Running.
-  const counted = figures && (held.files > 0 || !covered.some((media_path) => media_path.scanning));
+  const counted = held.files > 0 || !covered.some((media_path) => media_path.scanning);
   return (
     <div className="library-scan">
       <span className="library-scan-state" role="status">

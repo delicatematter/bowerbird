@@ -162,13 +162,7 @@ mod tests {
     use bowerbird_wants::want::{self, NewWant};
     use serde_json::{Value, json};
 
-    async fn call(app: &crate::App, name: &str, input: Value) -> Value {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let answer = app.registry.call(context, name, input).await;
-        answer.expect("operation answers")
-    }
+    use crate::testing::call;
 
     fn mine(resolutions: &[&str]) -> Value {
         let levels: Vec<Value> = (resolutions.iter())

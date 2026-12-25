@@ -2,7 +2,6 @@
 
 mod caches;
 mod file_cache;
-mod lock;
 mod memory_cache;
 mod operations;
 

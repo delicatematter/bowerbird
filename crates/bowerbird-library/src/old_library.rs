@@ -1,4 +1,4 @@
-//! The one-time rewrite of a `library.yaml` written before placement rules: each Media path's
+//! The one-time rewrite of a `library.yaml` written before Media paths had an order: each Media path's
 //! `holds` and the Library's `default_media_path` become an ordered list of Media paths with
 //! rules that choose as they did.
 

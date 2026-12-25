@@ -70,7 +70,7 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 ## Searching for their grab
 
 ### Compare searches for a grab Bowerbird has no choice for
-**Chose:** one search per grab: a film, an episode, or a pack's episodes of one season. It goes through `Engine::release_list_held_at`, the Release list's own operation, judged against the file held at their grab. A grab is searched for only when all of these hold:
+**Chose:** one search per grab: a film, an episode, or a pack's episodes of one season. It goes through `Engine::list_releases_held_at`, the Release list's own operation, judged against the file held at their grab. A grab is searched for only when all of these hold:
 - Bowerbird holds a file for it now.
 - Its Want looks for better than the file held at their grab, or no file was held then.
 - Bowerbird made no Shadow choice for it from a day before the grab on.

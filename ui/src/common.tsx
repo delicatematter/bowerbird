@@ -1,8 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
-import { AskDelete } from "./delete";
 import type { Frame } from "./frames";
-import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
+import { type LiveMessage, configApplied, emit, liveDownload, onChange, useNow } from "./live";
 import { Link } from "./router";
 import { STATES, type Said, type State } from "./states";
 import type {
@@ -442,15 +441,14 @@ export function useLibraryConfig() {
   return useLoad(
     "config_list:library",
     () => call<ConfigListOutput>("config_list", { kind: "library" }),
-    (change) => change.kind === "event" && change.event.name === "config_applied",
+    configApplied,
   );
 }
 
 /** A Jellyfin or a Plex syncs watch data: only then do the Library's Never watched filter and Last watched sort exist. */
 export function useWatchSync(): boolean {
-  const applied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
-  const jellyfin = useLoad("config_list:jellyfin_sink", () => call<ConfigListOutput>("config_list", { kind: "jellyfin_sink" }), applied);
-  const plex = useLoad("config_list:plex_server", () => call<ConfigListOutput>("config_list", { kind: "plex_server" }), applied);
+  const jellyfin = useLoad("config_list:jellyfin_sink", () => call<ConfigListOutput>("config_list", { kind: "jellyfin_sink" }), configApplied);
+  const plex = useLoad("config_list:plex_server", () => call<ConfigListOutput>("config_list", { kind: "plex_server" }), configApplied);
   const syncs = (item: Item) => item.errors.length === 0 && (item.item as { sync_watch_data?: boolean } | undefined)?.sync_watch_data === true;
   return [jellyfin, plex].some((loaded) => loaded.status === "ready" && loaded.value.kinds.some((kind) => kind.items.some(syncs)));
 }
@@ -562,16 +560,9 @@ export function Spinner({ label }: { label?: string }) {
 }
 
 /** A state in its word and color (states.ts), or what `jobWord` or `titleState` says of a thing; `label` where the page has a narrower word. */
-export function StatePill({ state, label, to }: { state: State | Said; label?: string; to?: string }) {
+export function StatePill({ state, label }: { state: State | Said; label?: string }) {
   const { word, tone } = typeof state === "string" ? STATES[state] : state;
-  const className = pillClass(tone);
-  return to ? (
-    <Link to={to} className={className}>
-      {label ?? word}
-    </Link>
-  ) : (
-    <span className={className}>{label ?? word}</span>
-  );
+  return <span className={pillClass(tone)}>{label ?? word}</span>;
 }
 
 /**
@@ -653,41 +644,6 @@ export function TitleResult(props: { title: { name: string; year?: number | null
         {props.children}
       </span>
     </>
-  );
-}
-
-/** A Title's Tags; `onRemove` adds a button to each, `pending` grays the ones being saved. */
-export function Tags(props: {
-  tags: string[];
-  onRemove?: (tag: string) => void;
-  pending?: string[];
-  fixed?: string[];
-  /** Each Tag's hint, `tag.<name>` in hints.ts, where it has one. */
-  tipped?: boolean;
-}) {
-  const { tags, onRemove, pending = [], fixed = [], tipped = false } = props;
-  if (tags.length === 0) return <p className="muted">No Tags</p>;
-  return (
-    <ul className="tags">
-      {tags.map((tag) => (
-        <li key={tag} className={["tag", pending.includes(tag) && "pending", onRemove && fixed.includes(tag) && "fixed"].filter(Boolean).join(" ")}>
-          {tag}
-          {tipped && <Help tip={`tag.${tag}`} about={tag} />}
-          {onRemove && !fixed.includes(tag) && (
-            <AskDelete
-              what={`Tag ${tag}`}
-              word="Remove"
-              onDelete={() => onRemove(tag)}
-              button={(ask) => (
-                <button type="button" className="link" aria-label={`Remove Tag ${tag}`} onClick={ask}>
-                  ×
-                </button>
-              )}
-            />
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 

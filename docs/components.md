@@ -19,7 +19,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Small control | A button or field inside a row, card or tag editor | `.control-small`; its rule in `style.css` lists the places that take it by themselves | `--control-s` `--type-s` |
 | Type style | Face, size and tracking of any text ([Styles](design-language.md#styles)) | `.type-display` `.type-h1` `.type-title` `.type-h2` `.type-name` `.type-body` `.type-control` `.type-small` `.type-tiny` `.type-code` `.type-entry` | `--type-*` `--display` `--text` `--mono` |
-| Tone | Color of any text | `.tone-primary` `.tone-info` `.tone-accent` `.tone-attention` `.tone-error` `.tone-success` `.tone-result` `.tone-pending` `.tone-bad` | the text tokens |
+| Tone | Color of any text | `.tone-primary` `.tone-info` `.tone-attention` `.tone-error` `.tone-success` `.tone-pending` `.tone-bad` | the text tokens |
 | Theme | The colors of every page, from `appearance.theme`; the component library switches it | `paint` from `theme.ts`; `themes.json` | every color token |
 
 ## Page frame

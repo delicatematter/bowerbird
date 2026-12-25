@@ -1,27 +1,27 @@
 # Placement
 
-Placement decides which Media path a finished download goes to, how its bytes get there, and when it may not go at all. A mistake splits a show over two disks, copies data that could have been shared, or marks half a film as held. Read this before you change placement rules, a Placement method or how numbered pieces are placed. What keeps a placement from replacing the wrong file is in [file-safety.md](file-safety.md).
+Placement decides which Media path a finished download goes to, how its bytes get there, and when it may not go at all. A mistake splits a show over two disks, copies data that could have been shared, or marks half a film as held. Read this before you change how a Media path is chosen, a Placement method or how numbered pieces are placed. What keeps a placement from replacing the wrong file is in [file-safety.md](file-safety.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/placement-dark.svg">
-  <img src="../diagrams/placement-light.svg" alt="Where and how a file is placed. The Media path is the one the Title already has files in, else the one a person picked, else the first with a matching rule, else the default for films or for shows. A read-only Media path is refused before anything is downloaded. After the download, a set of numbered pieces that is not certain, or one disc alone, is refused. Then each way of placing it is tried in order: a hardlink, a reflink, a copy by the kernel, a plain copy.">
+  <img src="../diagrams/placement-light.svg" alt="Where and how a file is placed. The Media path is the one the Title already has files in, else the one a person picked, else the first whose Tags match, else the last that takes its Kind. A read-only Media path is refused before anything is downloaded. After the download, a set of numbered pieces that is not certain, or one disc alone, is refused. Then each way of placing it is tried in order: a hardlink, a reflink, a copy by the kernel, a plain copy.">
 </picture>
 
 The Media path is chosen first, before any download, so a Title that cannot be placed never costs one. The way the bytes move is chosen last, by trying the cheapest first. In between, a download in pieces must prove it is one whole film.
 
 ## Which Media path
 
-### Ordered Media paths with placement rules
-**Chose:** `media_paths` is a list, top first. Each Media path has `placement` rules: a Kind (`film` or `show`) and Tags that must all be present. A new Title goes to the first Media path with a rule it matches. When none matches, its Kind's default takes it. The person adding a Want may pick any Media path (`title.picked_media_path_id`), as may an Import's root folder. An old `library.yaml` with `holds` or `default_media_path` is rewritten once at start.
+### Ordered Media paths
+**Chose:** `media_paths` is a list, top first. A new Title goes to the first Media path that takes its Kind and whose Tags match. When none matches, the last that takes its Kind gets it. The person adding a Want may pick any Media path (`title.picked_media_path_id`), as may an Import's root folder.
 **Over:** one `holds` Tag per Media path, narrowest first, then a default; a Rhai Placement script; a `media_path_order` key beside a map of Media paths.
-**Because:** a rule with no "not", no "any of" and no priority reads at a glance. A second rule is "or", and order is the only priority. The list's own order is what a person sees in the file; a second key repeating the ids could disagree with it.
+**Because:** Tags with no "not" and no priority of their own read at a glance. Order is the only priority. The list's own order is what a person sees in the file; a second key repeating the ids could disagree with it.
 **Revisit if:** a placement needs a condition a Kind and Tags cannot say, such as a year.
 
 ### A Title stays in the Media path it is in
-**Chose:** a Title with a live file in a Media path gets its next files there, whatever its Tags, the rules, their order or a pick say now.
+**Chose:** a Title with a live file in a Media path gets its next files there, whatever its Tags, the Media paths' Tags, their order or a pick say now.
 **Over:** choosing again for every file.
 **Because:** a Tag edited later would otherwise split a show across Media paths. Bowerbird moves what exists only when a person asks with Move to (BEHAVIORS.md 8.11, 8.33).
-**Revisit if:** people want a rule edit to place Titles again.
+**Revisit if:** people want an edit of a Media path to place Titles again.
 
 ### A Media path has one list of Tags
 **Chose:** a Media path says if it takes films (`films`) and shows (`shows`), and has one list of Tags for both (`tags`). An entry is one Tag, or several a Title must all have; one entry is enough.
@@ -36,7 +36,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** a Kind is added beyond film and show.
 
 ### A Library an older build wrote is read into the order
-**Chose:** `rename_old_keys` turns `placement` into `films`, `shows` and the union of its Tags, then puts each named default last and drops `default_for_films` and `default_for_shows`. When their order cannot hold both, the films' default is last for both Kinds. The file changes at the next save. A Kind no Media path takes loads, with a `media_path_defaults` Hard error.
+**Chose:** an older `library.yaml` with `holds` or `default_media_path` is rewritten once at start. `rename_old_keys` turns `placement` into `films`, `shows` and the union of its Tags, then puts each named default last and drops `default_for_films` and `default_for_shows`. When their order cannot hold both, the films' default is last for both Kinds. The file changes at the next save. A Kind no Media path takes loads, with a `media_path_defaults` Hard error.
 **Over:** a rewrite of the file at start; refusing to load it.
 **Because:** a Library that fails to load drops every Media path at once.
 **Revisit if:** no install from before this is left.

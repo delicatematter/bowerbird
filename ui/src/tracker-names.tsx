@@ -1,7 +1,7 @@
 // Every page names a Tracker and an Adapter by name, its id behind it.
 import { call } from "./api";
 import { useLoad } from "./common";
-import type { LiveMessage } from "./live";
+import { configApplied, type LiveMessage } from "./live";
 import { Link } from "./router";
 import type { AdapterListOutput, SearchTerms, TrackerListOutput } from "./types";
 import { countOf } from "./words";
@@ -13,9 +13,7 @@ const trackerChanged = (change: LiveMessage) =>
 
 export const useTrackerList = () => useLoad("tracker_list", () => call<TrackerListOutput>("tracker_list"), trackerChanged);
 
-const adaptersChanged = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
-
-export const useAdapterList = () => useLoad("adapter_list", () => call<AdapterListOutput>("adapter_list"), adaptersChanged);
+export const useAdapterList = () => useLoad("adapter_list", () => call<AdapterListOutput>("adapter_list"), configApplied);
 
 export type Names = {
   tracker: (id: string) => string;

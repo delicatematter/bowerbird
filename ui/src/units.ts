@@ -146,7 +146,6 @@ const SIZES: Menu = { keys: ["TB", "GB", "MB"], unit: (size) => sizeUnit(size), 
 /** No TB/h: no video plays that fast. */
 const RATES: Menu = { keys: ["GB", "MB"], unit: (size) => sizeUnit(size, true), of: writtenSize };
 
-export const HOURS = spanUnit("h");
 export const GB = sizeUnit("GB");
 export const GB_PER_HOUR = sizeUnit("GB", true);
 export const PERCENT: Unit = { word: "%", number: percentValue, stored: (number) => `${digits(number)}%` };

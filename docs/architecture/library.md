@@ -31,7 +31,7 @@ Every scan checks what is known again under the store's lock before it adopts, s
 **Revisit if:** two scans at once are seen to adopt or mark gone the same file twice.
 
 ### The worker scans a Media path as soon as Config adds it
-**Chose:** the worker's probe loop wakes on every Library change. A Media path it had not seen, or whose path changed, is probed, then its scan alone is queued. That scan searches for nothing it finds. New placement rules, defaults or order do neither. In Shadow it is scanned without the probe, which writes a file. A start scans nothing by this route; the Schedule does.
+**Chose:** the worker's probe loop wakes on every Library change. A Media path it had not seen, or whose path changed, is probed, then its scan alone is queued. That scan searches for nothing it finds. New Kinds, Tags or order do neither. In Shadow it is scanned without the probe, which writes a file. A start scans nothing by this route; the Schedule does.
 **Over:** the Settings page calling `library_scan` after its save.
 **Because:** a Media path added by setup, Settings or an agent is then scanned the same way, and a page closed mid-save leaves no path unscanned.
 
@@ -122,7 +122,7 @@ While one runs, `media_path_list` also gives `progress`: the files found so far,
 **Revisit if:** people need nested Media paths ([which overlaps are refused](file-safety.md#which-overlaps-are-refused)).
 
 ### A Media path that takes only shows holds no film
-**Chose:** in a Media path whose placement rules all take shows, every video outside a show folder is `no_show_folder`, even one whose name, tags or `.nfo` name a film. Being the default for films counts as a rule taking films.
+**Chose:** in a Media path that takes only shows, every video outside a show folder is `no_show_folder`, even one whose name, tags or `.nfo` name a film.
 **Over:** adopting the film and warning that it sits in the wrong Media path.
 **Because:** the rules say this path never takes films, so the file was put there by mistake. Unmatched, it shows on the Import tab for a person to move.
 **Revisit if:** people keep films in a shows path on purpose and want them counted as held.
@@ -342,7 +342,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 ## Media paths
 
 ### One Library item holds the Media paths
-**Chose:** one Config item, `config/library/library.yaml`, holds the ordered list of Media paths, each with its id and placement rules. An item under another id is refused, and so is deleting this one, which would drop every Media path past the rule that keeps one.
+**Chose:** one Config item, `config/library/library.yaml`, holds the ordered list of Media paths, each with its id, the Kinds it takes and its Tags. An item under another id is refused, and so is deleting this one, which would drop every Media path past the rule that keeps one.
 **Over:** a Config kind per Media path, with the order elsewhere.
 **Because:** the order and unique ids are checks across Media paths. Inside one item they are plain validation, and one file reads as the whole Library.
 **Revisit if:** Media paths need settings of their own that make the one file hard to read.
@@ -383,7 +383,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Chose:** the Classifier tags no country, studio or network. Tags stored before that go at the Title's next refresh.
 **Over:** keeping them; showing them apart; filtering stored ones where Tags are read.
 **Because:** beside `documentary` or `standup`, `us` and a studio name read as noise. A stored Tag does not say which fact gave it, so a reader cannot filter them.
-**Revisit if:** someone wants a Media path or a Tracker for one network or country; then a Placement rule field over the facts, not Tags.
+**Revisit if:** someone wants a Media path or a Tracker for one network or country; then a field over the facts, not Tags.
 
 ### A field a Title gains from the source fills at its next refresh
 **Chose:** a new `TitleRecord` field the source serves, such as `genre`, is empty on stored Titles until their next match or refresh. A released film, or a show whose Want is done with `future` off, is refreshed only when a person asks.

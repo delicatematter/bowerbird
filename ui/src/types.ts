@@ -528,7 +528,7 @@ export type BowerbirdNothing = {
 };
 
 /**
- * Where a new Title goes by its placement rules alone, its files and pick set aside: [`choose`]
+ * Where a new Title goes by its Kind and Tags alone, its files and pick set aside: [`choose`]
  * for it step by step, as Move to's By rules reads it.
  */
 export type ByRules = {
@@ -3514,8 +3514,8 @@ export type Revision = {
 /** One root folder of a source, as `import_check` shows it. */
 export type RootFolderFound = {
   /**
-   * The Media path it matches: its Titles are picked for it. None: the placement rules
-   * choose.
+   * The Media path it matches: its Titles are picked for it. None: its Kind and
+   * Tags choose.
    */
   media_path_id: MediaPathId | null;
   /** As the source gave it. */
@@ -5833,17 +5833,17 @@ export type MediaPathCheckOutput = {
 export type MediaPathListOutput = {
   /** What the store holds in all the Media paths together: a Title in two counts once. */
   held: MediaPathHeld;
-  /** In Config's order: a new Title goes to the first with a rule it matches. */
+  /** In Config's order: a new Title goes to the first whose Tags take it. */
   media_paths: MediaPathStatus[];
-  /** Every Tag some Title shows: what a placement rule may name. */
+  /** Every Tag some Title shows: what a Media path's `tags` may name. */
   tags: Tag[];
 };
 
 export type MetadataLookupOutput = {
   known: Known | null;
   /**
-   * Where its files would go, the placement rule that chose it, and every Media path with a
-   * rule it matches. Null without a Library, or when no Media path takes it.
+   * Where its files would go, why, and every Media path whose
+   * Tags take it. Null without a Library, or when no Media path takes it.
    */
   media_path_choice: MediaPathChoice | null;
   /**
@@ -6342,7 +6342,7 @@ export type TitleDeleteOutput = {
 
 export type TitleExplainPlacementOutput = {
   /**
-   * Where a new Title of its Kind and Tags goes: each Media path with a rule for its Kind,
+   * Where a new Title of its Kind and Tags goes: each Media path that takes its Kind,
    * top to bottom, then the default.
    */
   by_rules: ByRules;
@@ -6431,7 +6431,7 @@ export type TitleListWantedOutput = {
 export type TitleMoveOutput = {
   /** False for a plan; true once its Tasks are queued, or with no file, once `to` is picked. */
   applied: boolean;
-  /** The Media path the placement rules pick for it now; null when none does. */
+  /** The Media path its Kind and Tags pick for it now; null when none takes it. */
   by_rules: MediaPathId | null;
   /** Another filesystem: each file is copied, checked, then deleted from `from`. */
   copies: boolean;
@@ -6530,7 +6530,7 @@ export type TitleReadOutput = {
    */
   seasons: TitleSeason[];
   /**
-   * Another Media path whose placement rule its Tags match: a move to offer. Null when its
+   * Another Media path whose Tags it has: a move to offer. Null when its
    * files are there, or where a person put them.
    */
   suggested_media_path_id: MediaPathId | null;
@@ -6626,10 +6626,7 @@ export type TitleUpdateOutput = {
   release_names: string[];
   /** Null when nothing is searched for. */
   search: SaveSearch | null;
-  /**
-   * Another Media path whose placement rule its Tags match once saved: a move to offer. Null
-   * when the save changes no Tag or moves it.
-   */
+  /** Another Media path whose Tags it has once saved: a move to offer. Null when the save changes no Tag or moves it. */
   suggested_media_path_id: MediaPathId | null;
   /**
    * As saved, or for a plan as it would be. A new match can join it into the Title that is
@@ -7503,7 +7500,7 @@ export type TitleListInput = {
   max_year?: number | null;
   /**
    * Only Titles under this Media path: the one their files are in, else the one picked at
-   * title_create, else the first with a placement rule they match.
+   * title_create, else the one their Kind and Tags pick.
    */
   media_path_id?: MediaPathId | null;
   /** One with no rating is left out. */

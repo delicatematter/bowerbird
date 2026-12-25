@@ -113,7 +113,7 @@ pub struct TitleExplainPlacementOutput {
     pub title: Title,
     /// Null when no Media path takes the Title.
     pub choice: Option<MediaPathChoice>,
-    /// Where a new Title of its Kind and Tags goes: each Media path with a rule for its Kind,
+    /// Where a new Title of its Kind and Tags goes: each Media path that takes its Kind,
     /// top to bottom, then the default.
     pub by_rules: ByRules,
 }
@@ -126,9 +126,9 @@ pub struct TitleExplainPlacement {
 impl Operation for TitleExplainPlacement {
     const NAME: &'static str = "title_explain_placement";
     const DESCRIPTION: &'static str = "Which Media path a Title's files go to and why: the one \
-        its files are in, else the one picked at title_create, else the first with a placement rule \
-        it matches (`rule`), else its Kind's default. `choice` is null only while a default is \
-        missing.";
+        its files are in, else the one picked at title_create, else the first that takes its \
+        Kind and whose Tags it has (`rule`), else the last that takes its Kind. `choice` is null \
+        only while none takes it.";
     const READ_ONLY: bool = true;
     type Input = TitleExplainPlacementInput;
     type Output = TitleExplainPlacementOutput;

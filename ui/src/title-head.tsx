@@ -45,11 +45,11 @@ import {
 } from "./words";
 
 /** The name, then its Kind, year, running time or status, and where else it is. */
-export function TitleName({ title, minutes, page }: { title: Title; /** A film's running time. */ minutes?: number; page?: string }) {
+export function TitleName({ title, minutes }: { title: Title; /** A film's running time. */ minutes?: number }) {
   const show = isShow(title.kind);
   return (
     <>
-      <h1 data-page={page}>{withoutYear(title.name, title.year)}</h1>
+      <h1>{withoutYear(title.name, title.year)}</h1>
       <p className="meta">
         <KindTag kind={title.kind} />
         <Year year={title.year} />

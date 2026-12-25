@@ -30,7 +30,6 @@ use bowerbird_core::{
     WantProgress, WantState, Warning, WarningKind, counts_toward_done, date,
 };
 use bowerbird_profiles::{Fit, Profiles, Rank, TrackerOrder};
-use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Params, ToSql, params};
 use schemars::JsonSchema;
 use serde::de::Error as _;
@@ -135,12 +134,11 @@ impl Unplaceable {
     }
 }
 
-/// No Media path has a placement rule the Title matches, and none holds its files or was picked.
+/// No Media path takes films, or none takes shows, and none holds the Title's files or was picked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoMediaPath {
     pub kind: Kind,
-    pub tags: Vec<Tag>,
-    /// The Library has no Media path at all, so no rule or pick could take it.
+    /// The Library has no Media path at all, so no pick could take it.
     pub none_at_all: bool,
 }
 
@@ -149,8 +147,7 @@ pub const NO_MEDIA_PATH_AT_ALL: &str =
     "the Library has no Media path: add one in Settings > Storage";
 
 impl NoMediaPath {
-    /// "films" or "shows": one `no_media_path` Warning each. Rules match a Kind first, and Tags
-    /// (a decade, a genre) would split it into a Warning for nearly every Title.
+    /// "films" or "shows": one `no_media_path` Warning each.
     pub fn cause(&self) -> &'static str {
         if self.kind.is_show() {
             "shows"
@@ -159,26 +156,15 @@ impl NoMediaPath {
         }
     }
 
-    /// Names the Kind and Tags, so a person sees what rule would take it. A broad Tag only
-    /// repeats the Kind.
     pub fn refusal(&self) -> String {
         if self.none_at_all {
             return NO_MEDIA_PATH_AT_ALL.to_owned();
         }
-        let broad = Tag::broad();
-        let tags: Vec<&str> = (self.tags.iter())
-            .filter(|tag| !broad.contains(tag))
-            .map(Tag::as_str)
-            .collect();
-        let tags = if tags.is_empty() {
-            String::new()
-        } else {
-            format!(" (Tags: {})", tags.join(", "))
-        };
         format!(
-            "no Media path takes this {}{tags}: add a placement rule in Settings > Storage, or \
-             give title_create a media_path_id",
-            self.kind
+            "no Media path takes this {}: turn on `{}` for one in Settings > Storage, or give \
+             title_create a media_path_id",
+            self.kind,
+            self.cause()
         )
     }
 }
@@ -1549,7 +1535,7 @@ pub fn with_choosing(
                         level: level_number(level),
                         on_target,
                         quality: quality
-                            .map(|q| serde_json::from_str(&q).map_err(|e| invalid(5, e)))
+                            .map(|q| serde_json::from_str(&q).map_err(|e| record::invalid(5, e)))
                             .transpose()?,
                         rate: bytes_per_hour
                             .and_then(|b| u64::try_from(b).ok())
@@ -6176,7 +6162,9 @@ pub fn parts_of_titles(
         Ok((
             row.get::<_, PartId>(0)?,
             row.get::<_, TitleId>(1)?,
-            state.parse::<PartState>().map_err(|e| invalid(2, e))?,
+            state
+                .parse::<PartState>()
+                .map_err(|e| record::invalid(2, e))?,
             row.get::<_, Option<i64>>(3)?,
         ))
     })?;
@@ -7195,7 +7183,8 @@ pub fn downloads(
     )?;
     let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
         let text: String = row.get(1)?;
-        let progress: DownloadProgress = serde_json::from_str(&text).map_err(|e| invalid(1, e))?;
+        let progress: DownloadProgress =
+            serde_json::from_str(&text).map_err(|e| record::invalid(1, e))?;
         Ok((row.get::<_, TitleId>(0)?, progress))
     })?;
     let mut downloads: HashMap<TitleId, Vec<DownloadProgress>> = HashMap::new();
@@ -8042,13 +8031,6 @@ pub(crate) fn keep_unlisted(connection: &Connection, id: &PartId) -> Result<(), 
     let mut part = read_part(connection, id)?;
     part.unlisted_kept = true;
     write_part(connection, &part)
-}
-
-pub(crate) fn invalid(
-    index: usize,
-    error: impl std::error::Error + Send + Sync + 'static,
-) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
 }
 
 #[cfg(test)]

@@ -3,37 +3,14 @@
 
 use std::path::Path;
 
+use bowerbird_core::Caller;
 use bowerbird_core::id::TokenId;
-use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
+
+use crate::testing::{call_as as call, first_user};
 
 async fn start(dir: &Path) -> crate::App {
     crate::onboarding_steps::app_with_a_media_path(dir).await
-}
-
-async fn call(app: &crate::App, caller: &Caller, name: &str, input: Value) -> Value {
-    let context = CallContext {
-        caller: caller.clone(),
-    };
-    app.registry
-        .call(context, name, input)
-        .await
-        .unwrap_or_else(|error| panic!("{name}: {error:?}"))
-}
-
-async fn signed_in(app: &crate::App) -> Caller {
-    let email = "ada@example.com".parse().expect("email");
-    let session = app
-        .auth
-        .setup(email, None, "secret".into())
-        .await
-        .expect("setup")
-        .expect("no user yet");
-    app.auth
-        .verify(&session)
-        .await
-        .expect("verify")
-        .expect("signed in")
 }
 
 /// The Want, Title and Secret writes, each by `caller`; the Events it logged, oldest first,
@@ -106,7 +83,7 @@ async fn writes(app: &crate::App, caller: &Caller, show: &str) -> (Vec<(String, 
 async fn each_write_names_its_caller_by_session_and_by_token() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path()).await;
-    let session = signed_in(&app).await;
+    let session = first_user(&app).await;
     let user = session.user_id().clone();
     let token = Caller::Token {
         user,

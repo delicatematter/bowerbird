@@ -9,7 +9,7 @@ use bowerbird_core::Span;
 use futures::future::{self, BoxFuture};
 
 use crate::cache::caches::{AnyCache, CacheKind, CacheUsage};
-use crate::cache::lock;
+use crate::lock_or_reset;
 
 /// Short-lived values in the process. Cloning shares the cache.
 pub struct MemoryCache<K, V> {
@@ -61,7 +61,7 @@ where
     }
 
     pub fn get(&self, key: &K) -> Option<V> {
-        let mut entries = lock::lock_or_reset(&self.inner.entries);
+        let mut entries = lock_or_reset(&self.inner.entries);
         let value = match entries.get(key) {
             Some(entry) if entry.expires > Instant::now() => Some(entry.value.clone()),
             Some(_) => {
@@ -88,7 +88,7 @@ where
         if self.inner.max_entries == 0 {
             return;
         }
-        let mut entries = lock::lock_or_reset(&self.inner.entries);
+        let mut entries = lock_or_reset(&self.inner.entries);
         if entries.len() >= self.inner.max_entries && !entries.contains_key(&key) {
             entries.retain(|_, entry| entry.expires > now);
             if entries.len() >= self.inner.max_entries {
@@ -114,7 +114,7 @@ where
     /// clones only what it keeps. Not counted as hits or misses.
     pub fn filter_map<T>(&self, mut pick: impl FnMut(&K, &V) -> Option<T>) -> Vec<T> {
         let now = Instant::now();
-        let entries = lock::lock_or_reset(&self.inner.entries);
+        let entries = lock_or_reset(&self.inner.entries);
         entries
             .iter()
             .filter(|(_, entry)| entry.expires > now)
@@ -128,7 +128,7 @@ impl<K, V> Inner<K, V> {
         CacheUsage {
             name: self.name.to_owned(),
             kind: CacheKind::Memory,
-            entries: lock::lock_or_reset(&self.entries).len() as u64,
+            entries: lock_or_reset(&self.entries).len() as u64,
             bytes: None,
             ttl: Span::from_seconds(self.ttl.as_secs()),
             hits: self.hits.load(Ordering::Relaxed),
@@ -147,13 +147,13 @@ where
     }
 
     fn clear(&self) -> BoxFuture<'_, io::Result<()>> {
-        lock::lock_or_reset(&self.entries).clear();
+        lock_or_reset(&self.entries).clear();
         Box::pin(future::ready(Ok(())))
     }
 
     fn sweep(&self) -> BoxFuture<'_, io::Result<()>> {
         let now = Instant::now();
-        lock::lock_or_reset(&self.entries).retain(|_, entry| entry.expires > now);
+        lock_or_reset(&self.entries).retain(|_, entry| entry.expires > now);
         Box::pin(future::ready(Ok(())))
     }
 }

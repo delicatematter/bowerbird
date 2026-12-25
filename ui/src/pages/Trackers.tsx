@@ -9,7 +9,7 @@ import { Confirm, useConfirm } from "../confirm";
 import { ButtonPrimary, type Asked } from "../button";
 import { Help } from "../help";
 import { HINTS } from "../hints";
-import type { LiveMessage } from "../live";
+import { configApplied } from "../live";
 import { Link, navigate } from "../router";
 import { at, withAt } from "../tree";
 import { Named, namesOf, useAdapterList, useTrackerList, type Names } from "../tracker-names";
@@ -43,8 +43,6 @@ export const trackerPage = (id?: string) => `${TRACKERS}/${encodeURIComponent(id
 
 /** A Tracker item's `enabled`: absent is on. */
 export const switchedOn = (item: unknown) => at(item, "enabled") !== false;
-
-const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
 export const useConfigList = (kind: "tracker" | "adapter") =>
   useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
