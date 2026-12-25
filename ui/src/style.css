@@ -6844,7 +6844,8 @@ td .compare-title .fold {
   overflow-y: auto;
 }
 
-/* Under its group's name, past the chevron. */
+/* Under a group's name, past the chevron. */
+.action-list:has(summary) > .action-plain,
 .action-lines td:first-child {
   padding-left: calc(var(--space-6) + 5px + var(--space-4));
 }

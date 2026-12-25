@@ -32,7 +32,7 @@ export function ActionList({ groups }: { groups: ActionGroup[] }) {
               <table>
                 <tbody>
                   {group.lines.map((line) => (
-                    <TableRow rowStyle="plain" key={line.key}>
+                    <TableRow rowStyle={line.refused ? "invalid" : "plain"} key={line.key}>
                       <td>{line.name}</td>
                       <td className="action-detail">
                         {line.detail != null && <span className="tone-info">{line.detail}</span>}
