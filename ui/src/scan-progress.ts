@@ -1,4 +1,8 @@
 import type { Nudge, ScanProgress } from "./types";
+import { wholeCountOf, wholeNumber } from "./words.ts";
+
+/** "184 of 1,615 files"; `one` left out where its place says what is counted. */
+export const doneOf = (done: number, total: number, one?: string): string => `${wholeNumber(done)} of ${one ? wholeCountOf(total, one) : wholeNumber(total)}`;
 
 /**
  * How far each running scan is once `nudge` came, by Media path. Only a start clears it: after an end or a reload the page

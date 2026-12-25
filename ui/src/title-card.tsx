@@ -1,9 +1,10 @@
 // A Title's card, the one wherever a Title is shown as a poster.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { Bar, Frames, KindMark, Poster, StatePill, When, Year } from "./common";
+import { KindMark, Poster, StatePill, When, Year } from "./common";
 import { countedFrames } from "./frames";
 import { liveDownload, useNow } from "./live";
 import { platesFor, type Plates } from "./plate-colors";
+import { Progress } from "./progress";
 import { Link } from "./router";
 import { STATES } from "./states";
 import type { ListedWant, TitleSummary } from "./types";
@@ -45,7 +46,6 @@ function Card({ summary, want, to, noMatch, settled }: CardProps) {
   const { parts_available: available, parts_out_all: out } = summary;
   const film = title.kind === "film";
   const name = withoutYear(title.name, title.year);
-  const ratio = out === 0 ? 0 : available / out;
   // Parts the running Downloads carry, and how many of them they have fetched, as the client last
   // reported; a `processing` Part's Download is done and no longer on it. A queued one with bytes
   // (a recheck, the client's queue limit) still holds them.
@@ -95,9 +95,9 @@ function Card({ summary, want, to, noMatch, settled }: CardProps) {
             (available < out || fetchingParts > 0) &&
             !(film && available === 0 && fetchingParts === 0) &&
             (frames ? (
-              <Frames frames={frames} done={fetchingParts > 0 ? fetched / fetchingParts : undefined} />
+              <Progress style="film" frames={frames} value={fetchingParts > 0 ? fetched : undefined} total={fetchingParts} />
             ) : (
-              <Bar held={ratio} fetching={fetched / out} />
+              <Progress held={available} value={fetched} total={out} />
             ))}
         </div>
       </Link>

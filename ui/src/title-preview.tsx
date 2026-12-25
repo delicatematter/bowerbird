@@ -2,9 +2,9 @@
 import type { ReactNode } from "react";
 import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
 import { PathName, ReleaseName } from "./common";
-import { Calculating } from "./film";
 import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
+import { Progress } from "./progress";
 import { TableRow } from "./table-row";
 import { searchLine, type SettingChange } from "./title-draft";
 import type { TitleUpdateOutput } from "./types";
@@ -53,7 +53,7 @@ export function TitlePreviewDialog(props: Props) {
         ) : plan ? (
           <Planned {...props} plan={plan} />
         ) : (
-          <Calculating />
+          <Progress style="film" label={PREVIEW_WORDS.calculating} />
         )}
       </div>
       <div className="actions">

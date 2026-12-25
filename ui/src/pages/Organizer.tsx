@@ -6,10 +6,10 @@ import { call } from "../api";
 import { Bin } from "../bin";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Checkbox } from "../checkbox";
+import { Progress } from "../progress";
 import { scanEnd } from "../scan";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
-import { Calculating } from "../film";
 import { Help } from "../help";
 import { HitAndRuns } from "../hit-and-runs";
 import { HINTS } from "../hints";
@@ -48,7 +48,7 @@ import { FileCopies } from "../file-copies";
 import { liveFindings } from "../library-filter";
 import { GridRow } from "../table-row";
 import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { DOING_LABEL, HDR_SHORT, doctorWords, RUNNING_LABEL, YOUR_FILES, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, taskRefusalWords } from "../words";
+import { DOING_LABEL, HDR_SHORT, PREVIEW_WORDS, doctorWords, RUNNING_LABEL, YOUR_FILES, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, taskRefusalWords } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -871,7 +871,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
       <h2>Apply</h2>
       <div className="dialog-scroll">
         {calculating ? (
-          <Calculating />
+          <Progress style="film" label={PREVIEW_WORDS.calculating} />
         ) : (
           <div className="apply-list">
             <Group
@@ -967,7 +967,7 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
             <Group head={`Not searched · ${left.length}`} lines={left} />
           </div>
         ) : (
-          !error && <Calculating />
+          !error && <Progress style="film" label={PREVIEW_WORDS.calculating} />
         )}
         {error && <ErrorBox error={error} />}
       </div>

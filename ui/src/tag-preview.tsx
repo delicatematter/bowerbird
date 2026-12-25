@@ -4,11 +4,11 @@ import { ButtonPrimary, ButtonSecondary } from "./button";
 import { Checkbox } from "./checkbox";
 import { ColumnTable, Th, type Columns } from "./columns";
 import { ErrorBox, KindMark, toOperationError } from "./common";
-import { Calculating } from "./film";
 import { Help } from "./help";
 import { leastWait } from "./least-wait";
 import { Modal } from "./modal";
 import { MoreOnScroll } from "./paged-list";
+import { Progress } from "./progress";
 import { Segment, Segmented } from "./segmented";
 import { refusedFields, saveSettings } from "./settings-save";
 import { TableRow } from "./table-row";
@@ -100,7 +100,7 @@ export function TagPreviewDialog(props: { changes?: TagChange[]; error?: Operati
         {error ? (
           <ErrorBox error={error} />
         ) : !changes ? (
-          <Calculating />
+          <Progress style="film" label={PREVIEW_WORDS.calculating} />
         ) : changes.length === 0 ? (
           <p>{PREVIEW_WORDS.no_tags}</p>
         ) : (

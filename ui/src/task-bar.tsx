@@ -1,4 +1,4 @@
-// The Tasks in progress, under the top menu while one runs, with a list that opens over the page;
+// One running Task under the top menu, with the list of those in progress, which opens over the page;
 // and the whole Task queue, a tab of Activity at any time.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call } from "./api";
@@ -6,18 +6,18 @@ import { ButtonSecondary } from "./button";
 import { ColumnTable, type Columns } from "./columns";
 import { Empty, ErrorBox, Joined, Loading, toOperationError, useAction, useLoad, When } from "./common";
 import { Confirm, useConfirm } from "./confirm";
-import { CountedReels } from "./film";
 import { Help } from "./help";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import { type LiveMessage, useNow } from "./live";
 import { ListHead } from "./page-head";
+import { Progress } from "./progress";
 import { Link, useLocation } from "./router";
 import { useScanProgress } from "./scan";
-import { scanFar } from "./setup-arr";
 import { TableRow } from "./table-row";
 import { STATES } from "./states";
 import { byDay, startsAt } from "./task-days";
-import type { ScanProgress, Task, TaskListOutput, TasksWaiting } from "./types";
+import { stripOf } from "./task-strip";
+import type { Task, TaskListOutput, TasksWaiting } from "./types";
 import { SEARCHING, TASK_WORDS, changeWords, clockLabel, countOf, shownError, taskRefusalWords } from "./words";
 
 const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.nudge.name === "task";
@@ -53,31 +53,21 @@ export function TaskBar() {
     };
   }, [open]);
   if (run.status !== "ready") return null;
-  const { running } = run.value;
-  if (running.length === 0) return null;
+  const shown = stripOf(run.value.running, scans);
+  if (!shown) return null;
+  const { task, far } = shown;
   return (
     <div className="task-bar">
       <div ref={bar} className="task-box">
         <button type="button" className="task-strip" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span className="task-names">
-            {running.map((task) => (
-              <span key={task.id}>
-                {nameOf(task)} · {stateOf(task)} <ScanFar at={scans.get(task.name)} task={task} />
-              </span>
-            ))}
-          </span>
+          <Progress {...far} />
+          <span className="task-name">{[nameOf(task), task.searching && SEARCHING].filter(Boolean).join(" · ")}</span>
           <span className="task-chevron" aria-hidden="true" />
         </button>
         {open && <TaskMenu />}
       </div>
     </div>
   );
-}
-
-/** A scan alone says how far it is, once it listed its folders. */
-function ScanFar({ task, at }: { task: Task; at?: ScanProgress }) {
-  if (task.change.kind !== "media_path.scan" || at?.done == null || at.files === 0) return null;
-  return <CountedReels {...scanFar(at.files, at.done)} />;
 }
 
 const PAGE = 200;

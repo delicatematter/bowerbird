@@ -7,7 +7,7 @@ import { AskedMark, ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } f
 import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
-import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill } from "../common";
+import { Empty, ErrorBox, KindTag, Loading, Spinner, StatePill } from "../common";
 import { FieldError, UnitInput } from "../fields";
 import { BrowseFolder } from "../folder-pick";
 import { FormHold, SubmitButton } from "../form-hold";
@@ -18,10 +18,10 @@ import { ResetIconButton } from "../icons";
 import { NotFound } from "../not-found";
 import { PageHead } from "../page-head";
 import type { Plan } from "../preview";
-import { Calculating, CountedReels, ImportReels } from "../film";
 import { PreviewDialog } from "../preview-dialog";
 import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
+import { Progress } from "../progress";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { SampleMenu } from "../sample-menu";
 import { SaveCancel, type Saving } from "../save-cancel";
@@ -459,12 +459,6 @@ export function Components() {
       </Section>
 
       <Section title="Dialogs">
-        <Part name="Calculating" from="film.tsx">
-          <Calculating />
-          {[0, 0.5, 1].map((share) => (
-            <Calculating key={share} share={share} />
-          ))}
-        </Part>
         <Part name="PreviewDialog" from="preview-dialog.tsx">
           <button type="button" className="primary" onClick={() => setPreviewing(true)}>
             Preview
@@ -546,17 +540,23 @@ export function Components() {
             ))}
           </ul>
         </Part>
-        <Part name="CountedReels, ImportReels" from="film.tsx">
-          <CountedReels share={0} words="412 files so far" />
-          {[1655, 3310].map((done) => (
-            <ImportReels key={done} done={done} of={3310} unit="Title" />
-          ))}
-        </Part>
-        <Part name="Bar" from="common.tsx">
+        <Part name="Progress" from="progress.tsx">
           <div className="part-bars">
-            <Bar held={0.6} fetching={0.2} />
-            <Bar held={0} fetching={0} />
+            <Progress value={0.6} />
+            <Progress />
+            <Progress held={14} value={5} total={24} />
+            <Progress value={0.4} queued />
+            <Progress value={184} total={1615} label="184 of 1,615 files" />
           </div>
+          <Progress style="film" label="Calculating…" />
+          {[0, 0.5, 1].map((share) => (
+            <Progress key={share} style="film" value={share} />
+          ))}
+          <Progress style="film" frames={["held", "held", "fetching", "fetching", "wanted", "empty", "off"]} value={0.5} />
+          <Progress style="reel" value={0} label="412 files so far" />
+          {["1,655", "3,310"].map((done, at) => (
+            <Progress key={done} style="reel" value={at + 1} total={2} label={`${done} of 3,310 Titles`} />
+          ))}
         </Part>
       </Section>
     </section>

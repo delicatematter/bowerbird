@@ -1012,29 +1012,21 @@ button[aria-busy="true"] {
   text-align: left;
 }
 
-.task-strip .import-reels {
-  display: inline-flex;
-  gap: var(--space-3);
-  margin-left: var(--space-3);
-  vertical-align: middle;
+.task-strip .bar {
+  flex: 0 0 120px;
 }
 
-.task-strip .reels {
-  width: 63px;
-  height: 22px;
+.task-strip .progress {
+  flex: none;
 }
 
-.task-names {
+.task-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--ink);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.task-names > span + span {
-  margin-left: var(--space-6);
 }
 
 .task-chevron {
@@ -1986,10 +1978,6 @@ td .field-error {
 .download .bar,
 .release-download > .bar {
   flex: 1 1 12rem;
-  height: 5px;
-  padding: 0;
-  box-shadow: none;
-  background: var(--line-strong);
 }
 
 .download-words {
@@ -7617,14 +7605,6 @@ table.file-copies td {
   flex: none;
 }
 
-.calculating {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  margin: 0;
-  color: var(--dim);
-}
-
 .organizer-dialog {
   width: min(680px, 100%);
 }
@@ -8911,7 +8891,7 @@ button.bin-button:active {
   }
 }
 
-/* The film drawings (film.tsx): the reels of a scan and an import, and a Preview's strip. */
+/* Progress (progress.tsx) with its words, and its film and reel (film.tsx). */
 .reels,
 .film-strip {
   flex: none;
@@ -8924,10 +8904,14 @@ button.bin-button:active {
 .film-strip {
   width: 188px;
 }
-.import-reels {
+.progress {
   display: flex;
   align-items: center;
   gap: var(--space-5);
+}
+.progress-film {
+  gap: var(--space-6);
+  color: var(--dim);
 }
 .film-dark {
   fill: var(--black);

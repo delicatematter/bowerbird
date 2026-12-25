@@ -3,13 +3,14 @@ import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from
 import { call, type OperationError } from "../api";
 import { ButtonSecondary } from "../button";
 import { Empty, ErrorBox, Loading, announceChange, PathName, remember, useAction, useLibraryConfig, useLoad } from "../common";
-import { CountedReels, ImportReels } from "../film";
 import { Help } from "../help";
 import { ImportScreen, LISTED, countListed, everyListed, importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { importWaits, readUntil } from "../onboarding";
 import { ListHead } from "../page-head";
 import { platesFor } from "../plate-colors";
+import { Progress } from "../progress";
+import { doneOf } from "../scan-progress";
 import { refusalLabel, refusalWords, useScanProgress } from "../scan";
 import { allScanned, broughtIn, entriesOf, posterMix, scanShown, scanSucceeded, scannedSince, scansToAsk, scansToStart, titlesNotFound, type SavedPath } from "../setup-arr";
 import { cardsOnce } from "../setup-cards";
@@ -40,8 +41,7 @@ function Outside({ paths }: { paths: string[] }) {
 /** One Media path: its name, its folder and how far its scan is. */
 function PathScan({ path, live }: { path: MediaPathStatus; live?: ScanProgress }) {
   const { refused } = path;
-  const { share, words } = scanShown(path, live);
-  const far = share === undefined ? <span className="tone-info">{words}</span> : <CountedReels share={share} words={words} />;
+  const far = scanShown(path, live);
   return (
     <li>
       <span>
@@ -55,7 +55,7 @@ function PathScan({ path, live }: { path: MediaPathStatus; live?: ScanProgress }
           {refusalLabel(refused)} · {refusalWords(refused)}
         </span>
       ) : (
-        far
+        far.value === undefined ? <span className="tone-info">{far.label}</span> : <Progress style="reel" {...far} />
       )}
     </li>
   );
@@ -312,7 +312,7 @@ export function ScanStep(props: {
             {importing && (
               <li>
                 <span>Importing</span>
-                <ImportReels done={counts.done} of={counts.films + counts.shows} unit="Title" />
+                <Progress style="reel" value={counts.done} total={counts.films + counts.shows} label={doneOf(counts.done, counts.films + counts.shows, "Title")} />
               </li>
             )}
           </Paths>

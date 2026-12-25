@@ -90,11 +90,14 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `priorityWords`, `factCell` (`words.ts`).
 - **40. A kind (film, show) is told by a glyph or a shape,** never by color.
   Code: `KindTag`, `KindMark` (`common.tsx`).
-- **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. There is one spinner, a film reel in `--beam` that turns. Two kinds of work have a drawing of their own, the same wherever that work shows. Neither moves for a person who asked for less motion.
-  - A scan and a running import show two film reels beside their count: the full one winds onto the empty one. They are on setup's Import and Scan steps, over the Import list and in the strip under the top menu.
-  - A dialog that is working out what a change will do (rule 67) shows a strip of film whose frames fill one by one, beside Calculating…. It stays for 1 second at the least, so it never flashes. It is in the Tuner's and a Title page's Preview, and Organize's Apply and Search. Each keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
+- **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. There is one spinner, a film reel in `--beam` that turns. A progress has one of three styles, and nothing else draws one. None moves for a person who asked for less motion.
+  - **`thin`, a slim bar, is the default.** Every progress is thin unless the next two lines name its place: the strip under the top menu, Downloads, Activity, a Title page, Library search and the Import list's Matching. Its fill is `--beam`, gray while a download is queued, and full while nobody knows how far the work is.
+  - **`film`, frames of a film strip that fill in,** is on a card, one frame for each episode, with the bar in its place past 24. It is also what a check or a plan shows while it runs: Switch to Active as it opens, beside Checking…, and a dialog that is working out what a change will do (rule 67), beside Calculating…. That is the Tuner's and a Title page's Preview, and Organize's Apply and Search. A check or a plan stays for 1 second at the least, so it never flashes.
+  - **`reel`, a full film reel that winds onto an empty one, with its count,** is only on setup's Scan step, beside Radarr and Sonarr on setup's Import step, and over the Import list while an import runs.
 
-  Code: `Loading`, `Spinner` (`common.tsx`); `CountedReels`, `ImportReels`, `Calculating` (`film.tsx`); `leastWait` (`least-wait.ts`).
+  Each dialog keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
+
+  Code: `Loading`, `Spinner` (`common.tsx`); `Progress` (`progress.tsx`); `leastWait` (`least-wait.ts`).
 - **24. A decision (a pick, a refusal, a replacement) shows its reason in fixed words,** one short line for each reason, over a table of held against chosen. The same reason reads the same on every page. It has no generated sentence, and only the API and MCP show the constant (`score_up`).
   Code: `comparisonWords`, `reasonWords`, `chosenWords` (`words.ts`).
   Code: `Comparisons`, `FileCompared` (`comparison.tsx`).
@@ -436,13 +439,13 @@ What `design-check` lets through, each with its reason:
 | `enter` | `src/editable-title.tsx` | One field is the whole edit (rule 62) |
 | `enter` | `src/unmatched.tsx` | A search |
 | `input` | `src/pages/Account.tsx (2)` `src/pages/SignIn.tsx (3)` | A password being chosen or typed to sign in, not a stored Secret |
-| `count` | `src/setup-arr.ts (4)` `src/scan.tsx (2)` | What a scan reads or misses: files on disk, whose Titles are not known until it ends |
+| `count` | `src/setup-arr.ts (3)` `src/scan.tsx (2)` | What a scan reads or misses: files on disk, whose Titles are not known until it ends |
 | `count` | `src/pages/UnseenFolders.tsx (2)` | The files of a folder that is not found, against those there |
 | `count` | `src/pages/Warnings.tsx` | The files and folders one Warning says are not imported |
 | `count` | `src/pages/Activity.tsx (2)` | The episodes one show's Want gained and lost |
 | `count` | `src/words.ts (16)` `src/title-draft.ts (5)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx` `src/title-preview.tsx` `src/title-seasons.tsx` `src/title-side.tsx` | One Title's files or episodes, on its page and its dialogs |
 | `count` | `src/import-screen.tsx (2)` | How far an import is, and the seasons a show on disk opens to |
-| `count` | `src/film.tsx` `src/library-search.tsx` | How far a run is, in files read or in Titles |
+| `count` | `src/scan-progress.ts` `src/library-search.tsx` | How far a run is, in files read or in Titles |
 | `count` | `src/fields.tsx` `src/pages/ImportStep.tsx (2)` | Which row of which list, for a screen reader; it counts no Title |
 | `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
 | `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused Media path |
