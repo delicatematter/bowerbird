@@ -1,7 +1,7 @@
 use crate::import::ImportSource;
 use bowerbird_core::{ValidationError, url_field};
 use bowerbird_secrets::SecretName;
-use bowerbird_settings::SettingsSection;
+use bowerbird_settings::{Need, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -49,30 +49,41 @@ impl CompareSettings {
     }
 }
 
+const SOURCES: [ImportSource; 2] = [ImportSource::Sonarr, ImportSource::Radarr];
+
+/// The keys of `source`'s address and API key.
+fn keys(source: ImportSource) -> (String, String) {
+    let at = format!("{}.{}", CompareSettings::KEY, source.as_str());
+    (format!("{at}.url"), format!("{at}.api_key"))
+}
+
 impl SettingsSection for CompareSettings {
     const KEY: &'static str = "compare";
 
     fn validate(&self) -> Vec<ValidationError> {
-        let mut errors = Vec::new();
-        for source in [ImportSource::Sonarr, ImportSource::Radarr] {
-            let connection = self.of(source);
-            let url_key = format!("{}.{}.url", Self::KEY, source.as_str());
-            let key_key = format!("{}.{}.api_key", Self::KEY, source.as_str());
-            match (connection.url(), &connection.api_key) {
-                (Some(url), Some(_)) => {
-                    errors.extend(url_field::check(&url_key, url, Some(&key_key)))
+        (SOURCES.into_iter())
+            .filter_map(|source| {
+                let (url_key, key_key) = keys(source);
+                url_field::check(&url_key, self.of(source).url()?, Some(&key_key))
+            })
+            .collect()
+    }
+
+    fn needs(&self) -> Vec<Need> {
+        (SOURCES.into_iter())
+            .filter_map(|source| {
+                let connection = self.of(source);
+                let (url_key, key_key) = keys(source);
+                match (connection.url(), &connection.api_key) {
+                    (Some(_), None) => {
+                        Some(Need::new(key_key, "Enter the API key for this address."))
+                    }
+                    (None, Some(_)) => {
+                        Some(Need::new(url_key, "Enter the address for this API key."))
+                    }
+                    _ => None,
                 }
-                (Some(_), None) => errors.push(ValidationError::new(
-                    key_key,
-                    "Enter the API key for this address.",
-                )),
-                (None, Some(_)) => errors.push(ValidationError::new(
-                    url_key,
-                    "Enter the address for this API key.",
-                )),
-                (None, None) => {}
-            }
-        }
-        errors
+            })
+            .collect()
     }
 }

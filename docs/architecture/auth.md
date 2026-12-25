@@ -125,7 +125,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 
 ### Password sign-in can be turned off
 **Chose:** `auth.password.enabled`, on by default and read live. While it is off, no password signs in or can be set. Stored passwords, Sessions and Tokens stay.
-- It can be off only while OIDC is on. This holds for a save, the settings file and the environment.
+- It can be off only while OIDC is on: a save is refused otherwise. A start where OIDC does not run lets a password sign in, whatever the switch says.
 - A save turns it off only from a Session that OIDC made. The JWT's `by_oidc` claim says so; a Session without the claim counts as made by a password.
 - A save turns OIDC off only from a Session that a password made.
 - While both are on, a `password_sign_in` Warning suggests turning the password off.
@@ -146,9 +146,9 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Revisit if:** a private provider's users share no domain and are too many to list.
 
 ### OIDC and Let's Encrypt need `server.public_url`
-**Chose:** OIDC cannot be on without `server.public_url`. `joint_check` refuses such a save and `Auth::new` refuses such a start. Let's Encrypt needs it the same way ([lets-encrypt.md](lets-encrypt.md)). Saving `auth.oidc` or `server.public_url` restarts Bowerbird. The page shows OIDC's redirect address: `server.public_url` plus `/sign-in`.
+**Chose:** OIDC cannot be on without `server.public_url`. `joint_check` refuses such a save. A start with it goes on with OIDC off and a `setting_needed` Warning ([settings.md](settings.md#a-setting-that-is-only-missing-never-stops-the-start)). Let's Encrypt needs it the same way ([lets-encrypt.md](lets-encrypt.md)). Saving `auth.oidc` or `server.public_url` restarts Bowerbird. The page shows OIDC's redirect address: `server.public_url` plus `/sign-in`.
 **Over:** a check at start only; letting only the file set the two keys.
-**Because:** the provider has to be told the redirect address. A check at start only would let a person save a setting that stops the next start.
+**Because:** the provider has to be told the redirect address. A check at start only would let a person save a setting that the next start leaves off.
 
 ### OIDC is written by hand, RS256 only
 **Chose:** our own authorization code flow with PKCE (`oidc.rs`). The ID token must be signed with RS256 by a key from the provider's `jwks_uri`, read at each sign-in. Then the issuer, audience, `azp`, expiry and nonce are checked. The issuer must be https unless it is on loopback.

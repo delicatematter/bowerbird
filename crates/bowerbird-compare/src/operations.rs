@@ -154,6 +154,7 @@ mod tests {
             radarr: connection(radarr),
         };
         assert_eq!(settings.validate(), Vec::new());
+        assert_eq!(settings.needs(), Vec::new());
         let (_settings, _saved, live) = started(&settings);
         call(&registered(live, &secrets)).await
     }
@@ -265,7 +266,7 @@ mod tests {
                 api_key: Some(name),
             },
         };
-        let fields: Vec<String> = settings.validate().into_iter().map(|e| e.field).collect();
+        let fields: Vec<String> = settings.needs().into_iter().map(|need| need.key).collect();
         assert_eq!(fields, ["compare.sonarr.api_key", "compare.radarr.url"]);
     }
 }

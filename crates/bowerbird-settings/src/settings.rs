@@ -53,6 +53,28 @@ fn env_name(key: &str) -> String {
     )
 }
 
+/// What a feature that is on lacks. The save that causes it is refused. A start goes on, since
+/// the environment may have set it before: the feature stays off, and a `setting_needed` Warning
+/// names `key`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Need {
+    /// The full dotted key to fill in.
+    pub key: String,
+    /// What a save says, at the field it says it.
+    pub refusal: ValidationError,
+}
+
+impl Need {
+    /// A save says it at `key` itself.
+    pub fn new(key: impl Into<String>, message: impl Into<String>) -> Self {
+        let key = key.into();
+        Self {
+            refusal: ValidationError::new(&key, message),
+            key,
+        }
+    }
+}
+
 /// One crate's part of the settings, under its own top-level key.
 ///
 /// Derive `Deserialize` with `#[serde(default, deny_unknown_fields)]` so a partial section
@@ -73,8 +95,14 @@ pub trait SettingsSection:
     /// any other key applies at once through [`Live`].
     const RESTART: &'static [(&'static str, &'static str)] = &[];
 
-    /// Checks serde cannot express. Each error's `field` is the full dotted key.
+    /// Checks serde cannot express. Each error's `field` is the full dotted key. Each refuses the
+    /// start too, so a key that is only missing goes in [`Self::needs`].
     fn validate(&self) -> Vec<ValidationError> {
+        Vec::new()
+    }
+
+    /// What the features that are on lack. Whatever reads the section keeps such a feature off.
+    fn needs(&self) -> Vec<Need> {
         Vec::new()
     }
 
@@ -243,6 +271,7 @@ struct Claimed {
     schema: Value,
     pinned: &'static [(&'static str, &'static str)],
     restarts: &'static [(&'static str, &'static str)],
+    needs: Vec<Need>,
     built: Built,
 }
 
@@ -485,6 +514,7 @@ impl Settings {
         };
         let configured = value(&section)?;
         let default = value(&S::default())?;
+        let needs = section.needs();
         section.resolve_paths(&self.sources.state);
         let section = Arc::new(section);
         self.claimed.insert(
@@ -495,6 +525,7 @@ impl Settings {
                 schema,
                 pinned: S::PINNED,
                 restarts: S::RESTART,
+                needs,
                 built: Arc::clone(&section) as Built,
             },
         );
@@ -514,11 +545,13 @@ impl Settings {
         let mut pinned = BTreeMap::new();
         let mut restarts = BTreeMap::new();
         let mut sections = BTreeMap::new();
+        let mut needs = Vec::new();
         for (key, claimed) in std::mem::take(&mut self.claimed) {
             configured.insert(key.to_owned(), claimed.configured);
             defaults.insert(key.to_owned(), claimed.default);
             properties.insert(key.to_owned(), claimed.schema);
             sections.insert(key, claimed.built);
+            needs.extend(claimed.needs);
             for (inner, why) in claimed.pinned {
                 pinned.insert(format!("{key}.{inner}"), (*why).to_owned());
             }
@@ -552,6 +585,7 @@ impl Settings {
             restarts,
             secrets_in_environment: self.secrets_in_environment,
             not_secret_names: self.not_secret_names,
+            needs,
             sections,
             sources: self.sources,
         })
@@ -696,6 +730,8 @@ pub struct Effective {
     /// in (invariant 6). Logged at start by key alone and left out; the next save writes the
     /// file without them.
     pub not_secret_names: BTreeMap<String, Origin>,
+    /// What each section's features that are on lack.
+    pub needs: Vec<Need>,
     /// Each section built, paths resolved: what [`Self::publish`] sends.
     sections: BTreeMap<&'static str, Built>,
     sources: Sources,

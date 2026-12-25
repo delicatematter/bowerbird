@@ -637,7 +637,7 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
 }
 
 /// OIDC builds its Redirect URL from `server.public_url`, so it is refused without one:
-/// by a save turning it on, by a save removing the URL under it, and by a settings file.
+/// by a save turning it on and by a save removing the URL under it.
 #[tokio::test]
 async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
     let oidc = json!({
@@ -689,21 +689,6 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
         Some("auth.oidc.enabled"),
         "{answer}"
     );
-    drop(app);
-
-    let dir = tempfile::tempdir().expect("temp dir");
-    let state = dir.path().join("state");
-    std::fs::create_dir_all(&state).expect("state folder");
-    std::fs::write(
-        state.join(bowerbird_settings::SETTINGS_FILE),
-        "auth:\n  oidc:\n    issuer: 'https://id.example.com'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n",
-    )
-    .expect("settings.yaml");
-    let error = match crate::try_app_in(dir.path(), crate::SourceConstants::default()) {
-        Ok(_) => panic!("started with oidc and no public_url"),
-        Err(error) => format!("{error:#}"),
-    };
-    assert!(error.contains("server.public_url"), "{error}");
 }
 
 const DNS_NAME: &str = "https://bowerbird.example.com";
@@ -755,14 +740,6 @@ async fn clearing_refused(on: &str) -> String {
     said.remove(0)
 }
 
-fn start_refused(on: &str) -> String {
-    let dir = tempfile::tempdir().expect("temp dir");
-    match started_on(dir.path(), &needs_name_file(false, on)) {
-        Ok(_) => panic!("started without a DNS name: {on}"),
-        Err(error) => format!("{error:#}"),
-    }
-}
-
 #[tokio::test]
 async fn the_dns_name_cannot_be_cleared_while_oidc_is_on() {
     let said = clearing_refused(OIDC_ON).await;
@@ -801,7 +778,6 @@ async fn oidc_cannot_be_turned_on_without_the_dns_name() {
         (refusals(&answer).iter()).any(|(field, _)| field == "auth.oidc.enabled"),
         "{answer}"
     );
-    assert!(start_refused(OIDC_ON).contains("server.public_url"));
 }
 
 #[tokio::test]
@@ -819,7 +795,6 @@ async fn lets_encrypt_cannot_be_turned_on_without_the_dns_name() {
         view["values"]["server"]["lets_encrypt_email"].is_null(),
         "{view}"
     );
-    assert!(start_refused(LETS_ENCRYPT_ON).contains("server.public_url"));
 }
 
 /// Config written by hand, as a save refuses one naming an unset Secret.

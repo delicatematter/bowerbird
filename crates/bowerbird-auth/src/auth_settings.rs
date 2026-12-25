@@ -1,6 +1,6 @@
 use bowerbird_core::{Frequency, Span, ValidationError, url_field};
 use bowerbird_secrets::SecretName;
-use bowerbird_settings::SettingsSection;
+use bowerbird_settings::{Need, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -68,7 +68,8 @@ impl SettingsSection for AuthSettings {
     const RESTART: &'static [(&'static str, &'static str)] = &[("oidc", "Built once at start")];
 
     fn validate(&self) -> Vec<ValidationError> {
-        let issuer = self.oidc.as_ref().and_then(|oidc| {
+        let set = self.oidc.as_ref().filter(|oidc| !oidc.issuer.is_empty());
+        let issuer = set.and_then(|oidc| {
             url_field::check(
                 "auth.oidc.issuer",
                 &oidc.issuer,
@@ -77,13 +78,6 @@ impl SettingsSection for AuthSettings {
         });
         let lifetime = self.token_lifetime.is_zero().then(|| {
             ValidationError::new("auth.token_lifetime", "a length of time over 0s, like 6h")
-        });
-        // Else no one could sign in. The settings file and the environment are refused too.
-        let needs_oidc = (!self.password.enabled && !self.oidc_on()).then(|| {
-            ValidationError::new(
-                "auth.password.enabled",
-                "can be off only while auth.oidc is on",
-            )
         });
         let password = &self.password;
         // 0 would let no password sign in: `enabled` is the switch for that.
@@ -117,9 +111,30 @@ impl SettingsSection for AuthSettings {
             .into_iter()
             .chain(issuer)
             .chain(emails)
-            .chain(needs_oidc)
             .chain(attempts)
             .collect()
+    }
+
+    fn needs(&self) -> Vec<Need> {
+        let on = self.oidc.as_ref().filter(|oidc| oidc.enabled);
+        let missing = on.into_iter().flat_map(|oidc| {
+            [
+                ("auth.oidc.issuer", &oidc.issuer),
+                ("auth.oidc.client_id", &oidc.client_id),
+            ]
+        });
+        let missing = missing
+            .filter(|(_, value)| value.is_empty())
+            .map(|(key, _)| Need::new(key, "required"));
+        // Else no one could sign in: see `Auth::password_sign_in`.
+        let no_other_way = (!self.password.enabled && on.is_none()).then(|| Need {
+            key: "auth.oidc.enabled".to_owned(),
+            refusal: ValidationError::new(
+                "auth.password.enabled",
+                "can be off only while auth.oidc is on",
+            ),
+        });
+        missing.chain(no_other_way).collect()
     }
 }
 
@@ -132,7 +147,8 @@ impl AuthSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["enabled", "issuer", "client_id", "client_secret", "provider_name", "allowed_emails", "allowed_domains"]))]
+// `issuer` and `client_id` are required of a save, and may be missing at a start (`needs`).
+#[schemars(extend("x-order" = ["enabled", "issuer", "client_id", "client_secret", "provider_name", "allowed_emails", "allowed_domains"], "required" = ["issuer", "client_id", "client_secret"]))]
 pub struct OidcSettings {
     /// Sign in with the provider below.
     ///
@@ -144,9 +160,11 @@ pub struct OidcSettings {
     /// The provider's issuer URL, like `https://accounts.google.com`.
     ///
     /// It must start with `https://` unless the provider runs on this machine.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     #[schemars(example = "https://accounts.google.com")]
     pub issuer: String,
     /// The client ID the provider gave you.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     #[schemars(example = "bowerbird".to_owned())]
     pub client_id: String,
     /// The client secret the provider gave you.
@@ -171,6 +189,11 @@ pub struct OidcSettings {
 }
 
 impl OidcSettings {
+    /// On, and holding what it cannot run without.
+    pub(crate) fn runs(&self) -> bool {
+        self.enabled && !self.issuer.is_empty() && !self.client_id.is_empty()
+    }
+
     /// `allowed_emails` as sign-in compares them.
     pub(crate) fn emails(&self) -> Vec<Email> {
         (self.allowed_emails.iter())

@@ -19,14 +19,14 @@ use tokio::sync::broadcast::error::RecvError;
 const KEY: &str = "auth.password.enabled";
 const OIDC_KEY: &str = "auth.oidc.enabled";
 
-fn auth_in(values: &Map<String, Value>) -> AuthSettings {
+pub(crate) fn auth_in(values: &Map<String, Value>) -> AuthSettings {
     values
         .get(AuthSettings::KEY)
         .and_then(|section| serde_json::from_value::<AuthSettings>(section.clone()).ok())
         .unwrap_or_default()
 }
 
-fn has_public_url(values: &Map<String, Value>) -> bool {
+pub(crate) fn has_public_url(values: &Map<String, Value>) -> bool {
     (values.get(ServerSettings::KEY)).is_some_and(|server| server["public_url"].is_string())
 }
 
@@ -86,8 +86,10 @@ pub(crate) fn joint_check() -> JointCheck {
             let mut refuse = |key: &str, message: &str| {
                 refused.push(SaveFieldError::new(None, None, key, message));
             };
-            // Built into the provider's Redirect URL at start.
-            if after.oidc_on() && !has_public_url(&save.after) {
+            // Built into the provider's Redirect URL at start. Missing before the save, it
+            // refuses none about something else.
+            let nowhere = |auth: &AuthSettings, values| auth.oidc_on() && !has_public_url(values);
+            if nowhere(&after, &save.after) && !nowhere(&before, &save.before) {
                 refuse(
                     OIDC_KEY,
                     "needs server.public_url, to build its Redirect URL",
@@ -322,8 +324,9 @@ mod tests {
         );
     }
 
-    /// Off needs OIDC on, from a save and from the settings file; turning OIDC off
-    /// while it is off is refused. The file sets it off without a Session.
+    /// A save turns it off only while OIDC is on, and OIDC off only while it is on. A settings
+    /// file that has both off starts, and a password signs in. The file sets it off without a
+    /// Session.
     #[tokio::test]
     async fn password_sign_in_is_off_only_while_oidc_is_on() {
         let by_oidc = Caller::OidcUser(UserId::generate());
@@ -338,11 +341,13 @@ mod tests {
 
         let dir = tempfile::tempdir().expect("temp dir");
         let off = "auth:\n  password:\n    enabled: false\n";
-        let error = match with_settings(dir.path(), off) {
-            Ok(_) => panic!("started with password sign-in off and no OIDC"),
-            Err(error) => format!("{error:#}"),
-        };
-        assert!(error.contains("auth.password.enabled"), "{error}");
+        let app = with_settings(dir.path(), off).expect("starts with both off");
+        ada(&app).await;
+        assert!(password_signs_in(&app).await, "the only way in");
+        let caller = Caller::User(UserId::generate());
+        let other = json!({"values": {"auth.token_lifetime": "30d"}});
+        assert_eq!(planned(&app, &caller, other).await, [""; 0]);
+        drop(app);
 
         let dir = tempfile::tempdir().expect("temp dir");
         let app = with_settings(

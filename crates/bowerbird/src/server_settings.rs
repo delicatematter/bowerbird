@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use bowerbird_core::{Mode, ValidationError, url_field};
-use bowerbird_settings::SettingsSection;
+use bowerbird_settings::{Need, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -92,8 +92,11 @@ impl SettingsSection for ServerSettings {
         (self.public_url.as_deref())
             .and_then(|url| url_field::check("server.public_url", url, None))
             .into_iter()
-            .chain(self.lets_encrypt_refused())
             .collect()
+    }
+
+    fn needs(&self) -> Vec<Need> {
+        self.lets_encrypt_need().into_iter().collect()
     }
 }
 
@@ -105,32 +108,35 @@ impl ServerSettings {
 
     /// The DNS name Let's Encrypt certifies: `public_url`'s host, while Let's Encrypt is on.
     pub fn lets_encrypt_name(&self) -> Option<String> {
-        if !self.lets_encrypt_on() {
+        if !self.lets_encrypt_on() || self.lets_encrypt_need().is_some() {
             return None;
         }
         dns_name(self.public_url.as_deref()?)
     }
 
-    fn lets_encrypt_refused(&self) -> Option<ValidationError> {
+    fn lets_encrypt_need(&self) -> Option<Need> {
         if !self.lets_encrypt_on() {
             return None;
         }
         let Some(url) = self.public_url.as_deref() else {
-            return Some(ValidationError::new(
+            return Some(Need::new(
                 "server.public_url",
                 "cannot be empty while server.lets_encrypt is on",
             ));
         };
         if dns_name(url).is_none() {
-            return Some(ValidationError::new(
-                "server.lets_encrypt.enabled",
-                "needs server.public_url at https:// and a DNS name, not an IP address",
-            ));
+            return Some(Need {
+                key: "server.public_url".to_owned(),
+                refusal: ValidationError::new(
+                    "server.lets_encrypt.enabled",
+                    "needs server.public_url at https:// and a DNS name, not an IP address",
+                ),
+            });
         }
         let email = self.lets_encrypt_email.as_deref().unwrap_or_default();
         match email.split_once('@') {
             Some((name, domain)) if !name.is_empty() && domain.contains('.') => None,
-            _ => Some(ValidationError::new(
+            _ => Some(Need::new(
                 "server.lets_encrypt_email",
                 "an email, like you@example.com",
             )),
@@ -204,10 +210,13 @@ mod tests {
                 Some("server.lets_encrypt_email"),
             ),
         ] {
-            let errors = settings(on, public_url, email).validate();
-            let fields: Vec<&str> = errors.iter().map(|error| error.field.as_str()).collect();
+            let errors = settings(on, public_url, email).needs();
+            let fields: Vec<&str> = errors
+                .iter()
+                .map(|need| need.refusal.field.as_str())
+                .collect();
             assert_eq!(fields, Vec::from_iter(refused), "{public_url:?} {email:?}");
-            let off = settings(Some(false), public_url, email).validate();
+            let off = settings(Some(false), public_url, email).needs();
             assert!(off.is_empty(), "off: {public_url:?} {email:?}");
         }
     }

@@ -40,6 +40,11 @@ The error lists every one, with its file or variable and the known key it resemb
 **Over:** leaving the key out with a Warning; a table of old names; refusing every `BOWERBIRD_*` name, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
 **Because:** a key left out reads as unset, and that can act on the library. An old `serve.mode: shadow` read as unset started Active. A Warning is seen only after. The cost: a build that removes or renames a key must rewrite `settings.yaml` at start, or an install that saved the key does not start.
 
+### A setting that is only missing never stops the start
+**Chose:** `SettingsSection::needs` lists what each feature that is on lacks. A start goes on with the feature off, and a `setting_needed` Warning names each key. A save that adds a need is refused; one there before refuses no save about something else. `validate` holds only what a value may be, and still stops a start.
+**Over:** refusing the start, as `validate` does.
+**Because:** a save is checked with the environment. Once the environment that set `auth.oidc.issuer` is gone, the file alone lacks it, and no page is up to fix it on. The cost: whatever reads a section must keep a feature with a need off. `Auth::password_sign_in` lets a password in while OIDC does not run, and `Prowlarr::refresh` removes no Tracker over half a connection.
+
 ### The environment sets no Secret field
 **Chose:** a variable for a Secret field, alone or inside a group set whole, is left out at start. It gives one WARN line and an `unknown_key` Warning, both naming only the key (`environment: <key>`). A Secret field is never pinned, even inside a pinned group, so the page can always fill it.
 **Over:** a pinned Secret field that only `bowerbird secret set` can fill.
@@ -208,7 +213,7 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 **Revisit if:** saves across many files fail partway in practice.
 
 ### A save checks by building every section again
-**Chose:** a save builds every section from the changed file under the same environment, with the code a start runs, `SettingsSection::validate` included.
+**Chose:** a save builds every section from the changed file under the same environment, with the code a start runs, `SettingsSection::validate` included. It also refuses each new one of `SettingsSection::needs`.
 **Over:** checking the changed keys against the JSON Schema.
 **Because:** a start that refuses the file is the failure to prevent, and only the start's own code knows every rule.
 
