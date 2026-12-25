@@ -11,7 +11,7 @@ Nobody writes the full version anywhere. `Cargo.toml` holds `X.Y.0`, and CI coun
 
 ## Cutting a release
 
-`release.yml` cuts a release each day at 07:00 UTC. You can also run it by hand: that is a dry run unless you turn `dry_run` off. `.github/release.sh` does the work:
+`release.yml` cuts a release each day at about 07:00 UTC. Its schedule says 23:43, because GitHub starts our daily schedules 5 to 8 hours late. You can also run it by hand: that is a dry run unless you turn `dry_run` off. `.github/release.sh` does the work:
 
 1. It takes the image `main` names, the newest that passed its checks. If its commit is not newer than the last `v` tag, it does nothing.
 2. It takes the version that image is stamped with. So release numbers can skip: `v0.4.3`, then `v0.4.15`.
@@ -37,7 +37,7 @@ The relay has no releases.
 
 ### How long an image stays
 
-`prune-images.yml` deletes old images each day at 07:30 UTC. You can also run it by hand: that is a dry run unless you turn `dry_run` off. It logs each one. The numbers are at the top of the workflow.
+`prune-images.yml` deletes old images each day, scheduled half an hour after the release. You can also run it by hand: that is a dry run unless you turn `dry_run` off. It logs each one. The numbers are at the top of the workflow.
 
 - **A patch release** goes 90 days after its build, unless `latest`, `v0`, `v0.5` or `main` still names it. Pulling it then fails with `manifest unknown`, by digest too. A container that already has the image keeps running. The GitHub release and its binaries stay.
 - **An image `main` has left**, never released, goes 2 days after its build. A deploy that pins `main` by digest has that long to move on.

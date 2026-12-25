@@ -2,9 +2,9 @@ name: prune-images
 
 # Deletes old versions of our container images (docs/release.md, "How long an image stays").
 on:
-  # After the daily release. A scheduled run has no inputs, so dry_run is unset and it deletes.
+  # Half an hour after release.yml, and as late. A scheduled run has no inputs, so dry_run is unset and it deletes.
   schedule:
-    - cron: "30 7 * * *"
+    - cron: "13 0 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
