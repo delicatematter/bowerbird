@@ -17,7 +17,7 @@ These thirteen come first. Cite one as "first rule 6"; "rule 6" alone is a numbe
 3. **A tooltip holds the tip or the explanation,** when there is one worth giving.
 4. **Write plain, literal English.** Say what a thing is. Leave out the contrast with what it is not, and leave out prose.
 5. **Take a fact off the page when it says little and a person can do nothing with it.** The same goes for text that explains too much.
-6. **Draw no glow and no gradient.** The curtain in the header is the one existing exception. Two flat colors that meet at a hard edge are no gradient, such as the progress in a frame and the high-contrast stripes.
+6. **Draw no glow and no gradient.** Two exceptions: the curtain in the header, and the panel behind a card under the pointer, whose top fades to black so that films and shows look one height. Two flat colors that meet at a hard edge are no gradient, such as the progress in a frame and the high-contrast stripes.
 7. **Let distance show what belongs together.** Things that are related stand near each other. More space between groups breaks up the page.
 8. **A 14-inch laptop shows a page's main content without scrolling.**
 9. **Input fields line up at the same width.**
@@ -50,7 +50,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `PageHead` (`page-head.tsx`). Checked.
 - **77. MacBook widths come first: 1512 and 1728 CSS pixels.** Every page looks good at both. Every other width is best effort, and a fix for one never changes the look at these two. A layout change is shown in pictures at both.
   Asked for by `.github/design-review.sh`.
-- **55. Every page shares one column,** `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page sets its own width. Inside the column every box shares its edges.
+- **55. Every page shares one column,** `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page sets its own width. Inside the column every box shares its edges. The panel behind a card under the pointer reaches past them by its own edge, so the posters keep to the column.
   Code: `--max` (`style.css`) on `.site-header`, `.task-bar` and `main`. Checked.
 - **17. A page shows names, never ids.** It has the dark theme only.
   Code: `TrackerName` (`tracker-names.tsx`), `PathName` (`common.tsx`), `style.css`. The dark theme is checked.
@@ -379,7 +379,7 @@ The classes that change a thing's look. Rule 64.
 
 ## Fills
 
-The fills that say something, the text on them, and what wears them. A surface (`--panel`, `--raised`) needs no line. Rule 65. The `gradient` line lists the hard edges first rule 6 allows.
+The fills that say something, the text on them, and what wears them. A surface (`--panel`, `--raised`) needs no line. Rule 65. The `gradient` line lists the hard edges and the card panel first rule 6 allows.
 
 | Fill | Text on it | On |
 |---|---|---|
@@ -389,7 +389,7 @@ The fills that say something, the text on them, and what wears them. A surface (
 | `--error` | `--black` | `button.danger` |
 | `--selected` | `--selected-ink` | `.search-row.on` `.frame-held` `.bar-fill` `button.on` `.size-slider-dot` `.match-row[aria-pressed="true"]` `.match-row[aria-pressed="true"] *` `.folder-row[aria-pressed="true"]` `.folder-row[aria-pressed="true"] *` `tr.current` `.settings-side::before` `a[aria-current="page"]` `.organizer-row.current` `.dot-now::after` `li.done::after` `.setup-step-sign` `.sample-row[aria-selected="true"]` |
 | `--beam` |  | `.frame-fetching` `.bar-fill.fetching` |
-| `gradient` |  | `.frame-fetching[style]` |
+| `gradient` |  | `.frame-fetching[style]` `.card::before` |
 | `--success` |  | `.size-slider-target` |
 | `--pending` |  | `.setting-line.changed::before` `.field.changed::before` `.field.invalid::before` `.field::before` `.dot-to::after` `.tuner-profile-head.changed::before` |
 | `--recommended` | `--recommended-ink` | `tr.recommended` |
@@ -464,7 +464,6 @@ What `design-check` lets through, each with its reason:
 | `table` | `.stack (2)` | On a narrow window a row is a block of labeled lines |
 | `table` | `.tuner-levels (5)` | Too narrow for eleven columns, a Level takes two lines |
 | `table` | `.tuner-table (2)` | The Tuner's table keeps its own frame inside its box |
-| `effect` | `.poster` | A card's poster is lit under the pointer; no token can color a picture |
 | `scroll` | `.table-scroll` | A table wider than its box scrolls in the box, never the page |
 | `scroll` | `code.path` | A path longer than its box |
 | `scroll` | `.folder-columns` | A column for each folder on the way to the lit one |

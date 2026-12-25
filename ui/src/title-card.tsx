@@ -62,11 +62,11 @@ function Card({ summary, want, to, noMatch, settled }: CardProps) {
   // Held goes unsaid in the Library.
   const pill = (want || state.word !== STATES.available.word) && !(settled && (state === STATES.no_tracker || state === STATES.not_matched));
   const gate = useRef<HTMLDivElement>(null);
-  const plates = usePlates(gate, film ? undefined : title.poster);
+  const plates = usePlates(gate, title.poster);
   return (
     <li>
-      <Link to={to ?? `/titles/${title.id}`} className={`card card-${title.kind}`}>
-        <div className="gate" ref={gate} style={plates && ({ "--plate-back": plates.back, "--plate-middle": plates.middle } as CSSProperties)}>
+      <Link to={to ?? `/titles/${title.id}`} className={`card card-${title.kind}`} style={plates && ({ "--plate-back": plates.back, "--plate-middle": plates.middle, "--plate-panel": plates.panel } as CSSProperties)}>
+        <div className="gate" ref={gate}>
           <Poster url={title.poster} />
         </div>
         <div className="card-body">
@@ -125,7 +125,7 @@ function Tries({ want }: { want: ListedWant }) {
   );
 }
 
-/** A show's plate colors from its poster, read once the card nears the screen, as the lazy poster loads. */
+/** A card's plate and panel colors from its poster, read once the card nears the screen, as the lazy poster loads. */
 function usePlates(gate: RefObject<HTMLDivElement | null>, url?: string | null): Plates | undefined {
   const [plates, setPlates] = useState<Plates>();
   useEffect(() => {

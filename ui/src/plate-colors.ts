@@ -1,10 +1,12 @@
-// A show card's two plates in its poster's main color (the agreed Shade mock).
+// A card's colors, each its poster's main color: a show's two plates (the agreed Shade mock), and the panel under the pointer.
 
-export type Plates = { back: string; middle: string };
+export type Plates = { back: string; middle: string; panel: string };
 
 /** OKLab lightness of the back and middle plate, one step darker than the mock's 0.28 and 0.38. */
 const BACK_L = 0.24;
 const MIDDLE_L = 0.34;
+/** The panel behind a card under the pointer: between the plates, dark enough for `--error` words. */
+const PANEL_L = 0.29;
 
 const WIDTH = 60;
 const HEIGHT = 90;
@@ -29,7 +31,11 @@ export function platesOf(rgba: ArrayLike<number>): Plates {
   const main = hues.reduce((most, one) => (Math.hypot(one.a, one.b) > Math.hypot(most.a, most.b) ? one : most));
   const chroma = Math.hypot(main.a, main.b) / main.weight;
   const hue = Math.atan2(main.b, main.a);
-  return { back: fit(BACK_L, Math.min(chroma * 0.7, 0.06), hue), middle: fit(MIDDLE_L, Math.min(chroma * 0.85, 0.08), hue) };
+  return {
+    back: fit(BACK_L, Math.min(chroma * 0.7, 0.06), hue),
+    middle: fit(MIDDLE_L, Math.min(chroma * 0.85, 0.08), hue),
+    panel: fit(PANEL_L, Math.min(chroma * 0.8, 0.07), hue),
+  };
 }
 
 // --- OKLab ---
@@ -82,7 +88,7 @@ function fit(L: number, C: number, H: number): string {
 
 const known = new Map<string, Promise<Plates | undefined>>();
 
-/** A poster's plates, read once per address; undefined when it does not load, so the plates stay gray. */
+/** A poster's colors, read once per address; undefined when it does not load, so they stay gray. */
 export function platesFor(url: string): Promise<Plates | undefined> {
   let plates = known.get(url);
   if (!plates) {
