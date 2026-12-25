@@ -11,9 +11,9 @@ use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
 
 use crate::tmdb::tmdb_settings::TmdbSettings;
+use bowerbird_upstream::request::Request;
 use bowerbird_upstream::tmdb::{
-    FILM_APPENDS, FindResponse, Movie, SHOW_APPENDS, SearchResponse, SearchResult, Show,
-    ShowResult, appended_seasons,
+    self, FindResponse, Movie, SearchResponse, SearchResult, Show, ShowResult, appended_seasons,
 };
 
 /// TMDB's API, unless a test points [`Tmdb::new`] elsewhere.
@@ -66,22 +66,19 @@ impl Tmdb {
         &self,
         query: &TitleQuery,
     ) -> Result<Vec<TitleMetadata>, OperationError> {
-        let mut params = vec![("query", query.name.clone())];
         if !query.kind.is_show() {
-            if let Some(year) = query.year {
-                params.push(("year", year.to_string()));
-            }
-            let response: SearchResponse<SearchResult> = self.get("/search/movie", &params).await?;
+            let response: SearchResponse<SearchResult> = self
+                .get(&tmdb::search_films(&query.name, query.year.map(u32::from)))
+                .await?;
             return Ok(response
                 .results
                 .into_iter()
                 .map(SearchResult::into_metadata)
                 .collect());
         }
-        if let Some(year) = query.year {
-            params.push(("first_air_date_year", year.to_string()));
-        }
-        let response: SearchResponse<ShowResult> = self.get("/search/tv", &params).await?;
+        let response: SearchResponse<ShowResult> = self
+            .get(&tmdb::search_shows(&query.name, query.year.map(u32::from)))
+            .await?;
         Ok(response
             .results
             .into_iter()
@@ -101,23 +98,18 @@ impl Tmdb {
         if kind.is_show() {
             return self.show(kind, tmdb_id).await;
         }
-        let params = [("append_to_response", FILM_APPENDS.to_owned())];
-        let movie: Movie = self.get(&format!("/movie/{tmdb_id}"), &params).await?;
+        let movie: Movie = self.get(&tmdb::film_by_id(tmdb_id)).await?;
         Ok(movie.into_metadata())
     }
 
     /// The show with every season's episodes: one request for the season list, then its
     /// seasons many to a request.
     async fn show(&self, kind: Kind, tmdb_id: u64) -> Result<TitleMetadata, OperationError> {
-        let path = format!("/tv/{tmdb_id}");
-        let show: Show = self
-            .get(&path, &[("append_to_response", SHOW_APPENDS.to_owned())])
-            .await?;
+        let show: Show = self.get(&tmdb::show_by_id(tmdb_id)).await?;
         let mut seasons = Vec::new();
         for appends in show.season_appends() {
-            let appended: HashMap<String, serde_json::Value> = self
-                .get(&path, &[("append_to_response", appends.clone())])
-                .await?;
+            let appended: HashMap<String, serde_json::Value> =
+                self.get(&tmdb::seasons(tmdb_id, &appends)).await?;
             let read = appended_seasons(appended, &appends);
             seasons.extend(read.map_err(|error| self.client.unreadable(error))?);
         }
@@ -128,9 +120,9 @@ impl Tmdb {
     async fn find(&self, kind: Kind, ids: &ExternalIds) -> Result<u64, OperationError> {
         crate::sources::tmdb_finds(kind, ids)?;
         // Either goes into the URL path, so only digits pass.
-        let (id, source) = match (&ids.imdb_id, ids.tvdb_id) {
+        let (request, named) = match (&ids.imdb_id, ids.tvdb_id) {
             (Some(raw), _) => match bowerbird_core::title::imdb_id(raw) {
-                Some(imdb_id) => (imdb_id, "imdb_id"),
+                Some(imdb_id) => (tmdb::by_imdb_id(&imdb_id), format!("imdb_id {imdb_id}")),
                 None => {
                     return Err(OperationError::new(
                         ErrorKind::InvalidInput,
@@ -138,7 +130,7 @@ impl Tmdb {
                     ));
                 }
             },
-            (None, Some(tvdb_id)) => (tvdb_id.to_string(), "tvdb_id"),
+            (None, Some(tvdb_id)) => (tmdb::by_tvdb_id(tvdb_id), format!("tvdb_id {tvdb_id}")),
             (None, None) => {
                 return Err(OperationError::new(
                     ErrorKind::InvalidInput,
@@ -146,12 +138,7 @@ impl Tmdb {
                 ));
             }
         };
-        let found: FindResponse = self
-            .get(
-                &format!("/find/{id}"),
-                &[("external_source", source.to_owned())],
-            )
-            .await?;
+        let found: FindResponse = self.get(&request).await?;
         let first = if kind.is_show() {
             found.tv_results.first().map(|show| show.id)
         } else {
@@ -160,7 +147,7 @@ impl Tmdb {
         first.ok_or_else(|| {
             OperationError::new(
                 ErrorKind::NotFound,
-                format!("TMDB has no {kind} with {source} {id}"),
+                format!("TMDB has no {kind} with {named}"),
             )
         })
     }
@@ -190,8 +177,7 @@ impl Tmdb {
 
     async fn get<T: DeserializeOwned>(
         &self,
-        path: &str,
-        params: &[(&str, String)],
+        Request { path, query }: &Request,
     ) -> Result<T, OperationError> {
         let api_key = self.api_key()?;
         let key = api_key.expose();
@@ -200,7 +186,7 @@ impl Tmdb {
         } else {
             SourceKey::Query("api_key", key)
         };
-        self.client.get(path, params, Some(credential)).await
+        self.client.get(path, query, Some(credential)).await
     }
 }
 

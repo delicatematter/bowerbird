@@ -8,15 +8,14 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use bowerbird_upstream::metadata_types::date;
-use bowerbird_upstream::metadata_types::metadata::TitleMetadata;
+use bowerbird_upstream::metadata_types::metadata::{EpisodeOrderName, TitleMetadata};
 use bowerbird_upstream::metadata_types::title::Kind;
 use bowerbird_upstream::relay::{self, FILM_PATHS, SHOW_PATHS, TMDB_SHOW_PATHS};
-use bowerbird_upstream::tmdb::{
-    self, FILM_APPENDS, FindResponse, Movie, SHOW_APPENDS, SearchResponse, Show,
-};
+use bowerbird_upstream::request::Request;
+use bowerbird_upstream::tmdb::{self, FindResponse, Movie, SearchResponse, Show};
 use bowerbird_upstream::tvdb::{
-    Answer as Page, ByRemoteId, ENGLISH, Episode, EpisodePage, SearchResult, Series, SeriesId,
-    season_type,
+    self, Answer as Page, ByRemoteId, Episode, EpisodePage, MAX_PAGES, SearchResult, Series,
+    SeriesId,
 };
 use hyper::StatusCode;
 use hyper::body::Bytes;
@@ -40,10 +39,6 @@ const RECENT_LIFETIME: u64 = 30 * DAY;
 const RECENT_DAYS: i64 = 30;
 /// Which Title an outside id names.
 const ID_LIFETIME: u64 = 7 * DAY;
-
-/// Pages of one episode order read at most. TheTVDB serves 500 episodes a page; the longest
-/// shows have a few thousand.
-const MAX_PAGES: u32 = 40;
 
 /// How long the pages of a show that could not be built in time wait to be asked for again.
 /// Shorter than a feed run's overlap (`feeds::OVERLAP`), so no change to them is missed.
@@ -441,15 +436,15 @@ impl Handler {
             Ask::Show(ShowId::Imdb(id)) => self.tvdb_id(build, upstream, id).await,
             Ask::Show(ShowId::Slug(slug)) => self.tvdb_id_of_slug(build, upstream, slug).await,
             Ask::Film(FilmId::Imdb(id)) => {
-                let found = self.find(build, upstream, id, "imdb_id").await;
+                let found = self.find(build, upstream, &tmdb::by_imdb_id(id)).await;
                 found.map(film_found)
             }
             Ask::TmdbShow(AtTmdb::Imdb(id)) => {
-                let found = self.find(build, upstream, id, "imdb_id").await;
+                let found = self.find(build, upstream, &tmdb::by_imdb_id(id)).await;
                 found.map(show_found)
             }
             Ask::TmdbShow(AtTmdb::Tvdb(id)) => {
-                let found = self.find(build, upstream, &id.to_string(), "tvdb_id").await;
+                let found = self.find(build, upstream, &tmdb::by_tvdb_id(*id)).await;
                 found.map(show_found)
             }
             _ => {
@@ -518,13 +513,7 @@ impl Handler {
         remote: &str,
     ) -> Result<Option<Ask>, Failed> {
         let found: Option<Page<Option<Vec<ByRemoteId>>>> = self
-            .call(
-                build,
-                upstream,
-                &format!("/search/remoteid/{remote}"),
-                "",
-                Call::Lookup,
-            )
+            .call(build, upstream, &tvdb::by_remote_id(remote), Call::Lookup)
             .await?;
         Ok(found
             .and_then(|page| page.data)
@@ -540,9 +529,9 @@ impl Handler {
         upstream: &Upstream,
         slug: &str,
     ) -> Result<Option<Ask>, Failed> {
-        let path = format!("/series/slug/{slug}");
-        let found: Option<Page<SeriesId>> =
-            self.call(build, upstream, &path, "", Call::Lookup).await?;
+        let found: Option<Page<SeriesId>> = self
+            .call(build, upstream, &tvdb::by_slug(slug), Call::Lookup)
+            .await?;
         Ok(found.map(|page| Ask::Show(ShowId::Tvdb(page.data.id))))
     }
 
@@ -551,18 +540,9 @@ impl Handler {
         &self,
         build: &mut Build,
         upstream: &Upstream,
-        id: &str,
-        source: &str,
+        request: &Request,
     ) -> Result<Option<FindResponse>, Failed> {
-        let query = format!("external_source={source}");
-        self.call(
-            build,
-            upstream,
-            &format!("/find/{id}"),
-            &query,
-            Call::Lookup,
-        )
-        .await
+        self.call(build, upstream, request, Call::Lookup).await
     }
 
     async fn search_films(
@@ -572,10 +552,8 @@ impl Handler {
         q: &str,
         year: Option<u32>,
     ) -> Result<Option<Built>, Failed> {
-        let year = year.map(|y| format!("&year={y}")).unwrap_or_default();
-        let query = format!("query={}{year}", encode(q.as_bytes()));
         let found: Option<SearchResponse<tmdb::SearchResult>> = self
-            .call(build, upstream, "/search/movie", &query, Call::Search)
+            .call(build, upstream, &tmdb::search_films(q, year), Call::Search)
             .await?;
         let titles = found
             .map(|found| found.results)
@@ -593,13 +571,7 @@ impl Handler {
         id: u64,
     ) -> Result<Option<Built>, Failed> {
         let film: Option<Movie> = self
-            .call(
-                build,
-                upstream,
-                &format!("/movie/{id}"),
-                &format!("append_to_response={FILM_APPENDS}"),
-                Call::Lookup,
-            )
+            .call(build, upstream, &tmdb::film_by_id(id), Call::Lookup)
             .await?;
         Ok(film.map(|film| Built::tmdb(film.into_metadata())))
     }
@@ -611,10 +583,8 @@ impl Handler {
         upstream: &Upstream,
         id: u64,
     ) -> Result<Option<Built>, Failed> {
-        let path = format!("/tv/{id}");
-        let query = |appends: &str| format!("append_to_response={appends}");
         let show: Option<Show> = self
-            .call(build, upstream, &path, &query(SHOW_APPENDS), Call::Page)
+            .call(build, upstream, &tmdb::show_by_id(id), Call::Page)
             .await?;
         let Some(show) = show else {
             return Ok(None);
@@ -622,7 +592,7 @@ impl Handler {
         let mut seasons = Vec::new();
         for appends in show.season_appends() {
             let appended: Option<HashMap<String, serde_json::Value>> = self
-                .call(build, upstream, &path, &query(&appends), Call::Page)
+                .call(build, upstream, &tmdb::seasons(id, &appends), Call::Page)
                 .await?;
             let read = tmdb::appended_seasons(appended.unwrap_or_default(), &appends);
             seasons.extend(read.map_err(|_| self.unread(upstream))?);
@@ -637,10 +607,8 @@ impl Handler {
         q: &str,
         year: Option<u32>,
     ) -> Result<Option<Built>, Failed> {
-        let year = year.map(|y| format!("&year={y}")).unwrap_or_default();
-        let query = format!("query={}&type=series{year}", encode(q.as_bytes()));
         let found: Option<Page<Option<Vec<SearchResult>>>> = self
-            .call(build, upstream, "/search", &query, Call::Search)
+            .call(build, upstream, &tvdb::search(q, year), Call::Search)
             .await?;
         let titles = found
             .and_then(|page| page.data)
@@ -659,29 +627,17 @@ impl Handler {
         id: u64,
     ) -> Result<Option<Built>, Failed> {
         let series: Option<Page<Series>> = self
-            .call(
-                build,
-                upstream,
-                &format!("/series/{id}/extended"),
-                "meta=translations&short=true",
-                Call::Page,
-            )
+            .call(build, upstream, &tvdb::series(id), Call::Page)
             .await?;
         let Some(series) = series else {
             return Ok(None);
         };
         let series = series.data;
-        let aired = self
-            .episodes(
-                build,
-                upstream,
-                &format!("/series/{id}/episodes/official/{ENGLISH}"),
-            )
-            .await?;
+        let aired = self.episodes(build, upstream, id, None).await?;
         let mut orders = Vec::new();
         for order in series.orders() {
-            let path = format!("/series/{id}/episodes/{}", season_type(order));
-            orders.push((order, self.episodes(build, upstream, &path).await?));
+            let listed = self.episodes(build, upstream, id, Some(order)).await?;
+            orders.push((order, listed));
         }
         let seasons = series.seasons.iter().filter_map(|s| s.id).collect();
         let listed = aired.iter().chain(orders.iter().flat_map(|(_, e)| e));
@@ -699,12 +655,18 @@ impl Handler {
         &self,
         build: &mut Build,
         upstream: &Upstream,
-        path: &str,
+        id: u64,
+        order: Option<EpisodeOrderName>,
     ) -> Result<Vec<Episode>, Failed> {
         let mut episodes = Vec::new();
         for page in 0..MAX_PAGES {
             let answer: Option<Page<EpisodePage>> = self
-                .call(build, upstream, path, &format!("page={page}"), Call::Page)
+                .call(
+                    build,
+                    upstream,
+                    &tvdb::episodes(id, order, page),
+                    Call::Page,
+                )
                 .await?;
             let Some(answer) = answer else {
                 return Ok(episodes);
@@ -727,11 +689,15 @@ impl Handler {
         &self,
         build: &mut Build,
         upstream: &Upstream,
-        path: &str,
-        query: &str,
+        Request { path, query }: &Request,
         call: Call,
     ) -> Result<Option<T>, Failed> {
-        let key = (call == Call::Page).then(|| CacheKey::new(&upstream.name, path, query));
+        let query: Vec<String> = query
+            .iter()
+            .map(|(name, value)| format!("{name}={}", encode(value.as_bytes())))
+            .collect();
+        let query = query.join("&");
+        let key = (call == Call::Page).then(|| CacheKey::new(&upstream.name, path, &query));
         let first = build.steps == 0;
         build.steps += 1;
         if let Some(key) = &key {
@@ -773,7 +739,7 @@ impl Handler {
             self.deps.clock.sleep(wait).await;
         }
         let asked_at = self.deps.clock.now();
-        let (fetched, body) = self.ask(upstream, path, query).await?;
+        let (fetched, body) = self.ask(upstream, path, &query).await?;
         if fetched.status == 404 {
             return Ok(None);
         }

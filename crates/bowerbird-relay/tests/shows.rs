@@ -96,6 +96,30 @@ async fn a_show_by_tvdb_id_is_the_mapping_as_json() {
     );
 }
 
+/// The first page names a second one, which TheTVDB does not have.
+#[tokio::test]
+async fn a_missing_page_of_episodes_keeps_the_pages_before_it() {
+    let setup = Setup::new(Options::default()).await;
+    let show = "/v4/series/81001";
+    for (path, file) in [
+        ("extended", "tvdb-series.json"),
+        ("episodes/official/eng?page=0", "tvdb-episodes-0.json"),
+    ] {
+        let path = format!("{show}/{path}");
+        setup.tvdb.route(&path, 200, file).await;
+    }
+    let relay = setup.relay(clock()).await;
+
+    let served = relay.get("/show/tvdb/81001").await;
+
+    let first: Answer<EpisodePage> = fixture("tvdb-episodes-0.json").await;
+    let series: Answer<Series> = fixture("tvdb-series.json").await;
+    let expected = series
+        .data
+        .into_metadata(Kind::Show, first.data.episodes, Vec::new());
+    assert_eq!(decode(&served.body).unwrap().parts, expected.parts);
+}
+
 /// An episode is its season, number, name and air date; the upstream's overview stays
 /// behind.
 #[tokio::test]

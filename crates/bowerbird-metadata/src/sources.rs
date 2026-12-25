@@ -188,9 +188,7 @@ pub(crate) fn tmdb_finds(kind: Kind, ids: &ExternalIds) -> Result<(), OperationE
 }
 
 /// Not found is an answer, not a failure.
-pub(crate) fn found(
-    looked_up: Result<TitleMetadata, OperationError>,
-) -> Result<Option<TitleMetadata>, OperationError> {
+pub(crate) fn found<T>(looked_up: Result<T, OperationError>) -> Result<Option<T>, OperationError> {
     match looked_up {
         Ok(title) => Ok(Some(title)),
         Err(error) if error.kind == ErrorKind::NotFound => Ok(None),

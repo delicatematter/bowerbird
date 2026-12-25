@@ -13,7 +13,7 @@ use common::{Options, Setup, StandIn, clock};
 use serde_json::{Value, json};
 
 const RECORD: &str =
-    "/3/tv/91001?append_to_response=external_ids,alternative_titles,keywords,translations";
+    "/3/tv/91001?append_to_response=external_ids%2Calternative_titles%2Ckeywords%2Ctranslations";
 
 fn record() -> Value {
     let seasons: Vec<Value> = (0..22).map(|n| json!({"season_number": n})).collect();
@@ -28,8 +28,8 @@ fn season(n: u32) -> Value {
 
 /// The target of one call for `numbers`' seasons.
 fn seasons_target(numbers: std::ops::Range<u32>) -> String {
-    let keys: Vec<String> = numbers.map(|n| format!("season/{n}")).collect();
-    format!("/3/tv/91001?append_to_response={}", keys.join(","))
+    let keys: Vec<String> = numbers.map(|n| format!("season%2F{n}")).collect();
+    format!("/3/tv/91001?append_to_response={}", keys.join("%2C"))
 }
 
 /// 22 seasons, two calls' worth; TMDB lists season 5 and does not serve it.

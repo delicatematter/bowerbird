@@ -6826,7 +6826,7 @@ td .compare-title .fold {
 
 .action-lines li {
   display: grid;
-  grid-template-columns: fit-content(60%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
   align-items: baseline;
   column-gap: var(--space-6);
   padding: var(--space-1) var(--space-6) var(--space-1) calc(var(--space-6) + 5px + var(--space-4));

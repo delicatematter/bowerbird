@@ -15,9 +15,49 @@ use crate::metadata_types::title::{
 use serde::{Deserialize, Deserializer};
 
 use crate::codes;
+use crate::request::Request;
 
 /// TheTVDB's three-letter code for English: the language a name is read in.
-pub const ENGLISH: &str = "eng";
+const ENGLISH: &str = "eng";
+
+/// Pages of one episode order read at most. TheTVDB serves 500 episodes a page; the longest
+/// shows have a few thousand.
+pub const MAX_PAGES: u32 = 40;
+
+/// Shows by name; an empty search may answer `null` for its [`SearchResult`]s.
+pub fn search(name: &str, year: Option<u32>) -> Request {
+    Request::new("/search")
+        .with("query", name.trim())
+        .with("type", "series")
+        .with_year("year", year)
+}
+
+/// What TheTVDB has under another source's id; answers [`ByRemoteId`]s or `null`.
+pub fn by_remote_id(id: &str) -> Request {
+    Request::new(format!("/search/remoteid/{id}"))
+}
+
+/// Answers a [`SeriesId`].
+pub fn by_slug(slug: &str) -> Request {
+    Request::new(format!("/series/slug/{slug}"))
+}
+
+/// Answers a [`Series`].
+pub fn series(id: u64) -> Request {
+    Request::new(format!("/series/{id}/extended"))
+        .with("meta", "translations")
+        .with("short", "true")
+}
+
+/// One page of a show's episodes in `order`, or as they aired; answers an [`EpisodePage`].
+/// A page TheTVDB does not have ends the order: the pages before it are kept.
+pub fn episodes(id: u64, order: Option<EpisodeOrderName>, page: u32) -> Request {
+    let path = match order {
+        Some(order) => format!("/series/{id}/episodes/{}", season_type(order)),
+        None => format!("/series/{id}/episodes/official/{ENGLISH}"),
+    };
+    Request::new(path).with("page", page.to_string())
+}
 
 /// Every answer wraps its data.
 #[derive(Debug, Deserialize)]
@@ -49,7 +89,7 @@ pub struct SignedIn {
     pub token: String,
 }
 
-/// `GET /search?type=series`: a show without episodes.
+/// A show without episodes.
 #[derive(Debug, Deserialize)]
 pub struct SearchResult {
     /// Digits, as a string.
@@ -80,20 +120,19 @@ pub struct RemoteId {
     pub source_name: Option<String>,
 }
 
-/// `GET /search/remoteid/{id}`: one entry per kind of record that has the id.
+/// One entry per kind of record that has the id.
 #[derive(Debug, Deserialize)]
 pub struct ByRemoteId {
     #[serde(default)]
     pub series: Option<SeriesId>,
 }
 
-/// Also `GET /series/slug/{slug}`, whose record holds more than the id.
+/// The answer holds more than the id.
 #[derive(Debug, Deserialize)]
 pub struct SeriesId {
     pub id: u64,
 }
 
-/// `GET /series/{id}/extended?meta=translations&short=true`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Series {
@@ -186,7 +225,6 @@ pub struct Translation {
     pub is_alias: bool,
 }
 
-/// `GET /series/{id}/episodes/{season-type}`: one page.
 #[derive(Debug, Deserialize)]
 pub struct EpisodePage {
     #[serde(default, deserialize_with = "or_default")]

@@ -1,4 +1,6 @@
-use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
+use bowerbird_core::plugin::{
+    EpisodeOrderName, MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery,
+};
 use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_http::{HttpClient, MetadataClient, SourceKey};
@@ -10,18 +12,16 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 use tokio::sync::Mutex;
 
+use crate::sources::found;
 use crate::tvdb::tvdb_settings::TvdbSettings;
+use bowerbird_upstream::request::Request;
 use bowerbird_upstream::tvdb::{
-    Answer, ByRemoteId, ENGLISH, Episode, EpisodePage, SearchResult, Series, SeriesId, SignedIn,
-    season_type,
+    self, Answer, ByRemoteId, Episode, EpisodePage, MAX_PAGES, SearchResult, Series, SeriesId,
+    SignedIn,
 };
 
 /// TheTVDB's API v4, unless a test points [`Tvdb::new`] elsewhere.
 pub const API: &str = "https://api4.thetvdb.com/v4";
-
-/// Pages of one order read at most: TheTVDB serves 500 episodes a page, and the longest
-/// shows have a few thousand.
-const MAX_PAGES: u32 = 40;
 
 /// The Metadata source for shows, from TheTVDB with your key.
 pub struct Tvdb {
@@ -71,15 +71,9 @@ impl Tvdb {
     }
 
     async fn search_shows(&self, query: &TitleQuery) -> Result<Vec<TitleMetadata>, OperationError> {
-        let mut params = vec![
-            ("query", query.name.trim().to_owned()),
-            ("type", "series".to_owned()),
-        ];
-        if let Some(year) = query.year {
-            params.push(("year", year.to_string()));
-        }
-        // An empty search may answer `null`.
-        let found: Answer<Option<Vec<SearchResult>>> = self.get("/search", &params).await?;
+        let found: Answer<Option<Vec<SearchResult>>> = self
+            .get(&tvdb::search(&query.name, query.year.map(u32::from)))
+            .await?;
         Ok(found
             .data
             .unwrap_or_default()
@@ -99,32 +93,29 @@ impl Tvdb {
             Some(id) => id,
             None => self.tvdb_id(ids).await?,
         };
-        let series: Answer<Series> = self
-            .get(
-                &format!("/series/{tvdb_id}/extended"),
-                &[
-                    ("meta", "translations".to_owned()),
-                    ("short", "true".to_owned()),
-                ],
-            )
-            .await?;
+        let series: Answer<Series> = self.get(&tvdb::series(tvdb_id)).await?;
         let series = series.data;
-        let aired = self
-            .episodes(&format!("/series/{tvdb_id}/episodes/official/{ENGLISH}"))
-            .await?;
+        let aired = self.episodes(tvdb_id, None).await?;
         let mut orders = Vec::new();
         for order in series.orders() {
-            let path = format!("/series/{tvdb_id}/episodes/{}", season_type(order));
-            orders.push((order, self.episodes(&path).await?));
+            orders.push((order, self.episodes(tvdb_id, Some(order)).await?));
         }
         Ok(series.into_metadata(kind, aired, orders))
     }
 
     /// Every page of one order's episodes.
-    async fn episodes(&self, path: &str) -> Result<Vec<Episode>, OperationError> {
+    async fn episodes(
+        &self,
+        id: u64,
+        order: Option<EpisodeOrderName>,
+    ) -> Result<Vec<Episode>, OperationError> {
         let mut episodes = Vec::new();
         for page in 0..MAX_PAGES {
-            let answer: Answer<EpisodePage> = self.get(path, &[("page", page.to_string())]).await?;
+            let asked = self.get(&tvdb::episodes(id, order, page)).await;
+            let answer: Option<Answer<EpisodePage>> = found(asked)?;
+            let Some(answer) = answer else {
+                return Ok(episodes);
+            };
             let more = answer.has_next();
             episodes.extend(answer.data.episodes);
             if !more {
@@ -133,7 +124,7 @@ impl Tvdb {
         }
         Err(OperationError::new(
             ErrorKind::Unavailable,
-            format!("TheTVDB lists more than {MAX_PAGES} pages at {path}"),
+            format!("TheTVDB lists more than {MAX_PAGES} pages of episodes for {id}"),
         ))
     }
 
@@ -162,9 +153,9 @@ impl Tvdb {
                 ));
             }
         };
-        let found: Answer<Option<Vec<ByRemoteId>>> =
-            self.get(&format!("/search/remoteid/{remote}"), &[]).await?;
-        found
+        let records: Answer<Option<Vec<ByRemoteId>>> =
+            self.get(&tvdb::by_remote_id(&remote)).await?;
+        records
             .data
             .unwrap_or_default()
             .into_iter()
@@ -179,7 +170,7 @@ impl Tvdb {
     }
 
     async fn tvdb_id_of_slug(&self, slug: &str) -> Result<u64, OperationError> {
-        let series: Answer<SeriesId> = self.get(&format!("/series/slug/{slug}"), &[]).await?;
+        let series: Answer<SeriesId> = self.get(&tvdb::by_slug(slug)).await?;
         Ok(series.data.id)
     }
 
@@ -227,14 +218,13 @@ impl Tvdb {
     /// lasts a month.
     async fn get<T: DeserializeOwned>(
         &self,
-        path: &str,
-        params: &[(&str, String)],
+        Request { path, query }: &Request,
     ) -> Result<T, OperationError> {
         let credentials = self.credentials()?;
         let token = self.token(&credentials).await?;
         let answer = self
             .client
-            .get(path, params, Some(SourceKey::Bearer(token.expose())))
+            .get(path, query, Some(SourceKey::Bearer(token.expose())))
             .await;
         match answer {
             Err(error) if error.kind == ErrorKind::Forbidden => {
@@ -246,7 +236,7 @@ impl Tvdb {
                 }
                 let token = self.token(&credentials).await?;
                 self.client
-                    .get(path, params, Some(SourceKey::Bearer(token.expose())))
+                    .get(path, query, Some(SourceKey::Bearer(token.expose())))
                     .await
             }
             answer => answer,
