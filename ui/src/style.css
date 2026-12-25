@@ -3910,6 +3910,15 @@ span.nowrap {
   color: var(--dim);
 }
 
+/* The columns share its width (`pathColumns`), so a folder's column is never wider than its folder. */
+.media-paths-room {
+  container-type: inline-size;
+}
+
+.media-paths td.row-actions {
+  padding-left: 0;
+}
+
 .media-line {
   display: flex;
   flex-wrap: wrap;
