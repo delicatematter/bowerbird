@@ -19,7 +19,8 @@ use bowerbird_core::{DecidedBy, FileComparison, Library};
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
-use bowerbird_library::{file_longer, in_flight, media_file};
+use bowerbird_library::media_file::{self, MediaFile};
+use bowerbird_library::{file_longer, in_flight};
 use bowerbird_profiles::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
@@ -30,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use crate::decide::{self, Holder};
 use crate::pacing::{Asks, PastJob};
 use crate::refusal::{self, NewRefusal};
+use crate::same_file::PlacedFrom;
 use crate::task::Owed;
 
 pub const TABLES: Tables = Tables {
@@ -2080,6 +2082,30 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
     Ok(seeding)
 }
 
+/// The Parts of the Title that ever had a file from `release`, replaced and gone files included.
+pub(crate) fn placed_from(
+    connection: &Connection,
+    title_id: &TitleId,
+    release: &Release,
+) -> Result<HashSet<PartId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT media_file.id, media_file.body FROM media_file
+         JOIN part ON part.id = media_file.part_id WHERE part.title_id = ?1",
+    )?;
+    let rows = statement.query_map([title_id], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut placed = HashSet::new();
+    for row in rows {
+        let (id, body) = row?;
+        let file: MediaFile = record::decode("media_file", &id, &body)?;
+        if PlacedFrom::of(&file).is_some_and(|from| from.is(release)) {
+            placed.insert(file.part_id);
+        }
+    }
+    Ok(placed)
+}
+
 /// The Release of each finished Download the client still has for the Title.
 pub(crate) fn in_client(
     connection: &Connection,
@@ -3765,7 +3791,7 @@ mod tests {
                 .await
                 .unwrap();
             let hashes: Vec<Option<InfoHash>> = (releases.into_iter())
-                .map(|kept| crate::same_file::PlacedFrom::in_client(kept).info_hash)
+                .map(|kept| PlacedFrom::in_client(kept).info_hash)
                 .collect();
             let known: &[Option<InfoHash>] = if expected {
                 &[Some(hash.parse().unwrap())]

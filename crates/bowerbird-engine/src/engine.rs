@@ -4684,7 +4684,8 @@ impl Engine {
 
     /// The best Release a missing episode of `held` can be placed from with no new download: the
     /// client still has it, finished, and Decide takes it, whether or not its Tracker is on. One
-    /// whose files were at fault was refused, so Decide turns it down and a search goes on.
+    /// whose files were at fault was refused, so Decide turns it down and a search goes on. An
+    /// episode that ever had a file from it is left to the search: that file is damaged or gone.
     async fn kept_download(
         &self,
         profile: &CompiledProfile,
@@ -4713,10 +4714,20 @@ impl Engine {
                 return None;
             }
         };
-        for one in decide::best_first(judged) {
-            if one.held.iter().any(|part| missing.contains(part))
-                && self.finished(&one.release, title).await.is_some()
-            {
+        for mut one in decide::best_first(judged) {
+            let (title_id, release) = (title.id.clone(), one.release.clone());
+            let placed = (self.inner.store)
+                .call(move |c| job::placed_from(c, &title_id, &release))
+                .await;
+            let placed = match placed {
+                Ok(placed) => placed,
+                Err(error) => {
+                    tracing::error!(title_id = %title.id, %error, "reading what a Download was placed as");
+                    return None;
+                }
+            };
+            (one.held).retain(|part| missing.contains(part) && !placed.contains(part));
+            if !one.held.is_empty() && self.finished(&one.release, title).await.is_some() {
                 return Some(one);
             }
         }
