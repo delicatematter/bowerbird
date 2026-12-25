@@ -4,6 +4,7 @@ import { ButtonSecondary } from "../button";
 import { Empty, ErrorBox, Loading, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, type Loaded } from "../common";
 import { NotFound } from "../not-found";
 import { DraftProvider } from "../fields";
+import { FormHold } from "../form-hold";
 import { FileCopies } from "../file-copies";
 import { keepChange } from "../file-keep";
 import { Help } from "../help";
@@ -251,15 +252,19 @@ function Drafted({ got }: { got: TitleReadOutput }) {
           <TitleSizes got={got} profileId={profileId} wanted={wanted} />
           {show && seasonTable}
           <TitleLines got={got} edits={edits} looks={looks} profileId={profileId} refused={refused} again={again} onEdit={edit} onPanel={setPanel} />
+          {/* None of these is part of the draft: a refused field here holds no Save. */}
+          <FormHold>
+            {want && <Refused title={title} parts={parts} want={want} />}
+            {(!want || !want.matched) && <Identify title={title} />}
+            {!show && files.length > 0 && <ExtraVideos files={files} />}
+            <Unchecked files={files} />
+            <History title={title} />
+          </FormHold>
+          {/* The draft's bar takes its place (style.css). */}
+          <div className="page-remove">
+            <ButtonSecondary onClick={() => setPanel({ remove: true })}>Remove…</ButtonSecondary>
+          </div>
         </DraftProvider>
-        {want && <Refused title={title} parts={parts} want={want} />}
-        {(!want || !want.matched) && <Identify title={title} />}
-        {!show && files.length > 0 && <ExtraVideos files={files} />}
-        <Unchecked files={files} />
-        <History title={title} />
-        <div className="page-remove">
-          <ButtonSecondary onClick={() => setPanel({ remove: true })}>Remove…</ButtonSecondary>
-        </div>
       </div>
       {previewing && (
         <TitlePreviewDialog plan={previewing.plan} refused={previewing.refused} settings={previewing.plan ? settingsOf(got, previewing.of, previewing.plan, aim) : []}

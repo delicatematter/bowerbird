@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { bySeason, shownFacts } from "./comparison-season.ts";
 import { TableRow } from "./table-row";
-import type { Comparison, Fact, Facts, FileComparison } from "./types";
+import type { Comparison, Fact, Facts, FileComparison, FileFact } from "./types";
 import {
   COMPARISON_COLUMN_LABEL,
   comparisonWords,
@@ -44,7 +44,7 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
                   cells: differ
                     ? [
                         ...cells,
-                        <td key="difference">{differences[at]}</td>,
+                        <td key="difference" className={wholeOf(fact)}>{differences[at]}</td>,
                       ]
                     : cells,
                   decided: litFact(comparison) === fact,
@@ -73,7 +73,7 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
         rows={facts.map((fact) => ({
           label: FILE_FACT_LABEL[fact],
           cells: sides.map((side, at) => (
-            <td key={at}>
+            <td key={at} className={wholeOf(fact)}>
               {fileFactLines(fact, side).map((line, n) => (
                 <div key={n}>{line}</div>
               ))}
@@ -85,6 +85,9 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
     </details>
   );
 }
+
+/** "Blu-ray" and "2 GB/h" stay on one line where a phone squeezes the columns. */
+const wholeOf = (fact: Fact | FileFact) => (fact === "source" || fact === "size" ? "nowrap" : undefined);
 
 /** One target line for both sides when they share it. */
 function sharedTarget(held: Facts, release: Facts): string | undefined {
@@ -129,7 +132,7 @@ export function FactTable({ columns, rows }: { columns: string[]; rows: Row[] })
 /** One side's fact; a size with its own Level's target under it, unless the row says it once. */
 function Cell({ fact, side, target = true }: { fact: Fact; side: Facts; target?: boolean }) {
   return (
-    <td>
+    <td className={wholeOf(fact)}>
       {factCell(fact, side)}
       {target && fact === "size" && side.target && <div className="muted comparison-target">{targetLabel(side.target)}</div>}
     </td>

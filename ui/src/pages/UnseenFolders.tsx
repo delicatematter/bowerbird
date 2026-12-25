@@ -168,9 +168,7 @@ function UnseenRow(props: {
   const [required, leave] = useRefusal(props.missing ? REQUIRED : undefined, path);
   const own = required ?? found?.refused;
   const said = own ?? props.refused;
-  // The room of a refusal stays, so neither it nor a press moves the row.
-  const why = said ?? REQUIRED;
-  const held = out || !said || (props.settling && !own);
+  const shown = !out && !(props.settling && !own) && said;
   return (
     <TableRow rowStyle={out || path !== (one.suggested?.path ?? "") ? "changed" : "plain"}>
       <td>
@@ -185,9 +183,7 @@ function UnseenRow(props: {
           <BrowseFolder folder={path.trim()} label={`Folder for ${one.folder}`} disabled={out} onPick={(picked) => onChange({ path: picked })} />
           <CheckedMark asked={out ? undefined : lookedAsked(path, found, !props.settling && props.refused !== undefined)} />
         </span>
-        <FieldError aside={held} held={held}>
-          {why}
-        </FieldError>
+        {shown && <FieldError>{shown}</FieldError>}
       </td>
       <td data-label="Files found">
         {/* While it is looked at, the count keeps its room. */}

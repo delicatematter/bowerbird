@@ -86,7 +86,7 @@ function Searched({ search }: { search: LibrarySearchGetOutput }) {
               head: LIBRARY_SEARCH_WORDS.notSearched,
               figures: [String(not_searched.length)],
               open: done,
-              lines: not_searched.map(({ title_id, title, reason }) => ({ key: title_id, name: title, detail: reason })),
+              lines: not_searched.map(({ title_id, title, reason }) => ({ key: title_id, name: <Link to={`/titles/${title_id}`}>{title}</Link>, detail: reason })),
             },
           ]}
         />

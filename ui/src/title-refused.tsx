@@ -43,7 +43,7 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
   const mine = refusals.filter((refusal) => parts.some((part) => part.id === refusal.part_id));
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const unsearched = (
-    <span className="refused-answer tone-info" role="status">
+    <span className="tone-info" role="status">
       {nothing}
     </span>
   );
@@ -124,7 +124,6 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
               Forget and search again…
             </button>
           )}
-          {/* Its line is always there, so nothing moves (rule 34). */}
           {unsearched}
         </div>
       )}

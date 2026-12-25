@@ -72,7 +72,7 @@ function SetupForm({ onDone }: { onDone: () => void }) {
   const [again, setAgain] = useState("");
   const { busy, error, submit, hold } = useSubmit(() => setup(email, password), onDone);
   return (
-    <form className="sign-in-form steady" noValidate onSubmit={submit}>
+    <form className="sign-in-form" noValidate onSubmit={submit}>
       <FormHold hold={hold}>
         <Labeled label="Your email" typed={email} refusal={emailProblem(email)}>
           <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -108,7 +108,7 @@ function SignInForm({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
   const { busy, error, submit, hold } = useSubmit(() => signIn(email, password), onDone);
   return (
-    <form className="sign-in-form steady" noValidate onSubmit={submit}>
+    <form className="sign-in-form" noValidate onSubmit={submit}>
       <FormHold hold={hold}>
         <Labeled label="Email" typed={email}>
           <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -152,7 +152,7 @@ export function ChooseName({ user, onDone }: { user: User; onDone: () => void })
   return (
     <Card title="Welcome">
       <p className="muted">{user.email}</p>
-      <form className="sign-in-form steady" noValidate onSubmit={submit}>
+      <form className="sign-in-form" noValidate onSubmit={submit}>
         <FormHold hold={hold}>
           <Labeled label="Name" typed={name} refusal={displayNameProblem(name)}>
             <input autoComplete="nickname" required autoFocus value={name} onChange={(e) => setName(e.target.value)} />

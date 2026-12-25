@@ -226,7 +226,7 @@ const oidcOn = (oidc: unknown) => oidc != null && typeof oidc === "object" && (o
  * `?` saying why: password sign-in turns off only from a Session OIDC made while OIDC is on, OIDC only from a password
  * Session, and on only with the DNS name. Off, OIDC keeps its fields for turning on again.
  */
-export function SignInMethods({ signIn, account, lists, password }: { signIn: SessionState; account: ReactNode; /** Users and Tokens, above the settings so a laptop shows them whole. */ lists: ReactNode; password: (on: boolean) => ReactNode }) {
+export function SignInMethods({ signIn, account, signOut, lists, password }: { signIn: SessionState; account: ReactNode; signOut: ReactNode; /** Users and Tokens, above the settings so a laptop shows them whole. */ lists: ReactNode; password: (on: boolean) => ReactNode }) {
   const loaded = useSettings();
   const draft = useDraft();
   useLanding(loaded.status === "ready");
@@ -261,7 +261,7 @@ export function SignInMethods({ signIn, account, lists, password }: { signIn: Se
   };
   return (
     <>
-      <SettingsGroup title="Account">{account}</SettingsGroup>
+      <SettingsGroup title="Account" add={signOut}>{account}</SettingsGroup>
       {lists}
       <SettingsGroup title="Password sign-in">
         <FeatureSwitch field={passwordField} access={access} lock={passwordLock} />
@@ -1076,25 +1076,22 @@ const CELL_PADDING = 24;
 /** The width of one character of a folder's name: every one is 0.6 em in `--mono`. */
 const MONO_CHAR = "0.6 * var(--type-s)";
 
-/** The characters of the longest folder, and of its longer line once it takes two, broken at a slash as `PathName` does. */
-function folderChars(folders: string[]): { whole: number; two: number } {
-  const two = (folder: string) => Math.min(folder.length, ...[...folder.matchAll(/\/(?=.)/g)].map(({ index }) => Math.max(index + 1, folder.length - index - 1)));
-  // The least holds the head of the column.
-  return { whole: Math.max(16, ...folders.map((folder) => folder.length)), two: Math.max(16, ...folders.map(two)) };
-}
+/** The characters of the longest folder. The least holds the head of the column. */
+const folderChars = (folders: string[]) => Math.max(16, ...folders.map((folder) => folder.length));
+
+/** The least room for Tags, in pixels: `TAGS_SHOWN` of them and the count of the rest. */
+const TAGS_ROOM = 150 + CELL_PADDING;
 
 /**
- * Path and Download folder are as wide as their longest folder, and Tags takes the rest. Where a row has many Tags, that
- * is the room for `TAGS_SHOWN` of them on two lines, and the folders share what is left, on two lines themselves. A narrow
- * window leaves the folders at least 190px.
+ * Path and Download folder are as wide as their longest folder, so each stands on one line, and Tags takes the rest. Two
+ * that leave Tags less than `TAGS_ROOM` share what is over it by their lengths, at least 190px on a narrow window.
  */
 function pathColumns(ordered: boolean, split: boolean, placed: Placed[]): Columns {
   const name = "media-paths";
   if (!split) return { name, widths: ["14%", null, "40%", "72px"] };
   const [path, downloads] = [folderChars(placed.map((one) => one.path ?? "")), folderChars(placed.map((one) => one.downloads ?? ""))];
-  const tags = placed.some((one) => one.tags.length > 3) ? 380 : 190;
-  const others = (ordered ? 60 + 156 : 100) + tags + 2 * CELL_PADDING;
-  const width = ({ whole, two }: typeof path) => `calc(${CELL_PADDING}px + min(${whole} * ${MONO_CHAR} + 2px, max(190px, 86.5cqi - ${others}px) * ${two / (path.two + downloads.two)}))`;
+  const others = (ordered ? 60 + 156 : 100) + TAGS_ROOM + 2 * CELL_PADDING;
+  const width = (chars: number) => `calc(${CELL_PADDING}px + min(${chars} * ${MONO_CHAR} + 2px, max(190px, 86.5cqi - ${others}px) * ${chars / (path + downloads)}))`;
   return { name, widths: [...(ordered ? ["60px"] : []), "13.5%", width(path), width(downloads), null, ordered ? "156px" : "100px"] };
 }
 
@@ -1205,7 +1202,7 @@ const Reasons = ({ of, setup }: { of: Refused[]; setup: boolean }) =>
   ));
 
 /** The most Tags a row shows; the rest are in the tip of their count. */
-const TAGS_SHOWN = 8;
+const TAGS_SHOWN = 2;
 
 /** A Media path's Tags, `+` joining those a Title must have together, then Any where it is the `last` of a Kind and takes the rest. */
 function PathTags({ one, last }: { one: Placed; last: RuleKind[] }) {
@@ -1374,9 +1371,6 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const others = was.filter((entry) => idOf(entry) !== id);
   const on = RULE_KINDS.filter((kind) => value !== undefined && takes(value, kind));
   const [useRefused, leaveUse] = useRefusal(on.length === 0 ? LACKS.kind : undefined, on);
-  // Its line keeps its room, so a switch moves nothing.
-  const [useRoom, setUseRoom] = useState(false);
-  if (useRefused && !useRoom) setUseRoom(true);
   // Every Kind needs a Media path that takes it.
   const stays = RULE_KINDS.filter((kind) => on.includes(kind) && takes(before ?? bare, kind) && !others.some((other) => takes(other, kind)));
   const switchKind = (kind: RuleKind, to: boolean) => write(kindSwitched(value ?? {}, kind, to));
@@ -1430,11 +1424,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
                 );
               })}
             </span>
-            {useRoom && (
-              <FieldError held={!useRefused} aside={!useRefused}>
-                {LACKS.kind}
-              </FieldError>
-            )}
+            {useRefused && <FieldError>{LACKS.kind}</FieldError>}
           </PlainRow>
         </div>
         {adding && (

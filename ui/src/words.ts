@@ -600,7 +600,7 @@ export const FACT_LABEL: Record<Fact, string> = {
   level: "Level",
   source: "Source",
   hdr: "HDR",
-  size: "Size per hour",
+  size: "Size",
   language: "Language",
   tracker: "Tracker",
   score: "Score",
@@ -614,7 +614,7 @@ export const YOUR_FILES = "Your files";
 export const NEW_FILES = "New files";
 
 /** A comparison's columns: the held file against a Release, or against a downloaded video. */
-export const COMPARISON_COLUMN_LABEL = { held: YOUR_FILE, new: NEW_FILE, difference: "Difference" } as const;
+export const COMPARISON_COLUMN_LABEL = { held: YOUR_FILE, new: NEW_FILE, difference: "Diff" } as const;
 
 /** Why a Release betters the held file or not, the same on every page. */
 const COMPARISON_WORDS: Record<ComparisonReason, string> = {
@@ -687,7 +687,7 @@ export const FILE_FACT_LABEL: Record<FileFact, string> = {
   running: "Running time",
   audio: "Audio",
   resolution: "Resolution",
-  size: "Size per hour",
+  size: "Size",
 };
 
 /** One side's cell in a refusal's comparison, as lines: audio one per track. */

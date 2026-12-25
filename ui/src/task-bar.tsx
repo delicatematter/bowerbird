@@ -2,10 +2,12 @@
 // and its list, which opens over the page from there and is a tab of Activity at any time.
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
+import { ColumnTable, type Columns } from "./columns";
 import { Bar, Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, Waiting, When } from "./common";
 import { Help } from "./help";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import { type LiveMessage, useNow } from "./live";
+import { Link, useLocation } from "./router";
 import { TableRow } from "./table-row";
 import type { Task, TaskListOutput } from "./types";
 import { SEARCHING, STARTS, TASK_WORDS, changeWords, shownError, taskRefusalWords } from "./words";
@@ -21,6 +23,9 @@ export function TaskBar() {
   const run = useTaskRun();
   const [open, setOpen] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
+  const { path } = useLocation();
+  // A Title followed from the list.
+  useEffect(() => setOpen(false), [path]);
   useEffect(() => {
     if (!open) return;
     // A row's `?` tip takes its own Escape first (help.tsx stops it).
@@ -102,22 +107,32 @@ export function Tasks() {
   );
 }
 
+/** What it works on; its change; its state with its time and Cancel; when it last moved. State and When hold their longest time. */
+const TASK_COLUMNS: Columns = { name: "tasks", widths: [null, "20%", "264px", "126px"] };
+
 function TaskTable({ tasks }: { tasks: Task[] }) {
   return (
-    <table className="task-list stack">
+    <ColumnTable columns={TASK_COLUMNS} className="task-list stack">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>Name</th>
+          <th>Change</th>
+          <th>State</th>
+          <th className="num">When</th>
+        </TableRow>
+      </thead>
       <tbody>
         {tasks.map((task) => (
           <TaskRow key={task.id} task={task} />
         ))}
       </tbody>
-    </table>
+    </ColumnTable>
   );
 }
 
 /** A move's Task names its file too; the folder is the Title's. */
-function nameOf({ name, file }: Task): string {
-  return file == null ? name : `${name} · ${file.slice(file.lastIndexOf("/") + 1)}`;
-}
+const fileOf = ({ file }: Task): string => (file == null ? "" : ` · ${file.slice(file.lastIndexOf("/") + 1)}`);
+const nameOf = (task: Task): string => task.name + fileOf(task);
 
 function TaskRow({ task }: { task: Task }) {
   const [refused, setRefused] = useState<string>();
@@ -130,12 +145,19 @@ function TaskRow({ task }: { task: Task }) {
   const now = useNow();
   // Its time passed, it is queued as any other.
   const startsAt = task.state === "queued" && task.not_before && Date.parse(task.not_before) > now ? task.not_before : undefined;
+  // A scan's Task has a Media path instead.
+  const titleId = "title_id" in task.change ? task.change.title_id : undefined;
   const tone = task.state === "running" ? "tone-primary" : "tone-info";
   return (
-    <TableRow rowStyle="plain">
-      <td className={tone} title={nameOf(task)}>{nameOf(task)}</td>
-      <td className={tone} title={changeWords(task.change)}>{changeWords(task.change)}</td>
-      <td className={task.state === "failed" ? "tone-primary" : tone}>
+    <TableRow rowStyle="plain" opens={titleId !== undefined}>
+      <td className={tone} title={nameOf(task)}>
+        <span>
+          {titleId === undefined ? task.name : <Link to={`/titles/${titleId}`}>{task.name}</Link>}
+          {fileOf(task)}
+        </span>
+      </td>
+      <td data-label="Change" className={tone} title={changeWords(task.change)}>{changeWords(task.change)}</td>
+      <td data-label="State" className={task.state === "failed" ? "tone-primary" : tone}>
         <div className="task-end">
           <span>
             {task.waits ? (
@@ -149,12 +171,6 @@ function TaskRow({ task }: { task: Task }) {
             ) : (
               TASK_WORDS[task.state]
             )}
-            {task.state === "running" && task.last_alive_at && (
-              <span className="task-alive">
-                {" · "}
-                <When at={task.last_alive_at} />
-              </span>
-            )}
           </span>
           {why && <Help text={why} about={task.name} />}
           {task.state === "queued" && (
@@ -163,6 +179,9 @@ function TaskRow({ task }: { task: Task }) {
             </button>
           )}
         </div>
+      </td>
+      <td data-label="When" className="tone-info nowrap num">
+        <When at={task.ended_at ?? task.last_alive_at ?? task.queued_at} />
       </td>
     </TableRow>
   );
