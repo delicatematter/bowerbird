@@ -47,29 +47,60 @@
         It keeps the library organized, fills in what is missing and finds better copies. Your AI agent sets it up and
         runs it, and you browse it in the web UI.
       </p>
+      <a class="install" href="#install">Install</a>
 
       <!-- The pictures and their words are the README's. node previews/run.mjs takes them. -->
       <div class="pictures">
-        <a href="previews/library.webp"><img src="previews/library.webp" width="3028" height="2096" alt="The Library page: posters under a tab for each Media path" /></a>
+        <button class="picture" type="button" popovertarget="library"><img src="previews/library.webp" width="3028" height="2096" alt="The Library page: posters under a tab for each Media path" /></button>
+        <div class="zoom" id="library" popover role="dialog" aria-label="Library">
+          <img src="previews/library.webp" width="3028" height="2096" alt="The Library page: posters under a tab for each Media path" loading="lazy" />
+          <button class="close" type="button" popovertarget="library" popovertargetaction="hide" aria-label="Close" autofocus>
+            <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" /></svg>
+          </button>
+        </div>
         <figure>
-          <a href="previews/organize.webp"><img src="previews/organize.webp" width="3028" height="1398" alt="The Organize Library page: a table of titles with their profile and place" loading="lazy" /></a>
+          <button class="picture" type="button" popovertarget="organize"><img src="previews/organize.webp" width="3028" height="1398" alt="The Organize Library page: a table of titles with their profile and place" loading="lazy" /></button>
+          <div class="zoom" id="organize" popover role="dialog" aria-label="Organize Library">
+            <img src="previews/organize.webp" width="3028" height="1398" alt="The Organize Library page: a table of titles with their profile and place" loading="lazy" />
+            <button class="close" type="button" popovertarget="organize" popovertargetaction="hide" aria-label="Close" autofocus>
+              <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" /></svg>
+            </button>
+          </div>
           <figcaption>Change the profile, place and lock of many titles at once.</figcaption>
         </figure>
         <figure>
-          <a href="previews/profiles.webp"><img src="previews/profiles.webp" width="3028" height="1398" alt="The Tuner's profiles: sizes and a bar for each level" loading="lazy" /></a>
+          <button class="picture" type="button" popovertarget="profiles"><img src="previews/profiles.webp" width="3028" height="1398" alt="The Tuner's profiles: sizes and a bar for each level" loading="lazy" /></button>
+          <div class="zoom" id="profiles" popover role="dialog" aria-label="Profiles">
+            <img src="previews/profiles.webp" width="3028" height="1398" alt="The Tuner's profiles: sizes and a bar for each level" loading="lazy" />
+            <button class="close" type="button" popovertarget="profiles" popovertargetaction="hide" aria-label="Close" autofocus>
+              <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" /></svg>
+            </button>
+          </div>
           <figcaption>Set the quality you want and how large a file can be.</figcaption>
         </figure>
         <figure>
-          <a href="previews/title.webp"><img src="previews/title.webp" width="3028" height="1398" alt="A show's page: the size of its episodes against the target" loading="lazy" /></a>
+          <button class="picture" type="button" popovertarget="title"><img src="previews/title.webp" width="3028" height="1398" alt="A show's page: the size of its episodes against the target" loading="lazy" /></button>
+          <div class="zoom" id="title" popover role="dialog" aria-label="Title">
+            <img src="previews/title.webp" width="3028" height="1398" alt="A show's page: the size of its episodes against the target" loading="lazy" />
+            <button class="close" type="button" popovertarget="title" popovertargetaction="hide" aria-label="Close" autofocus>
+              <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" /></svg>
+            </button>
+          </div>
           <figcaption>See the size of each title against its target.</figcaption>
         </figure>
         <figure>
-          <a href="previews/media-paths.webp"><img src="previews/media-paths.webp" width="3028" height="1398" alt="The Media paths table" loading="lazy" /></a>
+          <button class="picture" type="button" popovertarget="media-paths"><img src="previews/media-paths.webp" width="3028" height="1398" alt="The Media paths table" loading="lazy" /></button>
+          <div class="zoom" id="media-paths" popover role="dialog" aria-label="Media paths">
+            <img src="previews/media-paths.webp" width="3028" height="1398" alt="The Media paths table" loading="lazy" />
+            <button class="close" type="button" popovertarget="media-paths" popovertargetaction="hide" aria-label="Close" autofocus>
+              <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" /></svg>
+            </button>
+          </div>
           <figcaption>Tags choose the folder each title goes to.</figcaption>
         </figure>
       </div>
 
-      <h2>Install</h2>
+      <h2 id="install">Install</h2>
       <!-- The code blocks are the README's, letter for letter (.github/site-test.sh). .github/site-build.sh colors them. -->
       <p>
         Make four folders for Bowerbird first, then give them to the user that owns your media. Change
