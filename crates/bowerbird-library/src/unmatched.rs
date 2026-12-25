@@ -3,9 +3,11 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use bowerbird_core::confined;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, ProfileId, TitleId};
+use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     Announced, CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, Library,
@@ -27,6 +29,7 @@ use crate::library_scan::{
     MediaPathUnmatched, Unmatched, no_library, no_media_path, read_unmatched, write_unmatched,
 };
 use crate::media_file::{self, Adopted, Joins, NewMediaFile};
+use crate::recognize::FileRead;
 use crate::same_file;
 
 /// The Media path's ignored paths; a folder covers everything under it.
@@ -135,6 +138,7 @@ pub struct LibraryAdopt {
     pub(crate) bus: EventBus,
     pub(crate) library_config: LibraryConfig,
     pub(crate) profiles: Profiles,
+    pub(crate) reader: Arc<dyn ContainerReader>,
 }
 
 impl Operation for LibraryAdopt {
@@ -194,8 +198,9 @@ impl LibraryAdopt {
         media_path: PathBuf,
     ) -> Result<LibraryAdoptOutput, OperationError> {
         let file = media_path.join(input.path.as_str());
+        let folder = media_path.clone();
         let (found, outside) = tokio::task::spawn_blocking(move || {
-            let outside = confined::leads_outside(&media_path, &file);
+            let outside = confined::leads_outside(&folder, &file);
             (std::fs::metadata(&file), outside)
         })
         .await
@@ -223,6 +228,7 @@ impl LibraryAdopt {
                     adopted; library_ignore the rest",
             ));
         }
+        let read = FileRead::of(self.reader.as_ref(), &media_path, &input.path).await;
         let bytes = bytes.len();
         let file_name = input
             .path
@@ -295,6 +301,7 @@ impl LibraryAdopt {
                             path: input.path.clone(),
                             bytes,
                             quality: parsed.quality,
+                            resolution: media_file::resolution_read(&read.found),
                             revision: parsed.revision,
                             unchecked: media_file::unchecked_on_disk(&input.path),
                             judged_bytes: None,
@@ -312,6 +319,13 @@ impl LibraryAdopt {
                         title_created: std::mem::take(&mut title_created),
                     });
                 }
+                media_file::fill_read(
+                    &transaction,
+                    media_path_id,
+                    &input.path,
+                    &read.found,
+                    read.modified,
+                )?;
                 settle(&transaction, media_path_id, &input.path)?;
                 if adopted.is_empty() {
                     list_beside(&transaction, media_path_id, &input.path, held)?;
@@ -518,7 +532,8 @@ fn stored_at(
 /// Records a file whose Title and Parts are already known, as Radarr or Sonarr recorded
 /// them: each Part goes `available` and the path leaves the unmatched list. `None`,
 /// changing nothing, when the Media path has a row at the path that is not replaced, gone
-/// ones too, so what a person or a scan decided about it stands.
+/// ones too, so what a person or a scan decided about it stands. `read` is `None` for a file that
+/// had such a row before the import read it; without the row now, the next import takes it.
 pub fn adopt_known(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -526,10 +541,14 @@ pub fn adopt_known(
     bytes: u64,
     kind: Kind,
     part_ids: &[PartId],
+    read: Option<&FileRead>,
 ) -> Result<Option<Vec<MediaFileId>>, StoreError> {
     if media_file::is_known(connection, media_path_id, path)? {
         return Ok(None);
     }
+    let Some(read) = read else {
+        return Ok(None);
+    };
     let file_name = path.as_str().rsplit('/').next().unwrap_or_default();
     let parsed = bowerbird_profiles::parser::for_kind(kind).parse_file(file_name);
     let mut recorded = Vec::new();
@@ -543,6 +562,7 @@ pub fn adopt_known(
                 path: path.clone(),
                 bytes,
                 quality: parsed.quality,
+                resolution: media_file::resolution_read(&read.found),
                 revision: parsed.revision,
                 unchecked: media_file::unchecked_on_disk(path),
                 judged_bytes: None,
@@ -552,6 +572,7 @@ pub fn adopt_known(
             },
         )?);
     }
+    media_file::fill_read(connection, media_path_id, path, &read.found, read.modified)?;
     settle(connection, media_path_id, path)?;
     Ok(Some(recorded))
 }

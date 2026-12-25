@@ -259,6 +259,10 @@ impl LibraryScan {
         }
     }
 
+    pub(crate) fn reader(&self) -> Arc<dyn ContainerReader> {
+        Arc::clone(&self.reader)
+    }
+
     /// This scan with its reads counted in `reads`, apart from every other scan's.
     #[must_use]
     pub fn counting(&self, reads: &ReadCount) -> Self {
@@ -700,7 +704,6 @@ impl LibraryScan {
         )
         .await?;
         let held_read = held.read;
-        let resolutions_found = walked.resolutions_found.len();
         let new_headers_read = (walked.reads.iter())
             .filter(|(_, read)| matches!(read, Ok(Some(_))))
             .count();
@@ -763,7 +766,6 @@ impl LibraryScan {
             known = adoption.known,
             unmatched = counted(&adoption.unmatched),
             gone = gone.len(),
-            resolutions_found,
             new_headers_read,
             held_read,
             walk_ms,
@@ -816,8 +818,7 @@ impl LibraryScan {
 
     /// Looks inside each new film: its ids join it to a Title the name alone would not,
     /// and a film whose name places nothing may be placed by what it carries. Every new file
-    /// is opened for its [`Header`], and a new file whose name gives no resolution takes its
-    /// picture's. Files already recorded are read again only when `held` lists them, or they
+    /// is opened for its [`Header`], and takes its picture's resolution over its name's. Files already recorded are read again only when `held` lists them, or they
     /// are in a numbered set: its lengths decide, at every scan, whether it is one film. In a
     /// Media path that takes only shows, new films and unplaced files are not read: they are
     /// `no_show_folder`.
@@ -876,7 +877,7 @@ impl LibraryScan {
                 for path in film_paths(&film.path, film.pieces.as_deref()) {
                     if held.to_read.remove(&path) {
                         let resized = walked.resized.contains_key(&path);
-                        self.look_again(media_path, held, path, named, resized, &mut looked)
+                        self.look_again(media_path, held, path, resized, &mut looked)
                             .await?;
                     }
                 }
@@ -905,7 +906,7 @@ impl LibraryScan {
                 for path in film_paths(&unplaced.path, unplaced.pieces.as_deref()) {
                     if held.to_read.remove(&path) {
                         let resized = walked.resized.contains_key(&path);
-                        self.look_again(media_path, held, path, None, resized, &mut looked)
+                        self.look_again(media_path, held, path, resized, &mut looked)
                             .await?;
                     }
                 }
@@ -958,18 +959,17 @@ impl LibraryScan {
                 } else if held.to_read.remove(&episode.path) {
                     let path = episode.path.clone();
                     let resized = walked.resized.contains_key(&path);
-                    self.look_again(media_path, held, path, named, resized, &mut looked)
+                    self.look_again(media_path, held, path, resized, &mut looked)
                         .await?;
                 }
             }
         }
         progress.set(files, Some(files));
-        walked.resolutions_found = looked.resolutions;
         walked.reads = looked.reads;
         Ok(())
     }
 
-    /// Opens a new file once: `named`, else its picture's resolution; its Header goes in
+    /// Opens a new file once: its picture's resolution, else `named`; its Header goes in
     /// `looked`.
     async fn look(
         &self,
@@ -991,29 +991,19 @@ impl LibraryScan {
         media_path: &Path,
         held: &mut HeldReads<'_>,
         path: LibraryPath,
-        named: Option<Resolution>,
         resized: bool,
         looked: &mut Looked,
     ) -> Result<(), StoreError> {
         if resized {
-            let resolution = self.look(media_path, &path, named, looked).await;
-            if let Some(resolution) = resolution {
-                looked
-                    .resolutions
-                    .push(FoundResolution { path, resolution });
-            }
+            self.look(media_path, &path, None, looked).await;
             return Ok(());
         }
         let read = recognize::read(self.reader.as_ref(), media_path, &path).await;
-        let resolution = recognize::resolution(named, read.as_ref().ok().and_then(Option::as_ref));
         let id = held.media_path_id.clone();
         let modified = held.modified.get(&path).copied();
         self.store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                if let Some(resolution) = resolution {
-                    media_file::fill_resolution(&transaction, &id, &path, resolution)?;
-                }
                 media_file::fill_read(&transaction, &id, &path, &read, modified)?;
                 transaction.commit()?;
                 Ok(())
@@ -1039,7 +1029,6 @@ struct HeldReads<'a> {
 /// to record.
 #[derive(Default)]
 struct Looked {
-    resolutions: Vec<FoundResolution>,
     reads: Vec<(LibraryPath, Result<Option<Container>, ReadFailure>)>,
 }
 
@@ -1318,7 +1307,7 @@ impl LibraryUnmatched {
                             }
                         }
                     }
-                    let video = doctor::beside_file(connection, &part_id, &at, bytes)?;
+                    let video = doctor::beside_file(connection, &part_id, &at, bytes, &read)?;
                     let video = media_file::unrecorded(&video, &read);
                     files.push(FileCopy::of(connection, &facts_of, &video, None)?);
                     Ok(files)
@@ -1567,9 +1556,6 @@ fn record_scan(
     leave_out_settled(&transaction, media_path_id, &mut walked)?;
     let (in_place, replaced) =
         record_resized(&transaction, media_path_id, media_path, &mut walked)?;
-    for found in &walked.resolutions_found {
-        media_file::fill_resolution(&transaction, media_path_id, &found.path, found.resolution)?;
-    }
     let reads = std::mem::take(&mut walked.reads);
     let mut adoption = walked.adopted;
     adoption.extend(media_file::adopt(
@@ -1748,7 +1734,6 @@ fn record_resized(
     walked
         .reads
         .retain(|(path, _)| !changed_again.contains(path));
-    (walked.resolutions_found).retain(|found| !changed_again.contains(&found.path));
     walked
         .films
         .retain(|film| !resized.contains_key(&film.path));
@@ -2062,8 +2047,6 @@ struct Walked {
     sets: Vec<NumberedSet>,
     /// Sets found not to be one film, largest first: any earlier join of them is split.
     unjoined: Vec<Vec<LibraryPath>>,
-    /// Known files recorded with no resolution, and the one found for them now.
-    resolutions_found: Vec<FoundResolution>,
     /// What reading new files and resized ones found: their Header, or why they could not
     /// be read.
     reads: Vec<(LibraryPath, Result<Option<Container>, ReadFailure>)>,
@@ -2243,12 +2226,6 @@ fn adopt_chunk(
     }
     transaction.commit()?;
     Ok((adoption, left))
-}
-
-#[derive(Debug)]
-struct FoundResolution {
-    path: LibraryPath,
-    resolution: Resolution,
 }
 
 /// A film video the names could not place.
@@ -3155,6 +3132,7 @@ mod tests {
                     bytes: 2000,
                     quality: Default::default(),
                     revision: Default::default(),
+                    resolution: Err(Unchecked::Unreadable),
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
@@ -3245,6 +3223,7 @@ mod tests {
                             bytes: 2000,
                             quality: Default::default(),
                             revision: Default::default(),
+                            resolution: Err(Unchecked::Unreadable),
                             unchecked: None,
                             judged_bytes: None,
                             header: Default::default(),
@@ -3442,6 +3421,7 @@ mod tests {
                     bytes: 2000,
                     quality: Default::default(),
                     revision: Default::default(),
+                    resolution: Err(Unchecked::Unreadable),
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
@@ -4891,11 +4871,11 @@ mod tests {
             .unwrap()
     }
 
-    /// A name with no resolution takes the file's picture's; a name that says one keeps it;
-    /// a file that cannot be read stays unknown. A known file is opened again only while its
+    /// A file takes its picture's resolution, whatever its name says; one that cannot be read
+    /// and whose name says none stays unknown. A known file is opened again only while its
     /// resolution is unknown.
     #[tokio::test]
-    async fn a_name_without_a_resolution_takes_the_pictures() {
+    async fn a_files_resolution_is_its_pictures() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("media");
         touch(
@@ -4927,13 +4907,12 @@ mod tests {
             .unwrap();
         let p2160 = Some("2160p".to_owned());
         let p1080 = Some("1080p".to_owned());
-        let p720 = Some("720p".to_owned());
         let expected = |anima: Option<String>| {
             vec![
                 ("Anima (2019)/Anima (2019).mkv".to_owned(), anima),
                 (
                     "Dune (2021)/Dune (2021) [Bluray-720p].mkv".to_owned(),
-                    p720.clone(),
+                    p1080.clone(),
                 ),
                 (
                     "National Treasure (2004)/National Treasure (2004).mkv".to_owned(),
@@ -4970,6 +4949,142 @@ mod tests {
             [Some(1920), Some(1920), Some(3840), Some(1920)],
             "every file read records its picture; Anima's on the scan that read it"
         );
+    }
+
+    /// Each file recorded: its name, resolution and why it has none.
+    async fn why_no_resolution(store: &Store) -> Vec<(String, Option<String>, Option<String>)> {
+        store
+            .call(|connection| {
+                let mut statement = connection.prepare(
+                    "SELECT path, json_extract(body, '$.quality.resolution'),
+                         json_extract(body, '$.no_resolution')
+                     FROM media_file ORDER BY path",
+                )?;
+                let rows =
+                    statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// However a file is recorded, it has its picture's resolution, or why it has none. The
+    /// last one an import records while a scan reads it.
+    #[tokio::test]
+    async fn every_way_a_file_is_recorded_reads_its_resolution() {
+        use crate::unmatched::{LibraryAdopt, LibraryAdoptInput, adopt_known};
+        use bowerbird_core::{CallContext, Caller};
+
+        /// Records `path` as an import does.
+        async fn import(store: &Store, reader: &Pictures, media_path: &Path, name: &'static str) {
+            let path = LibraryPath::new(format!("{name} (2021)/{name} (2021) 720p.mkv"));
+            let read = recognize::FileRead::of(reader, media_path, &path).await;
+            store
+                .call(move |connection| {
+                    let ids = ExternalIds::default();
+                    let title =
+                        want::title_for(connection, Kind::Film, name, Some(2021), &ids)?.unwrap();
+                    let part_id = want::film_part(connection, &title.0)?;
+                    let media = MediaPathId::new("media");
+                    let read = Some(&read);
+                    adopt_known(
+                        connection,
+                        &media,
+                        &path,
+                        2000,
+                        Kind::Film,
+                        &[part_id],
+                        read,
+                    )?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
+
+        struct ImportOnRead {
+            store: Store,
+            media_path: PathBuf,
+            pictures: Pictures,
+        }
+        impl ContainerReader for ImportOnRead {
+            fn read<'a>(
+                &'a self,
+                path: &'a Path,
+            ) -> std::pin::Pin<
+                Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
+            > {
+                Box::pin(async move {
+                    if path.ends_with("Raced (2021) 720p.mkv") {
+                        import(&self.store, &self.pictures, &self.media_path, "Raced").await;
+                    }
+                    self.pictures.read(path).await
+                })
+            }
+        }
+
+        const NAMES: [&str; 5] = ["Broken", "Hand", "Imported", "Raced", "Scanned"];
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        let mut pictures = Pictures::default();
+        pictures.sizes.extend([
+            ("Hand (2021) 720p.mkv", (3840, 1608)),
+            ("Imported (2021) 720p.mkv", (3840, 1608)),
+            ("Raced (2021) 720p.mkv", (3840, 1608)),
+            ("Scanned (2021) 720p.mkv", (3840, 1608)),
+        ]);
+        (pictures.failures).insert("Broken (2021).mkv", Unchecked::Unreadable);
+        for name in NAMES {
+            let resolution = if name == "Broken" { "" } else { " 720p" };
+            let path = format!("{name} (2021)/{name} (2021){resolution}.mkv");
+            touch(&media_path, &path, 2000);
+        }
+        let store = store_in(dir.path());
+        let reader = ImportOnRead {
+            store: store.clone(),
+            media_path: media_path.clone(),
+            pictures: pictures.clone(),
+        };
+        let scanner = scanner(&store, &[("media", media_path.clone())], reader);
+        import(&store, &pictures, &media_path, "Imported").await;
+        let adopt = LibraryAdopt {
+            store: store.clone(),
+            bus: EventBus::default(),
+            library_config: scanner.library_config.clone(),
+            profiles: shipped(),
+            reader: scanner.reader(),
+        };
+        let input = LibraryAdoptInput {
+            media_path_id: MediaPathId::new("media"),
+            profile_id: ProfileId::new("1080p-compressed"),
+            path: LibraryPath::new("Hand (2021)/Hand (2021) 720p.mkv"),
+            kind: Kind::Film,
+            name: "Hand".into(),
+            year: Some(2021),
+            ids: ExternalIds::default(),
+            episode: None,
+            seasons: None,
+            new_episodes: None,
+        };
+        let caller = Caller::User(bowerbird_core::id::UserId::generate());
+        adopt.call(CallContext { caller }, input).await.unwrap();
+        let read = |name: &str| {
+            let path = format!("{name} (2021)/{name} (2021) 720p.mkv");
+            (path, Some("2160p".to_owned()), None)
+        };
+        assert_eq!(
+            why_no_resolution(&store).await,
+            [read("Hand"), read("Imported")],
+            "before any scan"
+        );
+        scanner
+            .scan_taking(LibraryScanInput::default())
+            .await
+            .unwrap();
+        let broken = "Broken (2021)/Broken (2021).mkv".to_owned();
+        let mut expected = vec![(broken, None, Some("unreadable".to_owned()))];
+        expected.extend(["Hand", "Imported", "Raced", "Scanned"].map(read));
+        assert_eq!(why_no_resolution(&store).await, expected);
     }
 
     /// A file that could not be opened or parsed is tried again, and says nothing once
@@ -6913,6 +7028,7 @@ mod tests {
             bus: EventBus::default(),
             library_config: scanner.library_config.clone(),
             profiles: shipped(),
+            reader: scanner.reader(),
         };
         let input = LibraryAdoptInput {
             media_path_id: media,
@@ -7046,6 +7162,7 @@ mod tests {
                 bus: EventBus::default(),
                 library_config: scanner.library_config.clone(),
                 profiles: shipped(),
+                reader: scanner.reader(),
             };
             let caller = Caller::User(bowerbird_core::id::UserId::generate());
             async move { operation.call(CallContext { caller }, input).await }
@@ -7122,6 +7239,7 @@ mod tests {
             bus: EventBus::default(),
             library_config: scanner.library_config.clone(),
             profiles: shipped(),
+            reader: scanner.reader(),
         };
         let adopted = adopt
             .call(
@@ -7196,6 +7314,7 @@ mod tests {
             bus: EventBus::default(),
             library_config: scanner.library_config.clone(),
             profiles: shipped(),
+            reader: scanner.reader(),
         };
         for (path, episode) in [
             ("Serien/copper.street.s01e01.mkv", None),
@@ -7268,6 +7387,7 @@ mod tests {
             bus: EventBus::default(),
             library_config: scanner.library_config.clone(),
             profiles: shipped(),
+            reader: scanner.reader(),
         };
         let input = |episode| LibraryAdoptInput {
             media_path_id: media.clone(),
@@ -7717,6 +7837,7 @@ mod tests {
                     bytes: 690,
                     quality: Default::default(),
                     revision: Default::default(),
+                    resolution: Err(Unchecked::Unreadable),
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
@@ -8572,6 +8693,7 @@ mod tests {
                 bus: EventBus::default(),
                 library_config: scanner.library_config.clone(),
                 profiles: shipped(),
+                reader: scanner.reader(),
             };
             let input = LibraryAdoptInput {
                 media_path_id: MediaPathId::new(id),

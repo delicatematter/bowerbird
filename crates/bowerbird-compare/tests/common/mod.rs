@@ -173,6 +173,7 @@ impl World {
             &bus,
             &profiles,
             &library_config,
+            std::sync::Arc::new(bowerbird_core::fake::FakeContainerReader),
         );
         let tracker = FakeFeed::finding(Vec::new());
         let indexer: Arc<dyn IndexerProtocol> = tracker.clone();

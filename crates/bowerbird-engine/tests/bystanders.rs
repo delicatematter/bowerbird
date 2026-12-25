@@ -34,6 +34,19 @@ use tokio::sync::watch;
 /// Verify reads 1h52m and a 1920x800 picture.
 const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 
+/// [`FILM`] with a 1280x536 picture.
+fn film_720p() -> Vec<u8> {
+    let size = |width: u32, height: u32| [width.to_le_bytes(), height.to_le_bytes()].concat();
+    let (from, to) = (size(1920, 800), size(1280, 536));
+    let mut film = FILM.to_vec();
+    for at in 0..film.len() - from.len() {
+        if film[at..].starts_with(&from) {
+            film[at..at + to.len()].copy_from_slice(&to);
+        }
+    }
+    film
+}
+
 /// The Library before Bowerbird saw it, under the Media path: each file and its bytes.
 /// Nothing follows Bowerbird's naming.
 const LAID_OUT: &[(&str, Option<&[u8]>)] = &[
@@ -189,9 +202,14 @@ impl Lib {
             plugins.placer = Arc::new(FilePlacer);
         });
         for (path, bytes) in LAID_OUT {
+            let film = if path.contains("720p") {
+                film_720p()
+            } else {
+                FILM.to_vec()
+            };
             let path = rig.path("media").join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, bytes.unwrap_or(FILM)).unwrap();
+            std::fs::write(&path, bytes.map_or(film, <[u8]>::to_vec)).unwrap();
         }
         Self { rig, tracker }
     }

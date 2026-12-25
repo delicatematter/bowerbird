@@ -611,6 +611,7 @@ async fn import_upgrade(lib: &Lib) {
                 path: bowerbird_core::LibraryPath::new(UPGRADE.to_owned()),
                 bytes,
                 episodes: vec![],
+                read: Some(bowerbird_library::FileRead::unread()),
             };
             let tx = c.unchecked_transaction()?;
             let brought = bowerbird_compare::import::import_item(

@@ -5772,7 +5772,7 @@ impl Engine {
                 let fit = candidate.fit?;
                 let covers = (chosen.held.iter()).all(|part| candidate.held.contains(part));
                 let (held, offered) = (&chosen.release.indexer_id, &candidate.release.indexer_id);
-                let upgrade = profile.upgrade(
+                let upgrade = profile.outranks(
                     (&chosen.quality, chosen.measured, chosen.spoken),
                     (&candidate.quality, &fit, candidate.spoken),
                     &Provenance {
@@ -8726,6 +8726,7 @@ impl Engine {
                         path: placed_path.clone(),
                         bytes,
                         quality: parsed.quality,
+                        resolution: header.resolution(unchecked_why),
                         revision: parsed.revision,
                         unchecked: unchecked_why,
                         judged_bytes,
@@ -8831,6 +8832,7 @@ impl Engine {
                     path: placed_path.clone(),
                     bytes: placed.bytes,
                     quality: parsed.quality,
+                    resolution: header.resolution(unchecked_why),
                     revision: parsed.revision,
                     unchecked: unchecked_why,
                     judged_bytes,
@@ -9198,6 +9200,9 @@ impl Engine {
         }
         let library_config = self.inner.library_config.clone();
         let plan = commit == want::Commit::Plan;
+        let reader = Arc::clone(&self.inner.plugins.container_reader);
+        let read = bowerbird_library::doctor::read_kept(reader.as_ref(), &library_config, &kept);
+        let read = read.await;
         let (title_id, logged) = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
@@ -9213,6 +9218,7 @@ impl Engine {
                     &library,
                     guard.as_ref(),
                     &kept,
+                    &read,
                     &dropped,
                     &by,
                 )? {
@@ -10895,7 +10901,7 @@ pub(crate) struct HeldJudgment {
 
 impl HeldJudgment {
     pub(crate) fn of(profile: &CompiledProfile, file: &Held) -> Self {
-        let (level, unmet) = match profile.fit(&file.quality, file.measured) {
+        let (level, unmet) = match profile.fit_held(&file.quality, file.measured) {
             Ok(fit) => (Some(fit.level), None),
             Err(bowerbird_profiles::Unmet::PreRelease(_)) => (None, None),
             Err(unmet) => (None, Some(profile.unmet_words(unmet, file.measured))),

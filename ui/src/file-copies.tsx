@@ -6,7 +6,7 @@ import { atOf, sameAt } from "./file-keep";
 import { Help } from "./help";
 import { TableRow } from "./table-row";
 import type { FileAt, FileCopy } from "./types";
-import { HDR_SHORT, sizeLabel } from "./words";
+import { HDR_SHORT, resolutionWord, sizeLabel } from "./words";
 
 /** One line per file; `kept` reads pressed. */
 export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[]; kept?: FileAt; onKeep: (file: FileCopy) => void; disabled?: boolean }) {
@@ -38,7 +38,7 @@ export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[
                 {places && <span className="muted"> {file.media_path_id}</span>}
               </td>
               <td data-label="Size" className="num">{sizeLabel(file.bytes)}</td>
-              <td data-label="Res">{file.resolution ?? "?"}</td>
+              <td data-label="Res">{resolutionWord(file)}</td>
               <td data-label="HDR">{file.hdr ? HDR_SHORT[file.hdr] : ""}</td>
               <td data-label="Language">{file.language ?? ""}</td>
               <td data-label="Score" className="num">{file.score ?? ""}</td>

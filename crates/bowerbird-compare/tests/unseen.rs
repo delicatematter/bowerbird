@@ -13,6 +13,7 @@ use axum::Json;
 use axum::response::IntoResponse as _;
 use bowerbird_compare::import::{ImportInput, Importer, register};
 use bowerbird_core::id::{LibraryId, UserId};
+use bowerbird_core::plugin::{Container, ContainerReader, Picture, ReadFailure};
 use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, EventBus, Library, Nudge, OperationError, Registry,
@@ -167,6 +168,26 @@ impl World {
     }
 }
 
+/// Reads every file as 2160p.
+struct Pictures;
+
+impl ContainerReader for Pictures {
+    fn read<'a>(
+        &'a self,
+        _: &'a Path,
+    ) -> futures::future::BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
+        let picture = Some(Picture {
+            width: 3840,
+            height: 1608,
+        });
+        let container = Container {
+            picture,
+            ..Container::default()
+        };
+        Box::pin(std::future::ready(Ok(Some(container))))
+    }
+}
+
 fn started(store: &Store, bus: &EventBus, library: &LibraryConfig) -> (Importer, Registry) {
     let importer = Importer::new(
         &HttpClient::new().unwrap(),
@@ -174,6 +195,7 @@ fn started(store: &Store, bus: &EventBus, library: &LibraryConfig) -> (Importer,
         bus,
         &bowerbird_profiles::Profiles::shipped(),
         library,
+        Arc::new(Pictures),
     );
     let mut registry = Registry::default();
     register(&mut registry, &importer).unwrap();
@@ -296,6 +318,12 @@ async fn a_confirmed_folder_brings_in_everything_that_was_missing_under_it() {
     };
     assert_eq!(counts(&state), (json!([]), [4, 0, 0]), "{state}");
     assert_eq!(world.titles().await, 4);
+    let read = world.store.call(|c| {
+        let count = "SELECT count(*) FROM media_file
+             WHERE json_extract(body, '$.quality.resolution') = '2160p'";
+        Ok(c.query_row(count, [], |row| row.get::<_, u32>(0))?)
+    });
+    assert_eq!(read.await.unwrap(), 4, "read before any scan");
 
     world
         .run_sql("INSERT INTO onboarding_skipped (id) VALUES (1)")

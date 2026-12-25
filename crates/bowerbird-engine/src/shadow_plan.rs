@@ -5,6 +5,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bowerbird_core::id::{ProfileId, TitleId};
+use bowerbird_core::plugin::Unchecked;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     CallContext, Compression, Kind, LevelResolution, Operation, OperationError, PartState, Quality,
@@ -68,14 +69,17 @@ pub struct HeldQuality {
     pub compression: Compression,
     /// Set for a cam and the like, which no Profile takes.
     pub pre_release: Option<Source>,
+    /// Why its resolution is not known; none for a file no scan read since this was kept.
+    pub no_resolution: Option<Unchecked>,
 }
 
 impl HeldQuality {
-    fn of(quality: &Quality) -> Self {
+    fn of(quality: &Quality, no_resolution: Option<Unchecked>) -> Self {
         Self {
             resolution: quality.resolution,
             compression: Compression::of(quality),
             pre_release: pre_release(quality),
+            no_resolution,
         }
     }
 }
@@ -163,7 +167,7 @@ fn unmet(
         bytes = bytes.saturating_add(measured.bytes.unwrap_or(file.bytes));
         target =
             (target.zip(at.rate)).map(|(sum, rate)| sum.saturating_add(measured.bytes_at(rate)));
-        let held = HeldQuality::of(&quality);
+        let held = HeldQuality::of(&quality, file.no_resolution);
         if !qualities.contains(&held) {
             qualities.push(held);
         }

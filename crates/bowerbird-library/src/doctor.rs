@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use bowerbird_core::confined;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
-use bowerbird_core::plugin::Parser;
+use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, Unchecked};
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{
     Facts, HdrSeen, Incomplete, Language, Library, LibraryPath, LoggedEvent, MediaPath, PartState,
@@ -22,8 +22,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::film_matcher::Unmatchable;
 use crate::guard::{self, Clearance, Cleared, Guard, Identity};
+use crate::library_config::LibraryConfig;
 use crate::library_scan::MediaPathUnmatched;
-use crate::media_file::{self, MediaFile, NewMediaFile};
+use crate::media_file::{self, Header, MediaFile, NewMediaFile};
+use crate::recognize::FileRead;
 use crate::unmatched::check_path;
 
 text_enum! {
@@ -75,6 +77,8 @@ pub struct FileCopy {
     pub title_id: Option<TitleId>,
     pub bytes: u64,
     pub resolution: Option<Resolution>,
+    /// Why its resolution is not known; none for a file no scan read since this was kept.
+    pub no_resolution: Option<Unchecked>,
     /// None without a Profile to read it under.
     pub hdr: Option<HdrSeen>,
     /// The language it is heard in, as a comparison reads it.
@@ -105,6 +109,7 @@ impl FileCopy {
             resolution: (facts.as_ref())
                 .and_then(|facts| facts.resolution)
                 .or(file.quality.resolution),
+            no_resolution: file.no_resolution,
             hdr: facts.as_ref().map(|facts| facts.hdr),
             language: facts.as_ref().map(|facts| facts.language),
             score: facts.and_then(|facts| facts.score).map(|score| score.total),
@@ -424,10 +429,25 @@ pub struct Kept {
     pub logged: Vec<LoggedEvent>,
 }
 
+/// The headers of the file to keep; [`keep`] refuses one that is not there.
+pub async fn read_kept(
+    reader: &dyn ContainerReader,
+    library_config: &LibraryConfig,
+    kept: &FileAt,
+) -> FileRead {
+    let library = library_config.library();
+    let media_path = (library.as_ref()).and_then(|library| library.media_path(&kept.media_path_id));
+    match media_path {
+        Some(media_path) => FileRead::of(reader, &media_path.path, &kept.path).await,
+        None => FileRead::failed("no such Media path"),
+    }
+}
+
 /// `file.keep`: `kept` becomes the file of its film or episode and each of `dropped`
 /// leaves the Library. With a `guard`, `storage.delete_files_of_removed_titles` is on and a dropped file
 /// is deleted; without, it is marked gone and its path ignored, so no scan takes it in again.
-/// A video the Library did not hold, kept, is recorded for the dropped files' Parts. A Part
+/// A video the Library did not hold, kept, is recorded for the dropped files' Parts as `read`
+/// found it. A Part
 /// of another Title that loses its file is skipped, so nothing searches for it; a Title left
 /// with no file is removed, and the `not_merged` of the two closes. `Err` names a refusal;
 /// nothing changes then: `kept` is not on disk or is one of `dropped` under another
@@ -437,6 +457,7 @@ pub fn keep(
     library: &Library,
     guard: Option<&Guard>,
     kept: &FileAt,
+    read: &FileRead,
     dropped: &[FileAt],
     by: &str,
 ) -> Result<Result<Kept, String>, StoreError> {
@@ -549,11 +570,11 @@ pub fn keep(
         let mut parts: Vec<&PartId> = dropped_rows.iter().map(|row| &row.part_id).collect();
         parts.dedup();
         for part_id in parts {
-            media_file::record(
-                connection,
-                &beside_file(connection, part_id, kept, on_disk.len())?,
-            )?;
+            let file = beside_file(connection, part_id, kept, on_disk.len(), &read.found)?;
+            media_file::record(connection, &file)?;
         }
+        let (media_path_id, path) = (&kept.media_path_id, &kept.path);
+        media_file::fill_read(connection, media_path_id, path, &read.found, read.modified)?;
         connection.execute(
             "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
             (kept.media_path_id.as_str(), kept.path.as_str()),
@@ -635,12 +656,13 @@ fn listed_beside(connection: &Connection, at: &FileAt) -> Result<Vec<PartId>, St
     })
 }
 
-/// A video beside `part_id`'s file as that Part's, its quality from its name.
+/// A video beside `part_id`'s file as that Part's, its quality from its name and `read`.
 pub(crate) fn beside_file(
     connection: &Connection,
     part_id: &PartId,
     at: &FileAt,
     bytes: u64,
+    read: &Result<Option<Container>, ReadFailure>,
 ) -> Result<NewMediaFile, StoreError> {
     let part = want::part(connection, part_id)?;
     let name = at
@@ -655,14 +677,17 @@ pub(crate) fn beside_file(
         FilmParser.parse_file(name)
     };
     Ok(NewMediaFile {
+        part_id: part_id.clone(),
+        media_path_id: at.media_path_id.clone(),
+        path: at.path.clone(),
+        bytes,
         quality: parsed.quality,
+        resolution: media_file::resolution_read(read),
         revision: parsed.revision,
         unchecked: media_file::unchecked_on_disk(&at.path),
-        ..NewMediaFile::new(
-            part_id.clone(),
-            at.media_path_id.clone(),
-            at.path.clone(),
-            bytes,
-        )
+        judged_bytes: None,
+        header: Header::default(),
+        tracks: None,
+        piece: None,
     })
 }

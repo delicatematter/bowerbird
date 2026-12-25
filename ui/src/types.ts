@@ -1259,6 +1259,8 @@ export type FileCopy = {
   /** The language it is heard in, as a comparison reads it. */
   language: Language | null;
   media_path_id: MediaPathId;
+  /** Why its resolution is not known; none for a file no scan read since this was kept. */
+  no_resolution: Unchecked | null;
   path: LibraryPath;
   resolution: Resolution | null;
   /** Its Score under its Title's Profile, as a held file ranks against a Release. */
@@ -1451,6 +1453,8 @@ export type HdrSeen = "sdr" | "unread" | Hdr;
 
 export type HeldQuality = {
   compression: Compression;
+  /** Why its resolution is not known; none for a file no scan read since this was kept. */
+  no_resolution: Unchecked | null;
   /** Set for a cam and the like, which no Profile takes. */
   pre_release: Source | null;
   resolution: Resolution | null;

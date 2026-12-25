@@ -60,6 +60,7 @@ pub use own_folders::{
     Overlap, OwnFolders, download_folder_of, media_path_in_the_way, save_path_in_the_way,
     save_path_overlaps, save_path_refusal, save_path_warning,
 };
+pub use recognize::FileRead;
 pub use scan_refusal::{
     CHECK_MOUNTED, ScanRefusal, ScanRefusalCause, absent_by_refusal, refuse_absent,
 };

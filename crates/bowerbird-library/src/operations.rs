@@ -50,6 +50,7 @@ pub fn register(
             bus: bus.clone(),
             library_config: library_config.clone(),
             profiles: profiles.clone(),
+            reader: scan.reader(),
         })?
         .register(LibraryIgnore {
             store: store.clone(),

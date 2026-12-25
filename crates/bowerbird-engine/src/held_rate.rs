@@ -59,7 +59,7 @@ pub(crate) fn held_rates(
                 continue;
             };
             // One that meets no Level is held to the first, as on its Title's page.
-            let level = (compiled.fit(&quality, measured)).map_or(0, |fit| fit.level);
+            let level = (compiled.fit_held(&quality, measured)).map_or(0, |fit| fit.level);
             let aim = config.levels.get(level).and_then(|level| level.target);
             if let (Some(rate), Some(aim)) = (measured.bytes_per_hour(), aim) {
                 per_hour += u128::from(rate);

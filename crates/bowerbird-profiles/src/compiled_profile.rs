@@ -102,7 +102,8 @@ pub type OfferedFit<'a> = (&'a Quality, &'a Fit, Spoken);
 pub struct AtTarget {
     /// Whether that file would replace it.
     pub better: bool,
-    /// Whether the held one's resolution and compression are the first Level's.
+    /// Whether the held one's resolution and compression are the first Level's, or its size
+    /// stands for the compression ([`CompiledProfile::fit_held`]).
     pub quality_met: bool,
     /// The size aimed for; with no target there, the held one's brought into the Level's range,
     /// and `None` when its quality is another.
@@ -299,15 +300,50 @@ impl CompiledProfile {
         words::per_hour(bytes_per_hour, ends).to_string()
     }
 
-    /// The first Level the release or file meets, or why it meets none.
+    /// The first Level a Release meets by its name and size, or why it meets none.
     pub fn fit(&self, quality: &Quality, measured: Measured) -> Result<Fit, Unmet> {
+        self.fit_where(quality, measured, |level| level.takes(quality))
+    }
+
+    /// [`Self::fit`] for a file on disk. It also meets a Level of its resolution whose target its
+    /// size is on, whatever compression its name gives: a file is not replaced only because its
+    /// name does not say what it is.
+    pub fn fit_held(&self, on_disk: &Quality, measured: Measured) -> Result<Fit, Unmet> {
+        self.fit_where(on_disk, measured, |level| {
+            self.takes_held(level, on_disk, measured)
+        })
+    }
+
+    fn takes_held(&self, level: &Level, on_disk: &Quality, measured: Measured) -> bool {
+        level.takes(on_disk)
+            || (level.resolution.takes(on_disk.resolution, on_disk.source)
+                && self.is_size_on_target(level, measured))
+    }
+
+    /// In the Level's range, and in the band around its target.
+    fn is_size_on_target(&self, level: &Level, measured: Measured) -> bool {
+        let (Some(target), Some(per_hour)) = (level.target_gb(), measured.gb_per_hour()) else {
+            return false;
+        };
+        let (min, max) = level.range();
+        (per_hour - target).abs() <= self.band(target) + EPSILON
+            && min.is_none_or(|min| per_hour >= min - EPSILON)
+            && max.is_none_or(|max| per_hour <= max + EPSILON)
+    }
+
+    fn fit_where(
+        &self,
+        quality: &Quality,
+        measured: Measured,
+        takes: impl Fn(&Level) -> bool,
+    ) -> Result<Fit, Unmet> {
         if let Some(source) = pre_release(quality) {
             return Err(Unmet::PreRelease(source));
         }
         let bytes_per_hour = measured.bytes_per_hour();
         let mut nearest: Option<(f64, Unmet)> = None;
         for (index, level) in self.levels.iter().enumerate() {
-            if !level.takes(quality) {
+            if !takes(level) {
                 continue;
             }
             let (min, max) = level.ends();
@@ -376,7 +412,7 @@ impl CompiledProfile {
     /// them, always wants better. Points never make a file want better: HDR
     /// and language are points like any other.
     pub fn wants_better(&self, on_disk: &Quality, measured: Measured) -> bool {
-        match self.fit(on_disk, measured) {
+        match self.fit_held(on_disk, measured) {
             Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
             Err(_) => true,
         }
@@ -386,13 +422,13 @@ impl CompiledProfile {
     /// done, only fulfilled. A Level with no target, or one no size in range is on
     /// target for, has nothing to be off.
     pub fn off_target(&self, on_disk: &Quality, measured: Measured) -> bool {
-        self.fit(on_disk, measured)
+        self.fit_held(on_disk, measured)
             .is_ok_and(|fit| !fit.on_target && self.can_be_on_target(fit.level))
     }
 
     /// [`Self::off_target`], and whether its size is over the target.
     pub fn over_target(&self, on_disk: &Quality, measured: Measured) -> Option<bool> {
-        let fit = self.fit(on_disk, measured).ok()?;
+        let fit = self.fit_held(on_disk, measured).ok()?;
         let target = self.levels.get(fit.level)?.target?;
         let off = !fit.on_target && self.can_be_on_target(fit.level);
         off.then_some(fit.bytes_per_hour? > target.bytes())
@@ -406,8 +442,12 @@ impl CompiledProfile {
 
     /// A held file's facts as a comparison shows them, with its score where it meets a Level.
     pub fn facts(&self, held: HeldFile<'_>, provenance: &Provenance) -> Facts {
+        let (quality, measured, _) = held;
+        self.facts_at(held, self.fit_held(quality, measured).ok(), provenance)
+    }
+
+    fn facts_at(&self, held: HeldFile<'_>, fit: Option<Fit>, provenance: &Provenance) -> Facts {
         let (quality, measured, spoken) = held;
-        let fit = self.fit(quality, measured).ok();
         Facts {
             level: fit.map(|fit| fit.level + 1),
             resolution: quality.resolution,
@@ -442,13 +482,38 @@ impl CompiledProfile {
     pub fn upgrade(
         &self,
         held: HeldFile<'_>,
-        (quality, candidate, candidate_in): OfferedFit<'_>,
+        offered: OfferedFit<'_>,
         provenance: &Provenance,
         kind: Kind,
     ) -> Comparison {
         let (on_disk, measured, _) = held;
-        let fitted = self.fit(on_disk, measured);
-        let held_facts = self.facts(held, provenance);
+        let fitted = self.fit_held(on_disk, measured).ok();
+        self.compared(held, fitted, offered, provenance, kind)
+    }
+
+    /// [`Self::upgrade`] of a Release chosen and not downloaded yet: both sides go by their names.
+    pub fn outranks(
+        &self,
+        chosen: HeldFile<'_>,
+        offered: OfferedFit<'_>,
+        provenance: &Provenance,
+        kind: Kind,
+    ) -> Comparison {
+        let (quality, measured, _) = chosen;
+        let fitted = self.fit(quality, measured).ok();
+        self.compared(chosen, fitted, offered, provenance, kind)
+    }
+
+    fn compared(
+        &self,
+        held: HeldFile<'_>,
+        fitted: Option<Fit>,
+        (quality, candidate, candidate_in): OfferedFit<'_>,
+        provenance: &Provenance,
+        kind: Kind,
+    ) -> Comparison {
+        let (on_disk, _, _) = held;
+        let held_facts = self.facts_at(held, fitted, provenance);
         let score = self.score(Scored {
             quality,
             fit: candidate,
@@ -476,7 +541,7 @@ impl CompiledProfile {
             ComparisonReason::LanguageUnlisted
         } else if pre_release(on_disk).is_some() {
             ComparisonReason::HeldPreRelease
-        } else if let (Ok(held), Some(held_score)) = (fitted, &held_facts.score) {
+        } else if let (Some(held), Some(held_score)) = (fitted, &held_facts.score) {
             // Rank's own order, so choosing and replacing cannot disagree.
             if candidate.level < held.level && score.total > held_score.total {
                 ComparisonReason::LevelUp
@@ -507,7 +572,8 @@ impl CompiledProfile {
     /// replaces. `None` for a Profile with no Level.
     pub fn at_target(&self, on_disk: &Quality, measured: Measured, kind: Kind) -> Option<AtTarget> {
         let level = self.levels.first()?;
-        let quality_met = pre_release(on_disk).is_none() && level.takes(on_disk);
+        let quality_met =
+            pre_release(on_disk).is_none() && self.takes_held(level, on_disk, measured);
         let rate = level.target.or_else(|| {
             let held = Rate::per_hour(Size::from_bytes(measured.bytes_per_hour()?));
             let (min, max) = level.ends();
@@ -2008,6 +2074,7 @@ mod tests {
             "Dune.2021.2160p.WEB-DL.HDR10-A",
             "Dune.2021.2160p.BluRay.REMUX-A",
             "Dune.2021.1080p.HDCAM-A",
+            "Dune 2021 2160p",
         ];
         let mut answers = [0, 0];
         for (id, profile) in shipped_profiles()
@@ -2053,6 +2120,52 @@ mod tests {
             }
         }
         assert!(answers.iter().all(|&count| count > 0), "{answers:?}");
+    }
+
+    /// A file whose name gives no source meets a Level of its resolution by a size on its
+    /// target. A Release, or a cam, does not.
+    #[test]
+    fn a_held_file_counts_as_a_level_of_its_resolution_by_its_size_on_target() {
+        let profile = compiled(json!({ "levels": [
+            { "resolution": "2160p", "compression": "lossless",
+              "min": "20GB/h", "max": "70GB/h", "target": "40GB/h" },
+            { "resolution": "2160p", "compression": "compressed",
+              "min": "3GB/h", "max": "23GB/h", "target": "9GB/h" },
+            { "resolution": "1080p", "compression": "lossless",
+              "min": "7GB/h", "max": "30GB/h", "target": "20GB/h" },
+        ] }))
+        .with_scoring(Scoring::default());
+        let remux = FilmParser.parse("Dune.2021.2160p.BluRay.REMUX-B").quality;
+        let target = profile.fit(&remux, at(40.0)).unwrap();
+        for (name, size, level, listed) in [
+            ("Dune 2021 2160p", 39.2, Some(0), false),
+            ("Dune 2021 2160p", 32.0, Some(0), false),
+            ("Dune 2021 2160p", 48.0, Some(0), false),
+            ("Dune.2021.2160p.WEB-DL-A", 40.0, Some(0), false),
+            ("Dune 2021 2160p", 31.9, None, true),
+            ("Dune 2021 2160p", 48.1, None, true),
+            ("Dune 2021 2160p", 20.0, Some(1), true),
+            ("Dune 2021 1080p", 20.0, Some(2), true),
+            ("Dune 2021 1080p", 25.0, None, true),
+            ("Dune 2021", 40.0, None, true),
+            ("Dune.2021.2160p.HDCAM-A", 40.0, None, true),
+        ] {
+            let quality = FilmParser.parse(name).quality;
+            let case = format!("{name} at {size}");
+            let held = profile.fit_held(&quality, at(size)).ok();
+            assert_eq!(held.map(|fit| fit.level), level, "{case}");
+            let better = (profile.at_target(&quality, at(size), Kind::Film).unwrap()).better;
+            assert_eq!(better, listed, "{case}");
+            assert_eq!(profile.wants_better(&quality, at(size)), listed, "{case}");
+            let file = (&quality, at(size), ORIGINAL);
+            let replaced = profile.upgrade(file, (&remux, &target, ORIGINAL), &UNKNOWN, Kind::Film);
+            assert_eq!(replaced.better, listed, "{case}");
+        }
+        let unsaid = FilmParser.parse("Dune 2021 2160p").quality;
+        assert!(profile.fit(&unsaid, at(40.0)).is_err(), "a Release");
+        let chosen = (&unsaid, at(40.0), ORIGINAL);
+        let outranked = profile.outranks(chosen, (&remux, &target, ORIGINAL), &UNKNOWN, Kind::Film);
+        assert!(outranked.better, "a chosen Release");
     }
 
     /// The default threshold of 500 points, 1080p near 3 GB/h: half way to an end of the range

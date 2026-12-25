@@ -925,6 +925,7 @@ mod tests {
                     path,
                     bytes: 1000,
                     episodes: file.episodes.clone(),
+                    read: Some(bowerbird_library::FileRead::unread()),
                 }),
                 None => outside.push(file.clone()),
             }

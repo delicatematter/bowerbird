@@ -11,6 +11,8 @@ use bowerbird_core::{LibraryPath, Resolution};
 use regex::Regex;
 
 use crate::film_matcher::{Clues, regex};
+use crate::media_file;
+use crate::unmatched::check_path;
 
 /// Kodi's and Radarr's `.nfo` are XML a few KiB long; anything larger is not one.
 const NFO_MAX_BYTES: u64 = 256 * 1024;
@@ -47,12 +49,51 @@ pub(crate) async fn read(
     read
 }
 
-/// The name's resolution, else the one the file's picture has; unknown when neither says.
+/// What reading a file's headers found, and its modified time then.
+#[derive(Debug, Clone)]
+pub struct FileRead {
+    pub(crate) found: Result<Option<Container>, ReadFailure>,
+    pub(crate) modified: Option<u64>,
+}
+
+impl FileRead {
+    pub async fn of(reader: &dyn ContainerReader, media_path: &Path, path: &LibraryPath) -> Self {
+        if check_path(path).is_err() {
+            return Self::failed("not a path inside the Media path");
+        }
+        let metadata = tokio::fs::metadata(media_path.join(path.as_str())).await;
+        Self {
+            modified: metadata.ok().as_ref().and_then(media_file::modified),
+            found: read(reader, media_path, path).await,
+        }
+    }
+
+    pub(crate) fn failed(message: &str) -> Self {
+        Self {
+            found: Err(ReadFailure::cannot_open(message)),
+            modified: None,
+        }
+    }
+
+    /// A container that is not read, for tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn unread() -> Self {
+        Self {
+            found: Ok(None),
+            modified: None,
+        }
+    }
+}
+
+/// The resolution the file's picture has, else the name's; unknown when neither says.
 pub(crate) fn resolution(
     named: Option<Resolution>,
     container: Option<&Container>,
 ) -> Option<Resolution> {
-    named.or_else(|| container?.picture.map(Picture::resolution))
+    container
+        .and_then(|container| container.picture)
+        .map(Picture::resolution)
+        .or(named)
 }
 
 /// The container's word first: an `.nfo` only fills what it lacks. Without a container the

@@ -1,7 +1,8 @@
 //! What a read of a held file's headers records. `build.rs` hashes this file into [`READER`], so
 //! a fix here reaches the files already held.
 
-use bowerbird_core::plugin::{Container, ReadFailure, Unchecked};
+use bowerbird_core::Resolution;
+use bowerbird_core::plugin::{Container, Picture, ReadFailure, Unchecked};
 use serde::{Deserialize, Serialize};
 
 use super::{Header, MediaFile};
@@ -26,12 +27,26 @@ pub struct HeadersRead {
     pub color_stated: Option<bool>,
 }
 
+/// The resolution of the picture a read found, or why there is none.
+pub fn resolution_read(
+    found: &Result<Option<Container>, ReadFailure>,
+) -> Result<Resolution, Unchecked> {
+    match found {
+        Ok(Some(container)) => (container.picture)
+            .map(Picture::resolution)
+            .ok_or(Unchecked::Unreadable),
+        Ok(None) => Err(Unchecked::Container),
+        Err(failure) => Err(failure.why),
+    }
+}
+
 /// [`super::fill_read`]'s change to one file.
 pub(super) fn take_read(
     file: &mut MediaFile,
     found: &Result<Option<Container>, ReadFailure>,
     modified: Option<u64>,
 ) {
+    file.set_resolution(resolution_read(found));
     match found {
         Err(failure) if matches!(failure.why, Unchecked::CannotOpen | Unchecked::Unreadable) => {
             if file.read_failed {
