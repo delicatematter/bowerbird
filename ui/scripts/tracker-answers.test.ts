@@ -28,9 +28,9 @@ test("a failed Tracker an older build stored without its search still has its an
 });
 
 test("Choose's line keeps each Tracker's place as they answer", () => {
-  const marks = (asking: string[], terms: SearchTerms[], unsearched: string[] = []) => trackerLine(asking, terms, unsearched).map(({ tracker, mark }) => `${tracker} ${mark}`);
+  const marks = (asking: string[], terms: SearchTerms[], unsearched: string[] = []) => trackerLine(asking, terms, unsearched).map(({ tracker, answer }) => `${tracker} ${answer ? (answer.failed ?? "answered") : "asking"}`);
   assert.deepEqual(marks(["bay", "elm", "fern"], []), ["bay asking", "elm asking", "fern asking"]);
-  assert.deepEqual(marks(["bay"], [search("fern", 2), search("elm", 0, "rate_limited")]), ["bay asking", "elm failed", "fern answered"]);
+  assert.deepEqual(marks(["bay"], [search("fern", 2), search("elm", 0, "rate_limited")]), ["bay asking", "elm rate_limited", "fern answered"]);
   assert.deepEqual(marks([], [search("fern", 2), search("bay", 1)], ["elm"]), ["bay answered", "elm failed", "fern answered"]);
 });
 

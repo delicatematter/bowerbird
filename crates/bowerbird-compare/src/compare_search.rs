@@ -218,6 +218,7 @@ fn ready(
             season,
             episode,
             progress: false,
+            follow: false,
         },
     }))
 }

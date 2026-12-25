@@ -1,6 +1,6 @@
 // Choose: what a list is asked for, and when Add may go. Type-only imports, so
 // `node --test` runs its test without a bundler.
-import type { ComparisonReason, Kind, ListedRelease, PartState, Scope } from "./types";
+import type { Comparison, Kind, ListedRelease, PartState, Scope } from "./types";
 
 /** The choice in the add dialog: Bowerbird's best, or a Release the person picks. */
 export type ReleaseChoice = "best" | "pick";
@@ -69,17 +69,17 @@ export function packsOnly<T extends { releases: ListedRelease[] }>(list: T, at: 
   return { ...list, releases, singles: releases.length < list.releases.length };
 }
 
-type Judged = Pick<ListedRelease, "best" | "ruled_out" | "compared">;
+type Judged = Pick<ListedRelease, "best" | "ruled_out" | "reason" | "compared">;
 
-/** Why it does not better the held file, which its row does not say; null for any other reason. */
-export const notBetter = ({ ruled_out, compared }: Judged): ComparisonReason | null =>
-  (ruled_out != null && compared?.find((one) => !one.better)?.reason) || null;
+/** The comparison by which it does not better the held file; null when another reason rules it out, or it runs (no `reason`). */
+export const notBetter = ({ ruled_out, reason, compared }: Judged): Comparison | null =>
+  (ruled_out != null && reason != null && compared?.find((one) => !one.better)) || null;
 
 /**
  * Why no Release of a list, best first, is recommended: that of the one that came closest, which is one that would
  * fit but for the held file, else the first. Null when none is ruled out; undefined when one is recommended.
  */
-export function noneRecommended(releases: Judged[]): string | null | undefined {
+export function noneRecommended(releases: Judged[]): Comparison | string | null | undefined {
   if (releases.length === 0 || releases.some((one) => one.best)) return undefined;
   const closest = releases.find(notBetter) ?? releases.find((one) => one.ruled_out != null);
   return closest ? notBetter(closest) ?? closest.ruled_out : null;

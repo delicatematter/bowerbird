@@ -24,6 +24,7 @@ export type ReleaseRowView = {
   /** Picked in this list, which reads as every selected row does. */
   picked?: boolean;
   recommended: boolean;
+  /** Faded. */
   out: boolean;
   /** Ruled out for too few seeders: the count is red beside its reason. */
   fewSeeders: boolean;
@@ -81,7 +82,7 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
 
 function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; quality: boolean; score: boolean; action: boolean; picks?: boolean }) {
   const look = row.held ? "held" : row.picked ? "current" : row.recommended ? "recommended" : row.out ? "off" : "plain";
-  const reason = row.out && row.reason ? <span className="tag release-tag tone-bad">{row.reason}</span> : null;
+  const reason = row.reason ? <span className="tag release-tag tone-bad">{row.reason}</span> : null;
   // One run of text: a name that wraps starts beside its word, inside the button too.
   const named = (
     <>
@@ -109,7 +110,7 @@ function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; qual
       </td>
       <td data-label="Tracker">{row.tracker}</td>
       <td className="num" data-label="Size">{row.sizeText}</td>
-      <td className={`num${row.out && row.fewSeeders ? " tone-bad" : ""}`} data-label="Seeders">{row.seeders ?? ""}</td>
+      <td className={`num${row.fewSeeders ? " tone-bad" : ""}`} data-label="Seeders">{row.seeders ?? ""}</td>
       {quality && (
         <td>
           {row.quality && (

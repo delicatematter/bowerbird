@@ -361,6 +361,38 @@ async fn the_only_release_a_full_season_is_said_and_a_pick_takes_it() {
     assert_eq!(library.available, 5, "four kept, the fifth from the pack");
 }
 
+/// BEHAVIORS.md 1.24: a season's list names the pack that downloads beside held episodes, and a
+/// pick over it replaces it. A lone episode's Download is not the season's.
+#[tokio::test]
+async fn a_season_pick_replaces_the_pack_that_fills_a_part_of_it() {
+    for (held, runs, replaced) in [
+        (&[1, 2, 3][..], "S10.1080p", true),
+        (&[1, 2, 3, 4], "S10E05.1080p", false),
+    ] {
+        let mut run = Script {
+            episodes: 5,
+            held,
+            ..Script::default()
+        }
+        .start()
+        .await;
+        run.feed(&[runs]).await;
+        assert_eq!(run.taken(), [runs]);
+        run.indexer.find(vec![release(runs), release("S10.720p")]);
+        let input = json!({ "title_id": run.title_id, "season": 10 });
+        let listed = run.call("title_list_releases", input).await;
+        let running = replaced.then(|| name(runs));
+        assert_eq!(listed["running_release"], json!(running), "{listed:#}");
+        if replaced {
+            let input = json!({ "title_id": run.title_id, "release_name": name("S10.720p") });
+            run.call("title_set_pick", input).await;
+            run.tick().await;
+            assert_eq!(run.taken(), [runs, "S10.720p"]);
+            assert_eq!(run.client.removed().len(), 1, "the pack");
+        }
+    }
+}
+
 const HELD_720P: &[Step] = &[
     Feed("S10E01.720p"),
     Feed("S10E02.720p"),

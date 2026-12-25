@@ -190,6 +190,7 @@ A person picks one Release from the list instead of letting Decide choose.
 |---|---|
 | A pick starts its Job at Fetch, as if Decide had chosen that Release | no second way to choose: Fetch, Verify and Place are the same code |
 | `title_list_releases`'s answers stay in the Engine's memory for 30 minutes, at most 32 lists. A pick in that time asks no Tracker | a person reads a list and picks in minutes, and seeders move within the hour. A restart costs only one more search |
+| A Tracker whose search failed is asked again, and it alone, by any ask without `follow`. An open page sends `follow` when it asks again after a Nudge | a failure is no answer, so opening Choose again tries it. Without `follow` an open page would search in a loop |
 | Asked with `progress`, a list answers at once and its search goes on in a task of its own. The last Tracker is named in `asking` until the list is ready | the page shows each answer as it comes, and a closed page wastes no search |
 | Lock does not count in a list or a pick (`subject.title.locked`), and does in Compare's | Lock stops Bowerbird's own upgrades, and here a person asks |
 | With stale or missing answers the pick searches once more. A name no Tracker lists then is refused before anything is written | a pick never takes a Release no Tracker offers now |

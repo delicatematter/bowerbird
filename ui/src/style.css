@@ -3330,6 +3330,13 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   gap: var(--space-6);
 }
 
+/* An episode's cell is narrower than Cancel's three. */
+.seasons .confirm-choices {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: var(--space-4);
+}
+
 .confirm ul {
   flex-basis: 100%;
   margin: 0;
@@ -8637,7 +8644,8 @@ button.bin-button:active {
   white-space: nowrap;
 }
 
-.release-state + code.release {
+.release-state + code.release,
+.release-table .rel > code.release {
   display: inline;
 }
 
@@ -9253,7 +9261,8 @@ button.bin-button:active {
   padding: var(--space-2) var(--space-6);
 }
 
-.tag-preview-new {
+.tag-preview-new,
+.choose-button {
   display: inline-flex;
   align-items: center;
 }

@@ -7772,6 +7772,11 @@ export type TitleListRefusalsInput = {
 export type TitleListReleasesInput = {
   /** One episode of `season`. */
   episode?: number | null;
+  /**
+   * Ask again after that Nudge: the answers as they stand. Any other ask searches the
+   * Trackers whose search failed once more.
+   */
+  follow?: boolean;
   ids?: ExternalIdsInput;
   /** For one not added. */
   kind?: Kind | null;

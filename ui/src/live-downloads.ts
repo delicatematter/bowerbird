@@ -1,7 +1,7 @@
 // The newest progress of each Download the Live stream carried, which pages draw over their
 // own copy instead of re-reading.
 import type { LiveMessage } from "./live-hub";
-import type { DownloadProgress, DownloadSummary, Nudge, TitleReadOutput } from "./types";
+import type { DownloadProgress, DownloadSummary, Job, Nudge, TitleReadOutput } from "./types";
 import { downloadWord } from "./words.ts";
 
 const downloads = new Map<string, DownloadProgress>();
@@ -20,6 +20,9 @@ export function liveDownload(download: DownloadProgress): DownloadProgress {
   const live = downloads.get(download.client_download_id);
   return live ? { ...live, stopping: download.stopping } : download;
 }
+
+/** A running Job whose Release is taken and not in the client yet: it reads Queued, and can be canceled. */
+export const unsent = (job: Pick<Job, "stage" | "client_download_id" | "shadowed_at">) => job.stage === "fetch" && job.client_download_id === null && job.shadowed_at === null;
 
 /** A `download_list` row with the stream's newest figures, while the client still has it running: the stream
  * stops carrying a Download once it leaves Fetch, so its last copy goes stale. */

@@ -3,6 +3,7 @@ import { call } from "./api";
 import { ButtonPrimary, ButtonSecondary } from "./button";
 import { ErrorBox, Loading, ReleaseName, StatePill, type Loaded, useAction, useLoad } from "./common";
 import { useClientDown } from "./hard-errors";
+import { Help, tipText } from "./help";
 import { touchesTitle } from "./live";
 import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
@@ -124,9 +125,15 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
       {clientDown && !!releases?.releases.length && <p className="trouble">{clientDown}</p>}
       {action.error && <ErrorBox error={action.error} />}
       <div className="actions">
-        <ButtonPrimary disabled={!picked || !!clientDown || action.pending} onClick={choose}>
-          Choose
-        </ButtonPrimary>
+        <span className="choose-button">
+          <ButtonPrimary disabled={!picked || !!clientDown || action.pending} onClick={choose}>
+            Choose
+          </ButtonPrimary>
+          <Help
+            about="Choose"
+            text={tipText(title.locked ? "choose.locked" : onChoose ? "choose.save" : "choose.now")}
+          />
+        </span>
         <ButtonSecondary onClick={onClose}>Cancel</ButtonSecondary>
         {refused && <StatePill state={refused} />}
       </div>

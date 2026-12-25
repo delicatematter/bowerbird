@@ -1,10 +1,11 @@
-// A running Download Bowerbird added: its Release and bar, and Cancel, which removes it with its files.
+// A running Download Bowerbird added, or one on its way to the client: Cancel, which removes it with its files.
 import { call } from "./api";
 import { ErrorBox, useAction } from "./common";
 import { Confirm, useConfirm } from "./confirm";
+import { pickAtParts } from "./release-pick";
 import { navigate } from "./router";
 import { TrackerName } from "./tracker-names";
-import type { TitleCancelDownloadOutput, JobListOutput } from "./types";
+import type { TitleCancelDownloadOutput, JobListOutput, PartNumber } from "./types";
 import { CANCEL_AND_REMOVE_LABEL, SELECT_DIFFERENT_LABEL, type DownloadWordOf, isMoving, sizeLabel } from "./words";
 
 /** What came down so far: the confirm names it, since a Tracker counts it. */
@@ -24,6 +25,12 @@ function Question({ tracker, download, hitAndRun }: { tracker: string; download:
       {of} came from <TrackerName id={tracker} />.{hitAndRun && <span className="tone-error"> {hitAndRun}</span>}
     </span>
   );
+}
+
+/** The Title's page with Choose open where the Download's episodes are. */
+function choosePath(titleId: string, parts: PartNumber[]) {
+  const { season, episode } = pickAtParts(parts);
+  return `/titles/${titleId}?${new URLSearchParams({ pick: [season, episode].filter((one) => one !== undefined).join(".") })}`;
 }
 
 /** With no Job there is nothing to cancel, and no button. */
@@ -46,7 +53,7 @@ export function CancelDownload(props: CancelProps) {
  */
 export function useCancelDownload(props: CancelProps) {
   const { jobId, titleId, download } = props;
-  const confirm = useConfirm<{ tracker: string; wantId: string | null; hitAndRun: string | null }>();
+  const confirm = useConfirm<{ tracker: string; another?: string; hitAndRun: string | null }>();
   const action = useAction();
   // A Job missing from the list has ended: nothing to cancel, so nothing to ask.
   const ask = () =>
@@ -54,21 +61,14 @@ export function useCancelDownload(props: CancelProps) {
       async () => {
         const listed = await call<JobListOutput>("job_list", { title_id: titleId, state: "running" });
         const job = listed.items.find((one) => one.id === jobId);
-        return job?.indexer_id ? { tracker: job.indexer_id, wantId: job.want_id, plan: await call<TitleCancelDownloadOutput>("title_cancel_download", { job_id: jobId, plan: true }) } : undefined;
+        return job?.indexer_id ? { job, tracker: job.indexer_id, plan: await call<TitleCancelDownloadOutput>("title_cancel_download", { job_id: jobId, plan: true }) } : undefined;
       },
       (asked) => {
-        if (asked) confirm.ask({ tracker: asked.tracker, wantId: asked.wantId, hitAndRun: asked.plan.hit_and_run });
+        if (asked) confirm.ask({ tracker: asked.tracker, another: asked.job.want_id ? choosePath(titleId, asked.job.part_numbers) : undefined, hitAndRun: asked.plan.hit_and_run });
       },
     );
-  const cancel = (then: () => void) =>
-    action.run(
-      () => call<TitleCancelDownloadOutput>("title_cancel_download", { job_id: jobId }),
-      () => {
-        confirm.done();
-        then();
-      },
-    );
-  const wantId = confirm.asking?.wantId;
+  const cancel = () => action.run(() => call<TitleCancelDownloadOutput>("title_cancel_download", { job_id: jobId }), confirm.done);
+  const another = confirm.asking?.another;
   return {
     // A Stopping Download leaves the client by itself; one moving into the Library goes on.
     opener: jobId !== undefined && !(download && (download.stopping || isMoving(download))) && (
@@ -81,11 +81,19 @@ export function useCancelDownload(props: CancelProps) {
         as="span"
         action={action.pending ? "Canceling…" : CANCEL_AND_REMOVE_LABEL}
         busy={action.pending}
-        onConfirm={() => cancel(() => {})}
+        onConfirm={cancel}
         onBack={confirm.back}
         other={
-          wantId && (
-            <button type="button" disabled={action.pending} onClick={() => cancel(() => navigate(`/titles/${titleId}?pick=1`))}>
+          // Cancels nothing: the Download goes on until another Release is saved over it.
+          another && (
+            <button
+              type="button"
+              disabled={action.pending}
+              onClick={() => {
+                confirm.done();
+                navigate(another);
+              }}
+            >
               {SELECT_DIFFERENT_LABEL}
             </button>
           )

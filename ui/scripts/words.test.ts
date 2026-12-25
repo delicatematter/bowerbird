@@ -48,6 +48,7 @@ import {
   qualityLabel,
   qualityLead,
   rateBytes,
+  noneRecommendedWords,
   reasonWords,
   seasonRuns,
   wantedWords,
@@ -368,6 +369,7 @@ test("a running Job in Fetch reads its Download's word", () => {
   assert.equal(jobWord(job, download).word, downloadWord(download));
   assert.equal(jobWord(job).word, STATES.fetch.word, "no Download read yet");
   assert.equal(jobWord({ ...job, no_room: "disk_full · no room" }).word, STATES.queued.word, "waits for room");
+  assert.equal(jobWord({ ...job, client_download_id: null }).word, STATES.queued.word, "not in the client yet");
   assert.equal(jobWord({ ...job, stage: "process" }, download).word, STATES.process.word, "a done Download stays in the client");
 });
 
@@ -959,4 +961,13 @@ test("a failed run's outcome says failed once, a stored one too", () => {
   assert.equal(failedRunWords("1 Feed failed, 2 waiting"), "1 Feed, 2 waiting");
   assert.equal(failedRunWords("3 Feeds failed"), "3 Feeds");
   assert.equal(failedRunWords("2 Feeds read, 1 failed"), "2 Feeds read, 1 failed");
+});
+
+test("why Choose recommends nothing names the score a Release needs", () => {
+  const why = (reason: string, min_increase?: number) => ({ reason, min_increase, held: { score: { total: 288 } } }) as unknown as Comparison;
+  assert.equal(noneRecommendedWords(why("score_short", 100)), "Nothing recommended: Score not high enough, 388 needed");
+  assert.equal(noneRecommendedWords(why("score_short")), "Nothing recommended: Score not high enough", "one an older build stored");
+  assert.equal(noneRecommendedWords(why("locked", 100)), "Nothing recommended: Locked");
+  assert.equal(noneRecommendedWords("Few seeders"), "Nothing recommended: Few seeders");
+  assert.equal(noneRecommendedWords(null), "Nothing recommended");
 });

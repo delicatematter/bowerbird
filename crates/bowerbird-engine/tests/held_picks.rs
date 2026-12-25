@@ -16,6 +16,7 @@ use crate::common;
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
@@ -25,7 +26,9 @@ use bowerbird_library::OwnFolders;
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_wants::want;
 use common::{Answering, DAY, Rig, World, levels, now, read, release_from};
+use futures::FutureExt;
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 /// What Bowerbird placed before: a 1080p file from this Release.
 const HELD: &str = "Larkspur.2020.1080p.WEB-DL-GROUP";
@@ -439,6 +442,7 @@ async fn a_list_held_at_a_time_before_the_file_judges_as_none_was_held() {
         season: None,
         episode: None,
         progress: false,
+        follow: false,
     };
     let then = lib.engine.list_releases_held_at(input, now() - DAY).await;
     let then = serde_json::to_value(then.unwrap()).unwrap();
@@ -516,6 +520,136 @@ async fn a_list_asked_with_progress_tells_each_trackers_answer_as_it_comes() {
     assert_eq!(done["terms"].as_array().unwrap().len(), 2, "{done:#}");
     let asked = (lib.tracker.searches(), slow.asked().len());
     assert_eq!(asked, (1, 1), "each Tracker once");
+}
+
+/// A failed search is no answer: a list asked for anew asks that Tracker again, and it alone. The
+/// ask after its Nudge takes the answers as they stand, so an open page never searches in a loop.
+#[tokio::test]
+async fn a_list_asked_anew_asks_only_the_trackers_that_failed_again() {
+    let (up, answers) = (Arc::new(AtomicBool::new(false)), Arc::new(Notify::new()));
+    let (is_up, answering) = (up.clone(), answers.clone());
+    let flaky = Answering::over(FakeFeed::new(true), move |_| {
+        let (is_up, answering) = (is_up.load(Ordering::Relaxed), answering.clone());
+        async move {
+            if !is_up {
+                return Err(OperationError::new(ErrorKind::Forbidden, "403"));
+            }
+            answering.notified().await;
+            Ok(vec![release_from("flaky", OTHER)])
+        }
+        .boxed()
+    });
+    let lib = lib_beside(true, vec![("flaky", flaky.clone())]).await;
+    let mut nudges = lib.bus.subscribe_nudges();
+    let failed = lib.list().await;
+    assert_eq!(failed["unsearched"], json!(["flaky"]), "{failed:#}");
+    row(&failed, HELD);
+    let asked = || (lib.tracker.searches(), flaky.asked().len());
+    let once = asked();
+
+    up.store(true, Ordering::Relaxed);
+    let ask = |follow: bool| {
+        let input = json!({ "title_id": lib.title, "progress": true, "follow": follow });
+        lib.call("title_list_releases", input)
+    };
+    let stands = ask(true).await;
+    assert_eq!(stands["unsearched"], json!(["flaky"]), "{stands:#}");
+    assert_eq!(asked(), once, "following asks no Tracker");
+
+    let anew = ask(false).await;
+    assert_eq!(anew["asking"], json!(["flaky"]), "{anew:#}");
+    assert_eq!(anew["terms"][0]["indexer_id"], "tracker", "{anew:#}");
+    let waits = ask(true).await;
+    assert_eq!(waits["asking"], json!(["flaky"]), "still asked: {waits:#}");
+    answers.notify_one();
+    let done = loop {
+        while nudges.recv().await.unwrap() != Nudge::ReleaseList {}
+        let listed = ask(true).await;
+        if listed["asking"] == json!([]) {
+            break listed;
+        }
+    };
+    row(&done, OTHER);
+    row(&done, HELD);
+    assert_eq!(done["unsearched"], json!([]), "{done:#}");
+    assert_eq!(done["terms"].as_array().unwrap().len(), 2, "{done:#}");
+    assert_eq!(asked(), (once.0, once.1 + 1), "the failed one alone");
+    ask(false).await;
+    assert_eq!(asked(), (once.0, once.1 + 1), "all answered: kept");
+}
+
+/// BEHAVIORS.md 5.15 and 1.24: a pick the client has not taken yet can be canceled, and another
+/// Release picked over it, as one that downloads.
+#[tokio::test(start_paused = true)]
+async fn a_pick_not_in_the_client_yet_can_be_canceled_or_replaced() {
+    let refuses = OperationError::new(ErrorKind::Unavailable, "fake.test answered 500");
+    for replaced in [false, true] {
+        let lib = lib(true).await;
+        lib.tracker.find(vec![
+            release_from("tracker", LOW),
+            release_from("tracker", OTHER),
+        ]);
+        lib.client.fail_adds(Some(refuses.clone()));
+        lib.take(LOW).await;
+        let held = lib.list().await;
+        assert_eq!(held["running_release"], LOW, "{held:#}");
+        assert_eq!(row(&held, LOW)["ruled_out"], "Running", "{held:#}");
+
+        if replaced {
+            lib.pick(OTHER).await;
+        } else {
+            lib.cancel_download().await;
+        }
+        let refused = lib.taken().len();
+        lib.tick().await;
+        lib.client.fail_adds(None);
+        for _ in 0..3 {
+            lib.run(now() + DAY).await;
+        }
+        let expected: &[&str] = if replaced { &[OTHER] } else { &[] };
+        let after = lib.taken().split_off(refused);
+        assert!(!after.iter().any(|name| name == LOW), "{after:?}");
+        let running = lib.call("job_list", json!({ "state": "running" })).await;
+        let running: Vec<&str> = (running["items"].as_array().unwrap().iter())
+            .filter_map(|job| job["release_name"].as_str())
+            .collect();
+        assert_eq!(running, expected, "replaced: {replaced}");
+        let listed = lib.list().await;
+        assert_eq!(row(&listed, LOW)["ruled_out"], "Blocked", "{listed:#}");
+    }
+}
+
+/// A cancel, or a pick over it, asked while the client is taking the Release: the Download it
+/// makes goes, and the pick stands.
+#[tokio::test(start_paused = true)]
+async fn a_cancel_asked_while_the_client_takes_the_release_removes_its_download() {
+    const PICKED: &str = "Larkspur.2020.1080p.WEB-DL-SLOW";
+    for replaced in [false, true] {
+        let slow = Answering::over(FakeFeed::new(true), |_| {
+            futures::future::ready(Ok(vec![release_from("slow", PICKED)])).boxed()
+        });
+        let lib = lib_beside(true, vec![("slow", slow.clone())]).await;
+        lib.pick(PICKED).await;
+        let jobs = lib.call("job_list", json!({ "state": "running" })).await;
+        let (operation, input) = if replaced {
+            let input = json!({ "title_id": lib.title, "release_name": LOW });
+            ("title_set_pick", input)
+        } else {
+            let input = json!({ "job_id": jobs["items"][0]["id"] });
+            ("title_cancel_download", input)
+        };
+        let registry = lib.registry();
+        let asked = async move {
+            common::call(&registry, operation, input).await;
+        };
+        *slow.at_fetch.lock().unwrap() = Some(asked.boxed());
+        lib.tick().await;
+        lib.tick().await;
+        let gone = [ClientDownloadId::new("fake-1")];
+        assert_eq!(lib.client.removed(), gone, "replaced: {replaced}");
+        let taken: &[&str] = if replaced { &[PICKED, LOW] } else { &[PICKED] };
+        assert_eq!(lib.taken(), taken, "replaced: {replaced}");
+    }
 }
 
 /// A 1080p Release not held: a second pick after [`LOW`] was placed.

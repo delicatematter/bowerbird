@@ -4,10 +4,11 @@ import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { type Loaded, toOperationError } from "./common";
 import { onChange } from "./live";
+import { trackerAnswers } from "./tracker-answers";
 import { TrackerName } from "./tracker-names";
 import { STATES } from "./states";
 import type { ExternalIds, Kind, ListedRelease, RankedRelease, TitleListReleasesOutput, Tag } from "./types";
-import { JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, YOUR_FILES, reasonWords, sizeLabel, sizeTextLabel } from "./words";
+import { JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, YOUR_FILES, dotJoined, noneRecommendedWords, reasonWords, sizeLabel, sizeTextLabel } from "./words";
 import { clicked, listedOf, noneRecommended, notBetter, packsOnly, topRows, type Listed, type PickAt } from "./release-pick";
 import { ReleaseTable, type ReleaseRowView } from "./release-table";
 
@@ -30,6 +31,9 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
   const listed = listedOf(
     loaded.status === "ready" ? { status: "ready", asking: loaded.value?.asking ?? [], releases: loaded.value?.releases ?? [] } : loaded,
   );
+  // The first ask for a film, a season or an episode asks the Trackers that failed before once more; the rest follow
+  // it, as a page that waits or tries another Profile would search in a loop.
+  const opened = useRef<string>(undefined);
   // Asked again only while the search runs: later, an ask could search every Tracker anew.
   const waiting = useRef(false);
   waiting.current = listed === "loading";
@@ -41,10 +45,16 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
     [],
   );
   useEffect(() => {
-    if (!asked) return;
+    if (!asked) {
+      opened.current = undefined;
+      return;
+    }
+    const subject = JSON.stringify("title_id" in of ? [of.title_id, at] : [of.kind, of.ids, at]);
+    const follow = opened.current === subject;
+    opened.current = subject;
     let current = true;
     const show = (loaded: Loaded<Listing>) => current && setGot({ key, loaded });
-    call<TitleListReleasesOutput>("title_list_releases", { ...of, ...at, progress: true }).then(
+    call<TitleListReleasesOutput>("title_list_releases", { ...of, ...at, progress: true, follow }).then(
       (list) => show({ status: "ready", value: packsOnly(list, at) }),
       (error: unknown) => show({ status: "failed", error: toOperationError(error) }),
     );
@@ -55,15 +65,18 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
   return { loaded, listed };
 }
 
-const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_out != null && release.ruled_out !== RELEASE_ROW_LABEL.maybe;
+/** The running Download's Release can be the best one, and is not to choose again. */
+const isBest = (release: ListedRelease) => release.best && release.pickable;
+const isRuledOut = (release: ListedRelease) => !isBest(release) && release.ruled_out != null && release.ruled_out !== RELEASE_ROW_LABEL.maybe;
 
 /** Why Choose lists nothing, in a word or two; null over a list, whose rows say it all, and while Trackers are asked. */
 export function headWords(list: TitleListReleases): string | null {
   if (list.loaded.status !== "ready" || !list.loaded.value) return null;
-  const { asking, out, releases, singles } = list.loaded.value;
+  const { asking, out, releases, singles, terms, unsearched } = list.loaded.value;
   if (!out) return STATES.unreleased.word;
   if (releases.length > 0 || asking.length > 0) return null;
-  return singles ? "No season pack" : JOB_OUTCOME_LABEL.nothing_found;
+  if (singles) return "No season pack";
+  return JOB_OUTCOME_LABEL[trackerAnswers(terms, unsearched).every(({ failed }) => failed) ? "failed" : "nothing_found"];
 }
 
 /** What is held, then the Releases to pick from, by score. A click picks one, and a second click unpicks it. `season`: a whole one is asked for. */
@@ -77,7 +90,7 @@ export function ReleasePicker({ list, season, picked, onPick }: { list: TitleLis
   const none = noneRecommended(releases);
   return (
     <div className="release-pick">
-      {none !== undefined && <p>{["Nothing recommended", none && reasonWords(none)].filter(Boolean).join(": ")}</p>}
+      {none !== undefined && <p>{noneRecommendedWords(none)}</p>}
       {(held || releases.length > 0) && <ReleaseTable quality score picks rows={[...(held ? [heldRow(held, season)] : []), ...shown]} />}
       {shown.length < releases.length && <ButtonSecondary onClick={() => setAll(true)}>Show all {releases.length}</ButtonSecondary>}
     </div>
@@ -87,7 +100,9 @@ export function ReleasePicker({ list, season, picked, onPick }: { list: TitleLis
 function listedRow(release: ListedRelease, picked: boolean, onToggle: () => void): ReleaseRowView {
   // One only no better than the held file has no reason in its row, unless it cannot be picked.
   const better = notBetter(release);
+  const reason = isRuledOut(release) && !(better && release.pickable);
   const { chosen, best, same, maybe } = RELEASE_ROW_LABEL;
+  const is = isBest(release) ? best : release.held ? same : release.ruled_out === maybe && maybe;
   return {
     name: release.name,
     tracker: <TrackerName id={release.indexer_id} />,
@@ -95,13 +110,14 @@ function listedRow(release: ListedRelease, picked: boolean, onToggle: () => void
     seeders: release.seeders,
     quality: release.quality,
     score: release.score,
-    state: picked ? chosen : release.best ? best : release.held ? same : release.ruled_out === maybe ? maybe : undefined,
+    state: dotJoined([picked && chosen, is]) || undefined,
     held: false,
     picked,
-    recommended: release.best,
-    out: !release.pickable || (isRuledOut(release) && !better),
+    recommended: isBest(release),
+    // Faded as a button that is off: one a Rule refuses can still be chosen.
+    out: !release.pickable,
     fewSeeders: release.rule === "min_seeders",
-    reason: better ? reasonWords(better) : release.ruled_out,
+    reason: reason && (better ? reasonWords(better.reason) : release.ruled_out),
     onToggle: release.pickable ? onToggle : undefined,
   };
 }

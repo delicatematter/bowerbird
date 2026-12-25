@@ -4097,7 +4097,7 @@ impl Engine {
         } else {
             match (&running.cancel, &running.release) {
                 (Some(cancel), Some(release))
-                    if job.client_download_id.as_ref() == Some(&cancel.client_download_id) =>
+                    if job.client_download_id == cancel.client_download_id =>
                 {
                     Some(Stopping::Download(cancel, release))
                 }
@@ -5004,7 +5004,8 @@ impl Engine {
                     let asked = match asker {
                         Asker::Owed(trackers) | Asker::Preview(trackers) => trackers.contains(id),
                         Asker::FollowedJob => reached(indexer.as_ref(), Asks::Followed),
-                        Asker::Job | Asker::PickRelease(_) => true,
+                        Asker::PickRelease(_, only) => only.is_none_or(|only| only.contains(id)),
+                        Asker::Job => true,
                     };
                     asked && indexer.searched_for(title)
                 })
@@ -5034,14 +5035,14 @@ impl Engine {
             queries: &queries,
             season: season.as_ref(),
             now,
-            line: (!matches!(asker, Asker::PickRelease(_))).then_some(&title.id),
+            line: (!matches!(asker, Asker::PickRelease(..))).then_some(&title.id),
         };
         // Every Tracker at once: a search waits only for the Trackers it asks.
         let asked = (indexers.iter()).map(|(id, indexer)| {
             let asked = asking.ask(self, id, indexer.as_ref(), season_asked.contains(id));
             async move {
                 let answer = asked.await;
-                if let Asker::PickRelease(Some(list)) = asker {
+                if let Asker::PickRelease(Some(list), _) = asker {
                     self.tracker_answered(list, id, &answer.0).await;
                 }
                 answer
@@ -7356,11 +7357,9 @@ impl Engine {
         cancel: &DownloadCancel,
         pick: &job::PickOver,
     ) -> Option<Transition> {
-        self.inner
-            .stuck
-            .lock()
-            .await
-            .remove(&cancel.client_download_id);
+        if let Some(id) = &cancel.client_download_id {
+            self.inner.stuck.lock().await.remove(id);
+        }
         let removed =
             match (self.let_go_refused(job, release, RefusalCause::Canceled, Stage::Fetch)).await {
                 Ok(removed) => removed,
@@ -7440,10 +7439,14 @@ impl Engine {
         cancel: &DownloadCancel,
         polled: &Polled,
     ) -> Option<Transition> {
-        let id = &cancel.client_download_id;
-        let complete = job.stage != Stage::Fetch
-            || matches!(self.download(id, polled).await,
-                Ok(Some(status)) if status.state == DownloadState::Completed);
+        let complete = match &cancel.client_download_id {
+            Some(id) => {
+                job.stage != Stage::Fetch
+                    || matches!(self.download(id, polled).await,
+                        Ok(Some(status)) if status.state == DownloadState::Completed)
+            }
+            None => false,
+        };
         if complete {
             let (job_id, title) = (job.id.clone(), title.clone());
             let unplaceable_of = self.unplaceable_of();
@@ -7463,7 +7466,9 @@ impl Engine {
                 }
             }
         }
-        self.inner.stuck.lock().await.remove(id);
+        if let Some(id) = &cancel.client_download_id {
+            self.inner.stuck.lock().await.remove(id);
+        }
         // `complete_when_refused(Canceled)` is false: removed at once, unless another hold
         // remains.
         let cause = RefusalCause::Canceled;
@@ -10184,8 +10189,9 @@ pub(crate) enum Asker<'a> {
     FollowedJob,
     /// The search a Job owes these Trackers, whose limits held it back.
     Owed(&'a [IndexerId]),
-    /// Choose, which tells the open list it names of each Tracker's answer.
-    PickRelease(Option<u64>),
+    /// Choose, which tells the open list it names of each Tracker's answer; of these Trackers
+    /// alone, when given.
+    PickRelease(Option<u64>, Option<&'a BTreeSet<IndexerId>>),
     /// The search of the Library after a tuning save, of these Trackers (library_search.rs).
     Preview(&'a [IndexerId]),
 }
