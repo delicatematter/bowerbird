@@ -576,10 +576,10 @@ export function AddDialog(props: {
     pickAt,
     release === "pick" && !!chosen,
   );
-  // On a show's Scope of nothing or several, Pick Release stays chosen and Add waits.
+  // On a show's Scope of nothing or several, Choose stays chosen and Add waits.
   const kept = show && !notOut && release === "pick";
   const asked: ReleaseChoice = pickAt || kept ? release : "best";
-  // With nothing to pick, Pick Release stays chosen and Add sends Best Release (BEHAVIORS 1.14).
+  // With nothing to pick, Choose stays chosen and Add sends Best (BEHAVIORS 1.14).
   const releaseChoice = pickAt ? addedWith(asked, list.listed) : asked;
   const listed = JSON.stringify([pickAt, chosen, tags.added, tags.removed]);
   const releaseName = taken?.listed === listed ? taken.name : undefined;

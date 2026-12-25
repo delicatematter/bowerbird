@@ -121,7 +121,7 @@ pub struct Job {
     /// RFC 3339, UTC: when its Shadow choice was recorded, not fetched. A running Job at
     /// Fetch with this set waits.
     pub shadowed_at: Option<String>,
-    /// A person picked its Release (Pick Release): nothing replaces it, and a refusal ends the Job.
+    /// A person picked its Release (Choose): nothing replaces it, and a refusal ends the Job.
     pub picked: bool,
     /// Why it waits at Fetch: its Media path has no room for the Release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -133,6 +133,11 @@ impl Job {
         self.state == JobState::Running
             && matches!(self.stage, Stage::Search | Stage::Decide)
             && self.choose_at.is_some()
+    }
+
+    /// Whether it holds one of the Parts `only`; any Job does with none.
+    pub(crate) fn holds_any(&self, only: Option<&HashSet<PartId>>) -> bool {
+        only.is_none_or(|only| self.part_ids.iter().any(|part| only.contains(part)))
     }
 }
 
@@ -162,7 +167,7 @@ pub(crate) struct JobRecord {
     /// `offered`: judged with what it finds, then forgotten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub from_feed: Vec<Release>,
-    /// A person picked its Release (Pick Release, [`start_picked`]): nothing replaces it, and a
+    /// A person picked its Release (Choose, [`start_picked`]): nothing replaces it, and a
     /// refusal ends the Job, its Parts searched again at once.
     #[serde(default)]
     pub picked: bool,
@@ -3364,11 +3369,17 @@ pub(crate) fn ask(connection: &Connection, job_id: &JobId) -> Result<bool, Store
 }
 
 /// The Title is asked for: a search of it under way that leaves out the Trackers whose Feed is
-/// off asks every one, again if it has asked already ([`offered_moved`]).
-pub(crate) fn ask_every(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+/// off asks every one, again if it has asked already ([`offered_moved`]). `only`: its Jobs that
+/// hold one of these Parts.
+pub(crate) fn ask_every(
+    connection: &Connection,
+    title_id: &TitleId,
+    only: Option<&HashSet<PartId>>,
+) -> Result<(), StoreError> {
     for row in running(connection)? {
         let searching = row.unsearched() && row.offered.is_empty();
-        if row.job.title_id == *title_id && row.followed_only && searching {
+        let asked = row.job.title_id == *title_id && row.job.holds_any(only);
+        if asked && row.followed_only && searching {
             let mut record = read(connection, &row.job.id)?;
             record.followed_only = false;
             write(connection, &record)?;
@@ -3379,11 +3390,16 @@ pub(crate) fn ask_every(connection: &Connection, title_id: &TitleId) -> Result<(
 
 /// Forgets the Title's picks for an ask for the best again, but a running pick's: its Job
 /// marks its Parts picked again when it places, so the mark stays while it runs. A recorded
-/// Shadow choice places nothing: it stands for the file, and is forgotten like one.
-pub(crate) fn forget_picks(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+/// Shadow choice places nothing: it stands for the file, and is forgotten like one. `only`: the
+/// picks of these Parts.
+pub(crate) fn forget_picks(
+    connection: &Connection,
+    title_id: &TitleId,
+    only: Option<&HashSet<PartId>>,
+) -> Result<(), StoreError> {
     let mut kept = HashSet::new();
     for row in running(connection)? {
-        if row.job.title_id != *title_id || !row.job.picked {
+        if row.job.title_id != *title_id || !row.job.picked || !row.job.holds_any(only) {
             continue;
         }
         let mut record = read(connection, &row.job.id)?;
@@ -3395,7 +3411,7 @@ pub(crate) fn forget_picks(connection: &Connection, title_id: &TitleId) -> Resul
         }
     }
     let mut forgotten = want::picked(connection, title_id)?;
-    forgotten.retain(|id| !kept.contains(id));
+    forgotten.retain(|id| !kept.contains(id) && only.is_none_or(|only| only.contains(id)));
     want::set_picked(connection, &forgotten, false)
 }
 

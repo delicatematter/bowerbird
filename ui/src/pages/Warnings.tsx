@@ -569,7 +569,7 @@ function useAnswers(warning: WarningDetail) {
         )}
         {pickable && (
           <button type="button" onClick={() => setPicking(true)}>
-            {RELEASE_CHOICE_LABEL.pick}
+            {RELEASE_CHOICE_LABEL.pick}…
           </button>
         )}
         {next && (

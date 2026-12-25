@@ -10,6 +10,7 @@ import { Compare } from "./pages/Compare";
 import { DOWNLOADS_PATH, Downloads } from "./pages/Downloads";
 import { COMPARE_PATH, SWITCH_PATH } from "./compare";
 import { addressedId, inShadow } from "./nav";
+import { useMode } from "./use-mode";
 import { Library } from "./pages/Library";
 import { TrackerPage } from "./pages/TrackerPage";
 import { TagRuleSetPage } from "./pages/TagRules";
@@ -26,7 +27,7 @@ import { SearchBar } from "./search";
 import { SignOut } from "./sign-out";
 import { ONBOARDING_PATH, closedBySetup } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
-import type { Mode, AppearanceSettings, SystemInfoOutput, User, TitleReadOutput } from "./types";
+import type { Mode, AppearanceSettings, User, TitleReadOutput } from "./types";
 import { Help } from "./help";
 import { Blackout } from "./blackout";
 import { LIBRARY_SEARCH_PATH } from "./library-search";
@@ -226,16 +227,6 @@ function useTheme() {
   useEffect(() => {
     if (name) paint(name);
   }, [name]);
-}
-
-/** The mode this process started in; a restart reads it again. */
-function useMode(): Mode | undefined {
-  const info = useLoad(
-    "system_info",
-    () => call<SystemInfoOutput>("system_info", {}),
-    () => false,
-  );
-  return info.status === "ready" ? info.value.mode : undefined;
 }
 
 /** Where an address that is no page of its own leads. */

@@ -1,4 +1,4 @@
-//! Pick Release on an episode of a later season (BEHAVIORS.md 1.13).
+//! Choose on an episode of a later season (BEHAVIORS.md 1.13).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;

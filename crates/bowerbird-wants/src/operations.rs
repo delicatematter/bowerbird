@@ -122,7 +122,7 @@ pub struct TitleCreateInput {
     pub tags_removed: Vec<Tag>,
     /// The Release to take, by its name as title_list_releases lists it. Needs `ids`. It is
     /// taken even when the Profile rules it out, and its file is kept as your choice.
-    /// Absent, or nothing to pick: Best Release.
+    /// Absent, or nothing to pick: Best.
     #[serde(default)]
     pub release_name: Option<String>,
 }
@@ -143,7 +143,7 @@ pub struct TitleCreateOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_at: Option<String>,
     /// With `release_name`: true when that Release is taken, false when there was nothing
-    /// to pick and Bowerbird chooses (Best Release).
+    /// to pick and Bowerbird chooses (Best).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picked: Option<bool>,
 }
@@ -169,7 +169,7 @@ impl Operation for TitleCreate {
         its Kind and Tags pick is read-only. It answers at once: the worker then matches one Want a minute (`match_at`) \
         for its year, ids and Parts; title_refresh matches one now. With release_name (Pick \
         release) it is matched at once and takes that Release as title_set_pick does; with nothing \
-        to pick it is added on Best Release, `picked: false`. A name no Tracker lists while \
+        to pick it is added on Best, `picked: false`. A name no Tracker lists while \
         others are, one a pick may not take, or one for a Part the Title lacks, is refused \
         before anything is written.";
     type Input = TitleCreateInput;
@@ -207,7 +207,7 @@ impl Operation for TitleCreate {
         if pick.as_ref().is_some_and(|name| name.trim().is_empty()) {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "release_name is empty: Pick Release needs the Release to take",
+                "release_name is empty: Choose needs the Release to take",
             ));
         }
         if let Some(media_path_id) = &input.media_path_id {
@@ -281,7 +281,7 @@ impl Operation for TitleCreate {
             && let Err(error) =
                 (self.pick_of.take)(output.want.id.clone(), name, context.caller.clone()).await
         {
-            // Checked above, so rare. A Want left open would get Best Release, which the
+            // Checked above, so rare. A Want left open would get Best, which the
             // person did not ask for; a Title keeps its one Want, so cancel rather than delete.
             if fresh {
                 let (bus, id, by) = (

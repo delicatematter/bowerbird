@@ -42,9 +42,10 @@ export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; min
   );
 }
 
-/** "1080p near 3 GB/h": what a Profile's best Level aims for. */
-export function levelBrief(level: LevelSummary | undefined): string | undefined {
+/** "1080p, 3 GB/h": what a Level aims for. `size`: that for one Title. */
+export function levelBrief(level: LevelSummary | undefined, size?: string): string | undefined {
   if (!level) return undefined;
   const target = perHour(level.two_hours.target);
-  return target === null ? levelLabel(level) : `${level.resolution ?? levelLabel(level)} near ${rateLabel(target)}`;
+  const aim = size ?? (target === null ? undefined : rateLabel(target));
+  return aim ? `${level.resolution ?? levelLabel(level)}, ${aim}` : levelLabel(level);
 }

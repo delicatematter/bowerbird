@@ -25,9 +25,10 @@ use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
     FileFacts, Frequency, Incomplete, Kind, LanguagePoints, Languages, Library, LibraryPath,
-    MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
-    Percent, Profile, Quality, RefusalCause, Release, SearchFailure, SearchTerms, SeedingRule,
-    Size, Spoken, Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
+    LoggedEvent, MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber,
+    PartState, Percent, Profile, Quality, RefusalCause, Release, SearchFailure, SearchTerms,
+    SeedingRule, Size, Spoken, Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date,
+    torrent_files,
 };
 use bowerbird_library::copy_checks::CopyCheck;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
@@ -3109,29 +3110,43 @@ impl Engine {
     /// Starts a Job for each group [`search_now`] gives, now, and ends a Feed Job's wait for
     /// the Title (`job::ask`). The Jobs of [`search_choices`] are answered too.
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
+        self.search_within(title_id, None).await
+    }
+
+    /// [`Engine::search_title`], or only the season of `ask`, which it makes wanted.
+    pub(crate) async fn search_within(
+        &self,
+        title_id: TitleId,
+        ask: Option<SeasonAsk>,
+    ) -> Result<Vec<Job>, OperationError> {
         self.check_placeable(&title_id).await?;
         let profiles = self.inner.plugins.profiles.clone();
         let (indexers, kinds) = ((self.inner.plugins.indexers)(), self.kinds());
-        let (mut jobs, started, choices) = self
+        let (mut jobs, started, choices, logged) = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 // BEHAVIORS.md 1.2: nothing is searched, and no running Job asked.
                 if want::is_not_matched(&transaction, &title_id)? {
-                    return Ok((Vec::new(), Vec::new(), false));
+                    return Ok((Vec::new(), Vec::new(), false, Vec::new()));
                 }
+                let (only, logged) = want_season(&transaction, &title_id, ask.as_ref())?;
                 let title = want::title(&transaction, &title_id)?;
                 // Asking for the best again lets picked files be bettered.
-                job::forget_picks(&transaction, &title_id)?;
+                job::forget_picks(&transaction, &title_id, only.as_ref())?;
                 // Asking ends a Feed's wait: its Job searches now and chooses at once.
                 let mut asked = Vec::new();
                 for row in job::running(&transaction)? {
-                    if row.job.title_id == title_id && job::ask(&transaction, &row.job.id)? {
+                    let of_ask = row.job.title_id == title_id && row.job.holds_any(only.as_ref());
+                    if of_ask && job::ask(&transaction, &row.job.id)? {
                         asked.push(job::get(&transaction, &row.job.id)?.job);
                     }
                 }
-                let choices = search_choices(&transaction, &profiles, &title)?;
+                let choices = within(
+                    search_choices(&transaction, &profiles, &title)?,
+                    only.as_ref(),
+                );
                 for part_id in choices.iter().flatten() {
                     if let Some(id) = job::held_elsewhere(&transaction, None, part_id)?
                         && !asked.iter().any(|job| job.id == id)
@@ -3141,11 +3156,14 @@ impl Engine {
                 }
                 let owed = owed_choices(choices, &indexers, &title);
                 task::ask(&transaction, &kinds, &title_id, &owed, None)?;
-                let started = start_search_now(&transaction, &profiles, &title)?;
+                let started = start_search_now(&transaction, &profiles, &title, only.as_ref())?;
                 transaction.commit()?;
-                Ok((asked, started, !owed.is_empty()))
+                Ok((asked, started, !owed.is_empty(), logged))
             })
             .await?;
+        for event in logged {
+            self.inner.bus.publish(event);
+        }
         if choices {
             self.searches_owed();
         }
@@ -3179,7 +3197,7 @@ impl Engine {
                 if !owed.is_empty() {
                     task::set_owed(&transaction, &task_id, owed.clone(), None)?;
                 }
-                let started = start_search_now(&transaction, &profiles, &title)?;
+                let started = start_search_now(&transaction, &profiles, &title, None)?;
                 transaction.commit()?;
                 Ok((started, owed))
             })
@@ -3195,16 +3213,17 @@ impl Engine {
         title_id: &TitleId,
         why: NotSearched,
     ) -> Result<(), StoreError> {
-        self.owe(title_id, why, false).await
+        self.owe(title_id, why, false, None).await
     }
 
     /// [`Engine::owe_title`], or with `unlocked` only what [`search_unlocked`] gives, which keeps
-    /// a person's picks.
-    async fn owe(
+    /// a person's picks. With `ask`, only its season, as [`Engine::search_within`].
+    pub(crate) async fn owe(
         &self,
         title_id: &TitleId,
         why: NotSearched,
         unlocked: bool,
+        ask: Option<SeasonAsk>,
     ) -> Result<(), StoreError> {
         if why == NotSearched::NotLoaded {
             let id = title_id.clone();
@@ -3232,25 +3251,29 @@ impl Engine {
         let profiles = self.inner.plugins.profiles.clone();
         let (indexers, kinds) = ((self.inner.plugins.indexers)(), self.kinds());
         let id = title_id.clone();
-        (self.inner.store)
+        let logged = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
+                let (only, logged) = want_season(&transaction, &id, ask.as_ref())?;
                 let title = want::title(&transaction, &id)?;
                 let groups = if unlocked {
                     search_unlocked(&transaction, &profiles, &title)?
                 } else {
-                    job::forget_picks(&transaction, &id)?;
+                    job::forget_picks(&transaction, &id, only.as_ref())?;
                     let choices = search_choices(&transaction, &profiles, &title)?;
-                    let owed = owed_choices(choices, &indexers, &title);
+                    let owed = owed_choices(within(choices, only.as_ref()), &indexers, &title);
                     task::ask(&transaction, &kinds, &id, &owed, Some(wait))?;
-                    search_now(&transaction, &profiles, &title)?
+                    within(search_now(&transaction, &profiles, &title)?, only.as_ref())
                 };
                 let owed = groups.into_iter().map(OwedSearch::whole).collect();
                 task::owe(&transaction, &kinds, &id, owed, wait)?;
                 transaction.commit()?;
-                Ok(())
+                Ok(logged)
             })
             .await?;
+        for event in logged {
+            self.inner.bus.publish(event);
+        }
         self.searches_owed();
         Ok(())
     }
@@ -3447,6 +3470,15 @@ impl Engine {
         &self,
         title_id: TitleId,
     ) -> Result<(Vec<PartId>, Option<NotSearched>), OperationError> {
+        self.plan_within(title_id, None).await
+    }
+
+    /// [`Engine::search_plan`] for [`Engine::search_within`].
+    pub(crate) async fn plan_within(
+        &self,
+        title_id: TitleId,
+        ask: Option<SeasonAsk>,
+    ) -> Result<(Vec<PartId>, Option<NotSearched>), OperationError> {
         if let Some(why) = self.not_searched(&title_id).await? {
             return Ok((Vec::new(), Some(why)));
         }
@@ -3457,11 +3489,12 @@ impl Engine {
             .call(move |c| {
                 // As `search_title` searches; dropping the transaction rolls it back.
                 let transaction = c.transaction()?;
-                job::forget_picks(&transaction, &title_id)?;
+                let (only, _) = want_season(&transaction, &title_id, ask.as_ref())?;
+                job::forget_picks(&transaction, &title_id, only.as_ref())?;
                 let title = want::title(&transaction, &title_id)?;
                 let mut groups = search_now(&transaction, &profiles, &title)?;
                 groups.extend(search_choices(&transaction, &profiles, &title)?);
-                Ok(groups)
+                Ok(within(groups, only.as_ref()))
             })
             .await?;
         Ok((groups.into_iter().flatten().collect(), None))
@@ -3491,7 +3524,7 @@ impl Engine {
                 } else if before.profile_id.as_ref() == Some(&to) {
                     return Ok(0);
                 } else {
-                    job::forget_picks(&transaction, &id)?;
+                    job::forget_picks(&transaction, &id, None)?;
                 }
                 if !searched {
                     return Ok(0);
@@ -3637,7 +3670,7 @@ impl Engine {
                         None if !searching => Vec::new(),
                         None => {
                             let parts = want::parts(&transaction, &id)?;
-                            let started = start_search_now(&transaction, &profiles, &title)?;
+                            let started = start_search_now(&transaction, &profiles, &title, None)?;
                             said.extend(searching_words(&parts, &started));
                             started
                         }
@@ -3686,7 +3719,7 @@ impl Engine {
             let set = self.try_set_title(title_id.clone(), change.clone(), searching, by.clone());
             if let Some((title, changed, unlocked)) = set.await? {
                 if let Some(why) = changed.not_searched {
-                    self.owe(&title.id, why, unlocked).await?;
+                    self.owe(&title.id, why, unlocked, None).await?;
                 }
                 return Ok((title, changed, None));
             }
@@ -3792,7 +3825,7 @@ impl Engine {
                 }
                 // A new Profile is an ask for the best again: picked files may be bettered.
                 if new_profile.is_some() {
-                    job::forget_picks(&transaction, &title_id)?;
+                    job::forget_picks(&transaction, &title_id, None)?;
                 }
                 // Read before a Job judged again here moves on to Fetch: that one is taken.
                 // Only an unpicked Download in Fetch is judged again ([`Engine::ruled_out`]).
@@ -3846,7 +3879,7 @@ impl Engine {
                         let groups = search_unlocked(&transaction, &profiles, &title)?;
                         job::start_in(&transaction, &title.id, &groups, &[], None)?
                     } else {
-                        start_search_now(&transaction, &profiles, &title)?
+                        start_search_now(&transaction, &profiles, &title, None)?
                     };
                     did.extend(searching_words(&parts, &started));
                     nudges.extend(started.iter().map(|job| job.id.clone()));
@@ -4937,7 +4970,7 @@ impl Engine {
     /// names an Indexer that could not be searched. Records a Search step for each; answers
     /// also the Indexers that answered and those whose limits held a search back. With no
     /// `orders` given, the Title's are read from the store. A Job's search asks no season a
-    /// Tracker answered lately; Pick Release asks it, to list what that season holds.
+    /// Tracker answered lately; Choose asks it, to list what that season holds.
     #[allow(
         clippy::too_many_arguments,
         reason = "the Title's Parts, what was offered, the steps, the clock and who asks"
@@ -10145,7 +10178,7 @@ struct Asking<'a> {
     queries: &'a [(String, SearchQuery)],
     season: Option<&'a (String, SearchQuery)>,
     now: i64,
-    /// A Job's search waits in its Trackers' lines as this Title; Pick Release asks at once.
+    /// A Job's search waits in its Trackers' lines as this Title; Choose asks at once.
     line: Option<&'a TitleId>,
 }
 
@@ -11163,15 +11196,68 @@ pub(crate) fn holds_nothing_asked(title: &Title) -> StoreError {
     StoreError::Conflict(format!("{} holds {missing}", title.name))
 }
 
+/// One season asked for alone, and who asks.
+pub(crate) struct SeasonAsk {
+    pub(crate) season: u32,
+    pub(crate) by: String,
+}
+
+/// Makes the season of `ask` wanted, as a pick does ([`want::ask_pick`]). Answers its Parts, none
+/// with no `ask`, and the Events to publish after commit.
+fn want_season(
+    transaction: &rusqlite::Connection,
+    title_id: &TitleId,
+    ask: Option<&SeasonAsk>,
+) -> Result<(Option<HashSet<PartId>>, Vec<LoggedEvent>), StoreError> {
+    let Some(SeasonAsk { season, by }) = ask else {
+        return Ok((None, Vec::new()));
+    };
+    let title = want::title(transaction, title_id)?;
+    if title.removed {
+        return Err(StoreError::Conflict(format!(
+            "{} is removed from the Library",
+            title.name
+        )));
+    }
+    if title.profile_id.is_none() {
+        return Err(StoreError::Conflict(
+            "no Profile: title_update gives it one".into(),
+        ));
+    }
+    let mut parts = want::parts(transaction, title_id)?;
+    parts.retain(|part| part.season == Some(*season));
+    if parts.is_empty() {
+        return Err(StoreError::NotFound(format!(
+            "{} has no season {season}",
+            title.name
+        )));
+    }
+    let (_, logged) = want::ask_pick(transaction, title_id, &parts, by)?;
+    let only = parts.into_iter().map(|part| part.id).collect();
+    Ok((Some(only), logged))
+}
+
+/// `groups` with only the Parts of `only`, all with none.
+fn within(mut groups: Vec<Vec<PartId>>, only: Option<&HashSet<PartId>>) -> Vec<Vec<PartId>> {
+    if let Some(only) = only {
+        for group in &mut groups {
+            group.retain(|part| only.contains(part));
+        }
+        groups.retain(|group| !group.is_empty());
+    }
+    groups
+}
+
 /// [`search_now`]'s groups started as Jobs, each waiting on its Trackers' Rate limits, so many
-/// Titles changed at once never burst a Tracker.
+/// Titles changed at once never burst a Tracker. `only`: those of these Parts.
 fn start_search_now(
     transaction: &rusqlite::Connection,
     profiles: &Profiles,
     title: &Title,
+    only: Option<&HashSet<PartId>>,
 ) -> Result<Vec<Job>, StoreError> {
-    let groups = search_now(transaction, profiles, title)?;
-    job::ask_every(transaction, &title.id)?;
+    let groups = within(search_now(transaction, profiles, title)?, only);
+    job::ask_every(transaction, &title.id, only)?;
     job::start_in(transaction, &title.id, &groups, &[], None)
 }
 

@@ -480,7 +480,7 @@ async fn a_pack_is_taken_for_what_it_fills_or_betters_and_keeps_the_better_held_
 
 /// A pack read under another order's season betters the held files of that season, as
 /// one read in the aired order does (4.5), though they are not its Job's. It is taken for the
-/// four SDR files and the two missing episodes, and the Job step, the season's Pick Release
+/// four SDR files and the two missing episodes, and the Job step, the season's Choose
 /// list and `release_explain` compare it with the same held files.
 #[tokio::test(start_paused = true)]
 async fn a_pack_under_another_order_betters_the_held_files_of_its_season_in_every_reader() {

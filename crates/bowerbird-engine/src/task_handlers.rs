@@ -616,7 +616,7 @@ async fn replace_searches(
                 &media_file_id,
                 &by,
             )?;
-            job::forget_picks(&transaction, &title_id)?;
+            job::forget_picks(&transaction, &title_id, None)?;
             let title = want::title(&transaction, &title_id)?;
             let searches = search_now(&transaction, &profiles, &title)?.len();
             Ok((title_id, searches))

@@ -232,7 +232,7 @@ A held file is on disk, so its size can stand in for a name that says nothing (o
 ## Explaining a verdict
 
 ### A Check judges a stated language only for a Title
-**Chose:** `profile_check` judges a name by the Rules that read it alone, through `release_explain`'s path. Given `title_id`, it reads the stored Title, so a language is judged as Pick Release judges it. Without `title_id` or `own_languages`, a stated language is not judged, nor a plain name when `engine.languages` lacks `original`; `language_judged` says so. The Profile page's Check has a Title field. Left empty, it reads "language not checked", never Taken.
+**Chose:** `profile_check` judges a name by the Rules that read it alone, through `release_explain`'s path. Given `title_id`, it reads the stored Title, so a language is judged as Choose judges it. Without `title_id` or `own_languages`, a stated language is not judged, nor a plain name when `engine.languages` lacks `original`; `language_judged` says so. The Profile page's Check has a Title field. Left empty, it reads "language not checked", never Taken.
 **Over:** judging against a Title with no language Tag, which turns down an English film's `ENG` Release; assuming an original language, which the Check would then state as if known.
 **Because:** a stated language is taken or not by whether it is the film's own, which only the film says.
 **Revisit if:** a Title's page sends its Releases to the Check.
@@ -240,7 +240,7 @@ A held file is on disk, so its size can stand in for a name that says nothing (o
 ### `release_explain` given a Title serves Decide's own judging
 **Chose:** with `title_id`, the engine runs Decide's `judge` on each Release as a pick of its name would (`bowerbird_engine::decide_of`). Its size per Part, its measure over the stored running time and its comparison come from that; `release_explain` ranks and words the rest. `on_disk_name`, `on_disk`, `running` and a Release's `part_count` are refused beside `title_id`. A Release's own `published_at` reaches the reading of its name. No Tracker is named on its side.
 **Over:** comparing held files in `release_explain`, which needed a second copy of Decide's refusals, running time and held Tracker, and drifted each time Decide changed.
-**Because:** one rule has one place. Judging as a pick by name keeps it equal to `title_list_releases` and Pick Release. The Job's step agrees whenever its Job holds the Parts the name gives, which a season pack of another order may not.
+**Because:** one rule has one place. Judging as a pick by name keeps it equal to `title_list_releases` and Choose. The Job's step agrees whenever its Job holds the Parts the name gives, which a season pack of another order may not.
 **Revisit if:** `release_explain` needs a Tracker for the Release, or a Job's own Parts.
 
 ### A why is a Comparison, its line the refused step's reason

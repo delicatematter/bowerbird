@@ -602,7 +602,7 @@ async fn release_explain_matches_a_release_to_a_title_as_decide_does() {
 }
 
 /// An English film under the default `engine.languages` (`[original]`). Given its
-/// `title_id`, the Check judges a name's language as Pick Release and `release_explain`
+/// `title_id`, the Check judges a name's language as Choose and `release_explain`
 /// do: one stating Hungarian is turned down for it with the same reason; one stating
 /// English, the film's own, or nothing is taken. One stating Hungarian on a Tracker that marks
 /// it an added dub is taken by the list, and by the Check given that `added_dub`; without it,

@@ -53,6 +53,7 @@ import type {
   HoldWhy,
   SignInHold,
   Item,
+  Job,
   JobOutcome,
   JobState,
   JobSummary,
@@ -104,17 +105,17 @@ export const NUMBERING_TAGS: Record<string, { label: string }> = {
   anime: { label: "Anime" },
 };
 
-/** Pick Release's two answers: Bowerbird chooses, or the person does. */
-export const RELEASE_CHOICE_LABEL = { best: "Best Release", pick: "Pick Release" } as const;
+/** Choose's two answers: Bowerbird chooses, or the person does. */
+export const RELEASE_CHOICE_LABEL = { best: "Best", pick: "Choose" } as const;
 
-/** A download cancel's two choices: both remove it; the first then opens Pick Release. */
-export const SELECT_DIFFERENT_LABEL = "Select different Release";
+/** A download cancel's two choices: both remove it; the first then opens Choose. */
+export const SELECT_DIFFERENT_LABEL = "Choose another";
 export const CANCEL_AND_REMOVE_LABEL = "Cancel and remove";
 
 /** A Release the Profile, a Rule or a Refusal turns down, wherever a list shows one. */
 export const RULED_OUT_LABEL = "Ruled out";
 
-/** Releases were found and Best Release would take none of them: Pick Release's head, a last search. */
+/** Releases were found and Best would take none of them: Choose's head, a last search. */
 export const NONE_FITS_LABEL = "None fits";
 
 /** The metadata source answered and nothing fits the name and year. Never Not found, a media file's. */
@@ -336,12 +337,9 @@ const TROUBLED: WantState[] = ["needs_pick", "not_merged", "not_matched", "error
 
 export const troubled = (state: WantState): boolean => TROUBLED.includes(state);
 
-/** The words a missing film rests on after its last search; one that took a Release or still runs is no answer. */
-const RESTS: AttemptOutcome[] = ["failed", "canceled", "none_fit"];
-
-/** What a show's last search took nothing for, as a missing film's page words it; undefined when it took a Release or still runs. */
+/** What a last search that took nothing came to; undefined when it took a Release, still runs, or its misses say why none was taken. */
 export const lastSearchWord = (last: AttemptOutcome | undefined): string | undefined =>
-  last && (last === "nothing_found_yet" || RESTS.includes(last)) ? ATTEMPT_OUTCOME_LABEL[last] : undefined;
+  last === "nothing_found_yet" || last === "failed" || last === "canceled" ? ATTEMPT_OUTCOME_LABEL[last] : undefined;
 
 /** What a held file's Want takes in its place, one word for several: "better" where they differ. */
 export function seeksOf(files: Pick<TitleFile, "seeks">[]): Seeks | null {
@@ -349,11 +347,12 @@ export function seeksOf(files: Pick<TitleFile, "seeks">[]): Seeks | null {
   return all.size > 1 ? "better" : ([...all][0] ?? null);
 }
 
-/** What is looked for: "8 missing episodes, and better files for 3", "a smaller file"; undefined for nothing. */
+/** What is wanted: "8 missing episodes wanted, and better files for 3", "Smaller file wanted"; undefined for nothing. */
 export function soughtWords(show: boolean, { missing, better, seeks }: Pick<SaveLooks, "missing" | "better" | "seeks">): string | undefined {
   const word = seeks ?? "better";
-  if (!show) return better > 0 ? `a ${word} file` : missing > 0 ? "a file" : undefined;
-  return [missing > 0 && countOf(missing, "missing episode"), better > 0 && `${word} files for ${missing > 0 ? better : countOf(better, "episode")}`].filter(Boolean).join(", and ") || undefined;
+  if (!show) return better > 0 ? `${capitalized(word)} file wanted` : missing > 0 ? FILE_WANTED : undefined;
+  if (missing === 0) return better > 0 ? `${capitalized(word)} files wanted for ${countOf(better, "episode")}` : undefined;
+  return `${countOf(missing, "missing episode")} wanted${better > 0 ? `, and ${word} files for ${better}` : ""}`;
 }
 
 /** Why a search would start nothing until a person acts; undefined while one may, or waits only for its Trackers' limits. */
@@ -363,40 +362,38 @@ export const barredBy = (why: NotSearched | null | undefined): NotSearched | und
 /** Whether a better file is looked for in this one's place: never while its Title is Locked. */
 export const seeksBetter = (title: Pick<TitleReadOutput["title"], "locked">, file: Pick<TitleFile, "wants_better">): boolean => file.wants_better && !title.locked;
 
-/**
- * A Title page's Release line with no Download: what is looked for. `fits`: its files against their target, as the size
- * panel draws them. `last`: the Want's last search, null for none, undefined until read. `barred`: why nothing can be
- * searched.
- */
-export function releaseWords(
-  got: Pick<TitleReadOutput, "title" | "want" | "want_state" | "media_files">,
-  parts: DatedPart[],
-  fits: "over" | "under" | "on" | undefined,
-  now: number,
-  last: AttemptOutcome | null | undefined,
-  barred?: NotSearched,
-): string {
+/** A Title page's Download line with no Download: what is wanted. `barred`: why nothing can be searched. */
+export function wantedWords(got: Pick<TitleReadOutput, "title" | "want" | "want_state" | "media_files" | "seasons">, parts: DatedPart[], now: number, barred?: NotSearched): string {
   const { title, want, want_state: state, media_files: files } = got;
   const looking = !!want && want.state !== "canceled";
   const better = new Set(files.filter((file) => seeksBetter(title, file)).map((file) => file.part_id)).size;
   const missing = looking ? parts.filter((part) => part.state === "missing" || part.state === "searching").length : 0;
   const show = isShow(title.kind);
+  const waiting = looking && show && (state === "unreleased" || state === "may_return" || (want.scope.future && title.status !== "ended"));
+  if (show && !waiting && !someSeasonWanted(got)) return NOTHING_WANTED;
   if (show || better > 0) {
     const sought = soughtWords(show, { missing, better, seeks: seeksOf(files) });
-    if (sought) return barred ? `Not looking: ${STATES[barred].word}` : `Looking for ${sought}`;
+    if (sought) return barred ? `${CANNOT_SEARCH}: ${STATES[barred].word}` : sought;
   } else if (files.length === 0) {
-    if (!looking) return NOT_LOOKING;
+    if (!looking) return NOTHING_WANTED;
     if (state === "searching") return "Searching your Trackers";
-    const ahead = outWords(parts[0], now) ?? (state === "unreleased" ? STATES.unreleased.word : undefined);
-    if (ahead) return ahead;
-    return last === undefined ? "" : ATTEMPT_OUTCOME_LABEL[last && RESTS.includes(last) ? last : "nothing_found_yet"];
+    return outWords(parts[0], now) ?? (state === "unreleased" ? STATES.unreleased.word : FILE_WANTED);
   }
-  if (files.length > 0 && title.locked) return "Locked, no upgrades";
-  if (fits === "on" && title.profile_id && files.every((file) => file.level !== null)) return "Not looking: On target";
-  return looking && (state === "unreleased" || state === "may_return") ? "Waiting for new episodes" : NOT_LOOKING;
+  if (waiting) return "Waiting for new episodes";
+  return files.length > 0 && title.locked ? LOCKED_WORDS : NOTHING_MORE_WANTED;
 }
 
-const NOT_LOOKING = "Not looking";
+export const someSeasonWanted = ({ seasons }: Pick<TitleReadOutput, "seasons">) => seasons.some((group) => group.wanted || group.parts_wanted > 0);
+
+/** A Title page's line for what is wanted or downloads; Preview's too. */
+export const DOWNLOAD_LINE = "Download";
+const FILE_WANTED = "File wanted";
+export const NOTHING_WANTED = "Nothing wanted";
+export const NOTHING_MORE_WANTED = "Nothing more wanted";
+export const LOCKED_WORDS = "Locked: no better files";
+export const CANNOT_SEARCH = "Cannot search";
+export const ALREADY_RUNNING = "Already running";
+export const NOTHING_TO_SEARCH = "Nothing left to search for";
 
 /** "Digital release in 7 days", from the date it can first be had; `dated`: "Digital release 29 Dec 2026, in 7 days". Nothing once that has come. */
 export function outWords(part: DatedPart | undefined, now: number, dated = false): string | undefined {
@@ -439,14 +436,14 @@ export const upgradesOnly = ({ media_files: files, downloads }: Running): boolea
   return downloads.length > 0 && [...fetched(downloads)].every((id) => held.has(id));
 };
 
-/** A show's running Downloads on its Release line: "2 episodes downloading, 41%", "2 episodes moving…". */
+/** A show's running Downloads on its Download line: "2 episodes downloading, 41%", "2 episodes moving…". */
 export function downloadsLine(downloads: DownloadProgress[]): string {
   const label = downloadsLabel(downloads, false);
   const line = `${countOf(fetched(downloads).size, "episode")} ${label?.toLowerCase() ?? ""}`.trim();
   return label === STATES.processing.word ? line : `${line}, ${percent(downloadsFraction(downloads))}`;
 }
 
-/** A film's running Download on its Release line: how far, how fast, from how many, how much. */
+/** A film's running Download on its Download line: how far, how fast, from how many, how much. */
 export function downloadLine(download: DownloadShown, now: number): string {
   const { lead, rest } = downloadWords({ ...download, upload_bytes_per_second: null, leechers: null }, now);
   return [...lead, ...rest].join(", ");
@@ -455,6 +452,21 @@ export function downloadLine(download: DownloadShown, now: number): string {
 /** A Want state's hint id for its Kind: a film not out yet waits for one date, not for more episodes. */
 export function wantStateTip(state: WantState, kind: Kind | undefined): string {
   return state === "unreleased" && kind === "film" ? "want.unreleased.film" : `want.${state}`;
+}
+
+/** What runs for a season, beside its count: its furthest Job's state, and its Downloads' word; undefined for none, or only Shadow choices. */
+export function seasonRuns(
+  jobs: (Pick<Job, "stage" | "part_ids" | "shadowed_at"> & { download?: DownloadProgress | null })[],
+  parts: Pick<DatedPart, "id" | "queued">[],
+): { state: State; label?: string } | undefined {
+  const its = jobs.filter((job) => !job.shadowed_at && job.part_ids.some((id) => parts.some((part) => part.id === id)));
+  // Its Release taken, its Download not started: as its episode reads.
+  const queued = (job: { part_ids: string[] }) => parts.some((part) => part.queued && job.part_ids.includes(part.id));
+  const fetching = its.filter(({ stage }) => stage === "fetch");
+  if (fetching.length > 0 && fetching.every(queued)) return { state: "queued" };
+  if (fetching.length > 0) return { state: "downloading", label: downloadsLabel(fetching.flatMap(({ download }) => download ?? [])) };
+  if (its.some(({ stage }) => stage !== "search" && stage !== "decide")) return { state: "processing" };
+  return its.length > 0 ? { state: "searching" } : undefined;
 }
 
 /** What a failed Job came to (vocabulary.md, Job outcome). */
@@ -1093,12 +1105,12 @@ export function sizeSpan(min: number | null, max: number | null): string {
 
 const SIZE_SCALE: Record<string, number> = { MB: 1e6, GB: 1e9, TB: 1e12 };
 
-/** The size panel's headline: "73.4 GB, target 17.8 GB", "Episodes are near 3 GB, target 2 GB", "A file near 64.5 GB is wanted". */
-export function sizeHeading({ show, held, target, wanted }: { show: boolean; held?: number; target: number | null; wanted: boolean }): string {
+/** The size panel's headline: "18.9 GB, target 19.8 GB", "7.13 GB an episode, target 7.8 GB", "Target 660 MB an episode". */
+export function sizeHeading({ show, held, target }: { show: boolean; held?: number; target: number | null }): string {
+  const each = show ? " an episode" : "";
   const aim = target === null ? undefined : sizeLabel(target);
-  if (held !== undefined) return [show ? `Episodes are near ${sizeLabel(held)}` : sizeLabel(held), aim && `target ${aim}`].filter(Boolean).join(", ");
-  if (!aim) return "Any size in range";
-  return wanted ? `${show ? "Episodes" : "A file"} near ${aim} ${show ? "are" : "is"} wanted` : show ? `The target is ${aim} an episode` : `The target is a file near ${aim}`;
+  if (held !== undefined) return [`${sizeLabel(held)}${each}`, aim && `target ${aim}`].filter(Boolean).join(", ");
+  return aim ? `Target ${aim}${each}` : "Any size in range";
 }
 
 /** "in 7 days", from the start of today; nothing for a day gone by. */

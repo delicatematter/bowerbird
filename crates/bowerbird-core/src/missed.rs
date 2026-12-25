@@ -69,7 +69,7 @@ pub struct Missed {
     /// The Parts every Release that held them held only as Unsure: their page says Unsure.
     #[serde(default)]
     pub unsure: Vec<PartId>,
-    /// Why none was taken, in a few words: `3 meeting no Level of the Profile, 1 too few seeders`.
+    /// Why none was taken, in a few words: `3 found, outside the Profile, 1 too few seeders`.
     // Rewritten on every read, so older steps get it.
     #[serde(default, skip_deserializing)]
     pub lead: String,
@@ -180,14 +180,14 @@ impl RuledOut {
         }
     }
 
-    /// Why Releases were ruled out, after their count: `3 meeting no Level of the Profile`. `rule` is the
+    /// Why Releases were ruled out, after their count: `3 found, outside the Profile`. `rule` is the
     /// Rule that turned them down, when `self` is `Rules`.
     pub fn words(self, rule: Option<&str>) -> &'static str {
         match self {
             Self::Parts => "for other episodes",
             Self::LeftOut => "season packs hold episodes left out",
             Self::Refused => "already refused",
-            Self::NoLevel => "meeting no Level of the Profile",
+            Self::NoLevel => "found, outside the Profile",
             Self::NotUpgrade => "no better than the existing file",
             Self::OneMissing => "season packs, 1 episode missing",
             Self::Narrower => "packs of several seasons, a narrower one first",
@@ -303,15 +303,12 @@ mod tests {
         some.write_words();
         assert_eq!(
             some.lead,
-            "12 meeting no Level of the Profile, 4 in other languages, 1 already refused"
+            "12 found, outside the Profile, 4 in other languages, 1 already refused"
         );
 
         let mut one = missed(3, vec![cause(RuledOut::NoLevel, None, 3)]);
         one.write_words();
-        assert_eq!(
-            one.lead, "3 meeting no Level of the Profile",
-            "no Profile id"
-        );
+        assert_eq!(one.lead, "3 found, outside the Profile", "no Profile id");
 
         for (ruled_out, rule, words, short) in [
             (
@@ -324,7 +321,7 @@ mod tests {
             (
                 RuledOut::NoLevel,
                 None,
-                "meeting no Level of the Profile",
+                "found, outside the Profile",
                 "Outside the Profile",
             ),
             (
@@ -383,11 +380,11 @@ mod tests {
         for (packs, lead) in [
             (
                 1,
-                "3 meeting no Level of the Profile, 1 season pack, 1 episode missing",
+                "3 found, outside the Profile, 1 season pack, 1 episode missing",
             ),
             (
                 2,
-                "3 meeting no Level of the Profile, 2 season packs, 1 episode missing",
+                "3 found, outside the Profile, 2 season packs, 1 episode missing",
             ),
         ] {
             let mut missed = missed(

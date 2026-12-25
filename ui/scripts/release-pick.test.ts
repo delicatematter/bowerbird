@@ -31,7 +31,7 @@ test("a file's Parts pick at their episode, their one season, or the whole Title
   assert.deepEqual(pickAtParts(episodes), {});
 });
 
-test("Pick Release is off for what is not out", () => {
+test("Choose is off for what is not out", () => {
   assert.equal(pickAtOf("film", { selection: "all", future: false }, film(false)), undefined);
   assert.equal(pickAtOf("film", { selection: "all", future: false }, []), undefined);
   assert.equal(pickAtOf("show", chosen(2), episodes), undefined);
@@ -40,8 +40,8 @@ test("Pick Release is off for what is not out", () => {
 
 const ready = (...pickable: boolean[]) => listedOf({ status: "ready", releases: pickable.map((one) => ({ pickable: one })) });
 
-// With nothing to pick, the Want is added on Best Release.
-test("with nothing to pick, Pick Release falls back to Best Release and Add works", () => {
+// With nothing to pick, the Want is added on Best.
+test("with nothing to pick, Choose falls back to Best and Add works", () => {
   for (const nothing of [ready(), ready(false), listedOf({ status: "failed" })]) {
     assert.equal(nothing, "nothing");
     assert.equal(addedWith("pick", nothing), "best");

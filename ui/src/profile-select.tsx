@@ -3,8 +3,8 @@ import { TUNER_PATH } from "./tuner";
 import type { ReactNode } from "react";
 import { ErrorWords, Loading, useChoices } from "./common";
 import { Link } from "./router";
-import { levelBrief, ProfileLevels } from "./profile-levels";
-import { DEFAULT_PROFILE_LABEL, dotJoined, NOT_SET } from "./words";
+import { ProfileLevels } from "./profile-levels";
+import { DEFAULT_PROFILE_LABEL, NOT_SET } from "./words";
 
 export function ProfileSelect(props: {
   value: string;
@@ -18,7 +18,7 @@ export function ProfileSelect(props: {
   /** A film's running time: its Levels read in GB. */
   minutes?: number | null;
   /** What it aims for in a few words, in place of its Levels and the Tuner link. */
-  brief?: boolean;
+  brief?: string;
   /** The box with the name alone, where its row has no more room. */
   alone?: boolean;
 }) {
@@ -63,11 +63,11 @@ export function ProfileSelect(props: {
         ) : (
           beside
         )}
-        {alone ? null : brief ? chosen && <span className="type-small tone-info">{dotJoined([value === defaultId && DEFAULT_PROFILE_LABEL, levelBrief(chosen.levels[0])])}</span> : <Link to={TUNER_PATH}>Tuner</Link>}
+        {alone ? null : brief !== undefined ? <span className="type-small tone-info">{brief}</span> : <Link to={TUNER_PATH}>Tuner</Link>}
         {/* Last, so a pick moves no link (rule 34). */}
-        {value !== "" && value === defaultId && !alone && !brief && <span className="type-small tone-info">{DEFAULT_PROFILE_LABEL}</span>}
+        {value !== "" && value === defaultId && !alone && brief === undefined && <span className="type-small tone-info">{DEFAULT_PROFILE_LABEL}</span>}
       </span>
-      {chosen && !brief && !alone && <ProfileLevels levels={chosen.levels} minutes={minutes} />}
+      {chosen && brief === undefined && !alone && <ProfileLevels levels={chosen.levels} minutes={minutes} />}
     </span>
   );
 }

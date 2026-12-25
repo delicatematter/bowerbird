@@ -407,7 +407,7 @@ pub struct MetadataLookupOutput {
     /// or not. Empty without a Library.
     pub media_paths: Vec<MediaPathOffer>,
     pub known: Option<Known>,
-    /// One per `title.parts`, in order: out today (`part::is_out`). Pick Release lists only
+    /// One per `title.parts`, in order: out today (`part::is_out`). Choose lists only
     /// what is out.
     pub out: Vec<bool>,
     /// One per `title.parts`, in order: the day it is out (`part::out_day`), `YYYY-MM-DD`,

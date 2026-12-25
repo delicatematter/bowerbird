@@ -184,7 +184,7 @@ impl Harness {
 
 /// The Tracker holds the episode only inside a season pack. The season
 /// search finds it, 4.4 passes it over for the episodes left out, and the Want says so,
-/// not Nothing found. Pick Release on the episode lists the pack.
+/// not Nothing found. Choose on the episode lists the pack.
 #[tokio::test(start_paused = true)]
 async fn an_episode_held_only_in_a_pack_reads_that_the_pack_holds_episodes_left_out() {
     let h = Harness::new(&[PACK]);

@@ -37,7 +37,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="463" y="186" class="t">yes</text>
 <rect x="36" y="250" width="250" height="60" rx="2" class="b"/>
 <text x="161" y="268.5" class="n" text-anchor="middle">act at once</text>
-<text x="161" y="284.5" class="t" text-anchor="middle">Search now, Cancel,</text>
+<text x="161" y="284.5" class="t" text-anchor="middle">Search, Cancel,</text>
 <text x="161" y="298.5" class="t" text-anchor="middle">Retry, Remove</text>
 <rect x="330" y="250" width="250" height="60" rx="2" class="b"/>
 <text x="455" y="268.5" class="n" text-anchor="middle">draft</text>

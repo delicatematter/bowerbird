@@ -604,7 +604,7 @@ impl Harness {
         fetched.iter().filter(|fetched| *fetched == name).count()
     }
 
-    /// The digital release of every film is past: Pick Release lists it.
+    /// The digital release of every film is past: Choose lists it.
     async fn all_out(&self) {
         self.store
             .call(|c| {
@@ -623,7 +623,7 @@ impl Harness {
         want.await.unwrap().title.id
     }
 
-    /// Pick Release on the Title's page.
+    /// Choose on the Title's page.
     async fn pick(&self, title: &TitleId, name: &str) -> Result<Value, OperationError> {
         let input = json!({ "title_id": title, "release_name": name });
         self.try_call("title_set_pick", input).await
@@ -678,7 +678,7 @@ async fn a_release_naming_no_year_is_placed_only_for_the_film_it_is_picked_for()
     let row = rows.iter().find(|row| row["name"] == YEARLESS).unwrap();
     assert_eq!(row["ruled_out"], "Same name", "listed: {row:#}");
     assert_eq!(row["pickable"], true, "listed: {row:#}");
-    assert_eq!(row["best"], false, "listed: Best Release takes neither");
+    assert_eq!(row["best"], false, "listed: Best takes neither");
 
     let refused = h.pick(&old, NEW).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "the namesake's year");

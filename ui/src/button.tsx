@@ -2,6 +2,7 @@
 import { useState, type ReactNode, type Ref } from "react";
 import { Spinner } from "./common";
 import { Help } from "./help";
+import type { Off } from "./want-actions";
 import { AttentionIcon, CheckIcon, CrossIcon } from "./icons";
 import { CHECKING_LABEL, ATTENTION_LABEL, TEST_FAILED, TEST_PASSED } from "./words";
 
@@ -87,10 +88,11 @@ export function AskingButton(props: Props & { waits: boolean }) {
  * Any action but the page's main one. With `ask`, a spinner covers its word while the answer comes, and a mark stands
  * before it once answered, so in a right-aligned row nothing beside it moves (rule 34).
  */
-export function ButtonSecondary(props: Props & { /** Never rejects; undefined leaves no mark. */ ask?: () => Promise<Asked | undefined>; /** Marked, not yet applied: drawn pressed in the pending tone. */ pending?: boolean }) {
+export function ButtonSecondary(props: Props & { /** Never rejects; undefined leaves no mark. */ ask?: () => Promise<Asked | undefined>; /** Marked, not yet applied: drawn pressed in the pending tone. */ pending?: boolean; /** It cannot act: it stays, faded, and its tooltip says why. */ off?: Off }) {
   const [asking, setAsking] = useState(false);
   const [asked, setAsked] = useState<Asked>();
   const { ask } = props;
+  if (props.off) return <Help {...props.off} about="" head={props.children} label={props.label} off />;
   if (!ask) {
     return (
       <button ref={props.ref} type="button" className={props.pending ? "pending" : undefined} aria-label={props.label} aria-pressed={props.pending} disabled={props.disabled} onClick={props.onClick}>

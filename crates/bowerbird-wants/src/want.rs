@@ -799,7 +799,7 @@ pub enum PickAnswer {
     /// A Tracker lists it and a pick may take it.
     Take,
     /// There is nothing to pick: what the name asks for is not out, or no Tracker lists a
-    /// Release a pick may take. The Want is added on Best Release.
+    /// Release a pick may take. The Want is added on Best.
     BestRelease,
 }
 
@@ -7781,7 +7781,7 @@ pub(crate) struct PartRecord {
         skip_serializing_if = "Option::is_none"
     )]
     pub found_missing_at: Option<i64>,
-    /// A person picked the Release for it (Pick Release): its file is their choice, so no
+    /// A person picked the Release for it (Choose): its file is their choice, so no
     /// better Release replaces it until the person asks again: Search now, another pick, or a Profile change.
     #[serde(default)]
     pub picked: bool,

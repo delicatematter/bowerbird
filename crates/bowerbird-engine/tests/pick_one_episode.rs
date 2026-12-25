@@ -1,4 +1,4 @@
-//! Pick Release on the whole season of a Want for one episode (BEHAVIORS.md 1.13, 4.8).
+//! Choose on the whole season of a Want for one episode (BEHAVIORS.md 1.13, 4.8).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -140,7 +140,7 @@ async fn a_one_episode_wants_season_list_judges_each_row_by_what_it_holds() {
     let pack = row(&rows, PACK);
     assert_eq!(first["per_hour"], "3GB/h", "{rows:#?}");
     assert_eq!(pack["per_hour"], "3GB/h", "{rows:#?}");
-    // Pick Release lists only the pack for a whole season.
+    // Choose lists only the pack for a whole season.
     assert_eq!(pack["pack"], true, "{rows:#?}");
     assert_eq!(first["pack"], false, "{rows:#?}");
 }
@@ -192,7 +192,7 @@ async fn a_pick_answers_the_episodes_it_brings_back() {
 }
 
 /// A Want for two of three episodes whose search finds only a season pack takes nothing (4.4),
-/// and its miss names the cause: the pack holds an episode left out. Pick Release on
+/// and its miss names the cause: the pack holds an episode left out. Choose on
 /// the season then lists the pack as not Best, and pickable (4.8).
 #[tokio::test(start_paused = true)]
 async fn a_pack_holding_a_left_out_episode_is_not_taken_and_stays_pickable() {

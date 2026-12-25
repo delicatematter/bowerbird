@@ -214,7 +214,7 @@ export const HINTS: Record<string, string> = {
   "job.none_fit": "It found Releases, but none fit the Profile.",
   "job.nothing_found": "No Tracker it asked had anything.",
   "search.on_disk": "Files of this film or show that a scan found on disk.",
-  "search.pick_release": "Pick Release works on one season or one episode.",
+  "search.pick_release": "Choose works on one season or one episode.",
   "search.whole_season": "A whole season also gets the episodes added to it later.",
   "tag_rules.order": "From top to bottom, a later one overrides an earlier one.",
   "tag_rules.media_path": "Where new files go.",
@@ -225,6 +225,12 @@ export const HINTS: Record<string, string> = {
   "activity.kept_since": "Activity older than `pruning.keep_activity` is deleted.",
 
   // A Title
+  "season.no_files": "No files",
+  "season.save_first": "Save the change first",
+  "season.shadow": "Not in Shadow",
+  "season.wanted": "Gets missing episodes, and better files for those you have.",
+  "title.locked_search": "Locked: only missing files are searched for",
+  "title.better_downloading": "A better file is downloading",
   "title.locked": "Only missing files are searched for.",
   "title.no_match": "The metadata source has nothing for this name.",
   "title.not_found": "The last scan could not find the file where it was.",

@@ -1,4 +1,4 @@
-// Pick Release's list: what every Tracker has, ranked by score.
+// Choose's list: what every Tracker has, ranked by score.
 import { useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
@@ -38,7 +38,7 @@ const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_ou
 /** Ruled out by the rules, not only no better than the held file, which alone comes with its comparison: the Tuner's line. */
 const isRefused = (release: ListedRelease) => isRuledOut(release) && !release.compared?.length;
 
-/** Why Pick Release lists nothing, in a word or two; null over a list, whose rows say it all. */
+/** Why Choose lists nothing, in a word or two; null over a list, whose rows say it all. */
 export function headWords(list: TitleListReleases): string | null {
   if (list.loaded.status !== "ready" || !list.loaded.value) return null;
   const { out, releases, singles } = list.loaded.value;
