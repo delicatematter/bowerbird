@@ -1,5 +1,5 @@
 // What leaving a field changes on the page waits for the end of the press that left it: a button that moved between
-// press and release would get no click.
+// press and release would get no click. It is made before that press's click, so a Save counts what was typed.
 // node --test runs this file.
 
 export function pressGate() {
@@ -24,13 +24,15 @@ export function pressGate() {
   };
 }
 
-const gate = pressGate();
-export const afterPress = gate.after;
-
-if (typeof window !== "undefined") {
-  window.addEventListener("mousedown", gate.down, true);
-  // The click comes right after the release, in the same task.
-  window.addEventListener("mouseup", () => setTimeout(gate.up), true);
+/** A gate that the presses on `target` open and close. */
+export function pressesOn(target: EventTarget) {
+  const gate = pressGate();
+  target.addEventListener("mousedown", gate.down, true);
+  // At once: a timer would run after the click, and React draws what this changes before it.
+  target.addEventListener("mouseup", gate.up, true);
   // A drag, or a menu the system draws, takes the release for itself.
-  window.addEventListener("mousemove", (event) => event.buttons === 0 && gate.up(), true);
+  target.addEventListener("mousemove", (event) => (event as MouseEvent).buttons === 0 && gate.up(), true);
+  return gate.after;
 }
+
+export const afterPress = typeof window === "undefined" ? pressGate().after : pressesOn(window);

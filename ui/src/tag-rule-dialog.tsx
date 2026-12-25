@@ -24,7 +24,7 @@ const NAME_TAKEN = "Another rule has this name";
 const PAUSE_MS = 400;
 
 type Change = "add" | "remove" | "add_facts";
-const CHANGES: Record<Change, string> = { add: "Add Tags", remove: "Remove Tags", add_facts: "Add a fact as a Tag" };
+const CHANGES: Record<Change, string> = { add: "Add Tags", remove: "Remove Tags", add_facts: "Add fact" };
 
 export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule; /** The other rules' names. */ taken: string[]; onDone: (rule: TagRule) => void; onClose: () => void }) {
   const [edited, setEdited] = useState<TagRule>(rule ?? NEW_RULE);
@@ -106,7 +106,7 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
               ))}
             </select>
             {change === "add_facts" ? (
-              <WordChips values={edited.add_facts ?? []} words={TAG_FACTS} add="Add fact" onChange={(add_facts) => edit({ add_facts })} />
+              <WordChips values={edited.add_facts ?? []} words={TAG_FACTS} add="Fact" onChange={(add_facts) => edit({ add_facts })} />
             ) : (
               <TagChips tags={edited[change] ?? []} onChange={(tags) => edit({ [change]: tags })} />
             )}

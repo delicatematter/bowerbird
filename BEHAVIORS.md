@@ -1694,8 +1694,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   On the pages:
   - The list shows the sets in the order they run, with how many rules each has and the tags they add. There you order the sets, turn each on or off, add one, and import one from a file. That order and that switch save at once, for new films and shows only.
   - A click anywhere on a set's row opens its page. Export and Delete are there. Its rules are ordered, added, edited and deleted there, and nothing is saved before the preview.
-  - While you edit a rule, the dialog names the films and shows its conditions match.
-  - The preview lists what the save changes. Save for all Titles changes them too, and Save for new Titles only leaves them. A switch, off at first, moves the files of the films and shows whose media path changes, and says how many those are. On, it highlights them and brings them to the top of the list.
+  - While you edit a rule, the dialog names the films and shows its conditions match. Enter, or leaving the box, adds the tag or value typed, also when you leave it by pressing Done.
+  - The preview lists what the save changes. Its one Tags column crosses out each tag that goes and marks each one that comes. Save for all Titles changes them too, and Save for new Titles only leaves them. A switch, off at first, moves the files of the films and shows whose media path changes, and says how many those are. On, it highlights them and brings them to the top of the list.
   - While films and shows keep tags from older rules, the list says how many, with the same preview.
   - On the page of a film or show, Why shows which rule set and rule gave or removed each tag, or that a person did.
 

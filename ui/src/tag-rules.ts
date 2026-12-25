@@ -1,6 +1,7 @@
 // Tag rules as their pages edit, order and preview them (BEHAVIORS 5.50).
 // node --test runs this file, and node needs the extension on a runtime import.
 import { same } from "./draft.ts";
+import { hasTag } from "./placement-rules.ts";
 import { countOf, typedName } from "./words.ts";
 
 export type TagCondition = { fact: string; test: string; values: string[] };
@@ -252,9 +253,9 @@ export const moveLabel = (n: number) => `Move ${countOf(n, "Title")}`;
 
 /** A Title's Tags before and after, those that go or come first. */
 export function tagsMarked({ before, after }: { before: string[]; after: string[] }) {
-  const removed = before.filter((tag) => !after.includes(tag));
-  const added = after.filter((tag) => !before.includes(tag));
-  const kept = before.filter((tag) => after.includes(tag));
+  const removed = before.filter((tag) => !hasTag(after, tag));
+  const added = after.filter((tag) => !hasTag(before, tag));
+  const kept = before.filter((tag) => hasTag(after, tag));
   return { removed, added, kept };
 }
 

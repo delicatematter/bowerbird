@@ -2,6 +2,7 @@
 import { hasTag } from "./placement-rules.ts";
 import { asks } from "./scope-adding.ts";
 import { STATES } from "./states.ts";
+import { tagsMarked } from "./tag-rules.ts";
 import type { SaveLooks, SavePart, Title, TitleReadOutput, TitleMetadata, TitleMoveOutput, TitleUpdateInput, TitleUpdateOutput, TitleSeason } from "./types.ts";
 import { barredBy, CANNOT_SEARCH, countOf, dotJoined, isShow, LOCKED_WORDS, nameAndYear, NOT_SET, NOTHING_MORE_WANTED, NOTHING_WANTED, seasonLabel, soughtWords } from "./words.ts";
 
@@ -263,7 +264,7 @@ export function editName(edits: TitleEdits, key: EditKey): string {
 
 // ---- Preview: only what Save will do, by `title_update`'s plan.
 
-export type SettingChange = { name: string; now: string; after: string };
+export type SettingChange = { name: string } & ({ now: string; after: string } | { tags: ReturnType<typeof tagsMarked> });
 
 /** A film's one file whole, else the Title's folder; empty with no file. */
 export const movedAs = (plan: Pick<TitleMoveOutput, "files" | "folder">, show: boolean): string => (!show && plan.files.length === 1 ? plan.files[0].path : (plan.folder ?? ""));
@@ -284,14 +285,6 @@ export function searchLine({ search, title }: Pick<TitleUpdateOutput, "search"> 
 
 const onOff = (on: boolean) => (on ? "On" : "Off");
 
-const named = (word: string, tags: string[]) => tags.length > 0 && `${word} ${tags.join(", ")}`;
-
-/** "Has crime" to "No crime, has dark-comedy": only the Tags that change. */
-const tagsSaid = (has: string[], no: string[]) => {
-  const said = [named("no", no), named("has", has)].filter(Boolean).join(", ");
-  return said.charAt(0).toUpperCase() + said.slice(1);
-};
-
 /** What the season's own line promises beyond its After: a picked Release stands under Downloads, and Not wanted is the After. */
 function seasonPromise(group: TitleSeason, edit: SeasonEdit, looks: SaveLooks | null, locked: boolean): string | undefined {
   return edit.release || (edit.wanted === false && !edit.delete && group.parts_available === 0) ? undefined : seasonNote(group, edit, true, looks, locked);
@@ -309,9 +302,8 @@ export function settingsOf(got: Got, edits: TitleEdits, { title: saved, looks }:
   if (edits.match) row("Match", nameAndYear(title.name, title.year), nameAndYear(edits.match.name, edits.match.year));
   if (edits.profile !== undefined) row("Profile", profileSaid(title.profile_id), profileSaid(edits.profile));
   if (edits.wanted !== undefined) row("Wanted", onOff(!edits.wanted), onOff(edits.wanted));
-  const added = saved.tags.filter((tag) => !hasTag(title.tags, tag)).sort();
-  const removed = title.tags.filter((tag) => !hasTag(saved.tags, tag)).sort();
-  if (added.length + removed.length > 0) row("Tags", removed.length > 0 ? tagsSaid(removed, []) : tagsSaid([], added), tagsSaid(added, removed));
+  const tags = tagsMarked({ before: title.tags, after: saved.tags });
+  if (tags.added.length + tags.removed.length > 0) rows.push({ name: "Tags", tags });
   if (edits.move) row("Media path", edits.move.from, edits.move.to);
   for (const group of [...got.seasons].sort((a, b) => (b.season ?? 0) - (a.season ?? 0))) {
     const edit = group.season === null ? undefined : edits.seasons?.[group.season];

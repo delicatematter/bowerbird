@@ -6,6 +6,7 @@ import { HitAndRuns } from "./hit-and-runs";
 import { Modal } from "./modal";
 import { Progress } from "./progress";
 import { TableRow } from "./table-row";
+import { TagLine } from "./tag-preview";
 import { searchLine, type SettingChange } from "./title-draft";
 import type { TitleUpdateOutput } from "./types";
 import { DOWNLOAD_LINE, OTHER_DISK, PREVIEW_WORDS, SAME_DISK, countOf, sizeLabel } from "./words";
@@ -146,16 +147,22 @@ function Settings({ rows }: { rows: SettingChange[] }) {
       <thead>
         <TableRow rowStyle="head">
           <th>Setting</th>
-          <th>Now</th>
-          <th>After</th>
+          <th>Value</th>
         </TableRow>
       </thead>
       <tbody>
-        {rows.map(({ name, now, after }) => (
-          <TableRow rowStyle="plain" key={name}>
-            <td>{name}</td>
-            <td>{now}</td>
-            <td>{after}</td>
+        {rows.map((row) => (
+          <TableRow rowStyle="plain" key={row.name}>
+            <td>{row.name}</td>
+            <td>
+              {"tags" in row ? (
+                <TagLine {...row.tags} />
+              ) : (
+                <span className="tone-pending">
+                  <s>{row.now}</s> {row.after}
+                </span>
+              )}
+            </td>
           </TableRow>
         ))}
       </tbody>
