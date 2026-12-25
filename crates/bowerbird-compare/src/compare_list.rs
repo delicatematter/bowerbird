@@ -2,7 +2,7 @@
 //! per film or episode, joined by the ids both sides hold.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::import::ImportSource;
@@ -612,6 +612,16 @@ impl Key {
         }
     }
 
+    /// Its Part of the Title, when that lists it.
+    fn part_in<'a>(&self, parts: &'a Parts, title_id: &TitleId) -> Option<&'a Wanted> {
+        let episode = match *self {
+            Self::Film(_) => None,
+            Self::Episode { season, number, .. } => Some((season, number)),
+            Self::Part(_) => return None,
+        };
+        parts.get(&(title_id.clone(), episode))
+    }
+
     fn ids(&self) -> Option<ComparedPart> {
         match *self {
             Self::Film(tmdb_id) => Some(ComparedPart::Film { tmdb_id }),
@@ -1004,6 +1014,7 @@ fn compare(
         entry.bowerbird.sort_by_key(|(at, _)| *at);
         entry.theirs.sort_by_key(|(at, _)| *at);
     }
+    leave_out_unsearched(connection, &mut joined)?;
     let missed: Vec<(&Key, &Joined)> = (joined.iter())
         .filter(|(_, entry)| entry.choices().next().is_none() && entry.grabs().next().is_some())
         .collect();
@@ -1521,6 +1532,28 @@ fn titles<'a>(
     Ok(titles)
 }
 
+/// Takes out each key they grabbed whose own first search has not run yet: Bowerbird had no
+/// chance at it. The row comes once that search has run.
+fn leave_out_unsearched(
+    connection: &Connection,
+    joined: &mut BTreeMap<Key, Joined>,
+) -> Result<(), StoreError> {
+    let title_ids: BTreeSet<&TitleId> = (joined.values())
+        .filter(|entry| entry.grabs().next().is_some())
+        .filter_map(|entry| entry.title.as_ref().map(|title| &title.id))
+        .collect();
+    let waiting = bowerbird_engine::first_searches(connection, &title_ids)?;
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let parts = parts(connection, &serde_json::to_string(&title_ids)?)?;
+    joined.retain(|key, entry| {
+        let part = (entry.title.as_ref()).and_then(|title| key.part_in(&parts, &title.id));
+        entry.grabs().next().is_none() || part.is_none_or(|part| !waiting.contains(&part.part_id))
+    });
+    Ok(())
+}
+
 /// Parts by Title and episode; a film's has no episode.
 type Parts = HashMap<(TitleId, Option<(u32, u32)>), Wanted>;
 
@@ -1614,13 +1647,7 @@ fn why_nothing(
             known(key, BowerbirdNothing::NotWanted);
             continue;
         };
-        let part = match key {
-            Key::Film(_) => parts.get(&(title.id.clone(), None)),
-            Key::Episode { season, number, .. } => {
-                parts.get(&(title.id.clone(), Some((*season, *number))))
-            }
-            Key::Part(_) => None,
-        };
+        let part = key.part_in(&parts, &title.id);
         // A cancel leaves held Parts `available`, so the Scope says it, not the Part.
         let cause = match wants.get(&title.id) {
             None | Some(WantRead::Canceled) => Some(BowerbirdNothing::NotWanted),

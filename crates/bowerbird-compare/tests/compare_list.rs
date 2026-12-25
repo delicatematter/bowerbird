@@ -2915,6 +2915,87 @@ async fn only_grabs_from_when_their_app_is_compared_are_rows() {
     );
 }
 
+/// A grab is no row while the first search of its own film or episode waits or runs, and is one
+/// once that ended. One with no such search is a row at once: an episode beside those searched
+/// for, or a film searched before that a new Tracker is asked for.
+#[tokio::test]
+async fn a_grab_is_a_row_once_its_own_first_search_has_run() {
+    let world = World::new(true).await;
+    let (film_waiting, film_part) = world.film("Long Tide", 1).await;
+    let (searched, searched_part) = world.film("Copper Fields", 2).await;
+    let (show, parts) = world.show("Quiet Harbor", 70, 2).await;
+    world.grab(1.0, film(1), "Long.Tide.2024.1080p-GRP").await;
+    world
+        .grab(2.0, film(2), "Copper.Fields.2024.1080p-GRP")
+        .await;
+    for (hours, number) in [(3.0, 1), (4.0, 2)] {
+        let release = format!("Quiet.Harbor.S02E0{number}.1080p-GRP");
+        world.grab(hours, episode(70, number), &release).await;
+    }
+    let ids = searched.ids.clone();
+    let (title_id, part_id) = (searched.id.clone(), searched_part.id.clone());
+    world
+        .with(move |c| {
+            let body = json!({
+                "part_ids": [part_id], "ids": ids, "answered": ["tracker"], "releases": [],
+            });
+            c.execute(
+                "INSERT INTO last_search_result (title_id, asked_for, searched_at, body)
+                 VALUES (?1, ?2, 1, ?3)",
+                (&title_id, &part_id, body.to_string()),
+            )
+            .unwrap();
+        })
+        .await;
+    let tasks = [
+        ("task_0VdydslcM5axCbP2E", &film_waiting, &film_part),
+        ("task_0VdydslcM5axCbP2F", &searched, &searched_part),
+        ("task_0VdydslcM5axCbP2G", &show, &parts[0]),
+    ];
+    for (id, title, part) in tasks {
+        let body = json!({
+            "id": id, "state": "queued", "by": "bowerbird", "queued_at": "2026-12-16T14:49:28Z",
+            "change": {"kind": "title.search_missing", "title_id": title.id},
+            "owed": [{"part_ids": [part.id], "trackers": ["tracker"], "since": 2}],
+        });
+        world
+            .with(move |c| {
+                c.execute(
+                    "INSERT INTO task (id, run, body) VALUES (?1, 'run', ?2)",
+                    (id, body.to_string()),
+                )
+                .unwrap();
+            })
+            .await;
+    }
+
+    // Each state of the Tasks, and the hours ago of the grabs then listed.
+    for (state, rows) in [
+        ("queued", vec![2.0, 4.0]),
+        ("running", vec![2.0, 4.0]),
+        ("done", vec![1.0, 2.0, 3.0, 4.0]),
+    ] {
+        world
+            .with(move |c| {
+                c.execute(
+                    "UPDATE task SET body = json_set(body, '$.state', ?1)",
+                    [state],
+                )
+                .unwrap();
+            })
+            .await;
+        let list = world.list(json!({})).await;
+        let listed: Vec<&str> = (list["items"].as_array().unwrap().iter())
+            .map(|row| row["theirs"]["lines"][0]["at"].as_str().unwrap())
+            .collect();
+        let expected: Vec<String> = (rows.iter())
+            .map(|hours| date::timestamp(world.ago(*hours)))
+            .collect();
+        assert_eq!(listed, expected, "{state}: {list}");
+        assert_eq!(list["counts"]["differed"], rows.len(), "{state}");
+    }
+}
+
 /// Bowerbird took in a film they do not monitor with the file they had just grabbed. It never
 /// turned that Release away. A film it holds another file of reads as before.
 #[tokio::test]
