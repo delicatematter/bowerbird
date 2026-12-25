@@ -41,7 +41,7 @@ jobs:
       packages: read # the CI image
       pull-requests: read # leak-check.sh
     container: &ci
-      image: ghcr.io/delicatematter/bowerbird-ci:70db3173847fa247@sha256:005700cfa021af985576014212e9fcdf4e5394dd81a09ef2ed86a8eee7311981
+      image: ghcr.io/delicatematter/bowerbird-ci:8962428feb747542@sha256:bc433257d4f312bff88241133a2e3adfe26b5a5af1e05b8c548f73593cc288fc
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -189,7 +189,7 @@ jobs:
     runs-on: catflap-linux
     timeout-minutes: 45
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:70db3173847fa247@sha256:005700cfa021af985576014212e9fcdf4e5394dd81a09ef2ed86a8eee7311981
+      image: ghcr.io/delicatematter/bowerbird-ci:8962428feb747542@sha256:bc433257d4f312bff88241133a2e3adfe26b5a5af1e05b8c548f73593cc288fc
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
