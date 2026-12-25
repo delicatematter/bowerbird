@@ -1,9 +1,9 @@
-// The Task queue: its progress under the top menu, drawn only while a Task runs or may start now,
-// and its list, which opens over the page from there and is a tab of Activity at any time.
+// The Tasks in progress, under the top menu while one runs, with a list that opens over the page;
+// and the whole Task queue, a tab of Activity at any time.
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ColumnTable, type Columns } from "./columns";
-import { Bar, Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, Waiting, When } from "./common";
+import { Bar, Empty, ErrorBox, Loading, toOperationError, useLoad, Waiting, When } from "./common";
 import { Help } from "./help";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import { type LiveMessage, useNow } from "./live";
@@ -47,8 +47,6 @@ export function TaskBar() {
   const { running, progress } = run.value;
   if (!progress) return null;
   const { ended, total } = progress;
-  // With nothing running, the queue may only wait for its Trackers.
-  const next = running.length === 0 ? run.value.items[0] : undefined;
   return (
     <div className="task-bar">
       <div ref={bar} className="task-box">
@@ -58,7 +56,6 @@ export function TaskBar() {
             {ended} / {total}
           </span>
           <span className="task-names">
-            {next?.waits && <Joined parts={[nameOf(next), <Waiting until={next.waits.until} />]} />}
             {running.map((task) => (
               <span key={task.id}>{[nameOf(task), task.searching && SEARCHING].filter(Boolean).join(" · ")}</span>
             ))}
@@ -73,18 +70,19 @@ export function TaskBar() {
 
 const PAGE = 200;
 
-const useTasks = () =>
+/** `inProgress`: only what the bar counts. */
+const useTasks = (inProgress: boolean) =>
   usePagedList<Task, TaskListOutput>({
-    key: "task_list",
+    key: inProgress ? "task_list:in_progress" : "task_list",
     page: PAGE,
-    read: (offset, limit) => call<TaskListOutput>("task_list", { offset, limit }),
+    read: (offset, limit) => call<TaskListOutput>("task_list", { offset, limit, in_progress: inProgress }),
     rereadOn: tasksChanged,
     idOf: (task) => task.id,
   });
 
 function TaskMenu() {
   const box = useRef<HTMLDivElement>(null);
-  const list = useTasks();
+  const list = useTasks(true);
   if (!list.items) return null;
   return (
     <div ref={box} className="task-scroll">
@@ -94,9 +92,9 @@ function TaskMenu() {
   );
 }
 
-/** Activity's Tasks tab: the same list, there also while every Task waits for its time. */
+/** Activity's Tasks tab: every Task, those that wait included. */
 export function Tasks() {
-  const list = useTasks();
+  const list = useTasks(false);
   if (!list.items) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
   return (
     <>

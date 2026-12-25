@@ -15,8 +15,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::plugin::{Container, ContainerReader, ReadFailure};
-use bowerbird_core::{Limit, Offset};
-use bowerbird_engine::{OWN, TaskState};
+use bowerbird_engine::{OWN, TaskListInput, TaskState};
 use bowerbird_library::LibraryScanInput;
 use common::{Rig, World};
 use serde_json::json;
@@ -70,9 +69,7 @@ async fn a_scan_that_reads_nothing_for_10_minutes_quits() {
         () = beside => {}
     }
 
-    let listed = rig
-        .engine
-        .list_tasks(Offset::default(), Limit::default(), false);
+    let listed = rig.engine.list_tasks(TaskListInput::default());
     let task = listed.await.unwrap().page.items.pop().unwrap();
     assert_eq!(
         (task.state, task.reason.as_deref()),

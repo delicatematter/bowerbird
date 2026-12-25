@@ -1614,7 +1614,6 @@ pub(crate) mod testing {
 )]
 mod tests {
     use bowerbird_core::store::Store;
-    use bowerbird_core::{Limit, Offset};
 
     use super::testing::{FILM, FOLDER, Held, held};
     use super::*;
@@ -1674,7 +1673,7 @@ mod tests {
             self.engine.requeue_cut_short_tasks().await;
             self.engine.run_tasks().await;
             let listed = (self.engine)
-                .list_tasks(Offset::default(), Limit::default(), false)
+                .list_tasks(crate::TaskListInput::default())
                 .await
                 .unwrap();
             let title = self.title_id.clone();

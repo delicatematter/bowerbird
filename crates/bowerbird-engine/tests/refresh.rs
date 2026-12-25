@@ -14,10 +14,9 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata, TitleQuery};
 
 use bowerbird_core::{
-    ErrorKind, ExternalIds, Kind, Limit, Offset, OperationError, PartState, Registry, Scope,
-    WantState,
+    ErrorKind, ExternalIds, Kind, OperationError, PartState, Registry, Scope, WantState,
 };
-use bowerbird_engine::{Engine, TaskState};
+use bowerbird_engine::{Engine, TaskListInput, TaskState};
 use bowerbird_wants::want;
 use common::{ChangingSource, DAY, Rig, WEEK, World, call, now, show};
 use futures::FutureExt as _;
@@ -156,7 +155,7 @@ impl MetadataSource for Gated {
 
 /// The engine's Tasks, each with its state, kind, Title name and reason.
 async fn tasks(engine: &Engine) -> Vec<(TaskState, String, String, Option<String>)> {
-    let listed = engine.list_tasks(Offset::default(), Limit::default(), false);
+    let listed = engine.list_tasks(TaskListInput::default());
     (listed.await.unwrap().page.items.into_iter())
         .map(|task| (task.state, task.change.kind, task.name, task.reason))
         .collect()

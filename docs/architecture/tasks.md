@@ -26,7 +26,7 @@ A minute spent waiting for a Tracker's turn does not count toward the hour.
 ## The queue
 
 ### Tasks are their own stored queue, not Jobs
-**Chose:** a list of changes becomes Tasks in table `task`. One worker runs them in order, each through its single-title operation, so each is refused and behaves in Shadow as that operation does. A run is the Tasks queued while any was waiting. The top menu's bar counts one run without what is put off (`TaskListOutput::progress`), and `Nudge::Task` tells open pages that a Task moved. At start, a running Task is queued again, so every kind's run must be safe to repeat. The searches a new Profile starts stay Jobs, and its Task waits for them.
+**Chose:** a list of changes becomes Tasks in table `task`. One worker runs them in order, each through its single-title operation, so each is refused and behaves in Shadow as that operation does. A run is the Tasks queued while any was waiting. The top menu's bar and its list show only the running Tasks of one run and those just ended (`TaskListOutput::progress`, `TaskListInput::in_progress`), and `Nudge::Task` tells open pages that a Task moved. At start, a running Task is queued again, so every kind's run must be safe to repeat. The searches a new Profile starts stay Jobs, and its Task waits for them.
 **Over:** Tasks as a Job Stage; a queue only in memory.
 **Because:** a Job has no waiting state and no order: the worker advances every running Job each round. A Profile change or a removal as a Job would show on every page that reads Jobs. Search Jobs are already the stored, paced queue for searches, so searches as Tasks would be a second one.
 
