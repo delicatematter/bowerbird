@@ -478,7 +478,7 @@ function SearchForTags({ tags, known, disabled, onChange }: { tags: string[]; kn
   );
 }
 
-/** A list of placement rules, edited as a Media path's are. */
+/** A list of placement rules. */
 function RuleRows({ field, access, tags, empty }: { field: Field; access: Access; tags: string[]; empty?: string }) {
   const read = access.read(field.key);
   const rulesOf = (value: unknown) => (Array.isArray(value) ? (value as PlacementRule[]) : []);

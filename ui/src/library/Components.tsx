@@ -7,7 +7,7 @@ import { AskedMark, ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } f
 import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
-import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
+import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill } from "../common";
 import { FieldError, UnitInput } from "../fields";
 import { BrowseFolder } from "../folder-pick";
 import { FormHold, SubmitButton } from "../form-hold";
@@ -40,7 +40,7 @@ import { MoveArrows } from "../move-arrows";
 import { RangeScale, RangeTrack, SizeFor } from "../range-track";
 import type { RowStyle } from "../row-styles";
 import { TableRow } from "../table-row";
-import { GB as GB_UNIT, HOURS } from "../units";
+import { GB as GB_UNIT } from "../units";
 import { CLIENT_STATE_WORDS, STEP_MARK_WORDS, REQUIRED, choiceWords, sizeLabel } from "../words";
 import { THEME_NAMES, lastPainted, paint } from "../theme";
 import { Part, Section } from "./part";
@@ -61,7 +61,7 @@ const TABLE_ROWS: { name: string; look: RowStyle; seeders: number; bytes: number
   { name: "Salt Meridian", look: "off", seeders: 1, bytes: 5e9 },
 ];
 
-const TONES = ["primary", "info", "accent", "attention", "error", "success", "result", "pending", "bad"] as const;
+const TONES = ["primary", "info", "attention", "error", "success", "pending", "bad"] as const;
 
 const SAVE_STATES: [string, Saving["now"]][] = [
   ["at rest", undefined],
@@ -259,7 +259,6 @@ export function Components() {
         <Part name="UnitInput" from="fields.tsx">
           <div className="part-line">
             <UnitInput label="Size" stored="8GB" unit={GB_UNIT} onChange={() => {}} />
-            <UnitInput label="Wait" stored="2d" unit={HOURS} onChange={() => {}} />
           </div>
         </Part>
         <Part name="EditableTitle" from="editable-title.tsx">
@@ -290,7 +289,7 @@ export function Components() {
         </Part>
       </Section>
 
-      <Section title="Words and Tags">
+      <Section title="Words">
         <Part name="StatePill" from="common.tsx">
           <div className="part-line">
             {(Object.keys(STATES) as State[]).map((state) => (
@@ -303,9 +302,6 @@ export function Components() {
             <KindTag kind="film" />
             <KindTag kind="show" />
           </div>
-        </Part>
-        <Part name="Tags" from="common.tsx">
-          <Tags tags={["2010s", "standup", "kids"]} onRemove={() => undefined} />
         </Part>
         <Part name=".differs" from="style.css">
           <span className="differs">2160p</span>

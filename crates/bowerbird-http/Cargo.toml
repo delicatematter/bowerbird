@@ -26,7 +26,6 @@ webpki-root-certs.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
-axum.workspace = true
 flate2.workspace = true
 tokio = { workspace = true, features = ["test-util", "io-util"] }
 

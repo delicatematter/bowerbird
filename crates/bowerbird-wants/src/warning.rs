@@ -46,7 +46,7 @@ pub enum Subject {
     Indexer(IndexerId),
     /// A `client_unavailable`'s: there is one download client.
     DownloadClient,
-    /// A `no_media_path`'s: the Library's placement rules; its `reason` is `films` or `shows`.
+    /// A `no_media_path`'s: what the Library's Media paths take; its `reason` is `films` or `shows`.
     /// A `metadata_expired`'s or `not_imported`'s: the Library's, no `reason`.
     Library,
     /// A `history_unreadable`'s: its `reason` is `sonarr` or `radarr`.

@@ -67,6 +67,8 @@ mod state_lock;
 mod system;
 #[cfg(test)]
 mod test_router;
+#[cfg(test)]
+mod testing;
 mod tracker_rename;
 mod tuning_save;
 #[cfg(test)]
@@ -212,7 +214,7 @@ fn app(
         bowerbird_core::Library::ID,
         bowerbird_library::old_library::rewrite,
     )? {
-        tracing::info!("library.yaml: holds and default_media_path rewritten as placement rules");
+        tracing::info!("library.yaml: holds and default_media_path rewritten as an ordered list");
     }
     let profiles = bowerbird_settings::config::rewrite_each_before_load::<bowerbird_core::Profile>(
         &config_dir,

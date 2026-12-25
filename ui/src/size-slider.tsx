@@ -1,11 +1,10 @@
 // A file's size against its Profile's target and allowed range (docs/components.md, Size slider).
 import { type CSSProperties, Fragment, type ReactNode } from "react";
 import { useChoices } from "./common";
+import { across } from "./range-track";
 import { against, averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt, type Sizes } from "./size-scale";
 import type { ProfileSummary, TitleReadOutput } from "./types";
 import { isShow, sizeHeading, sizeLabel, sizeSpan, spanMinutes } from "./words";
-
-const across = ({ from, to }: { from: number; to: number }) => ({ left: `${from}%`, width: `${to - from}%` });
 
 /** `scale` is where the track ends, in bytes (`scaleTo`); `label` stands over the dot. */
 export function SizeSlider(props: { sizes: Sizes; scale: number; held?: number; label?: string }) {

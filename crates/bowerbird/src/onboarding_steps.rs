@@ -3,19 +3,11 @@
 
 use std::path::Path;
 
+use bowerbird_core::Registry;
 use bowerbird_core::date;
-use bowerbird_core::{CallContext, Caller, Registry};
 use serde_json::{Value, json};
 
-async fn call(registry: &Registry, name: &str, input: Value) -> Value {
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    match registry.call(context, name, input).await {
-        Ok(output) => output,
-        Err(error) => panic!("{name}: {error:?}"),
-    }
-}
+use crate::testing::call_on as call;
 
 fn touch(media_path: &Path, path: &str) {
     let path = media_path.join(path);

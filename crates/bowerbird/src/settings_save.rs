@@ -13,6 +13,8 @@ use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
+use crate::testing::call;
+
 fn start(dir: &Path) -> crate::App {
     crate::app_in(dir)
 }
@@ -23,16 +25,6 @@ fn form_tracker() -> (Value, Value) {
     let indexer = json!({"kind": "tracker", "id": "ok", "item": {"name": "Site", "adapter": "example-form", "url": "http://127.0.0.1:1/", "username": access["username"], "password": access["password"]}});
     let secrets = json!({"tracker.ok.username": "x", "tracker.ok.password": "x"});
     (indexer, secrets)
-}
-
-async fn call(app: &crate::App, name: &str, input: Value) -> Value {
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    app.registry
-        .call(context, name, input)
-        .await
-        .expect("operation answers")
 }
 
 #[tokio::test]

@@ -31,16 +31,15 @@ export function ListHead(props: { title: ReactNode; add?: ReactNode }) {
 export function SettingsGroup({
   title,
   add,
-  className,
   children,
   ...box
-}: { title: ReactNode; add?: ReactNode; className?: string; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+}: { title: ReactNode; add?: ReactNode; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
   const rows = useRef<HTMLDivElement>(null);
   useKeyColumn(rows);
   return (
     <>
       {(title || add) && <ListHead title={title} add={add} />}
-      <div ref={rows} className={className ? `panel settings-form ${className}` : "panel settings-form"} {...box}>
+      <div ref={rows} className="panel settings-form" {...box}>
         {children}
       </div>
     </>

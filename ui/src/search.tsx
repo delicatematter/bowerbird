@@ -504,8 +504,6 @@ export function AddDialog(props: {
   scope?: Scope;
   /** Opened from a Title already in the Library: its own Profile, which `title_create` would otherwise replace. */
   profileId?: string;
-  /** The Title holds files, so a pick of another Profile replaces `profileId` (BEHAVIORS 1.4). */
-  holdsFiles?: boolean;
   onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: TagEdits, releaseName?: string) => Promise<boolean>;
   onClose: () => void;
   adding: boolean;
@@ -557,7 +555,7 @@ export function AddDialog(props: {
   const pickable = offered !== undefined && !offered.fixed && offered.offers.length > 1;
   const filmMinutes = show ? undefined : looked?.title.parts[0]?.running_minutes;
   const keptFiles = looked?.known?.kept ?? 0;
-  // Sent only when it differs from metadata_lookup's choice: left alone, the placement rules choose the Media path.
+  // Sent only when it differs from metadata_lookup's choice: left alone, its Kind and Tags choose the Media path.
   const picked = media_path ?? offered?.preselected;
   const mediaPathId = picked !== choice?.media_path_id ? picked : undefined;
   const unwritable = !!offered && offered.preselected === undefined;
@@ -587,7 +585,6 @@ export function AddDialog(props: {
   const future = scope.future && offersNewEpisodes(looked?.title.status);
   // The summary then reads Nothing, which is the reason.
   const none = summary && wanted.length === 0 && !future;
-  const setsProfile = !!props.holdsFiles && chosen !== undefined && chosen !== props.profileId;
   const waits = none ? "Nothing" : pickWaits(releaseChoice, pickAt, wanted.length, list.listed, releaseName);
   const ready = !!chosen && lookup.status !== "loading" && placing.status !== "loading" && !adding && !unwritable && !noMediaPath && waits === null;
   const nothing = notOut ? STATES.unreleased.word : asked === "pick" ? headWords(list) : null;
@@ -648,7 +645,6 @@ export function AddDialog(props: {
               value={chosen}
               onChange={setProfile}
               minutes={filmMinutes}
-              beside={setsProfile && <span className="pill">Sets Profile</span>}
             />
           )}
         </dd>

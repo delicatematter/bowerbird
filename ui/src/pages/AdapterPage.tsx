@@ -10,6 +10,7 @@ import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
 import { FormPage, Refusals } from "../form";
 import { HintScope } from "../help";
+import { configApplied } from "../live";
 import { ListHead, SettingsGroup } from "../page-head";
 import { isSet } from "../rate-limit";
 import { RateLimitRows } from "../rate-limit-rows";
@@ -192,8 +193,6 @@ function AdapterForm({ id }: { id: string }) {
     </FormPage>
   );
 }
-
-const configApplied = (change: { kind: string; event?: { name: string } }) => change.kind === "event" && change.event?.name === "config_applied";
 
 /** Rhai in a monospace textarea; the gutter numbers each line and marks those a problem names. */
 function SourceEditor(props: { text: string; refused?: string; problems: CheckResult; changed: boolean; onChange: (text: string) => void }) {

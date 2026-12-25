@@ -39,13 +39,12 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Tests:**
   - `an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it`
   - `a_media_path_reached_through_a_symlink_is_upgraded_in_place`
-  - `a_file_symlinked_into_the_media_path_is_left_beside_the_new_one`
+  - `a_file_symlinked_into_the_media_path_is_never_deleted`
   - `a_folder_renamed_since_the_scan_loses_nothing`
   - `a_name_differing_only_by_case_keeps_the_new_file`
-  - `a_video_dropped_beside_a_held_film_survives_its_upgrade`
+  - `a_video_dropped_beside_a_held_file_survives_its_upgrade`
   - `a_second_copy_a_person_names_is_listed_and_survives_the_upgrade`
   - `a_second_copy_recorded_by_an_older_build_is_never_deleted_by_an_upgrade`
-  - `a_video_dropped_beside_a_held_episode_survives_its_upgrade`
   - `old_pieces_put_back_beside_new_pieces_survive_an_upgrade`
   - `flow.rs`: `an_upgrade_beside_a_second_film_leaves_it_and_warns`
 
@@ -65,15 +64,14 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Held by:** the Guard, as `overwrite` above. Then `replace` checks the inode and folder again and renames the whole new file over it.
 - **Tests:**
   - `placer`: `a_failed_upgrade_under_the_same_name_keeps_the_held_file`
-  - `an_upgrade_under_the_same_name_replaces_the_old_file`
-  - `an_upgrade_under_the_same_name_whose_rename_fails_keeps_the_old_file`
+  - `an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_keeps_it`
   - `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`
 
 **Replace a film's pieces under their names:** `Engine::replace_pieces` → `guard::replace_all`
 - **Starts from:** Place of a Job whose new pieces take the old pieces' names.
 - **Can touch:** those pieces.
 - **Held by:** each new piece waits under its placing name until every piece is placed. Then the Media path is checked loaded once more, and every old piece as `replace` does, before any is renamed over.
-- **Tests:** `pieces.rs`: `an_upgrade_in_pieces_under_the_same_names_replaces_both`, `a_piece_that_fails_to_place_leaves_every_old_piece`, `a_piece_changed_since_the_check_leaves_every_old_piece`
+- **Tests:** `pieces.rs`: `an_upgrade_in_pieces_under_the_same_names_replaces_both_or_neither`
 
 ### Removing what a person asks to remove
 
@@ -86,19 +84,19 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - then the Guard: a refused file stays on disk and is named in `kept`, in the plan too, and the Title is removed all the same;
   - an apply carrying its plan's `deletes_files` refuses, removing nothing, when deleting changed since.
 - **Tests:**
-  - `removing_a_title_deletes_its_videos_and_nothing_else`
+  - `removing_a_title_deletes_only_its_videos_and_only_when_set_to`
   - `an_apply_refuses_when_deleting_changed_since_its_plan`
   - `a_file_known_under_two_titles_is_never_deleted`
-  - `removing_a_title_deletes_nothing_in_a_media_path_that_now_overlaps_an_own_folder`
-  - `removing_a_title_follows_no_symlink_out_of_the_media_path`
+  - `nothing_changes_in_a_media_path_that_now_overlaps_an_own_folder`
+  - `nothing_outside_the_media_path_is_written_or_deleted`
   - `an_absent_media_path_takes_no_removal_that_deletes`
-  - `shadow_read_only.rs`: `in_shadow_a_removal_that_deletes_files_is_refused`
+  - `shadow_read_only.rs`: `in_shadow_only_a_removal_that_deletes_files_is_refused`
 
 **Delete a season not wanted:** `Engine::save_title` → `clear_files` → `guard::clear`, `guard::delete`
 - **Starts from:** `title_update` naming the season.
 - **Can touch:** the live media files of its episodes, except one that also holds an episode of a season that stays.
 - **Held by:** refused in Shadow, for a season still wanted, and while a Media path of its files is not loaded, its plan too. Then the Guard: a refused file stays on disk and is named in `kept`.
-- **Tests:** `title_update.rs`: `deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares`, `a_season_still_wanted_is_not_deleted`, `in_shadow_a_save_refuses_a_move_and_a_deletion`
+- **Tests:** `title_update.rs`: `deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares`, `a_refused_save_changes_nothing`, `in_shadow_a_save_refuses_a_move_and_a_deletion`
 
 **Keep this on a duplicate:** `Engine::keep_file` → `doctor::keep` → `guard::clear` for a held file, `guard::clear_unrecorded` for a second video; `guard::delete` after the commit
 - **Starts from:** a `file.keep` Task. With `storage.delete_files_of_removed_titles` off, the dropped file stays and its path is ignored.
@@ -109,7 +107,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - every dropped held file must be at the kept file's film or episode, of its Title or a known duplicate Title;
   - a second video must be listed beside it, and is deleted only while no live row holds that file;
   - a refused file refuses the whole keep, changing nothing.
-- **Tests:** `library_doctor.rs`: `keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other`, `keeping_one_side_of_a_not_merged_pair_removes_the_other`, `a_keep_that_could_lose_the_film_is_refused_and_changes_nothing`
+- **Tests:** `library_doctor.rs`: `keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other`, `a_not_merged_pair_reads_duplicate_until_one_side_is_kept`, `a_keep_that_could_lose_the_film_is_refused_and_changes_nothing`
 
 ### Downloads and unpacking
 
@@ -117,13 +115,13 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Starts from:** a cancel, a refused Release (a stalled or failed Download too), or a placed one that its Tracker's `seeding` removes.
 - **Can touch:** the Download's files, wherever the client saved them.
 - **Held by:** Fetch claims only Downloads in Bowerbird's category. It asks for `Delete` only when `guard::keep_files` passes, else for `Keep`, and the step says why. The client's file names may not hold `..` or be absolute. Process places nothing from a Download inside a Media path.
-- **Tests:** `a_download_saved_inside_the_library_is_neither_placed_nor_deleted`, `a_download_whose_files_bowerbird_cannot_see_keeps_them`; unit tests of `guard` and `qbittorrent`
+- **Tests:** `a_download_inside_the_library_or_out_of_sight_keeps_its_files`; unit tests of `guard` and `qbittorrent`
 
 **Remove a Job's Unpack folder:** `remove_unpack_folder`, `Engine::remove_unpack_folders` → `confined::remove_dir_all`
 - **Starts from:** before a Processor runs (what a cut-short run left), the end of Process and Place, and the Job worker's start.
 - **Can touch:** `.bowerbird-unpack-<job id>` at a Media path's root.
 - **Held by:** `confined`: strictly inside the Media path once resolved, and a symlink is removed as a link. Only that exact name, which holds a Job id. Nothing in it is a media file until Place moves it out.
-- **Tests:** `a_failed_unpack_leaves_nothing_behind`, `an_unpack_cut_short_is_cleared_and_the_next_run_places`; `src/engine.rs`: `an_unpack_folder_is_known_by_its_name`
+- **Tests:** `a_failed_unpack_refuses_the_release_and_leaves_nothing_behind`, `an_unpack_cut_short_is_cleared_and_the_next_run_places`; `src/engine.rs`: `an_unpack_folder_is_known_by_its_name`
 
 **Unpack:** `confined::remove_file` of a nested archive, `File::create` of each member
 - **Starts from:** the Unpack Processor.
@@ -148,8 +146,8 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - the Task fails when the destination holds a file it did not put there, or when the file's identity changed since it was queued;
   - queuing is refused when the folder holds another Title's file, or when the destination already has that folder name and this move did not fill it.
 - **Tests:**
-  - `tests/moving.rs`: `a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links`, `a_destination_holding_the_folder_name_refuses_a_move`, `a_folder_holding_another_titles_file_refuses_a_move`
-  - `tasks.rs`: `the_third_files_task_failing_leaves_it_whole_and_the_rest_move`
+  - `tests/moving.rs`: `a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links`, `a_move_that_cannot_be_made_is_refused_with_its_cause_and_changes_no_file`
+  - `tasks.rs`: `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title`
   - `src/moving.rs`: `a_start_that_finds_a_strangers_file_ends_the_move_failed`
 
 **Across filesystems:** the Placer copies the file into `.bowerbird-move-<task id>` at the destination's root, then `guard::move_file` out of it
@@ -158,19 +156,19 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Held by:** the copy is read back byte for byte before anything old is touched. Only that exact name, which holds a Task id.
 - **Tests:**
   - `tests/moving.rs`: `a_copy_that_differs_deletes_nothing_and_removes_the_copy`, `a_copy_cut_short_by_a_restart_deletes_nothing_and_the_title_stays`
-  - `tasks.rs`: `a_restart_during_the_third_files_copy_leaves_it_whole_and_the_move_finishes`, `a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs`
+  - `tasks.rs`: `a_restart_during_the_third_files_copy_leaves_it_whole_and_the_queue_finishes`, `a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs`
 
 **Delete a moved file's old copy:** `guard::clear_copied`, `guard::delete`
 - **Starts from:** the end of a copying file Task, or that Task run again after a restart.
 - **Can touch:** the old file.
 - **Held by:** it still has the identity recorded when it was queued, and no live row holds it.
-- **Tests:** `tests/moving.rs`: `a_move_to_another_filesystem_copies_checks_and_deletes_the_old_files`; `src/moving.rs`: `a_start_after_a_copy_was_renamed_into_place_deletes_the_old_file`
+- **Tests:** `tests/moving.rs`: `a_move_to_another_filesystem_copies_checks_deletes_and_is_no_arrival`; `src/moving.rs`: `a_start_after_a_copy_was_renamed_into_place_deletes_the_old_file`
 
 **Remove a moved Title's emptied folders:** `guard::remove_emptied_folder`
 - **Starts from:** the end of each file Task, renamed or copied.
 - **Can touch:** the moved file's old folders, deepest first.
 - **Held by:** `remove_dir` removes only an empty folder. The first that is not empty stops it.
-- **Tests:** `tasks.rs`: `a_move_of_five_files_queues_five_tasks_that_run_in_order`, `the_third_files_task_failing_leaves_it_whole_and_the_rest_move`
+- **Tests:** `tasks.rs`: `a_restart_during_the_third_files_copy_leaves_it_whole_and_the_queue_finishes`, `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title`
 
 ### Bowerbird's temporary files in a Media path
 

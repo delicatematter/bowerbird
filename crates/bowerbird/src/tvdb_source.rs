@@ -1,27 +1,11 @@
 //! Shows come from TheTVDB with `tvdb.api_key`, with their episode ids and other
 //! orders. Neither key nor token reaches a log or an answer.
 
-use bowerbird_core::{CallContext, Caller};
 use bowerbird_metadata::tvdb::testing::{KEY, TOKEN};
 use serde_json::{Value, json};
 
 use crate::logs::Logs;
-
-async fn call(app: &crate::App, name: &str, input: Value) -> Result<Value, String> {
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    app.registry
-        .call(context, name, input)
-        .await
-        .map_err(|error| format!("{error:?}"))
-}
-
-async fn ok(app: &crate::App, name: &str, input: Value) -> Value {
-    call(app, name, input)
-        .await
-        .unwrap_or_else(|error| panic!("{name}: {error}"))
-}
+use crate::relay_source::{call, ok};
 
 async fn first_show(app: &crate::App, name: &str) -> Value {
     let found = ok(

@@ -299,11 +299,9 @@ The Styles block of ui/src/style.css. A type style sets face, size and tracking;
 |---|---|
 | `.tone-primary` | `--ink`; `--faint` is its quietest weight, for code names and units |
 | `.tone-info` | `--dim`: a supporting fact |
-| `.tone-accent` | `--accent`: links and actions |
 | `.tone-attention` | `--attention`: look here, a difference (`.differs`), a problem that does not stop work |
 | `.tone-error` | `--error` |
 | `.tone-success` | `--success` |
-| `.tone-result` | `--result`: the fact that decided |
 | `.tone-pending` | `--pending`: a change not yet applied (rule 7) |
 | `.tone-bad` | `--bad` (= `--error`): a bad value, too few seeders |
 | on a fill | `--selected-ink` on `--selected` or `--ink`, `--recommended-ink` on `--recommended` |
@@ -355,7 +353,7 @@ The classes that change a thing's look. Rule 64.
 | `.poster` | `drawn` |
 | `.card-note` | `trouble` |
 | `.setting-line` | `changed` |
-| `.tag` | `edited` `fixed` `pending` `tone-bad` |
+| `.tag` | `edited` `tone-bad` |
 | `code` | `path` `release` |
 | `.dialog` | `match-dialog` `move-dialog` `remove-dialog` `pick-dialog` `leave-dialog` |
 | `h3` | `tone-error` |
@@ -434,7 +432,7 @@ What `design-check` lets through, each with its reason:
 | `count` | `src/setup-arr.ts (4)` `src/scan.tsx (2)` | What a scan reads or misses: files on disk, whose Titles are not known until it ends |
 | `count` | `src/pages/UnseenFolders.tsx (2)` | The files of a folder that is not found, against those there |
 | `count` | `src/pages/Warnings.tsx` | The files one Warning is about |
-| `count` | `src/words.ts (17)` `src/title-draft.ts (5)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx` `src/title-preview.tsx` `src/title-seasons.tsx` `src/title-side.tsx` | One Title's files or episodes, on its page and its dialogs |
+| `count` | `src/words.ts (16)` `src/title-draft.ts (5)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx` `src/title-preview.tsx` `src/title-seasons.tsx` `src/title-side.tsx` | One Title's files or episodes, on its page and its dialogs |
 | `count` | `src/import-screen.tsx (2)` | How far an import is, and the seasons a show on disk opens to |
 | `count` | `src/film.tsx` `src/library-search.tsx` | How far a run is, in files read or in Titles |
 | `count` | `src/fields.tsx` `src/pages/ImportStep.tsx` | Which row of which list, for a screen reader; it counts no Title |
@@ -442,7 +440,7 @@ What `design-check` lets through, each with its reason:
 | `state` | `src/pages/Downloads.tsx` | The download client's state beside its name, in the head of Downloads |
 | `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused Media path |
 | `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |
-| `word` | `src/common.tsx` `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` | The × inside a tag; its label says the word |
+| `word` | `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` | The × inside a tag; its label says the word |
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |
 | `row` | `.organizer-row[data-odd]` | The alternating gray: the list draws only the rows in view, so CSS cannot count them |
 | `row` | `.organizer-row[data-keyed]` | The keyboard's place, an outline over any row style |

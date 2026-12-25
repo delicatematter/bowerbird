@@ -409,10 +409,6 @@ td > input:is(.text-long, [type="password"]),
   color: var(--dim);
 }
 
-.tone-accent {
-  color: var(--accent);
-}
-
 .tone-attention {
   color: var(--attention);
 }
@@ -423,10 +419,6 @@ td > input:is(.text-long, [type="password"]),
 
 .tone-success {
   color: var(--success);
-}
-
-.tone-result {
-  color: var(--result);
 }
 
 .tone-pending {
@@ -2674,7 +2666,6 @@ td .field-error {
   width: 100%;
 }
 
-.locked-line,
 .start-searches,
 .suggested {
   display: inline-flex;
@@ -3156,11 +3147,6 @@ td .field-error {
   gap: var(--space-4);
 }
 
-/* Remove stands apart from the routine actions, at the row's far end. */
-.head-actions > .head-remove {
-  margin-left: auto;
-}
-
 /* A head or row button stays while its panel is open, pressed into the page. */
 .head-actions button[aria-pressed="true"],
 .disk-file-actions button[aria-pressed="true"] {
@@ -3212,18 +3198,6 @@ td .field-error {
 .tag button.link:hover {
   background: var(--raised);
   color: var(--ink);
-}
-
-/* A Tag that cannot be removed is plain text: no border, as nothing in it can be clicked (rule 12). */
-.tag.fixed {
-  border-color: transparent;
-  background: none;
-  padding-inline: 0;
-}
-
-/* Sent, and waiting for the server to agree. */
-.tag.pending {
-  opacity: 0.55;
 }
 
 .confirm {
@@ -4711,13 +4685,11 @@ select {
   white-space: nowrap;
 }
 
-.field-value:has(> .pinned-value),
-.copyable:has(> .pinned-value) {
+.field-value:has(> .pinned-value) {
   flex-wrap: nowrap;
 }
 
-.field-value > .pinned-value + button,
-.copyable > .pinned-value + button {
+.field-value > .pinned-value + button {
   flex: none;
 }
 
@@ -6139,17 +6111,6 @@ li.skipped .setup-step-word {
   button.switch::after {
     transition: none;
   }
-}
-
-.copyable {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.copyable code {
-  overflow-wrap: anywhere;
 }
 
 .user-name {
@@ -8545,9 +8506,6 @@ button.bin-button:active {
 .import-band > .import-bulk {
   margin-left: auto;
 }
-.import-list + .panel {
-  margin-top: var(--space-6);
-}
 .import-progress {
   display: flex;
   flex: 1;
@@ -8621,12 +8579,6 @@ button.bin-button:active {
 }
 .match-dialog .toolbar {
   margin-bottom: 0;
-}
-.import-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-5);
 }
 .paths-step > :is(section, .error-box) {
   margin-top: var(--space-7);

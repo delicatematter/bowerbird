@@ -589,8 +589,7 @@ impl Drop for InScan<'_> {
 #[derive(Debug, Clone, Default)]
 struct ScanOptions {
     confirm_gone: bool,
-    /// Every placement rule takes shows, so a video outside a show folder is unmatched, never
-    /// a film.
+    /// It takes only shows, so a video outside a show folder is unmatched, never a film.
     shows_only: bool,
     by: Option<String>,
 }
@@ -1338,15 +1337,7 @@ fn unmatched_page(
     let counts = statement.query_map([], |row| {
         Ok((
             MediaPathId::new(row.get::<_, String>(0)?),
-            row.get::<_, String>(1)?
-                .parse::<Unmatchable>()
-                .map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        1,
-                        rusqlite::types::Type::Text,
-                        Box::new(e),
-                    )
-                })?,
+            record::parsed::<Unmatchable>(row, 1)?,
             row.get::<_, u32>(2)?,
         ))
     })?;

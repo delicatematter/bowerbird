@@ -191,7 +191,7 @@ mod tests {
                 },
             ),
             (
-                "specials left out, as Sonarr does by default",
+                "specials left out, their default",
                 show(
                     vec![season(0, false, &[false]), season(1, true, &[true, true])],
                     true,

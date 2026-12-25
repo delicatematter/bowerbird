@@ -99,7 +99,7 @@ pub struct TitleMoveOutput {
     /// The Media paths it may move to, in Config's order; `from` and those only for the other
     /// Kind are left out.
     pub offered: Vec<MediaPathId>,
-    /// The Media path the placement rules pick for it now; null when none does.
+    /// The Media path its Kind and Tags pick for it now; null when none takes it.
     pub by_rules: Option<MediaPathId>,
     /// The Title's folder, the same name in both. Null when it has no file: nothing moves, and
     /// its next file goes to `to`.

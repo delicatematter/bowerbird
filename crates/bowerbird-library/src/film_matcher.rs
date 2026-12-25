@@ -39,7 +39,7 @@ const EXTRA_SUFFIXES: &[&str] = &[
     "-other",
 ];
 
-/// `Title (Year)` exactly, as Radarr names folders: read as written, so `Mr. Smith` keeps
+/// `Title (Year)` exactly: read as written, so `Mr. Smith` keeps
 /// its dot, which the Parser would take for a separator.
 static RADARR_FOLDER: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^(?P<name>.+?) \((?P<year>(?:18|19|20)\d\d)\)$"));
@@ -121,7 +121,7 @@ pub struct Identified {
 }
 
 /// Names the film in `file`, which sits in `folder` unless it is loose in its
-/// Media path. The folder decides the title and year, as Radarr chose it; the file only when
+/// Media path. The folder decides the title and year; the file only when
 /// the folder does not say.
 ///
 /// Clues read from the file (`Clues::default()` before any are): a written title and year
@@ -193,7 +193,7 @@ pub fn is_main_video(path: &Path) -> bool {
     video && !is_extra(path)
 }
 
-/// Title and year of a folder named `Title (Year)`, as Radarr and Sonarr name them.
+/// Title and year of a folder named `Title (Year)`.
 pub(crate) fn named_folder(folder: &str) -> Option<(String, u16)> {
     let found = RADARR_FOLDER.captures(folder)?;
     let year = found["year"].parse().ok()?;

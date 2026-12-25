@@ -220,11 +220,6 @@ impl Rating {
     pub fn tenths(self) -> u8 {
         self.0
     }
-
-    /// `None` above 100, which is past 10.
-    pub fn from_tenths(tenths: u8) -> Option<Self> {
-        (tenths <= 100).then_some(Self(tenths))
-    }
 }
 
 impl Serialize for Rating {

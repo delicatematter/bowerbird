@@ -13,6 +13,7 @@ use bowerbird_http::testing::{Answer, Call, replay};
 use serde_json::{Value, json};
 
 use crate::App;
+use crate::testing::call;
 
 const KEY: &str = "made-up-prowlarr-key-7731";
 
@@ -74,15 +75,6 @@ async fn stand_in(dir: &Path) -> (String, Shared) {
         })
     });
     (url.await.unwrap(), shared)
-}
-
-async fn call(app: &App, name: &str, input: Value) -> Value {
-    let caller = Caller::User(UserId::generate());
-    let context = CallContext { caller };
-    match app.registry.call(context, name, input).await {
-        Ok(output) => output,
-        Err(error) => panic!("{name}: {error:?}"),
-    }
 }
 
 async fn save(app: &App, input: Value) {

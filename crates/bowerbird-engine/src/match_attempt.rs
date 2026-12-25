@@ -190,7 +190,7 @@ pub(crate) fn list(
          ORDER BY title.id LIMIT ?1 OFFSET ?2"
     ))?;
     let rows = statement.query_map(params, |row| {
-        let kind: Kind = crate::job::parsed(row, 2)?;
+        let kind: Kind = record::parsed(row, 2)?;
         let file = match (
             row.get::<_, Option<String>>(6)?,
             row.get::<_, Option<String>>(7)?,

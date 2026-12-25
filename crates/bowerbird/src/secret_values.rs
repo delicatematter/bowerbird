@@ -3,10 +3,10 @@
 
 use std::path::Path;
 
-use bowerbird_core::{CallContext, Caller};
 use serde_json::{Map, Value, json};
 
 use crate::logs::Logs;
+use crate::testing::call;
 
 /// Made up; each shape a typed secret could take.
 const TYPED: [&str; 3] = [
@@ -14,16 +14,6 @@ const TYPED: [&str; 3] = [
     "Made Up: pass!",
     "918273645546372819",
 ];
-
-async fn call(app: &crate::App, name: &str, input: Value) -> Value {
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    app.registry
-        .call(context, name, input)
-        .await
-        .expect("operation answers")
-}
 
 /// Each Secret field's dotted key in settings_get's Fields, and a value set there.
 fn secret_keys(fields: &Value, found: &mut Vec<String>) {

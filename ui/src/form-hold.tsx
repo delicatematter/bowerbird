@@ -95,10 +95,10 @@ export function useRefusal(refusal: string | undefined, typed: unknown): [string
 }
 
 /** A form's one button where it has no Save beside a Cancel, as sign-in's. */
-export function SubmitButton({ disabled, onClick, children }: { disabled?: boolean; onClick?: () => void; children: ReactNode }) {
+export function SubmitButton({ disabled, children }: { disabled?: boolean; children: ReactNode }) {
   const held = useHeld();
   return (
-    <button type={onClick ? "button" : "submit"} className="primary" disabled={disabled || held} onClick={onClick}>
+    <button type="submit" className="primary" disabled={disabled || held}>
       {children}
     </button>
   );

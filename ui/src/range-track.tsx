@@ -3,7 +3,8 @@ import { Help } from "./help";
 import { MEASURES, sizesFor, trackOf, type LevelRange } from "./level-range";
 import { ANY_SIZE, sizeLabel, sizeRange } from "./words";
 
-const across = ({ from, to }: { from: number; to: number }) => ({ left: `${from}%`, width: `${to - from}%` });
+/** A span of a track, in percent of its width. */
+export const across = ({ from, to }: { from: number; to: number }) => ({ left: `${from}%`, width: `${to - from}%` });
 
 /** The scale's numbers, for the head of a column of tracks. */
 export function RangeScale() {

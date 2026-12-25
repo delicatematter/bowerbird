@@ -11,7 +11,7 @@ use bowerbird_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::compiled_profile::{CompiledProfile, Fit, Provenance, Unmet};
+use crate::compiled_profile::{CompiledProfile, Provenance, Unmet};
 use crate::profile_check::invalid;
 use crate::profiles::Profiles;
 use crate::rank::{Listed, Rank, Scored};
@@ -523,22 +523,13 @@ pub fn judge(
             unmet: fit.err(),
             level_name: fit
                 .ok()
-                .map(|fit| fit_words(profile, &fit))
+                .map(|fit| profile.fit_words(&fit))
                 .unwrap_or_default(),
             ranked,
         });
     }
     rank(&mut explained, &|level| profile.takes_largest(level));
     explained
-}
-
-/// `Level 1, 2160p, on target`.
-fn fit_words(profile: &CompiledProfile, fit: &Fit) -> String {
-    let mut words = profile.level_name(fit.level);
-    if fit.on_target {
-        words.push_str(", on target");
-    }
-    words
 }
 
 impl ExplainedRelease {

@@ -283,6 +283,15 @@ impl CompiledProfile {
         }
     }
 
+    /// `Level 1, 2160p, on target`.
+    pub fn fit_words(&self, fit: &Fit) -> String {
+        let mut words = self.level_name(fit.level);
+        if fit.on_target {
+            words.push_str(", on target");
+        }
+        words
+    }
+
     /// Measured bytes per hour, written to compare with `level`'s range, as in the UI.
     pub fn per_hour(&self, level: Option<usize>, bytes_per_hour: u64) -> String {
         let ends =

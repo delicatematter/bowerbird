@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="Where and how a file is placed. The Media path is the one the Title already has files in, else the one a person picked, else the first with a matching rule, else the default for films or for shows. A read-only Media path is refused before anything is downloaded. After the download, a set of numbered pieces that is not certain, or one disc alone, is refused. Then each way of placing it is tried in order: a hardlink, a reflink, a copy by the kernel, a plain copy.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="Where and how a file is placed. The Media path is the one the Title already has files in, else the one a person picked, else the first whose Tags match, else the last that takes its Kind. A read-only Media path is refused before anything is downloaded. After the download, a set of numbered pieces that is not certain, or one disc alone, is refused. Then each way of placing it is tried in order: a hardlink, a reflink, a copy by the kernel, a plain copy.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -24,11 +24,11 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="253" y="72.5" class="n" text-anchor="middle">picked</text>
 <text x="253" y="88.5" class="t" text-anchor="middle">by a person</text>
 <rect x="346" y="54" width="126" height="46" rx="2" class="b"/>
-<text x="409" y="72.5" class="n" text-anchor="middle">rule</text>
-<text x="409" y="88.5" class="t" text-anchor="middle">first that fits</text>
+<text x="409" y="72.5" class="n" text-anchor="middle">Tags</text>
+<text x="409" y="88.5" class="t" text-anchor="middle">first that matches</text>
 <rect x="502" y="54" width="144" height="46" rx="2" class="b"/>
-<text x="574" y="72.5" class="n" text-anchor="middle">default</text>
-<text x="574" y="88.5" class="t" text-anchor="middle">films or shows</text>
+<text x="574" y="72.5" class="n" text-anchor="middle">last</text>
+<text x="574" y="88.5" class="t" text-anchor="middle">that takes the Kind</text>
 <path d="M160,77L188,77" class="l" marker-end="url(#a)"/>
 <path d="M316,77L344,77" class="l" marker-end="url(#a)"/>
 <path d="M472,77L500,77" class="l" marker-end="url(#a)"/>

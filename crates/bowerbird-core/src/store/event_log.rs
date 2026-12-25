@@ -9,11 +9,11 @@ use crate::id::{EventId, TitleId};
 use crate::page::{Offset, Page};
 use crate::title::DESCRIBED;
 use crate::{ConfigAction, Event, LoggedEvent};
-use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use serde_json::Value;
 
 use crate::store::database::StoreError;
+use crate::store::record;
 
 /// Logs `event` without its Titles' [`DESCRIBED`] fields, and answers it as logged.
 pub fn append(connection: &Connection, event: &Event) -> Result<LoggedEvent, StoreError> {
@@ -266,11 +266,7 @@ pub fn config_saved(
     let rows = statement.query_map([kind], |row| {
         Ok((
             row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?
-                .parse::<ConfigAction>()
-                .map_err(|error| {
-                    rusqlite::Error::FromSqlConversionFailure(1, Type::Text, Box::new(error))
-                })?,
+            record::parsed::<ConfigAction>(row, 1)?,
             ConfigSaved {
                 by: row.get(2)?,
                 at: row.get(3)?,

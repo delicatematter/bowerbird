@@ -1,22 +1,14 @@
 //! The search finds a Title by its IMDb, TMDB or TheTVDB id or link. A Title
 //! Bowerbird has costs no call; any other one lookup by id, never a search by name.
 
-use bowerbird_metadata::tvdb::testing::KEY;
 use serde_json::{Value, json};
 
+use crate::relay_answers::own_keys;
 use crate::relay_source::{
     OWN_TMDB_KEY, RELAY_TMDB_KEY, TestRelay, app, call, ok, relay, save, tmdb,
 };
 
 const LINK: &str = "https://www.themoviedb.org/movie/9300001-a-name";
-
-fn own_keys() -> Value {
-    json!({
-        "secrets": {"tmdb.api_key": OWN_TMDB_KEY, "tvdb.api_key": KEY},
-        "values": {"tmdb.api_key": "tmdb.api_key", "tvdb.api_key": "tvdb.api_key",
-            "metadata.films": "tmdb", "metadata.shows": "tvdb"},
-    })
-}
 
 fn only(found: &Value) -> &Value {
     let titles = found["titles"].as_array().expect("titles");

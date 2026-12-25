@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::relay_source::{OWN_TMDB_KEY, TestRelay, app, call, ok, relay, save, unreadable_at};
 
-fn own_keys() -> Value {
+pub(crate) fn own_keys() -> Value {
     json!({
         "secrets": {"tmdb.api_key": OWN_TMDB_KEY, "tvdb.api_key": KEY},
         "values": {"tmdb.api_key": "tmdb.api_key", "tvdb.api_key": "tvdb.api_key",

@@ -31,7 +31,7 @@ import { ConnectButton } from "../connect-button";
 import { askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary, CheckedMark } from "../button";
 import { at, withAt } from "../tree";
-import type { LiveMessage } from "../live";
+import { configApplied, type LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
 import type {
   ConfigListOutput,
@@ -83,7 +83,6 @@ import { TableRow } from "../table-row";
 
 export type SettingsPage = keyof typeof HOMES;
 
-const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 const saved = (change: LiveMessage) =>
   change.kind === "event" && ["config_applied", "settings_saved"].includes(change.event.name);
 
@@ -563,9 +562,9 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; in
 }
 
 /** What refused a Config item, on disk or in the last save, that no field of `fields` shows beside it. `base` as `Access.base`. */
-export function ItemErrors({ file, errors, fields, elsewhere = [], base = "" }: { file?: Item; errors: SaveFieldError[]; fields: Field[]; elsewhere?: string[]; base?: string }) {
+export function ItemErrors({ file, errors, fields, base = "" }: { file?: Item; errors: SaveFieldError[]; fields: Field[]; base?: string }) {
   const placed = (error: { field: string }) =>
-    elsewhere.includes(error.field) || fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`));
+    fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`));
   return (
     <>
       {[...(file?.errors ?? []), ...errors].filter((error) => !placed(error)).map((error, index) => (
@@ -1479,8 +1478,6 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
 type RuleListProps = {
   rules: PlacementRule[];
   tags: string[];
-  /** What a save refused of one row. */
-  rowError?: (index: number) => string | undefined;
   onChange: (rules: PlacementRule[]) => void;
 };
 
@@ -1544,7 +1541,7 @@ function PathTagsRow({ tags, known, needed, told, changed, error, onChange }: { 
   );
 }
 
-/** Placement rules, a row each. */
+/** A Tracker's placement rules, a row each. */
 export function Rules({ field, name = field.key, errors, changed, empty, ...list }: RuleListProps & {
   field: Field;
   /** The key as the page shows it. */
@@ -1600,7 +1597,6 @@ function RuleList({ rules, onChange, ...props }: RuleListProps) {
             <RuleRow
               key={rowKeys[index]}
               fresh={rowKeys[index] === added}
-              error={props.rowError?.(index)}
               name={`rule ${index + 1}`}
               rule={rule}
               tags={props.tags}
@@ -1642,12 +1638,11 @@ function RuleList({ rules, onChange, ...props }: RuleListProps) {
 }
 
 /** One rule: its Kind, then Tags suggested from those Titles have. `tagsRef`: Enter opened it, so its Tags take focus. */
-function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement | null>; onEnter: (kind: RuleKind) => void; error?: string; name: string; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
+function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement | null>; onEnter: (kind: RuleKind) => void; name: string; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
   const { rule } = props;
   // As typed, so a comma after a Tag stays while the rule keeps them parsed.
   const [typed, setTyped] = useState(tagsText(rule.tags ?? []));
-  const [known, leave] = useRefusal(!rule.kind ? REQUIRED : undefined, typed);
-  const error = known ?? props.error;
+  const [refused, leave] = useRefusal(!rule.kind ? REQUIRED : undefined, typed);
   const withTags = (kind: RuleKind | undefined, text: string) => {
     const tags = tagsOf(text);
     return { ...(kind ? { kind } : {}), ...(tags.length > 0 ? { tags } : {}) } as PlacementRule;
@@ -1675,7 +1670,7 @@ function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement 
         }}
       />
       <BinButton word="Remove" what={`${props.name}${typed ? `: ${typed}` : ""}`} onDelete={props.onRemove} />
-      {error && <FieldError>{error}</FieldError>}
+      {refused && <FieldError>{refused}</FieldError>}
     </li>
   );
 }

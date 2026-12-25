@@ -168,7 +168,6 @@ impl Closed {
 fn no_media_path(title: &Title, none_at_all: bool) -> Unplaceable {
     Unplaceable::NoMediaPath(NoMediaPath {
         kind: title.kind,
-        tags: title.tags.clone(),
         none_at_all,
     })
 }
@@ -386,11 +385,11 @@ pub fn get(
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MediaPathListOutput {
-    /// In Config's order: a new Title goes to the first with a rule it matches.
+    /// In Config's order: a new Title goes to the first whose Tags take it.
     pub media_paths: Vec<MediaPathStatus>,
     /// What the store holds in all the Media paths together: a Title in two counts once.
     pub held: MediaPathHeld,
-    /// Every Tag some Title shows: what a placement rule may name.
+    /// Every Tag some Title shows: what a Media path's `tags` may name.
     pub tags: Vec<Tag>,
 }
 
@@ -499,9 +498,9 @@ pub struct MediaPathList {
 impl Operation for MediaPathList {
     const NAME: &'static str = "media_path_list";
     const DESCRIPTION: &'static str = "The Library's Media paths in order, each with its \
-        placement rules (a new Title goes to the first with a rule it matches: its Kind and \
-        every Tag the rule names), what placing a file there can do, its last scan and why scans \
-        refuse it, what it holds and its free room. `tags` is every Tag a rule may name.";
+        Kinds and Tags (a new Title goes to the first that takes its Kind and whose Tags it has, \
+        else to the last that takes its Kind), what placing a file there can do, its last scan and \
+        why scans refuse it, what it holds and its free room. `tags` is every Tag a Title has.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = MediaPathListOutput;

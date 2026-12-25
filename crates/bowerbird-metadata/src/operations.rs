@@ -399,8 +399,8 @@ pub struct MetadataLookupOutput {
     /// Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it,
     /// with the input's `tags` and without its `tags_removed`.
     pub tags: Vec<Tag>,
-    /// Where its files would go, the placement rule that chose it, and every Media path with a
-    /// rule it matches. Null without a Library, or when no Media path takes it.
+    /// Where its files would go, why, and every Media path whose
+    /// Tags take it. Null without a Library, or when no Media path takes it.
     pub media_path_choice: Option<MediaPathChoice>,
     /// The Media paths title_create may be given for it, in the order offered, each read-only
     /// or not. Empty without a Library.
@@ -430,7 +430,7 @@ impl Operation for MetadataLookup {
     const NAME: &'static str = "metadata_lookup";
     const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, storing \
         nothing, before title_create: its episodes and release dates, its Tags, the Media path its \
-        files would go to and the placement rule that chose it (null when no Media path takes \
+        files would go to and why (null when no Media path takes \
         it), the others title_create may be given, and the Tags the source suggests (`daily`, \
         `anime`). At least one id from metadata_search is needed, flat or in `ids`.";
     const READ_ONLY: bool = true;

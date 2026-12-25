@@ -102,26 +102,6 @@ pub struct SettingsView {
     pub restarting: bool,
 }
 
-impl SettingsView {
-    /// No save may change `key`: it, or a setting it is inside, is pinned.
-    pub fn is_pinned(&self, key: &str) -> bool {
-        pinned_at(&self.fields, key)
-    }
-}
-
-/// The deepest Field at or around `key` decides: a Secret field inside a pinned group is not
-/// pinned.
-fn pinned_at(fields: &[Field], key: &str) -> bool {
-    let at = |field: &Field| field.key == key || key.starts_with(&format!("{}.", field.key));
-    fields.iter().filter(|field| at(field)).any(|field| {
-        if field.key != key && field.fields.iter().any(at) {
-            pinned_at(&field.fields, key)
-        } else {
-            field.pinned.is_some()
-        }
-    })
-}
-
 const HEADER: &str = "# Bowerbird rewrites this file on every settings save and keeps no comments.\n# BOWERBIRD_<SECTION>__<KEY> environment variables win over it.\n";
 
 impl SavedSettings {
@@ -1084,6 +1064,19 @@ mod tests {
         (dir, SavedSettings::new(settings.finish().unwrap()), live)
     }
 
+    /// Whether no save may change `key`. The deepest Field at or around it decides: a Secret field
+    /// inside a pinned group is not pinned.
+    fn pinned_at(fields: &[Field], key: &str) -> bool {
+        let at = |field: &Field| field.key == key || key.starts_with(&format!("{}.", field.key));
+        fields.iter().filter(|field| at(field)).any(|field| {
+            if field.key != key && field.fields.iter().any(at) {
+                pinned_at(&field.fields, key)
+            } else {
+                field.pinned.is_some()
+            }
+        })
+    }
+
     /// The environment sets no Secret field, one by one or inside a group it sets
     /// whole. Each is left out, by its key, the start goes on, a required one names
     /// its own place though that Secret is unset, and none reads pinned, so a save fills it.
@@ -1122,10 +1115,10 @@ mod tests {
             assert_eq!(oidc.client_secret.as_str(), "sign_in.oidc.client_secret");
 
             let view = saved.view().unwrap();
-            assert!(view.is_pinned("sign_in.oidc.issuer"));
-            assert_eq!(view.is_pinned("sign_in.oidc"), group_pinned);
-            assert!(!view.is_pinned("sign_in.oidc.client_secret"));
-            assert!(!view.is_pinned("sign_in.key"));
+            assert!(pinned_at(&view.fields, "sign_in.oidc.issuer"));
+            assert_eq!(pinned_at(&view.fields, "sign_in.oidc"), group_pinned);
+            assert!(!pinned_at(&view.fields, "sign_in.oidc.client_secret"));
+            assert!(!pinned_at(&view.fields, "sign_in.key"));
             let secret = json!({"sign_in.oidc.client_secret": "sign_in.oidc.client_secret"});
             let set: BTreeMap<String, Value> = serde_json::from_value(secret).unwrap();
             assert!(saved.prepare(set, Vec::new()).is_ok(), "{environment:?}");

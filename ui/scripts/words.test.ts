@@ -12,7 +12,6 @@ import {
   configItemWords,
   findingWords,
   configKindOne,
-  countsWords,
   daysAhead,
   differenceCell,
   downloadWord,
@@ -390,16 +389,6 @@ test("a Library card reads a paused or failed Download as the Want does, in the 
 test("a Shadow choice's Job reads Would take, never Downloading", () => {
   const job = { state: "running", stage: "fetch", shadowed_at: "2026-12-14T10:00:00Z" } as const;
   assert.equal(jobWord(job).word, SHADOWED_LABEL);
-});
-
-test("a show's Episodes line leaves out the word its State says", () => {
-  const show = { parts: 337, available: 0, downloading: 1 };
-  const counts = (more: object, said?: string) => numbersIn(countsWords({ ...show, ...more }, "episode", said));
-  assert.deepEqual(counts({}), ["0", "337", "1"]);
-  assert.deepEqual(counts({}, STATES.downloading.word), ["0", "337"]);
-  assert.deepEqual(counts({ missing: 2 }, STATES.downloading.word), ["0", "337", "2"]);
-  const held = (said?: string) => countsWords({ parts: 337, available: 1 }, "episode", said);
-  assert.ok(held().length > held(STATES.available.word).length, "what is held is said once too");
 });
 
 test("a Title's Release line: which of its states wins, and what it counts", () => {

@@ -14,21 +14,12 @@ use bowerbird_http::testing::{Answer, Call, replay};
 use serde_json::{Value, json};
 
 use crate::App;
+use crate::testing::call_on as call;
 
 const KEY: &str = "made-up-arr-key-1427";
 
 /// The roots the answers name; `movies` and `tv` are Media paths, the rest lie outside.
 const ROOTS: [&str; 5] = ["movies", "tv", "animation", "standup", "documentaries"];
-
-async fn call(registry: &Registry, name: &str, input: Value) -> Value {
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    match registry.call(context, name, input).await {
-        Ok(output) => output,
-        Err(error) => panic!("{name}: {error:?}"),
-    }
-}
 
 /// The answers under `dir/arr`, each root moved under `dir/media`; every file they name is
 /// written there.

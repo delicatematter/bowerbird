@@ -179,7 +179,7 @@ pub fn choose(
     })
 }
 
-/// Where a new Title goes by its placement rules alone, its files and pick set aside: [`choose`]
+/// Where a new Title goes by its Kind and Tags alone, its files and pick set aside: [`choose`]
 /// for it step by step, as Move to's By rules reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ByRules {

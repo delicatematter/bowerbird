@@ -37,8 +37,8 @@ pub struct RootFolderFound {
     pub path: String,
     /// Its films or shows.
     pub titles: u32,
-    /// The Media path it matches: its Titles are picked for it. None: the placement rules
-    /// choose.
+    /// The Media path it matches: its Titles are picked for it. None: its Kind and
+    /// Tags choose.
     pub media_path_id: Option<MediaPathId>,
 }
 

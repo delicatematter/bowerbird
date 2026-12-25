@@ -99,17 +99,10 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use bowerbird_core::id::{TitleId, UserId};
-    use bowerbird_core::{CallContext, Caller};
+    use bowerbird_core::id::TitleId;
     use serde_json::{Value, json};
 
-    async fn call(app: &crate::App, name: &str, input: Value) -> Value {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let answer = app.registry.call(context, name, input).await;
-        answer.unwrap_or_else(|error| panic!("{name}: {error:?}"))
-    }
+    use crate::testing::call;
 
     /// An install as an older build left it: a film on `profile_id`, the Library naming it in a
     /// key no build reads now, and only `saved` in the Profiles' folder.

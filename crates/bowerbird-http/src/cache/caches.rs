@@ -11,8 +11,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::cache::file_cache::FileCache;
-use crate::cache::lock;
 use crate::cache::memory_cache::MemoryCache;
+use crate::lock_or_reset;
 
 /// The most disk each File cache may take. A sweep deletes the oldest answers until it fits,
 /// so it can grow past this between sweeps.
@@ -105,7 +105,7 @@ impl Caches {
     }
 
     fn add(&self, name: &'static str, cache: Arc<dyn AnyCache>) -> Result<(), CacheError> {
-        let mut caches = lock::lock_or_reset(&self.inner.caches);
+        let mut caches = lock_or_reset(&self.inner.caches);
         if caches.contains_key(name) {
             return Err(CacheError::Duplicate(name));
         }
@@ -120,7 +120,7 @@ impl Caches {
 }
 
 fn snapshot(inner: &Inner) -> Vec<(&'static str, Arc<dyn AnyCache>)> {
-    let caches = lock::lock_or_reset(&inner.caches);
+    let caches = lock_or_reset(&inner.caches);
     let mut all = Vec::with_capacity(caches.len());
     for (name, cache) in caches.iter() {
         all.push((*name, Arc::clone(cache)));

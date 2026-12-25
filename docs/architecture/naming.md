@@ -28,7 +28,7 @@ A missing value drops its brackets. Characters that would add a folder or break 
 ### A namesake's folder carries its id
 **Chose:** when the Metadata source lists another Title of the same name and year first (`namesakes`), the folder Bowerbird makes ends in an id. A film gets ` [tmdbid-1]`. A show gets ` [tvdbid-1]`, or its TMDB id when it has no TVDB id. Either gets its IMDb id when it has nothing else. The place in that list is kept at the match, so the folder is decided when first made and later files join it. A Title matched without a place gets the plain folder.
 **Over:** an id on every folder; searching the source when the folder is made.
-**Because:** the plain name then means the source's first, as the scan reads it, so what Bowerbird writes reads back to the same Title. Ids on every folder would differ from Radarr's names beside them.
+**Because:** the plain name then means the source's first, as the scan reads it, so what Bowerbird writes reads back to the same Title. Ids on every folder would differ from the plain names already on disk.
 **Revisit if:** two Titles still meet in one folder.
 
 ## File names
@@ -39,8 +39,8 @@ A missing value drops its brackets. Characters that would add a folder or break 
 **Because:** the names are what Jellyfin and Plex expect, and what Radarr already wrote on many disks.
 **Revisit if:** a media server needs another layout.
 
-### Naming writes Radarr's quality names
-**Chose:** the quality in a name is `Bluray-1080p`, `WEBDL-2160p` or `Remux-2160p`, as Radarr writes it. HDR follows in brackets of its own, in Sonarr's and Radarr's words, as in `[WEBDL-2160p][DV HDR10]`. Only HDR that is stated or measured is written, never HDR read from the source.
+### Naming writes the quality as one short word
+**Chose:** the quality in a name is `Bluray-1080p`, `WEBDL-2160p` or `Remux-2160p`: the source, a dash and the resolution. HDR follows in brackets of its own, as in `[WEBDL-2160p][DV HDR10]`. Only HDR that is stated or measured is written, never HDR read from the source.
 **Over:** our own snake_case words (`blu_ray`).
 **Because:** files Bowerbird places sit beside files Radarr placed, and the Parser reads both back to the same Quality on a rescan. A scan that finds no HDR in the headers takes it from the name.
 **Revisit if:** the Parser stops reading these names.

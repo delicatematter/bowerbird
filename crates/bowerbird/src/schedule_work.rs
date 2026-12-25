@@ -330,27 +330,10 @@ fn count(n: usize, what: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::{CallContext, Caller, OperationError, Registry};
     use bowerbird_engine::Polls;
     use serde_json::{Value, json};
 
-    async fn try_call(
-        registry: &Registry,
-        name: &str,
-        input: Value,
-    ) -> Result<Value, OperationError> {
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        registry.call(context, name, input).await
-    }
-
-    async fn call(registry: &Registry, name: &str, input: Value) -> Value {
-        match try_call(registry, name, input).await {
-            Ok(output) => output,
-            Err(error) => panic!("{name}: {error:?}"),
-        }
-    }
+    use crate::testing::call_on as call;
 
     /// A Feed waiting for its quota is no failure, alone or beside others.
     #[test]
