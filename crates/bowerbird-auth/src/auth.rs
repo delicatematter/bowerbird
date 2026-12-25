@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use bowerbird_core::id::{SessionId, TokenId, UserId};
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::{Caller, ErrorKind, Event, EventBus, OperationError};
+use bowerbird_core::{Caller, ErrorKind, Event, EventBus, OperationError, Span};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use rusqlite::Connection;
@@ -13,7 +13,7 @@ use tokio::sync::Semaphore;
 use url::Url;
 
 use crate::auth_settings::AuthSettings;
-use crate::credential::{self, Claims};
+use crate::credential::{self, Claims, NEVER};
 use crate::mcp_login::McpLogin;
 use crate::oidc::{Oidc, Vouched};
 use crate::password;
@@ -526,21 +526,28 @@ impl Auth {
         Ok(Some((TokenValue::new(jwt), lifetime)))
     }
 
-    /// A new Token that only reads `/metrics`, and its JWT.
+    /// A new Token that only reads `/metrics`, and its JWT. It never ends without a `lifetime`.
     pub(crate) async fn start_metrics_token(
         &self,
         user: UserId,
         name: String,
+        lifetime: Option<Span>,
     ) -> Result<(token::Token, TokenValue), AuthError> {
         let now = self.now();
+        let expires_at = lifetime
+            .map(|lifetime| now + lifetime.as_i64())
+            .filter(|expires_at| *expires_at < NEVER);
         let id = TokenId::generate();
         let jwt = self.key().mint(&Claims::Metrics {
             sub: user.clone(),
             jti: id.clone(),
+            exp: expires_at,
         })?;
         let (token, logged) = self
             .store()
-            .call(move |connection| token::add_metrics(connection, &id, &user, &name, now))
+            .call(move |connection| {
+                token::add_metrics(connection, &id, &user, &name, now, expires_at)
+            })
             .await?;
         self.bus().publish(logged);
         Ok((token, TokenValue::new(jwt)))

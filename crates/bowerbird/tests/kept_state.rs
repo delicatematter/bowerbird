@@ -1105,10 +1105,28 @@ async fn a_newer_build_reads_every_kept_row() {
         "Users: {users}"
     );
     let tokens = bowerbird.call("token_list", json!({})).await;
+    let read: Vec<_> = tokens["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|token| (&token["name"], &token["metrics_only"], &token["expires_at"]))
+        .collect();
     assert_eq!(
-        tokens["tokens"].as_array().unwrap().len(),
-        1,
-        "Tokens: {tokens}"
+        read,
+        [
+            (
+                &json!("Example scraper with an end"),
+                &json!(true),
+                &json!("2100-01-01T00:00:00Z")
+            ),
+            (&json!("Example scraper"), &json!(true), &json!(null)),
+            (
+                &json!("Example agent"),
+                &json!(false),
+                &json!("2027-12-13T20:46:39Z")
+            ),
+        ],
+        "Tokens"
     );
     for (operation, input) in [
         ("feed_list", json!({})),

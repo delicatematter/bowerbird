@@ -4,14 +4,15 @@ import { ListHead, PageHead } from "../page-head";
 import { Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
 import { BinButton } from "../bin";
 import { session, signIn } from "../auth";
-import { FieldError, FieldKey, PinnedText, PlainRow, RequiredMark, useDraft } from "../fields";
+import { FieldError, FieldKey, PinnedText, PlainRow, RequiredMark, UnitInput, useDraft } from "../fields";
 import { ButtonCopy, ButtonPrimary } from "../button";
 import { Dialog } from "../form";
 import { Modal } from "../modal";
 import { useRefusal } from "../form-hold";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenAddOutput, TokenListOutput, User, UserListOutput } from "../types";
-import { displayNameProblem, emailProblem, NOT_SET, passwordMismatch, passwordProblem, REQUIRED } from "../words";
+import { spanUnit } from "../units";
+import { displayNameProblem, emailProblem, lifetimeProblem, NOT_SET, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 import { Help } from "../help";
 import { SecretBox } from "../secret-box";
 import { SignOut } from "../sign-out";
@@ -19,6 +20,9 @@ import { TableRow } from "../table-row";
 import { SettingValues, SignInMethods } from "./SettingsBlocks";
 
 const TOKEN_LIFETIME = "auth.token_lifetime";
+
+/** When a metrics Token ends unless it was given a lifetime. */
+const NEVER = "Never";
 
 const AGENTS_GUIDE = "https://github.com/DelicateMatter/bowerbird#agents";
 
@@ -370,7 +374,7 @@ function Tokens() {
                     <When at={token.added_at} />
                   </td>
                   <td className="muted" data-label="Ends">
-                    {token.expires_at ? <When at={token.expires_at} /> : "Never"}
+                    {token.expires_at ? <When at={token.expires_at} /> : NEVER}
                   </td>
                   <td className="row-actions">
                     <BinButton word="Revoke" what={`Token ${token.name}`} onDelete={() => call<Token>("token_remove", { token_id: token.id })} />
@@ -388,13 +392,14 @@ function Tokens() {
 
 function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) => void; onClose: () => void }) {
   const [name, setName] = useState("");
+  const [lifetime, setLifetime] = useState<string>();
   const { pending, error, run } = useAction();
-  const add = () => call<TokenAddOutput>("token_add", { name }).then(onAdded);
+  const add = () => call<TokenAddOutput>("token_add", { name, lifetime }).then(onAdded);
   return (
     <Dialog
       label="Add metrics Token"
       submit="Add"
-      dirty={name !== ""}
+      dirty={name !== "" || lifetime !== undefined}
       busy={pending}
       actions={error && <ErrorBox error={error} />}
       onSubmit={() => run(add, onClose)}
@@ -402,6 +407,9 @@ function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) 
     >
       <Row id="token-name" label="Name" typed={name} required refusal={displayNameProblem(name)}>
         <input id="token-name" autoFocus required autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+      </Row>
+      <Row id="token-lifetime" label="Ends after" typed={lifetime ?? ""} refusal={lifetimeProblem(lifetime)}>
+        <UnitInput id="token-lifetime" label="Ends after" unit={spanUnit("d")} stored={lifetime} placeholder={NEVER} onChange={setLifetime} />
       </Row>
     </Dialog>
   );

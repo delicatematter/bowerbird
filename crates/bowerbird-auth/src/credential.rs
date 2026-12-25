@@ -28,10 +28,12 @@ pub enum Claims {
         jti: TokenId,
         exp: i64,
     },
-    /// Has no end: its row's is [`NEVER`].
     Metrics {
         sub: UserId,
         jti: TokenId,
+        /// None never ends: its row's is [`NEVER`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exp: Option<i64>,
     },
 }
 
@@ -55,7 +57,7 @@ impl Claims {
     pub fn exp(&self) -> i64 {
         match self {
             Self::Ui { exp, .. } | Self::Mcp { exp, .. } => *exp,
-            Self::Metrics { .. } => NEVER,
+            Self::Metrics { exp, .. } => exp.unwrap_or(NEVER),
         }
     }
 

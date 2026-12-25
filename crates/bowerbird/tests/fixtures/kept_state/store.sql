@@ -126,6 +126,12 @@ CREATE TABLE credential (
 INSERT INTO credential VALUES('session_0VdiXxBmOlyfS6ISg','user_0VdiXxBmOlyfS6ISf','session',NULL,1797194734,1799786734,0);
 INSERT INTO credential VALUES('token_0VdiYDx42M0USFY4f','user_0VdiXxBmOlyfS6ISf','token','Example agent',1797194799,1828730799,0);
 INSERT INTO credential VALUES('token_0VdiYDx5AXSGR9AVR','user_0VdiXxBmOlyfS6ISf','token','Old agent',1797194799,1828730799,1);
+INSERT INTO credential VALUES('token_0VeZQ4nLk8sVdRb2T','user_0VdiXxBmOlyfS6ISf','token','Example scraper',1797194799,253402300799,0);
+INSERT INTO credential VALUES('token_0VeZQ4nLk8sVdRb2U','user_0VdiXxBmOlyfS6ISf','token','Example scraper with an end',1797194799,4102444800,0);
+CREATE TABLE metrics_token (
+    id TEXT PRIMARY KEY REFERENCES credential (id) ON DELETE CASCADE
+) STRICT;
+INSERT INTO metrics_token VALUES('token_0VeZQ4nLk8sVdRb2U');
 CREATE TABLE job (
     id TEXT PRIMARY KEY,
     title_id TEXT NOT NULL REFERENCES title (id),

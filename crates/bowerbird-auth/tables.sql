@@ -23,6 +23,12 @@ CREATE TABLE IF NOT EXISTS credential (
     revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1))
 ) STRICT;
 
+-- The Tokens that only read `/metrics`. One from before this table has no row here, and
+-- `credential.expires_at` 9999-12-31T23:59:59Z, which no agent's Token has.
+CREATE TABLE IF NOT EXISTS metrics_token (
+    id TEXT PRIMARY KEY REFERENCES credential (id) ON DELETE CASCADE
+) STRICT;
+
 -- Let's Encrypt's last failed request, until one succeeds; `body` is its `Failure`.
 -- In the store, not memory, so a restart never shortens the back-off.
 CREATE TABLE IF NOT EXISTS lets_encrypt_failure (
