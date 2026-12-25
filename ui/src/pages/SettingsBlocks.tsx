@@ -1086,8 +1086,12 @@ const MONO_CHAR = "0.6 * var(--type-s)";
 /** The characters of the longest folder. The least holds the head of the column. */
 const folderChars = (folders: string[]) => Math.max(16, ...folders.map((folder) => folder.length));
 
-/** The Name column: on a laptop it holds a name of 14 letters on one line. */
-const NAME_WIDTH = "max(13.5cqi, min(184px, 100cqi - 950px))";
+/**
+ * The Name column holds the longest name on one line, up to what leaves the other columns 540px. A letter is taken as
+ * 0.58 em, wider than most in `--text`. The marks before a name take 38px.
+ */
+const nameWidth = (names: string[]) =>
+  `max(13.5cqi, min(max(184px, ${CELL_PADDING + 38}px + ${Math.max(0, ...names.map((name) => name.length))} * 0.58 * var(--type-base)), 100cqi - 540px))`;
 
 /** The least room for Tags, in pixels: one or two of them and the count of the rest. */
 const TAGS_ROOM = 150 + CELL_PADDING;
@@ -1100,9 +1104,10 @@ function pathColumns(ordered: boolean, split: boolean, placed: Placed[]): Column
   const name = "media-paths";
   if (!split) return { name, widths: ["14%", null, "40%", "72px"] };
   const [path, downloads] = [folderChars(placed.map((one) => one.path ?? "")), folderChars(placed.map((one) => one.downloads ?? ""))];
+  const named = nameWidth(placed.map((one) => one.id));
   const others = (ordered ? 60 + 156 : 100) + TAGS_ROOM + 2 * CELL_PADDING;
-  const width = (chars: number) => `calc(${CELL_PADDING}px + min(${chars} * ${MONO_CHAR} + 2px, max(190px, 100cqi - ${NAME_WIDTH} - ${others}px) * ${chars / (path + downloads)}))`;
-  return { name, widths: [...(ordered ? ["60px"] : []), NAME_WIDTH, width(path), width(downloads), null, ordered ? "156px" : "100px"] };
+  const width = (chars: number) => `calc(${CELL_PADDING}px + min(${chars} * ${MONO_CHAR} + 2px, max(190px, 100cqi - ${named} - ${others}px) * ${chars / (path + downloads)}))`;
+  return { name, widths: [...(ordered ? ["60px"] : []), named, width(path), width(downloads), null, ordered ? "156px" : "100px"] };
 }
 
 /** Every Media path, a row each: in the order they are matched where that decides something, else with no number and no arrows. */

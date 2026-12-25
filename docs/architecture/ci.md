@@ -75,13 +75,13 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 - An agent that draws a mock without opening `ui/` or `docs/components.md` is shown nothing.
 
 ### A UI change needs a passed design review
-**Chose:** `.github/design-review.sh` gives the change, and any screenshots, to a fresh agent that knows only the design document. A pass is recorded in the last commit's message as `Design-review: pass <patch-id>`. ci.yml fails an agent's pull request that changes `ui/src/` or a page in `ui/`, tests aside, without a pass for that exact change.
+**Chose:** `.github/design-review.sh` gives the change, and any screenshots, to a fresh agent that knows only the design document. A pass is recorded in the last commit's message as `Design-review: pass <patch-id>`. ci.yml fails an agent's pull request that changes `ui/src/` or a page in `ui/`, tests aside, without a pass for that exact change. A layout change passes only with screenshots 1512 and 1728 CSS pixels wide (rule 77).
 **Over:** the hook alone, since an agent can ignore what it was shown; a review inside CI, which would need a Claude key on the runners.
 **Because:** `design-check` finds only what a pattern can find. Wording, spacing and needless text need a reader.
 **Watch for:**
 - CI trusts the record. An agent could write the line by hand.
 - A rebase keeps the pass unless main changed the lines around the edit.
-- Without screenshots the reviewer judges only what the code shows.
+- Whether a change is one of layout is the reviewer's call. Without screenshots it judges only what the code shows.
 
 ## Runners
 

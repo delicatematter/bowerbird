@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # A fresh agent judges what the branch changes in the UI against docs/design-language.md.
-#   design-review.sh [screenshot...]  reviews; a pass is recorded in the last commit's message
+#   design-review.sh [screenshot...]  reviews; a pass is recorded in the last commit's message.
+#                                     A layout change needs each page at 1512 and 1728 CSS pixels wide
 #   design-review.sh check            fails when the UI changed and no pass is recorded for it
 # The record names the change by its patch-id, so a rebase keeps it and a further edit does not.
 set -euo pipefail
@@ -24,7 +25,8 @@ for shot in "$@"; do
   [ -f "$shot" ] || { echo "no such file: $shot"; exit 2; }
   dir=$(cd "$(dirname "$shot")" && pwd -P)
   dirs+=(--add-dir "$dir")
-  shots+="- $dir/$(basename "$shot")"$'\n'
+  size=$(file -b "$shot" | grep -oE '[0-9]+ ?x ?[0-9]+' | tail -1 || true)
+  shots+="- $dir/$(basename "$shot") (${size:-size unknown})"$'\n'
 done
 
 prompt="Read docs/design-language.md and docs/components.md. On stdin is a change to the web UI: its commit messages, then its diff.
@@ -34,6 +36,7 @@ List each place where the change breaks a rule of docs/design-language.md, the f
 - Only what the added lines cause, or what they show in a screenshot. Nothing that was there before.
 - Only a break you can prove from the rule's own words. Read the code around it before you list it. No taste, no advice, nothing you could not check.
 - Rule 74, for every page the change touches: write down each number it shows and what it counts, from the added lines and the screenshots. Two units for the same films and shows, or a count of episodes in a show's row of a list about something else, is a break. Read a sentence the server writes in the Rust code.
+- Rule 77, when the change moves, sizes, wraps, cuts, shows or hides anything: a page it touches with no screenshot 1512 or none 1728 pixels wide (3024 and 3456 at double density) is a break. Name the page and the missing width. In those screenshots, a word broken in two, text cut or wrapped beside free room, and things out of line are breaks too.
 - What the document lists under Exceptions is allowed.
 One per line: - <first rule N or rule N>: <file:line>: <what breaks it, and what would not>
 If nothing breaks a rule, answer only PASS."
