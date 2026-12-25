@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, connectionLacks, carriesArr, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scannedSince, scansToStart, shownFound, titlesNotFound, typedOver, unseenAnswered, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, broughtIn, connected, connectionLacks, carriesArr, foldersConfirmed, foldersPlaced, foldersWithout, foundWith, isFilled, libraryFilled, onlyOf, posterMix, scanShown, scannedSince, scansToStart, shownFound, titlesNotFound, typedOver, unseenAnswered, unseenAnswers, unseenDrafts, unseenKey, unseenTyped, withRead, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -233,6 +233,14 @@ test("a card shows what was read before a reload, until its address or key is ty
   assert.equal(shownFound({ ...fresh, edited: { "radarr.url": true } }, read, "radarr"), null);
   const again = source([]);
   assert.equal(shownFound({ found: { radarr: again, sonarr: null }, edited: { "radarr.url": true } }, read, "radarr"), again, "connected again");
+});
+
+test("an app connected after a reload leaves what the waiting import read of the other", () => {
+  const [films, shows] = [source([folder("/films", 1)]), source([folder("/tv", 1)])];
+  const read = { radarr: films, sonarr: null };
+  assert.deepEqual(withRead({ radarr: null, sonarr: shows }, read), { radarr: films, sonarr: shows });
+  assert.deepEqual(withRead(undefined, read), read);
+  assert.equal(withRead(undefined, undefined), undefined);
 });
 
 test("an app's address asks for its key and its key for the address, and a kept address is never emptied", () => {

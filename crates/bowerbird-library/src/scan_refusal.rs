@@ -101,12 +101,11 @@ fn decode_kept(media_path_id: &str, body: &str) -> Result<KeptRefusal, StoreErro
     record::decode("library_scan_refusal", media_path_id, body)
 }
 
-/// The kept refusal of the Media path while it is at `path`.
-fn kept_of(
+/// The kept refusal of the Media path, wherever it was.
+fn last_of(
     connection: &Connection,
     media_path_id: &MediaPathId,
-    path: &Path,
-) -> Result<Option<ScanRefusal>, StoreError> {
+) -> Result<Option<KeptRefusal>, StoreError> {
     let body = connection
         .query_row(
             "SELECT body FROM library_scan_refusal WHERE media_path_id = ?1",
@@ -114,14 +113,23 @@ fn kept_of(
             |row| row.get::<_, String>(0),
         )
         .optional()?;
-    let kept = body.map(|body| decode_kept(media_path_id.as_str(), &body));
-    Ok((kept.transpose()?)
+    body.map(|body| decode_kept(media_path_id.as_str(), &body))
+        .transpose()
+}
+
+/// The kept refusal of the Media path while it is at `path`.
+fn kept_of(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &Path,
+) -> Result<Option<ScanRefusal>, StoreError> {
+    Ok(last_of(connection, media_path_id)?
         .filter(|kept| kept.path == path)
         .map(|kept| kept.refusal))
 }
 
-/// Keeps the refusal and raises a `scan_refused` Warning, unless one with the same cause is
-/// open: a scheduled scan refusing every interval raises it once. Run it under the store's
+/// Keeps the refusal and raises a `scan_refused` Warning, unless one with the same cause at
+/// the same path is open: a scheduled scan refusing every interval raises it once. Run it under the store's
 /// lock, so a scan that succeeds meanwhile cannot be overtaken.
 pub(crate) fn refused(
     connection: &mut Connection,
@@ -130,7 +138,9 @@ pub(crate) fn refused(
     refusal: &ScanRefusal,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let transaction = connection.transaction()?;
-    let before = kept_of(&transaction, media_path_id, path)?;
+    let last = last_of(&transaction, media_path_id)?;
+    let moved = last.as_ref().is_some_and(|last| last.path != path);
+    let before = last.filter(|_| !moved).map(|last| last.refusal);
     let kept = KeptRefusal {
         path: path.to_path_buf(),
         refusal: refusal.clone(),
@@ -152,7 +162,7 @@ pub(crate) fn refused(
     // Counts that differ under the same cause do not raise the Warning again.
     let same =
         before.is_none_or(|before| discriminant(&before.cause) == discriminant(&refusal.cause));
-    if !open.is_empty() && same {
+    if !open.is_empty() && same && !moved {
         transaction.commit()?;
         return Ok(Vec::new());
     }

@@ -489,22 +489,22 @@ impl Qbittorrent {
         Ok(infos)
     }
 
+    /// `folder` as qBittorrent sees it. With no mapping the Release is not at fault, so it waits
+    /// for a person to fix that.
+    fn theirs(&self, folder: &Path) -> Result<PathBuf, OperationError> {
+        self.settings.theirs(folder).ok_or_else(|| {
+            OperationError::new(ErrorKind::Unavailable, NOT_MAPPED)
+                .with_hint("correct qbittorrent.path_mappings or the Media path's download_folder")
+                .client_state(ClientState::Error)
+        })
+    }
+
     async fn add_fetched(
         &self,
         upload: FetchedLink,
         folder: Option<&Path>,
     ) -> Result<ClientDownloadId, OperationError> {
-        // The Release is not at fault, so it waits for a person to fix the mapping.
-        let theirs = |folder: &Path| {
-            self.settings.theirs(folder).ok_or_else(|| {
-                OperationError::new(ErrorKind::Unavailable, NOT_MAPPED)
-                    .with_hint(
-                        "correct qbittorrent.path_mappings or the Media path's download_folder",
-                    )
-                    .client_state(ClientState::Error)
-            })
-        };
-        let folder = folder.map(theirs).transpose()?;
+        let folder = folder.map(|folder| self.theirs(folder)).transpose()?;
         let id = match &upload {
             // Each line of `urls` is a download of its own.
             FetchedLink::Magnet(magnet) if magnet.expose().contains(char::is_control) => {
@@ -763,6 +763,10 @@ impl DownloadClient for Qbittorrent {
         folder: Option<&'a Path>,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         self.add_fetched(fetched, folder).boxed()
+    }
+
+    fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
+        self.theirs(folder).map(|_| ())
     }
 
     fn downloads<'a>(

@@ -842,6 +842,8 @@ pub struct PickCheck {
     pub profile_id: ProfileId,
     /// `daily` searches by air date.
     pub tags: Vec<Tag>,
+    /// The Classifier's, taken off.
+    pub tags_removed: Vec<Tag>,
     pub name: String,
 }
 
@@ -953,6 +955,7 @@ pub fn match_title_in(
             .picked_media_path_id
             .clone()
             .or(taken.picked_media_path_id);
+        take_tags(&mut taken.tags, &own.tags);
         taken.kind = metadata.kind;
         write_title(transaction, &taken)?;
         let mut record = read_want(transaction, id)?;
@@ -6770,6 +6773,17 @@ fn has_rows(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
     )?)
 }
 
+/// Adds a person's Tags of `other`, over the Classifier's.
+fn take_tags(tags: &mut BTreeMap<Tag, TagOrigin>, other: &BTreeMap<Tag, TagOrigin>) {
+    for (tag, origin) in other {
+        if *origin != TagOrigin::Classifier
+            && tags.get(tag).is_none_or(|o| *o == TagOrigin::Classifier)
+        {
+            tags.insert(tag.clone(), *origin);
+        }
+    }
+}
+
 /// Moves `other`'s Parts onto `record`, and drops `other`'s row. A Part `record` has too
 /// gives it its files, and goes; [`kept_apart_by`] lets only one bring files. Any other
 /// moves as it is. Returns the moved Parts and `record`'s that gained a live file. A
@@ -6818,16 +6832,7 @@ fn merge(
         }
         transaction.execute("DELETE FROM part WHERE id = ?1", [&part.id])?;
     }
-    for (tag, origin) in &other.tags {
-        if *origin != TagOrigin::Classifier
-            && record
-                .tags
-                .get(tag)
-                .is_none_or(|o| *o == TagOrigin::Classifier)
-        {
-            record.tags.insert(tag.clone(), *origin);
-        }
-    }
+    take_tags(&mut record.tags, &other.tags);
     record.first_file_id = record
         .first_file_id
         .take()
@@ -9550,6 +9555,42 @@ mod tests {
             assert!(title(connection, &heat)?.removed);
             assert!(answered.title_removed);
             assert!(warning::list(connection)?.is_empty());
+            Ok(())
+        })
+        .await;
+    }
+
+    /// The match names a film a scan holds under another name: the Want joins it, with the Tag it
+    /// was added with.
+    #[tokio::test]
+    async fn a_want_that_joins_a_held_title_brings_its_tags() {
+        with_store(|connection| {
+            let mut metadata = film_metadata("2026-06-01");
+            metadata.ids.imdb_id = Some("tt9000001".into());
+            let ids = ExternalIds {
+                imdb_id: metadata.ids.imdb_id.clone(),
+                ..ExternalIds::default()
+            };
+            let held = title_for(connection, Kind::Film, "Elsewhere", Some(1990), &ids)?;
+            let (held, _) = held.unwrap();
+            let kids = Tag::new("kids").unwrap();
+            let bus = EventBus::default();
+            let want = add(connection, &bus, input(), "local")?;
+            tag::set(connection, &want.title.id, &kids, TagOrigin::Added)?;
+            assert_ne!(want.title.id, held);
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                date::now_seconds(),
+                &adopts_nothing(),
+                None,
+            )?;
+            assert_eq!(want.title.id, held);
+            assert_eq!(read_title(connection, &held)?.tags[&kids], TagOrigin::Added);
             Ok(())
         })
         .await;

@@ -79,6 +79,10 @@ export const typedOver = ({ given, edited }: Pick<Arr, "given" | "edited">, sour
 export const shownFound = ({ found, edited }: Pick<Arr, "found" | "edited">, read: Arr["found"] | null, source: Source): ImportCheckOutput[Source] =>
   found?.[source] ?? (isEdited({ edited }, source) ? null : (read?.[source] ?? null));
 
+/** What Connect found, and for an app not connected again what the import that waits read. */
+export const withRead = (found: Arr["found"], read: Arr["found"]): Arr["found"] =>
+  SOURCES.reduce((all: Arr["found"], source) => (all?.[source] ? all : foundWith(all, source, read?.[source] ?? null)), found);
+
 /** `import_run`'s input for the import that waits for a Media path: what a person confirmed, and no address. */
 export const goesOnInput = ({ folders, profiles }: Arr): ImportRunInput => ({
   radarr_root_folders: folders.radarr,

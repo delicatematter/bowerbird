@@ -220,6 +220,16 @@ fn download_folder_overlaps(
         return Vec::new();
     };
     let was = |id: &MediaPathId| (current.as_ref()).and_then(|library| library.media_path(id));
+    // The one left alone takes films and shows from then on: no edit of it.
+    let alone = next.media_paths.len() == 1;
+    let edited = |of: &MediaPath| {
+        was(&of.id).is_none_or(|was| {
+            let mut was = was.clone();
+            was.films |= alone;
+            was.shows |= alone;
+            was != *of
+        })
+    };
     let mut errors = Vec::new();
     let mut refuse = |field: String, message: String| {
         let (kind, id) = (change.kind.clone(), change.id.clone());
@@ -229,7 +239,7 @@ fn download_folder_overlaps(
         let key = || format!("media_paths.{}.download_folder", of.id);
         let Some(folder) = of.own_download_folder() else {
             // One saved without is left be until it is edited.
-            if settings.url.is_some() && was(&of.id) != Some(of) {
+            if settings.url.is_some() && edited(of) {
                 refuse(key(), "required".to_owned());
             }
             continue;
@@ -297,6 +307,8 @@ impl SavePathOverlap {
         let default = match (self.client)().filter(|_| uses_default(library.as_ref())) {
             Some(client) => match client.default_folder().await {
                 Ok(folder) => folder,
+                // Not mapped to a folder here: the Media paths' own are still checked.
+                Err(error) if error.kind == ErrorKind::InvalidInput => None,
                 Err(error) => {
                     tracing::debug!(%error, "asking qBittorrent for its default folder");
                     return Ok(());
@@ -692,6 +704,29 @@ mod tests {
             [(own, "required".to_owned())],
             "{answer}"
         );
+    }
+
+    /// The Media path left alone takes films and shows from then on, which is no edit of it: saved
+    /// before there was a client, it needs no `download_folder` for the other one to go.
+    #[tokio::test]
+    async fn a_media_path_without_a_download_folder_lets_the_other_be_removed() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let base = std::fs::canonicalize(dir.path()).expect("resolved");
+        let [films, anime] = ["films", "anime"].map(|name| folder(&base, name));
+        let url = qbittorrent(&folder(&base, "downloads")).await;
+        let app = crate::app_in(&base);
+        let both = library(&[("films", &films), ("anime", &anime)]);
+        for save in [both.clone(), client(&url, "hunter2")] {
+            let answer = call(&app, "settings_save", save).await;
+            assert_eq!(answer["errors"], json!([]), "{answer}");
+        }
+        let mut left = both;
+        let media_paths = &mut left["config"][0]["item"]["media_paths"];
+        media_paths.as_array_mut().expect("media paths").pop();
+        // As the page sends it, and as the save would make it.
+        media_paths[0]["shows"] = json!(true);
+        let answer = call(&app, "settings_save", left).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
     }
 
     /// Setup offers the folders the imported Radarr's and Sonarr's categories have.

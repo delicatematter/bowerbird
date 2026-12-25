@@ -261,6 +261,7 @@ impl Operation for TitleCreate {
                     ids: input.ids.clone(),
                     profile_id,
                     tags: input.tags.clone(),
+                    tags_removed: input.tags_removed.clone(),
                     name: name.clone(),
                 };
                 match (self.pick_of.listed)(check).await? {

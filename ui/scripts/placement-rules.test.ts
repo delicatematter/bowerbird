@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasTag, kindSwitched, lacking, lastFor, libraryChanges, libraryWithout, movedPast, put, stepPast, tagSuggestions, tagsOf, tagsText } from "../src/placement-rules.ts";
+import { addedId, hasTag, kindSwitched, lacking, lastFor, libraryChanges, libraryWithout, movedPast, put, stepPast, tagSuggestions, tagsOf, tagsText } from "../src/placement-rules.ts";
 
 /** A Media path that takes the Kinds of its letters: `f` films, `s` shows. */
 const path = (id: string, kinds: string, ...tags: string[]) => ({
@@ -46,6 +46,8 @@ test("a Media path given a Kind goes just above the last of it, so that one stil
   const list = [path("standup", "f", "standup"), path("movies", "f"), path("anime", "s", "anime"), path("series", "s")];
   assert.deepEqual(ids(put(list, path("new", "f", "new"))), ["standup", "new", "movies", "anime", "series"]);
   assert.deepEqual(ids(put(list, path("tv", ""))), ["standup", "movies", "anime", "series", "tv"]);
+  assert.equal(addedId(list, put(list, path("new", "f", "new"))), "new", "the one added, not the last");
+  assert.equal(addedId([], [path("films", "fs")]), "films");
   const last = [path("series", "s"), path("anime", "f", "anime"), path("movies", "f")];
   const both = put(last, path("anime", "fs", "anime"));
   assert.deepEqual([lastFor(both, "show")?.id, lastFor(both, "film")?.id], ["series", "movies"]);

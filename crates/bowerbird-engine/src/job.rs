@@ -1,6 +1,7 @@
 //! Jobs and their step results, stored as records (`JobRecord`, `StepRecord`).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::time::Duration;
 
 pub(crate) use bowerbird_core::RuledOut;
@@ -14,7 +15,7 @@ use bowerbird_core::{
     OperationError, PartState, Quality, Release, ReplacedFile, Score, TitleFlag, Word, date,
     text_enum,
 };
-use bowerbird_core::{DecidedBy, FileComparison};
+use bowerbird_core::{DecidedBy, FileComparison, Library};
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
@@ -832,6 +833,9 @@ pub(crate) struct Transition {
     /// Mark each Part's other media files replaced by its new one. Only when the Profile
     /// upgrades: otherwise a second file is kept beside the first.
     pub retire: bool,
+    /// The Media path's folder `media_files` were placed in. One saved since holds none of
+    /// them, so nothing there is deleted for them.
+    pub placed_in: Option<PathBuf>,
     /// Recorded with the rest; also forgets the Job's Download, so the next Fetch adds
     /// another.
     pub refused: Option<NewRefusal>,
@@ -1509,10 +1513,18 @@ pub(crate) fn apply(
     let mut retired = Vec::new();
     let mut refused = Vec::new();
     let mut replaced: Vec<ReplacedFile> = Vec::new();
+    let placed_there = |library: &Library| {
+        transition.placed_in.as_ref().is_none_or(|folder| {
+            (transition.media_files.iter())
+                .filter_map(|file| library.media_path(&file.media_path_id))
+                .all(|media_path| media_path.path == *folder)
+        })
+    };
     let guard = match library_config {
         Some(library_config) if transition.retire && !transition.media_files.is_empty() => {
             library_config
                 .library()
+                .filter(placed_there)
                 .map(|library| Guard::new(transaction, library, library_config))
                 .transpose()?
         }
@@ -1573,7 +1585,9 @@ pub(crate) fn apply(
         for old in going {
             let clearance = match &guard {
                 Some(guard) => guard::clear(transaction, guard, &old.id, &old.part_id, &ids)?,
-                None => Clearance::Refused(format!("{}: no Library in config", old.path)),
+                None => {
+                    Clearance::Refused(format!("{}: its Media path changed meanwhile", old.path))
+                }
             };
             match clearance {
                 Clearance::Delete(cleared) => retired.push(cleared),
@@ -3268,6 +3282,7 @@ mod tests {
             parts: None,
             media_files: Vec::new(),
             retire: false,
+            placed_in: None,
             refused: None,
             let_go: false,
             collect: None,

@@ -7548,6 +7548,8 @@ export type TitleListReleasesInput = {
   season?: number | null;
   /** For one not added. `daily` searches by air date. */
   tags?: Tag[];
+  /** For one not added: the Classifier's, taken off. */
+  tags_removed?: Tag[];
   /** A Title in the Library, with or without a Want. */
   title_id?: TitleId | null;
 };

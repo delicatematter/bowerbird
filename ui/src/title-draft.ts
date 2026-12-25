@@ -1,4 +1,5 @@
 // What a Title's page has changed and not saved: every edit, what `title_update` is asked, and what Preview says Save does.
+import { hasTag } from "./placement-rules.ts";
 import { asks } from "./scope-adding.ts";
 import { STATES } from "./states.ts";
 import type { SaveLooks, SavePart, Title, TitleReadOutput, TitleMetadata, TitleMoveOutput, TitleUpdateInput, TitleUpdateOutput, TitleSeason } from "./types.ts";
@@ -44,8 +45,8 @@ export function pending(got: Got, edits: TitleEdits): TitleEdits {
   if (next.locked === title.locked) delete next.locked;
   if (next.wanted === !asks(got.want)) delete next.wanted;
   if (next.newEpisodes === newEpisodesNow(got)) delete next.newEpisodes;
-  const added = (next.tags?.added ?? []).filter((tag) => !title.tags.includes(tag));
-  const removed = (next.tags?.removed ?? []).filter((tag) => title.tags.includes(tag));
+  const added = (next.tags?.added ?? []).filter((tag) => !hasTag(title.tags, tag));
+  const removed = (next.tags?.removed ?? []).filter((tag) => hasTag(title.tags, tag));
   next.tags = added.length + removed.length > 0 ? { added, removed } : undefined;
   const seasons = Object.entries(next.seasons ?? {}).flatMap(([season, edit]): [string, SeasonEdit][] => {
     const group = seasonAt(got, Number(season));
@@ -76,13 +77,13 @@ export function unsent(now: TitleEdits, sent: TitleEdits): TitleEdits {
 // ---- Tags.
 
 export const tagAdded = (title: Pick<Title, "tags">, tags: TagEdits = NO_TAGS, tag: string): TagEdits => ({
-  added: title.tags.includes(tag) || tags.added.includes(tag) ? tags.added : [...tags.added, tag],
-  removed: tags.removed.filter((one) => one !== tag),
+  added: hasTag([...title.tags, ...tags.added], tag) ? tags.added : [...tags.added, tag],
+  removed: tags.removed.filter((one) => !hasTag([tag], one)),
 });
 
 export const tagRemoved = (title: Pick<Title, "tags">, tags: TagEdits = NO_TAGS, tag: string): TagEdits => ({
-  added: tags.added.filter((one) => one !== tag),
-  removed: title.tags.includes(tag) && !tags.removed.includes(tag) ? [...tags.removed, tag] : tags.removed,
+  added: tags.added.filter((one) => !hasTag([tag], one)),
+  removed: hasTag(title.tags, tag) && !hasTag(tags.removed, tag) ? [...tags.removed, tag] : tags.removed,
 });
 
 // ---- Seasons.
@@ -287,8 +288,8 @@ export function settingsOf(got: Got, edits: TitleEdits, { title: saved, looks }:
   if (edits.match) row("Match", nameAndYear(title.name, title.year), nameAndYear(edits.match.name, edits.match.year));
   if (edits.profile !== undefined) row("Profile", profileSaid(title.profile_id), profileSaid(edits.profile));
   if (edits.wanted !== undefined) row("Wanted", onOff(!edits.wanted), onOff(edits.wanted));
-  const added = saved.tags.filter((tag) => !title.tags.includes(tag)).sort();
-  const removed = title.tags.filter((tag) => !saved.tags.includes(tag)).sort();
+  const added = saved.tags.filter((tag) => !hasTag(title.tags, tag)).sort();
+  const removed = title.tags.filter((tag) => !hasTag(saved.tags, tag)).sort();
   if (added.length + removed.length > 0) row("Tags", removed.length > 0 ? tagsSaid(removed, []) : tagsSaid([], added), tagsSaid(added, removed));
   if (edits.move) row("Media path", edits.move.from, edits.move.to);
   for (const group of [...got.seasons].sort((a, b) => (b.season ?? 0) - (a.season ?? 0))) {

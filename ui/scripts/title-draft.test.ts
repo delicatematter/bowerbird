@@ -85,6 +85,10 @@ test("a Tag added then removed is no edit", () => {
   const added = tagAdded(show.title, undefined, "comedy");
   assert.deepEqual(tagRemoved(show.title, added, "comedy"), { added: [], removed: [] });
   assert.deepEqual(tagAdded(show.title, tagRemoved(show.title, undefined, "latenight"), "latenight"), { added: [], removed: [] });
+  const respelled = tagAdded(show.title, undefined, "late-night");
+  assert.deepEqual(respelled, { added: [], removed: [] }, "one Tag, spelled another way");
+  assert.deepEqual(tagRemoved(show.title, tagAdded(show.title, undefined, "stand-up"), "standup"), { added: [], removed: [] });
+  assert.equal(pending(show, { tags: { added: ["late-night"], removed: [] } }).tags, undefined);
 });
 
 test("it stays wanted while a season or new episodes are", () => {

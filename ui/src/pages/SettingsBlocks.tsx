@@ -15,7 +15,7 @@ import { downloadsAsked, folderAsked, folderReason, overlapOf } from "../folder-
 import { BrowseFolder } from "../folder-pick";
 import { afterPress } from "../press";
 import { Link, redirect, useLocation } from "../router";
-import { RULE_KINDS, TAG_MAX_CHARS, kindSwitched, kindsWord, lacking, lastFor, libraryChanges, libraryWithout, movedPast, needsTag, put, sharedKinds, shares, stepPast, tagEntries, tagTooLong, tagsOf, tagsText, takes, withEveryKind, withTags, type RuleKind } from "../placement-rules";
+import { RULE_KINDS, TAG_MAX_CHARS, addedId, kindSwitched, kindsWord, lacking, lastFor, libraryChanges, libraryWithout, movedPast, needsTag, put, sharedKinds, shares, stepPast, tagEntries, tagTooLong, tagsOf, tagsText, takes, withEveryKind, withTags, type RuleKind } from "../placement-rules";
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
@@ -1294,8 +1294,10 @@ function MediaPathDialog(props: {
   const { keep } = props;
   return (
     <DraftProvider onSaved={() => props.onDone(true)} keep={keep && ((items) => {
-      const item = mapping(items[`${LIBRARY}/${LIBRARY}`]?.item) ?? {};
-      return keep(item, props.id ?? idOf(mediaPathList(item.media_paths)?.at(-1)));
+      const edited = items[`${LIBRARY}/${LIBRARY}`];
+      const item = mapping(edited?.item) ?? {};
+      const added = addedId(mediaPathList(at(edited?.original, "media_paths")) ?? [], mediaPathList(item.media_paths) ?? []);
+      return keep(item, props.id ?? String(added ?? ""));
     })}>
       <MediaPathFields {...props} />
     </DraftProvider>

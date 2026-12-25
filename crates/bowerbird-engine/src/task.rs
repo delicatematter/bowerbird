@@ -640,25 +640,33 @@ fn write(connection: &Connection, task: &TaskRecord) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// The newest run, and whether a Task of it waits. Only the newest can: a new run starts only
-/// once none waits. Ids sort by creation, so the newest run's id is the largest. A run whose
-/// first Task has no handler another build made, and is ignored whole.
+/// The run with a Task that waits, else the newest, and whether one waits. A new run starts only
+/// once none waits, but a run's id is its first Task's, made while it was planned: one queued and
+/// ended meanwhile has a larger id than the run that waits. Ids sort by creation, so the newest
+/// run's id is the largest. A run whose first Task has no handler another build made, and is
+/// ignored whole.
 fn newest_run(
     connection: &Connection,
     kinds: &Kinds,
 ) -> Result<Option<(TaskId, bool)>, StoreError> {
-    Ok(connection
-        .query_row(
-            &format!(
-                "SELECT task_counts.id, queued + running > 0 FROM task_counts
-                 JOIN task ON task.id = task_counts.id WHERE {}
-                 ORDER BY task_counts.id DESC LIMIT 1",
-                handled(1)
-            ),
-            [&kinds.handled],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?)
+    for waits in ["queued + running > 0", "true"] {
+        let run = connection
+            .query_row(
+                &format!(
+                    "SELECT task_counts.id, queued + running > 0 FROM task_counts
+                     JOIN task ON task.id = task_counts.id WHERE {waits} AND {}
+                     ORDER BY task_counts.id DESC LIMIT 1",
+                    handled(1)
+                ),
+                [&kinds.handled],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if run.is_some() {
+            return Ok(run);
+        }
+    }
+    Ok(None)
 }
 
 fn waiting_run(connection: &Connection, kinds: &Kinds) -> Result<Option<TaskId>, StoreError> {
@@ -924,7 +932,8 @@ pub(crate) fn queue_missing(
 }
 
 /// Queues a `title.search` for each of `title_ids`, one `spacing` seconds after the last put off.
-/// A Title with one queued or running already is left out. How many it queued.
+/// A Title with one queued or running already is left out, but not one that only owes a held
+/// Tracker's search. How many it queued.
 pub(crate) fn queue_spaced(
     transaction: &Connection,
     kinds: &Kinds,
@@ -937,7 +946,10 @@ pub(crate) fn queue_spaced(
     let mut run = waiting_run(transaction, kinds)?;
     let mut added = 0;
     for title_id in title_ids {
-        if (waiting.iter()).any(|task| task.change.title_id.as_ref() == Some(&title_id)) {
+        let whole = |task: &&TaskRecord| task.owed.is_empty();
+        if (waiting.iter().filter(whole))
+            .any(|task| task.change.title_id.as_ref() == Some(&title_id))
+        {
             continue;
         }
         let mut task = TaskRecord::new(search_change(title_id), by);
@@ -2614,6 +2626,51 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(taken, ["title.set_profile", "media_path.scan"]);
+    }
+
+    /// A search owed to one held Tracker asks no other: the Title still gets its own.
+    #[tokio::test]
+    async fn an_owed_search_is_no_search_of_the_whole_title() {
+        let held = crate::moving::testing::held().await;
+        let (kinds, title_id) = (held.engine.kinds(), held.title_id.clone());
+        let added = (held.store)
+            .call(move |c| {
+                let owed = OwedSearch {
+                    trackers: vec![IndexerId::new("held")],
+                    ..OwedSearch::whole(Vec::new())
+                };
+                let mut task = TaskRecord::new(search_change(title_id.clone()), OWN);
+                task.owed = vec![owed];
+                insert(c, &task.id.clone(), &task)?;
+                let spaced = || queue_spaced(c, &kinds, vec![title_id.clone()], "ada", (0, 1));
+                Ok([spaced()?, spaced()?])
+            })
+            .await
+            .unwrap();
+        assert_eq!(added, [1, 0]);
+    }
+
+    /// A long list is planned while a scan is queued and ends: the list's first id is the older
+    /// one, and the list still runs.
+    #[tokio::test]
+    async fn a_run_planned_before_one_that_ended_is_taken() {
+        let probed = probed().await;
+        let kinds = probed.engine().kinds();
+        let taken = (probed.held.store)
+            .call(move |c| {
+                let [planned, scan] =
+                    ["films", "archive"].map(|id| TaskRecord::new(scan_of(id), "ada"));
+                queue(c, &kinds, std::slice::from_ref(&scan))?;
+                let first = take_next(c, &kinds, 0)?.unwrap();
+                end(c, &first.id, Ok(None))?;
+                queue(c, &kinds, std::slice::from_ref(&planned))?;
+                let listed = list(c, &kinds, Offset::default(), Limit::default(), false, 0)?;
+                let next = take_next(c, &kinds, 0)?;
+                Ok((listed.queued, next.map(|task| task.id) == Some(planned.id)))
+            })
+            .await
+            .unwrap();
+        assert_eq!(taken, (1, true));
     }
 
     /// While a handler works, moving no byte, its Task's alive mark is stored once a

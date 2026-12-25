@@ -8,25 +8,27 @@
 
 use crate::common;
 
+use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{JobId, MediaPathId, PartId, TitleId};
+use bowerbird_core::id::{JobId, LibraryId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacementMethod, Placer, Retire,
     SourcePath, StorageProbe,
 };
-use bowerbird_core::{ErrorKind, OperationError, PartState, Release, WarningKind};
+use bowerbird_core::{ErrorKind, Library, OperationError, PartState, Release, WarningKind};
 use bowerbird_engine::{Job, JobState, OWN};
 use bowerbird_files::placer::FilePlacer;
-use bowerbird_library::{LibraryScanInput, STANDS_TO_START};
+use bowerbird_library::{LibraryConfig, LibraryScanInput, STANDS_TO_START};
 use bowerbird_wants::want;
 use common::{Rig, World, levels, now, release_from};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 const HELD: &str = "films/Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
 const PLACED: &str = "films/Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
@@ -38,6 +40,7 @@ struct Disk {
     rig: Rig,
     feed: Arc<FakeFeed>,
     title_id: TitleId,
+    library: watch::Sender<Arc<BTreeMap<LibraryId, Library>>>,
 }
 
 impl Deref for Disk {
@@ -58,6 +61,10 @@ impl Disk {
             vec![("films", dir.join("films")), ("more", dir.join("more"))]
         });
         world.storage.delete_files_of_removed_titles = true;
+        let library = world.library_config.library().unwrap();
+        let library = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
+        let library = watch::Sender::new(library);
+        world.library_config = LibraryConfig::new(library.subscribe());
         let feed = FakeFeed::new(true);
         let up = json!({ "up": levels(&["1080p", "720p"]) });
         let rig = Rig::with(world, up, |plugins| {
@@ -71,6 +78,7 @@ impl Disk {
             rig,
             feed,
             title_id: want.title.id,
+            library,
         };
         let path = HELD.strip_prefix("films/").unwrap();
         disk.store
@@ -270,6 +278,60 @@ async fn a_disk_that_goes_while_a_file_is_placed_gives_it_no_final_name() {
             "{before_copy}"
         );
     }
+}
+
+/// Runs `then` once a file is placed.
+#[derive(Default)]
+struct AfterPlacing {
+    then: OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl Placer for AfterPlacing {
+    fn place(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let placing = FilePlacer.place(source, destination, job, methods, retire);
+        Box::pin(async move {
+            let placed = placing.await;
+            self.then.get().unwrap()();
+            placed
+        })
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+}
+
+/// A person copied `films` to a new folder and saves that one while an upgrade is placed in the
+/// old: the new folder's only file of the film is not deleted for it.
+#[tokio::test(start_paused = true)]
+async fn a_media_path_moved_while_an_upgrade_is_placed_keeps_its_held_file() {
+    let placer = Arc::new(AfterPlacing::default());
+    let disk = Disk::placing(placer.clone()).await;
+    let held = disk.path(HELD.replace("films/", "new/"));
+    std::fs::create_dir_all(held.parent().unwrap()).unwrap();
+    std::fs::copy(disk.path(HELD), &held).unwrap();
+    let (library, new) = (disk.library.clone(), disk.path("new"));
+    let save = move || {
+        library.send_modify(|libraries| {
+            for library in Arc::make_mut(libraries).values_mut() {
+                library.media_paths[0].path = new.clone();
+            }
+        });
+    };
+    assert!(placer.then.set(Box::new(save)).is_ok());
+    let job = disk.downloading().await;
+
+    disk.completes().await;
+    assert_eq!(disk.job_state(&job).await, JobState::Succeeded);
+    assert!(disk.path(PLACED).exists(), "placed in the old folder");
+    assert!(held.exists(), "deleted");
 }
 
 /// With `films` not loaded, a Feed's Release for a Title there is passed over and noted, and a

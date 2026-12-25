@@ -148,6 +148,9 @@ export function put<T extends LibraryPath>(mediaPaths: T[], entry: T): T[] {
   return placed.map((one) => (one === old ? entry : one));
 }
 
+/** The id of the Media path `after` has and `before` lacks: `put` places one added above the last. */
+export const addedId = (before: LibraryPath[], after: LibraryPath[]) => after.find((one) => before.every((other) => other.id !== one.id))?.id;
+
 /**
  * The datalist for a Tags input: what is typed so far, then each known Tag not yet typed. One being typed with a space
  * is offered with spaces: the browser lists only what holds the typed text.

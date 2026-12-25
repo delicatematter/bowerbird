@@ -105,7 +105,8 @@ const idsOf = (pick: Pick) => {
 const keyOf = (pick: Pick) =>
   `${pick.kind}:${pick.ids?.tmdb_id ?? pick.ids?.tvdb_id ?? pick.ids?.imdb_id ?? pick.name}`;
 
-type Added = { status: "adding" } | { status: "added"; want: Want } | { status: "failed"; error: OperationError };
+/** One being added; once added, the list says what Bowerbird knows of it. */
+type Added = { status: "adding" } | { status: "failed"; error: OperationError };
 
 const failedOf = (added?: Added) => (added?.status === "failed" ? added.error : undefined);
 
@@ -166,7 +167,7 @@ export function SearchBar() {
   const box = useRef<HTMLDivElement>(null);
   const { path } = useLocation();
   const { name, year } = parse(text);
-  const local = useLocal(name, year, added);
+  const local = useLocal(name, year);
   const found = useFound(name, year);
 
   useEffect(() => {
@@ -221,11 +222,11 @@ export function SearchBar() {
   // Added, the search ends: a list reopened under it would re-sort as it re-reads.
   const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: TagEdits, releaseName?: string): Promise<boolean> => {
     const key = keyOf(pick);
-    if (added[key]?.status === "adding" || added[key]?.status === "added") return Promise.resolve(false);
+    if (added[key]?.status === "adding") return Promise.resolve(false);
     setAdded((now) => ({ ...now, [key]: { status: "adding" } }));
     return addWant(pick, profileId, scope, mediaPathId, tags, releaseName).then(
-      (done) => {
-        setAdded((now) => ({ ...now, [key]: { status: "added", ...done } }));
+      () => {
+        setAdded(({ [key]: _, ...rest }) => rest);
         setAdding(undefined);
         setOpen(false);
         setText("");
@@ -239,11 +240,10 @@ export function SearchBar() {
     );
   };
   const open_ = (pick: Pick) => {
-    const done = added[keyOf(pick)];
-    if (done?.status === "added") go(`/titles/${done.want.title.id}`);
-    else if (done?.status !== "adding") {
+    const last = added[keyOf(pick)];
+    if (last?.status !== "adding") {
       // A refusal answers the last try, not the next one.
-      if (done) setAdded(({ [keyOf(pick)]: _, ...rest }) => rest);
+      if (last) setAdded(({ [keyOf(pick)]: _, ...rest }) => rest);
       setAdding(pick);
     }
   };
@@ -352,9 +352,8 @@ type Local = { value: Found[]; settled: boolean; error?: OperationError };
  * What Bowerbird already knows by that name, asked at every key; the last answer stays
  * shown until the next arrives, so the list does not blink while typing.
  */
-function useLocal(name: string, year: number | undefined, added: Record<string, Added>): Local {
+function useLocal(name: string, year: number | undefined): Local {
   const [state, setState] = useState<Local>({ value: [], settled: true });
-  const wanted = Object.values(added).filter((a) => a.status === "added").length;
   useEffect(() => {
     if (!name) {
       setState({ value: [], settled: true });
@@ -367,7 +366,7 @@ function useLocal(name: string, year: number | undefined, added: Record<string, 
       (e: unknown) => !abort.signal.aborted && setState({ value: [], settled: true, error: toOperationError(e) }),
     );
     return () => abort.abort();
-  }, [name, year, wanted]);
+  }, [name, year]);
   return state;
 }
 
@@ -419,7 +418,7 @@ function ResultRow(props: {
   // Nothing known of it yet: Add, a button of its own beside the row's.
   let addable = false;
   // Inside the row's button, which a question mark cannot be.
-  const wanted = added?.status === "added" ? added.want.state : known?.want_state;
+  const wanted = known?.want_state;
   // As its Library card reads it (BEHAVIORS 8.37).
   const noMatch = useNoMatch();
   if (known?.held && noMatch.has(known.title_id)) state = <StatePill state="needs_pick" label={NO_MATCH_LABEL} />;
@@ -570,7 +569,7 @@ export function AddDialog(props: {
   const pickAt = ids && looked ? pickAtOf(kind, pickScope, outParts) : undefined;
   const notOut = !!ids && !!looked && !pickAt && scopeAt(kind, pickScope) !== undefined;
   const list = useReleaseList(
-    { kind, ids: ids ?? { tmdb_id: null, tvdb_id: null, imdb_id: null }, profile_id: chosen ?? "", tags: tags.added },
+    { kind, ids: ids ?? { tmdb_id: null, tvdb_id: null, imdb_id: null }, profile_id: chosen ?? "", tags: tags.added, tags_removed: tags.removed },
     pickAt,
     release === "pick" && !!chosen,
   );
@@ -579,7 +578,7 @@ export function AddDialog(props: {
   const asked: ReleaseChoice = pickAt || kept ? release : "best";
   // With nothing to pick, Pick Release stays chosen and Add sends Best Release (BEHAVIORS 1.14).
   const releaseChoice = pickAt ? addedWith(asked, list.listed) : asked;
-  const listed = JSON.stringify([pickAt, chosen, tags.added]);
+  const listed = JSON.stringify([pickAt, chosen, tags.added, tags.removed]);
   const releaseName = taken?.listed === listed ? taken.name : undefined;
   const summary = show && episodes.length > 0;
   const future = scope.future && offersNewEpisodes(looked?.title.status);
