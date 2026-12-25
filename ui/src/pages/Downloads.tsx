@@ -54,7 +54,7 @@ export function useClientState(): Pick<DownloadListOutput, "client" | "error"> |
 const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qbittorrent.");
 
 /** Under the client's fields: saves what is typed and asks the client. Needs a DraftProvider. */
-export function ClientConnect({ shown }: { shown: ReturnType<typeof useClientState> }) {
+export function ClientConnect({ shown, onMark }: { shown: ReturnType<typeof useClientState>; onMark?: (mark: Asked | undefined) => void }) {
   const draft = useDraft();
   const { settings, secrets } = draft;
   // Any Secret: the password and the API key are the only ones on either page, and a custom name is keyed by that name.
@@ -72,7 +72,7 @@ export function ClientConnect({ shown }: { shown: ReturnType<typeof useClientSta
   };
   return (
     <div className="actions">
-      <ConnectButton name={DOWNLOAD_CLIENT_NAME} typed={[settings, secrets]} form disabled={draft.saving || !shown || (shown.client === "off" && !edited)} known={edited || !shown ? undefined : clientAsked(shown)} connect={connect} />
+      <ConnectButton name={DOWNLOAD_CLIENT_NAME} typed={[settings, secrets]} form disabled={draft.saving || !shown || (shown.client === "off" && !edited)} known={edited || !shown ? undefined : clientAsked(shown)} connect={connect} onMark={onMark} />
     </div>
   );
 }

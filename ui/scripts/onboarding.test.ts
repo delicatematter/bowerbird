@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKED, STEPS, awaitSaved, canGoOn, closedBySetup, importDone, importGiven, imported, importShare, isPast, isStepChange, markOf, modeAfterImport, nextStep, pathsNow, pressNext, reachable, readUntil, scanDone, skipped, stepAt, stepFailed, stepMark, trackersGiven, type Step } from "../src/onboarding.ts";
+import { ASKED, STEPS, awaitSaved, canGoOn, closedBySetup, importDone, importGiven, imported, importShare, isConnected, isPast, isStepChange, markOf, modeAfterImport, nextStep, pathsNow, pressNext, reachable, readUntil, scanDone, skipped, stepAt, stepFailed, stepMark, trackersConnected, type Step } from "../src/onboarding.ts";
 
 const unseen = [{ source: "radarr" as const, folder: "/data/movies", titles: 2, files: 2, suggested: null, typed: null, left_out: false }];
 
@@ -189,13 +189,32 @@ test("Next can go on with a step only once it holds something, all of it is read
   for (const [name, now, on] of rows) assert.equal(canGoOn(now), on, name);
 });
 
-test("Import has something to confirm once an app is connected, or one is kept and not typed over", () => {
+const [ok, failed] = [{ answer: { ok: true } }, { answer: { ok: false } }];
+
+test("a connection stands only while its last Connect succeeded with the values in its fields", () => {
+  const rows: [string, Parameters<typeof isConnected>[0], boolean][] = [
+    ["untouched", {}, false],
+    ["typed, never connected", { edited: true }, false],
+    ["asking", { answer: "asking" }, false],
+    ["failed", failed, false],
+    ["succeeded", ok, true],
+    ["edited after a success", { ...ok, edited: true }, false],
+  ];
+  for (const [name, now, on] of rows) assert.equal(isConnected(now), on, name);
+});
+
+test("Import can go on once an app is connected, or one is kept, did not fail since and is not typed over", () => {
+  const none = { connected: false, kept: [], typed: false, imported: false };
   const rows: [string, Parameters<typeof importGiven>[0], boolean][] = [
-    ["an empty install", { connected: false, kept: false, typed: false }, false],
-    ["typed, not connected", { connected: false, kept: false, typed: true }, false],
-    ["one connected, the other typed or refused", { connected: true, kept: false, typed: true }, true],
-    ["back after the import", { connected: false, kept: true, typed: false }, true],
-    ["a kept one typed over", { connected: false, kept: true, typed: true }, false],
+    ["an empty install", none, false],
+    ["typed, not connected", { ...none, typed: true }, false],
+    ["one connected, the other typed or refused", { ...none, connected: true, typed: true }, true],
+    ["back after the import", { ...none, kept: [{}] }, true],
+    ["back after an import whose app is not kept", { ...none, imported: true }, true],
+    ["a kept one typed over", { ...none, kept: [{}], typed: true }, false],
+    ["a kept one connected again", { ...none, kept: [ok] }, true],
+    ["a kept one that failed", { ...none, kept: [failed], imported: true }, false],
+    ["one of two kept ones failed", { ...none, kept: [failed, ok] }, true],
   ];
   for (const [name, now, given] of rows) assert.equal(importGiven(now), given, name);
 });
@@ -213,12 +232,15 @@ test("Media paths can go on once there is one and every folder can be one", () =
   for (const [name, checks, on] of rows) assert.equal(canGoOn(pathsNow(checks)), on, name);
 });
 
-test("there is a Tracker to test once one that is on is saved, or one is found or picked", () => {
-  const rows: [string, Parameters<typeof trackersGiven>[0], boolean][] = [
-    ["none, or the last one removed or off", { on: 0, found: 0, picked: false }, false],
-    ["one saved", { on: 1, found: 0, picked: false }, true],
-    ["one found in Radarr", { on: 0, found: 1, picked: false }, true],
-    ["one picked", { on: 0, found: 0, picked: true }, true],
+test("Trackers can go on once each of a person's own is connected, and one of a Prowlarr's", () => {
+  const rows: [string, Parameters<typeof trackersConnected>[0], boolean][] = [
+    ["none, or the last one removed or off", { own: [], theirs: [] }, false],
+    ["each connected", { own: [ok, ok], theirs: [] }, true],
+    ["one never connected", { own: [ok, {}], theirs: [] }, false],
+    ["one failed", { own: [ok, failed], theirs: [] }, false],
+    ["one of a Prowlarr's connected", { own: [], theirs: [failed, {}, ok] }, true],
+    ["none of a Prowlarr's connected", { own: [ok], theirs: [failed, {}] }, false],
+    ["a Prowlarr's connected, one's own not", { own: [{}], theirs: [ok] }, false],
   ];
-  for (const [name, now, given] of rows) assert.equal(trackersGiven(now), given, name);
+  for (const [name, now, on] of rows) assert.equal(trackersConnected(now), on, name);
 });

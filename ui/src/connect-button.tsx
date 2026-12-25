@@ -1,5 +1,5 @@
 // The one way to connect and test a thing at an address (docs/components.md, Buttons).
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, AskingButton, type Asked } from "./button";
 import { Spinner, withCode } from "./common";
 import { useHeld, useStepAsk } from "./form-hold";
@@ -21,6 +21,8 @@ export function ConnectButton(props: {
   known?: Asked | "asking";
   /** The values in its fields: an edit takes the last answer away. */
   typed?: unknown;
+  /** Told each mark it shows; undefined while it asks. */
+  onMark?: (mark: Asked | undefined) => void;
   /** The other buttons of its row. */
   children?: ReactNode;
 }) {
@@ -43,6 +45,9 @@ export function ConnectButton(props: {
   useEffect(() => {
     last.current = mark;
   });
+  const { onMark } = props;
+  const shown = waits ? undefined : mark;
+  useLayoutEffect(() => onMark?.(shown), [shown?.ok]);
   const press = async () => {
     if (waits) return;
     now.current = true;
