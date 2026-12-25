@@ -402,6 +402,7 @@ mod tests {
             (data.join("cache/a"), "is inside the cache folder"),
             (data.clone(), "holds the state folder"),
             (base.clone(), "holds the state folder"),
+            (PathBuf::from("/"), "holds the state folder"),
         ];
         for (path, why) in cases {
             let found = refused(&[("films", path.clone())]);

@@ -363,6 +363,7 @@ mod tests {
         for (case, typed, refused) in [
             ("inside another Media path", films.join("incoming"), true),
             ("holding both", base.clone(), true),
+            ("the top", PathBuf::from("/"), true),
             ("relative", PathBuf::from("tv"), true),
             (
                 "no path of qBittorrent's",

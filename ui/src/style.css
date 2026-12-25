@@ -277,6 +277,7 @@ textarea,
 .from-to dt,
 td button.season-open,
 .scope details,
+.folder-dialog p,
 .story,
 .panel-head > .muted {
   font-family: var(--text);
@@ -377,6 +378,8 @@ td > input:is(.text-long, [type="password"]),
 .map-row input:not(.map-key),
 .pinned-value,
 .token-dialog textarea,
+.folder-crumbs,
+.folder-crumbs button.link,
 .map-key,
 .tuner-number,
 .unit-input input {
@@ -5405,38 +5408,170 @@ li.skipped .setup-step-word {
   min-width: 0;
 }
 
-/* The folder picker: the folder it is in, then that folder's folders. */
+/* The folder picker: the way to the lit folder, then a column for each folder on it. */
+.dialog.folder-dialog {
+  width: min(60rem, 100%);
+}
+
 .folder-at {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-6);
+  /* As high with no folder lit. */
+  min-height: var(--control-s);
 }
 
-/* One height, so no button moves from folder to folder. */
-.folder-list {
-  /* Eight rows and the frame. */
+.folder-at > button {
+  display: none;
+}
+
+.folder-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.folder-crumbs > span {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.folder-crumbs > span:not(:last-child)::after {
+  content: "/";
+  padding-inline: var(--space-4);
+  color: var(--faint);
+}
+
+.folder-crumbs b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.folder-crumbs button.link {
+  text-decoration: underline;
+  text-decoration-color: var(--line-bright);
+  text-underline-offset: 4px;
+}
+
+/* One height, so no button moves from folder to folder: eight rows and the frame. */
+.folder-columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc(100% / 3);
   height: calc(8 * var(--row-height) + 6px);
   min-height: 0;
-  /* The line around an empty list or a refusal is outside its box: room for it, or the scroll box cuts it. */
-  margin: -1px;
-  padding: 1px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  scrollbar-width: thin;
+}
+
+.folder-column {
+  position: relative;
+  min-width: 0;
   overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: var(--row);
   scrollbar-width: thin;
   scrollbar-color: var(--line-hover) transparent;
 }
 
-.folder-list td button {
-  white-space: normal;
-  overflow-wrap: anywhere;
+.folder-columns p {
+  margin: 0;
+  padding: var(--space-6);
+}
+
+.folder-row {
+  justify-content: flex-start;
+  gap: var(--space-5);
+  width: 100%;
+  min-height: var(--row-height);
+  padding: var(--space-3) var(--space-6);
+  border: 0;
+  border-radius: 0;
+  background: none;
   text-align: left;
 }
 
-/* The dialog is the whole screen here, so the list takes what its buttons leave. */
+.folder-row:hover {
+  background: var(--row-hover);
+}
+
+.folder-row code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-row svg {
+  flex: none;
+  color: var(--faint);
+}
+
+/* On the way to the lit one. */
+.folder-row[aria-expanded="true"] {
+  background: var(--line);
+}
+
+.folder-row[aria-expanded="true"]:not([aria-pressed="true"]):hover {
+  background: var(--line-strong);
+}
+
+.folder-row[aria-pressed="true"],
+.folder-row[aria-pressed="true"] * {
+  background: var(--selected);
+  color: var(--selected-ink);
+}
+
+/* The first button's name changes with the folder, so Cancel stands where that cannot move it. */
+.folder-dialog > .actions {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+
+.folder-dialog > .actions > button:first-child {
+  min-width: 0;
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.folder-dialog > .actions > button:last-child {
+  flex: none;
+}
+
+/* The dialog is the whole screen here: the last column alone, as high as the buttons leave. */
 @media (max-width: 40rem) {
-  .folder-list {
+  .folder-at > button {
+    display: inline-flex;
+    flex: none;
+    min-height: var(--control-s);
+  }
+
+  .folder-columns {
     flex: 1;
+    grid-auto-columns: 100%;
     height: auto;
+  }
+
+  .folder-column {
+    border-right: 0;
+  }
+
+  .folder-column:not(:last-child) {
+    display: none;
+  }
+
+  .folder-row {
+    border-bottom: 1px solid var(--line-faint);
+  }
+
+  .folder-row code {
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 }
 

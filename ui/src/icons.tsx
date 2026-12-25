@@ -42,3 +42,20 @@ export function ResetIconButton(props: { onClick?: () => void; disabled?: boolea
     </button>
   );
 }
+
+export function FolderIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1.75 12.5v-9h4.5l1.5 2h6.5v7z" />
+    </svg>
+  );
+}
+
+/** At the end of a row that opens to its right. */
+export function OpensIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m6 3.5 4.5 4.5L6 12.5" />
+    </svg>
+  );
+}
