@@ -5,9 +5,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId};
+use bowerbird_core::id::{IndexerId, ProfileId, TitleId};
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{OperationError, Profile, Release, Scoring, Title};
+use bowerbird_core::{OperationError, Profile, Scoring, Title};
 use bowerbird_library::media_file;
 use bowerbird_profiles::{CompiledProfile, Provenance};
 use bowerbird_wants::want;
@@ -16,11 +16,10 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 use crate::engine::{Engine, HeldJudgment, Looking, held_on_disk};
+use crate::last_search::{self, LastSearch};
+use crate::library_search;
 use crate::pick::{RankedBy, stored};
-use crate::release_rank::{
-    RankedRelease, TrackerPoints, Tried, held_row, last_searched, ranked_row,
-};
-use crate::{last_search, library_search};
+use crate::release_rank::{RankedRelease, TrackerPoints, Tried, held_row, ranked_row};
 
 /// Titles judged at once for the estimate.
 const JUDGED_AT_ONCE: usize = 4;
@@ -199,22 +198,15 @@ impl Engine {
     async fn estimated(&self, reach: Reach) -> Result<Option<Vec<Replacement>>, OperationError> {
         let title_id = reach.title.id.clone();
         let read = move |c: &mut Connection| {
-            let mut searches: Vec<(i64, Vec<PartId>, Vec<Release>)> =
-                (last_search::of_title(c, &title_id)?.into_iter())
-                    .map(|row| (row.at, row.part_ids, row.releases))
-                    .collect();
+            let mut searches = last_search::of_title(c, &title_id)?;
             if searches.is_empty() {
-                // One made before every search was kept: its Job's steps hold it.
-                let Some(last) = last_searched(c, &title_id)? else {
-                    return Ok(None);
-                };
-                searches.push((last.at, last.asked, last.releases));
+                return Ok(None);
             }
             // Newest first, each Part by its newest search.
             let mut seen = HashSet::new();
-            for (_, part_ids, _) in &mut searches {
-                part_ids.retain(|id| seen.insert(id.clone()));
-                *part_ids = library_search::open_parts(c, part_ids)?;
+            for search in &mut searches {
+                search.part_ids.retain(|id| seen.insert(id.clone()));
+                search.part_ids = library_search::open_parts(c, &search.part_ids)?;
             }
             Ok(Some((stored(c, &title_id, None)?, searches)))
         };
@@ -224,10 +216,16 @@ impl Engine {
         let judge = move || {
             let (profile, by) = &reach.after;
             let mut picked = Vec::new();
-            for (searched_at, part_ids, releases) in searches {
+            for LastSearch {
+                at,
+                part_ids,
+                releases,
+                ..
+            } in searches
+            {
                 let picks = library_search::picks(&subject, profile, by, &part_ids, releases);
                 let replacing = picks.into_iter().filter(|pick| !pick.compared.is_empty());
-                picked.extend(replacing.map(|pick| (searched_at, pick)));
+                picked.extend(replacing.map(|pick| (at, pick)));
             }
             (subject, reach.after, picked)
         };

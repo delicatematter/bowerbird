@@ -11,7 +11,6 @@ import { FieldError, FieldKey, Input, RequiredMark, SaveBar, UnitInput, stopAt, 
 import { GB_PER_HOUR, PERCENT, timeAmount } from "../units";
 import { ButtonSecondary } from "../button";
 import { levelRange, type LevelRange } from "../level-range";
-import { EditableTitle } from "../editable-title";
 import { MoveArrows, type Moved } from "../move-arrows";
 import { RangeScale, RangeTrack, SizeFor } from "../range-track";
 import { BinButton } from "../bin";
@@ -32,16 +31,17 @@ import { useNames } from "../tracker-names";
 import {
   changeCount,
   changesOf,
+  drafted,
   moveLevel,
+  nameOf,
   nameRefusal,
+  namesSaved,
   rankInput,
   refusalKey,
   refusalLine,
   refusedValue,
   removalOf,
-  renameChanges,
-  renamed,
-  renamedSaved,
+  rename,
   savedOf,
   signed,
   levelRefusals,
@@ -152,19 +152,19 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
       setRefusals([]);
       // After the save: it may name a Profile that save made.
       if (draft.default !== saved.draft.default) {
-        await call("new_want_profile_set", { profile_id: draft.default }).catch((error: unknown) => {
+        await call("new_want_profile_set", { profile_id: nameOf(draft.default, draft) }).catch((error: unknown) => {
           const failure = toOperationError(error);
           throw new ApiError({ ...failure, message: `${DEFAULT_NOT_SAVED}: ${failure.message}` });
         });
       }
       // The edits stand until the page shows them saved; one made since stays.
       await readBack();
-      setEdited((now) => (now === edited ? null : now));
+      setEdited((now) => (now === edited ? null : now && namesSaved(now, draft.names)));
       return true;
     } catch (error) {
       const errors = refusedFields(error);
       if (errors.length > 0) {
-        setRefusals(errors);
+        setRefusals(errors.map((one) => drafted(one, draft)));
         return refused(withCode(errors.map(refusalLine).join("; ")));
       }
       announceChange();
@@ -172,25 +172,6 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
       setFailed(failure);
       return refused(failure.message);
     }
-  };
-  // At once, not with Save; the page's unsaved edits stay.
-  // A renamed Profile's panel is the same panel, so its title's check outlives the new id.
-  const panelKeys = useRef<Record<string, string>>({});
-  const panelKey = (id: string) => {
-    const key = panelKeys.current[id] ?? id;
-    // The latest name holds the key; a new Profile under an old name takes one of its own.
-    const holder = Object.keys(panelKeys.current).filter((to) => panelKeys.current[to] === key && draft.profiles[to] !== undefined).at(-1);
-    return holder === undefined || holder === id ? key : `${id}/new`;
-  };
-  const rename = async (from: string, to: string): Promise<void> => {
-    // One never saved is known to this page alone.
-    if (live.draft.profiles[from] !== undefined) await saveSettings({ config: renameChanges(from, to, live) });
-    const key = panelKey(from);
-    delete panelKeys.current[to];
-    panelKeys.current[to] = key;
-    announceChange();
-    setEdited((now) => now && { draft: renamed(now.draft, from, to), saved: renamedSaved(now.saved, from, to) });
-    setRefusals((now) => now.filter((refusal) => refusal.kind !== "profile" || refusal.id !== from));
   };
   const reset = () => {
     setEdited(null);
@@ -226,7 +207,7 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
         <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       </SideBySide>
       <General draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
-      <Profiles draft={draft} saved={saved} files={files.profiles} band={band} removeRefused={removeRefused} shipped={shipped} edit={edit} refusalAt={refusalAt} onRename={rename} panelKey={panelKey} />
+      <Profiles draft={draft} saved={saved} files={files.profiles} band={band} removeRefused={removeRefused} shipped={shipped} edit={edit} refusalAt={refusalAt} />
     </fieldset>
   );
   // Known before the sections render, so the top box holds only what no field shows.
@@ -446,7 +427,7 @@ function General(props: SectionProps & { fields: Field[] }) {
             .sort()
             .map((id) => (
               <option key={id} value={id}>
-                {id}
+                {nameOf(id, draft)}
               </option>
             ))}
         </select>
@@ -470,9 +451,7 @@ function Profiles({
   shipped,
   edit,
   refusalAt,
-  onRename,
-  panelKey,
-}: SectionProps & { files: Item[]; band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile>; onRename: (from: string, to: string) => Promise<void>; panelKey: (id: string) => string }) {
+}: SectionProps & { files: Item[]; band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> }) {
   const [adding, setAdding] = useState(false);
   const troubled = files.filter((file) => itemTroubleWord(file) !== null);
   const profiles = Object.keys(draft.profiles).filter((id) => !troubled.some((file) => file.id === id)).sort();
@@ -497,10 +476,11 @@ function Profiles({
         const profile = draft.profiles[id];
         return (
           <ProfilePanel
-            key={panelKey(id)}
+            key={id}
             id={id}
-            nameRefusal={(name) => nameRefusal(name, draft, saved)}
-            onRename={(name) => onRename(id, name)}
+            name={nameOf(id, draft)}
+            nameRefusal={nameRefusal(nameOf(id, draft), draft, saved, id)}
+            onRename={(name) => edit((d) => rename(d, id, name))}
             profile={profile}
             was={saved.draft.profiles[id] ?? null}
             removal={removalOf(id, draft, saved, removeRefused[id] ?? [])}
@@ -510,6 +490,7 @@ function Profiles({
             onRemove={() =>
               edit((d) => {
                 // One never saved has nothing to remove on Save.
+                delete d.names[id];
                 if (saved.draft.profiles[id] === undefined) delete d.profiles[id];
                 else d.profiles[id] = null;
               })
@@ -523,7 +504,7 @@ function Profiles({
         return (
           <section key={file.id} className={`tuner-profile${removed ? " tuner-removed" : ""}`} aria-label={file.id}>
             <div className={`tuner-profile-head${removed ? " changed" : ""}`}>
-              <EditableTitle title={file.id} label="Profile name" />
+              <h3 className="tuner-profile-name">{file.id}</h3>
               {removed && <span className="visually-hidden"> changed</span>}
               <span className="tuner-band">
                 <ItemTrouble file={file} />
@@ -545,8 +526,10 @@ const resolutionWord = (resolution: LevelResolution) => (resolution === "sd" ? "
 
 function ProfilePanel(props: {
   id: string;
-  nameRefusal: (name: string) => string | undefined;
-  onRename: (name: string) => Promise<void>;
+  /** As typed. */
+  name: string;
+  nameRefusal: string | undefined;
+  onRename: (name: string) => void;
   profile: Profile | null;
   was: Profile | null;
   removal: ReturnType<typeof removalOf>;
@@ -560,7 +543,10 @@ function ProfilePanel(props: {
   const key = (field: string) => `profile/${id}/${field}`;
   const whole = refusalAt(key(""));
   const levelsRefused = refusalAt(key("levels"));
-  const headChanged = (profile === null) !== (was === null) || profile?.tolerance !== was?.tolerance;
+  const [nameRefused, leaveName] = useRefusal(profile ? props.nameRefusal : undefined, props.name);
+  // An empty or taken name names no Profile.
+  const called = props.nameRefusal ? id : props.name;
+  const headChanged = props.name !== id || (profile === null) !== (was === null) || profile?.tolerance !== was?.tolerance;
   const bandRefused = refusalAt(key("tolerance"));
   // The Level last moved, so its arrow keeps focus on the row it went to.
   const [moved, setMoved] = useState<Moved & { to: number }>();
@@ -572,7 +558,14 @@ function ProfilePanel(props: {
   return (
     <section className={`tuner-profile${profile ? "" : " tuner-removed"}`} aria-label={id} data-profile={id}>
       <div className={`tuner-profile-head${headChanged ? " changed" : ""}`}>
-        <EditableTitle title={id} label="Profile name" clean={typedName} refusal={props.nameRefusal} onSave={profile ? props.onRename : undefined} />
+        {profile ? (
+          <span className="tuner-profile-name" onBlur={leaveName}>
+            <input type="text" aria-label={`${id} name`} aria-invalid={!!nameRefused || undefined} value={props.name} onChange={(event) => props.onRename(typedName(event.target.value))} />
+            {nameRefused && <FieldError>{nameRefused}</FieldError>}
+          </span>
+        ) : (
+          <h3 className="tuner-profile-name">{id}</h3>
+        )}
         {headChanged && <span className="visually-hidden"> changed</span>}
         {profile && (
           <span className="tuner-band">
@@ -592,8 +585,8 @@ function ProfilePanel(props: {
           </span>
         )}
         <span className="tuner-profile-actions">
-          {typeof removal === "object" && <Help text={refusalWords(removal.why)} about={`Delete Profile ${id}`} />}
-          {(removal === "remove" || typeof removal === "object") && <BinButton what={`Profile ${id}`} disabled={removal !== "remove"} onDelete={props.onRemove} />}
+          {typeof removal === "object" && <Help text={refusalWords(removal.why)} about={`Delete Profile ${called}`} />}
+          {(removal === "remove" || typeof removal === "object") && <BinButton what={`Profile ${called}`} disabled={removal !== "remove"} onDelete={props.onRemove} />}
         </span>
       </div>
       {headRefused.map((message) => (
@@ -631,6 +624,7 @@ function ProfilePanel(props: {
               <LevelRow
                 key={index}
                 id={id}
+                called={called}
                 index={index}
                 only={profile.levels.length === 1}
                 level={level}
@@ -658,6 +652,8 @@ function ProfilePanel(props: {
 
 function LevelRow(props: {
   id: string;
+  /** Its Profile's name. */
+  called: string;
   index: number;
   /** The Profile's one Level: nothing to move it past. */
   only: boolean;
@@ -724,7 +720,7 @@ function LevelRow(props: {
         </td>
       ))}
       <td>
-        <BinButton what={`Priority ${index + 1} (${resolutionWord(level.resolution)}) of Profile ${id}`} onDelete={() => edit((p) => void p.levels.splice(index, 1))} />
+        <BinButton what={`Priority ${index + 1} (${resolutionWord(level.resolution)}) of Profile ${props.called}`} onDelete={() => edit((p) => void p.levels.splice(index, 1))} />
       </td>
     </TableRow>
   );
@@ -770,7 +766,7 @@ function AddProfile({ draft, saved, shipped, onClose, onAdd }: { draft: Draft; s
             <select id="tuner-new-from" value={copy} onChange={(event) => startFrom(event.target.value)}>
               {from.map((other) => (
                 <option key={other} value={other}>
-                  {other}
+                  {nameOf(other, draft)}
                 </option>
               ))}
               {others.length > 0 && (

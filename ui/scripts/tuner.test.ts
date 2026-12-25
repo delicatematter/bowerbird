@@ -1,11 +1,11 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeCount, changesOf, moveLevel, levelRefusals, nameRefusal, removalOf, renameChanges, renamed, renamedSaved, type Draft, type Saved } from "../src/tuner.ts";
+import { changeCount, changesOf, moveLevel, levelRefusals, nameRefusal, namesSaved, removalOf, rename, type Draft, type Saved } from "../src/tuner.ts";
 import type { Profile } from "../src/types.ts";
 
 const profile = (...resolutions: Profile["levels"][number]["resolution"][]): Profile => ({ levels: resolutions.map((resolution) => ({ resolution })) });
-const draft: Draft = { engine: {} as Draft["engine"], scoring: {}, wait: "1h", trackers: {}, profiles: { mine: profile("720p", "2160p", "1080p"), other: profile("1080p") }, default: "mine" };
+const draft: Draft = { engine: {} as Draft["engine"], scoring: {}, wait: "1h", trackers: {}, profiles: { mine: profile("720p", "2160p", "1080p"), other: profile("1080p") }, names: {}, default: "mine" };
 const saved: Saved = { draft, trackerItems: {}, profileItems: {} };
 
 test("a Level moves one place, in any order of resolutions, and is a change like any other", () => {
@@ -20,16 +20,36 @@ test("a Level moves one place, in any order of resolutions, and is a change like
   assert.deepEqual((changesOf(edited, saved).config[0].item as Profile).levels, edited.profiles.mine.levels);
 });
 
-test("a rename sends the Profile as it is saved, and unsaved edits move", () => {
-  assert.deepEqual(renameChanges("mine", "ours", saved), [
-    { kind: "profile", id: "ours", item: draft.profiles.mine, renamed_from: "mine" },
-  ]);
-  const edited = renamed({ ...draft, profiles: { ...draft.profiles, mine: profile("sd") } }, "mine", "ours");
-  assert.deepEqual(edited.profiles, { other: draft.profiles.other, ours: profile("sd") });
-  assert.equal(edited.default, "ours");
+test("a new name is a change, sent with the Profile's other edits and the name it had", () => {
+  const file = { levels: [{ resolution: "1080p" }] };
+  const from: Saved = { ...saved, profileItems: { mine: file } };
+  const named = structuredClone(draft);
+  rename(named, "mine", "ours");
+  assert.equal(changeCount(named, from), 1);
+  assert.deepEqual(changesOf(named, from).config, [{ kind: "profile", id: "ours", item: file, was: file, renamed_from: "mine" }]);
+  named.profiles.mine = profile("sd");
+  assert.equal(changeCount(named, from), 1, "one Profile");
+  assert.deepEqual(changesOf(named, from).config[0].item, profile("sd"));
+  rename(named, "mine", "mine");
+  assert.equal(changesOf(named, from).config[0].renamed_from, undefined, "typed back");
+  named.profiles.fresh = profile("sd");
+  rename(named, "fresh", "new");
+  const added = changesOf(named, from).config.find((change) => change.id === "new");
+  assert.ok(added && !added.renamed_from, "one never saved is added under its new name");
 });
 
-test("an edit is sent on the item it began on, as its file holds it, and still after a rename", () => {
+test("an edit made while a new name is saved goes to the Profile under that name", () => {
+  const file = { levels: [{ resolution: "1080p" }] };
+  const now: Draft = { ...draft, profiles: { ...draft.profiles, mine: profile("sd") }, names: { mine: "ours" } };
+  const after = namesSaved({ draft: now, saved: { ...saved, profileItems: { mine: file } } }, { mine: "ours" });
+  const [change] = changesOf(after.draft, after.saved).config;
+  assert.deepEqual([change.id, change.renamed_from, change.was], ["ours", undefined, file]);
+  assert.equal(after.draft.default, "ours");
+  const again = namesSaved({ draft: { ...now, names: { mine: "theirs" } }, saved }, { mine: "ours" });
+  assert.deepEqual(again.draft.names, { ours: "theirs" }, "named anew meanwhile");
+});
+
+test("an edit is sent on the item it began on, as its file holds it", () => {
   const file = { levels: [{ resolution: "1080p" }], description: "mine" };
   const filled: Profile = { ...profile("1080p"), description: "mine", tolerance: "10%" };
   const alpha = { adapter: "alpha", film_points: 5 };
@@ -40,8 +60,6 @@ test("an edit is sent on the item it began on, as its file holds it, and still a
     { kind: "tracker", id: "alpha", item: { adapter: "alpha", show_points: 7 }, was: alpha },
     { kind: "profile", id: "mine", item: { levels, description: "mine" }, was: file },
   ]);
-  const moved = changesOf(renamed(edited, "mine", "ours"), renamedSaved(from, "mine", "ours")).config;
-  assert.deepEqual(moved[1], { kind: "profile", id: "ours", item: { levels, description: "mine" }, was: file });
   assert.deepEqual(changesOf({ ...edited, profiles: { mine: null } }, from).config[1], { kind: "profile", id: "mine", item: null, was: file });
 });
 
@@ -82,11 +100,15 @@ test("a Profile offers Remove only where it works, and one in use says why", () 
   assert.deepEqual(removal("other", [], { ...now, default: "other" }), isDefault, "picked, not applied");
 });
 
-test("a name is refused when empty or a Profile's already here, one whose file does not load too", () => {
+test("a name is refused when empty or another Profile's, one whose file does not load too", () => {
   const files: Saved = { ...saved, profileItems: { broken: undefined } };
   assert.ok(nameRefusal("", draft, files));
   assert.ok(nameRefusal("other", draft, files));
   assert.ok(nameRefusal("broken", draft, files));
   assert.equal(nameRefusal("fresh", draft, files), undefined);
+  const named: Draft = { ...draft, names: { mine: "ours" } };
+  assert.ok(nameRefusal("ours", named, files), "typed for another");
+  assert.equal(nameRefusal("ours", named, files, "mine"), undefined, "its own");
+  assert.equal(nameRefusal("mine", named, files, "mine"), undefined, "its saved name typed back");
 });
 

@@ -594,7 +594,7 @@ pub enum StepDetail {
         /// Against each held file it would replace, Parts that share a verdict as one.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         compared: Vec<Comparison>,
-        // The rest of what its Tracker said, so the Tuner ranks the search again.
+        // The rest of what its Tracker said.
         /// Its Tracker's own torrent id is part of it, so its name alone does not give it;
         /// absent on a step stored by an older build.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2900,41 +2900,6 @@ pub(crate) fn answered_since(
         .map(|id| id.map(IndexerId::new))
         .collect::<Result<_, _>>()?;
     Ok(answered)
-}
-
-/// The Title's newest Tracker search: its Job and when it searched, with every `rule chain`
-/// step recorded since, oldest first.
-pub(crate) fn last_search(
-    connection: &Connection,
-    title_id: &TitleId,
-) -> Result<Option<(JobId, String, Vec<StepResult>)>, StoreError> {
-    let searched: Option<(JobId, String, String)> = connection
-        .query_row(
-            "SELECT step_result.job_id, step_result.id, json_extract(step_result.body, '$.happened_at')
-             FROM step_result JOIN job ON job.id = step_result.job_id
-             WHERE job.title_id = ?1 AND json_extract(step_result.body, '$.detail.name') = 'searched'
-                 AND json_extract(step_result.body, '$.detail.feed') = 0
-             ORDER BY step_result.id DESC LIMIT 1",
-            [title_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-    let Some((job_id, step_id, at)) = searched else {
-        return Ok(None);
-    };
-    let mut statement = connection.prepare(
-        "SELECT id, body FROM step_result
-         WHERE job_id = ?1 AND id > ?2 AND json_extract(body, '$.step') = 'rule chain' ORDER BY id",
-    )?;
-    let found = statement
-        .query_map((&job_id, &step_id), |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    let judged = (found.iter())
-        .filter_map(|(id, body)| decode_step(id, body))
-        .collect();
-    Ok(Some((job_id, at, judged)))
 }
 
 /// In the order they were recorded.

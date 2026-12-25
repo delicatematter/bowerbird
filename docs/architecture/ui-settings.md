@@ -223,10 +223,10 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ## The Tuner
 
 ### The Tuner ranks through the engine, from stored searches
-**Chose:** each Title in Fitting calls `release_rank` with the whole draft, 400 ms after an edit settles. The engine reads the Title's last search and ranks it twice, under the draft and under what is saved. The page lists the ten best (`topRows`). When no search is kept, the engine reads the `Judged` steps of the Title's Job.
-**Over:** ranking in the page; `title_list_releases`, which asks the Trackers and refuses while a download runs; a new table of raw answers.
-**Because:** a ranking in the page would be a second copy of Decide's rules. Opening the Tuner must cost no call to a Tracker. The cost: a step stored by an older build has no whole size, so its Releases rank as size unknown until the Title is searched again.
-**Revisit if:** a rule reads a fact of a Release that no step keeps.
+**Chose:** each Title in Fitting calls `release_rank` with the whole draft, 400 ms after an edit settles. The engine reads the Title's last search and ranks it twice, under the draft and under what is saved. The page lists the ten best (`topRows`).
+**Over:** ranking in the page; `title_list_releases`, which asks the Trackers and refuses while a download runs; the steps of the Title's Job, which a Title with no Job lacks.
+**Because:** a ranking in the page would be a second copy of Decide's rules. Opening the Tuner must cost no call to a Tracker.
+**Revisit if:** a rule reads a fact of a Release that a last search does not keep.
 
 ### The Tuner names its settings by key
 **Chose:** every row in Scoring, Languages and General shows its whole key, as every Settings row does. A score's parts use the same keys.

@@ -20,6 +20,8 @@ export type Draft = {
   wait: unknown;
   trackers: Record<string, Required<TrackerPoints>>;
   profiles: Record<string, Profile | null>;
+  /** Each Profile's new name, by the one it is saved or was added under. */
+  names: Record<string, string>;
   /** The Profile a new Want starts with. */
   default: string;
 };
@@ -41,6 +43,7 @@ export function savedOf(engine: Engine, { wait_for_better: wait, ...scoring }: S
       }),
     ),
     profiles: Object.fromEntries(profiles.profiles.map((profile) => [profile.id, profile.item])),
+    names: {},
     default: profiles.new_want_profile_id,
   };
   return {
@@ -50,21 +53,32 @@ export function savedOf(engine: Engine, { wait_for_better: wait, ...scoring }: S
   };
 }
 
-/** The save that renames a Profile, as it is saved: its unsaved edits stay on the page. */
-export function renameChanges(from: string, to: string, saved: Saved): Change[] {
-  return [{ kind: "profile", id: to, item: saved.profileItems[from] ?? saved.draft.profiles[from], renamed_from: from }];
+/** A Profile's name as the page has it. */
+export const nameOf = (id: string, draft: Draft) => draft.names[id] ?? id;
+
+/** Names a Profile in the draft; its saved name typed back is no edit. */
+export function rename(draft: Draft, id: string, name: string) {
+  if (name === id) delete draft.names[id];
+  else draft.names[id] = name;
 }
 
-/** The draft with its unsaved edits of `from` under `to`. */
-export function renamed(draft: Draft, from: string, to: string): Draft {
-  const { [from]: profile, ...rest } = draft.profiles;
-  return { ...draft, profiles: { ...rest, [to]: profile }, default: draft.default === from ? to : draft.default };
+/** Edits made while a save of `names` ran, under the names it gave. */
+export function namesSaved(edited: { draft: Draft; saved: Saved }, names: Draft["names"]) {
+  const idOf = (id: string) => names[id] ?? id;
+  const move = <T,>(items: Record<string, T>) => Object.fromEntries(Object.entries(items).map(([id, item]) => [idOf(id), item]));
+  const moved = (draft: Draft): Draft => ({
+    ...draft,
+    profiles: move(draft.profiles),
+    names: move(Object.fromEntries(Object.entries(draft.names).filter(([id, name]) => name !== names[id]))),
+    default: idOf(draft.default),
+  });
+  return { draft: moved(edited.draft), saved: { ...edited.saved, draft: moved(edited.saved.draft), profileItems: move(edited.saved.profileItems) } };
 }
 
-/** What the edits began on, with a Profile's rename, which saves at once. */
-export function renamedSaved(saved: Saved, from: string, to: string): Saved {
-  const move = <T,>({ [from]: item, ...rest }: Record<string, T>): Record<string, T> => (item === undefined ? rest : { ...rest, [to]: item });
-  return { ...saved, draft: renamed(saved.draft, from, to), profileItems: move(saved.profileItems) };
+/** A save's refusal under the id the draft has its Profile by. */
+export function drafted(error: SaveFieldError, draft: Draft): SaveFieldError {
+  const id = error.kind === "profile" && Object.keys(draft.names).find((one) => draft.names[one] === error.id);
+  return id ? { ...error, id } : error;
 }
 
 /** `profile`'s edits on the item as its file holds it: `profile_list` fills in the defaults, which the file leaves out. */
@@ -103,9 +117,10 @@ export function changesOf(draft: Draft, saved: Saved) {
   for (const [id, profile] of Object.entries(draft.profiles)) {
     const was = saved.draft.profiles[id];
     // One whose file does not load is in the draft only once it is removed.
-    if (was !== undefined && same(profile, was)) continue;
+    const name = profile ? nameOf(id, draft) : id;
+    if (was !== undefined && same(profile, was) && name === id) continue;
     const stored = saved.profileItems[id];
-    config.push({ kind: "profile", id, item: profile && profileOnto(stored, profile, was), was: stored });
+    config.push({ kind: "profile", id: name, item: profile && profileOnto(stored, profile, was), was: stored, ...(was && name !== id && { renamed_from: id }) });
   }
   return { values, config };
 }
@@ -161,7 +176,7 @@ export function levelRefusals(draft: Draft): Record<string, string> {
 /** What the draft holds where a refusal points; the same for one no field here shows. */
 export function refusedValue(draft: Draft, { kind, id, field }: SaveFieldError): unknown {
   if (kind === "tracker") return at(draft.trackers[id ?? ""], field);
-  if (kind === "profile") return at(draft.profiles[id ?? ""], field);
+  if (kind === "profile") return field === "" ? [draft.profiles[id ?? ""], draft.names[id ?? ""]] : at(draft.profiles[id ?? ""], field);
   if (field === "scoring.wait_for_better") return draft.wait;
   return kind == null ? at({ scoring: draft.scoring, engine: draft.engine }, field) : undefined;
 }
@@ -174,10 +189,12 @@ export function removalOf(id: string, draft: Draft, saved: Saved, refused: strin
   return why.length > 0 ? { why } : "remove";
 }
 
-/** A name, made a valid one as it is typed (`typedName`), is refused when empty or a Profile's already here, one whose file does not load too. */
-export function nameRefusal(name: string, draft: Draft, saved: Saved): string | undefined {
+/** A name, made a valid one as it is typed (`typedName`), is refused when empty or another Profile's, saved or typed, one whose file does not load too. `own` is the Profile it is for; a new one has none. */
+export function nameRefusal(name: string, draft: Draft, saved: Saved, own?: string): string | undefined {
   if (name === "") return REQUIRED;
-  return name in draft.profiles || name in saved.profileItems ? "Taken" : undefined;
+  if (name === own) return undefined;
+  const typed = Object.keys(draft.names).some((id) => id !== own && draft.profiles[id] && draft.names[id] === name);
+  return typed || name in draft.profiles || name in saved.profileItems ? "Taken" : undefined;
 }
 
 /** A signed number as the page writes it: +200, -1000, 0. */

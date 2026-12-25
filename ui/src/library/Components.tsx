@@ -41,22 +41,16 @@ import { WhyTags } from "../title-tags-why";
 import { KIDS, TAG_CHANGES } from "./answers";
 import { TitleCard } from "../title-card";
 import type { Comparison, FileAt, FileCopy, LevelSummary, TitleSummary } from "../types";
-import { EditableTitle } from "../editable-title";
 import { MoveArrows } from "../move-arrows";
 import { RangeScale, RangeTrack, SizeFor } from "../range-track";
 import type { RowStyle } from "../row-styles";
 import { TableRow } from "../table-row";
 import { GB as GB_UNIT } from "../units";
-import { CLIENT_STATE_WORDS, STEP_MARK_WORDS, REQUIRED, choiceWords, sizeLabel } from "../words";
+import { CLIENT_STATE_WORDS, STEP_MARK_WORDS, choiceWords, sizeLabel } from "../words";
 import { THEME_NAMES, lastPainted, paint } from "../theme";
 import { Part, Section } from "./part";
 import { SettingsSamples } from "./Settings";
 import sample from "./sample.json";
-
-function EditableTitleSample() {
-  const [title, setTitle] = useState("living-room");
-  return <EditableTitle title={title} label="Name" refusal={(typed) => (typed === "" ? REQUIRED : undefined)} onSave={async (typed) => void setTitle(typed)} />;
-}
 
 function SampleMenuSample() {
   const [fact, setFact] = useState("genre");
@@ -275,9 +269,6 @@ export function Components() {
         </Part>
         <Part name="SampleMenu" from="sample-menu.tsx">
           <SampleMenuSample />
-        </Part>
-        <Part name="EditableTitle" from="editable-title.tsx">
-          <EditableTitleSample />
         </Part>
         <Part name="MoveArrows" from="move-arrows.tsx">
           <MoveArrows place="1st" name="example" down={() => {}} />
