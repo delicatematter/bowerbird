@@ -28,6 +28,7 @@ use crate::by_id::{self, SearchedId};
 use crate::by_name;
 use crate::local::{Query, SearchedCache, found_of, local, rank_answer, remember, searched_cache};
 use crate::pick::{self, Fit, Matched, find_for_want};
+use crate::specials::with_tmdb_specials;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
@@ -658,6 +659,12 @@ impl TitleRefresh {
                 .with_hint(miss.hint.unwrap_or_else(|| suggest(&miss.candidates))));
             }
         };
+        let Matched {
+            metadata,
+            namesakes,
+        } = matched;
+        let source = self.source.as_ref();
+        let metadata = with_tmdb_specials(source, &self.store, &want.title.id, metadata).await?;
         let bus = self.bus.clone();
         let adopt_kept_of = media_file::adopt_kept_of(self.library_config.clone());
         let (title_id, added) = self
@@ -671,8 +678,8 @@ impl TitleRefresh {
                     c,
                     &bus,
                     &want.id,
-                    &matched.metadata,
-                    matched.namesakes,
+                    &metadata,
+                    namesakes,
                     &bowerbird_core::date::today(),
                     bowerbird_core::date::now_seconds(),
                     &adopt_kept_of,
@@ -826,6 +833,7 @@ async fn refresh_one(
     today: &str,
 ) -> Result<RefreshedTitle, OperationError> {
     let metadata = source.lookup(title.kind, &title.ids).await?;
+    let metadata = with_tmdb_specials(source, store, &title.id, metadata).await?;
     let (today, bus_, id) = (today.to_owned(), bus.clone(), title.id.clone());
     let refreshed = store
         .call(move |c| want::refresh_title(c, &bus_, &id, &metadata, &today))

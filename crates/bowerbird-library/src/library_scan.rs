@@ -6622,6 +6622,7 @@ mod tests {
             status: None,
             facts: Default::default(),
             orders: Vec::new(),
+            tmdb_parts: Vec::new(),
             language_names: Vec::new(),
         };
         let severance = metadata(

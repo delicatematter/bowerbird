@@ -359,6 +359,7 @@ pub(crate) fn found_of(known: KnownTitle) -> Found {
                 ..TitleFacts::default()
             },
             orders: Vec::new(),
+            tmdb_parts: Vec::new(),
             language_names: title.language_names,
         },
     }

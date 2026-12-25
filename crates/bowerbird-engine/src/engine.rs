@@ -2509,6 +2509,13 @@ impl Engine {
                 metadata,
                 namesakes,
             }) => {
+                let metadata = bowerbird_metadata::with_tmdb_specials(
+                    source,
+                    &self.inner.store,
+                    &title_id,
+                    metadata,
+                )
+                .await?;
                 let bus = self.inner.bus.clone();
                 let today = date::date(now.div_euclid(86_400));
                 let (id, title) = (want_id.clone(), title_id.clone());
@@ -2842,19 +2849,17 @@ impl Engine {
             .lock()
             .await
             .insert(title_id.clone(), now);
-        let metadata = match self
-            .inner
-            .plugins
-            .metadata_source
-            .lookup(title.kind, &title.ids)
-            .await
-        {
+        let source = self.inner.plugins.metadata_source.as_ref();
+        let metadata = match source.lookup(title.kind, &title.ids).await {
             Ok(metadata) => metadata,
             Err(error) => {
                 tracing::warn!(%title_id, %error, "refreshing a Title");
                 return Ok(false);
             }
         };
+        let store = &self.inner.store;
+        let metadata =
+            bowerbird_metadata::with_tmdb_specials(source, store, &title_id, metadata).await?;
         let today = date::today();
         let (id, bus) = (title_id.clone(), self.inner.bus.clone());
         let refreshed = self

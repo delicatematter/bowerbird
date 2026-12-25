@@ -139,6 +139,21 @@ impl MetadataSource for Sources {
         self.shows().tvdb_id_by_slug(slug)
     }
 
+    fn tmdb_show<'a>(
+        &'a self,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<Option<TitleMetadata>, OperationError>> {
+        match self.routing.shows() {
+            MetadataSourceName::Relay => self.relay.tmdb_show(ids),
+            MetadataSourceName::Tvdb if self.tmdb.unusable().is_none() => {
+                async move { found(self.tmdb.lookup(Kind::Show, ids).await) }.boxed()
+            }
+            MetadataSourceName::Tvdb | MetadataSourceName::Tmdb => {
+                std::future::ready(Ok(None)).boxed()
+            }
+        }
+    }
+
     fn requests_sent(&self) -> u64 {
         self.tmdb.requests_sent() + self.tvdb.requests_sent() + self.relay.requests_sent()
     }
@@ -156,6 +171,17 @@ impl MetadataSource for Sources {
         let films = self.films().calls_allowed();
         let shows = self.shows().calls_allowed();
         films.into_iter().chain(shows).reduce(Frequency::slower)
+    }
+}
+
+/// Not found is an answer, not a failure.
+pub(crate) fn found(
+    looked_up: Result<TitleMetadata, OperationError>,
+) -> Result<Option<TitleMetadata>, OperationError> {
+    match looked_up {
+        Ok(title) => Ok(Some(title)),
+        Err(error) if error.kind == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -292,6 +318,13 @@ impl MetadataSource for Watched {
     fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
         self.watch(move || self.source.tvdb_id_by_slug(slug))
             .boxed()
+    }
+
+    fn tmdb_show<'a>(
+        &'a self,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<Option<TitleMetadata>, OperationError>> {
+        self.watch(move || self.source.tmdb_show(ids)).boxed()
     }
 
     fn requests_sent(&self) -> u64 {

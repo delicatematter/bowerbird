@@ -13,6 +13,7 @@ mod pick;
 mod relay;
 mod relay_format;
 mod sources;
+mod specials;
 pub mod tmdb;
 pub mod tvdb;
 
@@ -28,3 +29,4 @@ pub use pick::{Matched, NoMatch, Pick, find, find_for_want, pick, with_namesakes
 pub use relay::{Relay, RelayAbout, RelayAboutInput, Through};
 pub use relay_format::RelayFormat;
 pub use sources::{Routing, Sources, Watched};
+pub use specials::with_tmdb_specials;

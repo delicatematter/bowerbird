@@ -5,6 +5,7 @@ use bowerbird_library::{FilesName, files_name, media_file};
 use bowerbird_wants::want;
 
 use crate::pick::{Matched, NoMatch, find_adopted, with_namesakes};
+use crate::specials::with_tmdb_specials;
 
 /// The one way an adopted Title is matched without a picked id, so the worker and
 /// `title_refresh` cannot disagree: [`find_adopted`] fed the episodes and files' name the
@@ -35,7 +36,7 @@ pub async fn find_for_adopted(
             Ok((on_disk, files, want::needs_place(c, &id)?))
         })
         .await?;
-    Ok(match find_adopted(source, title, &on_disk, files).await {
+    let found = match find_adopted(source, title, &on_disk, files).await {
         // A Title from a folder id is placed, so a plain folder never joins a namesake.
         Ok(Matched {
             metadata,
@@ -44,5 +45,16 @@ pub async fn find_for_adopted(
             .await
             .map_err(NoMatch::from),
         found => found,
-    })
+    };
+    let Ok(Matched {
+        metadata,
+        namesakes,
+    }) = found
+    else {
+        return Ok(found);
+    };
+    Ok(Ok(Matched {
+        metadata: with_tmdb_specials(source, store, &title.id, metadata).await?,
+        namesakes,
+    }))
 }

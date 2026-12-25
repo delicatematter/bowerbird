@@ -77,8 +77,19 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 - The Warning's `paths` are read with it, not stored, so one raised by an older build names its files too.
 
 **Over:** a second Title per source; deleting Parts the new source lacks; matching episodes by name.
-**Because:** Wants, Jobs and files hang off Title and Part ids. Episode names differ in punctuation between sources ("2000" and "2,000" in *Attack on Titan*), so only numbers can join them.
+**Because:** Wants, Jobs and files hang off Title and Part ids. Episode names differ in punctuation between sources ("2000" and "2,000" in *Attack on Titan*), so only numbers can join a whole show.
 **Revisit if:** a source renumbers a whole show, as with anime numbered by Absolute numbers alone.
+
+### A file with an unlisted number is read by the other lists
+**Chose:** when TheTVDB's aired order lacks a held Part's number, `other_order::episode_of` reads the number in TheTVDB's other Episode orders and, for a special, in TMDB's list. All that have it must name one listed Part, which must hold no file and be in no Job. The files move to that Part and the unlisted one goes. Anything else keeps the `parts_unlisted` Warning.
+- `with_tmdb_specials` asks TMDB only for a show that holds such a special. Its list is never stored.
+- TMDB's special joins TheTVDB's by a name each list has once and an air date within 30 days.
+- An Episode order also needs the file name to say the episode's name.
+- Absolute numbers are left out: file names write them bare.
+
+**Over:** a numbering a person sets per show; reading a number the aired order has in another order; joining specials by the TheTVDB ids TMDB gives; trusting an order's number alone.
+**Because:** a file on the wrong episode is worse than a Warning. A number the aired order has says nothing of which order the file follows. A number past a season's end can be the DVD order's or the second half of a split episode, and only the name tells them apart. TMDB's TheTVDB ids for episodes point at entries TheTVDB has since replaced (*The Thick of It*, 2005).
+**Revisit if:** many files keep the Warning though their order is clear.
 
 ## Calls, keys and limits
 

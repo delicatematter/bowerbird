@@ -35,6 +35,7 @@ use schemars::JsonSchema;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::other_order;
 use crate::tag;
 use crate::warning;
 use crate::watched::WatchData;
@@ -991,7 +992,7 @@ pub fn match_title_in(
         Announced::Before,
         today,
     )?;
-    let unlisted = warn_unlisted(transaction, &want.title.id, Some(id), &merged.unlisted)?;
+    let unlisted = warn_unlisted(transaction, &want.title.id, Some(id), &merged)?;
     let mut record = read_want(transaction, id)?;
     if record.imported
         && let Selection::Chosen {
@@ -1991,6 +1992,8 @@ pub struct Refreshed {
     /// Parts with a file on disk the metadata does not list; a `parts_unlisted`
     /// Warning names them.
     pub unlisted: Vec<PartId>,
+    /// Unlisted Parts whose files went to the episode another list says they are.
+    pub(crate) emptied: Vec<PartId>,
 }
 
 /// Brings a matched Title's name and Parts up to date with its metadata. A renamed Title
@@ -2117,12 +2120,7 @@ fn refresh_in(
         settle_moved(transaction, &moved, &want.scope, metadata, today)?;
     }
     let want_id = want.as_ref().map(|want| &want.id);
-    logged.extend(warn_unlisted(
-        transaction,
-        title_id,
-        want_id,
-        &refreshed.unlisted,
-    )?);
+    logged.extend(warn_unlisted(transaction, title_id, want_id, &refreshed)?);
     Ok((refreshed, logged))
 }
 
@@ -2919,7 +2917,105 @@ fn merge_parts(
             refreshed.unlisted.push(part.id.clone());
         }
     }
+    let mut unlisted = Vec::new();
+    for id in refreshed.unlisted {
+        if give_to_listed(connection, title_id, &id, metadata)? {
+            refreshed.emptied.push(id);
+        } else {
+            unlisted.push(id);
+        }
+    }
+    refreshed.unlisted = unlisted;
     Ok(refreshed)
+}
+
+/// Whether the show holds a special that `listed` has no number for and a refresh would ask
+/// a person about.
+pub fn holds_unlisted_special(
+    connection: &Connection,
+    title_id: &TitleId,
+    listed: &[PartMetadata],
+) -> Result<bool, StoreError> {
+    for part in parts(connection, title_id)? {
+        let unlisted = part.season == Some(0)
+            && part.number.is_some()
+            && !(listed.iter()).any(|l| (l.season, l.number) == (part.season, part.number));
+        if unlisted
+            && has_file(connection, &part.id)?
+            && !read_part(connection, &part.id)?.unlisted_kept
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Gives an unlisted Part's files to the listed one [`other_order::episode_of`] reads them as.
+/// `false`, with nothing changed, when it reads none, that one has
+/// a file already, or a Job works on either.
+fn give_to_listed(
+    connection: &Connection,
+    title_id: &TitleId,
+    id: &PartId,
+    metadata: &TitleMetadata,
+) -> Result<bool, StoreError> {
+    let from = part(connection, id)?;
+    let (Some(season), Some(number)) = (from.season, from.number) else {
+        return Ok(false);
+    };
+    let live = "SELECT media_path_id, path FROM media_file WHERE part_id = ?1
+         AND json_extract(body, '$.replaced_by') IS NULL
+         AND json_extract(body, '$.gone_at') IS NULL";
+    let paths: Vec<String> = connection
+        .prepare(live)?
+        .query_map([id], |row| row.get(1))?
+        .collect::<Result<_, _>>()?;
+    let at = PartNumber { season, number };
+    let Some(listed) = other_order::episode_of(metadata, at, &paths) else {
+        return Ok(false);
+    };
+    let Some(to) = (parts(connection, title_id)?.into_iter())
+        .find(|part| (part.season, part.number) == (listed.season, listed.number))
+    else {
+        return Ok(false);
+    };
+    let busy = [
+        PartState::Searching,
+        PartState::Downloading,
+        PartState::Processing,
+    ];
+    if busy.contains(&from.state) || busy.contains(&to.state) || has_file(connection, &to.id)? {
+        return Ok(false);
+    }
+    keep_first_file(connection, id)?;
+    // A gone or replaced row at the same path would break the path's uniqueness. This writes
+    // the library area's table, as `merge` does.
+    connection.execute(
+        &format!("DELETE FROM media_file WHERE part_id = ?2 AND (media_path_id, path) IN ({live})"),
+        (id, &to.id),
+    )?;
+    connection.execute(
+        "UPDATE media_file SET part_id = ?2, body = json_set(body, '$.part_id', ?2)
+         WHERE part_id = ?1",
+        (id, &to.id),
+    )?;
+    hold_part(connection, &to.id, Announced::Before)?;
+    let mut title = read_title(connection, title_id)?;
+    let mut flagged = false;
+    for parts in title.flags.values_mut() {
+        if parts.remove(id) {
+            parts.insert(to.id.clone());
+            flagged = true;
+        }
+    }
+    if flagged {
+        write_title(connection, &title)?;
+    }
+    // Its history can name it for good.
+    set_part_state(connection, id, PartState::Skipped)?;
+    tracing::info!(%title_id, from = %format!("S{season:02}E{number:02}"),
+        to = ?(listed.season, listed.number), "a file is numbered by another episode order");
+    Ok(true)
 }
 
 /// Keeps the Title's one `parts_unlisted` Warning naming `unlisted`, in the caller's
@@ -2927,6 +3023,20 @@ fn merge_parts(
 /// place, the dismissal kept, and the last closes it. A source switch or renumbering must
 /// not drop a held file's link without saying so.
 fn warn_unlisted(
+    connection: &Connection,
+    title_id: &TitleId,
+    want_id: Option<&WantId>,
+    refreshed: &Refreshed,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let logged = warn_about(connection, title_id, want_id, &refreshed.unlisted)?;
+    // Only now does no Warning name them.
+    for id in &refreshed.emptied {
+        delete_unnamed(connection, id)?;
+    }
+    Ok(logged)
+}
+
+fn warn_about(
     connection: &Connection,
     title_id: &TitleId,
     want_id: Option<&WantId>,
@@ -6900,8 +7010,13 @@ pub fn delete_seasonless_guess(
     connection: &Connection,
     part_id: &PartId,
 ) -> Result<bool, StoreError> {
+    Ok(read_part(connection, part_id)?.part.season.is_none()
+        && delete_unnamed(connection, part_id)?)
+}
+
+fn delete_unnamed(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
     Ok(connection.execute(
-        "DELETE FROM part WHERE id = ?1 AND json_extract(body, '$.season') IS NULL
+        "DELETE FROM part WHERE id = ?1
              AND NOT EXISTS (SELECT 1 FROM media_file WHERE part_id = ?1)
              AND NOT EXISTS (SELECT 1 FROM job_part WHERE part_id = ?1)
              AND NOT EXISTS (SELECT 1 FROM refusal WHERE part_id = ?1)
@@ -9301,6 +9416,99 @@ mod tests {
             metadata.parts.extend(listed[2..].iter().cloned());
             refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
             assert!(open(connection)?.is_empty(), "all listed: nothing to ask");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// Two specials under TMDB's numbers: the open Warning about both closes as each file goes
+    /// to its listed episode. One whose episode holds a file already keeps its Warning.
+    #[tokio::test]
+    async fn a_special_under_tmdbs_number_joins_its_listed_episode_unless_that_holds_a_file() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let mut specials = chosen(&[0, 1], false);
+            specials.specials = true;
+            let want = add(connection, &bus, show(specials), "local")?;
+            let named = |number, name: &str, air: &str| {
+                let mut special = episode(0, number, air);
+                special.release_dates.air = Some(air.into());
+                special.name = Some(name.into());
+                special
+            };
+            let mut metadata = show_metadata();
+            metadata.parts.extend([
+                named(14, "The Lexington Letter", "2022-03-01"),
+                named(15, "Inside Lumon", "2022-04-01"),
+            ]);
+            let match_it = |connection: &mut Connection, metadata: &TitleMetadata| {
+                let (now, none) = (date::now_seconds(), adopts_nothing());
+                match_title(
+                    connection, &bus, &want.id, metadata, None, TODAY, now, &none, None,
+                )
+            };
+            let title_id = match_it(connection, &metadata)?.title.id;
+            for number in [1, 2] {
+                let at = FileNumbering::Numbered(PartNumber { season: 0, number });
+                let part = show_part(connection, &title_id, &at)?;
+                place(connection, &part)?;
+                connection.execute(
+                    "UPDATE media_file SET path = ?2 WHERE part_id = ?1",
+                    (
+                        &part,
+                        format!("Severance/Severance.S00E0{number}.1080p.mkv"),
+                    ),
+                )?;
+            }
+            let open = |connection: &Connection| {
+                let subject = warning::Subject::Title(title_id.clone());
+                warning::open_about(connection, &subject, WarningKind::PartsUnlisted)
+            };
+            let held = |connection: &Connection| -> Result<Vec<_>, StoreError> {
+                let mut held = Vec::new();
+                for part in parts(connection, &title_id)? {
+                    if has_file(connection, &part.id)? {
+                        held.push((part.season.unwrap(), part.number.unwrap(), part.state));
+                    }
+                }
+                held.sort_by_key(|(season, number, _)| (*season, *number));
+                Ok(held)
+            };
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert_eq!(open(connection)?[0].parts.len(), 2, "TMDB not asked");
+            assert!(holds_unlisted_special(
+                connection,
+                &title_id,
+                &metadata.parts
+            )?);
+
+            metadata.tmdb_parts = vec![named(1, "Lexington Letter", "2022-03-05")];
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            let there = PartState::Available;
+            assert_eq!(held(connection)?, [(0, 2, there), (0, 14, there)]);
+            assert_eq!(open(connection)?[0].parts.len(), 1, "one still unlisted");
+            let gone = PartNumber {
+                season: 0,
+                number: 1,
+            };
+            let gone = find_show_part(connection, &title_id, &FileNumbering::Numbered(gone))?;
+            assert_eq!(gone, None, "the unlisted episode is no more");
+
+            // Another file of the episode just filled.
+            metadata.tmdb_parts = vec![named(2, "Lexington Letter", "2022-03-05")];
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert_eq!(held(connection)?, [(0, 2, there), (0, 14, there)], "held");
+            assert_eq!(open(connection)?.len(), 1, "held");
+
+            metadata.tmdb_parts = vec![named(2, "Inside Lumon", "2022-04-01")];
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert_eq!(held(connection)?, [(0, 14, there), (0, 15, there)]);
+            assert!(open(connection)?.is_empty(), "nothing to ask");
+            assert!(!holds_unlisted_special(
+                connection,
+                &title_id,
+                &metadata.parts
+            )?);
             Ok(())
         })
         .await;
