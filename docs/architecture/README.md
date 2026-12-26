@@ -27,6 +27,7 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 - [qbittorrent.md](qbittorrent.md): what qBittorrent does that we must allow for
 - [transmission.md](transmission.md): what Transmission does that we must allow for
 - [deluge.md](deluge.md): what Deluge does that we must allow for
+- [rtorrent.md](rtorrent.md): what rTorrent does that we must allow for
 - [process.md](process.md): unpacking and checking a video before it is placed
 - [placement.md](placement.md): which Media path a file goes to, and how it gets there
 - [naming.md](naming.md): the folder and file names Bowerbird writes

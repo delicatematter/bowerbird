@@ -22,7 +22,7 @@ use tokio::sync::Mutex;
 
 use crate::client_download_id;
 use crate::client_paths::ClientPaths;
-use crate::client_text::{base64, printable};
+use crate::client_text::{base64, client_address, printable};
 use crate::deluge::deluge_settings::DelugeSettings;
 use crate::deluge::torrent::{Contents, Labeled, TORRENT_FIELDS, Torrent, TrackerStatus};
 
@@ -273,13 +273,15 @@ impl Deluge {
 
     /// Every label Deluge has. Only its Label plugin keeps them, which is off at first.
     async fn labels(&self) -> Result<Vec<String>, OperationError> {
-        match self.try_call("label.get_labels", json!([])).await? {
-            Ok(labels) => read(labels),
-            Err(fault) if fault.code == UNKNOWN_METHOD => Err(unusable(
+        // Turned off, it answers its own calls until the daemon restarts, and no torrent shows a
+        // label.
+        let plugins: Vec<String> = self.call("core.get_enabled_plugins", json!([])).await?;
+        if !plugins.iter().any(|plugin| plugin == "Label") {
+            return Err(unusable(
                 "Deluge's Label plugin is off: turn it on under Plugins in its Preferences",
-            )),
-            Err(fault) => Err(fault.of("label.get_labels")),
+            ));
         }
+        self.call("label.get_labels", json!([])).await
     }
 
     /// The torrents `filter` leaves, by id.
@@ -495,6 +497,10 @@ fn read<T: DeserializeOwned>(result: Value) -> Result<T, OperationError> {
 impl DownloadClient for Deluge {
     fn kind(&self) -> DownloadClientKind {
         DownloadClientKind::Deluge
+    }
+
+    fn address(&self) -> String {
+        client_address(self.settings.url.as_deref())
     }
 
     fn add<'a>(

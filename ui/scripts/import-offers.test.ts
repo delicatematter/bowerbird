@@ -25,7 +25,9 @@ test("the client's address and user name are filled in, until one is saved", () 
   // Deluge signs in with a password alone.
   const deluge = { ...OFFERS, client: { ...OFFERS.client!, kind: "deluge" as const, url: "http://deluge:8112", username: null } };
   assert.deepEqual(clientFilled(deluge, {}), { "downloads.client": "deluge", "deluge.url": "http://deluge:8112" });
-  for (const offers of [OFFERS, other, deluge]) assert.equal(clientFilled(offers, { qbittorrent: { url: "http://mine:8080" } }), undefined);
+  const rtorrent = { ...OFFERS, client: { ...OFFERS.client!, kind: "rtorrent" as const, url: "http://rtorrent:8000/RPC2", username: "me" } };
+  assert.deepEqual(clientFilled(rtorrent, {}), { "downloads.client": "rtorrent", "rtorrent.url": "http://rtorrent:8000/RPC2", "rtorrent.username": "me" });
+  for (const offers of [OFFERS, other, deluge, rtorrent]) assert.equal(clientFilled(offers, { qbittorrent: { url: "http://mine:8080" } }), undefined);
   for (const none of [undefined, null, { ...OFFERS, client: null }]) assert.equal(clientFilled(none, {}), undefined);
 });
 

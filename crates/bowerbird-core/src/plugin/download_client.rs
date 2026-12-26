@@ -20,6 +20,7 @@ text_enum! {
         Qbittorrent = "qbittorrent",
         Transmission = "transmission",
         Deluge = "deluge",
+        RTorrent = "rtorrent",
     }
 }
 
@@ -27,6 +28,9 @@ text_enum! {
 /// path are its own settings.
 pub trait DownloadClient: Send + Sync {
     fn kind(&self) -> DownloadClientKind;
+
+    /// Where it is: at another address stands another client, with none of its Downloads.
+    fn address(&self) -> String;
 
     /// Adds what the Release's Indexer fetched; the client never reaches an Indexer.
     /// `invalid_input` refuses the Release; `unavailable` retries: a fault on the client's

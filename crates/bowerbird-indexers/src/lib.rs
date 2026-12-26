@@ -24,6 +24,7 @@ pub mod prowlarr;
 pub mod qbittorrent;
 mod recent_responses;
 mod recorded;
+pub mod rtorrent;
 pub mod script;
 mod script_protocol;
 mod sign_in;
@@ -54,6 +55,7 @@ pub use adapter_fixture::{
 };
 pub use client_now::{REFUSED_FOR, following};
 pub use client_paths::{NOT_MAPPED, PathMapping, theirs};
+pub use client_text::client_address;
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
 pub use indexers::{Indexers, TrackersOnDisk};

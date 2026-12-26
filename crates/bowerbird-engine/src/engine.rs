@@ -5870,6 +5870,7 @@ impl Engine {
             return Some(Transition {
                 client_download_id: Some(id),
                 client: client.kind(),
+                client_address: Some(client.address()),
                 ..ended(
                     Stage::Fetch,
                     JobState::Running,
@@ -6097,6 +6098,7 @@ impl Engine {
                 Some(Transition {
                     client_download_id: Some(id),
                     client: client.kind(),
+                    client_address: Some(client.address()),
                     listed: read_at_fetch,
                     torrent_name,
                     events: vec![event],
@@ -6258,7 +6260,12 @@ impl Engine {
         now: i64,
     ) -> Option<Transition> {
         let job = &running.job;
-        let status = match self.download(id, polled).await {
+        // The client chosen now can hold the same torrent, of another program.
+        let status = match self.of_this_client(running) {
+            Ok(()) => self.download(id, polled).await,
+            Err(lost) => Err(lost),
+        };
+        let status = match status {
             Ok(status) => status?,
             Err(Lost::Gone(_))
                 if !self.client_switched(running) && self.still_unlisted(&job.id).await =>
@@ -7815,7 +7822,10 @@ impl Engine {
         id: &ClientDownloadId,
         polled: &Polled,
     ) -> Result<Option<ClientDownload>, Lost> {
-        let client = self.client(Stage::Fetch)?;
+        // Its address was emptied: the Download waits for the next one.
+        let Some(client) = (self.inner.plugins.download_client)() else {
+            return Ok(None);
+        };
         let asked_now;
         let answer = match polled.answer.as_ref().filter(|_| polled.asked.contains(id)) {
             Some(answer @ Ok(_)) => answer,
@@ -7845,7 +7855,10 @@ impl Engine {
         stage: Stage,
         id: &ClientDownloadId,
     ) -> Result<Option<DownloadFiles>, Lost> {
-        let files = self.client(stage)?.files(id).await;
+        let Some(client) = (self.inner.plugins.download_client)() else {
+            return Ok(None);
+        };
+        let files = client.files(id).await;
         self.client_said(&files).await;
         match files {
             Ok(files) => Ok(Some(files)),
@@ -7853,23 +7866,35 @@ impl Engine {
         }
     }
 
-    fn client(&self, stage: Stage) -> Result<Arc<dyn DownloadClient>, Lost> {
-        (self.inner.plugins.download_client)().ok_or_else(|| {
-            Lost::Stop(Stop {
-                part_state: PartState::Missing,
-                step: NewStepResult::new(stage, "download client", StepOutcome::Failed, NO_CLIENT),
-            })
-        })
+    /// Another client is chosen than the one the Job's Download is in, or it has another
+    /// address.
+    fn client_switched(&self, running: &JobRow) -> bool {
+        (self.inner.plugins.download_client)()
+            .is_some_and(|client| !running.is_in(client.kind(), &client.address()))
     }
 
-    /// Another client is chosen than the one the Job's Download is in.
-    fn client_switched(&self, running: &JobRow) -> bool {
-        (self.inner.plugins.download_client)().is_some_and(|client| client.kind() != running.client)
+    fn of_this_client(&self, running: &JobRow) -> Result<(), Lost> {
+        match self.client_switched(running) {
+            true => Err(Lost::Gone("the download client changed".to_owned())),
+            false => Ok(()),
+        }
+    }
+
+    /// How many running Jobs have a Download in another client than `kind` at `address`.
+    pub async fn downloads_elsewhere(
+        &self,
+        kind: DownloadClientKind,
+        address: String,
+    ) -> Result<u32, OperationError> {
+        let running = self.inner.store.call(|c| job::running(c)).await?;
+        let elsewhere = (running.iter())
+            .filter(|row| row.job.client_download_id.is_some() && !row.is_in(kind, &address))
+            .count();
+        Ok(u32::try_from(elsewhere).unwrap_or(u32::MAX))
     }
 
     /// A Download the client lost stops the Job, or refuses its Release when it is gone. One
-    /// left in the client chosen before refuses nothing: its Parts are searched for again, and
-    /// a picked Release is fetched again.
+    /// left in the client chosen before refuses nothing: its Release is fetched again.
     async fn lost(
         &self,
         running: &JobRow,
@@ -7887,18 +7912,17 @@ impl Engine {
                     stage,
                     "download client",
                     StepOutcome::Ok,
-                    "left in the client chosen before",
+                    "queued again: the download client changed",
                 );
                 step.release_name = Some(release.name.clone());
-                let next = if job.picked {
-                    Stage::Fetch
-                } else {
-                    Stage::Search
-                };
                 Some(Transition {
                     let_go: true,
-                    alternatives: Alternatives::Set(Vec::new()),
-                    ..ended(next, JobState::Running, PartState::Searching, vec![step])
+                    ..ended(
+                        Stage::Fetch,
+                        JobState::Running,
+                        PartState::Searching,
+                        vec![step],
+                    )
                 })
             }
             Lost::Stop(stop) => {
@@ -8019,7 +8043,11 @@ impl Engine {
         stop: &AtomicBool,
     ) -> Option<Transition> {
         let job = &running.job;
-        let DownloadFiles { save_path, files } = match self.files(Stage::Process, id).await {
+        let found = match self.of_this_client(running) {
+            Ok(()) => self.files(Stage::Process, id).await,
+            Err(lost) => Err(lost),
+        };
+        let DownloadFiles { save_path, files } = match found {
             Ok(files) => files?,
             Err(lost) => {
                 return self
@@ -11821,6 +11849,7 @@ pub(crate) fn ended(
         release: None,
         client_download_id: None,
         client: DownloadClientKind::default(),
+        client_address: None,
         steps,
         events: Vec::new(),
         parts: None,
@@ -12297,6 +12326,7 @@ mod tests {
             "qbittorrent.url",
             "transmission.url",
             "deluge.url",
+            "rtorrent.url",
             "downloads.client",
         ] {
             assert!(wakes_worker(&saved(key)), "{key}");

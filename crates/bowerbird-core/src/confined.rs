@@ -1,6 +1,7 @@
 //! Deleting, renaming and linking inside a folder of Bowerbird's own: an Unpack folder, a
-//! cache, the Config folder, a probe's file, a placing file or the signing key. Library files go
-//! through `bowerbird_library::guard` instead. See docs/architecture/file-safety.md.
+//! cache, the Config folder, a probe's file, a placing file or the signing key. Also a Download's
+//! files, which rTorrent does not delete. Library files go through `bowerbird_library::guard`
+//! instead. See docs/architecture/file-safety.md.
 #![allow(
     clippy::disallowed_methods,
     reason = "the one place outside the Library guard that removes and renames"
@@ -21,6 +22,18 @@ pub fn remove_file(dir: &Path, path: &Path) -> io::Result<()> {
     match removed {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
+    }
+}
+
+/// Removes the folder `path` and then those above it, up to `dir`, which stays: each only while
+/// nothing is in it. Every one must sit strictly inside `dir`.
+pub fn remove_empty_dirs(dir: &Path, path: &Path) {
+    for folder in path.ancestors() {
+        // `remove_dir` fails while anything is in it, and on a symlink.
+        match inside(dir, folder).and_then(fs::remove_dir) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return,
+            _ => {}
+        }
     }
 }
 
@@ -159,6 +172,28 @@ mod tests {
         assert!(!own.join("job").exists() && !own.join("escape").exists());
         assert!(other.join("film.mkv").is_file(), "followed a symlink out");
         assert!(own.is_dir(), "the folder itself went");
+    }
+
+    #[test]
+    fn only_folders_with_nothing_in_them_go_and_never_the_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let (own, other) = (temp.path().join("own"), temp.path().join("other"));
+        fs::create_dir_all(own.join("full/a/b")).unwrap();
+        fs::create_dir_all(own.join("bare/a")).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(own.join("full/film.mkv"), b"film").unwrap();
+        symlink(&other, own.join("link")).unwrap();
+        // One gone already does not keep those above it.
+        for path in ["full/a/b", "bare/a/b", "link", "../other"] {
+            remove_empty_dirs(&own, &own.join(path));
+        }
+        assert!(!own.join("full/a").exists() && own.join("full/film.mkv").is_file());
+        assert!(!own.join("bare").exists());
+        assert!(own.join("link").exists() && other.is_dir());
+        fs::remove_dir_all(own.join("full")).unwrap();
+        fs::remove_file(own.join("link")).unwrap();
+        remove_empty_dirs(&own, &own);
+        assert!(own.is_dir(), "the root itself went");
     }
 
     #[test]

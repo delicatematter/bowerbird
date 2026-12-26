@@ -929,7 +929,7 @@ export type Dismissal = {
 };
 
 /** The programs Bowerbird can hand a Release to. */
-export type DownloadClientKind = "qbittorrent" | "transmission" | "deluge";
+export type DownloadClientKind = "qbittorrent" | "transmission" | "deluge" | "rtorrent";
 
 export type DownloadFile = {
   bytes: number;
@@ -1831,8 +1831,8 @@ export type LastUse = {
   at: string;
   /**
    * A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
-   * `tvdb`, `qbittorrent`, `transmission`, `deluge`, `oidc`, `sonarr`, `radarr`). `settings`
-   * appears in `used_by` alone; no read records it as a last use.
+   * `tvdb`, `qbittorrent`, `transmission`, `deluge`, `rtorrent`, `oidc`, `sonarr`,
+   * `radarr`). `settings` appears in `used_by` alone; no read records it as a last use.
    */
   by: string;
   /** The item's dotted field, or the setting's key. */
@@ -4015,8 +4015,8 @@ export type SecretName = string;
 export type SecretUse = {
   /**
    * A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
-   * `tvdb`, `qbittorrent`, `transmission`, `deluge`, `oidc`, `sonarr`, `radarr`). `settings`
-   * appears in `used_by` alone; no read records it as a last use.
+   * `tvdb`, `qbittorrent`, `transmission`, `deluge`, `rtorrent`, `oidc`, `sonarr`,
+   * `radarr`). `settings` appears in `used_by` alone; no read records it as a last use.
    */
   by: string;
   /** The item's dotted field, or the setting's key. */
@@ -6485,6 +6485,11 @@ export type SettingsSaveOutput = {
   errors: SaveFieldError[];
   /** It was a plan, so nothing was written; absent for a save. */
   plan?: boolean;
+  /**
+   * Downloads in progress that the save leaves behind, in the client chosen before or at its
+   * old address. Each is queued again in the client the save chooses.
+   */
+  queued_again?: number;
   /**
    * With `plan`, an estimate from each Title's last search, however old: the held files a
    * Release of it would now replace. No Tracker is asked.

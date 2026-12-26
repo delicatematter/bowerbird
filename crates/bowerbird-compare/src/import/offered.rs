@@ -81,6 +81,11 @@ impl Listed {
                 DownloadClientKind::Deluge,
                 &["completedDirectory", "downloadDirectory"],
             ),
+            // Its label, or the folder named: it files nothing by label itself.
+            "RTorrent" => (
+                DownloadClientKind::RTorrent,
+                &["movieDirectory", "tvDirectory"],
+            ),
             _ => return None,
         };
         let tls = self.value("useSsl").and_then(Value::as_bool) == Some(true);
@@ -402,7 +407,7 @@ mod tests {
             ("off", with(plain(), "enable", json!(false)), None),
             (
                 "another client",
-                with(plain(), "implementation", json!("RTorrent")),
+                with(plain(), "implementation", json!("UTorrent")),
                 None,
             ),
         ];
@@ -435,7 +440,7 @@ mod tests {
 
     /// A folder named whole goes before the category's name.
     #[test]
-    fn a_transmission_or_a_deluge_is_offered_with_the_folder_its_downloads_go_to() {
+    fn another_client_is_offered_with_the_folder_its_downloads_go_to() {
         let plain = with(client("t", MASK), "implementation", json!("Transmission"));
         let plain = with_field(plain, "urlBase", json!("/transmission/"));
         let folder = with_field(plain.clone(), "movieDirectory", json!("/downloads/films"));
@@ -465,6 +470,15 @@ mod tests {
         ] {
             let found = uses(json!([entry]), json!([])).client.unwrap();
             assert_eq!(found.kind, DownloadClientKind::Deluge);
+            assert_eq!(found.category.as_deref(), Some(category));
+        }
+        let plain = with(client("r", MASK), "implementation", json!("RTorrent"));
+        let plain = with_field(plain, "urlBase", json!("RPC2"));
+        let folder = with_field(plain.clone(), "movieDirectory", json!("/downloads/films"));
+        for (entry, category) in [(plain, "radarr"), (folder, "/downloads/films")] {
+            let found = uses(json!([entry]), json!([])).client.unwrap();
+            assert_eq!(found.kind, DownloadClientKind::RTorrent);
+            assert_eq!(found.url, "http://r:8080/RPC2");
             assert_eq!(found.category.as_deref(), Some(category));
         }
         // One kept before there was a second kind.

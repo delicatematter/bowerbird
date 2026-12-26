@@ -40,8 +40,9 @@ struct Fake {
     reachable: bool,
     /// `None` for a Deluge from before the method.
     version: Option<&'static str>,
-    /// `None` with the plugin off.
-    labels: Option<Vec<String>>,
+    /// The Label plugin is on. Off, it still answers until the daemon restarts.
+    plugin: bool,
+    labels: Vec<String>,
     label_options: Value,
     /// Every torrent it has, by id.
     torrents: Map<String, Value>,
@@ -92,14 +93,14 @@ fn result(result: impl Into<Value>) -> Value {
 
 impl Fake {
     fn has_label(&self, label: &Value) -> bool {
-        (self.labels.iter().flatten()).any(|one| label == one.as_str())
+        self.labels.iter().any(|one| label == one.as_str())
     }
 
     /// Those `filter` leaves: by `id` or by `label`, an unknown one unsaid.
     fn listed(&self, filter: &Value) -> Value {
         let left = |(id, torrent): &(&String, &Value)| match filter["id"].as_array() {
             Some(ids) => ids.iter().any(|one| one == id.as_str()),
-            None => self.labels.is_some() && torrent["label"] == filter["label"],
+            None => self.plugin && torrent["label"] == filter["label"],
         };
         let left = self.torrents.iter().filter(left);
         Value::Object(left.map(|(id, one)| (id.clone(), one.clone())).collect())
@@ -109,8 +110,8 @@ impl Fake {
         if self.fails == Some(method) {
             return json!({"result": null, "error": {"code": 4, "message": "Failure: x"}});
         }
-        let plugin = self.labels.is_some();
         match method {
+            "core.get_enabled_plugins" => result(if self.plugin { vec!["Label"] } else { vec![] }),
             "daemon.get_version" if self.version.is_some() => result(self.version),
             "core.get_config_value" => result("/downloads"),
             "core.get_torrents_status" => result(self.listed(&params[0])),
@@ -137,14 +138,14 @@ impl Fake {
             "core.remove_torrent" => {
                 result(self.torrents.remove(params[0].as_str().unwrap()).is_some())
             }
-            "label.get_labels" if plugin => result(self.labels.clone()),
-            "label.add" if plugin => {
+            "label.get_labels" => result(self.labels.clone()),
+            "label.add" => {
                 let label = params[0].as_str().unwrap().to_owned();
-                self.labels.as_mut().unwrap().push(label);
+                self.labels.push(label);
                 result(Value::Null)
             }
-            "label.get_options" if plugin => result(self.label_options.clone()),
-            "label.set_torrent" if plugin => {
+            "label.get_options" => result(self.label_options.clone()),
+            "label.set_torrent" => {
                 assert!(self.has_label(&params[1]), "Deluge: Unknown Label");
                 self.torrents[params[0].as_str().unwrap()]["label"] = params[1].clone();
                 result(Value::Null)
@@ -206,7 +207,8 @@ async fn start_with(password: &str) -> (Shared, Deluge, tempfile::TempDir) {
         hosts: 1,
         reachable: true,
         version: Some("2.2.0"),
-        labels: Some(vec!["films".into()]),
+        plugin: true,
+        labels: vec!["films".into()],
         label_options: json!({"apply_move_completed": false, "move_completed": false,
             "move_completed_path": ""}),
         torrents: Map::new(),
@@ -276,7 +278,7 @@ fn id() -> ClientDownloadId {
 async fn an_added_torrent_gets_the_label_and_the_folder_as_deluge_sees_it() {
     let (fake, client, _secrets) = start().await;
     assert_eq!(add(&client, link()).await.unwrap(), id());
-    let labels = fake.lock().unwrap().labels.clone().unwrap();
+    let labels = fake.lock().unwrap().labels.clone();
     assert_eq!(labels, ["films", "bowerbird"], "made where it is missing");
     let data = torrent("a.mkv", &bytes("a", 100), false);
     fake.lock().unwrap().torrents.clear();
@@ -425,7 +427,7 @@ async fn an_unknown_download_is_left_out() {
 #[tokio::test]
 async fn a_deluge_without_labels_is_down_and_is_given_nothing() {
     for break_it in [
-        (|fake| fake.labels = None) as fn(&mut Fake),
+        (|fake| fake.plugin = false) as fn(&mut Fake),
         |fake| fake.version = None,
         // Which daemon would be a guess.
         |fake| (fake.connected, fake.hosts) = (false, 2),
@@ -436,6 +438,8 @@ async fn a_deluge_without_labels_is_down_and_is_given_nothing() {
         for error in [
             client.list().await.map(|_| ()).unwrap_err(),
             add(&client, link()).await.map(|_| ()).unwrap_err(),
+            // Not another owner's: it has no label to tell by.
+            client.remove(&id(), RemoveFiles::Delete).await.unwrap_err(),
         ] {
             assert_eq!(error.client_state, Some(ClientState::Down), "{error:?}");
         }

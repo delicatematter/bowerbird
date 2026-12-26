@@ -482,16 +482,20 @@ async fn a_release_not_added_vanished_or_far_too_small_is_refused_and_the_next_t
     }
 }
 
-/// Another client chosen: a Download left in the old one, running or complete, refuses
-/// nothing, and the new one gets the same Release. A picked one stays picked.
+/// Another client chosen, or its address changed: a Download left behind, running or complete,
+/// refuses nothing, and the new one gets the same Release. A picked one stays picked.
 #[tokio::test]
-async fn a_download_left_in_the_client_chosen_before_goes_to_the_new_one() {
-    for of in BOTH {
+async fn a_download_left_in_the_client_chosen_before_is_queued_again_in_the_new_one() {
+    let ways = [Some(DownloadClientKind::Transmission), None];
+    for (of, kind) in BOTH.into_iter().flat_map(|of| ways.map(|kind| (of, kind))) {
         for complete in [false, true] {
             for picked in [false, true] {
-                let case = format!("{of:?}, complete: {complete}, picked: {picked}");
+                let case = format!("{of:?}, {kind:?}, complete: {complete}, picked: {picked}");
                 let mut offered = offered(of, World::new(), None).await;
                 offered.round().await;
+                let engine = offered
+                    .world
+                    .engine(offered.world.settings(), offered.world.plugins());
                 let first = offered.names[0];
                 if picked {
                     let sql = "UPDATE job SET body = json_set(body, '$.picked', json('true'))";
@@ -504,8 +508,23 @@ async fn a_download_left_in_the_client_chosen_before_goes_to_the_new_one() {
                 if complete {
                     offered.complete(1, 4 * GB);
                 }
-                offered.client.forget(&id(1));
-                offered.client.become_kind(DownloadClientKind::Transmission);
+                // Else the new client has the same torrent, of another program.
+                if complete || !picked {
+                    offered.client.forget(&id(1));
+                }
+                let (kind, address) = match kind {
+                    Some(kind) => (kind, String::new()),
+                    None => (DownloadClientKind::default(), "http://other".to_owned()),
+                };
+                let lost = async || {
+                    engine
+                        .downloads_elsewhere(kind, address.clone())
+                        .await
+                        .unwrap()
+                };
+                assert_eq!(lost().await, 1, "{case}: said before the save");
+                offered.client.become_kind(kind);
+                offered.client.move_to(&address);
                 for _ in 0..3 {
                     offered.round().await;
                 }
@@ -514,6 +533,7 @@ async fn a_download_left_in_the_client_chosen_before_goes_to_the_new_one() {
                 assert_eq!(offered.client.removed(), [], "{case}");
                 let state = offered.part_state().await;
                 assert_eq!(state, PartState::Downloading, "{case}");
+                assert_eq!(lost().await, 0, "{case}");
                 let mark: bool = offered
                     .store
                     .call(|c| {
@@ -528,6 +548,7 @@ async fn a_download_left_in_the_client_chosen_before_goes_to_the_new_one() {
                 assert_eq!(mark, picked, "{case}");
 
                 // Gone from the client it is in now: refused as before.
+                offered.client.forget(&id(1));
                 offered.client.forget(&id(2));
                 offered.round().await;
                 let refused = offered.refused();

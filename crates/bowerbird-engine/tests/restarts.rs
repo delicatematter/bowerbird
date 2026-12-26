@@ -84,6 +84,10 @@ impl DownloadClient for Client {
         self.0.kind()
     }
 
+    fn address(&self) -> String {
+        self.0.address()
+    }
+
     fn add<'a>(
         &'a self,
         release: &'a Release,

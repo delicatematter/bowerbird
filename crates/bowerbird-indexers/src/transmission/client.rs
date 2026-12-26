@@ -21,7 +21,7 @@ use tokio::time::Instant;
 use crate::client_download_id;
 use crate::client_now::REFUSED_FOR;
 use crate::client_paths::ClientPaths;
-use crate::client_text::base64;
+use crate::client_text::{base64, client_address};
 use crate::transmission::torrent::{
     CONTENTS_FIELDS, Contents, Labeled, TORRENT_FIELDS, Torrent, TrackerStats, why_stuck,
 };
@@ -507,6 +507,10 @@ async fn parse<T: DeserializeOwned>(response: Response) -> Result<Answer<T>, Ope
 impl DownloadClient for Transmission {
     fn kind(&self) -> DownloadClientKind {
         DownloadClientKind::Transmission
+    }
+
+    fn address(&self) -> String {
+        client_address(self.settings.url.as_deref())
     }
 
     fn add<'a>(

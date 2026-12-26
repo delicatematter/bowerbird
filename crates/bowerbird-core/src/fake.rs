@@ -367,6 +367,7 @@ pub struct FakeDownloadClient {
 #[derive(Debug, Default)]
 struct FakeDownloads {
     kind: DownloadClientKind,
+    address: String,
     added: Vec<Release>,
     statuses: HashMap<ClientDownloadId, FakeDownload>,
     removed: Vec<ClientDownloadId>,
@@ -557,6 +558,11 @@ impl FakeDownloadClient {
         lock(&self.downloads).kind = kind;
     }
 
+    /// Where it is from now on: with the Downloads forgotten, another client's address saved.
+    pub fn move_to(&self, address: &str) {
+        address.clone_into(&mut lock(&self.downloads).address);
+    }
+
     /// How many `downloads` calls were made.
     pub fn downloads_calls(&self) -> usize {
         lock(&self.downloads).downloads_calls
@@ -629,6 +635,10 @@ impl FakeDownloads {
 impl DownloadClient for FakeDownloadClient {
     fn kind(&self) -> DownloadClientKind {
         lock(&self.downloads).kind
+    }
+
+    fn address(&self) -> String {
+        lock(&self.downloads).address.clone()
     }
 
     fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {

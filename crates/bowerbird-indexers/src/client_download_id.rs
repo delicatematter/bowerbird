@@ -3,6 +3,8 @@
 //! v2 or hybrid torrent's is its SHA-256 info hash cut to 20 bytes (libtorrent's
 //! `get_best`), and `torrents/info?hashes=` finds it by nothing else: seen on 5.3.1.
 //! Transmission and Deluge answer with their own id, so there this only checks what the link gave.
+//! rTorrent knows a torrent by its v1 info hash alone, a hybrid too, and answers an add with
+//! nothing.
 
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::{InfoHash, TorrentHashes};
@@ -10,12 +12,7 @@ use bowerbird_core::{InfoHash, TorrentHashes};
 /// From `xt=urn:btmh:1220…` (v2) before `xt=urn:btih:` (v1, hex or base32), as a hybrid
 /// magnet carries both. `None` when it has neither.
 pub(crate) fn from_magnet(magnet: &str) -> Option<ClientDownloadId> {
-    let query = magnet.strip_prefix("magnet:?")?;
-    // `:` may arrive percent-encoded.
-    let topics: Vec<String> = query
-        .split('&')
-        .map(|pair| pair.replace("%3A", ":").replace("%3a", ":"))
-        .collect();
+    let topics = topics(magnet)?;
     // `1220` is a sha2-256 multihash, the only kind a v2 torrent has.
     let v2 = topics.iter().find_map(|pair| {
         let hex = pair.strip_prefix("xt=urn:btmh:1220")?;
@@ -25,23 +22,45 @@ pub(crate) fn from_magnet(magnet: &str) -> Option<ClientDownloadId> {
         }
         hex[..40].parse::<InfoHash>().ok().map(Into::into)
     });
-    v2.or_else(|| {
-        topics.iter().find_map(|pair| {
-            let value = pair.strip_prefix("xt=urn:btih:")?;
-            if let Ok(hash) = value.parse::<InfoHash>() {
-                return Some(hash.into());
-            }
-            if value.len() != 32 {
-                return None;
-            }
-            let bytes = <[u8; 20]>::try_from(base32(value)?.as_slice()).ok()?;
-            Some(InfoHash::from(bytes).into())
-        })
+    v2.or_else(|| v1_of(&topics))
+}
+
+/// Its v1 info hash; `None` for one with only a v2 hash.
+pub(crate) fn v1_from_magnet(magnet: &str) -> Option<ClientDownloadId> {
+    v1_of(&topics(magnet)?)
+}
+
+fn topics(magnet: &str) -> Option<Vec<String>> {
+    let query = magnet.strip_prefix("magnet:?")?;
+    // `:` may arrive percent-encoded.
+    let decoded = |pair: &str| pair.replace("%3A", ":").replace("%3a", ":");
+    Some(query.split('&').map(decoded).collect())
+}
+
+fn v1_of(topics: &[String]) -> Option<ClientDownloadId> {
+    topics.iter().find_map(|pair| {
+        let value = pair.strip_prefix("xt=urn:btih:")?;
+        if let Ok(hash) = value.parse::<InfoHash>() {
+            return Some(hash.into());
+        }
+        if value.len() != 32 {
+            return None;
+        }
+        let bytes = <[u8; 20]>::try_from(base32(value)?.as_slice()).ok()?;
+        Some(InfoHash::from(bytes).into())
     })
 }
 
 pub(crate) fn from_torrent(torrent: &[u8]) -> Option<ClientDownloadId> {
     TorrentHashes::of(torrent).map(|hashes| hashes.best().clone().into())
+}
+
+/// Its v1 info hash; `None` for a v2-only one too.
+pub(crate) fn v1_from_torrent(torrent: &[u8]) -> Option<ClientDownloadId> {
+    match TorrentHashes::of(torrent)? {
+        TorrentHashes::V1(v1) | TorrentHashes::Hybrid { v1, .. } => Some(v1.into()),
+        TorrentHashes::V2(_) => None,
+    }
 }
 
 /// RFC 4648 base32, upper or lower case, no padding: 32 characters to 20 bytes.
@@ -105,6 +124,18 @@ mod tests {
         assert_eq!(from_magnet(&hybrid), id(HYBRID_ID));
         let v2_only = format!("magnet:?xt=urn:btmh:1220{}", HYBRID_V2.to_uppercase());
         assert_eq!(from_magnet(&v2_only), id(HYBRID_ID));
+    }
+
+    #[test]
+    fn a_v1_hash_is_found_beside_a_v2_one_and_never_made_of_it() {
+        let v2 = format!("xt=urn:btmh:1220{HYBRID_V2}");
+        let hybrid = format!("magnet:?{v2}&xt=urn:btih:{HYBRID_V1}");
+        assert_eq!(v1_from_magnet(&hybrid), id(HYBRID_V1));
+        assert_eq!(v1_from_magnet(&format!("magnet:?{v2}")), None);
+        assert_eq!(v1_from_torrent(&recorded("hybrid.torrent")), id(HYBRID_V1));
+        let v2_only = b"d4:infod12:meta versioni2e4:name1:aee";
+        assert!(from_torrent(v2_only).is_some());
+        assert_eq!(v1_from_torrent(v2_only), None);
     }
 
     #[test]

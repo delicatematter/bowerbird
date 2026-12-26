@@ -6,10 +6,11 @@ use bowerbird_core::plugin::{DownloadClient, DownloadClientKind};
 use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_engine::DownloadSettings;
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::PathMapping;
 use bowerbird_indexers::deluge::{Deluge, DelugeSettings};
 use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings};
+use bowerbird_indexers::rtorrent::{RTorrent, RTorrentSettings};
 use bowerbird_indexers::transmission::{Transmission, TransmissionSettings};
+use bowerbird_indexers::{PathMapping, client_address};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::{Live, Settings, SettingsSection};
 use serde_json::{Map, Value};
@@ -41,10 +42,16 @@ pub(crate) fn chosen(
         bowerbird_indexers::following(settings.section()?, move |section: &DelugeSettings| {
             Deluge::new(section.clone(), http.clone(), secrets.clone())
         })?;
+    let (http, secrets) = with();
+    let rtorrent =
+        bowerbird_indexers::following(settings.section()?, move |section: &RTorrentSettings| {
+            RTorrent::new(section.clone(), http.clone(), secrets.clone())
+        })?;
     Ok(move || match downloads.get().client {
         DownloadClientKind::Qbittorrent => qbittorrent(),
         DownloadClientKind::Transmission => transmission(),
         DownloadClientKind::Deluge => deluge(),
+        DownloadClientKind::RTorrent => rtorrent(),
     })
 }
 
@@ -67,6 +74,7 @@ pub(crate) fn chosen_in(
             built(Transmission::new(section(values), http, secrets))
         }
         DownloadClientKind::Deluge => built(Deluge::new(section(values), http, secrets)),
+        DownloadClientKind::RTorrent => built(RTorrent::new(section(values), http, secrets)),
     }
 }
 
@@ -80,7 +88,19 @@ pub(crate) fn path_mappings(values: &Map<String, Value>) -> Vec<PathMapping> {
         DownloadClientKind::Qbittorrent => section::<QbittorrentSettings>(values).path_mappings,
         DownloadClientKind::Transmission => section::<TransmissionSettings>(values).path_mappings,
         DownloadClientKind::Deluge => section::<DelugeSettings>(values).path_mappings,
+        DownloadClientKind::RTorrent => section::<RTorrentSettings>(values).path_mappings,
     }
+}
+
+/// The address of the client chosen in `values`, every section's; empty when it has none.
+pub(crate) fn address(values: &Map<String, Value>) -> String {
+    let url = match kind(values) {
+        DownloadClientKind::Qbittorrent => section::<QbittorrentSettings>(values).url,
+        DownloadClientKind::Transmission => section::<TransmissionSettings>(values).url,
+        DownloadClientKind::Deluge => section::<DelugeSettings>(values).url,
+        DownloadClientKind::RTorrent => section::<RTorrentSettings>(values).url,
+    };
+    client_address(url.as_deref())
 }
 
 pub(crate) fn section<S: SettingsSection + Default>(values: &Map<String, Value>) -> S {

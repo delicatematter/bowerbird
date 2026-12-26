@@ -6,7 +6,7 @@ import type { DownloadClientKind } from "./types";
 export const CLIENT_KEY = "downloads.client";
 
 /** Each client's settings section has its kind's name. */
-export const CLIENT_NAMES: Record<DownloadClientKind, string> = { qbittorrent: "qBittorrent", transmission: "Transmission", deluge: "Deluge" };
+export const CLIENT_NAMES: Record<DownloadClientKind, string> = { qbittorrent: "qBittorrent", transmission: "Transmission", deluge: "Deluge", rtorrent: "rTorrent" };
 
 export const isClient = (section: string): section is DownloadClientKind => Object.hasOwn(CLIENT_NAMES, section);
 
@@ -30,6 +30,22 @@ export const pickedOnly = (saved: unknown) => (settings: SettingsDraft, secrets:
     secrets: Object.fromEntries(Object.entries(secrets).filter(([name]) => !dropped.includes(name))),
   };
 };
+
+/** What a save asks first when it leaves `count` downloads in progress in the client saved, or at its old address. */
+export function switchWords(saved: unknown, edits: SettingsDraft, count: number): { title: string; text: string; action: string } {
+  const [from, to] = [clientIn(saved), clientIn(saved, edits)];
+  const urlOf = (kind: DownloadClientKind, edited: SettingsDraft) => {
+    const url = `${kind}.url` in edited ? edited[`${kind}.url`] : at(saved, `${kind}.url`);
+    return typeof url === "string" ? url : "";
+  };
+  const next = urlOf(to, edits);
+  const [old, chosen] = from === to ? [`at ${urlOf(from, {})}`, `at ${next}`] : [`in ${CLIENT_NAMES[from]}`, `in ${CLIENT_NAMES[to]}`];
+  const [are, them] = count === 1 ? ["1 download in progress is", "it"] : [`${count} downloads in progress are`, "them"];
+  return {
+    ...(from === to ? { title: `Change ${CLIENT_NAMES[to]}'s address?`, action: "Change" } : { title: `Switch to ${CLIENT_NAMES[to]}?`, action: "Switch" }),
+    text: `${are} lost ${old}. Bowerbird queues ${them} again ${next ? chosen : "once a download client is set"}.`,
+  };
+}
 
 /** What setup asks of a client: its address and its sign-in. One without API keys has no such field. */
 export const signInKeys = (kind: DownloadClientKind) => ["url", "username", "password", "api_key"].map((name) => `${kind}.${name}`);

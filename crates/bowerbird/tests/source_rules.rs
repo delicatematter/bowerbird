@@ -123,6 +123,10 @@ const OWN_PROGRAM: &[(&str, &str)] = &[
         "run by hand",
     ),
     (
+        "crates/bowerbird-indexers/tests/rtorrent_live.rs",
+        "run by hand",
+    ),
+    (
         "crates/bowerbird-indexers/tests/example_key.rs",
         "sets the process's log subscriber",
     ),
@@ -925,7 +929,7 @@ fn indexer_requests_go_through_the_rate_limit() {
     for (relative, text) in sources(&["src"]) {
         // The download client is local, not a Tracker: no Tracker's limit applies.
         if !relative.starts_with("crates/bowerbird-indexers/")
-            || ["qbittorrent", "transmission", "deluge"]
+            || ["qbittorrent", "transmission", "deluge", "rtorrent"]
                 .iter()
                 .any(|client| {
                     relative.starts_with(&format!("crates/bowerbird-indexers/src/{client}"))
@@ -967,6 +971,7 @@ fn every_download_client_is_a_torrent_client() {
         [
             "crates/bowerbird-indexers/src/deluge/client.rs: impl DownloadClient for Deluge {",
             "crates/bowerbird-indexers/src/qbittorrent/client.rs: impl DownloadClient for Qbittorrent {",
+            "crates/bowerbird-indexers/src/rtorrent/client.rs: impl DownloadClient for RTorrent {",
             "crates/bowerbird-indexers/src/transmission/client.rs: impl DownloadClient for Transmission {",
         ]
     );
@@ -992,6 +997,10 @@ const SECTION_COPIED: &[(&str, &str)] = &[
     (
         "crates/bowerbird-indexers/src/qbittorrent/client.rs",
         "Qbittorrent",
+    ),
+    (
+        "crates/bowerbird-indexers/src/rtorrent/client.rs",
+        "RTorrent",
     ),
     (
         "crates/bowerbird-indexers/src/transmission/client.rs",

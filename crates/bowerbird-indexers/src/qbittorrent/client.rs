@@ -24,6 +24,7 @@ use tokio::time::Instant;
 use crate::client_download_id;
 use crate::client_now::REFUSED_FOR;
 use crate::client_paths::ClientPaths;
+use crate::client_text::client_address;
 use crate::qbittorrent::qbittorrent_settings::{QbittorrentSettings, SignInWith};
 use crate::qbittorrent::save_folder::{Category, Preferences};
 use crate::qbittorrent::torrent::{
@@ -694,6 +695,10 @@ async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, OperationEr
 impl DownloadClient for Qbittorrent {
     fn kind(&self) -> DownloadClientKind {
         DownloadClientKind::Qbittorrent
+    }
+
+    fn address(&self) -> String {
+        client_address(self.settings.url.as_deref())
     }
 
     fn add<'a>(

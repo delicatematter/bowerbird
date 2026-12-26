@@ -23,6 +23,25 @@ pub struct ScrubRules {
     pub as_is: &'static [&'static str],
 }
 
+/// The states and Trackers recorded, and the commands the client asks of each.
+const RTORRENT: &[&str] = &[
+    "checked",
+    "d.*",
+    "downloading",
+    "errors",
+    "finished, stopped",
+    "magnet",
+    "message",
+    "no folder",
+    "no seeders",
+    "paused",
+    "refused",
+    "seeding",
+    "stopped",
+    "trackers",
+    "unreachable",
+];
+
 /// Every folder of recorded Fixtures, with what was kept when they were recorded.
 pub const SCRUB_RULES: &[ScrubRules] = &[
     ScrubRules {
@@ -138,6 +157,16 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
             "uploadedEver",
         ],
         as_is: &["hashString"],
+    },
+    ScrubRules {
+        folder: "crates/bowerbird-indexers/tests/fixtures/rtorrent/recorded-0.16.29",
+        keep: RTORRENT,
+        as_is: &["message", "errors", "d.name", "d.message"],
+    },
+    ScrubRules {
+        folder: "crates/bowerbird-indexers/tests/fixtures/rtorrent/recorded-0.9.8",
+        keep: RTORRENT,
+        as_is: &["message", "errors", "d.name", "d.message"],
     },
     ScrubRules {
         folder: "crates/bowerbird-indexers/tests/fixtures/deluge/recorded-2.2.0",

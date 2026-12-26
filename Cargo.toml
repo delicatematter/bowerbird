@@ -45,6 +45,8 @@ hmac = "0.13"
 # builds into, copied out at once (indexers.md).
 html5ever = "0.40"
 markup5ever_rcdom = "0.40"
+# rTorrent's XML-RPC answers; rcdom brings it already.
+xml5ever = "0.40"
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }

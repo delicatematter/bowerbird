@@ -17,7 +17,7 @@ Seen on 2.2.0, 2.1.1 and 2.0.5, and read by the client as-is:
 - After its own start or its daemon's restart, the web page is connected to no daemon until a person or `web.connect` connects it. Then a call for the daemon answers `Unknown method`, or never, so the client asks `web.connected` before each.
 - `web.connect` answers `null` both for an id it does not know and for a daemon that does not answer.
 - A daemon that restarted with 300 torrents listed all of them, with their labels, from its first answer on.
-- The Label plugin comes with Deluge and is off at first. Then `label.get_labels` is an unknown method, no torrent has a `label`, and a filter on `label` leaves none. Turned on, it answers within two seconds and needs no restart.
+- The Label plugin comes with Deluge and is off at first. Then no torrent has a `label`, and a filter on `label` leaves none. `core.get_enabled_plugins` says which it is: a plugin turned off goes on answering `label.get_labels` until the daemon restarts. Turned on, it answers within two seconds and needs no restart.
 - An add takes no label, and drops an option it does not know. Of what it takes, it keeps `name` over a restart, answers it as the torrent's name, and goes back to the torrent's own when it is set empty. A magnet without its file list has none of its own, and keeps the one it was added with.
 - `core.get_torrents_status` leaves an unknown id out, and answers no torrent for an empty list of ids. `core.remove_torrent` of an unknown id is an error.
 - Files have their final names and folder from the first byte. When `state` first read `Seeding`, every byte was there.

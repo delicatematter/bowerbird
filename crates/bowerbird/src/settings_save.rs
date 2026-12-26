@@ -2678,6 +2678,14 @@ async fn a_live_key_saved_restarts_nothing() {
             "deluge.path_mappings",
             json!([{"client": "/downloads", "local": "/data"}]),
         ),
+        ("rtorrent.url", json!("http://127.0.0.1:1/RPC2")),
+        ("rtorrent.username", json!("me")),
+        ("rtorrent.password", json!("rtorrent.password")),
+        ("rtorrent.category", json!("films")),
+        (
+            "rtorrent.path_mappings",
+            json!([{"client": "/downloads", "local": "/data"}]),
+        ),
         ("storage.delete_files_of_removed_titles", json!(false)),
         ("storage.allow_unchecked_files", json!(true)),
         (
@@ -2782,6 +2790,7 @@ async fn a_live_key_saved_restarts_nothing() {
         "qbittorrent.password": "x",
         "transmission.password": "x",
         "deluge.password": "x",
+        "rtorrent.password": "x",
         "tmdb.api_key": "z",
         "tvdb.api_key": "k",
         "tvdb.pin": "p",
@@ -3013,6 +3022,10 @@ async fn the_chosen_client_is_the_one_asked() {
     save(json!({"values": {"downloads.client": "deluge"}})).await;
     assert_eq!(client().await, "off");
     save(json!({"values": {"deluge.url": url}})).await;
+    assert_eq!(client().await, "down");
+    save(json!({"values": {"downloads.client": "rtorrent"}})).await;
+    assert_eq!(client().await, "off");
+    save(json!({"values": {"rtorrent.url": url}})).await;
     assert_eq!(client().await, "down");
     save(json!({"values": {"downloads.client": "qbittorrent"}})).await;
     assert_eq!(client().await, "ready");

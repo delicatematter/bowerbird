@@ -532,6 +532,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "xml5ever",
  "zeroize",
 ]
 

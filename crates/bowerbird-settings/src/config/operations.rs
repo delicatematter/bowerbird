@@ -84,6 +84,8 @@ pub struct Joint {
     pub without_facts: u32,
     /// [`SettingsSaveOutput::client`].
     pub client: Option<ClientTest>,
+    /// [`SettingsSaveOutput::queued_again`].
+    pub queued_again: u32,
     /// Run once the save is written; never for a plan or a refused save.
     pub then: Vec<Pin<Box<dyn Future<Output = ()> + Send>>>,
 }
@@ -418,6 +420,10 @@ pub struct SettingsSaveOutput {
     /// itself, within a day or so.
     #[serde(skip_serializing_if = "is_zero")]
     pub without_facts: u32,
+    /// Downloads in progress that the save leaves behind, in the client chosen before or at its
+    /// old address. Each is queued again in the client the save chooses.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub queued_again: u32,
     /// With `test_client`; absent when a value was refused, since nothing was asked then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client: Option<ClientTest>,
@@ -601,7 +607,7 @@ impl Operation for SettingsSave {
         let (mut searches, mut unknown) = (0_u32, 0_u32);
         let mut replacements = Vec::new();
         let (mut tag_changes, mut without_facts) = (Vec::new(), 0_u32);
-        let mut client = None;
+        let (mut client, mut queued_again) = (None, 0_u32);
         if prepared.is_some()
             || !input.config.is_empty()
             || !setting.is_empty()
@@ -633,6 +639,7 @@ impl Operation for SettingsSave {
                     tag_changes: retagged,
                     without_facts: unread,
                     client: tested,
+                    queued_again: lost,
                     then: after,
                 } = joint(save.clone()).await?;
                 searches = searches.saturating_add(queues);
@@ -642,6 +649,7 @@ impl Operation for SettingsSave {
                 without_facts = without_facts.saturating_add(unread);
                 then.extend(after);
                 client = client.or(tested);
+                queued_again = queued_again.saturating_add(lost);
                 for refusal in refused {
                     let item = refusal
                         .kind
@@ -711,6 +719,7 @@ impl Operation for SettingsSave {
             ruled_out: if counted { ruled_out } else { 0 },
             tag_changes: if counted { tag_changes } else { Vec::new() },
             without_facts: if counted { without_facts } else { 0 },
+            queued_again: if counted { queued_again } else { 0 },
             client,
         })
     }

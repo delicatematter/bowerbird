@@ -7,6 +7,7 @@ mod arguments;
 mod asking;
 #[cfg(test)]
 mod caller_events;
+mod client_switch;
 mod client_test;
 #[cfg(test)]
 mod debug_budget;
@@ -643,6 +644,7 @@ fn app(
             schedule_work::prowlarr_saved(prowlarr, schedules.clone()),
             schedule_work::list_saved(lists, store.clone(), schedules.clone()),
             client_test::joint_check(http.clone(), secrets.clone()),
+            client_switch::joint_check(engine.clone()),
         ],
     )?;
     let config_pointers = config.config_schema_pointers();
