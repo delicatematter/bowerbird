@@ -58,6 +58,12 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
     /// no reader meets another. The file on disk keeps its own until the next save.
     fn settle(_item: &mut serde_json::Value) {}
 
+    /// Names item `to` of `kind` where `item` named `from`, which the same save renames; whether it
+    /// did.
+    fn follow_rename(_item: &mut serde_json::Value, _kind: &str, _from: &str, _to: &str) -> bool {
+        false
+    }
+
     /// Why no item of this kind may have this id, such as a second Library.
     fn refuse_id(_id: &ConfigItemId) -> Option<String> {
         None

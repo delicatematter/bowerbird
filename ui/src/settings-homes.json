@@ -18,7 +18,7 @@
   },
   "schedules": { "settings": ["schedules"], "config": [] },
   "account": { "settings": ["auth"], "config": [] },
-  "connections": { "settings": ["compare"], "config": ["jellyfin_sink", "plex_server"] },
+  "connections": { "settings": ["compare"], "config": ["jellyfin_sink", "plex_server", "list"] },
   "warnings": { "settings": [], "config": [] },
   "advanced": {
     "settings": ["appearance", "matching", "pruning", "server"],

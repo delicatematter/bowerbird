@@ -103,7 +103,7 @@ pub fn same_rules(
 }
 
 /// Replaces the Tags the rules gave; one a person added or removed stays as it is.
-fn replace_given(title: &mut TitleRecord, given: Given) {
+pub(crate) fn replace_given(title: &mut TitleRecord, given: Given) {
     title.tags.retain(|_, origin| origin.is_by_hand());
     for tag in shown(&given) {
         title.tags.entry(tag.clone()).or_insert(TagOrigin::Rule);
@@ -209,6 +209,7 @@ pub(crate) fn set_kind(
             kind,
             year: None,
             status: None,
+            lists: Some(&title.lists),
             facts: None,
         };
         evaluate(&known, &sets)
@@ -319,7 +320,7 @@ pub fn change(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use bowerbird_core::ExternalIds;
 
@@ -364,11 +365,13 @@ mod tests {
             facts: None,
             tag_rules: BTreeMap::new(),
             tags_held: false,
+            lists: BTreeSet::new(),
         };
         let known = Known {
             kind: Kind::Show,
             year: Some(2013),
             status: None,
+            lists: None,
             facts: None,
         };
         replace_given(&mut title, evaluate(&known, &TagRuleSet::built_in_alone()));

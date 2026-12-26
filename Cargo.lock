@@ -305,6 +305,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-indexers",
  "bowerbird-library",
+ "bowerbird-lists",
  "bowerbird-metadata",
  "bowerbird-profiles",
  "bowerbird-relay",
@@ -381,6 +382,7 @@ dependencies = [
  "bowerbird-engine",
  "bowerbird-http",
  "bowerbird-library",
+ "bowerbird-lists",
  "bowerbird-metadata",
  "bowerbird-profiles",
  "bowerbird-secrets",
@@ -554,6 +556,25 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "bowerbird-lists"
+version = "0.10.0"
+dependencies = [
+ "bowerbird-core",
+ "bowerbird-http",
+ "bowerbird-profiles",
+ "bowerbird-secrets",
+ "bowerbird-wants",
+ "futures",
+ "reqwest",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tracing",
+ "url",
 ]
 
 [[package]]

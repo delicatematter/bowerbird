@@ -585,9 +585,10 @@ impl Config {
             let (Some(from), Ok(any)) = (&change.renamed_from, self.lookup(&change.kind)) else {
                 continue;
             };
-            if *from != change.id && read_file(&self.path(any.as_ref(), from))?.is_some() {
+            let (kind, from, to) = (change.kind.clone(), from.clone(), change.id.clone());
+            if from != to && read_file(&self.path(any.as_ref(), &from))?.is_some() {
                 let old = Change {
-                    kind: change.kind.clone(),
+                    kind: kind.clone(),
                     id: from.clone(),
                     item: None,
                     was: None,
@@ -595,6 +596,7 @@ impl Config {
                 };
                 changes.push(old);
             }
+            self.follow_rename(&mut changes, &kind, &from, &to)?;
         }
         // An item is checked after those it may name.
         changes.sort_by_key(|change| {
@@ -783,6 +785,36 @@ impl Config {
             }
         }
         Ok((writes, errors))
+    }
+
+    /// Every item naming the renamed one names it by its new id, those `changes` leaves alone too.
+    fn follow_rename(
+        &self,
+        changes: &mut Vec<Change>,
+        kind: &str,
+        from: &ConfigItemId,
+        to: &ConfigItemId,
+    ) -> Result<(), ConfigError> {
+        for (key, any) in &self.kinds {
+            let follows = |item: &mut Value| any.follow_rename(item, kind, from, to);
+            for change in changes.iter_mut().filter(|change| change.kind == *key) {
+                change.item.as_mut().map(follows);
+            }
+            for (id, file) in read_folder(&self.dir.join(any.folder()))? {
+                let changed = changes.iter().any(|c| c.kind == *key && c.id == id);
+                let Ok(mut item) = file.content else { continue };
+                if !changed && follows(&mut item) {
+                    changes.push(Change {
+                        kind: (*key).to_owned(),
+                        id,
+                        item: Some(item),
+                        was: None,
+                        renamed_from: None,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 
     /// [`Self::check`], and each delete [`Self::refuse_delete_in_use`] refuses. Run where
@@ -1221,6 +1253,14 @@ trait AnyKind: Send + Sync {
 
     /// [`ConfigKind::rename_old_keys`].
     fn rename_old_keys(&self, item: &mut Value);
+    /// [`ConfigKind::follow_rename`].
+    fn follow_rename(
+        &self,
+        item: &mut Value,
+        kind: &str,
+        from: &ConfigItemId,
+        to: &ConfigItemId,
+    ) -> bool;
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     /// [`Self::check`], and the kind's save-only check against `before`, the file it replaces.
     fn check_save(
@@ -1360,6 +1400,16 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn rename_old_keys(&self, item: &mut Value) {
         K::rename_old_keys(item);
+    }
+
+    fn follow_rename(
+        &self,
+        item: &mut Value,
+        kind: &str,
+        from: &ConfigItemId,
+        to: &ConfigItemId,
+    ) -> bool {
+        K::follow_rename(item, kind, from.as_str(), to.as_str())
     }
 
     fn settle(&self, item: &mut Value) {

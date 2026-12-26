@@ -849,6 +849,20 @@ export type ConfigChange = {
 /** A Config item's id: lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit. */
 export type ConfigItemId = string;
 
+/** The films and shows on a List, by what following it does with them. */
+export type Counts = {
+  /** Removed or canceled in Bowerbird: not asked for again. */
+  away: number;
+  /** Kept from lists by the Radarr or Sonarr that setup read. */
+  barred: number;
+  /** In the Library or wanted: each keeps its Profile, Scope and Locked. */
+  known: number;
+  total: number;
+  /** With no TMDB, TheTVDB or IMDb id. */
+  unidentified: number;
+  wanted: number;
+};
+
 /**
  * A Part with the day it is out by [`ReleaseDates::out_date`], so no page keeps a date
  * rule of its own.
@@ -1922,6 +1936,60 @@ export type LikelyReplacement = {
   title: string;
   title_id: string;
 };
+
+/**
+ * A list a person follows, defined in `config/lists/<id>.yaml`. Each film and show on it that
+ * Bowerbird does not have becomes a wanted Title.
+ */
+export type List = {
+  /** The Client ID of your own Trakt app. */
+  client_id?: SecretName | null;
+  /** If the list is read. */
+  enabled?: boolean;
+  /**
+   * Where the list is.
+   * 
+   * `plex_watchlist` takes `token`, `trakt` takes `client_id`, `user` and `list`, and
+   * `address` takes `url`.
+   */
+  kind: ListSource;
+  /**
+   * The list's name in its Trakt address.
+   * 
+   * If empty, the user's watchlist is read.
+   */
+  list?: string | null;
+  /** The Profile a new Title from it gets. */
+  profile: ProfileId;
+  /** Tags a new Title from it gets. */
+  tags?: Tag[];
+  /** The `X-Plex-Token` of the account whose watchlist it is. */
+  token?: SecretName | null;
+  /**
+   * The address of a JSON list whose entries hold ids.
+   * 
+   * A public MDBList list's address ends in `/json`.
+   */
+  url?: string | null;
+  /** The Trakt user name the list belongs to. */
+  user?: string | null;
+};
+
+export type ListAnswer = {
+  /** Why it was not read. */
+  error: string | null;
+  /** The films and shows on it, when it answered. */
+  titles: number | null;
+};
+
+/** A List's id: its Config item's name. */
+export type ListId = string;
+
+/** Why one is not brought in. */
+export type ListLeftOut = "kind" | "address";
+
+/** Where a List is read. */
+export type ListSource = "plex_watchlist" | "trakt" | "address";
 
 /** What a new Tracker using the Adapter starts from. */
 export type ListedAdapter = {
@@ -3575,7 +3643,7 @@ export type RuleDecision = {
   verdict: Verdict;
 };
 
-export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "tag";
+export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "list" | "tag";
 
 /** What a source's rule tests that a Tag rule cannot. */
 export type RuleLeftOut = "quality_profile" | "root_folder" | "monitored" | "runtime" | "other";
@@ -3601,7 +3669,7 @@ export type RuledOutBy = {
 };
 
 /** What started a run that neither its time nor a Caller started. */
-export type RunCause = "first_tracker" | "watch_sync_on" | "watch_sync_off" | "lets_encrypt_on" | "prowlarr_saved";
+export type RunCause = "first_tracker" | "watch_sync_on" | "watch_sync_off" | "lets_encrypt_on" | "prowlarr_saved" | "list_saved";
 
 /**
  * The running time a size is measured against: a film's, or the sum of the episodes a
@@ -3725,7 +3793,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of Bowerbird's timed jobs. */
-export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "missing_search" | "title_refresh";
+export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "list_sync" | "missing_search" | "title_refresh";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -4102,6 +4170,8 @@ export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv
 /** What one source holds. */
 export type SourceFound = {
   files: number;
+  /** The lists it adds Titles from: import_run brings in those it is told to. */
+  lists: SourceList[];
   /** Holding a file and not monitored: comes in Locked. */
   locked: number;
   /**
@@ -4122,6 +4192,24 @@ export type SourceFound = {
   titles: number;
   /** Monitored: gets its one Want. */
   wanted: number;
+};
+
+/** One of a source's lists, and what becomes of it here. */
+export type SourceList = {
+  /** A List here reads the same already. */
+  here: boolean;
+  /** Its kind here; none for one left out. */
+  kind: ListSource | null;
+  left_out: ListLeftOut | null;
+  name: string;
+  /** It comes in off, and is read once it has a Trakt Client ID. */
+  needs_key: boolean;
+  /** It comes in off: the source does not add from it by itself, or takes only part of a show. */
+  off: boolean;
+  /** What it reads: two with the same become one List. None for one left out. */
+  reads: string | null;
+  /** Its kind as the source names it. */
+  their_kind: string;
 };
 
 /** One of a source's name settings, and what becomes of it here. */
@@ -4388,7 +4476,7 @@ export type TagCondition = {
    * What to read of the Title.
    * 
    * `studio` is a film's, `network` a show's. `tag` is a Tag an earlier rule gave and none
-   * took away.
+   * took away. `list` is a List the Title is or was on, by its id.
    */
   fact: RuleFact;
   /**
@@ -5991,6 +6079,17 @@ export type LibraryUnmatchedOutput = {
   waiting: number;
 };
 
+export type ListPreviewOutput = {
+  /** None with `errors`. */
+  counts: Counts | null;
+  /** Why `list` would not save; when any, it was not read. */
+  errors?: ValidationError[];
+};
+
+export type ListTestOutput = {
+  lists: Record<string, ListAnswer>;
+};
+
 export type MatchAttemptListOutput = {
   /** Of `adopted_waiting`, the ones whose name fits several Titles. */
   adopted_needs_pick: number;
@@ -7139,23 +7238,22 @@ export type FolderListInput = {
 };
 
 export type ImportCheckInput = {
-  /**
-   * import_run alone: only keep the folders and Profiles named, for the Imports Shadow runs by
-   * itself, and bring nothing in.
-   */
+  /** Only keep the folders and Profiles named, and bring in the lists named: no Title. */
   keep_only?: boolean;
-  /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed, never the caller's New Want Profile. */
+  /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed. */
   profile_id?: ProfileId | null;
   /** Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
+  /** The lists import_run brings in, by name. */
+  radarr_lists?: string[];
   /**
-   * A Radarr quality profile, by name, to the Profile its films take; import_run keeps it
-   * for later Imports. One not named takes what was kept, else what its name says.
+   * A Radarr quality profile, by name, to the Profile its films take, kept for
+   * later Imports. One not named takes what was kept, else what its name says.
    */
   radarr_profiles?: Record<string, ProfileId>;
   /**
-   * A root folder, as Radarr sees it, to the Media path that is the same folder here;
-   * import_run keeps it for later Imports. One not named takes what was kept, else the Media
+   * A root folder, as Radarr sees it, to the Media path that is the same folder here,
+   * kept for later Imports. One not named takes what was kept, else the Media
    * path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
@@ -7163,9 +7261,11 @@ export type ImportCheckInput = {
   radarr_url?: string | null;
   /** Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
-  /** As `radarr_profiles`, for Sonarr's shows. */
+  /** The same list in both becomes one. */
+  sonarr_lists?: string[];
+  /** As `radarr_profiles`. */
   sonarr_profiles?: Record<string, ProfileId>;
-  /** As `radarr_root_folders`, for Sonarr's shows. */
+  /** As `radarr_root_folders`. */
   sonarr_root_folders?: Record<string, MediaPathId>;
   /** E.g. `http://sonarr:8989`. */
   sonarr_url?: string | null;
@@ -7187,23 +7287,22 @@ export type ImportRescanInput = {
 };
 
 export type ImportRunInput = {
-  /**
-   * import_run alone: only keep the folders and Profiles named, for the Imports Shadow runs by
-   * itself, and bring nothing in.
-   */
+  /** Only keep the folders and Profiles named, and bring in the lists named: no Title. */
   keep_only?: boolean;
-  /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed, never the caller's New Want Profile. */
+  /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed. */
   profile_id?: ProfileId | null;
   /** Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
+  /** The lists import_run brings in, by name. */
+  radarr_lists?: string[];
   /**
-   * A Radarr quality profile, by name, to the Profile its films take; import_run keeps it
-   * for later Imports. One not named takes what was kept, else what its name says.
+   * A Radarr quality profile, by name, to the Profile its films take, kept for
+   * later Imports. One not named takes what was kept, else what its name says.
    */
   radarr_profiles?: Record<string, ProfileId>;
   /**
-   * A root folder, as Radarr sees it, to the Media path that is the same folder here;
-   * import_run keeps it for later Imports. One not named takes what was kept, else the Media
+   * A root folder, as Radarr sees it, to the Media path that is the same folder here,
+   * kept for later Imports. One not named takes what was kept, else the Media
    * path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
@@ -7211,9 +7310,11 @@ export type ImportRunInput = {
   radarr_url?: string | null;
   /** Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
-  /** As `radarr_profiles`, for Sonarr's shows. */
+  /** The same list in both becomes one. */
+  sonarr_lists?: string[];
+  /** As `radarr_profiles`. */
   sonarr_profiles?: Record<string, ProfileId>;
-  /** As `radarr_root_folders`, for Sonarr's shows. */
+  /** As `radarr_root_folders`. */
   sonarr_root_folders?: Record<string, MediaPathId>;
   /** E.g. `http://sonarr:8989`. */
   sonarr_url?: string | null;
@@ -7344,6 +7445,15 @@ export type LibraryUnmatchedInput = {
   /** Only this path and those inside it. */
   under?: LibraryPath | null;
 };
+
+export type ListPreviewInput = {
+  list: List;
+  list_id: ListId;
+  /** By the Secret's name in `list`; never saved. */
+  secrets?: Record<string, string>;
+};
+
+export type ListTestInput = Record<string, never>;
 
 export type MatchAttemptListInput = {
   /** The page's size. */
@@ -8136,7 +8246,8 @@ export type AppearanceSettings = {
 };
 
 /**
- * Rules that add and remove Tags by what the metadata source says of a Title. A Tag a person
+ * Rules that add and remove Tags by what the metadata source says of a Title, and the Lists it
+ * is on. A Tag a person
  * added or removed on a Title stays whatever a rule says.
  */
 export type TagRuleSet = {
@@ -8179,6 +8290,8 @@ export const READ_OPERATIONS: readonly string[] = [
   "job_list",
   "library_search_get",
   "library_unmatched",
+  "list_preview",
+  "list_test",
   "match_attempt_list",
   "media_path_check",
   "media_path_list",

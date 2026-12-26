@@ -18,6 +18,7 @@ bowerbird-engine.workspace = true
 bowerbird-http.workspace = true
 bowerbird-indexers.workspace = true
 bowerbird-library.workspace = true
+bowerbird-lists.workspace = true
 bowerbird-metadata.workspace = true
 bowerbird-profiles.workspace = true
 bowerbird-secrets.workspace = true

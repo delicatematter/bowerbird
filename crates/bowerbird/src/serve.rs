@@ -1116,6 +1116,7 @@ pub(crate) mod tests {
         let jellyfin =
             json!({"url": "http://jellyfin.test:8096", "api_key": "jellyfin_sink.made-up.api_key"});
         let plex = json!({"url": "http://plex.test:32400", "token": "plex_server.made-up.token"});
+        let list = json!({"kind": "address", "url": "http://127.0.0.1:9/ours/json", "profile": "1080p-compressed"});
         let rules = |genre: &str| {
             json!({"name": "My rules", "rules": [{"name": "r", "add": ["x"],
                 "conditions": [{"fact": "genre", "test": "is", "values": [genre]}]}]})
@@ -1157,6 +1158,22 @@ pub(crate) mod tests {
                     ),
                     item: plex,
                     secrets: json!({"plex_server.made-up.token": "x"}),
+                    field: "url",
+                    typed: TYPED.to_owned(),
+                },
+            ),
+            (
+                "list",
+                KindCase {
+                    edit: with(&list, "enabled", json!(false)),
+                    // A key typed into the address.
+                    mistake: with(
+                        &list,
+                        "url",
+                        json!(format!("https://lists.test/ours/json?apikey={TYPED}")),
+                    ),
+                    item: list,
+                    secrets: json!({}),
                     field: "url",
                     typed: TYPED.to_owned(),
                 },

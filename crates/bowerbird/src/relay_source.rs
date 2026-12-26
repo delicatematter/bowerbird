@@ -767,6 +767,7 @@ async fn a_fresh_install_looks_a_film_and_a_show_up_through_the_project_relay_al
         project_relay: Some(project.url.clone()),
         relay_clock: None,
         acme: None,
+        lists: None,
     };
     let app = crate::app_with_sources(dir.path(), sources);
 

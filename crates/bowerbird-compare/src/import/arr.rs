@@ -25,6 +25,7 @@ use crate::import::monitored::{
     EpisodeMonitoring, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
 };
 use crate::import::offered::Offered;
+use crate::import::source_list::TheirLists;
 use crate::import::source_name::{self, Naming, SourceName};
 use crate::import::source_profile::{ProfileMapped, SourceProfile};
 use crate::import::source_tag_rule::{self, AutoTag, SourceTagRule};
@@ -224,6 +225,27 @@ impl Arr {
         let clients: Vec<_> = self.get("/api/v3/downloadclient", &[]).await?;
         let indexers: Vec<_> = self.get("/api/v3/indexer", &[]).await?;
         Ok(Offered::of(&clients, &indexers))
+    }
+
+    /// The lists it adds Titles from, those it keeps them from adding, and what they name: four
+    /// calls. A version without them has none.
+    pub(crate) async fn lists(&self) -> Result<TheirLists, OperationError> {
+        let excluded = match self.source {
+            ImportSource::Radarr => "/api/v3/exclusions",
+            ImportSource::Sonarr => "/api/v3/importlistexclusion",
+        };
+        let (lists, excluded, tags, profiles) = tokio::try_join!(
+            self.newer("/api/v3/importlist"),
+            self.newer(excluded),
+            self.get::<Vec<SourceTag>>("/api/v3/tag", &[]),
+            self.get("/api/v3/qualityprofile", &[]),
+        )?;
+        Ok(TheirLists {
+            lists,
+            excluded,
+            tags: tags.into_iter().map(|tag| (tag.id, tag.label)).collect(),
+            profiles,
+        })
     }
 
     /// Each listed film or show with its files, in order: a film costs nothing more, a show

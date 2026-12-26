@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::plugin::ContainerReader;
@@ -14,7 +14,10 @@ use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
 use bowerbird_library::{
     FileRead, LibraryConfig, judge_again, media_file, media_path_storage, onboarding,
 };
+use bowerbird_lists::Readers;
 use bowerbird_profiles::Profiles;
+use bowerbird_secrets::Secrets;
+use bowerbird_settings::config::Config;
 use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -31,6 +34,7 @@ use crate::import::library_compared::{LibraryCompared, library_compared};
 use crate::import::monitored::SourceItem;
 use crate::import::offered::ImportOffers;
 use crate::import::root_folder::{self, RootFolderFound, RootFolders};
+use crate::import::source_list::{BringLists, Chosen, SourceList, barred};
 use crate::import::source_name::SourceName;
 use crate::import::source_profile::{self, Confirmed, ProfileMapped, SourceProfile};
 use crate::import::source_tag_rule::SourceTagRule;
@@ -86,7 +90,20 @@ impl Importer {
             reader,
             state: Mutex::default(),
             waiting: Mutex::default(),
+            lists: OnceLock::new(),
         }))
+    }
+
+    /// Imports bring lists over from here on. Called once `config` has every kind.
+    pub fn bring_lists(&self, config: &Config, secrets: &Secrets, readers: &Readers) {
+        let bring = BringLists {
+            config: config.clone(),
+            secrets: secrets.clone(),
+            readers: readers.clone(),
+        };
+        if self.0.lists.set(bring).is_err() {
+            tracing::error!("an Importer was given its Lists twice");
+        }
     }
 
     /// Goes on with the setup's run a restart stopped, once it had read its sources: it waits for
@@ -133,7 +150,9 @@ impl Importer {
     /// one waits on `unseen` folders.
     pub async fn run(&self, input: ImportInput) -> Result<ImportState, OperationError> {
         let (sources, profile_id, _) = self.0.claim(input, Asked::Shadow).await?;
-        Arc::clone(&self.0).run(sources, profile_id, None).await;
+        Arc::clone(&self.0)
+            .run(sources, profile_id, None, &Ticked::default())
+            .await;
         Ok(self.0.state.lock().await.clone())
     }
 
@@ -190,6 +209,9 @@ enum Items {
     Read(Vec<SourceItem>),
 }
 
+/// The lists a person ticked, by name: Radarr's, then Sonarr's.
+type Ticked = [Vec<String>; 2];
+
 /// Who started a run.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Asked {
@@ -207,6 +229,8 @@ struct Shared {
     state: Mutex<ImportState>,
     /// Locked before `state` where both are.
     waiting: Mutex<Option<Waiting>>,
+    /// Unset where nothing brings a list over.
+    lists: OnceLock<BringLists>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -219,15 +243,18 @@ pub struct ImportInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub radarr_api_key: Option<ApiKey>,
-    /// A root folder, as Radarr sees it, to the Media path that is the same folder here;
-    /// import_run keeps it for later Imports. One not named takes what was kept, else the Media
+    /// A root folder, as Radarr sees it, to the Media path that is the same folder here,
+    /// kept for later Imports. One not named takes what was kept, else the Media
     /// path at its own path.
     #[serde(default)]
     pub radarr_root_folders: BTreeMap<String, MediaPathId>,
-    /// A Radarr quality profile, by name, to the Profile its films take; import_run keeps it
-    /// for later Imports. One not named takes what was kept, else what its name says.
+    /// A Radarr quality profile, by name, to the Profile its films take, kept for
+    /// later Imports. One not named takes what was kept, else what its name says.
     #[serde(default)]
     pub radarr_profiles: BTreeMap<String, ProfileId>,
+    /// The lists import_run brings in, by name.
+    #[serde(default)]
+    pub radarr_lists: Vec<String>,
     /// E.g. `http://sonarr:8989`.
     #[serde(default)]
     pub sonarr_url: Option<String>,
@@ -235,17 +262,19 @@ pub struct ImportInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub sonarr_api_key: Option<ApiKey>,
-    /// As `radarr_root_folders`, for Sonarr's shows.
+    /// As `radarr_root_folders`.
     #[serde(default)]
     pub sonarr_root_folders: BTreeMap<String, MediaPathId>,
-    /// As `radarr_profiles`, for Sonarr's shows.
+    /// As `radarr_profiles`.
     #[serde(default)]
     pub sonarr_profiles: BTreeMap<String, ProfileId>,
-    /// The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed, never the caller's New Want Profile.
+    /// The same list in both becomes one.
+    #[serde(default)]
+    pub sonarr_lists: Vec<String>,
+    /// The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// import_run alone: only keep the folders and Profiles named, for the Imports Shadow runs by
-    /// itself, and bring nothing in.
+    /// Only keep the folders and Profiles named, and bring in the lists named: no Title.
     #[serde(default)]
     pub keep_only: bool,
 }
@@ -281,6 +310,9 @@ pub struct SourceFound {
     /// itself.
     #[serde(default)]
     pub names: Vec<SourceName>,
+    /// The lists it adds Titles from: import_run brings in those it is told to.
+    #[serde(default)]
+    pub lists: Vec<SourceList>,
 }
 
 impl SourceFound {
@@ -610,7 +642,21 @@ impl Shared {
 
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it
     /// did, and running it again finishes the rest.
-    async fn run(self: Arc<Self>, sources: Vec<Source>, profile_id: ProfileId, by: Option<String>) {
+    async fn run(
+        self: Arc<Self>,
+        sources: Vec<Source>,
+        profile_id: ProfileId,
+        by: Option<String>,
+        ticked: &Ticked,
+    ) {
+        // Shadow's own runs leave the lists alone.
+        let brought = match &by {
+            Some(by) => self.bring_lists(&sources, &profile_id, ticked, by).await,
+            None => Ok(()),
+        };
+        if let Err(failed) = brought {
+            return self.go_on(Err(failed), profile_id, by).await;
+        }
         let left = self.left(&sources).await;
         if let Err(error) = self.store.call(|c| waiting::forget(c)).await {
             tracing::warn!(%error, "forgetting the import that waited failed");
@@ -697,8 +743,8 @@ impl Shared {
         let (mut sources, mut reads): (Vec<_>, Vec<_>) = left.into_iter().unzip();
         let mut offered = BTreeMap::new();
         for (source, of) in self.found().await?.unwrap_or_default().each() {
-            let (tag_rules, names) = (&mut of.tag_rules, &mut of.names);
-            offered.insert(source, (std::mem::take(tag_rules), std::mem::take(names)));
+            let of = std::mem::take(of);
+            offered.insert(source, (of.tag_rules, of.names, of.lists));
         }
         {
             let mut state = self.state.lock().await;
@@ -710,7 +756,12 @@ impl Shared {
         for one in incoming {
             let items = match one.items {
                 Items::Listed(arr, listed) => {
-                    let of = (listed.tag_rules(one.source), listed.names(one.source));
+                    let lists = self.their_lists(&arr).await?;
+                    let of = (
+                        listed.tag_rules(one.source),
+                        listed.names(one.source),
+                        lists,
+                    );
                     offered.insert(one.source, of);
                     let mut items = Vec::new();
                     let mut each = pin!(arr.items(listed));
@@ -749,7 +800,7 @@ impl Shared {
         };
         let mut found = waiting.found();
         for (source, of) in found.each() {
-            (of.tag_rules, of.names) = offered.remove(&source).unwrap_or_default();
+            (of.tag_rules, of.names, of.lists) = offered.remove(&source).unwrap_or_default();
         }
         let keep = move |connection: &mut _| waiting::keep_found(connection, &found);
         self.store.call(keep).await?;
@@ -1116,6 +1167,58 @@ impl Shared {
         Ok(listed)
     }
 
+    /// The lists it adds Titles from; none where nothing brings them over.
+    async fn their_lists(&self, arr: &Arr) -> Result<Vec<SourceList>, OperationError> {
+        match self.lists.get() {
+            Some(bring) => bring.shown(arr.source(), &arr.lists().await?).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Saves the ticked lists of each source, and keeps every List from what their own were kept
+    /// from.
+    async fn bring_lists(
+        &self,
+        sources: &[Source],
+        profile_id: &ProfileId,
+        ticked: &Ticked,
+        by: &str,
+    ) -> Result<(), OperationError> {
+        let Some(bring) = self.lists.get() else {
+            return Ok(());
+        };
+        let (mut chosen, mut kept_from) = (Vec::new(), Vec::new());
+        for source in sources {
+            let of = source.arr.source();
+            let theirs = source.arr.lists().await?;
+            let kept = move |connection: &mut _| source_profile::kept(connection, of);
+            let confirmed = self.store.call(kept).await?;
+            kept_from.push(barred(of, &theirs.excluded));
+            let profiles = theirs.profiles.iter();
+            chosen.push(Chosen {
+                source: of,
+                profiles: profiles
+                    .map(|one| {
+                        let to = one.mapped(&confirmed, profile_id, &self.profiles);
+                        (one.id, to)
+                    })
+                    .collect(),
+                default: profile_id.clone(),
+                ticked: match of {
+                    ImportSource::Radarr => ticked[0].clone(),
+                    ImportSource::Sonarr => ticked[1].clone(),
+                },
+                theirs,
+            });
+        }
+        bring.bring(chosen, by).await?;
+        let bar = move |connection: &mut _| {
+            let mut each = kept_from.iter();
+            each.try_for_each(|(kind, ids)| bowerbird_lists::bar(connection, *kind, ids))
+        };
+        Ok(self.store.call(bar).await?)
+    }
+
     /// Keeps the download client and Trackers the source uses. The import goes on without them.
     async fn keep_offered(&self, arr: &Arr) {
         let source = arr.source();
@@ -1377,10 +1480,9 @@ pub struct ImportCheck(Arc<Shared>);
 
 impl Operation for ImportCheck {
     const NAME: &'static str = "import_check";
-    const DESCRIPTION: &'static str = "Read the lists of a Radarr, a Sonarr or both and count what \
-        import_run would find: films or shows, files, the monitored ones that get a Want, each \
-        root folder with its Media path, and each quality profile with the Profile its items \
-        take. Reads no episode and no disk. Changes nothing; the API key is not kept.";
+    const DESCRIPTION: &'static str = "Count what import_run would find in a Radarr, a Sonarr or \
+        both, with each root folder's Media path, each quality profile's Profile and the lists \
+        they add from. Reads no episode and no disk. Changes nothing; the API key is not kept.";
     const READ_ONLY: bool = true;
     type Input = ImportInput;
     type Output = ImportFound;
@@ -1398,11 +1500,13 @@ impl Operation for ImportCheck {
             let profiles = self.0.mapped(&source, &listed, &profile_id);
             let tag_rules = listed.tag_rules(source.arr.source());
             let names = listed.names(source.arr.source());
+            let lists = self.0.their_lists(&source.arr).await?;
             let counted = listed.counted();
             let items = counted.iter().map(|(item, files)| (item, *files));
             let counts = SourceFound {
                 tag_rules,
                 names,
+                lists,
                 ..SourceFound::of(items, &source.root_folders, profiles)
             };
             found.set(source.arr.source(), counts);
@@ -1422,11 +1526,9 @@ impl Operation for ImportRun {
         the Profile its quality profile maps to. A held Title the source monitors nothing of \
         takes that Profile too, set Locked. A Title with a \
         Want widens it; a canceled one stays canceled. Under a Media path that may not be \
-        mounted, files count as held, nothing is wanted, and a scan_refused Warning says Media path not loaded. A \
-        Title or file a scan already took in is matched to the imported ids, not doubled. \
-        Answers at once; import_get shows its counts and each skipped item with its reason. \
-        Running it again adds only what is new and finishes a run a restart stopped; refused \
-        while one runs. The API key is not kept. In setup it brings nothing in while import_get \
+        mounted, files count as held, nothing is wanted, and a scan_refused Warning says Media path not loaded. \
+        Answers at once; import_get shows how far it is and what it skipped. \
+        Running it again adds only what is new. The API key is not kept. In setup it brings nothing in while import_get \
         lists `unseen` folders: import_rescan answers them. In setup with no Media path only the \
         Titles come in; import_get's `found` then lists the root folders and `waits_for_path` is set, and with a \
         Media path saved, import_run with no address goes on.";
@@ -1436,15 +1538,25 @@ impl Operation for ImportRun {
     async fn call(
         &self,
         context: CallContext,
-        input: ImportInput,
+        mut input: ImportInput,
     ) -> Result<ImportState, OperationError> {
+        let by = context.caller.to_string();
+        let ticked = [
+            std::mem::take(&mut input.radarr_lists),
+            std::mem::take(&mut input.sonarr_lists),
+        ];
         if input.keep_only {
-            let confirmed = if input.names_none() {
-                self.0.confirmed(&input)?
+            if input.names_none() {
+                self.0.keep_confirmed(self.0.confirmed(&input)?).await?;
             } else {
-                confirmed_of(&self.0.sources(input)?.0)
-            };
-            self.0.keep_confirmed(confirmed).await?;
+                let (sources, profile_id) = self.0.sources(input)?;
+                self.0.keep_confirmed(confirmed_of(&sources)).await?;
+                if ticked.iter().any(|names| !names.is_empty()) {
+                    (self.0)
+                        .bring_lists(&sources, &profile_id, &ticked, &by)
+                        .await?;
+                }
+            }
             return Ok(self.0.state.lock().await.clone());
         }
         if input.names_none()
@@ -1455,11 +1567,11 @@ impl Operation for ImportRun {
         let (sources, profile_id, state) = self.0.claim(input, Asked::Person).await?;
         // Nothing is awaited between `claim` and the spawn: a dropped call would otherwise
         // leave `running` set with no run behind it.
-        let by = Some(context.caller.to_string());
+        let by = Some(by);
         let run = Arc::clone(&self.0);
         tokio::spawn(async move {
             run.ask_again(&sources).await;
-            run.run(sources, profile_id, by).await;
+            run.run(sources, profile_id, by, &ticked).await;
         });
         Ok(state)
     }

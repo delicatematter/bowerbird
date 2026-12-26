@@ -1,0 +1,25 @@
+[package]
+name = "bowerbird-lists"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+bowerbird-core = { workspace = true, features = ["sqlite"] }
+bowerbird-http.workspace = true
+bowerbird-profiles.workspace = true
+bowerbird-secrets.workspace = true
+bowerbird-wants.workspace = true
+futures.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "gzip", "query"] }
+rusqlite.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

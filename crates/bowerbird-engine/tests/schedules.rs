@@ -86,7 +86,10 @@ fn harness_over(dir: TempDir, store: Store) -> Harness {
         Arc::new(move |name| {
             matches!(
                 name,
-                ScheduleName::Certificate | ScheduleName::WatchSync | ScheduleName::ProwlarrSync
+                ScheduleName::Certificate
+                    | ScheduleName::WatchSync
+                    | ScheduleName::ProwlarrSync
+                    | ScheduleName::ListSync
             )
             .then(|| feature_on.lock().unwrap().contains(&name))
         }),
@@ -527,6 +530,7 @@ async fn certificate_and_watch_sync_are_on_exactly_while_their_feature_is() {
         ScheduleName::Certificate,
         ScheduleName::WatchSync,
         ScheduleName::ProwlarrSync,
+        ScheduleName::ListSync,
     ] {
         let off = h.schedule(name).await;
         assert!(
@@ -573,6 +577,7 @@ async fn schedule_set_refuses_to_switch_a_followed_schedule_either_way() {
         ScheduleName::Certificate,
         ScheduleName::WatchSync,
         ScheduleName::ProwlarrSync,
+        ScheduleName::ListSync,
     ] {
         for feature in [false, true] {
             h.feature(name, feature);

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId, WantId,
+    IndexerId, JobId, ListId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId, WantId,
 };
 use bowerbird_core::part;
 use bowerbird_core::plugin::{
@@ -485,7 +485,12 @@ pub fn add_in(
     if let Some(metadata) = picked.described.as_deref() {
         let mut title = read_title(transaction, &title_id)?;
         if !title.tags_held {
-            tag::run_rules(transaction, &mut title, &Known::from(metadata))?;
+            let lists = title.lists.clone();
+            let known = Known {
+                lists: Some(&lists),
+                ..Known::from(metadata)
+            };
+            tag::run_rules(transaction, &mut title, &known)?;
             write_title(transaction, &title)?;
         }
     }
@@ -561,7 +566,7 @@ pub fn ask_in(
             take_pick(transaction, &id, &named)?;
             id
         }
-        None => insert_title(transaction, &named)?,
+        None => insert_title(transaction, &named, BTreeSet::new())?,
     };
     let mut title = read_title(transaction, &title_id)?;
     title.profile_id = Some(input.profile_id.clone());
@@ -843,7 +848,7 @@ pub struct PickCheck {
 }
 
 /// The Want as it is, or as its `want_fulfilled` left it when that is among `logged`.
-fn snapshot(
+pub(crate) fn snapshot(
     connection: &Connection,
     id: &WantId,
     logged: &[LoggedEvent],
@@ -858,7 +863,7 @@ fn snapshot(
     get(connection, id)
 }
 
-fn publish(bus: &EventBus, logged: Vec<LoggedEvent>) {
+pub(crate) fn publish(bus: &EventBus, logged: Vec<LoggedEvent>) {
     for event in logged {
         bus.publish(event);
     }
@@ -951,6 +956,7 @@ pub fn match_title_in(
             .clone()
             .or(taken.picked_media_path_id);
         take_tags(&mut taken.tags, &own.tags);
+        taken.lists.extend(own.lists.iter().cloned());
         taken.kind = metadata.kind;
         write_title(transaction, &taken)?;
         let mut record = read_want(transaction, id)?;
@@ -2348,6 +2354,8 @@ pub fn rematch(
     record.poster = None;
     record.orders.clear();
     record.tags_held = false;
+    // The old entry's: a List that has the new one notes it at its next reading.
+    record.lists.clear();
     // What the old entry listed, or a person kept, says nothing of the new one.
     for part in &before {
         let mut part = read_part(transaction, &part.id)?;
@@ -2545,6 +2553,7 @@ macro_rules! in_library {
              AND json_extract(media_file.body, '$.gone_at') IS NULL)"
     };
 }
+pub(crate) use in_library;
 
 macro_rules! in_library_unwanted {
     () => {
@@ -6383,7 +6392,10 @@ fn found_or_new(
     match find_title(connection, named, None, by)? {
         Some(id) if title(connection, &id)?.removed => Ok(None),
         Some(id) => Ok(Some((id, false))),
-        None => Ok(Some((insert_title(connection, named)?, true))),
+        None => Ok(Some((
+            insert_title(connection, named, BTreeSet::new())?,
+            true,
+        ))),
     }
 }
 
@@ -6440,11 +6452,11 @@ pub fn take_import(
 }
 
 /// A Title as a person, a scan or a metadata source names it, before it has a row.
-struct Named<'a> {
-    kind: Kind,
-    name: &'a str,
-    year: Option<u16>,
-    ids: &'a ExternalIds,
+pub(crate) struct Named<'a> {
+    pub kind: Kind,
+    pub name: &'a str,
+    pub year: Option<u16>,
+    pub ids: &'a ExternalIds,
 }
 
 /// Whether `existing` is the Title `named` names. An external id both sides carry decides
@@ -6553,7 +6565,11 @@ fn find_title(
     Ok(by_its_name)
 }
 
-fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, StoreError> {
+pub(crate) fn insert_title(
+    connection: &Connection,
+    named: &Named<'_>,
+    lists: BTreeSet<ListId>,
+) -> Result<TitleId, StoreError> {
     let mut title = TitleRecord {
         id: TitleId::generate(),
         kind: named.kind,
@@ -6582,12 +6598,14 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         facts: None,
         tag_rules: BTreeMap::new(),
         tags_held: false,
+        lists: lists.clone(),
     };
-    // What Kind and year alone say, before any metadata.
+    // What Kind, year and List alone say, before any metadata.
     let known = Known {
         kind: named.kind,
         year: named.year,
         status: None,
+        lists: Some(&lists),
         facts: None,
     };
     tag::run_rules(connection, &mut title, &known)?;
@@ -6640,7 +6658,12 @@ fn fill_in(
     if held {
         return Ok(());
     }
-    tag::run_rules(connection, title, &Known::from(metadata))
+    let lists = title.lists.clone();
+    let known = Known {
+        lists: Some(&lists),
+        ..Known::from(metadata)
+    };
+    tag::run_rules(connection, title, &known)
 }
 
 /// One Title per external id: each other Title holding one of `record`'s ids is merged
@@ -6960,6 +6983,7 @@ fn merge(
         record::delete(transaction, "part", "id", part.id.as_str())?;
     }
     take_tags(&mut record.tags, &other.tags);
+    record.lists.extend(other.lists.iter().cloned());
     let ids = &mut record.ids;
     ids.tmdb_id = ids.tmdb_id.or(other.ids.tmdb_id);
     ids.tvdb_id = ids.tvdb_id.or(other.ids.tvdb_id);
@@ -7491,6 +7515,9 @@ pub(crate) struct TitleRecord {
     /// What the rules made of each Tag, also of one they took away or a person did.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tag_rules: Given,
+    /// The Lists it is or was on: one taken off a List keeps it.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub lists: BTreeSet<ListId>,
     /// See [`tag::hold`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tags_held: bool,
@@ -7564,6 +7591,7 @@ impl TitleRecord {
             kind: self.kind,
             year: facts.year,
             status: self.status,
+            lists: Some(&self.lists),
             facts: Some(&facts.said),
         })
     }
@@ -8254,6 +8282,7 @@ mod tests {
             facts: None,
             tag_rules: BTreeMap::new(),
             tags_held: false,
+            lists: BTreeSet::new(),
         }
     }
 
@@ -11042,6 +11071,7 @@ mod tests {
             facts: None,
             tag_rules: BTreeMap::new(),
             tags_held: false,
+            lists: BTreeSet::new(),
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,

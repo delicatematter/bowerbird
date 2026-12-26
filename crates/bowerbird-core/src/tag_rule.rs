@@ -6,14 +6,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ConfigKind, ValidationError};
-use crate::id::TagRuleSetId;
+use crate::id::{ConfigItemId, ListId, TagRuleSetId};
 use crate::language::Language;
 use crate::plugin::{Rating, ShowStatus, ShowType, TitleFacts, TitleMetadata};
 use crate::tag::Tag;
 use crate::text_enum;
 use crate::title::{Kind, Numbering, comparable};
 
-/// Rules that add and remove Tags by what the metadata source says of a Title. A Tag a person
+/// Rules that add and remove Tags by what the metadata source says of a Title, and the Lists it
+/// is on. A Tag a person
 /// added or removed on a Title stays whatever a rule says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -75,7 +76,7 @@ pub struct TagCondition {
     /// What to read of the Title.
     ///
     /// `studio` is a film's, `network` a show's. `tag` is a Tag an earlier rule gave and none
-    /// took away.
+    /// took away. `list` is a List the Title is or was on, by its id.
     pub fact: RuleFact,
     /// How the fact is compared with the values.
     ///
@@ -113,6 +114,7 @@ text_enum! {
         Year = "year",
         Rating = "rating",
         Votes = "votes",
+        List = "list",
         Tag = "tag",
     }
 }
@@ -161,6 +163,7 @@ impl RuleMatch {
             kind,
             year: None,
             status: None,
+            lists: None,
             facts: None,
         };
         let tags = (tags.iter())
@@ -218,6 +221,9 @@ impl RuleFact {
                         |text| Ok(Said::Text(text)),
                     )
             }
+            Self::List => (ConfigItemId::try_new(raw))
+                .map(|_| Said::Text(raw.to_owned()))
+                .map_err(|_| "a List's name".to_owned()),
             Self::OriginalLanguage => language(raw)
                 .map(Said::Text)
                 .ok_or_else(|| "a language's code or English name, like ja or japanese".to_owned()),
@@ -279,7 +285,10 @@ pub struct Known<'a> {
     pub kind: Kind,
     pub year: Option<u16>,
     pub status: Option<ShowStatus>,
-    /// `None` before a source was asked: then only a condition on kind, year or Tag can hold.
+    /// The Lists it is or was on; `None` for a Title Bowerbird does not have.
+    pub lists: Option<&'a BTreeSet<ListId>>,
+    /// `None` before a source was asked: then only a condition on kind, year, List or Tag can
+    /// hold.
     pub facts: Option<&'a TitleFacts>,
 }
 
@@ -289,6 +298,7 @@ impl<'a> From<&'a TitleMetadata> for Known<'a> {
             kind: metadata.kind,
             year: metadata.year,
             status: metadata.status,
+            lists: None,
             facts: Some(&metadata.facts),
         }
     }
@@ -304,6 +314,10 @@ impl Known<'_> {
                 let year = self.year.map(|year| Said::Number(u64::from(year) * TENTHS));
                 return Some(year.into_iter().collect());
             }
+            RuleFact::List => {
+                let lists = self.lists.into_iter().flatten();
+                return Some(lists.map(|list| word(list.as_str())).collect());
+            }
             RuleFact::Tag => {
                 let tags = shown(tags).map(|tag| Said::Text(tag.key().collect()));
                 return Some(tags.collect());
@@ -317,7 +331,7 @@ impl Known<'_> {
                 .collect()
         };
         Some(match fact {
-            RuleFact::Kind | RuleFact::Year | RuleFact::Tag => Vec::new(),
+            RuleFact::Kind | RuleFact::Year | RuleFact::List | RuleFact::Tag => Vec::new(),
             RuleFact::Genre => texts(&facts.genres),
             RuleFact::Keyword => texts(&facts.keywords),
             RuleFact::GenreOrKeyword => {
@@ -678,6 +692,7 @@ mod tests {
             kind: Kind::Show,
             year: Some(2013),
             status: Some(ShowStatus::Ended),
+            lists: None,
             facts: Some(&said),
         };
         let film = Known {
@@ -844,6 +859,7 @@ mod tests {
             kind: Kind::Show,
             year: None,
             status: None,
+            lists: None,
             facts: Some(&said),
         };
         let (yes, no) = (
@@ -878,6 +894,7 @@ mod tests {
             kind: Kind::Show,
             year: Some(2013),
             status: None,
+            lists: None,
             facts: Some(&said),
         };
         let rule = |name: &str, add: &[&str], remove: &[&str]| json!({"name": name, "add": add, "remove": remove});
@@ -958,6 +975,7 @@ mod tests {
             kind: Kind::Show,
             year: Some(2013),
             status: None,
+            lists: None,
             facts: Some(&said),
         };
         let film = Known {
@@ -1058,6 +1076,7 @@ mod tests {
                 kind,
                 year,
                 status: None,
+                lists: None,
                 facts: facts.as_ref(),
             };
             let given = evaluate(&known, &sets);

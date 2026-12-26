@@ -115,6 +115,7 @@ pub const AREAS: &[Tables] = &[
     area!("onboarding", "bowerbird/src/onboarding"),
     area!("indexers", "bowerbird-indexers"),
     area!("compare", "bowerbird-compare"),
+    area!("lists", "bowerbird-lists"),
 ];
 
 /// `bowerbird.db` in `dir`.

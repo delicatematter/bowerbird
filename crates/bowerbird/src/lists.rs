@@ -31,6 +31,8 @@ const UNPAGED: &[(&str, &str)] = &[
     ("adapter_contract", "fixed tables from the code"),
     ("jellyfin_test", "Config, written by a person"),
     ("plex_test", "Config, written by a person"),
+    ("list_test", "Config, written by a person"),
+    ("list_preview", "the fields of one List that would not save"),
     ("job_get", "one Job"),
     ("profile_check", "one Profile"),
     ("profile_list", "Config, written by a person"),

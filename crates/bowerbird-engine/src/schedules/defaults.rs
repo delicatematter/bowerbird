@@ -23,7 +23,7 @@ pub struct ScheduleDefault {
     pub waits_at_launch: bool,
 }
 
-pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
+pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
     ScheduleDefault {
         name: ScheduleName::NewReleases,
         description: "Reads each Tracker's newest Releases for what is wanted.",
@@ -94,6 +94,14 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
         enabled: false,
         when: Span::hours(1),
         follows: Some("Prowlarr is connected"),
+        waits_at_launch: false,
+    },
+    ScheduleDefault {
+        name: ScheduleName::ListSync,
+        description: "Reads each List and wants what is new on it.",
+        enabled: false,
+        when: Span::hours(1),
+        follows: Some("a List is enabled"),
         waits_at_launch: false,
     },
 ];
