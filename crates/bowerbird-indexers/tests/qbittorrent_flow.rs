@@ -66,6 +66,10 @@ struct Fake {
     /// `torrents/info` calls that still leave out an added torrent.
     unlisted_for: usize,
     adds: usize,
+    /// What `app/webapiVersion` answers; empty is 5.3's.
+    web_api: &'static str,
+    /// Every post to `torrents/recheck`, `start` and `resume`, by name.
+    posts: Vec<(&'static str, String)>,
     /// Every `torrents/info` and `torrents/files` call.
     infos: usize,
     files: usize,
@@ -306,6 +310,48 @@ async fn categories(State(fake): State<Shared>, headers: HeaderMap) -> Response 
     .into_response()
 }
 
+async fn web_api(State(fake): State<Shared>, headers: HeaderMap) -> Response {
+    if !signed_in(&fake, &headers) {
+        return forbidden(&fake);
+    }
+    let version = fake.lock().unwrap().web_api;
+    if version.is_empty() {
+        "2.16.2"
+    } else {
+        version
+    }
+    .into_response()
+}
+
+async fn recheck(state: State<Shared>, headers: HeaderMap, body: String) -> Response {
+    posted("recheck", state, &headers, body)
+}
+
+/// Since 5.0, [`resume`] until then.
+async fn begin(state: State<Shared>, headers: HeaderMap, body: String) -> Response {
+    if matches!(state.lock().unwrap().answers, Answers::Text) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    posted("start", state, &headers, body)
+}
+
+async fn resume(state: State<Shared>, headers: HeaderMap, body: String) -> Response {
+    posted("resume", state, &headers, body)
+}
+
+fn posted(
+    name: &'static str,
+    State(fake): State<Shared>,
+    headers: &HeaderMap,
+    body: String,
+) -> Response {
+    if !signed_in(&fake, headers) {
+        return forbidden(&fake);
+    }
+    fake.lock().unwrap().posts.push((name, body));
+    StatusCode::OK.into_response()
+}
+
 /// A folder here the path mappings give qBittorrent.
 const DOWNLOADS: &str = "/data/torrents";
 
@@ -338,6 +384,10 @@ async fn start_as(
         .route("/api/v2/torrents/delete", post(delete))
         .route("/api/v2/app/preferences", get(preferences))
         .route("/api/v2/torrents/categories", get(categories))
+        .route("/api/v2/app/webapiVersion", get(web_api))
+        .route("/api/v2/torrents/recheck", post(recheck))
+        .route("/api/v2/torrents/start", post(begin))
+        .route("/api/v2/torrents/resume", post(resume))
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -969,5 +1019,52 @@ async fn a_folder_no_mapping_gives_qbittorrent_adds_nothing() {
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
+    assert_eq!(fake.lock().unwrap().adds, 0);
+}
+
+/// Stopped, checked, and never moved to a download path: `stopped` was `paused` before 5.0, and
+/// `start` was `resume`. One that cannot turn the download path off is sent nothing.
+#[tokio::test]
+async fn a_torrent_goes_over_files_stopped_and_checked() {
+    let mut torrent = b"d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:".to_vec();
+    torrent.extend_from_slice(&[0; 20]);
+    torrent.extend_from_slice(b"ee");
+    let torrent = TorrentFile(torrent);
+    let release = release("http://indexer/a.torrent".into());
+    let folder = Path::new(DOWNLOADS);
+    for (answers, starts) in [(Answers::Json, "start"), (Answers::Text, "resume")] {
+        let (fake, client, _secrets) = start(answers).await;
+        let added = client.add_over_files(&release, &torrent, folder).await;
+        // The fake lists only its own torrent, so the add ends as one qBittorrent does not list.
+        assert_eq!(
+            added.unwrap_err().kind,
+            ErrorKind::Unavailable,
+            "{answers:?}"
+        );
+        let form = String::from_utf8_lossy(&fake.lock().unwrap().added[0]).into_owned();
+        for (key, value) in [
+            ("stopped", "true"),
+            ("paused", "true"),
+            ("useDownloadPath", "false"),
+            ("contentLayout", "Original"),
+            ("savepath", "/downloads"),
+            ("category", "bowerbird"),
+        ] {
+            let field = format!("name=\"{key}\"\r\n\r\n{value}\r\n");
+            assert!(form.contains(&field), "{answers:?}: {key}: {form}");
+        }
+
+        client.start(&ClientDownloadId::new(HASH)).await.unwrap();
+        let posts = fake.lock().unwrap().posts.clone();
+        assert_eq!(posts, [(starts, format!("hashes={HASH}"))], "{answers:?}");
+        (client.check_again(&ClientDownloadId::new(HASH)).await).unwrap();
+        let posts = fake.lock().unwrap().posts.clone();
+        assert_eq!(posts[1], ("recheck", format!("hashes={HASH}")));
+    }
+
+    let (fake, client, _secrets) = start(Answers::Text).await;
+    fake.lock().unwrap().web_api = "2.8.3";
+    let refused = client.add_over_files(&release, &torrent, folder).await;
+    assert_eq!(refused.unwrap_err().kind, ErrorKind::InvalidInput);
     assert_eq!(fake.lock().unwrap().adds, 0);
 }

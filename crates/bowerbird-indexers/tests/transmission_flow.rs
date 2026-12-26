@@ -519,3 +519,26 @@ async fn a_stuck_download_says_what_its_tracker_said() {
     let told = why(json!([quotes])).await.unwrap();
     assert!(!told.contains("key123"), "{told}");
 }
+
+/// Paused, then checked whole; only `start` starts it, and one that is gone is not found.
+#[tokio::test]
+async fn a_torrent_goes_over_files_paused_and_checked() {
+    let (fake, client, _secrets) = start().await;
+    let torrent = TorrentFile(torrent("a.mkv", &bytes("a", 100), false));
+    let folder = Path::new(DOWNLOADS).join("films");
+    let added = client.add_over_files(&release(), &torrent, &folder).await;
+    assert_eq!(added.unwrap(), id());
+    let adds = called(&fake, "torrent-add");
+    assert_eq!(adds[0]["paused"], true);
+    assert_eq!(adds[0]["download-dir"], "/downloads/films");
+    assert_eq!(called(&fake, "torrent-verify"), [json!({"ids": [HASH]})]);
+    assert_eq!(called(&fake, "torrent-start"), Vec::<Value>::new());
+    client.check_again(&id()).await.unwrap();
+    assert_eq!(called(&fake, "torrent-verify").len(), 2);
+
+    let gone = client.start(&id()).await.unwrap_err();
+    assert_eq!(gone.kind, ErrorKind::NotFound, "{gone:?}");
+    fake.lock().unwrap().torrents = vec![json!({"hashString": HASH, "labels": ["bowerbird"]})];
+    client.start(&id()).await.unwrap();
+    assert_eq!(called(&fake, "torrent-start"), [json!({"ids": [HASH]})]);
+}

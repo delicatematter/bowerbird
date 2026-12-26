@@ -17,6 +17,11 @@ Seen on both 4.1.5 and 4.0.6 (RPC version 17), and read by the client as-is:
 - A magnet without its file list has `metadataPercentComplete`, `leftUntilDone` and `sizeWhenDone` 0.
 - 4.0.6 sends whole numbers without a fraction (`"percentDone": 1`), and says `status` 2 right after an add.
 
+Seen on 4.1.5 and 4.0.6, for a torrent added over files another one seeds:
+
+- Added with `paused`, then `torrent-verify`: a full match ends at `percentDone` 1 and seeds once started. No file is renamed or written, also with an incomplete folder on.
+- Short of a piece it ends below 1 and stays stopped. No byte is written, but 4.1.5 renames the file to `<name>.part`, under the other torrent too, and a remove does not name it back. So Bowerbird reads the files against the torrent before the add.
+
 `tests/transmission_live.rs` runs the client against such a Transmission. It is ignored by default:
 
 ```

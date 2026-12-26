@@ -863,6 +863,17 @@ export type Counts = {
   wanted: number;
 };
 
+/** A Tracker's `cross_seeding`. */
+export type CrossSeeding = {
+  /**
+   * Downloads from your other Trackers also seed here.
+   * 
+   * Once a download is placed, a Release of this Tracker with the very same files is added to
+   * the download client over them. Nothing is downloaded again.
+   */
+  enabled: boolean;
+};
+
 /**
  * A Part with the day it is out by [`ReleaseDates::out_date`], so no page keeps a date
  * rule of its own.
@@ -995,8 +1006,10 @@ export type DownloadSummary = {
   bytes_per_second: number | null;
   /** Since the client added it, across its restarts. */
   bytes_uploaded: number | null;
+  /** A cross-seed whose files the client still checks: it seeds once every piece is there. */
+  checking: boolean;
   client_download_id: ClientDownloadId;
-  /** While it seeds for its Job: the Tracker it came from, whose rule `seeding` is. */
+  /** The Tracker it came from, whose rule `seeding` is. */
   indexer_id: IndexerId | null;
   /** The running or seeding Job that added it; none when no Job holds it any more. */
   job_id: JobId | null;
@@ -1674,8 +1687,8 @@ export type JobSummary = {
   /** The chosen Release's Tracker. */
   indexer_id: IndexerId | null;
   /**
-   * Its newest step result other than the bare `needs help` marker: what an ended Job
-   * ended on, and why.
+   * Its newest step result other than the bare `needs help` marker and those of
+   * cross-seeds: what an ended Job ended on, and why.
    */
   last_step: StepResult | null;
   /** Why it waits at Fetch: its Media path has no room for the Release. */
@@ -4398,6 +4411,9 @@ export type StepDetail = {
   error: string;
   name: "not_placed";
 } | {
+  indexer_id: IndexerId;
+  name: "cross_seeded";
+} | {
   name: "quota_spent";
   resets_at: string;
 } | {
@@ -5094,6 +5110,8 @@ export type Tracker = {
    * you or an agent start, and the first search for something new.
    */
   check_new_releases?: boolean;
+  /** Seed downloads from your other Trackers here too. */
+  cross_seeding?: CrossSeeding;
   /**
    * Use this site.
    * 

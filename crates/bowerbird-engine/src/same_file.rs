@@ -138,10 +138,7 @@ pub(crate) fn parts(
     let on_disk_bytes: Option<u64> = (measured.iter())
         .map(|part_id| wanted.on_disk.get(part_id)?.quality.size)
         .sum();
-    let near = |bytes: Option<u64>, per_mille: u64| {
-        (bytes.zip(release.bytes))
-            .is_some_and(|(held, listed)| held.abs_diff(listed) <= listed / 1000 * per_mille)
-    };
+    let near = |bytes: Option<u64>, per_mille: u64| near(bytes, release.bytes, per_mille);
     // A file of several episodes is shared out among them, a byte lost to each at most.
     let exact = (on_disk_bytes.zip(release.bytes))
         .is_some_and(|(held, listed)| held.abs_diff(listed) < measured.len() as u64);
@@ -206,8 +203,20 @@ fn damaged(wanted: &Wanted<'_>, part_id: &PartId, release: &Release) -> bool {
             .is_some_and(|from| from.is(release))
 }
 
+/// Whether another Tracker lists `kept` as `listed`: the very same name at about its size.
+pub(crate) fn same_elsewhere(kept: &Release, listed: &Release) -> bool {
+    kept.indexer_id != listed.indexer_id
+        && near(kept.bytes, listed.bytes, REPACKED_PER_MILLE)
+        && plain(&kept.name) == plain(&listed.name)
+}
+
+fn near(held: Option<u64>, listed: Option<u64>, per_mille: u64) -> bool {
+    (held.zip(listed))
+        .is_some_and(|(held, listed)| held.abs_diff(listed) <= listed / 1000 * per_mille)
+}
+
 /// Trackers write dots, spaces and case their own way.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     (text.chars().filter(|c| c.is_alphanumeric()))
         .flat_map(char::to_lowercase)
         .collect()

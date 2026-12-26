@@ -11,6 +11,8 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::same_file::plain;
+
 /// The newest Release a complete poll processed: the next poll pages back to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Cursor {
@@ -406,10 +408,12 @@ pub(crate) fn see(
     now: i64,
     forget_before: i64,
 ) -> Result<(), StoreError> {
-    connection.execute(
-        &format!("DELETE FROM release_seen WHERE seen_at < {TEXT_TIME}"),
-        [forget_before],
-    )?;
+    for table in ["release_seen", "feed_release"] {
+        connection.execute(
+            &format!("DELETE FROM {table} WHERE seen_at < {TEXT_TIME}"),
+            [forget_before],
+        )?;
+    }
     let mut statement = connection.prepare(&format!(
         "INSERT INTO release_seen (release_id, seen_at) VALUES (?, {TEXT_TIME})
          ON CONFLICT DO NOTHING"
@@ -418,6 +422,37 @@ pub(crate) fn see(
         statement.execute((id.as_str(), now))?;
     }
     Ok(())
+}
+
+/// Keeps `releases`, for [`released`].
+pub(crate) fn keep_released(
+    connection: &Connection,
+    releases: &[Release],
+    now: i64,
+) -> Result<(), StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "INSERT OR REPLACE INTO feed_release (release_id, name, seen_at, body)
+         VALUES (?, ?, {TEXT_TIME}, ?)"
+    ))?;
+    for release in releases {
+        let body = serde_json::to_string(release)?;
+        statement.execute((release.id.as_str(), plain(&release.name), now, body))?;
+    }
+    Ok(())
+}
+
+/// The kept Releases whose name [`plain`] writes as `name`.
+pub(crate) fn released(connection: &Connection, name: &str) -> Result<Vec<Release>, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT release_id, body FROM feed_release WHERE name = ?1")?;
+    let rows = statement
+        .query_map([name], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    (rows.into_iter())
+        .map(|(id, body)| record::decode("feed_release", &id, &body))
+        .collect()
 }
 
 #[cfg(test)]

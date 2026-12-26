@@ -4180,6 +4180,15 @@ td .download {
   margin: 0;
 }
 
+/* The bar and its figures on one line; the room left goes to the names. */
+.download-cell {
+  width: 27rem;
+}
+
+td .download .bar {
+  flex-basis: 10rem;
+}
+
 .move {
   white-space: nowrap;
 }

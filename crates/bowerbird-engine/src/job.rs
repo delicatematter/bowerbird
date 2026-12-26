@@ -28,6 +28,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::cross_seed::{self, CrossSeed, CrossSeedCandidate};
 use crate::decide::{self, Holder};
 use crate::pacing::{Asks, PastJob};
 use crate::refusal::{self, NewRefusal};
@@ -200,6 +201,11 @@ pub(crate) struct JobRecord {
     /// removed at once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seeding_out: Vec<SeedingOut>,
+    /// Releases of its own on other Trackers, to seed there too from the same files
+    /// ([`crate::cross_seed`]). None before it chose, and in a record from before, whose Download
+    /// is never cross-seeded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cross_seeds: Option<Vec<CrossSeedCandidate>>,
     /// While it downloads or places: other Releases its Profile accepted for its Parts, from
     /// its own Decide and the Feeds since. A ruled-out Download looks here before it searches.
     /// Kept past a placing end until judged against what it placed.
@@ -469,6 +475,9 @@ pub(crate) struct SeedingOut {
     /// the file's size or what was free then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_room: Option<u64>,
+    /// It is a cross-seed: added over the files of the Job's own Download, nothing downloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cross_seed: Option<CrossSeed>,
 }
 
 impl SeedingOut {
@@ -690,6 +699,8 @@ pub enum StepDetail {
     },
     /// On a `placer` step the disk failed: the system's own words, behind the reason.
     NotPlaced { error: String },
+    /// On a [`CROSS_SEED_STEP`]: the other Tracker.
+    CrossSeeded { indexer_id: IndexerId },
     /// On a [`QUOTA_STEP`]: when the first of its Trackers' spent quotas resets, RFC 3339, UTC.
     QuotaSpent { resets_at: String },
     /// On a [`RATE_LIMIT_STEP`]: when the first of its Trackers takes a search again, RFC 3339, UTC.
@@ -987,6 +998,8 @@ pub const JUDGED_NOT_TAKEN: &str = "judged again: not taken";
 
 /// Lives in bowerbird-wants because `title_read` reads it too.
 pub(crate) use bowerbird_wants::want::NEEDS_HELP_STEP;
+/// What came of a cross-seed.
+pub(crate) const CROSS_SEED_STEP: &str = "cross-seed";
 
 /// The Step that records a Part another Job took for its Release.
 pub(crate) const STEP_ASIDE_STEP: &str = "step aside";
@@ -1089,6 +1102,7 @@ pub(crate) fn start_in(
                 replaced: Vec::new(),
                 replaced_files: Vec::new(),
                 seeding_out: Vec::new(),
+                cross_seeds: None,
                 alternatives: Vec::new(),
                 newly_offered: Vec::new(),
                 shadowed_at: None,
@@ -1166,44 +1180,44 @@ pub(crate) fn start_picked(
     }
     let want_id = want::of_title(transaction, title_id)?.map(|want| want.id);
     let at = date::timestamp(now);
-    write(
-        transaction,
-        &JobRecord {
-            id: id.clone(),
-            title_id: title_id.clone(),
-            want_id: want_id.clone(),
-            stage: Stage::Fetch,
-            state: JobState::Running,
-            release: Some(release.clone()),
-            offered: Vec::new(),
-            found_by: None,
-            followed_only: false,
-            from_feed: Vec::new(),
-            picked: true,
-            client_download_id: None,
-            client: DownloadClientKind::default(),
-            grabbed_at: None,
-            seeding_since: None,
-            placed: false,
-            searches: 1,
-            started_at: at.clone(),
-            updated_at: at,
-            choose_at: None,
-            replaced: Vec::new(),
-            replaced_files: Vec::new(),
-            seeding_out: Vec::new(),
-            alternatives: Vec::new(),
-            newly_offered: Vec::new(),
-            shadowed_at: None,
-            shadowed_over: Some(live_files(transaction, parts)?),
-            cancel: None,
-            put_off: None,
-            no_room: None,
-            listed: None,
-            torrent_name: None,
-            profile_check: None,
-        },
-    )?;
+    let mut record = JobRecord {
+        id: id.clone(),
+        title_id: title_id.clone(),
+        want_id: want_id.clone(),
+        stage: Stage::Fetch,
+        state: JobState::Running,
+        release: Some(release.clone()),
+        offered: Vec::new(),
+        found_by: None,
+        followed_only: false,
+        from_feed: Vec::new(),
+        picked: true,
+        client_download_id: None,
+        client: DownloadClientKind::default(),
+        grabbed_at: None,
+        seeding_since: None,
+        placed: false,
+        searches: 1,
+        started_at: at.clone(),
+        updated_at: at,
+        choose_at: None,
+        replaced: Vec::new(),
+        replaced_files: Vec::new(),
+        seeding_out: Vec::new(),
+        cross_seeds: None,
+        alternatives: Vec::new(),
+        newly_offered: Vec::new(),
+        shadowed_at: None,
+        shadowed_over: Some(live_files(transaction, parts)?),
+        cancel: None,
+        put_off: None,
+        no_room: None,
+        listed: None,
+        torrent_name: None,
+        profile_check: None,
+    };
+    cross_seed::find(transaction, &mut record, now)?;
+    write(transaction, &record)?;
     for part_id in parts {
         hold(transaction, &id, part_id)?;
         settle(transaction, part_id, PartState::Searching)?;
@@ -1437,7 +1451,12 @@ pub(crate) fn apply(
         record.offered.clone_from(found);
         record.found_by = Some(job.id.clone());
     }
+    let mut finds_cross_seeds = seeding;
     if let Some(release) = &transition.release {
+        if (record.release.as_ref()).is_none_or(|chosen| chosen.id != release.id) {
+            record.cross_seeds = None;
+            finds_cross_seeds = true;
+        }
         record.release = Some(release.clone());
         record.offered.clear();
         record.profile_check = None;
@@ -1486,6 +1505,9 @@ pub(crate) fn apply(
         record.seeding_since = Some(date::timestamp(now));
         record.placed = true;
     }
+    if finds_cross_seeds {
+        cross_seed::find(transaction, &mut record, now)?;
+    }
     if let Some(out) = &transition.seed_out {
         record.seeding_out.push(SeedingOut {
             client_download_id: out.client_download_id.clone(),
@@ -1495,6 +1517,7 @@ pub(crate) fn apply(
             removal_unanswered: out.removal_unanswered,
             unplaced: out.unplaced,
             no_room: out.no_room,
+            cross_seed: None,
         });
     }
     match transition.alternatives {
@@ -2033,7 +2056,7 @@ pub(crate) fn answered_later(
     Ok(())
 }
 
-fn record_step(
+pub(crate) fn record_step(
     connection: &Connection,
     job_id: &JobId,
     step: &NewStepResult,
@@ -2085,6 +2108,7 @@ pub(crate) struct Seeding {
     pub placeable: bool,
     /// [`SeedingOut::removal_unanswered`]: not seeding, only waiting to be removed.
     pub removal_unanswered: bool,
+    pub cross_seed: Option<CrossSeed>,
 }
 
 /// One of a Job's holds on a Download. A Job may hold the same Download both ways.
@@ -2129,6 +2153,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 hold: Hold::Own,
                 placeable: false,
                 removal_unanswered: false,
+                cross_seed: None,
             });
         }
         for out in job.seeding_out {
@@ -2145,6 +2170,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 placeable: out.unplaced
                     && !unplaced_parts(connection, (&job.id, job.picked), out.since)?.is_empty(),
                 removal_unanswered: out.removal_unanswered,
+                cross_seed: out.cross_seed,
             });
         }
     }
@@ -2401,7 +2427,7 @@ pub(crate) fn seeding_out(
             read(connection, job_id)?
                 .seeding_out
                 .into_iter()
-                .filter(|out| !out.removal_unanswered)
+                .filter(|out| !out.removal_unanswered && out.cross_seed.is_none())
                 .map(|out| out.client_download_id),
         );
     }
@@ -2461,6 +2487,7 @@ pub(crate) fn stop_seeding(
             .retain(|out| out.client_download_id != *id || out.since != since),
         Hold::Own if record.client_download_id.as_ref() == Some(id) => {
             record.seeding_since = None;
+            record.cross_seeds = None;
             // A record from before `placed` was stored keeps guarding once `seeding_since` is
             // cleared. Only records still seeding at upgrade are covered.
             record.placed = true;
@@ -2608,7 +2635,7 @@ pub(crate) fn other_title_running(
 }
 
 /// The one write of a Job: `title_id` is copied from the record.
-fn write(connection: &Connection, job: &JobRecord) -> Result<(), StoreError> {
+pub(crate) fn write(connection: &Connection, job: &JobRecord) -> Result<(), StoreError> {
     connection.execute(
         "INSERT INTO job (id, title_id, body) VALUES (?1, ?2, ?3)
          ON CONFLICT (id) DO UPDATE SET body = excluded.body",
@@ -2831,7 +2858,8 @@ pub(crate) fn replaced_after(
     Ok(found)
 }
 
-/// The newest step result other than the bare [`NEEDS_HELP_STEP`] marker, which carries no reason.
+/// The newest step result other than the bare [`NEEDS_HELP_STEP`] marker, which carries no reason,
+/// and one about a cross-seed, which comes after the Job ended.
 pub(crate) fn last_step(
     connection: &Connection,
     id: &JobId,
@@ -2839,9 +2867,9 @@ pub(crate) fn last_step(
     let found: Option<(String, String)> = connection
         .query_row(
             "SELECT id, body FROM step_result
-             WHERE job_id = ?1 AND json_extract(body, '$.step') != ?2
+             WHERE job_id = ?1 AND json_extract(body, '$.step') NOT IN (?2, ?3)
              ORDER BY id DESC LIMIT 1",
-            (id, NEEDS_HELP_STEP),
+            (id, NEEDS_HELP_STEP, CROSS_SEED_STEP),
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
@@ -3877,6 +3905,7 @@ mod tests {
                 removal_unanswered: false,
                 unplaced: false,
                 no_room: None,
+                cross_seed: None,
             }]
         );
         assert!(!left);

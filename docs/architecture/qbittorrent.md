@@ -127,6 +127,14 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 **Because:** the kind decides what the engine does. `unavailable` keeps a Job waiting; other kinds fail its Step. `unauthenticated` would also tell a browser that its own Session ended.
 **Revisit if:** a second plugin needs to say more than its kind.
 
+## Seeding files already there
+
+### Added stopped with no download path, then checked
+**Chose:** `torrents/add` with `stopped`, `paused` and `useDownloadPath=false`, then `torrents/recheck`; `torrents/start` once it says all is there, or `torrents/resume` on a 404. Web API 2.8.4 (4.4) is required.
+**Over:** `skip_checking`.
+**Because:** `skip_checking` trusts the files. With a download path on, qBittorrent moves files it finds incomplete there. Each version leaves out the parameter it does not know, so both words for stopped go.
+**Revisit if:** the oldest version in use is past 5.0.
+
 ## Settings
 
 ### One client at a time, each program in a settings section

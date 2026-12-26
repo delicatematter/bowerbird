@@ -17,6 +17,7 @@ import { testClient } from "../settings-save";
 import { TableRow } from "../table-row";
 import { CLIENT_NAMES, clientIn, isClientKey } from "../download-client";
 import { useClientName, useSettings } from "../settings";
+import { TrackerName } from "../tracker-names";
 import type { DownloadClientKind, DownloadListOutput, DownloadSummary } from "../types";
 import { CLIENT_SET_UP, CLIENT_STATE_WORDS, REMOVED_LABEL, downloadState, nameAndYear, NO_CLIENT, pillClass, shownError } from "../words";
 
@@ -130,8 +131,9 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
           <thead>
             <TableRow rowStyle="head">
               <th>Title</th>
+              <th>Tracker</th>
               <th>State</th>
-              <th>Download</th>
+              <th className="download-cell">Download</th>
               {seeding && <th>Seeding since</th>}
               <th className="cancel-cell">
                 <span className="visually-hidden">Cancel</span>
@@ -153,8 +155,8 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
 type RowProps = { download: DownloadSummary; seeding: boolean };
 
 function Row(props: RowProps) {
-  const { title, job_id: jobId, seeding_since: since, stopping, moving } = props.download;
-  return title && jobId && !since && !stopping && !moving ? (
+  const { title, job_id: jobId, seeding_since: since, stopping, moving, checking } = props.download;
+  return title && jobId && !since && !stopping && !moving && !checking ? (
     <CancelableRow {...props} jobId={jobId} titleId={title.id} />
   ) : (
     <TableRow rowStyle="plain" opens={!!title}>
@@ -181,7 +183,7 @@ function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
       </TableRow>
       {asking && (
         <TableRow rowStyle="plain">
-          <td colSpan={props.seeding ? 5 : 4}>
+          <td colSpan={props.seeding ? 6 : 5}>
             {asking}
             {error}
           </td>
@@ -216,6 +218,7 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
           <DownloadName download={download} />
         )}
       </td>
+      <td className="nowrap" data-label="Tracker">{download.indexer_id && <TrackerName id={download.indexer_id} />}</td>
       <td className="nowrap" data-label="State">
         <StatePill state={seeds ? "seeding" : downloadState(download)} />
         <ClientWord download={download} />

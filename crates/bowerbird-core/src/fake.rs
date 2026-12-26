@@ -146,6 +146,8 @@ pub struct FakeFeed {
     pub show_points: i64,
     pub torrents: Mutex<HashMap<String, TorrentFile>>,
     pub fetched: Mutex<Vec<String>>,
+    /// Every link asked for fails so.
+    pub link_error: Mutex<Option<OperationError>>,
     /// What `search_terms` answers for any query.
     pub terms: Option<String>,
     /// Set, the Tracker searches as an Adapter whose film search asks by IMDb id: a query
@@ -337,11 +339,23 @@ impl IndexerProtocol for FakeFeed {
         release: &'a Release,
     ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
         lock(&self.fetched).push(release.name.clone());
+        if let Some(error) = &*lock(&self.link_error) {
+            return future::ready(Err(error.clone())).boxed();
+        }
         match lock(&self.torrents).get(&release.name) {
             Some(file) => future::ready(Ok(FetchedLink::Torrent(file.clone()))).boxed(),
             None => magnet_link(release),
         }
     }
+}
+
+/// The torrent file of one file `name` holding `data`, in one piece.
+pub fn torrent_of(name: &str, data: &[u8]) -> TorrentFile {
+    use sha1::{Digest as _, Sha1};
+    let (bytes, long) = (data.len(), name.len());
+    let start =
+        format!("d4:infod6:lengthi{bytes}e4:name{long}:{name}12:piece lengthi{bytes}e6:pieces20:");
+    TorrentFile([start.as_bytes(), &Sha1::digest(data)[..], b"ee"].concat())
 }
 
 /// Holds Downloads in memory. A test moves them along with `set_status` or `complete`.
@@ -365,7 +379,7 @@ struct FakeDownloads {
     adds_unlisted: bool,
     list_error: Option<OperationError>,
     files_error: Option<OperationError>,
-    /// What `shares_files` answers; `None` is no.
+    /// What `shares_files` answers; `None` compares the files of the Downloads it holds.
     shares_files: Option<Result<bool, OperationError>>,
     /// Every call fails with it: the client does not answer. It keeps its Downloads.
     down: Option<OperationError>,
@@ -379,6 +393,10 @@ struct FakeDownloads {
     why_stuck_asked: Vec<ClientDownloadId>,
     /// The client's own names, where they are not the Release's.
     names: HashMap<ClientDownloadId, String>,
+    /// Added by `add_over_files`, in order.
+    over_files: Vec<ClientDownloadId>,
+    checked_again: Vec<ClientDownloadId>,
+    started: Vec<ClientDownloadId>,
     /// The folder each `add` named, in order.
     added_to: Vec<PathBuf>,
     /// Adds into it fail, as into one no path mapping gives the client.
@@ -399,9 +417,29 @@ impl FakeDownloadClient {
         lock(&self.downloads).added_to.clone()
     }
 
+    pub fn checked_again(&self) -> Vec<ClientDownloadId> {
+        lock(&self.downloads).checked_again.clone()
+    }
+
+    /// Those `add_over_files` added, in order: each stays `queued`, as under its check, until
+    /// `set_status`.
+    pub fn over_files(&self) -> Vec<ClientDownloadId> {
+        lock(&self.downloads).over_files.clone()
+    }
+
+    /// Those `start` started, in order.
+    pub fn started(&self) -> Vec<ClientDownloadId> {
+        lock(&self.downloads).started.clone()
+    }
+
     /// Every `add` from now on fails with `error`, or works again with `None`.
     pub fn fail_adds(&self, error: Option<OperationError>) {
         lock(&self.downloads).add_error = error;
+    }
+
+    /// Every `add` of the Release named `name` works again.
+    pub fn take_adds_of(&self, name: &str) {
+        lock(&self.downloads).add_errors_of.remove(name);
     }
 
     /// Every `add` of the Release named `name` fails with `error`; `fail_adds` wins over it.
@@ -557,13 +595,10 @@ impl FakeDownloads {
     /// Named after the Release added, unless `name` gave it another.
     fn listed(&self, id: &ClientDownloadId) -> Option<ClientDownload> {
         let download = self.statuses.get(id)?;
-        let release = self.release_of(id)?;
+        let own = || self.release_of(id).map(|release| release.name.clone());
         Some(ClientDownload {
             client_download_id: id.clone(),
-            name: self
-                .names
-                .get(id)
-                .map_or_else(|| release.name.clone(), Clone::clone),
+            name: self.names.get(id).cloned().or_else(own)?,
             state: download.state,
             progress: download.progress,
             message: None,
@@ -664,6 +699,51 @@ impl DownloadClient for FakeDownloadClient {
         future::ready(Ok(id)).boxed()
     }
 
+    /// As [`Self::add`], with the torrent's files under `folder`.
+    fn add_over_files<'a>(
+        &'a self,
+        release: &'a Release,
+        torrent: &'a TorrentFile,
+        folder: &'a Path,
+    ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
+        async move {
+            let fetched = FetchedLink::Torrent(torrent.clone());
+            let id = self.add(release, fetched, folder).await?;
+            let mut files = crate::torrent_files(&torrent.0).unwrap_or_default();
+            for file in &mut files {
+                file.path = folder.join(&file.path);
+            }
+            self.set_files(&id, files);
+            lock(&self.downloads).over_files.push(id.clone());
+            Ok(id)
+        }
+        .boxed()
+    }
+
+    fn check_again<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<(), OperationError>> {
+        let mut downloads = lock(&self.downloads);
+        if let Some(down) = &downloads.down {
+            return future::ready(Err(down.clone())).boxed();
+        }
+        downloads.checked_again.push(id.clone());
+        future::ready(Ok(())).boxed()
+    }
+
+    fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {
+        let mut downloads = lock(&self.downloads);
+        if let Some(down) = &downloads.down {
+            return future::ready(Err(down.clone())).boxed();
+        }
+        if !downloads.statuses.contains_key(id) {
+            return future::ready(Err(not_found(id))).boxed();
+        }
+        downloads.started.push(id.clone());
+        future::ready(Ok(())).boxed()
+    }
+
     fn downloads<'a>(
         &'a self,
         ids: &'a [ClientDownloadId],
@@ -696,12 +776,19 @@ impl DownloadClient for FakeDownloadClient {
 
     fn shares_files<'a>(
         &'a self,
-        _: &'a ClientDownloadId,
+        id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<bool, OperationError>> {
         let downloads = lock(&self.downloads);
-        let answer = match &downloads.down {
-            Some(down) => Err(down.clone()),
-            None => downloads.shares_files.clone().unwrap_or(Ok(false)),
+        let own = downloads.statuses.get(id);
+        let shared = || {
+            let others = downloads.statuses.iter().filter(|(other, _)| *other != id);
+            (others.flat_map(|(_, other)| &other.files))
+                .any(|file| own.is_some_and(|own| own.files.iter().any(|o| o.path == file.path)))
+        };
+        let answer = match (&downloads.down, &downloads.shares_files) {
+            (Some(down), _) => Err(down.clone()),
+            (None, Some(answer)) => answer.clone(),
+            (None, None) => Ok(shared()),
         };
         future::ready(answer).boxed()
     }

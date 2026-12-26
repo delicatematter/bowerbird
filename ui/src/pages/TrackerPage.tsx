@@ -51,6 +51,7 @@ const TITLES: Record<Section, string> = {
   site: "Site",
   rate_limit: "Rate limit",
   seeding: "Seeding",
+  cross_seeding: "Cross-seeding from other Trackers",
   searching: "Searching",
 };
 
@@ -108,6 +109,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
   if (!adding && !file) return id === picked ? <Loading /> : <NotFound />;
   const seedingField = fields.find((field) => field.key === "seeding");
+  const crossSeeding = fields.find((field) => field.key === "cross_seeding")?.fields.find((field) => field.key === "cross_seeding.enabled");
   const limitField = fields.find((field) => field.key === "rate_limit");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
@@ -185,6 +187,12 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
             seedingField && (
               <Panel key={section} section={section} help={prowlarrs ? <> <Help tip="tracker.prowlarr.seeding" about={TITLES.seeding} /></> : <HelpMark field={seedingField} name="tracker.seeding" />}>
                 <Seeding field={seedingField} access={access} />
+              </Panel>
+            )
+          ) : section === "cross_seeding" ? (
+            crossSeeding && (
+              <Panel key={section} section={section}>
+                <FieldEditor field={crossSeeding} access={access} />
               </Panel>
             )
           ) : section === "rate_limit" ? (

@@ -58,6 +58,14 @@ pub fn torrent(name: &str, data: &[u8], hybrid: bool) -> Vec<u8> {
     torrent
 }
 
+/// `torrent` as another Tracker has it: a `source` of its own, so another info hash over the same
+/// file.
+pub fn also_on(source: &str, torrent: &[u8]) -> Vec<u8> {
+    let info = torrent.strip_suffix(b"ee").unwrap();
+    let source = format!("6:source{}:{source}ee", source.len());
+    [info, source.as_bytes()].concat()
+}
+
 pub fn release() -> Release {
     Release {
         id: ReleaseId::of(&IndexerId::new("live"), "live"),

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::PartId;
 use crate::operation::OperationError;
-use crate::plugin::FetchedLink;
+use crate::plugin::{FetchedLink, TorrentFile};
 use crate::release::Release;
 use crate::size::Percent;
 use crate::text_enum;
@@ -41,6 +41,30 @@ pub trait DownloadClient: Send + Sync {
         fetched: FetchedLink,
         folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>>;
+
+    /// Adds `torrent` over files already in `folder`, stopped, and has the client check them:
+    /// nothing is fetched. Until the check ends it is `queued`; a client may say `paused` for a
+    /// moment first. `folder` is as in [`DownloadClient::add`]. One the client already holds in
+    /// its category is checked again.
+    ///
+    /// A client that finds a piece missing may rename the files it checked, so the caller reads
+    /// them against the torrent's pieces first ([`crate::TorrentPieces`]).
+    fn add_over_files<'a>(
+        &'a self,
+        release: &'a Release,
+        torrent: &'a TorrentFile,
+        folder: &'a Path,
+    ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>>;
+
+    /// Has the client check the files of a stopped Download again, as `add_over_files` does.
+    fn check_again<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<(), OperationError>>;
+
+    /// Starts a stopped Download, a whole one to seed. `not_found` when the client no longer has
+    /// it.
+    fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>>;
 
     /// Why an `add` into `folder` cannot work, answered with no call to the client: as `add` does.
     fn takes_folder(&self, _folder: &Path) -> Result<(), OperationError> {

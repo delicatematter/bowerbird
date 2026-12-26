@@ -21,7 +21,7 @@ use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
     DownloadClientKind, DownloadFile, DownloadFiles, FetchedLink, PartMetadata, Placed,
     PlacementMethod, Placer, Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles, Retire,
-    SourcePath, StorageProbe, TitleMetadata,
+    SourcePath, StorageProbe, TitleMetadata, TorrentFile,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope};
 use bowerbird_engine::{Engine, Job, JobState, Plugins, Stage};
@@ -98,6 +98,26 @@ impl DownloadClient for Client {
             added
         }
         .boxed()
+    }
+
+    fn add_over_files<'a>(
+        &'a self,
+        release: &'a Release,
+        torrent: &'a TorrentFile,
+        folder: &'a Path,
+    ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
+        self.0.add_over_files(release, torrent, folder)
+    }
+
+    fn check_again<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.0.check_again(id)
+    }
+
+    fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.0.start(id)
     }
 
     fn downloads<'a>(

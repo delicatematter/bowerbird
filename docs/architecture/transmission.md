@@ -38,6 +38,12 @@ This doc records how Bowerbird works with Transmission, and what Transmission re
 **Chose:** `error` 3 maps to `error`, whatever `status` says. Errors 1 and 2 change no state.
 **Because:** 3 is a full disk or missing files, and Transmission then says stopped with nothing left. 1 and 2 are a Tracker's words, and the download may go on from its other peers. They show once a Download is Stuck, from `trackerStats`.
 
+## Seeding files already there
+
+### Added paused, then verified
+**Chose:** `torrent-add` with `paused`, then `torrent-verify`; `torrent-start` once nothing is left.
+**Because:** the add looks at the files, but does not check every piece. A start before the check would download into the files.
+
 ## Signing in
 
 ### A password is sent with every call, and a refused one is remembered

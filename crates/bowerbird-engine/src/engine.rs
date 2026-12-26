@@ -49,6 +49,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, Notify, watch};
 use tokio::time::Instant as TokioInstant;
 
+use crate::cross_seed::CrossSeed;
 use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
@@ -84,7 +85,7 @@ const PROFILE_CHANGED: &str = "profile changed";
 
 /// How long Jobs wait after a refusal before asking again: an Indexer turning down links,
 /// the client turning down adds.
-const RETRY_SECONDS: i64 = 600;
+pub(crate) const RETRY_SECONDS: i64 = 600;
 
 /// How long a Tracker goes unanswered before its `tracker_unavailable` is raised. A site
 /// down for minutes fixes itself and needs nobody; an hour spans several Feed polls, so a
@@ -203,6 +204,8 @@ pub(crate) struct Inner {
     pub(crate) transfer: Mutex<Transfer>,
     /// The one Job whose Process and Place runs off the round (engine.md).
     pub(crate) file_work: Mutex<Option<FileWork>>,
+    /// The one cross-seed whose files are read against its torrent, off the round.
+    pub(crate) comparing: Mutex<Vec<crate::cross_seed::Comparing>>,
     /// Each running Job's search, off the round (searching.md).
     searches: std::sync::Mutex<HashMap<JobId, SearchWork>>,
     pub(crate) tracker_lines: crate::tracker_line::TrackerLines,
@@ -781,6 +784,7 @@ impl Engine {
                 statting,
                 transfer: Mutex::default(),
                 file_work: Mutex::default(),
+                comparing: Mutex::default(),
                 searches: std::sync::Mutex::default(),
                 tracker_lines: crate::tracker_line::TrackerLines::default(),
                 queuing: std::sync::Mutex::default(),
@@ -1891,6 +1895,8 @@ impl Engine {
         }
         self.settle_wants().await;
         self.forget_removed_indexers().await;
+        // Before the list, which then holds what this added.
+        self.cross_seed(now, in_line).await;
         let listed = self.read_category().await;
         // The sweep reads Jobs after the list. Safe while only this tick sets seeding_since:
         // a Job placed between the two would be missing from the list and stop seeding.
@@ -2060,8 +2066,13 @@ impl Engine {
                 hold,
                 placeable,
                 removal_unanswered,
+                cross_seed,
                 ..
             } = seeding;
+            // `Engine::cross_seed` starts it or removes it.
+            if cross_seed.is_some_and(CrossSeed::is_checked) {
+                continue;
+            }
             let ratio = match &ratios {
                 Some(ratios) => match ratios.get(&id) {
                     Some(ratio) => *ratio,
@@ -2116,7 +2127,7 @@ impl Engine {
         Ok(())
     }
 
-    async fn stop_seeding(
+    pub(crate) async fn stop_seeding(
         &self,
         job_id: &JobId,
         id: &ClientDownloadId,
@@ -6017,24 +6028,7 @@ impl Engine {
                     }
                 };
                 let added = client.add(release, fetched, &folder).await;
-                let mut turned_down = self.inner.adds_turned_down.lock().await;
-                *turned_down = match &added {
-                    Err(error)
-                        if error.kind == ErrorKind::Unavailable
-                            && ClientState::of(error) == ClientState::Error =>
-                    {
-                        Some(AddsTurnedDown {
-                            reason: error.message.clone(),
-                            tried_at: now,
-                            asked: true,
-                        })
-                    }
-                    // Any other answer closes the Warning (`client_said`); keeping the
-                    // state would reopen it at the round's list.
-                    _ => None,
-                };
-                drop(turned_down);
-                self.client_said(&added).await;
+                self.client_added(&added, now).await;
                 added
             }
             Err(error) => Err(error),
@@ -7657,9 +7651,35 @@ impl Engine {
     /// Keeps `client_unavailable` to what the client's last call said: raised while it is
     /// unavailable, closed by any answer, a refusal included, except one marked `error`:
     /// only the round's list closes that, and not while a Job still waits to add after a
-    /// turned-down add ([`Self::read_category`]). Only `fetch` records a turned-down add.
-    async fn client_said<T>(&self, result: &Result<T, OperationError>) {
+    /// turned-down add ([`Self::read_category`]). [`Self::client_added`] records one.
+    pub(crate) async fn client_said<T>(&self, result: &Result<T, OperationError>) {
         self.client_warning(ClientSaid::of(result)).await;
+    }
+
+    /// [`Self::client_said`] of an add, remembering one the client turned down.
+    pub(crate) async fn client_added(
+        &self,
+        added: &Result<ClientDownloadId, OperationError>,
+        now: i64,
+    ) {
+        let mut turned_down = self.inner.adds_turned_down.lock().await;
+        *turned_down = match added {
+            Err(error)
+                if error.kind == ErrorKind::Unavailable
+                    && ClientState::of(error) == ClientState::Error =>
+            {
+                Some(AddsTurnedDown {
+                    reason: error.message.clone(),
+                    tried_at: now,
+                    asked: true,
+                })
+            }
+            // Any other answer closes the Warning (`client_said`); keeping the state would
+            // reopen it at the round's list.
+            _ => None,
+        };
+        drop(turned_down);
+        self.client_said(added).await;
     }
 
     /// Marks [`AddsTurnedDown::asked`], then answers whether an add now would fail: the
@@ -7669,6 +7689,14 @@ impl Engine {
     async fn client_refusing_adds(&self, now: i64) -> bool {
         if let Some(turned_down) = &mut *self.inner.adds_turned_down.lock().await {
             turned_down.asked = true;
+        }
+        self.adds_refused(now).await
+    }
+
+    /// [`Self::client_refusing_adds`] with nothing marked: a cross-seed that waits keeps no
+    /// Warning open.
+    pub(crate) async fn adds_refused(&self, now: i64) -> bool {
+        if let Some(turned_down) = &*self.inner.adds_turned_down.lock().await {
             if now < turned_down.tried_at.saturating_add(RETRY_SECONDS) {
                 return true;
             }

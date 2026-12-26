@@ -1,6 +1,7 @@
 //! The engine: Jobs that walk their Parts through the Stages over the plugin points,
 //! recording a step result for every Step.
 
+mod cross_seed;
 mod decide;
 mod download_settings;
 mod engine;
@@ -59,8 +60,8 @@ pub use operations::register;
 pub use pacing::PastJob;
 pub use pick::{ListedRelease, TitleListReleasesInput, TitleListReleasesOutput, decide_of};
 pub use plugins::{
-    DownloadClientNow, HitAndRunThreshold, Indexers, MustFinish, Plugins, SeedingRules,
-    has_indexer, is_searched,
+    CrossSeeding, DownloadClientNow, HitAndRunThreshold, Indexers, MustFinish, Plugins,
+    SeedingRules, has_indexer, is_searched,
 };
 pub use refusal::Refusal;
 pub use release_rank::RankedRelease;

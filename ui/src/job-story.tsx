@@ -11,7 +11,7 @@ import { ReleaseTable } from "./release-table";
 import { TableRow } from "./table-row";
 import { searchesOf } from "./tracker-answers";
 import { TrackerAnswers } from "./tracker-answers-table";
-import { TrackerNames } from "./tracker-names";
+import { TrackerName, TrackerNames } from "./tracker-names";
 import { STATES } from "./states";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
@@ -91,7 +91,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
   const picked = chosenStep && offered.find((o) => sameRelease(o.name, chosenStep.release_name));
   // Decide's own failures, then Fetch, Process and Place.
   const rest = steps.filter(
-    (step) => step.detail == null || ["missed", "needs_help", "canceled", "file_compared", "not_placed"].includes(step.detail.name),
+    (step) => step.detail == null || ["missed", "needs_help", "canceled", "file_compared", "not_placed", "cross_seeded"].includes(step.detail.name),
   );
   return (
     <>
@@ -271,6 +271,13 @@ function Outcome({ step }: { step: StepResult }) {
       <>
         {shownError(step.reason)}
         <Help details about={stepWords(step.step, step.stage) ?? step.step} text={shownError(step.detail.error)} />
+      </>
+    );
+  }
+  if (step.detail?.name === "cross_seeded") {
+    return (
+      <>
+        <TrackerName id={step.detail.indexer_id} /> · {shownError(step.reason)}
       </>
     );
   }

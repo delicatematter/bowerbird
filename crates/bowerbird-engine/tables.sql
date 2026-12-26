@@ -71,6 +71,17 @@ CREATE TABLE IF NOT EXISTS release_seen (
 
 CREATE INDEX IF NOT EXISTS release_seen_seen_at ON release_seen (seen_at);
 
+-- What a Feed showed of a Tracker that is cross-seeded to, for the Downloads placed later;
+-- `name` is `same_file::plain`'s, `body` the Release. Forgotten with `release_seen`'s.
+CREATE TABLE IF NOT EXISTS feed_release (
+    release_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    seen_at TEXT NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS feed_release_name ON feed_release (name);
+
 -- Releases a choosing Job keeps for each of its Parts until it chooses; `body` is its
 -- `CollectedRecord`. Emptied when the Job chooses or ends, and swept of rows no choosing Job
 -- holds; at most 100 per Part.

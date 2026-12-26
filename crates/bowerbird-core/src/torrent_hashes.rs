@@ -2,7 +2,10 @@
 //! dictionary.
 
 use std::collections::HashSet;
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
@@ -95,6 +98,82 @@ pub fn torrent_files(torrent: &[u8]) -> Option<Vec<DownloadFile>> {
     Some(found)
 }
 
+/// As [`torrent_files`]. `None` too where a download client could find other files in the same
+/// torrent: a path part that is no plain name, a second name for a path, a file that is only
+/// padding or a link, or two lists that differ.
+pub fn unambiguous_torrent_files(torrent: &[u8]) -> Option<Vec<DownloadFile>> {
+    let info = info(torrent)?;
+    let second_name = |dict, key: &[u8], second: &[u8]| {
+        dict_value(dict, second).is_some_and(|other| dict_value(dict, key) != Some(other))
+    };
+    if !plain_name(string(dict_value(info, b"name")?, 0)?.0)
+        || second_name(info, b"name", b"name.utf-8")
+        || !on_disk(info)
+    {
+        return None;
+    }
+    let (files, length) = (dict_value(info, b"files"), dict_value(info, b"length"));
+    if files.is_some() && length.is_some() {
+        return None;
+    }
+    for file in files.map_or(Some(Vec::new()), items)? {
+        let path = items(dict_value(file, b"path")?)?;
+        let plain = |part: &&[u8]| string(part, 0).is_some_and(|(part, _)| plain_name(part));
+        if path.is_empty()
+            || !path.iter().all(plain)
+            || second_name(file, b"path", b"path.utf-8")
+            || !on_disk(file)
+        {
+            return None;
+        }
+    }
+    let listed = torrent_files(torrent)?;
+    if let Some(tree) = dict_value(info, b"file tree") {
+        // A torrent of one file has no folder: its tree holds just the file's name.
+        let folder = match length {
+            Some(_) => PathBuf::new(),
+            None => PathBuf::from(text(dict_value(info, b"name")?)?),
+        };
+        let mut found = Vec::new();
+        tree_files(tree, &folder, 0, &mut { MAX_PATH_BYTES }, &mut found)?;
+        if !plain_tree(tree)? || found != listed {
+            return None;
+        }
+    }
+    Some(listed)
+}
+
+/// Whether `name` is one path part, which every reader takes as it is written.
+fn plain_name(name: &[u8]) -> bool {
+    !matches!(name, b"" | b"." | b"..")
+        && !name.contains(&b'/')
+        && std::str::from_utf8(name).is_ok()
+}
+
+/// Whether a file entry is a file of its own: `attr` marks padding with `p` and a link with `l`.
+fn on_disk(file: &[u8]) -> bool {
+    let attr = dict_value(file, b"attr");
+    dict_value(file, b"symlink path").is_none()
+        && attr.is_none_or(|attr| {
+            string(attr, 0).is_some_and(|(attr, _)| !attr.contains(&b'p') && !attr.contains(&b'l'))
+        })
+}
+
+/// Whether every name in the v2 `file tree` is plain and every file one of its own.
+fn plain_tree(tree: &[u8]) -> Option<bool> {
+    for (key, value) in entries(tree)? {
+        let plain = if key.is_empty() {
+            on_disk(value)
+        } else {
+            plain_name(key) && plain_tree(value)?
+        };
+        if !plain {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
 /// A v2 `file tree`: a folder maps names to folders, and a file is the entry under `""`.
 fn tree_files(
     tree: &[u8],
@@ -120,6 +199,64 @@ fn tree_files(
     }
     Some(())
 }
+
+/// A v1 torrent's pieces: one SHA-1 for each run of `piece_bytes` over its files, end to end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TorrentPieces {
+    piece_bytes: u64,
+    hashes: Vec<[u8; 20]>,
+}
+
+impl TorrentPieces {
+    /// `None` for a v2-only torrent, or one that does not read.
+    pub fn of(torrent: &[u8]) -> Option<Self> {
+        let info = info(torrent)?;
+        let piece_bytes = int(dict_value(info, b"piece length")?)?;
+        let (pieces, _) = string(dict_value(info, b"pieces")?, 0)?;
+        let (hashes, rest) = pieces.as_chunks::<20>();
+        (piece_bytes > 0 && rest.is_empty()).then(|| Self {
+            piece_bytes,
+            hashes: hashes.to_vec(),
+        })
+    }
+
+    /// Whether `files`, in the torrent's order, hold every piece. Reads each to its end; false
+    /// once `stop` is set.
+    pub fn held_by(&self, files: &[DownloadFile], stop: &AtomicBool) -> io::Result<bool> {
+        let mut hashes = self.hashes.iter();
+        let mut piece = Sha1::new();
+        let mut left = self.piece_bytes;
+        let mut buffer = vec![0; READ_BYTES];
+        for file in files {
+            let mut open = File::open(&file.path)?;
+            if open.metadata()?.len() != file.bytes {
+                return Ok(false);
+            }
+            loop {
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(false);
+                }
+                let most = usize::try_from(left).map_or(READ_BYTES, |left| left.min(READ_BYTES));
+                let read = open.read(&mut buffer[..most])?;
+                if read == 0 {
+                    break;
+                }
+                piece.update(&buffer[..read]);
+                left -= read as u64;
+                if left == 0 {
+                    if hashes.next() != Some(&piece.finalize_reset().into()) {
+                        return Ok(false);
+                    }
+                    left = self.piece_bytes;
+                }
+            }
+        }
+        let whole = left == self.piece_bytes || hashes.next() == Some(&piece.finalize().into());
+        Ok(whole && hashes.next().is_none())
+    }
+}
+
+const READ_BYTES: usize = 1 << 20;
 
 /// Every path repeats the torrent's name, so a long name times many files is far more than
 /// the torrent file itself. A pack of 20,000 files at 200 bytes each needs a quarter of it.
@@ -323,6 +460,200 @@ mod tests {
         assert_eq!(torrent_files(b"d4:infod4:name1:ae"), None);
         let deep = format!("d4:infod4:name1:a9:file tree{}", "d1:a".repeat(100));
         assert_eq!(torrent_files(deep.as_bytes()), None);
+    }
+
+    /// Each of these is `Pack/sub/a.mkv` to `torrent_files`, and other files to some client.
+    #[test]
+    fn a_torrent_another_reader_could_read_otherwise_is_ambiguous() {
+        let multi = |file: &str, more: &str| {
+            torrent(format!("d5:filesld6:lengthi7e{file}ee{more}6:pieces0:e").as_bytes())
+        };
+        let (path, name) = ("4:pathl3:sub5:a.mkve", "4:name4:Pack");
+        let tree = |tree: &str| format!("9:file treed{tree}e{name}");
+        let same_tree = "3:subd5:a.mkvd0:d6:lengthi7eeee";
+        for (case, torrent, clear) in [
+            ("plain", multi(path, name), true),
+            (
+                "the same twice",
+                multi(
+                    &format!("{path}10:path.utf-8l3:sub5:a.mkve"),
+                    &format!("{name}10:name.utf-84:Pack"),
+                ),
+                true,
+            ),
+            ("executable", multi(&format!("4:attr1:x{path}"), name), true),
+            ("the same tree", multi(path, &tree(same_tree)), true),
+            ("a slash", multi("4:pathl9:sub/a.mkve", name), false),
+            (
+                "an empty part",
+                multi("4:pathl3:sub0:5:a.mkve", name),
+                false,
+            ),
+            ("a dot", multi("4:pathl3:sub1:.5:a.mkve", name), false),
+            ("dots", multi("4:pathl3:sub2:..5:a.mkve", name), false),
+            ("no path", multi("4:pathle", name), false),
+            (
+                "another path",
+                multi(&format!("{path}10:path.utf-8l5:b.mkve"), name),
+                false,
+            ),
+            (
+                "another name",
+                multi(path, &format!("{name}10:name.utf-84:Else")),
+                false,
+            ),
+            ("a slash in the name", multi(path, "4:name5:Pack/"), false),
+            ("no name", multi(path, "4:name0:"), false),
+            ("padding", multi(&format!("4:attr1:p{path}"), name), false),
+            ("a link", multi(&format!("4:attr2:xl{path}"), name), false),
+            (
+                "a link's target",
+                multi(&format!("{path}12:symlink pathl1:be"), name),
+                false,
+            ),
+            (
+                "one file too",
+                multi(path, &format!("6:lengthi7e{name}")),
+                false,
+            ),
+            (
+                "another tree",
+                multi(path, &tree("5:b.mkvd0:d6:lengthi7eee")),
+                false,
+            ),
+            (
+                "a slash in the tree",
+                multi(path, &tree("9:sub/a.mkvd0:d6:lengthi7eee")),
+                false,
+            ),
+            (
+                "padding in the tree",
+                multi(path, &tree("3:subd5:a.mkvd0:d4:attr1:p6:lengthi7eeee")),
+                false,
+            ),
+        ] {
+            let files = unambiguous_torrent_files(&torrent);
+            assert!(torrent_files(&torrent).is_some(), "{case}: reads");
+            assert_eq!(files.is_some(), clear, "{case}");
+        }
+        let single = |more: &str| torrent(format!("d{more}6:lengthi7e4:name1:ae").as_bytes());
+        assert!(unambiguous_torrent_files(&single("")).is_some());
+        assert_eq!(unambiguous_torrent_files(&single("4:attr1:p")), None);
+        for (case, tree, clear) in [
+            ("the same file", "1:ad0:d6:lengthi7eee", true),
+            ("another name", "1:bd0:d6:lengthi7eee", false),
+            ("another size", "1:ad0:d6:lengthi8eee", false),
+            ("a folder", "1:ad1:ad0:d6:lengthi7eeee", false),
+            ("no name", "0:d6:lengthi7ee", false),
+            (
+                "a file more",
+                "1:ad0:d6:lengthi7eee1:bd0:d6:lengthi7eee",
+                false,
+            ),
+        ] {
+            let files = unambiguous_torrent_files(&single(&format!("9:file treed{tree}e")));
+            assert_eq!(files.is_some(), clear, "one file, {case}");
+        }
+    }
+
+    /// Two files over three pieces, the second piece across both.
+    #[test]
+    fn only_the_very_same_bytes_hold_a_torrents_pieces() {
+        let folder = tempfile::tempdir().unwrap();
+        let (film, extra) = (b"0123456789".to_vec(), b"abcde".to_vec());
+        let mut pieces = Vec::new();
+        for piece in [film.as_slice(), &extra].concat().chunks(6) {
+            pieces.extend_from_slice(&Sha1::digest(piece));
+        }
+        let torrent_of = |piece_bytes: &str, pieces: &[u8]| {
+            let mut info = format!("d12:piece lengthi{piece_bytes}e6:pieces{}:", pieces.len());
+            info.insert_str(1, "4:name4:Pack");
+            let mut info = info.into_bytes();
+            info.extend_from_slice(pieces);
+            info.push(b'e');
+            torrent(&info)
+        };
+        let pieces_of = |bytes: &[u8]| TorrentPieces::of(&torrent_of("6", bytes)).unwrap();
+        let held = |film: &[u8], extra: &[u8], named: (u64, u64), pieces: &TorrentPieces| {
+            let write = |name: &str, data: &[u8], bytes| {
+                let path = folder.path().join(name);
+                std::fs::write(&path, data).unwrap();
+                DownloadFile { path, bytes }
+            };
+            let files = [write("film", film, named.0), write("extra", extra, named.1)];
+            pieces.held_by(&files, &AtomicBool::new(false)).unwrap()
+        };
+        let all = pieces_of(&pieces);
+        let short = pieces_of(&pieces[..40]);
+        let long = pieces_of(&[pieces.as_slice(), &[0; 20]].concat());
+        for (case, film, extra, named, pieces, whole) in [
+            (
+                "the same",
+                &b"0123456789"[..],
+                &b"abcde"[..],
+                (10, 5),
+                &all,
+                true,
+            ),
+            (
+                "a byte in the first",
+                b"x123456789",
+                b"abcde",
+                (10, 5),
+                &all,
+                false,
+            ),
+            (
+                "a byte across both",
+                b"0123456789",
+                b"xbcde",
+                (10, 5),
+                &all,
+                false,
+            ),
+            (
+                "the last byte",
+                b"0123456789",
+                b"abcdx",
+                (10, 5),
+                &all,
+                false,
+            ),
+            (
+                "a file cut short",
+                b"0123456789",
+                b"abcd",
+                (10, 5),
+                &all,
+                false,
+            ),
+            (
+                "more files than pieces",
+                b"0123456789",
+                b"abcde",
+                (10, 5),
+                &short,
+                false,
+            ),
+            (
+                "more pieces than files",
+                b"0123456789",
+                b"abcde",
+                (10, 5),
+                &long,
+                false,
+            ),
+        ] {
+            assert_eq!(held(film, extra, named, pieces), whole, "{case}");
+        }
+        let gone = [DownloadFile {
+            path: folder.path().join("gone"),
+            bytes: 15,
+        }];
+        assert!(all.held_by(&gone, &AtomicBool::new(false)).is_err());
+        for (piece_bytes, pieces) in [("0", &pieces[..]), ("6", &pieces[..30])] {
+            assert_eq!(TorrentPieces::of(&torrent_of(piece_bytes, pieces)), None);
+        }
     }
 
     /// Under 1 MB of torrent whose paths would come to 100 MB, in v1 and in v2.
