@@ -113,6 +113,7 @@ pub const AREAS: &[Tables] = &[
     area!("library", "bowerbird-library"),
     area!("schedules", "bowerbird-engine/src/schedules"),
     area!("onboarding", "bowerbird/src/onboarding"),
+    area!("feedback", "bowerbird/src/feedback"),
     area!("indexers", "bowerbird-indexers"),
     area!("compare", "bowerbird-compare"),
     area!("lists", "bowerbird-lists"),

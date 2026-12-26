@@ -1,15 +1,22 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { Answers, type Purge } from "./answers.ts";
 import { IDLE_MS, METRICS_PORT, OneContainer, PORT, STORE_HOST, type Keys } from "./container.ts";
+import { type Db, feedback, FEEDBACK_PATH, forget } from "./feedback.ts";
 import { forward, INSTANCE } from "./forward.ts";
 import { forwarded, Installs } from "./installs.ts";
 import { PURGE_MS, round, RUN_LIMIT_MS } from "./rounds.ts";
 
-type Env = Keys & { RELAY: DurableObjectNamespace<Relay> };
+type Env = Keys & { RELAY: DurableObjectNamespace<Relay>; FEEDBACK: Db };
 
 export default class extends WorkerEntrypoint<Env> {
   fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname === FEEDBACK_PATH) return feedback(request, this.env.FEEDBACK, Date.now());
     return forward(request, this.env);
+  }
+
+  /** `triggers` in wrangler.jsonc: once a day. */
+  scheduled(): Promise<void> {
+    return forget(this.env.FEEDBACK, Date.now());
   }
 
   /** Here, not in the Durable Object: a purge reaches only the copies of the entrypoint that calls it. */

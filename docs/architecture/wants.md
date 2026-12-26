@@ -183,6 +183,7 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 | A Part's latest Job's judged-Release steps | after `pruning.keep_jobs` | its search, choose, download client, placer, refuse and guard steps |
 | Seen Release ids | at each Feed poll, after 14 days | |
 | Feed rejects | after 14 days; past 200 for a Title, the oldest at once | |
+| Reports sent (Feedback) | after `pruning.keep_activity` | |
 | Schedule runs | at each run of that Schedule, past the newest 10 | |
 | Metadata text of removed shows and in Events | after 150 days, whatever the settings say | |
 | Metadata text of any other Title | 180 days after its last refresh, whatever the settings say: TMDB's terms cap it | |

@@ -37,11 +37,12 @@ fn drop_null_defaults(schema: &mut Map<String, Value>) {
     }
 }
 
-/// Drops an empty default (`false`, `[]`, `{}`), which an optional property left out is anyway,
+/// Drops an empty default (`false`, 0, `[]`, `{}`), which an optional property left out is anyway,
 /// and a minimum of 0: a number below it is still refused.
 fn drop_empty(schema: &mut Map<String, Value>) {
     let empty = match schema.get("default") {
         Some(Value::Bool(on)) => !on,
+        Some(Value::Number(number)) => number.as_u64() == Some(0),
         Some(Value::Array(all)) => all.is_empty(),
         Some(Value::Object(all)) => all.is_empty(),
         _ => false,
@@ -116,9 +117,9 @@ fn inline_single_use(schema: &mut Map<String, Value>, pointers: &ConfigPointers)
     }
 }
 
-/// An optional property's `anyOf: [T, {"type": "null"}]` becomes `T`: serde reads null as
-/// absent, and leaving the property out already says it is optional. A required one keeps
-/// its null.
+/// An optional property's `anyOf: [T, {"type": "null"}]` or `type: [T, "null"]` becomes `T`:
+/// serde reads null as absent, and leaving the property out already says it is optional. A
+/// required one, and one whose description says what null does, keeps its null.
 fn drop_null_options(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
     let required: BTreeSet<String> = match schema.get("required") {
         Some(Value::Array(names)) => names
@@ -143,6 +144,15 @@ fn drop_null_options(schema: &mut Map<String, Value>, pointers: &ConfigPointers)
 }
 
 fn unwrap_null_option(property: &mut Map<String, Value>, pointers: &ConfigPointers) {
+    if let Some(Value::Array(types)) = property.get("type")
+        && let [some, null] = types.as_slice()
+        && *null == json!("null")
+        && !says_what_null_does(property)
+    {
+        let some = some.clone();
+        property.insert("type".to_owned(), some);
+        return;
+    }
     let Some(Value::Array(any_of)) = property.get("anyOf") else {
         return;
     };
@@ -155,6 +165,11 @@ fn unwrap_null_option(property: &mut Map<String, Value>, pointers: &ConfigPointe
     let some = some.clone();
     property.remove("anyOf");
     merge(property, some, pointers);
+}
+
+fn says_what_null_does(property: &Map<String, Value>) -> bool {
+    let description = property.get("description").and_then(Value::as_str);
+    description.is_some_and(|text| text.contains("null"))
 }
 
 /// `{"$ref": X, ..}` takes X's own keys.
@@ -318,6 +333,7 @@ mod tests {
             "properties": {
                 "may": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "Maybe."},
                 "must": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                "text": {"type": ["string", "null"]},
                 "both": {"type": ["boolean", "null"], "description": "null: both."},
             },
         });
@@ -329,6 +345,7 @@ mod tests {
                 "properties": {
                     "may": {"type": "string", "description": "Maybe."},
                     "must": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    "text": {"type": "string"},
                     "both": {"type": ["boolean", "null"], "description": "null: both."},
                 },
             })
@@ -359,7 +376,7 @@ mod tests {
                     "names": {"type": "array"},
                     "plan": {"type": "boolean"},
                     "on": {"type": "boolean", "default": true},
-                    "offset": {"type": "integer", "default": 0},
+                    "offset": {"type": "integer"},
                     "limit": {"type": "integer", "default": 100, "minimum": 1},
                 },
             })

@@ -62,9 +62,9 @@ A Tracker can count that as a hit and run. A plan says so in `hit_and_run`. Tell
 
 | Class | Tools | Meaning |
 |---|---|---|
-| Read | 43 | Reads what Bowerbird has. Call it freely. |
+| Read | 44 | Reads what Bowerbird has. Call it freely. |
 | Live read | 15 | Changes no setting, Want or Library file. Calls another service or tests a folder. Call it when you need it, not in a loop. |
-| Settings | 12 | Changes settings or records. Starts no Download and touches no media file. |
+| Settings | 13 | Changes settings or records. Starts no Download and touches no media file. |
 | Download | 12 | Can start a Download, now or later. A better file then replaces the held one. |
 | Files | 12 | Can move or delete Library files, or delete a Download's files. Many also start Downloads. |
 | Person | 4 | Needs a signed-in person. An agent is refused. |
@@ -100,6 +100,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `adapter_fixture_keep` | Settings | Stores a site response as a test for an Adapter. | `adapter_fixture_remove` | `adapter_fixture_list` |
 | `adapter_fixture_remove` | Settings | Deletes a stored test response. | No | `adapter_fixture_list` |
 | `cache_clear` | Settings | Empties one cache, or all. The next read asks the source. | Not needed | `cache_stats` |
+| `feedback_add` | Settings | Sends a report about Bowerbird to its makers. Show your user the text and ask first. | No | None |
 | `indexer_test` | Settings | Calls a Tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
 | `install_rotate` | Settings | Gives this install a new id. The old id is lost. | No | None |
 | `library_ignore` | Settings | Hides a file or folder from the import list. The disk is not touched. | `undo: true` | `library_unmatched` |
@@ -138,6 +139,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `config_schema` | Read | The fields of each Config kind. | Nothing to undo | None |
 | `event_list` | Read | What happened, and who did it. | Nothing to undo | None |
 | `feed_list` | Read | The state of each Tracker's Feed. | Nothing to undo | None |
+| `feedback_list` | Read | The reports sent from this Bowerbird. | Nothing to undo | None |
 | `folder_list` | Read | Folders on the server. | Nothing to undo | None |
 | `import_folder_check` | Read | Compares a folder with one an import could not see. | Nothing to undo | None |
 | `import_get` | Read | The state of the import. | Nothing to undo | None |

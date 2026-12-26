@@ -80,9 +80,9 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 
 - It has no output schemas, and neither has `GET /api/v1/operations`. `GET /api/v1/operations/<name>` serves one operation whole, and the MCP server's instructions say so.
 - Every schema drops `$schema`, numeric `format` widths and `"default": null`.
-- The list's input schemas also drop `"additionalProperties": false` a default object of nulls only, an empty default (`false`, `[]`, `{}`) and a minimum of 0. A call with an unknown key is still refused by name, and one below 0 too.
+- The list's input schemas also drop `"additionalProperties": false` a default object of nulls only, an empty default (`false`, 0, `[]`, `{}`) and a minimum of 0. A call with an unknown key is still refused by name, and one below 0 too.
 - In them, an embedded Config item is a pointer to `config_schema`, and a definition used once is written where it is used.
-- An optional `anyOf: [T, null]` is written as `T`, since serde reads null as absent.
+- An optional `anyOf: [T, null]` or `type: [T, "null"]` is written as `T`, since serde reads null as absent. A field whose description says what null does keeps it.
 - A field's own description stands in for its type's, unless the type is such a pointer.
 - A tool answers its JSON once, as `content[0].text`, with no `structuredContent`.
 
@@ -102,6 +102,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 - A description says what the tool does, what tells it from its neighbors, and what it refuses.
 - An answer's fields are described in the output schema, and an input's on the field.
 - What many tools share (the shape of an id, paging) is said once, in the server's instructions, which also carry the core of [the guide](../agents.md).
+- When to offer Feedback is said there too, and only while `feedback_add` would send.
 - A text never repeats its field's name, type or bounds.
 
 **Over:** a bigger budget for each new operation; descriptions that go through the answer field by field.

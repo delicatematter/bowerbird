@@ -11,6 +11,7 @@ use axum::middleware;
 use axum::response::Response;
 use axum::routing::get;
 use bowerbird::events::Outlets;
+use bowerbird::feedback::Feedback;
 use bowerbird::mcp::{ConfigPointers, McpServer};
 use bowerbird::observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
 use bowerbird_auth::Auth;
@@ -51,6 +52,7 @@ impl Workers {
 pub async fn serve(
     registry: Arc<Registry>,
     config_pointers: &ConfigPointers,
+    feedback: Feedback,
     auth: Auth,
     store: Store,
     outlets: &Outlets,
@@ -69,7 +71,15 @@ pub async fn serve(
         indexers: Arc::clone(&indexers),
         live_streams: Arc::new(outlets.live_streams()),
     }));
-    let router = router(registry, config_pointers, auth, outlets, store, metrics);
+    let router = router(
+        registry,
+        config_pointers,
+        feedback,
+        auth,
+        outlets,
+        store,
+        metrics,
+    );
     let tcp = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
@@ -149,6 +159,7 @@ async fn count_down(nudge: impl Fn(Nudge), at: Instant) {
 pub(crate) fn router(
     registry: Arc<Registry>,
     config_pointers: &ConfigPointers,
+    feedback: Feedback,
     auth: Auth,
     outlets: &Outlets,
     store: Store,
@@ -161,6 +172,7 @@ pub(crate) fn router(
     surfaces(
         registry,
         config_pointers,
+        feedback,
         auth.clone(),
         outlets.live_router(auth),
     )
@@ -176,13 +188,14 @@ pub(crate) fn router(
 fn surfaces(
     registry: Arc<Registry>,
     config_pointers: &ConfigPointers,
+    feedback: Feedback,
     auth: Auth,
     live: Router,
 ) -> Router {
     let mcp = Router::new()
         .nest_service(
             bowerbird_auth::MCP_PATH,
-            McpServer::new(Arc::clone(&registry), config_pointers).http_service(),
+            McpServer::new(Arc::clone(&registry), config_pointers, feedback).http_service(),
         )
         .layer(middleware::from_fn_with_state(
             auth.clone(),
@@ -1014,11 +1027,13 @@ pub(crate) mod tests {
             store,
             saved,
             config_pointers,
+            feedback,
             ..
         } = crate::app_in(dir.path());
         let router = super::router(
             Arc::new(registry),
             &config_pointers,
+            feedback,
             auth,
             &outlets,
             store,

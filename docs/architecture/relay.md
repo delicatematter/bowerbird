@@ -159,3 +159,18 @@ TMDB's feed does not report a new rating or vote count. A film's rating is as ol
 
 A relay on one server counts nothing.
 **Revisit if:** a relay on one server needs counts, or `/about` traffic keeps the container from sleeping.
+
+## Feedback
+
+### Agents' reports are stored in D1, with the install id
+**Chose:** the Worker answers `POST /feedback` itself and writes one row to the D1 database `bowerbird-feedback`: the UTC day, `bowerbird-install`, `bowerbird-version`, the report's own id and its six fields. This is the one place an install id is stored.
+- A field that is unknown or of the wrong type refuses the report, and so do texts over 1,000 characters together. A body over 8 KB is not read. Nothing is cut to fit.
+- Bowerbird makes the report's id and keeps the report before it sends it. A report whose answer was lost goes again under its id, which the table holds once.
+- 20 reports a day per install and 2,000 in all, checked in the statement that inserts, so two at once cannot pass a limit together.
+- A daily cron deletes rows older than 180 days.
+- A log line names a database error, never a report's text.
+- `release.sh` finds the database by name, creates it when missing and fills its id into the copy it deploys.
+
+**Over:** the Durable Object's SQLite; one GitHub issue per report; a signed id.
+**Because:** a report must not wake the container or share the answers' store, and `wrangler d1 execute` exports a D1 table by hand. The id tells one install's many reports from many installs'. An id is free to make, so the limit for all is what holds against a flood.
+**Revisit if:** strangers fill the day's limit.

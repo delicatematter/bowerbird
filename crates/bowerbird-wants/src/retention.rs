@@ -1,6 +1,6 @@
 //! Retention: deleting old Events and finished Jobs in small batches, so the lock is
 //! never held long, and the rows of ended Sessions and Tokens. Reads the engine's, events' and auth's
-//! tables (`job`, `refusal`, `sink_cursor`, `credential`): the binary always creates them.
+//! tables (`job`, `refusal`, `sink_cursor`, `credential`, `feedback`): the binary always creates them.
 
 use bowerbird_core::title::METADATA_UNREFRESHED_LIMIT;
 use bowerbird_core::{Event, EventBus, Span};
@@ -173,6 +173,16 @@ pub fn forget_credentials(
     Ok(())
 }
 
+/// Deletes the reports an agent sent before `before` (Unix seconds), at most a few a day.
+pub fn forget_feedback(connection: &Connection, before: i64) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM feedback
+         WHERE json_extract(body, '$.sent_at') < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')",
+        [before],
+    )?;
+    Ok(())
+}
+
 /// What the `pruning` Schedule runs. Apart from the Engine, since it never touches a
 /// Job's progress.
 #[derive(Debug, Clone)]
@@ -239,6 +249,7 @@ impl Retention {
             pruned.events = self
                 .batches(move |c| prune_events(c, before, BATCH))
                 .await?;
+            self.store.call(move |c| forget_feedback(c, before)).await?;
             pruned.held_by = self.store.call(move |c| holding_sinks(c, before)).await?;
         }
         // After the prune, so no Event is rewritten only to be deleted.
@@ -644,6 +655,37 @@ mod tests {
             ["session_live", "token_old", "token_recent"],
             "Events kept forever"
         );
+    }
+
+    #[tokio::test]
+    async fn reports_go_with_activity() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_settings, _saved, live) = started(&PruningSettings::default());
+        let retention = Retention::new(store(&dir), EventBus::default(), live);
+        let now = date::now_seconds();
+        let sent = |c: &Connection, id: &str, at: i64| {
+            let body = format!(r#"{{"sent_at":"{}"}}"#, date::timestamp(at));
+            c.execute(
+                "INSERT INTO feedback (id, body) VALUES (?1, ?2)",
+                (id, body),
+            )
+        };
+        retention
+            .store
+            .call(move |c| {
+                sent(c, "old", now - 366 * DAY)?;
+                sent(c, "recent", now - 364 * DAY)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        retention.prune(now).await.unwrap();
+
+        let left = retention
+            .store
+            .call(|c| Ok(ids(c, "SELECT id FROM feedback")));
+        assert_eq!(left.await.unwrap(), ["recent"]);
     }
 
     #[tokio::test]

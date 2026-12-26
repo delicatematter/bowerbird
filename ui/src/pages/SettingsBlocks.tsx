@@ -37,6 +37,7 @@ import { LIST, hasKey, keyGiven, readsAnew, withKind } from "../lists";
 import { useListPreview } from "../list-preview";
 import { at, withAt } from "../tree";
 import { configApplied, type LiveMessage } from "../live";
+import { FeedbackSent } from "./FeedbackSent";
 import HOMES from "../settings-homes.json";
 import type {
   ConfigListOutput,
@@ -508,6 +509,29 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
           </SettingsGroup>
         </>
       )}
+    </>
+  );
+}
+
+/** Agents' reports to the project: the switch, then those sent. Locked while the project's relay, the address's default, is not in use. */
+export function Feedback() {
+  const loaded = useSettings();
+  const draft = useDraft();
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const { fields } = loaded.value;
+  const enabled = fieldAt(fields, "feedback.enabled");
+  if (!enabled) return null;
+  const access = settingsAccess(loaded.value, draft, "metadata");
+  const value = (key: string) => access.read(key).value;
+  const relayed = value("metadata.films") === "relay" || value("metadata.shows") === "relay";
+  const reachable = relayed && value("metadata.relay_url") === fieldAt(fields, "metadata.relay_url")?.default;
+  return (
+    <>
+      <SettingsGroup title="Reports from AI agents to Bowerbird's makers">
+        <FeatureSwitch field={enabled} access={access} lock={reachable ? undefined : tipText("feedback.needs_relay")} />
+      </SettingsGroup>
+      {value("feedback.enabled") === true && <FeedbackSent />}
     </>
   );
 }

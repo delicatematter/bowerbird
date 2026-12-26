@@ -13,7 +13,7 @@
     "config": []
   },
   "metadata": {
-    "settings": ["metadata", "tmdb", "tvdb"],
+    "settings": ["metadata", "tmdb", "tvdb", "feedback"],
     "config": ["tag_rule_set"]
   },
   "schedules": { "settings": ["schedules"], "config": [] },

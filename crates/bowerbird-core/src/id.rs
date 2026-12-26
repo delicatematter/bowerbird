@@ -340,6 +340,8 @@ entity_id! {
     ScheduleRunId = "schedule_run",
     /// A `task_` id.
     TaskId = "task",
+    /// A `feedback_` id: one report an agent sent about Bowerbird.
+    FeedbackId = "feedback",
 }
 
 generated_id! {
@@ -358,6 +360,7 @@ generated_id! {
     ScheduleId,
     ScheduleRunId,
     TaskId,
+    FeedbackId,
 }
 
 impl ReleaseId {

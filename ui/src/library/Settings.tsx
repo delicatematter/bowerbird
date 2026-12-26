@@ -3,7 +3,7 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import { Page } from "../App";
 import { DraftProvider, FieldEditor, PlainRow, SaveBar, errorLookup, type Access } from "../fields";
 import { PageHead, SettingsGroup } from "../page-head";
-import { ConfigList, LetsEncrypt, Server, MediaPaths, MetadataSources, fieldAt } from "../pages/SettingsBlocks";
+import { ConfigList, Feedback, LetsEncrypt, Server, MediaPaths, MetadataSources, fieldAt } from "../pages/SettingsBlocks";
 import { SettingsLayout, SettingsPane } from "../pages/Settings";
 import { Schedules } from "../pages/Schedules";
 import { TagRules } from "../pages/TagRules";
@@ -139,9 +139,10 @@ export function SettingsSamples() {
         <View name="TagRules" from="pages/TagRules.tsx">
           <TagRules />
         </View>
-        <View name="MetadataSources" from="pages/SettingsBlocks.tsx">
+        <View name="MetadataSources, Feedback" from="pages/SettingsBlocks.tsx">
           <DraftProvider onSaved={nothing}>
             <MetadataSources />
+            <Feedback />
           </DraftProvider>
         </View>
         <View name="Schedules" from="pages/Schedules.tsx">

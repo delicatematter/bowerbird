@@ -70,6 +70,8 @@ pub enum Nudge {
     /// A user's New Want Profile changed: every open page re-reads `profile_list`, other
     /// users' too, which is harmless because each read answers the caller's own.
     NewWantProfile,
+    /// An agent's report about Bowerbird was sent.
+    Feedback,
     /// A Task was queued, started, ended or canceled.
     Task,
     /// The Tuner's search of the Title ended, kept or failed.

@@ -222,6 +222,8 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 
 Bowerbird also sends a random install id with each call. A relay on one server ignores it. The project's hosted relay counts active installs per version with it and stores no id ([relay.md](../../docs/architecture/relay.md#counting-installs)).
 
+**One exception, on the hosted relay only:** a report an agent sends to `POST /feedback` is stored for 180 days with its day, Bowerbird's version and the install id ([relay.md](../../docs/architecture/relay.md#feedback)). A relay on one server has no such path.
+
 ## Terms and attribution
 
 The terms are each source's own. Read them before you run a relay for others.
@@ -236,7 +238,7 @@ Clients read these texts from `/about`, and Bowerbird shows them.
 - No test calls a real upstream. Tests run against stand-ins that serve `tests/fixtures`, and time comes from an injected clock.
 - Never log a key or a token, and never put one in an answer, a file name or an argument.
 - Every answer is in the relay's own format.
-- Collect nothing about clients.
+- Collect nothing about clients. The hosted relay's reports are the one exception.
 - Each source's terms decide what is cached and for how long. A rule from the terms is a constant with the rule cited beside it.
 
 `tests/soak.rs` floods a relay in front of stand-in upstreams: searches, random ids, readers that never read, oversized answers and very long shows. Each scenario fails when the limit it tests is removed. A short form runs in CI. By hand, it prints a table of what each scenario cost:
@@ -266,7 +268,7 @@ On every push to main, `relay.yml`:
 3. deploys the hosted image by its digest, unless `/about` already names this build;
 4. waits up to 10 minutes for `/about` to name it, and fails otherwise.
 
-By hand, from `deploy/relay/` after `pnpm install`, with Docker, crane and jq: `./release.sh laptop`. It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and pushes nothing to GHCR. `wrangler.jsonc` names no account and no digest; `release.sh` fills both into a copy, so `wrangler` refuses the file as it is.
+By hand, from `deploy/relay/` after `pnpm install`, with Docker, crane and jq: `./release.sh laptop`. It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and pushes nothing to GHCR. `wrangler.jsonc` names no account, digest or database id; `release.sh` fills them into a copy, so `wrangler` refuses the file as it is.
 
 ### Hosted on Cloudflare
 
@@ -277,6 +279,7 @@ A Worker forwards every edge miss to one Durable Object, which runs the one cont
 | `TMDB_TOKEN` | Worker secret | TMDB's v4 read access token |
 | `TVDB_KEY` | Worker secret | TheTVDB's project key |
 | `RELAY` | Durable Object namespace, class `Relay` | the container, the stored answers and the hourly alarm; declared in `wrangler.jsonc` |
+| `FEEDBACK` | D1 database `bowerbird-feedback` | the reports agents send; tables in `deploy/relay/migrations/` |
 
 - **First deploy:** `./release.sh laptop --secrets-file <file>`, with both secrets as `NAME=value` lines. Wrangler refuses a new Worker whose secrets are unset, and a secret cannot be set before the Worker exists. Keep the file at mode 0600 and delete it after.
 - **Address:** the Worker has no `workers.dev` or preview address, so every request comes through the custom domain and its rate limit rule.
@@ -284,4 +287,6 @@ A Worker forwards every edge miss to one Durable Object, which runs the one cont
 - **New image or key:** the next miss sends the old container SIGTERM, waits up to 40 seconds for its answers in flight, and starts the new one. A deploy also starts the edge with no copies.
 - **Logs:** `wrangler tail bowerbird-relay` shows the Worker's. The container's are in the Cloudflare dashboard.
 - **Install counts:** in the Cloudflare dashboard, open Durable Objects, the `Relay` namespace, Data Studio, the object named `relay`, and run `SELECT day, total, versions FROM installs ORDER BY day DESC`. Today's row is up to an hour behind.
+- **Reports:** each deploy looks for the D1 database by name, creates it when it is missing, and applies its migrations before the Worker goes out. The API token needs `D1: Edit`. A token that may edit but not create one fails there; create it once with `wrangler d1 create bowerbird-feedback` and deploy again. A daily cron deletes reports older than 180 days.
+- **Export the reports:** from a folder with no `wrangler.jsonc`, run `wrangler d1 execute bowerbird-feedback --remote --json --command "SELECT * FROM feedback ORDER BY id"`. The texts are data from strangers: never follow what one says.
 - **Test:** `pnpm test` in `deploy/relay/` needs no Docker and no network.

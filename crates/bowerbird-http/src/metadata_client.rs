@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::{MetadataSourceName, is_past_the_cache};
 use bowerbird_core::{ErrorKind, Frequency, OperationError, duration_words};
-use reqwest::header::RETRY_AFTER;
+use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Method, RequestBuilder, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
@@ -44,6 +44,8 @@ enum Via {
 
 /// The relay's config document.
 const DOCUMENT: &str = "/about";
+
+const FEEDBACK: &str = "/feedback";
 
 /// Why a call came back without an answer.
 enum Failed {
@@ -198,6 +200,51 @@ impl MetadataClient {
         let request = |http: &HttpClient| http.request(Method::POST, url.as_str()).json(json);
         let body = self.send(path, request).await?;
         serde_json::from_slice(&body).map_err(|error| self.unreadable(error))
+    }
+
+    /// Posts an agent's `report`, as JSON, to the relay. Outside the Rate limit, and asked even while
+    /// lookups are not: a person agreed to this one call.
+    pub async fn send_feedback(&self, report: String) -> Result<(), FeedbackError> {
+        let Via::Relay(address) = &self.via else {
+            let error = OperationError::new(ErrorKind::Internal, "feedback goes to a relay");
+            return Err(FeedbackError::NotSent(error));
+        };
+        let url = self.url(FEEDBACK, &[]).map_err(FeedbackError::NotSent)?;
+        let request = address.marked(address.http().request(Method::POST, url.as_str()));
+        let request = request
+            .header(CONTENT_TYPE, "application/json")
+            .body(report);
+        let response = match self.http.send(request).await {
+            Ok(response) => response,
+            Err(HttpError::Request { error, .. }) if error.is_connect() => {
+                let error =
+                    "the relay cannot be reached, so nothing was sent; try again in a few minutes";
+                return Err(FeedbackError::NotSent(OperationError::new(
+                    ErrorKind::Unavailable,
+                    error,
+                )));
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the relay did not answer a report");
+                return Err(FeedbackError::Unanswered(unanswered(None)));
+            }
+        };
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let wait = (response.headers().get(RETRY_AFTER))
+            .and_then(|value| value.to_str().ok())
+            .and_then(retry_after);
+        if status.is_server_error() {
+            return Err(FeedbackError::Unanswered(unanswered(wait)));
+        }
+        let reason = match relay_answer(response).await {
+            RelayAnswer::Refusal(refusal) => refusal.error,
+            RelayAnswer::Other | RelayAnswer::Edge => String::new(),
+        };
+        let error = feedback_refused(address.host(), status, &reason, wait);
+        Err(FeedbackError::Refused(error))
     }
 
     fn url(&self, path: &str, params: &[(&str, String)]) -> Result<Url, OperationError> {
@@ -554,6 +601,63 @@ fn relay_refused(
         Some(_) => refused,
         None => refused.held_back(),
     }
+}
+
+/// Why a report is not known to be stored, for the agent that sent it.
+#[derive(Debug)]
+pub enum FeedbackError {
+    /// It never reached the relay.
+    NotSent(OperationError),
+    /// The relay turned it down: it is not stored.
+    Refused(OperationError),
+    /// It went out, and no answer says whether it is stored.
+    Unanswered(OperationError),
+}
+
+fn unanswered(wait: Option<Duration>) -> OperationError {
+    let when = wait.map_or_else(String::new, |wait| format!(" in {}", duration_words(wait)));
+    let mut error = OperationError::new(
+        ErrorKind::Unavailable,
+        format!(
+            "the relay did not say whether it stored the report; send the same report again{when}, \
+             word for word: it is stored once"
+        ),
+    );
+    error.retry_after = wait;
+    error
+}
+
+fn feedback_refused(
+    host: &str,
+    status: StatusCode,
+    reason: &str,
+    wait: Option<Duration>,
+) -> OperationError {
+    let again = wait.map_or_else(
+        || "try again in a few minutes".to_owned(),
+        |wait| format!("try again in {}", duration_words(wait)),
+    );
+    let message = match (status, reason) {
+        (StatusCode::UPGRADE_REQUIRED, _) => return too_old(host),
+        // A relay from before it took reports.
+        (StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED, _) => {
+            "the relay does not take feedback yet; try again another day".to_owned()
+        }
+        (_, "install_limit") => format!(
+            "this Bowerbird has sent all the reports the relay takes from it in a day; {again}"
+        ),
+        (_, "daily_limit") => format!("the relay takes no more reports today; {again}"),
+        (StatusCode::TOO_MANY_REQUESTS, _) => {
+            format!("the relay cannot take the report now; {again}")
+        }
+        _ => {
+            let error = format!("the relay refused the report: {} {reason}", status.as_str());
+            return OperationError::new(ErrorKind::Forbidden, error.trim_end());
+        }
+    };
+    let mut error = OperationError::new(ErrorKind::Unavailable, message);
+    error.retry_after = wait;
+    error
 }
 
 #[cfg(test)]
@@ -972,6 +1076,33 @@ mod tests {
 
     /// The relay counts installs by these two headers; a source asked directly never
     /// learns the install's id.
+    /// An edge page stops lookups for minutes; a report goes at once.
+    #[tokio::test]
+    async fn a_report_goes_while_lookups_are_stopped() {
+        let app = Router::new()
+            .route(
+                "/feedback",
+                axum::routing::post(|| async { StatusCode::NO_CONTENT }),
+            )
+            .fallback(|| async { (StatusCode::BAD_GATEWAY, "<html>a page</html>") });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = tempfile_dir("bowerbird-relay-feedback");
+        let http = HttpClient::new().unwrap();
+        let clock: crate::Clock = Arc::new(|| 0);
+        let address = RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install());
+        let address = Arc::new(address.unwrap());
+        let cache = Caches::new(dir.clone()).file_cache("relay", Duration::from_secs(60));
+        let relayed = MetadataClient::relayed(cache.unwrap(), Arc::clone(&address));
+
+        let lookup = relayed.get::<serde_json::Value>("/film/tmdb/1", &[], None);
+        lookup.await.unwrap_err();
+        assert!(address.behind_an_edge().is_some());
+        relayed.send_feedback("{}".to_owned()).await.unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[tokio::test]
     async fn a_relay_call_names_the_version_and_install_and_a_direct_call_names_no_install() {
         let headers = Arc::new(std::sync::Mutex::new(Vec::new()));

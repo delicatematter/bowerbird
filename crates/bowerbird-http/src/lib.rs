@@ -18,7 +18,7 @@ pub use http_client::{
     Turn, client_builder, is_challenge, read_body, refused_for_good, refuses_the_key,
 };
 pub use key_scan::{KeyRun, key_runs};
-pub use metadata_client::{MetadataClient, SourceKey};
+pub use metadata_client::{FeedbackError, MetadataClient, SourceKey};
 pub use rate_limiter::{
     CallPurpose, Clock, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState,
     RateLimitStore,

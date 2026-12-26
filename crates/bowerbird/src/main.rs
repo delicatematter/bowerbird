@@ -14,6 +14,8 @@ mod debug_budget;
 mod described;
 mod download_client;
 mod download_folders;
+#[cfg(test)]
+mod feedback_sent;
 mod folders;
 #[cfg(test)]
 mod followed_lists;
@@ -121,6 +123,7 @@ const AREAS: &[Tables] = &[
     bowerbird_library::TABLES,
     bowerbird_engine::schedules::TABLES,
     bowerbird::onboarding::TABLES,
+    bowerbird::feedback::TABLES,
     bowerbird_indexers::TABLES,
     bowerbird_compare::TABLES,
     bowerbird_lists::TABLES,
@@ -141,6 +144,7 @@ struct App {
     compare: Option<bowerbird_compare::Poller>,
     /// What MCP's tool list says in place of an embedded Config item.
     config_pointers: bowerbird::mcp::ConfigPointers,
+    feedback: bowerbird::feedback::Feedback,
     secrets_left_out: secrets_left_out::SecretsLeftOut,
     save_path_overlap: save_path_overlap::SavePathOverlap,
     password_sign_in: password_sign_in::PasswordSignIn,
@@ -206,6 +210,13 @@ fn app(
         &secrets,
         sources,
         install.clone(),
+    )?;
+    let feedback = bowerbird::feedback::register(
+        &mut registry,
+        &store,
+        &bus,
+        settings.section()?,
+        Arc::clone(&relay),
     )?;
     registry.register(bowerbird_metadata::RelayAbout { relay })?;
     let auth_settings: Live<bowerbird_auth::AuthSettings> = settings.section()?;
@@ -661,6 +672,7 @@ fn app(
         importer,
         compare,
         config_pointers,
+        feedback,
         secrets_left_out,
         save_path_overlap,
         password_sign_in,
@@ -932,6 +944,7 @@ async fn run() -> anyhow::Result<Exit> {
         importer,
         compare,
         config_pointers,
+        feedback,
         secrets_left_out,
         save_path_overlap,
         password_sign_in,
@@ -966,6 +979,7 @@ async fn run() -> anyhow::Result<Exit> {
     serve::serve(
         Arc::new(registry),
         &config_pointers,
+        feedback,
         auth,
         store,
         &outlets,

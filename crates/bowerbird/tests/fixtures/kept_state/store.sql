@@ -657,4 +657,9 @@ CREATE TABLE list_identity (
     account TEXT
 ) STRICT;
 INSERT INTO list_identity VALUES('friends','address https://lists.example/friends/json',NULL);
+CREATE TABLE feedback (
+    id TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO feedback VALUES('feedback_0VeZr4kWp7tNdQm2X','{"sent_at":"2026-12-26T12:00:00Z","unconfirmed":false,"about":"title_search","kind":"show","happened":"A made-up report."}');
 COMMIT;

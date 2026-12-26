@@ -10,6 +10,7 @@ import type {
   ConfigListOutput,
   Field,
   FeedListOutput,
+  FeedbackListOutput,
   FolderListOutput,
   JellyfinTestOutput,
   MediaPathListOutput,
@@ -227,6 +228,14 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string }) => unkno
   }),
   config_schema: () => ({ fields: KINDS }),
   feed_list: (): FeedListOutput => ({ feeds: [] }),
+  feedback_list: (): FeedbackListOutput => ({
+    items: [
+      { id: "feedback_sample1", sent_at: AGO, unconfirmed: true, about: "Search", kind: "show", happened: "It started nothing and gave no reason", expected: "A reason" },
+      { id: "feedback_sample2", sent_at: AGO, unconfirmed: false, feedback: "A tool that lists what comes out this week" },
+    ],
+    next_offset: null,
+    total: 2,
+  }),
   folder_list: ({ path }): FolderListOutput => ({ path: path ?? "/", items: ["films", "shows"], next_offset: null, total: 2 }),
   jellyfin_test: (): JellyfinTestOutput => ({ sinks: { den: "ready", attic: "down" } }),
   media_path_list: (): MediaPathListOutput => ({ held: { bytes: 0, files: 0, titles: 0, films: 0, shows: 0 }, media_paths: PATHS.map(mediaPath), tags: ["standup"] }),

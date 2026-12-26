@@ -282,6 +282,7 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 - Secrets are encrypted before they are stored and are never shown again.
 - HTTPS is built in, through Let's Encrypt. It is off until you set it up, and it needs a public DNS name that reaches Bowerbird on port 443.
 - The metadata relay needs no account. A call carries Bowerbird's version, a random install id and the title being looked up.
+- An agent can send the project a short report about Bowerbird itself. It is told to leave out anything about you and to ask you first. Settings > Metadata shows each one, and turns this off.
 - Images are signed by GitHub and come with a list of what they contain. See [how to verify one](docs/release.md#verify-an-image).
 - To report a security problem, see [SECURITY.md](SECURITY.md).
 
