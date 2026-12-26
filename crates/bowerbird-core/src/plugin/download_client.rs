@@ -98,10 +98,9 @@ pub trait DownloadClient: Send + Sync {
     /// Each id the client can know what `fetched` holds by.
     fn ids_of(&self, release: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId>;
 
-    /// Why an `add` into `folder` cannot work, answered with no call to the client: as `add` does.
-    fn takes_folder(&self, _folder: &Path) -> Result<(), OperationError> {
-        Ok(())
-    }
+    /// Asked before each `add`: why one into `folder` cannot work. Client state `error` is a fault
+    /// of that folder only, and other folders still get theirs.
+    fn takes_folder<'a>(&'a self, folder: &'a Path) -> BoxFuture<'a, Result<(), OperationError>>;
 
     /// Those of `ids` the client still has, in one call: one it no longer has is left out.
     fn downloads<'a>(

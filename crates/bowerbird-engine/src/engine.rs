@@ -5897,8 +5897,17 @@ impl Engine {
         if self.client_refusing_adds(now).await {
             return None;
         }
-        let taken = (self.download_folder(title).await)
-            .and_then(|folder| client.takes_folder(&folder).map_err(|error| error.message));
+        let taken = match self.download_folder(title).await {
+            Ok(folder) => match client.takes_folder(&folder).await {
+                // Not this folder's fault: the client did not answer.
+                Err(error) if ClientState::of(&error) != ClientState::Error => {
+                    self.client_said(&Err::<(), _>(error)).await;
+                    return None;
+                }
+                taken => taken.map_err(|error| error.message),
+            },
+            Err(why) => Err(why),
+        };
         if let Err(why) = taken {
             *self.inner.folder_refused.lock().await = Some(why);
             return None;

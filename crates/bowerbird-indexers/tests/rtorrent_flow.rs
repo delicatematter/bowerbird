@@ -260,6 +260,16 @@ fn id() -> ClientDownloadId {
 }
 
 #[tokio::test]
+async fn rtorrent_takes_no_folder_that_is_missing() {
+    let start = start_with("hunter2").await;
+    let missing = start.downloads.join("shows");
+    let error = start.client.takes_folder(&missing).await.unwrap_err();
+    assert_eq!(ClientState::of(&error), ClientState::Error, "{error:?}");
+    let films = start.downloads.join("films");
+    start.client.takes_folder(&films).await.unwrap();
+}
+
+#[tokio::test]
 async fn an_add_carries_its_label_and_the_folder_as_rtorrent_sees_it() {
     let start = start_with("hunter2").await;
     assert_eq!(start.add(link()).await.unwrap(), id());
@@ -303,17 +313,6 @@ async fn only_what_rtorrent_cannot_read_refuses_the_release() {
     let file = FetchedLink::Torrent(TorrentFile(file));
     let error = start.add(file).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::InvalidInput, "{error:?}");
-
-    let adds = start.called("load.start");
-    fs::remove_dir(start.downloads.join("films")).unwrap();
-    let error = start.add(link()).await.unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Unavailable, "it waits: {error:?}");
-    assert_eq!(error.client_state, Some(ClientState::Error));
-    assert_eq!(
-        start.called("load.start"),
-        adds,
-        "it would stop there unsaid"
-    );
 }
 
 #[tokio::test]

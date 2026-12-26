@@ -404,6 +404,8 @@ struct FakeDownloads {
     added_to: Vec<PathBuf>,
     /// Adds into it fail, as into one no path mapping gives the client.
     unmapped: Option<PathBuf>,
+    /// How often `takes_folder` was called.
+    folders_asked: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -433,6 +435,11 @@ impl FakeDownloadClient {
     /// Those `start` started, in order.
     pub fn started(&self) -> Vec<ClientDownloadId> {
         lock(&self.downloads).started.clone()
+    }
+
+    /// How often `takes_folder` was called.
+    pub fn folders_asked(&self) -> usize {
+        lock(&self.downloads).folders_asked
     }
 
     /// Every `add` from now on fails with `error`, or works again with `None`.
@@ -631,6 +638,9 @@ fn common_folder(files: &[DownloadFile]) -> PathBuf {
 
 impl FakeDownloads {
     fn takes(&self, folder: &Path) -> Result<(), OperationError> {
+        if let Some(down) = &self.down {
+            return Err(down.clone());
+        }
         if self.unmapped.as_deref() != Some(folder) {
             return Ok(());
         }
@@ -648,8 +658,10 @@ impl DownloadClient for FakeDownloadClient {
         lock(&self.downloads).address.clone()
     }
 
-    fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
-        lock(&self.downloads).takes(folder)
+    fn takes_folder<'a>(&'a self, folder: &'a Path) -> BoxFuture<'a, Result<(), OperationError>> {
+        let mut downloads = lock(&self.downloads);
+        downloads.folders_asked += 1;
+        future::ready(downloads.takes(folder)).boxed()
     }
 
     fn ids_of(&self, release: &Release, _: &FetchedLink) -> Vec<ClientDownloadId> {

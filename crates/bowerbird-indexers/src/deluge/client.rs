@@ -325,13 +325,31 @@ impl Deluge {
         self.one(id, &["label", "name"]).await
     }
 
+    /// With no such folder it downloads nothing and never says why. One missing here too it can
+    /// make itself.
+    async fn has_folder(&self, folder: &Path) -> Result<(), OperationError> {
+        let here = folder.to_owned();
+        let theirs = self.paths().theirs(folder)?;
+        if blocking(move || here.is_dir()).await?
+            && self
+                .call::<i64>("core.get_free_space", json!([theirs.to_string_lossy()]))
+                .await?
+                < 0
+        {
+            return Err(
+                trouble(format!("Deluge has no folder {}", theirs.display()))
+                    .with_hint("correct deluge.path_mappings, or make the folder there"),
+            );
+        }
+        Ok(())
+    }
+
     async fn add_fetched(
         &self,
         release: &Release,
         fetched: FetchedLink,
         folder: &Path,
     ) -> Result<ClientDownloadId, OperationError> {
-        let here = folder.to_owned();
         let folder = self.paths().theirs(folder)?;
         let refused = |message| OperationError::new(ErrorKind::InvalidInput, message);
         // An add takes no label, so its name says whose it is until it has one.
@@ -367,19 +385,6 @@ impl Deluge {
         if !self.labels().await?.contains(&self.settings.category) {
             self.call::<Value>("label.add", json!([self.settings.category]))
                 .await?;
-        }
-        // With no such folder it downloads nothing and never says why. One missing here too it can
-        // make itself.
-        if blocking(move || here.is_dir()).await?
-            && self
-                .call::<i64>("core.get_free_space", json!([folder.to_string_lossy()]))
-                .await?
-                < 0
-        {
-            return Err(
-                trouble(format!("Deluge has no folder {}", folder.display()))
-                    .with_hint("correct deluge.path_mappings, or make the folder there"),
-            );
         }
         let known = match self.try_call(method, params).await? {
             Ok(id) => {
@@ -530,8 +535,8 @@ impl DownloadClient for Deluge {
         client_download_id::all_of(fetched)
     }
 
-    fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
-        self.paths().theirs(folder).map(|_| ())
+    fn takes_folder<'a>(&'a self, folder: &'a Path) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.has_folder(folder).boxed()
     }
 
     fn downloads<'a>(

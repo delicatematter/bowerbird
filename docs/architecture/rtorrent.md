@@ -19,7 +19,7 @@ This doc records how Bowerbird works with rTorrent, and what rTorrent really ans
 **Because:** rTorrent has no v2. A magnet with only a v2 hash makes 0.9.8 crash.
 
 ### The download folder must be there
-**Chose:** with no folder there, nothing is added and the Release waits.
+**Chose:** with no folder there, only the Titles of that Media path wait, and the client's Warning names the folder.
 **Because:** rTorrent makes a torrent's own folder and none above it. 0.9.8 then stops the torrent and gives no reason, so it reads as paused.
 
 ## Removing a torrent

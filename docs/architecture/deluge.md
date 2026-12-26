@@ -32,7 +32,7 @@ This doc records how Bowerbird works with Deluge, and what Deluge really answers
 **Because:** Deluge would move the files out of the Media path's download folder, where a Move or hardlink may not reach.
 
 ### An add waits while Deluge has no such folder
-**Chose:** when the download folder exists for Bowerbird, the add asks `core.get_free_space` for it first. -1 means that Deluge has no such folder: nothing is added, and the client's Warning says so.
+**Chose:** when the download folder exists for Bowerbird, Bowerbird asks `core.get_free_space` for it before each add. -1 means that Deluge has no such folder. Only the Titles of that Media path wait, and the client's Warning names the folder.
 **Because:** Deluge takes the torrent and stays at `Downloading` 0% with the message `OK`. This is what a missing path mapping looks like. A folder missing on both sides is Deluge's to make.
 **Revisit if:** Deluge reports the fault itself.
 

@@ -734,8 +734,8 @@ impl DownloadClient for Qbittorrent {
         client_download_id::all_of(fetched)
     }
 
-    fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
-        self.paths().theirs(folder).map(|_| ())
+    fn takes_folder<'a>(&'a self, folder: &'a Path) -> BoxFuture<'a, Result<(), OperationError>> {
+        async move { self.paths().theirs(folder).map(|_| ()) }.boxed()
     }
 
     fn downloads<'a>(

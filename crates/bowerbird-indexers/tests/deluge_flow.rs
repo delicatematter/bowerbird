@@ -363,17 +363,14 @@ async fn what_deluge_must_not_get_is_never_sent() {
 /// A folder that is here and not there is another folder: Deluge would download nothing and say
 /// nothing. One missing on both sides it makes itself.
 #[tokio::test]
-async fn an_add_waits_while_deluge_has_no_such_folder() {
+async fn deluge_takes_no_folder_it_does_not_have() {
     let (fake, client, here) = start().await;
-    let added = async |folder: &Path| client.add(&release(), link(), folder).await;
-    let error = added(here.path()).await.unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
-    let adds = called(&fake, "core.add_torrent_file");
-    assert!(adds.is_empty(), "{adds:?}");
-    added(&here.path().join("missing")).await.unwrap();
-    fake.lock().unwrap().torrents.clear();
+    let error = client.takes_folder(here.path()).await.unwrap_err();
+    assert_eq!(ClientState::of(&error), ClientState::Error, "{error:?}");
+    let missing = here.path().join("missing");
+    client.takes_folder(&missing).await.unwrap();
     fake.lock().unwrap().folders.push("/made".into());
-    added(here.path()).await.unwrap();
+    client.takes_folder(here.path()).await.unwrap();
 }
 
 /// Only a file or magnet it cannot read is the Release's fault; any other refusal waits.

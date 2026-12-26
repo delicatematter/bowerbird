@@ -222,18 +222,34 @@ impl RTorrent {
         )
     }
 
+    fn folder_there(&self, folder: &Path) -> Result<String, OperationError> {
+        let theirs = self.paths().theirs(folder)?;
+        theirs.to_str().map(str::to_owned).ok_or_else(|| {
+            trouble(format!(
+                "rTorrent takes no folder named {}",
+                theirs.display()
+            ))
+        })
+    }
+
+    /// It makes the torrent's own folder and none above it, and an older one stops without a word
+    /// where one is missing.
+    async fn has_folder(&self, folder: &Path) -> Result<(), OperationError> {
+        self.folder_there(folder)?;
+        let here = folder.to_owned();
+        if !blocking(move || here.is_dir()).await? {
+            return Err(trouble(format!("no folder there: {}", folder.display()))
+                .with_hint("make it, or correct the Media path's download_folder"));
+        }
+        Ok(())
+    }
+
     async fn add_fetched(
         &self,
         fetched: FetchedLink,
         folder: &Path,
     ) -> Result<ClientDownloadId, OperationError> {
-        let theirs = self.paths().theirs(folder)?;
-        let theirs = (theirs.to_str()).ok_or_else(|| {
-            trouble(format!(
-                "rTorrent takes no folder named {}",
-                theirs.display()
-            ))
-        })?;
+        let theirs = self.folder_there(folder)?;
         let refused = |message| OperationError::new(ErrorKind::InvalidInput, message);
         // rTorrent would read a text that is no magnet as a URL or a file of its own.
         let (method, link, id, unreadable) = match &fetched {
@@ -267,16 +283,9 @@ impl RTorrent {
             Some(_) => return Err(self.not_ours("rTorrent already has the torrent")),
             None => {}
         }
-        // It makes the torrent's own folder and none above it, and an older one stops without a
-        // word where one is missing.
-        let here = folder.to_owned();
-        if !blocking(move || here.is_dir()).await? {
-            return Err(trouble(format!("no folder there: {}", folder.display()))
-                .with_hint("make it, or correct the Media path's download_folder"));
-        }
         let (label, folder) = (
             quoted("d.custom1.set", &self.settings.category),
-            quoted("d.directory.set", theirs),
+            quoted("d.directory.set", &theirs),
         );
         // The first names a torrent the add is for: none.
         let params = [
@@ -414,8 +423,8 @@ impl DownloadClient for RTorrent {
         client_download_id::all_of(fetched)
     }
 
-    fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
-        self.paths().theirs(folder).map(|_| ())
+    fn takes_folder<'a>(&'a self, folder: &'a Path) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.has_folder(folder).boxed()
     }
 
     fn downloads<'a>(

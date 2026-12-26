@@ -92,6 +92,10 @@ impl DownloadClient for Client {
         self.0.ids_of(release, fetched)
     }
 
+    fn takes_folder<'a>(&'a self, folder: &'a Path) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.0.takes_folder(folder)
+    }
+
     fn add<'a>(
         &'a self,
         release: &'a Release,

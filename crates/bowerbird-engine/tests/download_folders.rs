@@ -10,7 +10,10 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::LibraryId;
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleFacts, TitleMetadata};
-use bowerbird_core::{ExternalIds, Kind, Library, Mode, PartState, Tag, TagOrigin, WarningKind};
+use bowerbird_core::{
+    ErrorKind, ExternalIds, Kind, Library, Mode, OperationError, PartState, Tag, TagOrigin,
+    WarningKind,
+};
 use bowerbird_library::LibraryConfig;
 use common::{Answering, Rig, World, hd, now, release_from};
 use futures::FutureExt as _;
@@ -250,6 +253,26 @@ async fn a_title_with_no_folder_to_download_into_waits_and_the_others_go_on() {
         let open = rig.open_warnings(WarningKind::ClientUnavailable).await;
         assert_eq!(open.len(), 0, "{case}");
     }
+}
+
+/// A client that does not answer about a folder is down: no other Job of the round asks it.
+#[tokio::test]
+async fn a_client_down_is_asked_about_one_folder_only() {
+    let rig = rig();
+    for (name, year) in &FILMS[..2] {
+        let (want, _) = rig
+            .matched_film(name, *year, "hd", PartState::Missing, None)
+            .await;
+        rig.engine.search(want.id.clone()).await.unwrap();
+    }
+    let down = OperationError::new(ErrorKind::Unavailable, "no answer");
+    rig.client.set_down(Some(down));
+    rig.engine.tick().await.unwrap();
+    assert_eq!(rig.client.folders_asked(), 1);
+    rig.client.set_down(None);
+    rig.engine.tick().await.unwrap();
+    rig.engine.tick().await.unwrap();
+    assert_eq!(rig.client.added_to(), vec![rig.path("on-films"); 2]);
 }
 
 /// The folder check of one says whether it is seen here and what it overlaps.
