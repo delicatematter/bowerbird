@@ -2,6 +2,7 @@
 // node --test runs this file, and node needs the extension on a runtime import.
 import { same } from "./draft.ts";
 import { hasTag } from "./placement-rules.ts";
+import { ruleChanges } from "./rule-changes.ts";
 import { countOf, typedName } from "./words.ts";
 
 export type TagCondition = { fact: string; test: string; values: string[] };
@@ -188,19 +189,13 @@ export function trimmed(rule: TagRule): TagRule {
 /** `trimmed` drops what the server fills in, so a rule it answered with equals one made here. */
 const alike = (a: TagRule, b: TagRule) => same(trimmed(a), trimmed(b));
 
-/** Which of `rules` are new, edited or moved since `from`. */
-export function changedRules(rules: TagRule[], from: TagRule[]): boolean[] {
-  const kept = from.filter((old) => rules.some((rule) => alike(rule, old)));
-  let place = 0;
-  return rules.map((rule) => (from.some((old) => alike(old, rule)) ? !alike(kept[place++], rule) : true));
-}
+/** Which of `rules` are new, edited or moved since `from`: one is known by its name, or by all but its name. */
+export const changedRules = (rules: TagRule[], from: TagRule[]) =>
+  ruleChanges(rules, from, [alike, (a, b) => a.name === b.name, (a, b) => alike({ ...a, name: "" }, { ...b, name: "" })]);
 
 /** How many of a set's rows an edit marks: its name, its switch, each changed rule and each deleted one. */
 export function setChanges(set: TagRuleSet, from: TagRuleSet): number {
-  const [now, before] = [set.rules ?? [], from.rules ?? []];
-  const edited = changedRules(now, before).filter(Boolean).length;
-  const gone = Math.max(0, before.length - now.length);
-  return Number(set.name !== from.name) + Number(isOn(set) !== isOn(from)) + edited + gone;
+  return Number(set.name !== from.name) + Number(isOn(set) !== isOn(from)) + changedRules(set.rules ?? [], from.rules ?? []).count;
 }
 
 /** A set that adds a Tag no Title has where `rule` holds: the Titles its plan gives it to are those the rule matches. */

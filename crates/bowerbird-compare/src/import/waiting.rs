@@ -43,7 +43,7 @@ pub(crate) struct KeptSource {
 }
 
 impl Waiting {
-    /// What was read, as `import_check` counts it.
+    /// What was read, as `import_check` counts it, without the names: `import_found` alone keeps those.
     pub fn found(&self) -> ImportFound {
         let mut found = ImportFound::default();
         for (read, kept) in self.reads.iter().zip(&self.kept.sources) {

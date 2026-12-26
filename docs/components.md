@@ -55,6 +55,7 @@ Paths are under `ui/src/`.
 | Setting line | One setting of a Title's page, its buttons at the end of the line; `changed` marks an edit, `error` a refusal under it | `SettingLine` from `setting-line.tsx` | `--line-faint` `--pending` `--error` |
 | Plain row | A read-only fact in a group that is no setting (Version, Install ID, MCP) | `PlainRow` from `fields.tsx` | `--key-col` |
 | Error under a field | A refusal tied to one key; drawn, it turns off its form's Save (`FormHold`). `useRefusal` says when to draw one the page knows | `FieldError` from `fields.tsx`; `FormHold`, `useRefusal`, `SubmitButton` from `form-hold.tsx` | `--error` |
+| Example under a field | What a typed value gives, such as a file's name from its format; a refusal takes its place | `example` of `Access` in `fields.tsx` | `--faint` |
 | Required mark | A key that must be given | `RequiredMark` from `fields.tsx` | `--ink` |
 
 ## Choices and values
@@ -117,6 +118,7 @@ Paths are under `ui/src/`.
 | Toolbar | Search box, sort, `Filters` | `FilterBar`, `Choice`, `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |
 | Open and close list | A list with a chevron that opens over the page, eight rows then scroll | `TaskBar` from `task-bar.tsx`; `Tasks` is every Task, a tab of Activity | `--chevron` `--row-height` `--line-strong` `--shadow-dialog` `--layer-popover` |
 | What an action will do | Groups, the hardest to undo first, so a delete leads; each is a table head with its figures, opening to its lines as table rows; plain rows for totals; a line that will not be done says why | `ActionList` from `action-list.tsx` | as Table |
+| Changed cell | A column of an edited row: what it held struck out, then what it holds ([rule 78](design-language.md#lists-and-tables)) | `Changed` from `changed.tsx`; `ruleChanges` from `rule-changes.ts` says which rows of an ordered list changed, and how | `--pending` |
 
 ## Titles and names
 
@@ -139,6 +141,7 @@ Paths are under `ui/src/`.
 | Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` | as above |
 | Preview | What a save would change, estimated, asked before it is saved. Only the Tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
 | Start searches switch | Whether a change of many Titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` | `Checkbox` tokens, `--dim` |
+| Rule conditions | What a rule tests, edited: All conditions or Any condition, then a fact, a test and values each; `only` holds it to one fact | `Conditions`, `Part` from `tag-rule-dialog.tsx` | `.rule-condition` |
 | Tag rule dialog | One Tag rule: its name, conditions, Tag changes and the Titles it matches | `TagRuleDialog` from `tag-rule-dialog.tsx` | `Dialog` tokens, `.tag` |
 | Tag Preview | Which Titles a save of Tag rules changes, for all Titles or new ones only, with a switch that moves files. `TagLine` is one Title's Tags as they change ([rule 78](design-language.md#lists-and-tables)) | `useTagPreview`, `saveOf`, `TagLine` from `tag-preview.tsx` | `Dialog` tokens, `--pending` `--selected` |
 | Why these Tags | What gave or removed each of a Title's Tags | `WhyTags` from `title-tags-why.tsx` | `Dialog` tokens |

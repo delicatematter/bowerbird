@@ -45,10 +45,15 @@ test("a new set's id is taken by no other, nor by the add page or the built-in s
 
 test("an edit marks the rules it adds, changes or moves, and counts those it deletes", () => {
   const [a, b, c] = [rule("a"), rule("b"), rule("c")];
-  assert.deepEqual(changedRules([a, b, c], [a, b, c]), [false, false, false]);
-  assert.deepEqual(changedRules([b, a, c], [a, b, c]), [true, true, false], "moved");
-  assert.deepEqual(changedRules([a, c], [a, b, c]), [false, false], "one deleted above moves none");
-  assert.deepEqual(changedRules([{ ...a, match: "all", remove: [] }], [a]), [false], "what the server fills in is no change");
+  const marked = (now: TagRule[], was: TagRule[]) => changedRules(now, was).rows.map(({ changed }) => changed);
+  assert.deepEqual(marked([a, b, c], [a, b, c]), [false, false, false]);
+  assert.deepEqual(marked([b, a, c], [a, b, c]), [true, true, false], "moved");
+  assert.deepEqual(marked([a, c], [a, b, c]), [false, false], "one deleted above moves none");
+  assert.deepEqual(marked([{ ...a, match: "all", remove: [] }], [a]), [false], "what the server fills in is no change");
+  const renamed = { ...b, name: "ours" };
+  const [first, second] = changedRules([renamed, a], [a, b]).rows;
+  assert.deepEqual(first, { was: b, order: 2, changed: true }, "renamed and moved");
+  assert.deepEqual(second, { was: a, order: 1, changed: true }, "moved alone");
   const from = { name: "Mine", enabled: true, rules: [a, b, c] };
   assert.equal(setChanges(from, from), 0);
   assert.equal(setChanges({ ...from, name: "Ours", enabled: false, rules: [a, { ...b, add: ["x"] }] }, from), 4);
@@ -146,4 +151,8 @@ test("setup brings in the ticked rules, never one left out, and keeps what a per
   assert.equal(ruleTicked(NO_ARR, held, "radarr", found.radarr.tag_rules[1]), false, "left out before stays out");
   const [again] = ruleSetsSave({ rules: { radarr: { a: false, b: true } } }, found, held);
   assert.deepEqual((again.item as { rules: TagRule[] }).rules, [rule("own"), rule("b")]);
+
+  const none = { rules: { radarr: { a: false, b: false } } };
+  assert.deepEqual(ruleSetsSave(none, found, [], found), []);
+  assert.deepEqual(ruleSetsSave(NO_ARR, found, [], found), [], "all left out before stay out after a reload");
 });

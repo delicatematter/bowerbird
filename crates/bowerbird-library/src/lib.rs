@@ -21,7 +21,9 @@ pub mod media_file;
 pub mod media_path_choice;
 pub mod media_path_storage;
 mod moved;
+pub mod name_format;
 pub mod naming;
+mod naming_settings;
 pub mod old_library;
 pub mod onboarding;
 mod operations;
@@ -52,6 +54,7 @@ pub use media_path_choice::{
     MediaPathChoice, MediaPathReason, TitleMediaPaths, library_on_save, unreadable,
     validate_library,
 };
+pub use naming_settings::NamingSettings;
 pub use operations::{
     TitleExplainPlacementInput, TitleExplainPlacementOutput, TitleListTagsInput,
     TitleListTagsOutput, register,

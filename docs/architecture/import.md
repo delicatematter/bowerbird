@@ -172,3 +172,28 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Over:** the show's status from Bowerbird's own metadata.
 **Because:** an Import comes before Bowerbird looks the show up, so a new Title has no status yet. Once matched, Bowerbird's status alone decides whether a Want is Closed.
 **Revisit if:** the two disagree on a real show, such as one Sonarr reads ended that came back.
+
+## Names
+
+### Their names are offered as formats, and a person saves them
+**Chose:** `import_check` reads `/api/v3/config/naming` and lists each name with the format it becomes under `naming` (`source_name.rs`), or a fixed reason. Setup saves the ticked ones through `settings_save`. A part with no value here is left out of the format and listed.
+
+| Theirs | Here |
+|---|---|
+| Title, clean title, title with its article last, title without year | `{title}` |
+| Title with its year | `{title} ({year})` |
+| Release year, year | `{year}` |
+| Full quality | `{quality} {revision}` |
+| Quality title; proper | `{quality}`; `{revision}` |
+| Dynamic range | `{hdr}` |
+| Video codec, audio codec, both | `{codec}`, `{audio}`, `{codec} {audio}` |
+| Edition, release group | `{edition}`, `{group}` |
+| Season with two digits, with one | `{season}`, `{season_short}` |
+| Episode, absolute number, air date, episode title | `{episode}`, `{absolute}`, `{air_date}`, `{episode_name}` |
+| An id or edition in a media server's form | `{id}`, `{plex_id}`, `{plex_edition}` |
+
+The daily and anime formats go into the `naming.rules` rule for that Tag, or a new first rule where it is gone. An id of another service (`{imdb-…}`) becomes ours and is listed in `other_ids`. What no setting changes here, a colon, another forbidden character and the numbers of several episodes, is listed with what Bowerbird writes (`fixed`) where the source writes it otherwise. The names are kept in `import_found` alone, never beside the items an import waits with.
+
+**Over:** the import saving them itself; keeping their syntax as ours.
+**Because:** an import that runs again would undo what a person set. Two syntaxes would need two checks.
+**Revisit if:** many formats come over with the same part missing.

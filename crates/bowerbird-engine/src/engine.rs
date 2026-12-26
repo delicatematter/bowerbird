@@ -8597,6 +8597,7 @@ impl Engine {
         let mut events = Vec::new();
         let mut waiting_pieces: Vec<WaitingPiece> = Vec::new();
         let mut went = false;
+        let naming = self.inner.library_config.naming();
         for (path, parts, parsed, unchecked_why, (header, tracks), judged_bytes, piece) in verified
         {
             let existing = {
@@ -8617,10 +8618,15 @@ impl Engine {
                 existing => existing,
             };
             let placed_path = match path.extension().and_then(|e| e.to_str()) {
-                Some(extension) => {
-                    naming::placed_path(title, &parts, &parsed, extension, existing.as_ref())
-                        .map_err(|error| error.to_string())
-                }
+                Some(extension) => naming::placed_path(
+                    &naming,
+                    title,
+                    &parts,
+                    &parsed,
+                    extension,
+                    existing.as_ref(),
+                )
+                .map_err(|error| error.to_string()),
                 None => Err(format!("{} has no extension", path.display())),
             };
             let placed_path = match (placed_path, piece) {

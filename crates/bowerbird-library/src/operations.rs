@@ -150,7 +150,8 @@ impl Operation for TitleExplainPlacement {
             .await?;
         let library = self.library_config.library().ok_or_else(no_library)?;
         let choice = crate::media_path_choice::choose(&library, &title, &placed);
-        let by_rules = crate::media_path_choice::by_rules(&library, &title);
+        let by_rules =
+            crate::media_path_choice::by_rules(&library, &self.library_config.naming(), &title);
         Ok(TitleExplainPlacementOutput {
             title,
             choice,

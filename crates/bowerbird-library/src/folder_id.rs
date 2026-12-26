@@ -61,22 +61,35 @@ fn parse(kind: &str, value: &str) -> Option<ExternalIds> {
     })
 }
 
-/// ` [tmdbid-1]` for a film, ` [tvdbid-1]` for a show, for a Title that is not its
-/// source's first among those sharing its name and year. A show with no TVDB id takes its
-/// TMDB id, and either Kind its IMDb id when it has nothing else.
+/// ` [tmdbid-1]` for a Title that is not its source's first among those sharing its name and
+/// year.
 pub fn suffix(title: &Title) -> Option<String> {
     if title.namesakes.is_none_or(|namesakes| namesakes.is_first()) {
         return None;
     }
+    Some(format!(" {}", tag(title)?))
+}
+
+/// `[tmdbid-1]`.
+pub(crate) fn tag(title: &Title) -> Option<String> {
+    let (service, id) = own(title)?;
+    Some(format!("[{service}id-{id}]"))
+}
+
+/// `{tmdb-1}`.
+pub(crate) fn plex_tag(title: &Title) -> Option<String> {
+    let (service, id) = own(title)?;
+    Some(format!("{{{service}-{id}}}"))
+}
+
+/// A film's TMDB id and a show's TVDB id. A show with no TVDB id takes its TMDB id, and either
+/// Kind its IMDb id when it has nothing else.
+fn own(title: &Title) -> Option<(&'static str, String)> {
     let ids = &title.ids;
-    let tvdb = ids
-        .tvdb_id
-        .filter(|_| title.kind.is_show())
-        .map(|id| format!("tvdbid-{id}"));
-    let id = tvdb
-        .or(ids.tmdb_id.map(|id| format!("tmdbid-{id}")))
-        .or(ids.imdb_id.as_ref().map(|id| format!("imdbid-{id}")))?;
-    Some(format!(" [{id}]"))
+    let tvdb = ids.tvdb_id.filter(|_| title.kind.is_show());
+    tvdb.map(|id| ("tvdb", id.to_string()))
+        .or(ids.tmdb_id.map(|id| ("tmdb", id.to_string())))
+        .or(ids.imdb_id.clone().map(|id| ("imdb", id)))
 }
 
 #[cfg(test)]

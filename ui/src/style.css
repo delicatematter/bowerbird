@@ -298,6 +298,7 @@ h3,
 .task-bar,
 .section-title select,
 .field-error,
+.field-example,
 .download,
 .download-words,
 .card-meta,
@@ -429,6 +430,12 @@ td > input:is(.text-long, [type="password"]),
 
 .tone-bad {
   color: var(--bad);
+}
+
+/* Changed (changed.tsx): its quiet words, kinds and Tags are marked too. */
+.changed-cell,
+.changed-cell :is(.tone-info, .kind, .kind-mark, .tag) {
+  color: var(--pending);
 }
 
 /* ---- Controls */
@@ -1522,6 +1529,20 @@ tr.current .kind-mark {
   flex-basis: 100%;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+/* What a value gives, where a refusal would stand. */
+.field-example {
+  color: var(--faint);
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* Whole on one line where it fits. */
+.name-run {
+  display: inline-block;
+  max-width: 100%;
 }
 
 /* A refusal in a table cell adds no width, so no column moves when it shows. */
@@ -4772,14 +4793,14 @@ select {
   flex: none;
 }
 
-/* A refusal under the input makes the row taller: the key stays level with the input. */
+/* A refusal or an example under the input makes the row taller: the key stays level with the input. */
 .field.invalid,
-.field:has(> .field-value > .field-error) {
+.field:has(> .field-value > :is(.field-error, .field-example)) {
   align-items: start;
 }
 
 .field.invalid .field-key,
-.field:has(> .field-value > .field-error) .field-key {
+.field:has(> .field-value > :is(.field-error, .field-example)) .field-key {
   padding-top: var(--space-5);
 }
 
@@ -9056,6 +9077,10 @@ button.bin-button:active {
   grid-template-columns: var(--text-box) minmax(0, 1fr) auto;
 }
 
+.rule-condition.rule-one-fact {
+  grid-template-columns: auto var(--text-box) minmax(0, 1fr) auto;
+}
+
 .rule-chips {
   align-items: center;
 }
@@ -9174,6 +9199,7 @@ button.bin-button:active {
 @media (max-width: 45rem) {
   .rule-part,
   .rule-condition,
+  .rule-condition.rule-one-fact,
   .rule-condition.rule-change {
     grid-template-columns: minmax(0, 1fr);
   }

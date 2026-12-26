@@ -20,6 +20,7 @@ import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
 import { afterPress } from "./press";
 import { refusalsIn, type Refusal } from "./refusals";
 import { SaveCancel, useSaving, type Before, type Saving, type Submit } from "./save-cancel";
+import { NAME_RULES, nameChanges, type NameRule } from "./naming";
 import { at, withAt } from "./tree";
 import { refusalLine } from "./tuner";
 import { defaultOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, storedOf, unitOf, wordAfter, unitWords, type Unit } from "./units";
@@ -183,7 +184,9 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, kee
   const unplaced = useRef<OperationError>(undefined);
   const [done, setDone] = useState(0);
   const [written, setWritten] = useState<Written[]>([]);
-  const settingsChanges = settingChanges(settings, secrets) + Object.values(items).reduce((n, entry) => n + itemChanges(entry), 0);
+  const names = settings[NAME_RULES] as NameRule[] | undefined;
+  const listed = names && { [NAME_RULES]: nameChanges(names, (read[NAME_RULES] ?? []) as NameRule[]).count };
+  const settingsChanges = settingChanges(settings, secrets, listed) + Object.values(items).reduce((n, entry) => n + itemChanges(entry), 0);
   const changes = settingsChanges + Object.keys(schedules).length + Object.keys(own).length + (edits?.changes ?? 0);
 
   const untouched = suggested !== undefined && same(settings, suggested) && changes === settingChanges(suggested, {});
@@ -473,6 +476,8 @@ export type Access = {
   /** A page's own input for a Field, such as a Profile's Levels as bars; undefined draws the shape's. */
   input?: (props: InputProps) => ReactNode;
   disabled?: boolean;
+  /** What a value gives, under its field while nothing refuses it. */
+  example?: (field: Field, value: unknown) => ReactNode;
   /** Rows drawn after a group's keys, such as a value the keys give rise to. */
   rows?: (field: Field) => ReactNode;
   /** The ids a `media_path` Field picks from: the Library item's Media paths, as edited. */
@@ -580,7 +585,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         {!check && simple(field) && !field.pinned && (!field.required || field.default != null) && (
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
-        {error && <FieldError>{error}</FieldError>}
+        {error ? <FieldError>{error}</FieldError> : access.example?.(field, value)}
       </div>
     </div>
   );

@@ -35,7 +35,6 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
   });
   const edit = (change: Partial<TagRule>) => setEdited((now) => ({ ...now, ...change }));
   const conditions = edited.conditions ?? [];
-  const setCondition = (at: number, next: TagCondition) => edit({ conditions: conditions.map((one, index) => (index === at ? next : one)) });
   const nameTaken = taken.includes(edited.name.trim());
   const [nameRefused, leaveName] = useRefusal(edited.name.trim() === "" ? REQUIRED : nameTaken ? NAME_TAKEN : undefined, edited.name);
   const whole = isWhole(edited);
@@ -66,34 +65,7 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
         {nameRefused && <FieldError>{nameRefused}</FieldError>}
       </Part>
       <Part word="If">
-        <Segmented label="How conditions combine" radio>
-          <Segment on={edited.match !== "any"} onClick={() => edit({ match: "all" })}>
-            All of
-          </Segment>
-          <Segment on={edited.match === "any"} onClick={() => edit({ match: "any" })}>
-            Any of
-          </Segment>
-        </Segmented>
-        {conditions.map((condition, at) => (
-          <div className="rule-condition" key={at}>
-            <SampleMenu label="Fact" empty="Pick a fact" value={condition.fact} choices={FACT_CHOICES} onPick={(fact) => setCondition(at, withFact(condition, fact))} />
-            <select aria-label="Test" value={condition.test} disabled={!condition.fact} onChange={(event) => setCondition(at, withTest(condition, event.target.value))}>
-              {testsOf(condition.fact).map((test) => (
-                <option key={test} value={test}>
-                  {testWord(test)}
-                </option>
-              ))}
-            </select>
-            <Values condition={condition} onChange={(values) => setCondition(at, { ...condition, values })} />
-            <BinButton remove word="Remove" what={`condition ${factInfo(condition.fact)?.word ?? at + 1}`} onDelete={() => edit({ conditions: conditions.filter((_, index) => index !== at) })} />
-            {refusedAt(`rules.0.conditions.${at}`).map((error) => (
-              <FieldError key={error.field}>{error.message}</FieldError>
-            ))}
-          </div>
-        ))}
-        <ButtonSecondary label="Add condition" onClick={() => edit({ conditions: [...conditions, { fact: "", test: "is", values: [] }] })}>
-          Add
-        </ButtonSecondary>
+        <Conditions match={edited.match} conditions={conditions} onChange={edit} refusedAt={(at) => refusedAt(`rules.0.conditions.${at}`)} />
       </Part>
       <Part word="Then">
         {shown.map((change) => (
@@ -122,8 +94,8 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
             {change === "remove" && addedAndRemoved(edited).map((tag) => <FieldError key={tag}>{`This rule also adds ${tag}`}</FieldError>)}
           </div>
         ))}
-        <ButtonSecondary label="Add Tag change" disabled={left.length === 0} onClick={() => setShown([...shown, left[0]])}>
-          Add
+        <ButtonSecondary disabled={left.length === 0} onClick={() => setShown([...shown, left[0]])}>
+          Add Tag change
         </ButtonSecondary>
         {unplaced.map((error) => (
           <FieldError key={error.field}>{error.message}</FieldError>
@@ -138,7 +110,45 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
   );
 }
 
-const Part = ({ word, children }: { word: string; children: ReactNode }) => (
+/** What a rule tests, edited, in every rule's dialog. `only`: the one fact this rule can test, so it is not asked for and one condition stays. */
+export function Conditions(props: { match?: TagRule["match"]; conditions: TagCondition[]; only?: string; onChange: (change: Pick<TagRule, "match" | "conditions">) => void; refusedAt: (at: number) => Pick<SaveFieldError, "field" | "message">[] }) {
+  const { match, conditions, only, onChange } = props;
+  const set = (at: number, next: TagCondition) => onChange({ conditions: conditions.map((one, index) => (index === at ? next : one)) });
+  return (
+    <>
+      <Segmented label="How conditions combine" radio>
+        <Segment on={match !== "any"} onClick={() => onChange({ match: "all" })}>
+          All conditions
+        </Segment>
+        <Segment on={match === "any"} onClick={() => onChange({ match: "any" })}>
+          Any condition
+        </Segment>
+      </Segmented>
+      {conditions.map((condition, at) => (
+        <div className={only ? "rule-condition rule-one-fact" : "rule-condition"} key={at}>
+          {only ? <span>{factInfo(only)?.word}</span> : <SampleMenu label="Fact" empty="Pick a fact" value={condition.fact} choices={FACT_CHOICES} onPick={(fact) => set(at, withFact(condition, fact))} />}
+          <select aria-label="Test" value={condition.test} disabled={!condition.fact} onChange={(event) => set(at, withTest(condition, event.target.value))}>
+            {testsOf(condition.fact).map((test) => (
+              <option key={test} value={test}>
+                {testWord(test)}
+              </option>
+            ))}
+          </select>
+          <Values condition={condition} onChange={(values) => set(at, { ...condition, values })} />
+          {(!only || conditions.length > 1) && <BinButton remove word="Remove" what={`condition ${factInfo(condition.fact)?.word ?? at + 1}`} onDelete={() => onChange({ conditions: conditions.filter((_, index) => index !== at) })} />}
+          {props.refusedAt(at).map((error) => (
+            <FieldError key={error.field}>{error.message}</FieldError>
+          ))}
+        </div>
+      ))}
+      <ButtonSecondary onClick={() => onChange({ conditions: [...conditions, { fact: only ?? "", test: "is", values: [] }] })}>
+        Add condition
+      </ButtonSecondary>
+    </>
+  );
+}
+
+export const Part = ({ word, children }: { word: string; children: ReactNode }) => (
   <div className="rule-part">
     <span className="rule-word type-name">{word}</span>
     <div className="rule-body">{children}</div>
@@ -190,7 +200,7 @@ function useMatches(rule: TagRule, whole: boolean): Matched {
 function Values({ condition, onChange }: { condition: TagCondition; onChange: (values: string[]) => void }) {
   const { fact, test, values } = condition;
   const info = factInfo(fact);
-  if (info?.words) return <WordChips values={values} words={Object.fromEntries(info.words.map((word) => [word, valueWord(fact, word)]))} add="Add value" or onChange={onChange} />;
+  if (info?.words) return <WordChips values={values} words={Object.fromEntries(info.words.map((word) => [word, valueWord(fact, word)]))} add={`Add ${info.word}`} or onChange={onChange} />;
   const one = takesOne(test);
   return <ValueChips fact={fact} values={values} full={one && values.length > 0} onChange={onChange} />;
 }
@@ -254,7 +264,9 @@ function WordChips({ values, words, add, or, onChange }: { values: string[]; wor
 function ValueChips({ fact, values, full, onChange }: { fact: string; values: string[]; full: boolean; onChange: (values: string[]) => void }) {
   const [typed, setTyped] = useState("");
   const list = useId();
-  const number = factInfo(fact)?.holds === "number";
+  const info = factInfo(fact);
+  const number = info?.holds === "number";
+  const label = `Add ${info?.word ?? "value"}`;
   const mediaPaths = useMediaPaths();
   const known = offered(fact, mediaPaths.status === "ready" ? mediaPaths.value.tags : []);
   const add = () => {
@@ -268,8 +280,8 @@ function ValueChips({ fact, values, full, onChange }: { fact: string; values: st
         <div className="toolbar">
           <input
             type="text"
-            aria-label="Add value"
-            placeholder={number ? "Add" : "Add value"}
+            aria-label={label}
+            placeholder={number ? "Add" : label}
             inputMode={number ? "decimal" : undefined}
             list={known.length > 0 ? list : undefined}
             value={typed}

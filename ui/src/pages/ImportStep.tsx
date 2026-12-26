@@ -12,6 +12,7 @@ import { Help } from "../help";
 import { restarted, type LiveMessage } from "../live";
 import { enterStays } from "../modal";
 import { inShadow } from "../nav";
+import { canTickName, namesSave, nameTicked, sourceExample, usedInstead } from "../naming";
 import { importDone, importGiven, importShare, modeAfterImport, readUntil } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { Progress } from "../progress";
@@ -23,8 +24,8 @@ import { arrInput, connected, connectionLacks, foundWith, goesOnInput, isAsked, 
 import { RuleIf, RuleThen } from "../tag-rule-words";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
-import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound, SourceTagRule } from "../types";
-import { IMPORTED_LABEL, REQUIRED, RULE_LEFT_OUT } from "../words";
+import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound, SourceName, SourceTagRule } from "../types";
+import { IMPORTED_LABEL, NAME_LEFT_OUT, REQUIRED, RULE_LEFT_OUT, SOURCE_NAME } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { useRuleSets } from "./TagRules";
@@ -115,10 +116,68 @@ function TheirRules(props: { app: string; found: SourceFound; ticked: (rule: Sou
               <RuleThen rule={one.rule} adds />
             </td>
             <td data-label="Import">
-              <Checkbox type="inside-table-row" on={props.ticked(one)} disabled={!!one.left_out} label={`Import ${one.rule.name} of ${props.app}`} onChange={(on) => props.onTick(one.rule.name, on)} />
+              {!one.left_out && <Checkbox type="inside-table-row" on={props.ticked(one)} label={`Import ${one.rule.name} of ${props.app}`} onChange={(on) => props.onTick(one.rule.name, on)} />}
             </td>
           </TableRow>
         ))}
+      </tbody>
+    </ColumnTable>
+  );
+}
+
+const NAME_COLUMNS: Columns = { name: "import-names", widths: ["132px", null, "35%", "72px"] };
+
+/** What stands in a name without a space around it; one inside brackets does not count. */
+const RUN = /((?:\{(?:[^{}]|\{[^{}]*\})*\}|\[[^[\]{}]*\]|[^\s{}])+)/;
+
+/** A name or its format, wrapped at its spaces and between two brackets. */
+const Name = ({ text }: { text: string }) =>
+  text.split(RUN).map((run, at) =>
+    at % 2 === 0
+      ? run
+      : run.split(/(?<=[}\]])(?=[{[])/).map((part, index) => (
+          <span key={`${at}.${index}`} className="name-run">
+            {part}
+          </span>
+        )),
+  );
+
+/** An app's names for folders and files, each with a tick and what it becomes here, or why it stays out. */
+function TheirNames(props: { app: string; names: SourceName[]; instead: (name: SourceName) => string; ticked: (name: SourceName) => boolean; can: (name: SourceName) => boolean; onTick: (name: string, on: boolean) => void }) {
+  return (
+    <ColumnTable columns={NAME_COLUMNS} className="stack">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>Name</th>
+          <th>In {props.app}</th>
+          <th>Here</th>
+          <th>Import</th>
+        </TableRow>
+      </thead>
+      <tbody>
+        {props.names.map((one) => {
+          const gives = sourceExample(one);
+          return (
+            <TableRow rowStyle={one.left_out ? "off" : "plain"} key={one.name}>
+              <td>{SOURCE_NAME[one.name]}</td>
+              <td data-label={`In ${props.app}`}>
+                <code>
+                  <Name text={one.theirs} />
+                </code>
+              </td>
+              <td data-label="Here">
+                {one.left_out ? <span className="tag type-small tone-bad">{NAME_LEFT_OUT[one.left_out]}</span> : <code><Name text={one.format ?? ""} /></code>}
+                {gives !== undefined && <span className="cell-note"><Name text={gives} /></span>}
+                {one.left_out && <span className="cell-note">Used instead: <Name text={props.instead(one)} /></span>}
+                {one.other_ids.length > 0 && <span className="cell-note">{one.name.startsWith("film") ? "TMDB" : "TheTVDB"} id in place of <code><Name text={one.other_ids.join(" ")} /></code></span>}
+                {one.without.length > 0 && <span className="cell-note">Left out: <code><Name text={one.without.join(" ")} /></code></span>}
+              </td>
+              <td data-label="Import">
+                {!one.left_out && <Checkbox type="inside-table-row" on={props.ticked(one)} disabled={!props.can(one)} label={`Import ${props.app}: ${SOURCE_NAME[one.name]}`} onChange={(on) => props.onTick(one.name, on)} />}
+              </td>
+            </TableRow>
+          );
+        })}
       </tbody>
     </ColumnTable>
   );
@@ -260,11 +319,12 @@ export function ImportStep(props: {
     const saved = await saveSettings(saving).catch(atFields(setRefused));
     if (saved.restarting) await restarted(saved.restart_in ?? 0);
   };
-  /** Before their Titles come in, so each takes its Tags from the rules at once. */
+  /** Before their Titles come in, so each takes its Tags from the rules at once, and its folder the names. */
   const keepRules = async () => {
     const shown = Object.fromEntries(ARR_SOURCES.map(({ source }) => [source, shownFound(arr, state.found, source)])) as ImportCheckOutput;
-    const config = ruleSetsSave(arr, shown, sets);
-    if (config.length > 0) await settle({ config, retag: true });
+    const config = ruleSetsSave(arr, shown, sets, state.found);
+    const names = settings.status === "ready" ? namesSave(arr, shown, settings.value, state.found) : {};
+    if (config.length > 0 || names.values || names.reset) await settle({ ...names, ...(config.length > 0 && { config, retag: true }) });
   };
   const apply = async (): Promise<boolean> => {
     // Kept from before: only a Profile picked or a rule ticked since is left to keep.
@@ -365,8 +425,18 @@ export function ImportStep(props: {
                 <TheirRules
                   app={name}
                   found={held}
-                  ticked={(rule) => ruleTicked(arr, sets, source, rule)}
+                  ticked={(rule) => ruleTicked(arr, sets, source, rule, state.found)}
                   onTick={(rule, on) => onArr({ ...arr, rules: { ...arr.rules, [source]: { ...arr.rules?.[source], [rule]: on } } })}
+                />
+              )}
+              {held && settings.status === "ready" && (held.names ?? []).length > 0 && (
+                <TheirNames
+                  app={name}
+                  names={held.names}
+                  instead={(one) => usedInstead(settings.value, one)}
+                  ticked={(one) => nameTicked(arr, settings.value, source, one, state.found)}
+                  can={(one) => canTickName(settings.value, one)}
+                  onTick={(one, on) => onArr({ ...arr, names: { ...arr.names, [source]: { ...arr.names?.[source], [one]: on } } })}
                 />
               )}
             </fieldset>

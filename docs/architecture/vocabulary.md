@@ -50,6 +50,7 @@ Text a person reads is in sentence case. A product noun keeps its capital wherev
 | Tag rule | `TagRule`, `TagCondition`, `RuleFact`, `TagFact`, `TagRuleRef`, `Ruled`, `tag_rule::evaluate` | `rules`, `conditions`, `fact`, `test`, `values`, `add_facts`, `given_by`, `taken_by` | Conditions on what the source says of a Title, and the Tags to add and remove when they hold. Not a Placement rule, and not a Rule. |
 | Tag rule set | `TagRuleSet`, `TagRuleSetId`, `tag::rule_sets`, `tag::retag` | `tag_rule_set`, `priority`, `retag`, `move_titles`, `tag_changes` | A Config item of Tag rules, run by priority. `built-in` is the one Bowerbird ships. |
 | Source Tag rule | `SourceTagRule`, `RuleLeftOut`, `source_tag_rule::rules` | `tag_rules`, `left_out` | A rule Radarr or Sonarr gives its tags by, as a Tag rule to bring in, or why it stays there. |
+| Source name | `SourceName`, `SourceNameKind`, `NameLeftOut`, `source_name::names` | `names`, `without`, `other_ids`, `fixed`, `left_out` | A name setting of Radarr or Sonarr, as a Name format to bring in, or why it stays there. |
 | Held Tags | `tag::hold`, `TitleRecord::tags_held` | | The Tags of a Title that rules saved for new Titles only leave as they are. |
 | Alias | `Title::aliases`, `TitleMetadata::aliases` | `aliases` | Another name a Title is known by, in Latin script. A Release under any of them is the Title's. |
 | Language name | `LanguageName`, `Title::language_names`, `TitleMetadata::language_names`, `Title::names_counted`, `Languages::counts_name` | `language_names` | An Alias or translation with the language its source gives it. `matching.refuse_names_in_other_languages` decides which of them count. |
@@ -383,7 +384,9 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Naming | `naming::placed_path` | `naming` (module) | Where a placed file goes under its Media path: `Title (Year)/Title (Year) [Quality][HDR]`, or for an episode `Title (Year)/Season 01/Title - S01E05 [Quality][HDR]`. A file with no HDR has no HDR bracket. |
+| Naming | `naming::placed_path`, `NamingSettings` | `naming` | Where a placed file goes under its Media path, by the formats a person sets. As shipped: `Title (Year)/Title (Year) [Quality][HDR]`, or for an episode `Title (Year)/Season 01/Title - S01E05 [Quality][HDR]`. A file with no HDR has no HDR bracket. |
+| Name format | `NameKind`, `NameValue`, `NameFault`, `name_format::written` | `film_folder`, `film_file`, `show_folder`, `season_folder`, `specials_folder`, `episode_file` | A folder's or file's name as text with values in braces: `{title} ({year})`. |
+| Name rule | `NameRule`, `NamingSettings::file_format` | `naming.rules` | The Name format for the files of the films or shows whose Tags match. The first that matches counts. |
 | Library path | `LibraryPath` | `path` | A path in the Library, relative to its Media path. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retiring`, `media_file::replace`, `media_file::replace_in_place`, `ReplacedFile` | `replaced_by`, `replaced`, `replaced_files` | A media file is live until an upgrade replaces it or a scan marks it gone. A replaced file's row stays until a new file of the same Part is recorded at its path. |
 | Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `refused` | A media file a scan found missing and could not find anywhere else. When every one is missing, the scan asks (`confirm_gone`). |

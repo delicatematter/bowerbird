@@ -3,8 +3,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
 import { ButtonPrimary, ButtonSecondary } from "../button";
+import { Changed } from "../changed";
 import { ColumnTable, type Columns } from "../columns";
 import { Empty, ErrorBox, ItemTrouble, Loading, announceChange, readBack, toOperationError, useLoad, type Loaded } from "../common";
+import { same } from "../draft";
 import { withAt } from "../tree";
 import { FieldEditor, FieldError, errorLookup, stopAt, useLeaveGuard, type Access } from "../fields";
 import { FormHold, useFormHold } from "../form-hold";
@@ -21,7 +23,7 @@ import { TableRow } from "../table-row";
 import { saveOf, useTagPreview, type TagSave } from "../tag-preview";
 import { TagRuleDialog } from "../tag-rule-dialog";
 import { RuleIf, RuleTags, RuleThen } from "../tag-rule-words";
-import { BUILT_IN, changedRules, factsAdded, filled, inOrder, isOn, lastPriority, movedSets, newSetId, setChanges, setFile, setFrom, TAG_FACTS, TAG_RULE_SET, tagsAdded, type SetOf, type TagRule, type TagRuleSet } from "../tag-rules";
+import { BUILT_IN, changedRules, factsAdded, filled, inOrder, isOn, lastPriority, movedSets, newSetId, setChanges, setFile, setFrom, TAG_FACTS, TAG_RULE_SET, tagsAdded, trimmed, type SetOf, type TagRule, type TagRuleSet } from "../tag-rules";
 import type { ConfigListOutput, ConfigSchemaOutput, Item, OperationError, SaveFieldError, SettingsSaveInput } from "../types";
 import { countOf } from "../words";
 import { ItemErrors, RemovePageItem } from "./SettingsBlocks";
@@ -296,7 +298,7 @@ function SetForm({ id, file, saved, blank, start, sets, fields }: SetFormProps) 
   const rules = set.rules ?? [];
   const changes = setChanges(set, from);
   const leaving = useLeaveGuard(changes > 0);
-  const marks = changedRules(rules, from.rules ?? []);
+  const marks = changedRules(rules, from.rules ?? []).rows;
 
   const edit = (next: TagRuleSet) => {
     setErrors([]);
@@ -413,21 +415,34 @@ function SetForm({ id, file, saved, blank, start, sets, fields }: SetFormProps) 
           <Empty title="No rules" />
         ) : (
           <RuleTable read={built}>
-            {rules.map((rule, at) => (
-                <TableRow key={at} rowStyle={errorOfRule(at).length > 0 ? "invalid" : marks[at] ? "changed" : "plain"} opens={built ? undefined : () => setOpen({ at })}>
+            {rules.map((rule, at) => {
+              const { was, order, changed } = marks[at];
+              const differs = (of: (rule: TagRule) => unknown) => !was || !same(of(trimmed(rule)), of(trimmed(was)));
+              return (
+                <TableRow key={at} rowStyle={errorOfRule(at).length > 0 ? "invalid" : changed ? "changed" : "plain"} opens={built ? undefined : () => setOpen({ at })}>
                   <td className="figure" data-label="Order">
-                    {at + 1}
+                    <Changed on={!was || order !== undefined} was={order}>
+                      {at + 1}
+                    </Changed>
                   </td>
                   <td>
-                    <span className={marks[at] ? "row-name tone-pending" : "row-name"}>{rule.name}</span>
+                    <span className="row-name">
+                      <Changed lines on={differs(({ name }) => name)} was={was?.name}>
+                        {rule.name}
+                      </Changed>
+                    </span>
                     <Refused errors={errorOfRule(at).filter((error) => !/\.(conditions|add|add_facts|remove)\b/.test(error.field))} />
                   </td>
                   <td data-label="If">
-                    <RuleIf rule={rule} />
+                    <Changed lines on={differs(({ match, conditions }) => [match, conditions])} was={was && <RuleIf rule={was} />}>
+                      <RuleIf rule={rule} />
+                    </Changed>
                     <Refused errors={errorOfRule(at).filter((error) => /\.conditions\b/.test(error.field))} />
                   </td>
                   <td data-label={built ? "Then add" : "Then"}>
-                    <RuleThen rule={rule} adds={built} />
+                    <Changed lines on={differs(({ add, add_facts, remove }) => [add, add_facts, remove])} was={was && <RuleThen rule={was} />}>
+                      <RuleThen rule={rule} adds={built} />
+                    </Changed>
                     <Refused errors={errorOfRule(at).filter((error) => /\.(add|add_facts|remove)\b/.test(error.field))} />
                   </td>
                   {!built && (
@@ -440,7 +455,8 @@ function SetForm({ id, file, saved, blank, start, sets, fields }: SetFormProps) 
                     </td>
                   )}
                 </TableRow>
-            ))}
+              );
+            })}
           </RuleTable>
         )}
         {!adding && !built && <RemovePageItem kind={TAG_RULE_SET} id={id} name={from.name} to={METADATA} />}

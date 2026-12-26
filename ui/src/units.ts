@@ -232,6 +232,6 @@ export const defaultOf = (field: Field) => (!field.nullable && (typeof field.def
 /** What an empty input with no default value shows. */
 export const placeholderOf = (field: Field) => (defaultOf(field) !== undefined ? undefined : field.nullable && field.default != null ? NOT_SET : (field.example ?? (field.nullable ? NOT_SET : undefined)));
 
-/** An address or a path, by its key, example or default, never by what is typed: its input is long (rule 44). */
+/** An address, a path or a name format, by its key, example or default, never by what is typed: its input is long (rule 44). */
 export const isLong = (field: Field) =>
-  field.key.split(".").at(-1) === "url" || [field.example, field.default].some((text) => typeof text === "string" && /[/\\]/.test(text));
+  field.key.split(".").at(-1) === "url" || field.key.startsWith("naming.") || [field.example, field.default].some((text) => typeof text === "string" && /[/\\]/.test(text));

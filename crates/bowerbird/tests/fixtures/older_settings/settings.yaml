@@ -46,6 +46,22 @@ metadata:
   films: tmdb
   relay_url: http://127.0.0.1:1/
   shows: tvdb
+naming:
+  episode_file: '{title} - S{season}E{episode} - {episode_name} [{quality}][{hdr}]'
+  film_file: '{title} ({year}) {plex_edition} [{quality}][{hdr}]'
+  film_folder: '{title} ({year}) {id}'
+  rules:
+  - conditions:
+    - fact: tag
+      test: is
+      values:
+      - daily
+    format: '{title} - {air_date} - {episode_name}'
+    kind: show
+    match: any
+  season_folder: Season {season_short}
+  show_folder: '{title} ({year}) {id}'
+  specials_folder: Specials
 prowlarr:
   api_key: prowlarr.api_key
   url: http://127.0.0.1:1/
