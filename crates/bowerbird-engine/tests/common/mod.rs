@@ -164,6 +164,7 @@ impl World {
             placer: self.placer.clone(),
             seeding_rules: Arc::new(|_| bowerbird_core::SeedingRule::UNMANAGED),
             hit_and_run_threshold: Arc::new(|_| None),
+            tidy: Default::default(),
         }
     }
 

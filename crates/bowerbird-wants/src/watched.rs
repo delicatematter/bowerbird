@@ -2,12 +2,12 @@
 //! Parts were played. Each `watch_sync` pass replaces the table whole, so a play a person
 //! took back in the player goes too.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{ExternalIds, Kind, Title, WatchHistory, WatchedEpisode, date};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension as _};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +21,20 @@ pub struct WatchData {
     /// Its held Parts played: 1 for a watched film; for a show, of its `parts_available`.
     #[serde(default)]
     pub parts: u32,
+}
+
+/// What a syncing player says of a Title it holds, beside [`WatchData`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnPlayer {
+    /// RFC 3339, UTC: the latest play by any user, one not finished too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    /// Someone played some of it.
+    #[serde(default)]
+    pub begun: bool,
+    /// Those who did, by name; a Plex names nobody.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub users: BTreeSet<String>,
 }
 
 /// A held episode as matching reads it.
@@ -150,6 +164,17 @@ pub fn store(connection: &mut Connection, history: &WatchHistory) -> Result<Stor
             (title_id.as_str(), serde_json::to_string(watched)?),
         )?;
     }
+    let on_player = on_player(history, &films, &shows);
+    transaction.execute("DELETE FROM on_player", [])?;
+    for (title_id, seen) in &on_player {
+        record::put(
+            &transaction,
+            "on_player",
+            "title_id",
+            title_id.as_str(),
+            seen,
+        )?;
+    }
     transaction.commit()?;
     Ok(Stored {
         titles: rows.len(),
@@ -157,7 +182,70 @@ pub fn store(connection: &mut Connection, history: &WatchHistory) -> Result<Stor
     })
 }
 
-fn all(connection: &Connection) -> Result<BTreeMap<TitleId, WatchData>, StoreError> {
+fn on_player(
+    history: &WatchHistory,
+    films: &ByIds<'_>,
+    shows: &ByIds<'_>,
+) -> BTreeMap<TitleId, OnPlayer> {
+    let of_kind = |kind| if kind == Kind::Film { films } else { shows };
+    let mut seen: BTreeMap<TitleId, OnPlayer> = BTreeMap::new();
+    for (kind, ids) in &history.present {
+        for title in of_kind(*kind).matching(ids) {
+            seen.entry(title.id.clone()).or_default();
+        }
+    }
+    let played = (history.films.iter())
+        .map(|film| (Kind::Film, &film.ids, film.at, &film.user))
+        .chain((history.shows.iter()).map(|show| {
+            let at = show.episodes.iter().filter_map(|episode| episode.at).max();
+            (Kind::Show, &show.ids, at, &show.user)
+        }))
+        .chain((history.started.iter()).map(|one| (one.kind, &one.ids, one.at, &one.user)));
+    for (kind, ids, at, user) in played {
+        for title in of_kind(kind).matching(ids) {
+            let one = seen.entry(title.id.clone()).or_default();
+            one.begun = true;
+            // Every timestamp is of one length and zone, so the latest sorts last.
+            one.at = one.at.take().max(at.map(date::timestamp));
+            one.users.extend(user.clone());
+        }
+    }
+    seen
+}
+
+/// Keeps whether the last pass read every player: `None` while none syncs.
+pub fn set_fresh(connection: &Connection, fresh: Option<bool>) -> Result<(), StoreError> {
+    connection.execute("DELETE FROM plays_read", [])?;
+    if let Some(fresh) = fresh {
+        connection.execute("INSERT INTO plays_read (id, fresh) VALUES (1, ?1)", [fresh])?;
+    }
+    Ok(())
+}
+
+/// Whether what is stored is what every syncing player last said.
+pub fn is_fresh(connection: &Connection) -> Result<bool, StoreError> {
+    let fresh = connection
+        .query_row("SELECT fresh FROM plays_read", [], |row| row.get(0))
+        .optional()?;
+    Ok(fresh.unwrap_or(false))
+}
+
+/// Every Title a syncing player holds.
+pub fn players(connection: &Connection) -> Result<HashMap<TitleId, OnPlayer>, StoreError> {
+    let mut statement = connection.prepare("SELECT title_id, body FROM on_player")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, TitleId>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut players = HashMap::new();
+    for row in rows {
+        let (id, body) = row?;
+        let read = record::decode("on_player", id.as_str(), &body)?;
+        players.insert(id, read);
+    }
+    Ok(players)
+}
+
+pub fn all(connection: &Connection) -> Result<BTreeMap<TitleId, WatchData>, StoreError> {
     let mut statement = connection.prepare("SELECT title_id, body FROM watched")?;
     let rows = statement.query_map([], |row| {
         Ok((row.get::<_, TitleId>(0)?, row.get::<_, String>(1)?))

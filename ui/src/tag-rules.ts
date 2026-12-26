@@ -3,7 +3,7 @@
 import { same } from "./draft.ts";
 import { hasTag } from "./placement-rules.ts";
 import { ruleChanges } from "./rule-changes.ts";
-import { countOf, typedName } from "./words.ts";
+import { countOf, sizeTextLabel, typedName } from "./words.ts";
 
 export type TagCondition = { fact: string; test: string; values: string[] };
 export type TagRule = { name: string; match?: "all" | "any"; conditions?: TagCondition[]; add?: string[]; add_facts?: string[]; remove?: string[] };
@@ -52,7 +52,7 @@ export const factsAdded = (set: TagRuleSet) => [...new Set((set.rules ?? []).fla
 
 // ---- One rule
 
-export type FactInfo = { fact: string; word: string; sample: string; of: "Films and shows" | "Films" | "Shows"; holds: "text" | "word" | "language" | "country" | "number" | "tag"; words?: string[] };
+export type FactInfo = { fact: string; word: string; sample: string; of: "Films and shows" | "Films" | "Shows"; holds: "text" | "word" | "language" | "country" | "number" | "tag" | "age" | "size"; words?: string[]; /** Only a Tidy rule reads it. */ tidy?: boolean };
 
 export const FACTS: FactInfo[] = [
   { fact: "kind", word: "Kind", sample: "film, show", of: "Films and shows", holds: "word", words: ["film", "show"] },
@@ -69,6 +69,11 @@ export const FACTS: FactInfo[] = [
   { fact: "network", word: "Network", sample: "BBC One, HBO", of: "Shows", holds: "text" },
   { fact: "show_type", word: "Show type", sample: "Miniseries, Talk show, News", of: "Shows", holds: "word", words: ["scripted", "miniseries", "talk_show", "news", "reality", "documentary"] },
   { fact: "status", word: "Status", sample: "Continuing, Ended", of: "Shows", holds: "word", words: ["continuing", "ended"] },
+  { fact: "arrived", word: "Arrived", sample: "over 1 year ago", of: "Films and shows", holds: "age", tidy: true },
+  { fact: "size", word: "Size", sample: "at least 60 GB", of: "Films and shows", holds: "size", tidy: true },
+  { fact: "last_watched", word: "Last watched", sample: "over 6 months ago", of: "Films and shows", holds: "age", tidy: true },
+  { fact: "watched", word: "Watched", sample: "Never, Part, All", of: "Films and shows", holds: "word", words: ["never", "part", "all"], tidy: true },
+  { fact: "watched_by", word: "Watched by", sample: "a Jellyfin User", of: "Films and shows", holds: "text", tidy: true },
 ];
 
 /** A fact a rule adds as a Tag, by its word. */
@@ -87,20 +92,23 @@ export const TAG_FACTS: Record<string, string> = {
 /** Facts a Title has several of, each its own Tag. */
 export const SEVERAL = ["genre", "keyword", "studio", "network", "country"];
 
-const TESTS: Record<string, string> = { is: "is", is_not: "is not", contains: "contains", from: "at least", to: "at most" };
+const TESTS: Record<string, string> = { is: "is", is_not: "is not", contains: "contains", from: "at least", to: "at most", over: "over" };
 
 export const factInfo = (fact: string) => FACTS.find((one) => one.fact === fact);
 export const testWord = (test: string) => TESTS[test] ?? test;
 
 /** The tests a fact takes, as `Fact::takes` in tag_rule.rs. */
 export function testsOf(fact: string): string[] {
-  const holds = factInfo(fact)?.holds;
+  const { holds, tidy } = factInfo(fact) ?? {};
+  if (holds === "age") return ["over"];
+  if (holds === "size") return ["from", "to"];
+  if (tidy) return ["is"];
   if (holds === "number") return ["is", "is_not", "from", "to"];
   return holds === "text" || holds === "tag" ? ["is", "is_not", "contains"] : ["is", "is_not"];
 }
 
 /** Such a test compares with one number. */
-export const takesOne = (test: string) => test === "from" || test === "to";
+export const takesOne = (test: string) => test === "from" || test === "to" || test === "over";
 
 const NAMES = { language: new Intl.DisplayNames(["en"], { type: "language" }), country: new Intl.DisplayNames(["en"], { type: "region" }) };
 
@@ -118,6 +126,8 @@ function named(kind: "language" | "country", code: string): string {
 export function valueWord(fact: string, value: string): string {
   const holds = factInfo(fact)?.holds;
   if (holds === "word") return capital(value);
+  if (holds === "age") return `${value} ago`;
+  if (holds === "size") return sizeTextLabel(value);
   if (holds !== "language" && holds !== "country") return value;
   const name = named(holds, value);
   return name === value && value.length > 3 ? capital(value) : name;
@@ -150,7 +160,7 @@ export function valueOf(fact: string, typed: string): string {
 /** A condition with another fact: a test and values it does not take go. */
 export function withFact(condition: TagCondition, fact: string): TagCondition {
   const holds = (one: string) => factInfo(one)?.holds;
-  return { fact, test: testsOf(fact).includes(condition.test) ? condition.test : "is", values: holds(fact) === holds(condition.fact) && holds(fact) !== "word" ? condition.values : [] };
+  return { fact, test: testsOf(fact).includes(condition.test) ? condition.test : testsOf(fact)[0], values: holds(fact) === holds(condition.fact) && holds(fact) !== "word" ? condition.values : [] };
 }
 
 export const withTest = (condition: TagCondition, test: string): TagCondition => ({ ...condition, test, values: takesOne(test) ? condition.values.slice(0, 1) : condition.values });

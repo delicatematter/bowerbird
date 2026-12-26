@@ -645,4 +645,30 @@ CREATE TABLE onboarding_step_passed (
     step TEXT PRIMARY KEY
 ) STRICT, WITHOUT ROWID;
 INSERT INTO onboarding_step_passed VALUES('tracker');
+CREATE TABLE on_player (
+    title_id TEXT PRIMARY KEY REFERENCES title (id) ON DELETE CASCADE,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO on_player VALUES('title_0VdiXxYJJoSKKTmfK','{"at":"2026-12-01T20:00:00Z","begun":true,"users":["Robin"]}');
+CREATE TABLE plays_read (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    fresh INTEGER NOT NULL
+) STRICT;
+INSERT INTO plays_read VALUES(1,1);
+CREATE TABLE tidy_listed (
+    rule_id TEXT NOT NULL,
+    title_id TEXT NOT NULL,
+    since INTEGER NOT NULL,
+    rule TEXT NOT NULL CHECK (json_valid(rule)),
+    PRIMARY KEY (rule_id, title_id)
+) STRICT;
+INSERT INTO tidy_listed VALUES('watched-films','title_0VdiXxYJJoSKKTmfK',1797292800,'{"name":"","match":"all","conditions":[{"fact":"watched","test":"is","values":["all"]}],"delete":"by_itself","after":"7d"}');
+CREATE TABLE tidy_deleted (
+    title_id TEXT NOT NULL,
+    rule_id TEXT NOT NULL,
+    job_id TEXT,
+    at INTEGER NOT NULL,
+    bytes INTEGER NOT NULL
+) STRICT;
+INSERT INTO tidy_deleted VALUES('title_made_up','watched-films',NULL,1797292800,40000000000);
 COMMIT;

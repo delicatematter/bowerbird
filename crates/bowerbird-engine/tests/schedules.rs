@@ -210,7 +210,11 @@ async fn a_schedule_that_waits_at_launch_starts_an_hour_after_it_at_the_soonest(
     let names: Vec<_> = waits.iter().map(|(name, _)| *name).collect();
     assert_eq!(
         names,
-        [ScheduleName::SearchAgain, ScheduleName::StuckDownloads]
+        [
+            ScheduleName::SearchAgain,
+            ScheduleName::StuckDownloads,
+            ScheduleName::Tidy
+        ]
     );
 
     for (name, length) in waits {

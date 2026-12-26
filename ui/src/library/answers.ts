@@ -34,8 +34,7 @@ import type {
   User,
   UserListOutput,
   WarningDetail,
-  WarningListOutput,
-} from "../types";
+  WarningListOutput, TidyGetOutput, TidyRule } from "../types";
 import { withAt } from "../tree";
 import kept from "./settings-sample.json";
 
@@ -98,6 +97,7 @@ const PATHS: (Pick<MediaPathStatus, "films" | "shows" | "tags"> & { id: string }
 
 const RATE = { calls: "10/m", at_once: 5 };
 
+export const OLD_RULE: TidyRule = { name: "Old and never watched", enabled: true, match: "all", conditions: [{ fact: "watched", test: "is", values: ["never"] }, { fact: "arrived", test: "over", values: ["1 year"] }], delete: "by_itself", delete_after: "7d" };
 export const KIDS: TagRule = { name: "Kids", match: "all", conditions: [{ fact: "genre_or_keyword", test: "is", values: ["kids", "family"] }], add: ["kids"] };
 const ADULT: TagRule = { name: "Adult animation", match: "all", conditions: [{ fact: "genre", test: "is", values: ["Animation"] }, { fact: "keyword", test: "is", values: ["adult animation"] }], remove: ["kids"] };
 
@@ -226,6 +226,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string }) => unkno
     kinds: [{ kind: kind ?? "", folder: kind ?? "", items: Object.entries(ITEMS[kind ?? ""] ?? {}).map(([id, item]) => ({ id, item, errors: [] })) }],
   }),
   config_schema: () => ({ fields: KINDS }),
+  tidy_get: (): TidyGetOutput => ({ titles: 0, bytes: 0, rules: [], disks: [], matches: { titles: 4, bytes: 151e9, names: ["The Weight of Kites", "Countess of Static", "The Copper Orchardist"] } }),
   feed_list: (): FeedListOutput => ({ feeds: [] }),
   folder_list: ({ path }): FolderListOutput => ({ path: path ?? "/", items: ["films", "shows"], next_offset: null, total: 2 }),
   jellyfin_test: (): JellyfinTestOutput => ({ sinks: { den: "ready", attic: "down" } }),

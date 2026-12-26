@@ -3272,6 +3272,39 @@ pub(crate) fn matched_records(connection: &Connection) -> Result<Vec<TitleRecord
     )
 }
 
+/// A Title with what the metadata source said of it, as a Tidy rule reads it.
+#[derive(Debug, Clone)]
+pub struct Shelved {
+    pub title: Title,
+    facts: Option<KeptFacts>,
+}
+
+impl Shelved {
+    pub fn known(&self) -> Known<'_> {
+        Known {
+            kind: self.title.kind,
+            year: (self.facts.as_ref()).map_or(self.title.year, |facts| facts.year),
+            status: self.title.status,
+            facts: self.facts.as_ref().map(|facts| &facts.said),
+        }
+    }
+}
+
+/// Every Title not removed.
+pub fn shelved(connection: &Connection) -> Result<Vec<Shelved>, StoreError> {
+    let records = title_records_where(
+        connection,
+        "json_extract(title.body, '$.removed_at') IS NULL ORDER BY title.id",
+        [],
+    )?;
+    Ok((records.into_iter())
+        .map(|record| Shelved {
+            title: record.title(),
+            facts: record.facts,
+        })
+        .collect())
+}
+
 /// The matched Titles in the Library with no stored facts: what an older build filled, or one
 /// whose Kind changed.
 pub fn without_facts(connection: &Connection) -> Result<HashSet<TitleId>, StoreError> {

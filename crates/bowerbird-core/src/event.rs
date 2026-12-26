@@ -120,6 +120,9 @@ pub enum Event {
         files: Vec<PathBuf>,
         /// Files the Guard refused to delete, each with why; they stay on disk.
         kept: Vec<String>,
+        /// The Tidy rule that deleted it, by name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rule: Option<String>,
     },
     /// One of two files for one film or episode kept, the others taken out of the Library.
     FileKept {

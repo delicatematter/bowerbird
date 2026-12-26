@@ -60,6 +60,12 @@ pub trait Placer: Send + Sync {
     fn free_bytes(&self, _dir: &Path) -> Option<u64> {
         None
     }
+
+    /// The size of the disk under `dir`, as `statvfs` gives it: on ZFS, what its dataset holds and
+    /// may still take. Blocks: call it off the runtime.
+    fn total_bytes(&self, _dir: &Path) -> Option<u64> {
+        None
+    }
 }
 
 /// Renames the given placing file over the file the Guard cleared at the destination, in

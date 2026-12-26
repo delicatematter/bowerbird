@@ -17,6 +17,10 @@ const UNPAGED: &[(&str, &str)] = &[
         "adapter_check",
         "at most 20 problems, and one per response given",
     ),
+    (
+        "tidy_get",
+        "one per Tidy rule and disk; a rule's Titles are ticked together",
+    ),
     ("cache_stats", "one per registered cache"),
     (
         "library_search_get",

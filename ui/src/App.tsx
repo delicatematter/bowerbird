@@ -19,6 +19,7 @@ import { AdaptersAddress } from "./pages/Adapters";
 import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, SIGN_IN_PAGE, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { SwitchToActive, SwitchedToActive } from "./pages/SwitchToActive";
+import { Tidy } from "./pages/Tidy";
 import { Wants } from "./pages/Wants";
 import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage } from "./pages/Settings";
 import { WARNINGS_PATH, WarningPage, useOpenWarnings } from "./pages/Warnings";
@@ -38,6 +39,7 @@ import { followPageName } from "./page-name";
 import { HardErrors } from "./hard-errors";
 import { TaskBar } from "./task-bar";
 import { paint } from "./theme";
+import { TIDY_PATH } from "./tidy";
 import { useSettings } from "./pages/SettingsBlocks";
 
 async function checkSession() {
@@ -138,7 +140,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
         {!inSetup && (
           <>
             <nav>
-              <Link to="/" current={path === "/" || tab === "library"}>
+              <Link to="/" current={path === "/" || path === TIDY_PATH || tab === "library"}>
                 <span className="nav-word">Library</span>
               </Link>
               <Link to="/wants" current={tab === "wants" || on("/wants")}>
@@ -254,6 +256,7 @@ export function Page(props: PageProps) {
 function pageAt(path: string): ((props: PageProps) => ReactNode) | undefined {
   if (path === "/") return () => <Library />;
   if (path === ONBOARDING_PATH) return ({ mode }) => <Onboarding mode={mode} />;
+  if (path === TIDY_PATH) return () => <Tidy />;
   if (path === "/wants") return () => <Wants />;
   if (path === DOWNLOADS_PATH) return () => <Downloads />;
   if (path === "/activity") return () => <Activity />;

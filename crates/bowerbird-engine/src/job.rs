@@ -2175,6 +2175,17 @@ pub(crate) fn placed_from(
     Ok(placed)
 }
 
+/// The Titles with a finished Download the client still has.
+pub(crate) fn titles_in_client(connection: &Connection) -> Result<HashSet<TitleId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT title_id FROM job
+         WHERE json_extract(body, '$.seeding_since') IS NOT NULL
+             OR json_extract(body, '$.seeding_out') IS NOT NULL",
+    )?;
+    let ids = statement.query_map([], |row| row.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
+}
+
 /// The Release of each finished Download the client still has for the Title.
 pub(crate) fn in_client(
     connection: &Connection,

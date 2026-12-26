@@ -82,6 +82,8 @@ export const HINTS: Record<string, string> = {
   "schedule.prowlarr_sync": "On while Prowlarr is connected.",
   "schedule.pruning": "Deletes old Activity and finished Jobs.",
   "schedule.metadata_refresh": "Checks for new episodes and updates film and show details.",
+  "schedule.tidy": "Lists what the Tidy rules match and deletes what is due.",
+  "tidy.if": "A show that is still running is never matched.",
   "schedule.watch_sync": "Reads plays. On while Jellyfin or Plex syncs watch data.",
 
   // A Tracker

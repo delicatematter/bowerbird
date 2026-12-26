@@ -27,7 +27,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 | Short name | File |
 |---|---|
 | `placer` | `crates/bowerbird-files/src/placer/placement.rs` |
-| `flow.rs`, `pieces.rs`, `tasks.rs`, `title_update.rs`, `library_doctor.rs`, `shadow_read_only.rs`, `unmounted_disk.rs`, `tests/moving.rs` | `crates/bowerbird-engine/tests/` |
+| `flow.rs`, `pieces.rs`, `tasks.rs`, `title_update.rs`, `library_doctor.rs`, `shadow_read_only.rs`, `tidying.rs`, `unmounted_disk.rs`, `tests/moving.rs` | `crates/bowerbird-engine/tests/` |
 | `src/moving.rs`, `src/engine.rs` | `crates/bowerbird-engine/src/` |
 
 ### Placing and replacing
@@ -97,6 +97,17 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** the live media files of its episodes, except one that also holds an episode of a season that stays.
 - **Held by:** refused in Shadow, for a season still wanted, and while a Media path of its files is not loaded, its plan too. Then the Guard: a refused file stays on disk and is named in `kept`.
 - **Tests:** `title_update.rs`: `deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares`, `a_refused_save_changes_nothing`, `in_shadow_a_save_refuses_a_move_and_a_deletion`
+
+**Delete from Tidy:** `Engine::tidy_title` for a person, `Engine::tidy_for_rule` for a rule → `Engine::remove`, as Remove a Title
+- **Starts from:** a `title.tidy` Task, or a `title.tidy_by_rule` Task that the `tidy` Schedule or a Job with no room queues. `storage.delete_files_of_removed_titles` does not matter: deleting was asked for.
+- **Can touch:** the Title's live media files.
+- **Held by:** all that holds Remove a Title. For a rule also, in the removal's own transaction:
+  - the rule is on, still lists the Title, and has listed it for its days;
+  - no Job of the Title runs;
+  - the one limit has room for its bytes.
+
+  Before that, on disk, each file must be the only name of its blocks, so a seeding Download keeps its Title. Room is made only for a Title with no file, and nothing is queued unless the picked Titles free enough within the limit.
+- **Tests:** `tidying.rs`: `rules_delete_by_themselves_within_one_limit`, `a_rule_deletes_nothing_it_should_not`, `a_download_with_no_room_gets_only_what_it_needs`, `nothing_is_deleted_when_it_would_not_make_the_room`
 
 **Keep this on a duplicate:** `Engine::keep_file` → `doctor::keep` → `guard::clear` for a held file, `guard::clear_unrecorded` for a second video; `guard::delete` after the commit
 - **Starts from:** a `file.keep` Task. With `storage.delete_files_of_removed_titles` off, the dropped file stays and its path is ignored.

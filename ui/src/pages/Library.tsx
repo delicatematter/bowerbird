@@ -4,7 +4,7 @@ import { MAX_PAGE, call } from "../api";
 import { useLibraryDrawn } from "../blackout";
 import { Empty, ErrorBox, Loading, NoMatches, type Loaded, remember, remembered, useChoices, useLoad, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
-import { redirect, useLocation } from "../router";
+import { navigate, redirect, useLocation } from "../router";
 import type { ListedTitle, MediaPathId, TitleId, TitleListOutput } from "../types";
 import {
   KINDS,
@@ -25,7 +25,9 @@ import { Choice, FilterBar, FilterChips, MoreOnScroll, TextFilter } from "../pag
 import { TitleCard } from "../title-card";
 import { ImportScreen } from "../import-screen";
 import { TitlesToMatch, useNoMatch, useUnmatched } from "../unmatched";
+import { TIDY_PATH } from "../tidy";
 import { countOfWhole } from "../words";
+import { ButtonSecondary } from "../button";
 import { hasTag, tagSuggestions, tagsOf, tagsText } from "../placement-rules";
 import { ScanHead } from "../scan";
 import { PageHead } from "../page-head";
@@ -285,6 +287,7 @@ function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | und
               Organize
             </button>
           )}
+          {!props.none && <ButtonSecondary onClick={() => navigate(TIDY_PATH)}>Tidy</ButtonSecondary>}
         </>
       }
       tabs={props.tabRow}

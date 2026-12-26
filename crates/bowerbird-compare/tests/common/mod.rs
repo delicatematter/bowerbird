@@ -189,6 +189,7 @@ impl World {
             placer: Arc::new(FakePlacer::default()),
             seeding_rules: Arc::new(|_| bowerbird_core::SeedingRule::UNMANAGED),
             hit_and_run_threshold: Arc::new(|_| None),
+            tidy: Default::default(),
         };
         let engine = Engine::new(
             Live::fixed(EngineSettings::default()),

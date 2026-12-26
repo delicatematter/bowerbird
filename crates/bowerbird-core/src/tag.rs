@@ -71,7 +71,7 @@ impl Tag {
     }
 
     /// What Tags are compared by.
-    pub(crate) fn key(&self) -> impl Iterator<Item = char> {
+    pub fn key(&self) -> impl Iterator<Item = char> {
         self.0.chars().filter(|c| *c != '-')
     }
 

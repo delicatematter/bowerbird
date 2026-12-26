@@ -401,6 +401,8 @@ config_id! {
     MediaPathId,
     /// Its Config item's name.
     TagRuleSetId,
+    /// Its Config item's name.
+    TidyRuleId,
     /// A Jellyfin sink's id: its Config item's name.
     JellyfinSinkId,
     /// A Plex server's id: its Config item's name.

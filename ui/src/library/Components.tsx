@@ -37,9 +37,10 @@ import { Checkbox } from "../checkbox";
 import { STATES, type State } from "../states";
 import { TagPreviewDialog } from "../tag-preview";
 import { FACT_CHOICES, TagRuleDialog } from "../tag-rule-dialog";
+import { TidyRuleDialog } from "../tidy-rule-dialog";
 import { TitlePreviewDialog } from "../title-preview";
 import { WhyTags } from "../title-tags-why";
-import { KIDS, TAG_CHANGES } from "./answers";
+import { KIDS, OLD_RULE, TAG_CHANGES } from "./answers";
 import { TitleCard } from "../title-card";
 import type { Comparison, FileAt, FileCopy, LevelSummary, TitleSummary } from "../types";
 import { MoveArrows } from "../move-arrows";
@@ -160,7 +161,7 @@ export function Components() {
   const [sort, setSort] = useState("added");
   const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [tagging, setTagging] = useState<"preview" | "rule">();
+  const [tagging, setTagging] = useState<"preview" | "rule" | "tidy">();
   const [theme, setTheme] = useState(lastPainted);
   const cards = sample.cards as unknown as TitleSummary[];
   return (
@@ -498,6 +499,12 @@ export function Components() {
             Edit
           </button>
           {tagging === "rule" && <TagRuleDialog rule={KIDS} taken={[]} onDone={() => setTagging(undefined)} onClose={() => setTagging(undefined)} />}
+        </Part>
+        <Part name="TidyRuleDialog" from="tidy-rule-dialog.tsx">
+          <button type="button" className="primary" onClick={() => setTagging("tidy")}>
+            Edit
+          </button>
+          {tagging === "tidy" && <TidyRuleDialog of={{ id: "old", rule: OLD_RULE }} others={[]} onClose={() => setTagging(undefined)} />}
         </Part>
         <Part name="WhyTags" from="title-tags-why.tsx">
           <WhyTags tags={[{ tag: "kids", origin: "rule", shown: true, given_by: [{ rule_set: "built-in", rule: "Kids" }] }]} />

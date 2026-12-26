@@ -36,6 +36,8 @@ mod stall;
 mod storage_settings;
 mod task;
 mod task_handlers;
+mod tidy;
+mod tidy_settings;
 mod title_update;
 mod tracker_line;
 mod transfer;
@@ -59,7 +61,7 @@ pub use operations::register;
 pub use pacing::PastJob;
 pub use pick::{ListedRelease, TitleListReleasesInput, TitleListReleasesOutput, decide_of};
 pub use plugins::{
-    DownloadClientNow, HitAndRunThreshold, Indexers, MustFinish, Plugins, SeedingRules,
+    DownloadClientNow, HitAndRunThreshold, Indexers, MustFinish, Plugins, SeedingRules, Tidy,
     has_indexer, is_searched,
 };
 pub use refusal::Refusal;
@@ -70,4 +72,6 @@ pub use storage_settings::StorageSettings;
 pub use task::{
     OWN, Task, TaskAdded, TaskChange, TaskListInput, TaskListOutput, TaskState, first_searches,
 };
+pub use tidy::{Tidied, TidyGetOutput};
+pub use tidy_settings::TidySettings;
 pub use tuning::{Estimate, Replacement, Tuning, TuningWork};

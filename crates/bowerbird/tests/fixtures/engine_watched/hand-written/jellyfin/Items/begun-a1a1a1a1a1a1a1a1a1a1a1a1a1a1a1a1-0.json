@@ -1,0 +1,8 @@
+{
+  "Items": [
+    {"Name": "Copper Fields", "Id": "1000000000000000000000000000f003", "Type": "Movie", "ProviderIds": {"Tmdb": "7103"}, "UserData": {"PlaybackPositionTicks": 18000000000, "PlayCount": 1, "IsFavorite": false, "Played": false, "LastPlayedDate": "2026-12-08T20:00:00Z", "Key": "7103"}},
+    {"Name": "Fourth", "Id": "1000000000000000000000000000e104", "Type": "Episode", "ProviderIds": {"Tvdb": "8104"}, "SeriesId": "1000000000000000000000000000s001", "SeriesName": "Tin Lighthouse", "ParentIndexNumber": 1, "IndexNumber": 4, "UserData": {"PlaybackPositionTicks": 6000000000, "PlayCount": 1, "IsFavorite": false, "Played": false, "LastPlayedDate": "2026-12-12T21:00:00Z", "Key": "8104"}}
+  ],
+  "TotalRecordCount": 2,
+  "StartIndex": 0
+}

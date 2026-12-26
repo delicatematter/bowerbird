@@ -223,6 +223,10 @@ text_enum! {
         /// them in `paths`. It takes no answer: each one imported or ignored leaves it, and the
         /// last closes it.
         NotImported = "not_imported",
+        /// Tidy rules list Titles that only a person deletes: one for all of them, named in
+        /// `titles`, raised again when another joins. It takes no answer: each one deleted or
+        /// kept leaves it, and the last closes it.
+        TitlesToDelete = "titles_to_delete",
         /// Files placed in the Media paths `paths` names are copied from their download folder, so
         /// each takes its space twice: one for all of them, raised by the copy check of a start.
         /// It takes no answer. Files no longer copied anywhere close it, but one a person
@@ -282,6 +286,7 @@ impl WarningKind {
             | Self::FileLonger
             | Self::MediaPathFull
             | Self::NotImported
+            | Self::TitlesToDelete
             | Self::FilesCopied
             | Self::HardlinkRefused => &[],
         }

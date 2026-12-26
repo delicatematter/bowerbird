@@ -1,7 +1,7 @@
 //! Media files, and adopting a file found on disk as one.
 
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -2495,6 +2495,56 @@ pub fn live_of_title(
              media_file.id DESC",
         [title_id],
     )
+}
+
+/// What a Title holds on disk, each file once.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeldFiles {
+    pub files: BTreeMap<(MediaPathId, LibraryPath), u64>,
+    /// Unix seconds: when the newest of them came ([`MediaFile::arrived`]).
+    pub arrived: Option<i64>,
+    pub parts: BTreeSet<PartId>,
+}
+
+impl HeldFiles {
+    pub fn bytes(&self) -> u64 {
+        self.files
+            .values()
+            .fold(0, |sum, bytes| sum.saturating_add(*bytes))
+    }
+}
+
+/// [`HeldFiles`] of every Title that holds a file.
+pub fn held_files(connection: &Connection) -> Result<HashMap<TitleId, HeldFiles>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT part.title_id, media_file.part_id, media_file.media_path_id, media_file.path,
+             json_extract(media_file.body, '$.bytes'),
+             coalesce(json_extract(media_file.body, '$.arrived_at'),
+                 json_extract(media_file.body, '$.added_at'))
+         FROM media_file CROSS JOIN part ON part.id = media_file.part_id
+         WHERE json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, TitleId>(0)?,
+            row.get::<_, PartId>(1)?,
+            (row.get::<_, String>(2)?, row.get::<_, String>(3)?),
+            row.get::<_, i64>(4)?,
+            row.get::<_, String>(5)?,
+        ))
+    })?;
+    let mut held: HashMap<TitleId, HeldFiles> = HashMap::new();
+    for row in rows {
+        let (title_id, part_id, (media_path_id, path), bytes, arrived) = row?;
+        let file = (MediaPathId::new(media_path_id), LibraryPath::new(path));
+        let one = held.entry(title_id).or_default();
+        one.files
+            .insert(file, u64::try_from(bytes).unwrap_or_default());
+        one.arrived = one.arrived.max(date::seconds(&arrived));
+        one.parts.insert(part_id);
+    }
+    Ok(held)
 }
 
 /// [`on_disk`] of each of the Titles' Parts holding a file, with the Parts it is [`sharing`]

@@ -319,6 +319,7 @@ mod tests {
                 files_deleted: true,
                 files: files.iter().map(PathBuf::from).collect(),
                 kept: Vec::new(),
+                rule: None,
             },
         }
     }

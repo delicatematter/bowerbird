@@ -23,7 +23,7 @@ pub struct ScheduleDefault {
     pub waits_at_launch: bool,
 }
 
-pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
+pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
     ScheduleDefault {
         name: ScheduleName::NewReleases,
         description: "Reads each Tracker's newest Releases for what is wanted.",
@@ -79,6 +79,14 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 9] = [
         when: Span::hours(6),
         follows: Some("a Jellyfin or Plex syncs watch data"),
         waits_at_launch: false,
+    },
+    ScheduleDefault {
+        name: ScheduleName::Tidy,
+        description: "Lists the Titles Tidy rules match, and deletes those due.",
+        enabled: true,
+        when: Span::days(1),
+        follows: None,
+        waits_at_launch: true,
     },
     ScheduleDefault {
         name: ScheduleName::Certificate,

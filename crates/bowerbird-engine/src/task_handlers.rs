@@ -6,7 +6,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::id::{MediaFileId, MediaPathId, ProfileId, TaskId, TitleId};
+use bowerbird_core::id::{JobId, MediaFileId, MediaPathId, ProfileId, TaskId, TidyRuleId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     CallContext, ErrorKind, LoggedEvent, Nudge, Operation, OperationError, Part, Title,
@@ -38,6 +38,8 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &TitleSetProfile,
     &TitleSetLocked,
     &TitleDelete,
+    &TitleTidy,
+    &TitleTidyByRule,
     &FileReplace,
     &FileIgnore,
     &FileKeep,
@@ -458,7 +460,7 @@ struct TitleRemoveChange {
 
 impl TaskHandler for TitleDelete {
     fn kind(&self) -> &'static str {
-        "title.remove"
+        TITLE_REMOVE
     }
 
     fn files(&self) -> OnFiles {
@@ -502,6 +504,136 @@ impl TaskHandler for TitleDelete {
             };
             within(REMOVE_QUIT_AFTER, REMOVE_QUIT, removal).await
         })
+    }
+}
+
+/// Deletes a Title and its files to free their space, whatever
+/// `storage.delete_files_of_removed_titles` says of a removal; all of its files, or nothing.
+pub(crate) struct TitleTidy;
+
+impl TaskHandler for TitleTidy {
+    fn kind(&self) -> &'static str {
+        TITLE_TIDY
+    }
+
+    fn files(&self) -> OnFiles {
+        OnFiles::Changes
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<TitleRemoveChange>(generator, self.kind())
+    }
+
+    fn plan<'a>(
+        &'a self,
+        engine: &'a Engine,
+        change: &'a TaskChange,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
+        Box::pin(async move {
+            let removing: TitleRemoveChange = read(change).map_err(invalid)?;
+            let plan = (engine.tidy_title(removing.title_id, Commit::Plan, by.to_owned())).await?;
+            let mut task = TaskRecord::new(change.clone(), by);
+            task.deletes_files = Some(plan.deletes_files);
+            task.hit_and_run = plan.hit_and_run;
+            Ok(vec![task])
+        })
+    }
+
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let removing: TitleRemoveChange = read(&task.change)?;
+            let removal = async {
+                (engine
+                    .tidy_title(removing.title_id, Commit::Apply, task.by.clone())
+                    .await)
+                    .map(|_| None)
+                    .map_err(|error| error.message)
+            };
+            let done = within(REMOVE_QUIT_AFTER, REMOVE_QUIT, removal).await;
+            settle_to_delete(engine).await;
+            done
+        })
+    }
+}
+
+pub(crate) const TITLE_REMOVE: &str = "title.remove";
+pub(crate) const TITLE_TIDY: &str = "title.tidy";
+pub(crate) const TITLE_TIDY_BY_RULE: &str = "title.tidy_by_rule";
+
+/// [`TitleTidy`] by a Tidy rule, within the limit: no Caller adds one.
+pub(crate) struct TitleTidyByRule;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TitleTidyByRuleChange {
+    title_id: TitleId,
+    rule_id: TidyRuleId,
+    /// The Job it makes room for.
+    #[serde(default)]
+    job_id: Option<JobId>,
+}
+
+pub(crate) fn tidy_by_rule(
+    title_id: TitleId,
+    rule_id: TidyRuleId,
+    job_id: Option<JobId>,
+) -> TaskChange {
+    let mut fields = Map::from_iter([("rule_id".to_owned(), rule_id.as_str().into())]);
+    if let Some(job_id) = job_id {
+        fields.insert("job_id".into(), job_id.as_str().into());
+    }
+    TaskChange {
+        kind: TITLE_TIDY_BY_RULE.into(),
+        title_id: Some(title_id),
+        fields,
+    }
+}
+
+impl TaskHandler for TitleTidyByRule {
+    fn kind(&self) -> &'static str {
+        TITLE_TIDY_BY_RULE
+    }
+
+    fn bulk(&self) -> bool {
+        true
+    }
+
+    fn files(&self) -> OnFiles {
+        OnFiles::Changes
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<TitleTidyByRuleChange>(generator, self.kind())
+    }
+
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let tidying: TitleTidyByRuleChange = read(&task.change)?;
+            let removal = async {
+                (engine
+                    .tidy_for_rule(tidying.title_id, tidying.rule_id, tidying.job_id)
+                    .await)
+                    .map(|()| None)
+            };
+            let done = within(REMOVE_QUIT_AFTER, REMOVE_QUIT, removal).await;
+            settle_to_delete(engine).await;
+            done
+        })
+    }
+}
+
+async fn settle_to_delete(engine: &Engine) {
+    if let Err(error) = engine.warn_to_delete(None).await {
+        tracing::error!(%error, "settling the Titles to delete");
     }
 }
 

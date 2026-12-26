@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use bowerbird::events::Outlets;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
-use bowerbird_core::{ConfigKind, ErrorKind, date};
+use bowerbird_core::{ConfigKind, ErrorKind, TidyRule, date};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
-use bowerbird_engine::{Engine, OWN, Polls};
+use bowerbird_engine::{Engine, OWN, Polls, TidySettings};
 use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
 use bowerbird_library::LibraryScanInput;
 use bowerbird_settings::SettingsSection as _;
@@ -33,6 +33,7 @@ pub fn works(
         ScheduleName::MetadataRefresh => metadata_refresh(engine.clone()),
         ScheduleName::Pruning => prune(retention.clone()),
         ScheduleName::WatchSync => watch_sync(outlets.clone(), store.clone()),
+        ScheduleName::Tidy => tidy(engine.clone()),
         ScheduleName::Certificate => certificate.clone(),
         ScheduleName::ProwlarrSync => prowlarr_sync(prowlarr.clone()),
     }
@@ -96,6 +97,42 @@ pub fn prowlarr_saved(prowlarr: Prowlarr, schedules: Schedules) -> JointCheck {
     })
 }
 
+/// A save of a Tidy rule or their limit does what `tidy` does at once.
+pub fn tidy_saved(engine: Engine) -> JointCheck {
+    std::sync::Arc::new(move |save: JointSave| {
+        let engine = engine.clone();
+        Box::pin(async move {
+            let section = TidySettings::KEY;
+            let touched = save.before.get(section) != save.after.get(section)
+                || (save.changes.iter()).any(|change| change.kind == TidyRule::KEY);
+            let mut joint = Joint::default();
+            if touched {
+                joint.then.push(Box::pin(async move {
+                    if let Err(error) = engine.tidy().await {
+                        tracing::warn!(%error, "listing what the saved Tidy rules match");
+                    }
+                }));
+            }
+            Ok(joint)
+        })
+    })
+}
+
+fn tidy(e: Engine) -> Work {
+    work(move |_: Run| {
+        let engine = e.clone();
+        async move {
+            let done = engine.tidy().await.map_err(|error| error.message)?;
+            let mut said = format!("{} to delete", count(done.listed, "Title"));
+            if done.deleting > 0 {
+                said.push_str(&format!(", {} being deleted", done.deleting));
+            }
+            // Each deletion logs its own Event.
+            Ok(Outcome::nothing_if(true, said))
+        }
+    })
+}
+
 async fn sync_now(prowlarr: Prowlarr, schedules: Schedules) {
     let run = schedules.run_for(ScheduleName::ProwlarrSync, RunCause::ProwlarrSaved);
     match run.await {
@@ -119,7 +156,14 @@ fn watch_sync(o: Outlets, s: Store) -> Work {
         let (outlets, store) = (o.clone(), s.clone());
         async move {
             // With no player syncing, an empty history clears what an earlier pass stored.
-            let history = outlets.watch_history().await?;
+            let read = outlets.watch_history().await;
+            let fresh = match &read {
+                Ok(history) => history.is_some().then_some(true),
+                Err(_) => Some(false),
+            };
+            let kept = (store.call(move |c| bowerbird_wants::watched::set_fresh(c, fresh))).await;
+            let history = read?;
+            kept.map_err(|error| error.to_string())?;
             let syncing = history.is_some();
             let history = history.unwrap_or_default();
             let stored = store

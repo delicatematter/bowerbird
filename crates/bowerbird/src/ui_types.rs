@@ -37,6 +37,8 @@ fn served() -> Vec<Value> {
         served_schema::<bowerbird_metadata::tvdb::TvdbSettings>(),
         served_schema::<crate::appearance::AppearanceSettings>(),
         served_schema::<bowerbird_core::TagRuleSet>(),
+        served_schema::<bowerbird_core::TidyRule>(),
+        served_schema::<bowerbird_engine::TidySettings>(),
     ]
 }
 

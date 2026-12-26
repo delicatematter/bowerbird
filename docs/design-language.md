@@ -364,6 +364,7 @@ The classes that change a thing's look. Rule 64.
 | `.poster` | `drawn` |
 | `.card-note` | `trouble` |
 | `.setting-line` | `changed` |
+| `.tidy-limit` | `changed` |
 | `.tag` | `edited` `tone-bad` |
 | `code` | `path` `release` |
 | `.dialog` | `match-dialog` `move-dialog` `remove-dialog` `pick-dialog` `leave-dialog` |
@@ -392,7 +393,7 @@ The fills that say something, the text on them, and what wears them. A surface (
 | `--beam` |  | `.frame-fetching` `.bar-fill.fetching` |
 | `gradient` |  | `.frame-fetching[style]` `.card::before` |
 | `--success` |  | `.size-slider-target` |
-| `--pending` |  | `.setting-line.changed::before` `.field.changed::before` `.field.invalid::before` `.field::before` `.dot-to::after` `.tuner-profile-head.changed::before` |
+| `--pending` |  | `.setting-line.changed::before` `.tidy-limit.changed::before` `.field.changed::before` `.field.invalid::before` `.field::before` `.dot-to::after` `.tuner-profile-head.changed::before` |
 | `--recommended` | `--recommended-ink` | `tr.recommended` |
 | `--finding` |  | `.organizer-row.finding` |
 

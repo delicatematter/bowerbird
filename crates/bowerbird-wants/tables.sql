@@ -48,6 +48,20 @@ CREATE TABLE IF NOT EXISTS watched (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
+-- What a Tidy rule reads of a player: one row per Title a syncing player holds, watched or not.
+-- `body` is its `OnPlayer`; each `watch_sync` pass replaces the table whole.
+CREATE TABLE IF NOT EXISTS on_player (
+    title_id TEXT PRIMARY KEY REFERENCES title (id) ON DELETE CASCADE,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+-- Whether the last `watch_sync` pass read every syncing player; no row while none syncs, and
+-- until the first pass.
+CREATE TABLE IF NOT EXISTS plays_read (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    fresh INTEGER NOT NULL
+) STRICT;
+
 -- The Tag rule sets, so a match or refresh reads them in its own transaction. Config owns
 -- them: a save writes the row with the file, and each start replaces the table. `body` is a
 -- `TagRuleSet`.

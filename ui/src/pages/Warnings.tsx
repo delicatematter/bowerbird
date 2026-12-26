@@ -59,6 +59,7 @@ import {
   countOf,
   warningReason,
 } from "../words";
+import { TIDY_PATH, TIDY_WORD } from "../tidy";
 
 const warningsChanged = (change: LiveMessage) =>
   change.kind === "event" && change.event.name.startsWith("warning_");
@@ -235,6 +236,11 @@ function WarningLine({ warning, control }: { warning: WarningDetail; control: Re
         <td>
           <div className="warning-row-actions">
             {answers && !answers.panel && answers.buttons}
+            {warning.kind === "titles_to_delete" && (
+              <Link className="button" to={TIDY_PATH}>
+                Review
+              </Link>
+            )}
             {control}
           </div>
         </td>
@@ -270,6 +276,7 @@ function Found({ warning }: { warning: WarningDetail }) {
         <Help tip="storage.copies" about={FILES_COPIED} />
       </>
     );
+  if (warning.kind === "titles_to_delete") return <>{countOf(warning.titles?.length ?? 0, "Title")}</>;
   if (warning.titles && warning.titles.length > 0)
     return (
       <>
@@ -329,6 +336,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.kind === "oidc_allows_no_one") return <Link to={`/settings/account?key=${ALLOWED_EMAILS}`}>{OIDC_SIGN_IN}</Link>;
   if (warning.kind === "setting_needed") return <Link to={settingPage(warning.reason ?? "")}>{neededWords(warning)}</Link>;
   if (warning.kind === "files_copied") return <Link to="/settings/storage">{warning.paths.join(", ")}</Link>;
+  if (warning.kind === "titles_to_delete") return <Link to={TIDY_PATH}>{TIDY_WORD}</Link>;
   if (warning.kind === "not_imported") return <Link to={IMPORT_TAB}>{notImportedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
@@ -684,6 +692,7 @@ function aboutWords(warning: Warning, names: Names, clientName: string): string 
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;
   if (warning.kind === "files_copied") return warning.paths.join(", ");
+  if (warning.kind === "titles_to_delete") return TIDY_WORD;
   if (warning.kind === "not_imported") return notImportedWords(warning);
   if (warning.kind === "password_sign_in") return PASSWORD_SIGN_IN;
   if (warning.kind === "oidc_allows_no_one") return OIDC_SIGN_IN;

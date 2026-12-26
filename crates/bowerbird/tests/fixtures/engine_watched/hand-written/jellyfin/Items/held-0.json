@@ -1,0 +1,11 @@
+{
+  "Items": [
+    {"Name": "Glass Harbor", "Id": "1000000000000000000000000000f001", "Type": "Movie", "ProviderIds": {"Tmdb": "7101", "Imdb": "tt7100001"}},
+    {"Name": "Paper Moon Road", "Id": "1000000000000000000000000000f002", "Type": "Movie", "ProviderIds": {"Imdb": "tt7100002"}},
+    {"Name": "Copper Fields", "Id": "1000000000000000000000000000f003", "Type": "Movie", "ProviderIds": {"Tmdb": "7103"}},
+    {"Name": "Night Ferry", "Id": "1000000000000000000000000000f004", "Type": "Movie", "ProviderIds": {"Tmdb": "7999"}},
+    {"Name": "Tin Lighthouse", "Id": "1000000000000000000000000000s001", "Type": "Series", "ProviderIds": {"Tmdb": "7201", "Tvdb": "8100"}}
+  ],
+  "TotalRecordCount": 5,
+  "StartIndex": 0
+}

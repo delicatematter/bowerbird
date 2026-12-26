@@ -191,6 +191,25 @@ CREATE TABLE IF NOT EXISTS library_search_title (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
+-- The Titles Tidy rules list to delete (tidy.rs), since when in Unix seconds, and the rule as it
+-- was then: one edited since starts over.
+CREATE TABLE IF NOT EXISTS tidy_listed (
+    rule_id TEXT NOT NULL,
+    title_id TEXT NOT NULL,
+    since INTEGER NOT NULL,
+    rule TEXT NOT NULL CHECK (json_valid(rule)),
+    PRIMARY KEY (rule_id, title_id)
+) STRICT;
+
+-- What Tidy rules deleted, which their limit counts. `job_id` is the Job room was made for.
+CREATE TABLE IF NOT EXISTS tidy_deleted (
+    title_id TEXT NOT NULL,
+    rule_id TEXT NOT NULL,
+    job_id TEXT,
+    at INTEGER NOT NULL,
+    bytes INTEGER NOT NULL
+) STRICT;
+
 -- The files of a Release's torrent, each path and length, read once and kept while its Title is.
 CREATE TABLE IF NOT EXISTS release_file_list (
     title_id TEXT NOT NULL,

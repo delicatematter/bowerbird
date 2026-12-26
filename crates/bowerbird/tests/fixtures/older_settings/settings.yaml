@@ -106,6 +106,10 @@ server:
 storage:
   allow_unchecked_files: true
   delete_files_of_removed_titles: false
+tidy:
+  limit_every: day
+  limit_size: 100GB
+  limit_titles: 5
 tmdb:
   api_key: tmdb.api_key
   rate_limit:

@@ -18,6 +18,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 | `metadata_refresh` | 1h | looks up again each Title whose facts are too old |
 | `pruning` | 1d | deletes old Events and finished Jobs |
 | `watch_sync` | 6h | reads what was watched; follows its feature |
+| `tidy` | 1d | lists what the [Tidy rules](tidy.md) match and deletes what is due |
 | `certificate` | 1d | gets and renews the certificate; follows its feature |
 | `prowlarr_sync` | 1h | makes the Trackers match Prowlarr's sites; follows its feature |
 

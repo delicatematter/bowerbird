@@ -10,6 +10,8 @@ export type Unit = {
   number: (stored: string) => number | null;
   /** The value to store for a number typed in this unit. */
   stored: (number: number) => string;
+  /** The word after 1. */
+  one?: string;
   /** A length of time: its unit letter (`h`), so its word is singular for 1. */
   letter?: string;
   /** Its name in `menu`. */
@@ -65,7 +67,8 @@ export function timeWord(letter: string, count = 2): string {
 
 /** The unit after a field showing `shown`: a time unit is singular when the field reads 1 (`1 day`), as a shown duration is. */
 export function wordAfter(unit: Unit, shown: string): string {
-  return unit.letter ? timeWord(unit.letter, Number(shown.trim()) === 1 ? 1 : 2) : unit.word;
+  const one = Number(shown.trim()) === 1;
+  return unit.letter ? timeWord(unit.letter, one ? 1 : 2) : one && unit.one ? unit.one : unit.word;
 }
 
 /** A shown duration part: `1 hr`, `41 secs`. */
@@ -119,6 +122,29 @@ export function spanLetter(span: string): string | null {
   const parts = [...span.matchAll(/(\d+)([wdhms])/g)];
   return (parts.find((part) => Number(part[1]) > 0) ?? parts.at(-1))?.[2] ?? null;
 }
+
+/** An age as a rule holds it: `6 months`, in `letter` (`d`, `w`, `o` or `y`). */
+export function ageUnit(letter: string): Unit {
+  const [one, many] = TIME_WORDS[letter];
+  const own = new RegExp(`^([0-9.]+) (${one}|${many})$`);
+  return {
+    word: many,
+    letter,
+    key: letter,
+    menu: AGES,
+    number: (stored) => {
+      const match = own.exec(stored);
+      return match && Number(match[1]);
+    },
+    stored: (number) => `${number} ${timeWord(letter, number)}`,
+  };
+}
+
+const AGE_LETTERS = ["d", "w", "o", "y"];
+const AGES: Menu = { keys: AGE_LETTERS, unit: ageUnit, of: (stored) => AGE_LETTERS.find((letter) => TIME_WORDS[letter].includes(stored.split(" ")[1])) ?? null };
+
+/** How many Titles. */
+export const TITLES: Unit = { word: "Titles", one: "Title", number: Number, stored: String };
 
 const SIZE_UNITS = ["TB", "GB", "MB", "KB"];
 const SIZE_POWERS: Record<string, number> = { TB: 12, GB: 9, MB: 6, KB: 3 };

@@ -21,6 +21,7 @@ text_enum! {
         TitleRefresh = "title_refresh",
         Pruning = "pruning",
         WatchSync = "watch_sync",
+        Tidy = "tidy",
         Certificate = "certificate",
         ProwlarrSync = "prowlarr_sync",
     }

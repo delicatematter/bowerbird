@@ -9,6 +9,7 @@ use crate::config::{ConfigKind, ValidationError};
 use crate::id::TagRuleSetId;
 use crate::language::Language;
 use crate::plugin::{Rating, ShowStatus, ShowType, TitleFacts, TitleMetadata};
+use crate::size::Size;
 use crate::tag::Tag;
 use crate::text_enum;
 use crate::title::{Kind, Numbering, comparable};
@@ -75,18 +76,20 @@ pub struct TagCondition {
     /// What to read of the Title.
     ///
     /// `studio` is a film's, `network` a show's. `tag` is a Tag an earlier rule gave and none
-    /// took away.
+    /// took away. `arrived`, `size`, `last_watched`, `watched` and `watched_by` are read in a Tidy
+    /// rule alone.
     pub fact: RuleFact,
     /// How the fact is compared with the values.
     ///
     /// `is`: a value is the fact. `is_not`: none is, also when the source does not say.
     /// `contains`: a value is part of the fact, for text such as a genre or a studio. `from`
-    /// and `to`: at least and at most the one value, for year, rating and votes.
+    /// and `to`: at least and at most the one value, for year, rating, votes and size. `over`: longer
+    /// ago than the one value, for arrived and last_watched.
     pub test: RuleTest,
     /// What to compare it with: any one is enough.
     ///
     /// A kind, show_type or status takes its word, a country its two-letter code, a language its
-    /// code or English name.
+    /// code or English name, a size its GB, a time its number and unit, as `6 months`.
     #[schemars(example = ["Anime"])]
     pub values: Vec<String>,
 }
@@ -114,6 +117,25 @@ text_enum! {
         Rating = "rating",
         Votes = "votes",
         Tag = "tag",
+        /// When its newest file came into the Library.
+        Arrived = "arrived",
+        /// Its files, in GB.
+        Size = "size",
+        /// The latest play by anyone.
+        LastWatched = "last_watched",
+        /// `never`, `part` or `all`.
+        Watched = "watched",
+        /// A user of a Jellyfin, by name.
+        WatchedBy = "watched_by",
+    }
+}
+
+text_enum! {
+    /// How much of a Title was watched.
+    pub enum Watched ("watched") {
+        Never = "never",
+        Part = "part",
+        All = "all",
     }
 }
 
@@ -141,6 +163,7 @@ text_enum! {
         Contains = "contains",
         From = "from",
         To = "to",
+        Over = "over",
     }
 }
 
@@ -183,8 +206,29 @@ fn all() -> RuleMatch {
 }
 
 impl RuleFact {
+    /// Read from the Library and its players, not the metadata source: only a Tidy rule's.
+    pub fn is_tidy(self) -> bool {
+        matches!(
+            self,
+            Self::Arrived | Self::Size | Self::LastWatched | Self::Watched | Self::WatchedBy
+        )
+    }
+
+    /// Read from a player's plays.
+    pub fn is_play(self) -> bool {
+        matches!(self, Self::LastWatched | Self::Watched | Self::WatchedBy)
+    }
+
     fn takes(self, test: RuleTest) -> bool {
+        match self {
+            Self::Arrived | Self::LastWatched => return test == RuleTest::Over,
+            Self::Size => return matches!(test, RuleTest::From | RuleTest::To),
+            // Neither is known of every Title, and `is_not` would hold for one not known.
+            Self::Watched | Self::WatchedBy => return test == RuleTest::Is,
+            _ => {}
+        }
         match test {
+            RuleTest::Over => false,
             RuleTest::Is | RuleTest::IsNot => true,
             RuleTest::Contains => matches!(
                 self,
@@ -206,6 +250,17 @@ impl RuleFact {
         let raw = raw.trim();
         match self {
             Self::Kind => word(raw, Kind::ALL.iter().map(|kind| kind.as_str())),
+            Self::Watched => word(raw, Watched::ALL.iter().map(|word| word.as_str())),
+            Self::WatchedBy => (!raw.is_empty())
+                .then(|| Said::Text(raw.to_lowercase()))
+                .ok_or_else(|| "a user's name".to_owned()),
+            Self::Arrived | Self::LastWatched => age_seconds(raw)
+                .map(Said::Number)
+                .ok_or_else(|| "a number and days, weeks, months or years".to_owned()),
+            Self::Size => (raw.parse::<Size>().ok())
+                .filter(|size| size.bytes() > 0)
+                .map(|size| Said::Number(size.bytes()))
+                .ok_or_else(|| Size::EXPECTS.to_owned()),
             Self::ShowType => word(raw, ShowType::ALL.iter().map(|word| word.as_str())),
             Self::Status => word(raw, ShowStatus::ALL.iter().map(|word| word.as_str())),
             Self::Tag => (Tag::new(raw).map(|tag| Said::Text(tag.key().collect())))
@@ -233,6 +288,20 @@ impl RuleFact {
                 .ok_or_else(|| "a number from 0 to 10".to_owned()),
         }
     }
+}
+
+/// `6 months` in seconds: a month is 30 days and a year 365.
+fn age_seconds(raw: &str) -> Option<u64> {
+    let (count, unit) = raw.split_once(' ')?;
+    let days = match unit.strip_suffix('s').unwrap_or(unit) {
+        "day" => 1,
+        "week" => 7,
+        "month" => 30,
+        "year" => 365,
+        _ => return None,
+    };
+    let count = count.parse::<u32>().ok().filter(|count| *count > 0)?;
+    Some(u64::from(count) * days * 86_400)
 }
 
 /// `raw` when it is one of `words`; the error names them, never what was typed.
@@ -294,6 +363,66 @@ impl<'a> From<&'a TitleMetadata> for Known<'a> {
     }
 }
 
+/// What a Tidy rule reads of a Title beside [`Known`]. A fact not known meets no test.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InLibrary {
+    pub bytes: u64,
+    /// Seconds since its newest file came.
+    pub arrived_ago: Option<u64>,
+    /// Seconds since the latest play.
+    pub watched_ago: Option<u64>,
+    /// `None` while no player holds it.
+    pub watched: Option<Watched>,
+    pub watched_by: BTreeSet<String>,
+}
+
+impl InLibrary {
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a size, rounded to tenths of a GB"
+    )]
+    fn all(&self, fact: RuleFact) -> Vec<Said> {
+        let number = |number: Option<u64>| number.map(Said::Number).into_iter().collect();
+        match fact {
+            RuleFact::Arrived => number(self.arrived_ago),
+            RuleFact::LastWatched => number(self.watched_ago),
+            // As pages show it: a file shown as 60 GB is at least 60 GB.
+            RuleFact::Size => number(Some(Size::measured(self.bytes).bytes())),
+            RuleFact::Watched => (self.watched.iter())
+                .map(|watched| Said::Text(watched.as_str().to_owned()))
+                .collect(),
+            RuleFact::WatchedBy => (self.watched_by.iter())
+                .map(|name| Said::Text(name.to_lowercase()))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// Whether a Tidy rule's `conditions` hold for a Title with these Tags, whoever gave them.
+pub(crate) fn holds_in_library(
+    combine: RuleMatch,
+    conditions: &[TagCondition],
+    title: &Known<'_>,
+    tags: &[Tag],
+    in_library: &InLibrary,
+) -> bool {
+    let tags: Given = (tags.iter())
+        .map(|tag| (tag.clone(), Ruled::default()))
+        .collect();
+    let holds = |condition: &TagCondition| {
+        if condition.fact.is_tidy() {
+            condition.tests(&in_library.all(condition.fact))
+        } else {
+            condition.holds(title, &tags)
+        }
+    };
+    match combine {
+        RuleMatch::All => conditions.iter().all(holds),
+        RuleMatch::Any => conditions.iter().any(holds),
+    }
+}
+
 impl Known<'_> {
     /// Every value of `fact`, none when the source does not say; `None` when no source was asked.
     fn all(&self, fact: RuleFact, tags: &Given) -> Option<Vec<Said>> {
@@ -318,6 +447,12 @@ impl Known<'_> {
         };
         Some(match fact {
             RuleFact::Kind | RuleFact::Year | RuleFact::Tag => Vec::new(),
+            // [`InLibrary::all`] has them.
+            RuleFact::Arrived
+            | RuleFact::Size
+            | RuleFact::LastWatched
+            | RuleFact::Watched
+            | RuleFact::WatchedBy => return None,
             RuleFact::Genre => texts(&facts.genres),
             RuleFact::Keyword => texts(&facts.keywords),
             RuleFact::GenreOrKeyword => {
@@ -388,9 +523,11 @@ impl Known<'_> {
 
 impl TagCondition {
     fn holds(&self, title: &Known<'_>, tags: &Given) -> bool {
-        let Some(facts) = title.all(self.fact, tags) else {
-            return false;
-        };
+        (title.all(self.fact, tags)).is_some_and(|facts| self.tests(&facts))
+    }
+
+    /// Whether the condition holds of one of `facts`.
+    fn tests(&self, facts: &[Said]) -> bool {
         let values: Vec<Said> = (self.values.iter())
             .filter_map(|value| self.fact.read(value).ok())
             .collect();
@@ -406,6 +543,7 @@ impl TagCondition {
             }),
             RuleTest::From => any(|fact, value| fact.number() >= value.number()),
             RuleTest::To => any(|fact, value| fact.number() <= value.number()),
+            RuleTest::Over => any(|fact, value| fact.number() > value.number()),
         }
     }
 
@@ -421,7 +559,7 @@ impl TagCondition {
             return vec![ValidationError::new(format!("{at}.test"), message)];
         }
         let field = format!("{at}.values");
-        let one = matches!(test, RuleTest::From | RuleTest::To);
+        let one = matches!(test, RuleTest::From | RuleTest::To | RuleTest::Over);
         if one && self.values.len() != 1 {
             return vec![ValidationError::new(field, format!("one value for {test}"))];
         }
@@ -462,7 +600,12 @@ impl TagRule {
             }
         }
         for (i, condition) in self.conditions.iter().enumerate() {
-            errors.extend(condition.validate(&format!("{at}.conditions.{i}")));
+            let at = format!("{at}.conditions.{i}");
+            if condition.fact.is_tidy() {
+                let message = format!("{} is read in a Tidy rule alone", condition.fact);
+                errors.push(ValidationError::new(format!("{at}.fact"), message));
+            }
+            errors.extend(condition.validate(&at));
         }
         errors
     }

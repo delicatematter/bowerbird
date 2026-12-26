@@ -18,6 +18,7 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::part;
 use bowerbird_core::plugin::{ClientState, MetadataSourceName, ReleaseDates};
+use bowerbird_core::tidy::is_kept;
 use bowerbird_core::words;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
@@ -1275,6 +1276,55 @@ pub fn not_imported(
     Ok(vec![write_raised(connection, &record)?])
 }
 
+/// Makes the one `titles_to_delete` name `waiting`, or with none given what it names already; a
+/// Title removed or with the Tag `keep` never. Raised again when another joins; one leaving is
+/// taken off in place, with no Event and the dismissal kept. Logs in the caller's transaction.
+pub fn titles_to_delete(
+    connection: &Connection,
+    waiting: Option<BTreeSet<TitleId>>,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kind = WarningKind::TitlesToDelete;
+    let open = open_ids(connection, &Subject::Library, kind)?.pop();
+    let record = (open.as_ref()).map(|id| read(connection, id)).transpose()?;
+    let had: Vec<TitleId> = (record.iter()).flat_map(|r| r.title_ids.clone()).collect();
+    let mut names = Vec::new();
+    let mut title_ids = Vec::new();
+    for title_id in waiting.unwrap_or_else(|| had.iter().cloned().collect()) {
+        let title = match want::title(connection, &title_id) {
+            // Merged into another since.
+            Err(StoreError::NotFound(_)) => continue,
+            title => title?,
+        };
+        if !title.removed && !is_kept(&title.tags) {
+            names.push(title.name);
+            title_ids.push(title_id);
+        }
+    }
+    let message = format!("Titles to delete: {}", names.join(", "));
+    let Some(mut record) = record else {
+        if title_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let new = NewWarning::new(kind, Subject::Library, message);
+        return Ok(vec![insert(connection, &new, title_ids)?]);
+    };
+    if title_ids.is_empty() {
+        return Ok(vec![close(connection, &record.id)?]);
+    }
+    if title_ids == had {
+        return Ok(Vec::new());
+    }
+    let joined = title_ids.iter().any(|title_id| !had.contains(title_id));
+    record.title_ids = title_ids;
+    record.message = message;
+    if joined {
+        record.dismissed = None;
+        return Ok(vec![write_raised(connection, &record)?]);
+    }
+    write(connection, &record)?;
+    Ok(Vec::new())
+}
+
 /// Keeps the one `files_copied` naming `media_paths`. `raise` opens it, or not: only a start does.
 /// A dismissed one is never raised again, so it never closes. Logs in the caller's transaction.
 pub fn files_copied(
@@ -1610,6 +1660,7 @@ pub fn answer(
                         files_deleted: false,
                         files: Vec::new(),
                         kept: Vec::new(),
+                        rule: None,
                     },
                 )?);
                 title_removed = true;

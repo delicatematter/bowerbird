@@ -106,6 +106,7 @@ mod shadow_restarts;
 mod show_life;
 mod size_per_hour;
 mod tasks;
+mod tidying;
 mod title_read;
 mod title_update;
 mod too_long;

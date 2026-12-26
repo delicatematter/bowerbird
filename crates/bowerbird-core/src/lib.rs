@@ -40,6 +40,7 @@ pub mod start;
 pub mod store;
 pub mod tag;
 pub mod tag_rule;
+pub mod tidy;
 pub mod title;
 mod title_flag;
 mod torrent_hashes;
@@ -91,6 +92,7 @@ pub use size::{Percent, Rate, Size};
 pub use span::{Span, duration_words};
 pub use tag::{Tag, TagOrigin};
 pub use tag_rule::{TagRuleRef, TagRuleSet};
+pub use tidy::TidyRule;
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use title_flag::TitleFlag;
 pub use torrent_hashes::{TorrentHashes, torrent_files};
@@ -101,4 +103,4 @@ pub use want::{
     counts_toward_done,
 };
 pub use warning::{Dismissal, KeptApart, Warning, WarningAnswer, WarningDetail, WarningKind};
-pub use watched::{WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow};
+pub use watched::{StartedTitle, WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow};

@@ -313,5 +313,10 @@
     "file": "src/words.ts",
     "text": "Not imported: tests a quality profile",
     "reason": "Names Radarr's and Sonarr's own quality profile, which is no Profile here."
+  },
+  {
+    "file": "src/tidy.ts",
+    "text": "Deletes when space runs low",
+    "reason": "One of the three choices of a Tidy rule: it says when the rule deletes."
   }
 ]

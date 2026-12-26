@@ -32,6 +32,8 @@ import { TrackerName, useNames, useTrackerList } from "../tracker-names";
 import { ColumnTable, type Columns } from "../columns";
 import { TableRow } from "../table-row";
 import { Tasks, useTaskRun } from "../task-bar";
+import { rulesOf, TIDY_RULE } from "../tidy";
+import { useTidyRules } from "../tidy-rule-dialog";
 import { Replaced } from "./TitleHistory";
 import { WarningPill, WarningSubject } from "./Warnings";
 import {
@@ -748,8 +750,8 @@ function describe(event: LoggedEvent, who: Who) {
     case "title_removed":
       return (
         <>
-          {who(event.by)} removed <TitleName title={event.title} />
-          {event.files_deleted ? ", files deleted" : ""}
+          {who(event.by)} {event.rule ? "deleted" : "removed"} <TitleName title={event.title} />
+          {event.rule ? `, rule ${event.rule}` : event.files_deleted ? ", files deleted" : ""}
         </>
       );
     case "seasons_deleted":
@@ -1061,12 +1063,14 @@ function describe(event: LoggedEvent, who: Who) {
 /** "added Tracker Juniper Bay · changed Tracker Juniper Bay: `film_points` 100 → 200". */
 function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
   const names = useNames();
+  const tidyRules = useTidyRules();
+  const nameOf = ({ kind, id }: ConfigChange) => (kind === TIDY_RULE && tidyRules.status === "ready" && rulesOf(tidyRules.value).find((one) => one.id === id)?.rule.name) || names.item(kind, id);
   return changes.map((change, index) => {
     const added = hostsAdded(change);
     return (
       <span key={`${change.kind} ${change.id}`}>
         {index > 0 && " · "}
-        {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, names.item(change.kind, change.id))}
+        {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, nameOf(change))}
         {change.changed && change.changed.length > 0 && (
           <>
             : <ChangedValues keys={change.changed} values={change.values} />

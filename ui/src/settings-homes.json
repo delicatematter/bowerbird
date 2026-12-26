@@ -16,6 +16,7 @@
     "settings": ["metadata", "tmdb", "tvdb"],
     "config": ["tag_rule_set"]
   },
+  "tidy": { "settings": ["tidy"], "config": ["tidy_rule"] },
   "schedules": { "settings": ["schedules"], "config": [] },
   "account": { "settings": ["auth"], "config": [] },
   "connections": { "settings": ["compare"], "config": ["jellyfin_sink", "plex_server"] },

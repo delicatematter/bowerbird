@@ -5,23 +5,27 @@ import { ButtonSecondary } from "./button";
 import { ErrorBox, Spinner, toOperationError, useMediaPaths } from "./common";
 import { AskDelete } from "./delete";
 import { same } from "./draft";
-import { FieldError } from "./fields";
+import { FieldError, UnitInput } from "./fields";
 import { Dialog } from "./form";
 import { Segment, Segmented } from "./segmented";
 import { SampleMenu } from "./sample-menu";
 import { refusedFields, saveSettings } from "./settings-save";
-import { addedAndRemoved, FACTS, factInfo, isWhole, matchedBy, offered, PROBE, probeOf, TAG_FACTS, TAG_RULE_SET, takesOne, testsOf, testWord, trimmed, valueOf, valueWord, withFact, withTest, type TagCondition, type TagRule } from "./tag-rules";
+import { addedAndRemoved, FACTS, factInfo, isWhole, matchedBy, offered, PROBE, probeOf, TAG_FACTS, TAG_RULE_SET, takesOne, testsOf, testWord, trimmed, valueOf, valueWord, withFact, withTest, type FactInfo, type TagCondition, type TagRule } from "./tag-rules";
 import { TagAdder } from "./title-head";
+import { ageUnit, GB } from "./units";
 import type { OperationError, SaveFieldError } from "./types";
 import { countOf, REQUIRED } from "./words";
 import { useRefusal } from "./form-hold";
 import { afterPress } from "./press";
 
 const NEW_RULE: TagRule = { name: "", conditions: [{ fact: "", test: "is", values: [] }], add: [] };
-export const FACT_CHOICES = FACTS.map(({ fact, word, sample, of }) => ({ value: fact, word, sample, group: of }));
+const choicesOf = (facts: FactInfo[]) => facts.map(({ fact, word, sample, of }) => ({ value: fact, word, sample, group: of }));
+export const FACT_CHOICES = choicesOf(FACTS.filter((one) => !one.tidy));
+/** A Tidy rule's: the Library's own facts first. */
+const TIDY_CHOICES = choicesOf([...FACTS].sort((a, b) => Number(!!b.tidy) - Number(!!a.tidy)));
 const NAME_TAKEN = "Another rule has this name";
 /** Typing rests this long before the server is asked what the rule matches. */
-const PAUSE_MS = 400;
+export const typingPause = 400;
 
 type Change = "add" | "remove" | "add_facts";
 const CHANGES: Record<Change, string> = { add: "Add Tags", remove: "Remove Tags", add_facts: "Add fact" };
@@ -110,9 +114,9 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
   );
 }
 
-/** What a rule tests, edited, in every rule's dialog. `only`: the one fact this rule can test, so it is not asked for and one condition stays. */
-export function Conditions(props: { match?: TagRule["match"]; conditions: TagCondition[]; only?: string; onChange: (change: Pick<TagRule, "match" | "conditions">) => void; refusedAt: (at: number) => Pick<SaveFieldError, "field" | "message">[] }) {
-  const { match, conditions, only, onChange } = props;
+/** What a rule tests, edited, in every rule's dialog. `only`: the one fact this rule can test, so it is not asked for and one condition stays. `tidy`: it reads the Library too, and one condition stays. */
+export function Conditions(props: { match?: TagRule["match"]; conditions: TagCondition[]; only?: string; tidy?: boolean; onChange: (change: Pick<TagRule, "match" | "conditions">) => void; refusedAt: (at: number) => Pick<SaveFieldError, "field" | "message">[] }) {
+  const { match, conditions, only, tidy, onChange } = props;
   const set = (at: number, next: TagCondition) => onChange({ conditions: conditions.map((one, index) => (index === at ? next : one)) });
   return (
     <>
@@ -126,7 +130,7 @@ export function Conditions(props: { match?: TagRule["match"]; conditions: TagCon
       </Segmented>
       {conditions.map((condition, at) => (
         <div className={only ? "rule-condition rule-one-fact" : "rule-condition"} key={at}>
-          {only ? <span>{factInfo(only)?.word}</span> : <SampleMenu label="Fact" empty="Pick a fact" value={condition.fact} choices={FACT_CHOICES} onPick={(fact) => set(at, withFact(condition, fact))} />}
+          {only ? <span>{factInfo(only)?.word}</span> : <SampleMenu label="Fact" empty="Pick a fact" value={condition.fact} choices={tidy ? TIDY_CHOICES : FACT_CHOICES} onPick={(fact) => set(at, withFact(condition, fact))} />}
           <select aria-label="Test" value={condition.test} disabled={!condition.fact} onChange={(event) => set(at, withTest(condition, event.target.value))}>
             {testsOf(condition.fact).map((test) => (
               <option key={test} value={test}>
@@ -135,7 +139,7 @@ export function Conditions(props: { match?: TagRule["match"]; conditions: TagCon
             ))}
           </select>
           <Values condition={condition} onChange={(values) => set(at, { ...condition, values })} />
-          {(!only || conditions.length > 1) && <BinButton remove word="Remove" what={`condition ${factInfo(condition.fact)?.word ?? at + 1}`} onDelete={() => onChange({ conditions: conditions.filter((_, index) => index !== at) })} />}
+          {((!only && !tidy) || conditions.length > 1) && <BinButton remove word="Remove" what={`condition ${factInfo(condition.fact)?.word ?? at + 1}`} onDelete={() => onChange({ conditions: conditions.filter((_, index) => index !== at) })} />}
           {props.refusedAt(at).map((error) => (
             <FieldError key={error.field}>{error.message}</FieldError>
           ))}
@@ -188,7 +192,7 @@ function useMatches(rule: TagRule, whole: boolean): Matched {
           say(refused.length > 0 ? { refused } : { refused, error: toOperationError(thrown) });
         },
       );
-    }, PAUSE_MS);
+    }, typingPause);
     return () => {
       stale = true;
       clearTimeout(timer);
@@ -201,6 +205,13 @@ function Values({ condition, onChange }: { condition: TagCondition; onChange: (v
   const { fact, test, values } = condition;
   const info = factInfo(fact);
   if (info?.words) return <WordChips values={values} words={Object.fromEntries(info.words.map((word) => [word, valueWord(fact, word)]))} add={`Add ${info.word}`} or onChange={onChange} />;
+  if (info?.holds === "age" || info?.holds === "size")
+    return (
+      <span className="tidy-line">
+        <UnitInput label={info.word} unit={info.holds === "age" ? ageUnit("o") : GB} stored={values[0]} required onChange={(value) => onChange(value === undefined ? [] : [value])} />
+        {info.holds === "age" && "ago"}
+      </span>
+    );
   const one = takesOne(test);
   return <ValueChips fact={fact} values={values} full={one && values.length > 0} onChange={onChange} />;
 }

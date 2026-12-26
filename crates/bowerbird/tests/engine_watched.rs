@@ -48,6 +48,9 @@ async fn stand_in() -> (String, Arc<Mutex<Vec<String>>>) {
                     return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
                 }
                 let name = match call.query.get("X-Plex-Container-Start") {
+                    Some(start) if call.query.get("type").is_some_and(|t| t == "2") => {
+                        format!("plex/{}-{start}.json", path.replace("/all", "/shows"))
+                    }
                     Some(start) => format!("plex/{path}-{start}.json"),
                     None => format!("plex/{path}.json"),
                 };
@@ -64,7 +67,11 @@ async fn stand_in() -> (String, Arc<Mutex<Vec<String>>>) {
                 }
                 "/jellyfin/Items" => {
                     let start = call.query.get("StartIndex").cloned().unwrap_or_default();
-                    format!("jellyfin/Items/played-{user}-{start}.json")
+                    match call.query.get("Filters").map(String::as_str) {
+                        Some("IsPlayed") => format!("jellyfin/Items/played-{user}-{start}.json"),
+                        Some(_) => format!("jellyfin/Items/begun-{user}-{start}.json"),
+                        None => format!("jellyfin/Items/held-{start}.json"),
+                    }
                 }
                 _ => String::new(),
             };
@@ -276,8 +283,8 @@ async fn a_pass_stores_each_titles_last_watch_and_how_much_was_watched() {
     calls.dedup();
     assert_eq!(
         calls.len(),
-        6,
-        "users, three pages, two show reads: {calls:#?}"
+        9,
+        "users, three pages played, two begun, two show reads, one of all held: {calls:#?}"
     );
 }
 
@@ -342,7 +349,7 @@ async fn a_plex_pass_stores_the_token_accounts_plays_by_their_ids() {
             "/plex/library/sections/1/all X-Plex-Container-Size=500&X-Plex-Container-Start=0&includeGuids=1&type=1",
             "/plex/library/sections/1/all X-Plex-Container-Size=500&X-Plex-Container-Start=3&includeGuids=1&type=1",
             "/plex/library/sections/2/all X-Plex-Container-Size=500&X-Plex-Container-Start=0&includeGuids=1&type=4",
-            "/plex/library/metadata/300 includeGuids=1",
+            "/plex/library/sections/2/all X-Plex-Container-Size=500&X-Plex-Container-Start=0&includeGuids=1&type=2",
         ],
         "no call to Jellyfin, whose switch is off, nor to the music section"
     );
@@ -362,5 +369,57 @@ async fn with_jellyfin_and_plex_syncing_the_latest_play_of_either_wins() {
         synced.watched(&ids["Tin Lighthouse"]).await,
         json!({"at": "2026-12-10T22:00:00Z", "parts": 2}),
         "Jellyfin's play is later than Plex's"
+    );
+}
+
+/// What a Tidy rule reads: who played it, a play not finished, and a Title held and never played
+/// apart from one the player does not have.
+#[tokio::test]
+async fn a_pass_keeps_who_played_what_was_begun_and_what_the_players_hold() {
+    let (synced, ids) = library(true, false).await;
+    synced.pass().await.unwrap();
+    let players = (synced.world.store)
+        .call(|c| bowerbird_wants::watched::players(c))
+        .await
+        .unwrap();
+    for (name, seen) in [
+        (
+            "Glass Harbor",
+            Some((Some("2026-12-01T20:00:00Z"), true, &["Ada", "Bo"][..])),
+        ),
+        ("Paper Moon Road", Some((None, true, &["Bo"]))),
+        (
+            "Copper Fields",
+            Some((Some("2026-12-08T20:00:00Z"), true, &["Ada"])),
+        ),
+        (
+            "Tin Lighthouse",
+            Some((Some("2026-12-12T21:00:00Z"), true, &["Ada", "Bo"])),
+        ),
+        ("Night Ferry", None),
+    ] {
+        let got = players.get(&ids[name]).map(|one| {
+            let users: Vec<&str> = one.users.iter().map(String::as_str).collect();
+            (one.at.as_deref(), one.begun, users)
+        });
+        let seen = seen.map(|(at, begun, users)| (at, begun, users.to_vec()));
+        assert_eq!(got, seen, "{name}");
+    }
+
+    let (synced, ids) = library(false, true).await;
+    synced.pass().await.unwrap();
+    let players = (synced.world.store)
+        .call(|c| bowerbird_wants::watched::players(c))
+        .await
+        .unwrap();
+    let held = &players[&ids["Copper Fields"]];
+    assert_eq!(
+        (held.begun, held.users.len()),
+        (false, 0),
+        "held and never played"
+    );
+    assert!(
+        players[&ids["Glass Harbor"]].users.is_empty(),
+        "a Plex names nobody"
     );
 }

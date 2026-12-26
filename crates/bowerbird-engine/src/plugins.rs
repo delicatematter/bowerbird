@@ -1,12 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{IndexerId, TidyRuleId};
 use bowerbird_core::plugin::{
     ContainerReader, DownloadClient, IndexerProtocol, MetadataSource, Placer, Processor,
 };
-use bowerbird_core::{Percent, SeedingRule};
+use bowerbird_core::tidy::TidyLimit;
+use bowerbird_core::{Percent, SeedingRule, TidyRule};
 use bowerbird_profiles::Profiles;
+
+use crate::tidy_settings::TidySettings;
 
 /// The plugins a Job runs over. Built once in `main.rs`. A missing download client fails
 /// Fetch with the reason recorded. The Parser is not one:
@@ -25,6 +28,25 @@ pub struct Plugins {
     pub placer: Arc<dyn Placer>,
     pub seeding_rules: Arc<SeedingRules>,
     pub hit_and_run_threshold: Arc<HitAndRunThreshold>,
+    pub tidy: Tidy,
+}
+
+/// The Tidy rules in Config and their limit, asked at each use.
+#[derive(Clone)]
+pub struct Tidy {
+    pub rules: Arc<TidyRules>,
+    pub limit: Arc<dyn Fn() -> TidyLimit + Send + Sync>,
+}
+
+pub type TidyRules = dyn Fn() -> BTreeMap<TidyRuleId, TidyRule> + Send + Sync;
+
+impl Default for Tidy {
+    fn default() -> Self {
+        Self {
+            rules: Arc::new(BTreeMap::new),
+            limit: Arc::new(|| TidySettings::default().limit()),
+        }
+    }
 }
 
 /// Where a Tracker's downloads must finish.

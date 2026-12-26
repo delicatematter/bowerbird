@@ -114,6 +114,9 @@ pub fn register(
         .register(TitleCancelDownload {
             engine: engine.clone(),
         })?
+        .register(crate::tidy::TidyGet {
+            engine: engine.clone(),
+        })?
         .register(MediaPathCheck {
             engine: engine.clone(),
         })?

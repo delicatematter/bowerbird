@@ -311,6 +311,9 @@ export type AddedChange = {
   kind: "title.remove";
   title_id: TitleId;
 } | {
+  kind: "title.tidy";
+  title_id: TitleId;
+} | {
   kind: "file.replace";
   media_file_id: string;
 } | {
@@ -895,6 +898,12 @@ export type DatedPart = {
 /** The first rung of the ranking on which the chosen Release beat the next best. */
 export type DecidedBy = "only" | "level" | "language" | "score" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
+export type Disk = {
+  free_bytes: number | null;
+  media_path_ids: MediaPathId[];
+  total_bytes: number | null;
+};
+
 /** Who set a Warning aside, and when. Not an answer. */
 export type Dismissal = {
   /** RFC 3339, UTC. */
@@ -1415,6 +1424,9 @@ export type FoundRelease = {
   title_id: TitleId;
 };
 
+/** Whether deleting a Title gives its space back. */
+export type Frees = "space" | "seeding" | "linked";
+
 export type Frequency = string;
 
 /** What found their grabbed Release: their `releaseSource`. */
@@ -1794,6 +1806,26 @@ export type LastUse = {
 /** What becomes of the files `shadow_plan` lists. */
 export type LeaveUpgrades = "queue" | "lock" | "skip";
 
+/** Why Make room leaves a Title out. */
+export type LeftOut = "keep" | "downloading" | "seeding" | "linked" | "watching" | "played" | "new";
+
+export type LeftOutTitle = {
+  /** RFC 3339, UTC: when its newest file came. */
+  arrived_at: string | null;
+  bytes: number;
+  /** Its deletion is queued or running. */
+  deleting: boolean;
+  kind: Kind;
+  name: string;
+  reason: LeftOut;
+  title_id: TitleId;
+  /** `null` while no player that syncs has it. */
+  watched: Watched | null;
+  /** RFC 3339, UTC: the latest play. */
+  watched_at: string | null;
+  year: number | null;
+};
+
 /** One rung of a Profile. Sizes are per hour of running time. */
 export type Level = {
   /**
@@ -1922,6 +1954,9 @@ export type LikelyReplacement = {
   title: string;
   title_id: string;
 };
+
+/** How long a limit runs. */
+export type LimitEvery = "day" | "week";
 
 /** What a new Tracker using the Adapter starts from. */
 export type ListedAdapter = {
@@ -2324,6 +2359,8 @@ export type LoggedEvent = {
   /** Files the Guard refused to delete, each with why; they stay on disk. */
   kept: string[];
   name: "title_removed";
+  /** The Tidy rule that deleted it, by name. */
+  rule?: string | null;
   title: Title;
 } | {
   /** The Caller, as `Caller` displays. */
@@ -2725,6 +2762,13 @@ export type MatchAttempt = {
   /** The pending Want; absent for a Title a scan adopted, which has none. */
   want_id: WantId | null;
   year: number | null;
+};
+
+export type Matches = {
+  bytes: number;
+  /** The largest few. */
+  names: string[];
+  titles: number;
 };
 
 /** A `media_file_` id. */
@@ -3555,6 +3599,34 @@ export type Revision = {
   version: number;
 };
 
+export type RoomMade = {
+  /** The largest few. */
+  left_out: LeftOutTitle[];
+  left_out_more: number;
+  /** How many more it could be. */
+  more: number;
+  /** The first to delete first: all that are recommended, and the next few. */
+  titles: RoomTitle[];
+};
+
+export type RoomTitle = {
+  /** RFC 3339, UTC: when its newest file came. */
+  arrived_at: string | null;
+  bytes: number;
+  /** Its deletion is queued or running. */
+  deleting: boolean;
+  kind: Kind;
+  name: string;
+  /** One of those that make the room asked for. */
+  recommended: boolean;
+  title_id: TitleId;
+  /** `null` while no player that syncs has it. */
+  watched: Watched | null;
+  /** RFC 3339, UTC: the latest play. */
+  watched_at: string | null;
+  year: number | null;
+};
+
 /** One root folder of a source, as `import_check` shows it. */
 export type RootFolderFound = {
   /**
@@ -3575,14 +3647,23 @@ export type RuleDecision = {
   verdict: Verdict;
 };
 
-export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "tag";
+export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "tag" | "arrived" | "size" | "last_watched" | "watched" | "watched_by";
 
 /** What a source's rule tests that a Tag rule cannot. */
 export type RuleLeftOut = "quality_profile" | "root_folder" | "monitored" | "runtime" | "other";
 
+export type RuleList = {
+  /** Titles it matches now; one saved since the last pass is not listed yet. */
+  matches: number;
+  /** It reads plays, and the last read of them failed or no player syncs: it matches nothing. */
+  plays_missing: boolean;
+  rule_id: TidyRuleId;
+  titles: ToDelete[];
+};
+
 export type RuleMatch = "all" | "any";
 
-export type RuleTest = "is" | "is_not" | "contains" | "from" | "to";
+export type RuleTest = "is" | "is_not" | "contains" | "from" | "to" | "over";
 
 /** Why Decide rejected a Release. */
 export type RuledOut = "parts" | "left_out" | "refused" | "rules" | "no_level" | "not_upgrade" | "one_missing" | "narrower" | "unsure";
@@ -3725,7 +3806,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of Bowerbird's timed jobs. */
-export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "missing_search" | "title_refresh";
+export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "tidy" | "certificate" | "prowlarr_sync" | "missing_search" | "title_refresh";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -4388,7 +4469,8 @@ export type TagCondition = {
    * What to read of the Title.
    * 
    * `studio` is a film's, `network` a show's. `tag` is a Tag an earlier rule gave and none
-   * took away.
+   * took away. `arrived`, `size`, `last_watched`, `watched` and `watched_by` are read in a Tidy
+   * rule alone.
    */
   fact: RuleFact;
   /**
@@ -4396,14 +4478,15 @@ export type TagCondition = {
    * 
    * `is`: a value is the fact. `is_not`: none is, also when the source does not say.
    * `contains`: a value is part of the fact, for text such as a genre or a studio. `from`
-   * and `to`: at least and at most the one value, for year, rating and votes.
+   * and `to`: at least and at most the one value, for year, rating, votes and size. `over`: longer
+   * ago than the one value, for arrived and last_watched.
    */
   test: RuleTest;
   /**
    * What to compare it with: any one is enough.
    * 
    * A kind, show_type or status takes its word, a country its two-letter code, a language its
-   * code or English name.
+   * code or English name, a size its GB, a time its number and unit, as `6 months`.
    */
   values: string[];
 };
@@ -4506,6 +4589,15 @@ export type TaskChange = {
   title_id: TitleId;
 } | {
   kind: "title.remove";
+  title_id: TitleId;
+} | {
+  kind: "title.tidy";
+  title_id: TitleId;
+} | {
+  /** The Job it makes room for. */
+  job_id: JobId | null;
+  kind: "title.tidy_by_rule";
+  rule_id: TidyRuleId;
   title_id: TitleId;
 } | {
   kind: "file.replace";
@@ -4624,6 +4716,12 @@ export type TheirNothing = "met" | "not_met" | "no_file" | "not_read" | "not_con
 
 /** One per entry of `ui/src/themes.json`, in its order. */
 export type Theme = "screening_room" | "classic" | "art_deco_palace" | "amber_terminal" | "reel_cans";
+
+/** Who deletes what a Tidy rule lists. */
+export type TidyDelete = "asks_first" | "by_itself" | "when_space_runs_low";
+
+/** Its Config item's name. */
+export type TidyRuleId = string;
 
 export type Title = {
   /**
@@ -4945,6 +5043,29 @@ export type TitleTasks = {
   reason: string | null;
   tasks: number;
   title_id: TitleId;
+};
+
+export type ToDelete = {
+  /** RFC 3339, UTC: when its newest file came. */
+  arrived_at: string | null;
+  bytes: number;
+  /** RFC 3339, UTC: when its rule deletes it, no sooner. Absent when a person must. */
+  deletes_at?: string | null;
+  /** Its deletion is queued or running. */
+  deleting: boolean;
+  frees: Frees;
+  kind: Kind;
+  name: string;
+  /** Larger than the limit, so its rule leaves it to a person. */
+  over_limit?: boolean;
+  /** RFC 3339, UTC. */
+  since: string;
+  title_id: TitleId;
+  /** `null` while no player that syncs has it. */
+  watched: Watched | null;
+  /** RFC 3339, UTC: the latest play. */
+  watched_at: string | null;
+  year: number | null;
 };
 
 /** A Token as the list shows it. */
@@ -5498,7 +5619,7 @@ export type WarningDetail = {
 /** A `warning_` id. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "setting_needed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "setting_needed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "titles_to_delete" | "files_copied" | "hardlink_refused";
 
 /** A Title's watch data, stored and served alike. */
 export type WatchData = {
@@ -5510,6 +5631,9 @@ export type WatchData = {
   /** Its held Parts played: 1 for a watched film; for a show, of its `parts_available`. */
   parts: number;
 };
+
+/** How much of a Title was watched. */
+export type Watched = "never" | "part" | "all";
 
 /** An item a save wrote, or would with `plan`. */
 export type Written = {
@@ -6456,6 +6580,20 @@ export type TaskRunOutput = {
   /** Null when it was asked to run before. */
   change: string | null;
   task_id: TaskId;
+};
+
+export type TidyGetOutput = {
+  bytes: number;
+  /** Media paths by the disk they share. */
+  disks: Disk[];
+  /** What `rule` matches. */
+  matches?: Matches | null;
+  /** What to delete to free `bytes` on the disk of `media_path_id`. */
+  room?: RoomMade | null;
+  /** Each enabled rule's list, by its id. */
+  rules: RuleList[];
+  /** Different Titles under To delete. */
+  titles: number;
 };
 
 export type TitleCancelOutput = {
@@ -7650,6 +7788,15 @@ export type TaskRunInput = {
   task_id: TaskId;
 };
 
+export type TidyGetInput = {
+  /** To free there. */
+  bytes?: number;
+  /** Answers `room` for its disk. */
+  media_path_id?: MediaPathId | null;
+  /** A `tidy_rule` item to preview. */
+  rule?: Record<string, unknown> | null;
+};
+
 export type TitleCancelInput = {
   title_id: TitleId;
 };
@@ -8154,6 +8301,52 @@ export type TagRuleSet = {
   rules: TagRule[];
 };
 
+/**
+ * If its conditions hold for a Title in the Library, the Title is listed under To delete.
+ * 
+ * A Title with the Tag `keep`, and a show that has not ended, is never listed.
+ */
+export type TidyRule = {
+  /** What to test: at least one. */
+  conditions: TagCondition[];
+  /**
+   * Who deletes what it lists.
+   * 
+   * `asks_first`: you. `by_itself`: the rule, within `tidy`'s limit. `when_space_runs_low`: the
+   * rule, within the same limit, only what a download of a Title with no file needs room for.
+   */
+  delete: TidyDelete;
+  /** How long a Title is listed before the rule deletes it. */
+  delete_after: Span;
+  /** If it lists Titles. */
+  enabled: boolean;
+  /** If all conditions must hold, or any one. */
+  match: RuleMatch;
+  /** What people call it. */
+  name: string;
+};
+
+/**
+ * How much the Tidy rules delete by themselves, all of them together. With no limit no rule
+ * deletes by itself.
+ */
+export type TidySettings = {
+  /** What the limit is for: any day, or any 7 days. */
+  limit_every: LimitEvery;
+  /**
+   * The most to delete, in size.
+   * 
+   * A Title larger than this waits for you. Empty: size is not limited.
+   */
+  limit_size: Size | null;
+  /**
+   * The most Titles to delete.
+   * 
+   * Empty: their number is not limited.
+   */
+  limit_titles: number | null;
+};
+
 /** The operations that only read. */
 export const READ_OPERATIONS: readonly string[] = [
   "adapter_check",
@@ -8200,6 +8393,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "sink_list",
   "system_info",
   "task_list",
+  "tidy_get",
   "title_explain_placement",
   "title_list",
   "title_list_refusals",

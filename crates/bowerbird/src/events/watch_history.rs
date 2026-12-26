@@ -1,12 +1,14 @@
 //! A Jellyfin's watch history for `watch_sync`: every user's played films and
-//! episodes, paged, in one pass. Calls as in Jellyfin's API documentation
+//! episodes and what they began, and every film and show it holds, paged, in one pass. Calls as in Jellyfin's API documentation
 //! (api.jellyfin.org): `GET /Users`, then per user `GET /Items` played, then `GET /Items` by
 //! `Ids` for the shows those episodes belong to.
 
 use std::collections::{BTreeMap, HashMap};
 
 use bowerbird_core::title::imdb_id;
-use bowerbird_core::{ExternalIds, WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow, date};
+use bowerbird_core::{
+    ExternalIds, Kind, StartedTitle, WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow, date,
+};
 use reqwest::Method;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -19,12 +21,14 @@ pub(crate) const PAGE: usize = 500;
 /// server that keeps answering full pages stops the pass rather than running it without end.
 pub(crate) const MAX_PAGES: usize = 200;
 /// Shows asked for in one call; keeps the address well under any server's limit.
-pub(crate) const SHOWS_PER_CALL: usize = 100;
+const SHOWS_PER_CALL: usize = 100;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct User {
     id: String,
+    #[serde(default)]
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -79,8 +83,11 @@ impl Item {
 
     /// `None` when not played; else when, if Jellyfin knows.
     fn played(&self) -> Option<Option<i64>> {
-        let data = self.user_data.as_ref().filter(|data| data.played)?;
-        Some(data.last_played_date.as_deref().and_then(played_at))
+        (self.user_data.as_ref()?.played).then(|| self.last_played())
+    }
+
+    fn last_played(&self) -> Option<i64> {
+        (self.user_data.as_ref()?.last_played_date.as_deref()).and_then(played_at)
     }
 }
 
@@ -92,58 +99,67 @@ fn played_at(text: &str) -> Option<i64> {
         .flatten()
 }
 
+/// One user's plays of a show: its played episodes, and the latest one begun and not finished.
+#[derive(Default)]
+struct ShowPlays {
+    episodes: Vec<WatchedEpisode>,
+    begun: bool,
+    begun_at: Option<i64>,
+}
+
 impl Jellyfin {
-    /// Adds every user's played films and episodes to `into`. A failed call fails it whole.
+    /// Adds every user's plays, and every film and show it holds, to `into`. A failed call fails
+    /// it whole.
     pub(crate) async fn watch_history(&self, into: &mut WatchHistory) -> Result<(), String> {
         let users: Vec<User> = self.get("/Users", &[]).await?;
         for user in users {
-            let mut shows: BTreeMap<String, Vec<WatchedEpisode>> = BTreeMap::new();
-            let mut start = 0;
-            for page in 0.. {
-                if page == MAX_PAGES {
-                    return Err(format!(
-                        "more than {} played items for one user",
-                        MAX_PAGES * PAGE
-                    ));
-                }
-                let query = [
+            let mut shows: BTreeMap<String, ShowPlays> = BTreeMap::new();
+            let plays = |filter: &str| {
+                [
                     ("userId", user.id.clone()),
                     ("Recursive", "true".into()),
                     ("IncludeItemTypes", "Movie,Episode".into()),
-                    ("Filters", "IsPlayed".into()),
+                    ("Filters", filter.into()),
                     ("Fields", "ProviderIds".into()),
                     ("EnableImages", "false".into()),
                     ("EnableUserData", "true".into()),
-                    ("StartIndex", start.to_string()),
-                    ("Limit", PAGE.to_string()),
-                ];
-                let items: Items = self.get("/Items", &query).await?;
-                let read = items.items.len();
-                for item in items.items {
-                    let Some(at) = item.played() else { continue };
-                    match (item.kind.as_str(), &item.series_id) {
-                        ("Movie", _) => into.films.push(WatchedFilm {
-                            ids: item.ids(),
+                ]
+            };
+            for item in self.items(&plays("IsPlayed")).await? {
+                let Some(at) = item.played() else { continue };
+                match (item.kind.as_str(), &item.series_id) {
+                    ("Movie", _) => into.films.push(WatchedFilm {
+                        ids: item.ids(),
+                        at,
+                        user: user.name.clone(),
+                    }),
+                    ("Episode", Some(series)) => {
+                        let show = shows.entry(series.clone()).or_default();
+                        show.episodes.push(WatchedEpisode {
+                            tvdb_id: item.ids().tvdb_id,
+                            season: item.parent_index_number,
+                            number: item.index_number,
+                            last_number: item.index_number_end,
                             at,
-                        }),
-                        ("Episode", Some(series)) => {
-                            shows
-                                .entry(series.clone())
-                                .or_default()
-                                .push(WatchedEpisode {
-                                    tvdb_id: item.ids().tvdb_id,
-                                    season: item.parent_index_number,
-                                    number: item.index_number,
-                                    last_number: item.index_number_end,
-                                    at,
-                                });
-                        }
-                        _ => {}
+                        });
                     }
+                    _ => {}
                 }
-                start += read;
-                if read == 0 || start >= items.total_record_count {
-                    break;
+            }
+            for item in self.items(&plays("IsResumable")).await? {
+                match (item.kind.as_str(), &item.series_id) {
+                    ("Movie", _) => into.started.push(StartedTitle {
+                        kind: Kind::Film,
+                        ids: item.ids(),
+                        at: item.last_played(),
+                        user: user.name.clone(),
+                    }),
+                    ("Episode", Some(series)) => {
+                        let show = shows.entry(series.clone()).or_default();
+                        show.begun = true;
+                        show.begun_at = show.begun_at.max(item.last_played());
+                    }
+                    _ => {}
                 }
             }
             let series: Vec<String> = shows.keys().cloned().collect();
@@ -156,16 +172,59 @@ impl Jellyfin {
                 ];
                 let found: Items = self.get("/Items", &query).await?;
                 for show in found.items {
-                    if let Some(episodes) = shows.remove(&show.id) {
+                    let Some(plays) = shows.remove(&show.id) else {
+                        continue;
+                    };
+                    if plays.begun {
+                        into.started.push(StartedTitle {
+                            kind: Kind::Show,
+                            ids: show.ids(),
+                            at: plays.begun_at,
+                            user: user.name.clone(),
+                        });
+                    }
+                    if !plays.episodes.is_empty() {
                         into.shows.push(WatchedShow {
                             ids: show.ids(),
-                            episodes,
+                            episodes: plays.episodes,
+                            user: user.name.clone(),
                         });
                     }
                 }
             }
         }
+        let held = [
+            ("Recursive", "true".into()),
+            ("IncludeItemTypes", "Movie,Series".into()),
+            ("Fields", "ProviderIds".into()),
+            ("EnableImages", "false".into()),
+        ];
+        for item in self.items(&held).await? {
+            let kind = match item.kind.as_str() {
+                "Movie" => Kind::Film,
+                "Series" => Kind::Show,
+                _ => continue,
+            };
+            into.present.push((kind, item.ids()));
+        }
         Ok(())
+    }
+
+    /// Every item `query` finds, paged.
+    async fn items(&self, query: &[(&str, String)]) -> Result<Vec<Item>, String> {
+        let mut all = Vec::new();
+        for _ in 0..MAX_PAGES {
+            let mut query = query.to_vec();
+            query.push(("StartIndex", all.len().to_string()));
+            query.push(("Limit", PAGE.to_string()));
+            let items: Items = self.get("/Items", &query).await?;
+            let read = items.items.len();
+            all.extend(items.items);
+            if read == 0 || all.len() >= items.total_record_count {
+                return Ok(all);
+            }
+        }
+        Err(format!("more than {} items", MAX_PAGES * PAGE))
     }
 
     async fn get<T: DeserializeOwned>(

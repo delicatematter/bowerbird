@@ -208,6 +208,8 @@ pub(crate) struct Inner {
     pub(crate) tracker_lines: crate::tracker_line::TrackerLines,
     /// The Titles whose Tasks are planned and queued now, once per call: [`Engine::queuing`].
     pub(crate) queuing: std::sync::Mutex<Vec<TitleId>>,
+    /// Held while Titles are picked to make room, so two Jobs never pick for the same room.
+    pub(crate) making_room: Mutex<()>,
     /// Wakes the Task worker.
     pub(crate) tasks: Notify,
     /// A handler for each Task kind (`task_handlers::HANDLERS`).
@@ -402,10 +404,12 @@ enum Room {
 }
 
 /// A Media path with too little free for a Release.
-struct NoRoom {
+pub(crate) struct NoRoom {
     media_path_id: MediaPathId,
-    needs: u64,
-    free: u64,
+    /// Where it is short: the download folder, or the Media path.
+    pub(crate) dir: PathBuf,
+    pub(crate) needs: u64,
+    pub(crate) free: u64,
 }
 
 impl NoRoom {
@@ -784,6 +788,7 @@ impl Engine {
                 searches: std::sync::Mutex::default(),
                 tracker_lines: crate::tracker_line::TrackerLines::default(),
                 queuing: std::sync::Mutex::default(),
+                making_room: Mutex::default(),
                 settings,
                 scoring,
                 matching,
@@ -804,6 +809,10 @@ impl Engine {
                 tuner_searches: std::sync::Mutex::default(),
             }),
         }
+    }
+
+    pub(crate) fn scan(&self) -> &LibraryScan {
+        &self.inner.scan
     }
 
     /// A probe writes a file into a Media path, and creates a new one's folder: Shadow writes
@@ -1038,6 +1047,9 @@ impl Engine {
                 }
                 if let Err(error) = library.follow_room().await {
                     tracing::error!(%error, "following the room on Media paths");
+                }
+                if let Err(error) = library.warn_to_delete(None).await {
+                    tracing::error!(%error, "settling the Titles to delete");
                 }
                 tokio::select! {
                     Ok(()) = changes.changed() => {}
@@ -1356,6 +1368,15 @@ impl Engine {
         })
     }
 
+    /// Where the Job's Release is short of room now.
+    pub(crate) async fn short_for(&self, title: &Title, release: &Release) -> Option<NoRoom> {
+        let claims = Arc::new(self.claims().await);
+        match self.room_for(title, release, claims).await {
+            Room::Short(short) => Some(short),
+            Room::Fits | Room::Unknown => None,
+        }
+    }
+
     /// What the Downloads underway still take.
     async fn claims(&self) -> Claims {
         let mut claims = Claims::default();
@@ -1392,12 +1413,15 @@ impl Engine {
                 let free = placer.free_bytes(dir)?;
                 Some(free.saturating_sub(claims.at(dir, shares)))
             };
-            Some((shares(&folder, &path), (left(&folder)?, left(&path)?)))
+            let (shares, free) = (shares(&folder, &path), (left(&folder)?, left(&path)?));
+            let library_short = !one_file(placed) && !shares && free.1 < free.0;
+            Some((shares, free, if library_short { path } else { folder }))
         });
         match tokio::time::timeout(WAIT, read).await {
-            Ok(Ok(Some((shares, free)))) => match room_short(bytes, placed, shares, free) {
+            Ok(Ok(Some((shares, free, dir)))) => match room_short(bytes, placed, shares, free) {
                 Some((needs, free)) => Room::Short(NoRoom {
                     media_path_id,
+                    dir,
                     needs,
                     free,
                 }),
@@ -1430,6 +1454,7 @@ impl Engine {
         if !waiting.is_empty() {
             claims = Arc::new(self.claims().await);
         }
+        let making_room = self.making_room().await?;
         for waits in waiting {
             let room = self.room_for(&waits.title, &waits.release, claims.clone());
             match room.await {
@@ -1446,9 +1471,10 @@ impl Engine {
                 }
                 // Not warned of: the Title goes to another Media path since. Fetch says so.
                 Room::Short(no_room)
-                    if !open
-                        .iter()
-                        .any(|f| f.media_path_id == no_room.media_path_id) =>
+                    if !making_room
+                        && !open
+                            .iter()
+                            .any(|f| f.media_path_id == no_room.media_path_id) =>
                 {
                     go_on.push(waits.job_id);
                 }
@@ -1550,8 +1576,11 @@ impl Engine {
     async fn not_unpacked(&self, media_path_id: &MediaPathId, needs: u64) -> NewStepResult {
         self.media_path_full(media_path_id, needs, false).await;
         let free = self.free_on(media_path_id).await;
+        let library = self.inner.library_config.library();
+        let at = (library.as_ref()).and_then(|library| library.media_path(media_path_id));
         let no_room = NoRoom {
             media_path_id: media_path_id.clone(),
+            dir: at.map(|at| at.path.clone()).unwrap_or_default(),
             needs,
             free: free.unwrap_or_default(),
         };
@@ -5857,8 +5886,10 @@ impl Engine {
         }
         let claims = Arc::new(self.claims().await);
         if let Room::Short(short) = self.room_for(title, release, claims).await {
-            self.media_path_full(&short.media_path_id, short.needs, true)
-                .await;
+            if !self.make_room(&job.id, &title.id, &short).await {
+                self.media_path_full(&short.media_path_id, short.needs, true)
+                    .await;
+            }
             let reason = short.reason();
             let mut step =
                 NewStepResult::new(Stage::Fetch, "room", StepOutcome::Ok, reason.clone());
@@ -9070,7 +9101,6 @@ impl Engine {
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.storage.get().delete_files_of_removed_titles;
-        let shadow = self.inner.mode.is_shadow();
         if !plan && shown_deletes.is_some_and(|shown| shown != delete) {
             let now = if delete {
                 "deleting was turned on since the plan; nothing removed"
@@ -9079,6 +9109,21 @@ impl Engine {
             };
             return Err(OperationError::new(ErrorKind::Conflict, now).with_hint("remove again"));
         }
+        self.remove(title_id, commit, by, delete, None).await
+    }
+
+    /// [`Engine::remove_title`], its files deleted or not as `delete` says. `tidying`: only with
+    /// every file deleted, and only while what it expects holds.
+    pub(crate) async fn remove(
+        &self,
+        title_id: TitleId,
+        commit: want::Commit,
+        by: String,
+        delete: bool,
+        tidying: Option<Tidying>,
+    ) -> Result<TitleRemoval, OperationError> {
+        let plan = commit == want::Commit::Plan;
+        let shadow = self.inner.mode.is_shadow();
         // A plan changes nothing, so it does not scan.
         let files_not_found = if delete {
             self.find_moved(&title_id, !plan && !shadow).await?
@@ -9117,6 +9162,15 @@ impl Engine {
                         "turn storage.delete_files_of_removed_titles off, then remove again",
                     )));
                 }
+                let rule = match tidying {
+                    Some(tidying) => {
+                        if let Err(why) = (tidying.expects)(&transaction)? {
+                            return Ok(Err(OperationError::new(ErrorKind::Conflict, why)));
+                        }
+                        Some(tidying.rule)
+                    }
+                    None => None,
+                };
                 let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
                 let ClearedFiles {
                     cleared,
@@ -9131,6 +9185,12 @@ impl Engine {
                 } else {
                     ClearedFiles::default()
                 };
+                if rule.is_some()
+                    && let Some(why) = kept.first()
+                {
+                    let why = format!("{why}; nothing removed");
+                    return Ok(Err(OperationError::new(ErrorKind::Conflict, why)));
+                }
                 let title = want::title(&transaction, &title_id)?;
                 let stopped = hit_and_runs.of_title(&transaction, &title_id, |_, _| Ok(true))?;
                 // Removed already: a repeat changes nothing and logs nothing.
@@ -9167,6 +9227,7 @@ impl Engine {
                     files_deleted: delete,
                     files: deleted,
                     kept: kept.clone(),
+                    rule: rule.flatten(),
                 };
                 logged.push(bowerbird_core::store::event_log::append(
                     &transaction,
@@ -9278,6 +9339,7 @@ impl Engine {
                         files_deleted: delete,
                         files: Vec::new(),
                         kept: Vec::new(),
+                        rule: None,
                     };
                     logged.push(bowerbird_core::store::event_log::append(
                         &transaction,
@@ -9767,6 +9829,17 @@ async fn still_loaded(guard: &Guard, media_path_id: &MediaPathId) -> bool {
     let (guard, id) = (guard.clone(), media_path_id.clone());
     (tokio::task::spawn_blocking(move || guard.still_loaded(&id)).await).unwrap_or(false)
 }
+
+/// A removal that is only worth its files' space.
+pub(crate) struct Tidying {
+    /// The rule that deletes, by name; `None` when a person does.
+    pub(crate) rule: Option<String>,
+    /// Asked in the removal's transaction: why not, if it no longer should.
+    pub(crate) expects: Expects,
+}
+
+pub(crate) type Expects =
+    Box<dyn FnOnce(&rusqlite::Connection) -> Result<Result<(), String>, StoreError> + Send>;
 
 /// What [`clear_files`] lets go.
 #[derive(Default)]

@@ -2,8 +2,7 @@
 //! `watch_sync`, its watch history. Calls as in Plex's server API documentation
 //! (developer.plex.tv/pms): the token in `X-Plex-Token`, JSON by `Accept`; `GET /` for the
 //! Test, and `GET /library/sections` when it has path mappings; that and `GET /library/sections/<key>/refresh?path=` to
-//! announce; each film and show section's items paged, and `GET /library/metadata/<ids>` for
-//! the shows of played episodes.
+//! announce; each film and show section's items paged.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -13,8 +12,8 @@ use bowerbird_core::path_mapping::map_prefix;
 use bowerbird_core::title::imdb_id;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
-    ConfigKind, ExternalIds, MediaPath, Reached, ValidationError, WatchHistory, WatchedEpisode,
-    WatchedFilm, WatchedShow, url_field,
+    ConfigKind, ExternalIds, Kind, MediaPath, Reached, StartedTitle, ValidationError, WatchHistory,
+    WatchedEpisode, WatchedFilm, WatchedShow, url_field,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::{SecretName, Secrets};
@@ -29,7 +28,7 @@ use crate::events::media_server::{
 };
 use crate::events::server_calls;
 use crate::events::sink::{SinkError, SinkName, secret};
-use crate::events::watch_history::{MAX_PAGES, PAGE, SHOWS_PER_CALL};
+use crate::events::watch_history::{MAX_PAGES, PAGE};
 
 /// Tells a Plex server what changed in the Library, defined in
 /// `config/plex_servers/<id>.yaml`. A new id starts at the newest Event.
@@ -176,6 +175,8 @@ struct Item {
     #[serde(default)]
     view_count: u64,
     last_viewed_at: Option<i64>,
+    /// Where a play not finished stopped.
+    view_offset: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -201,6 +202,10 @@ impl Item {
     /// `None` when not played; else when, if Plex knows.
     fn played(&self) -> Option<Option<i64>> {
         (self.view_count > 0).then_some(self.last_viewed_at)
+    }
+
+    fn begun(&self) -> bool {
+        self.view_offset.is_some_and(|at| at > 0)
     }
 }
 
@@ -247,76 +252,107 @@ impl Plex {
         })
     }
 
-    /// Adds the token account's played films and episodes, of every film and show section,
-    /// to `into`. A failed call fails it whole.
+    /// Adds the token account's plays, and every film and show of each film and show section, to
+    /// `into`. A failed call fails it whole.
     pub(crate) async fn watch_history(&self, into: &mut WatchHistory) -> Result<(), String> {
-        let sections = self.sections().await?;
-        let mut shows: BTreeMap<String, Vec<WatchedEpisode>> = BTreeMap::new();
-        for section in sections {
-            // Plex's item types: 1 a film, 4 an episode.
-            let kind = match section.kind.as_str() {
-                "movie" => "1",
-                "show" => "4",
-                _ => continue,
-            };
-            let path = format!("/library/sections/{}/all", section.key);
-            let mut start = 0;
-            for page in 0.. {
-                if page == MAX_PAGES {
-                    return Err(format!(
-                        "more than {} items in section {}",
-                        MAX_PAGES * PAGE,
-                        section.key
-                    ));
-                }
-                let query = [
-                    ("type", kind.to_owned()),
-                    ("includeGuids", "1".into()),
-                    ("X-Plex-Container-Start", start.to_string()),
-                    ("X-Plex-Container-Size", PAGE.to_string()),
-                ];
-                let items: Items = self.get(&path, &query).await?;
-                let read = items.items.len();
-                for item in items.items {
-                    let Some(at) = item.played() else { continue };
-                    match (kind, &item.grandparent_rating_key) {
-                        ("1", _) => into.films.push(WatchedFilm {
-                            ids: item.ids(),
-                            at,
-                        }),
-                        (_, Some(show)) => {
-                            shows.entry(show.clone()).or_default().push(WatchedEpisode {
-                                tvdb_id: item.ids().tvdb_id,
-                                season: item.parent_index,
-                                number: item.index,
-                                last_number: None,
-                                at,
+        // Plex's item types: 1 a film, 2 a show, 4 an episode.
+        for section in self.sections().await? {
+            match section.kind.as_str() {
+                "movie" => {
+                    for film in self.items(&section, "1").await? {
+                        let ids = film.ids();
+                        into.present.push((Kind::Film, ids.clone()));
+                        if film.begun() {
+                            into.started.push(StartedTitle {
+                                kind: Kind::Film,
+                                ids: ids.clone(),
+                                at: film.last_viewed_at,
+                                user: None,
                             });
                         }
-                        _ => {}
+                        if let Some(at) = film.played() {
+                            into.films.push(WatchedFilm {
+                                ids,
+                                at,
+                                user: None,
+                            });
+                        }
                     }
                 }
-                start += read;
-                let done = (items.total_size).map_or(read < PAGE, |total| start >= total);
-                if read == 0 || done {
-                    break;
-                }
-            }
-        }
-        let keys: Vec<String> = shows.keys().cloned().collect();
-        for keys in keys.chunks(SHOWS_PER_CALL) {
-            let path = format!("/library/metadata/{}", keys.join(","));
-            let found: Items = self.get(&path, &[("includeGuids", "1".into())]).await?;
-            for show in found.items {
-                if let Some(episodes) = shows.remove(&show.rating_key) {
-                    into.shows.push(WatchedShow {
-                        ids: show.ids(),
-                        episodes,
-                    });
-                }
+                "show" => self.shows(&section, into).await?,
+                _ => {}
             }
         }
         Ok(())
+    }
+
+    async fn shows(&self, section: &Section, into: &mut WatchHistory) -> Result<(), String> {
+        let mut played: BTreeMap<String, Vec<WatchedEpisode>> = BTreeMap::new();
+        let mut begun: BTreeMap<String, Option<i64>> = BTreeMap::new();
+        for episode in self.items(section, "4").await? {
+            let Some(show) = &episode.grandparent_rating_key else {
+                continue;
+            };
+            if episode.begun() {
+                let at = begun.entry(show.clone()).or_default();
+                *at = (*at).max(episode.last_viewed_at);
+            }
+            if let Some(at) = episode.played() {
+                (played.entry(show.clone()).or_default()).push(WatchedEpisode {
+                    tvdb_id: episode.ids().tvdb_id,
+                    season: episode.parent_index,
+                    number: episode.index,
+                    last_number: None,
+                    at,
+                });
+            }
+        }
+        for show in self.items(section, "2").await? {
+            let ids = show.ids();
+            into.present.push((Kind::Show, ids.clone()));
+            if let Some(at) = begun.remove(&show.rating_key) {
+                into.started.push(StartedTitle {
+                    kind: Kind::Show,
+                    ids: ids.clone(),
+                    at,
+                    user: None,
+                });
+            }
+            if let Some(episodes) = played.remove(&show.rating_key) {
+                into.shows.push(WatchedShow {
+                    ids,
+                    episodes,
+                    user: None,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Every item of one type in the section, paged.
+    async fn items(&self, section: &Section, kind: &str) -> Result<Vec<Item>, String> {
+        let path = format!("/library/sections/{}/all", section.key);
+        let mut all = Vec::new();
+        for _ in 0..MAX_PAGES {
+            let query = [
+                ("type", kind.to_owned()),
+                ("includeGuids", "1".into()),
+                ("X-Plex-Container-Start", all.len().to_string()),
+                ("X-Plex-Container-Size", PAGE.to_string()),
+            ];
+            let items: Items = self.get(&path, &query).await?;
+            let read = items.items.len();
+            all.extend(items.items);
+            let done = (items.total_size).map_or(read < PAGE, |total| all.len() >= total);
+            if read == 0 || done {
+                return Ok(all);
+            }
+        }
+        Err(format!(
+            "more than {} items in section {}",
+            MAX_PAGES * PAGE,
+            section.key
+        ))
     }
 
     /// A request with the token, asking for JSON; fails only on an unset token.

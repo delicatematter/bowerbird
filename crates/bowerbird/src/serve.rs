@@ -1120,6 +1120,10 @@ pub(crate) mod tests {
             json!({"name": "My rules", "rules": [{"name": "r", "add": ["x"],
                 "conditions": [{"fact": "genre", "test": "is", "values": [genre]}]}]})
         };
+        let tidy = |age: &str| {
+            json!({"name": "Old films", "delete": "asks_first",
+                "conditions": [{"fact": "arrived", "test": "over", "values": [age]}]})
+        };
         let with = |item: &serde_json::Value, key: &str, value: serde_json::Value| {
             let mut item = item.clone();
             item[key] = value;
@@ -1206,6 +1210,18 @@ pub(crate) mod tests {
                     item: rules("News"),
                     secrets: json!({}),
                     field: "rules.0.conditions.0.values.0",
+                    typed: TYPED.to_owned(),
+                },
+            ),
+            (
+                "tidy_rule",
+                KindCase {
+                    edit: tidy("90 days"),
+                    // Text where an age goes.
+                    mistake: tidy(TYPED),
+                    item: tidy("1 year"),
+                    secrets: json!({}),
+                    field: "conditions.0.values.0",
                     typed: TYPED.to_owned(),
                 },
             ),

@@ -1,6 +1,6 @@
 {
   "MediaContainer": {
-    "size": 1, "allowSync": true,
+    "size": 1, "totalSize": 1, "offset": 0, "allowSync": true, "librarySectionID": 2, "librarySectionTitle": "Shows", "viewGroup": "show",
     "Metadata": [
       {"ratingKey": "300", "key": "/library/metadata/300/children", "guid": "plex://show/000000000000000000000300", "type": "show", "title": "Tin Lighthouse", "year": 2026,
        "leafCount": 4, "viewedLeafCount": 3, "Guid": [{"id": "tmdb://7201"}, {"id": "tvdb://8100"}]}

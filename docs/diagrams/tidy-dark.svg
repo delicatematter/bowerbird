@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 380" width="880" height="380" role="img" aria-label="A Tidy rule matches Titles in the Library and puts them on its list. A person deletes from the list at any time. A rule that deletes by itself does so after its days on the list. A rule for low space does so after its days too, when a Download has no room. Both rules share one limit. Each deletion is checked once more, and one that no longer matches or frees nothing is kept. Then the Title and its files go.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="127" width="130" height="46" rx="2" class="b"/>
+<text x="85" y="147" class="n" text-anchor="middle">a rule</text>
+<text x="85" y="163" class="t" text-anchor="middle">tests a Title</text>
+<rect x="200" y="127" width="140" height="46" rx="2" class="b"/>
+<text x="270" y="147" class="n" text-anchor="middle">To delete</text>
+<text x="270" y="163" class="t" text-anchor="middle">its list</text>
+<path d="M150,150L200,150" class="l" marker-end="url(#a)"/>
+<rect x="390" y="104" width="200" height="176" rx="2" class="z"/>
+<text x="402" y="123" class="n">one limit for both</text>
+<rect x="406" y="40" width="168" height="46" rx="2" class="b"/>
+<text x="490" y="60" class="n" text-anchor="middle">a person</text>
+<text x="490" y="76" class="t" text-anchor="middle">presses Delete</text>
+<rect x="406" y="138" width="168" height="46" rx="2" class="b"/>
+<text x="490" y="158" class="n" text-anchor="middle">by itself</text>
+<text x="490" y="174" class="t" text-anchor="middle">after its days</text>
+<rect x="406" y="216" width="168" height="46" rx="2" class="b"/>
+<text x="490" y="236" class="n" text-anchor="middle">space runs low</text>
+<text x="490" y="252" class="t" text-anchor="middle">after its days</text>
+<path d="M340,150L365,150L365,63L406,63" class="l" marker-end="url(#a)"/>
+<path d="M340,150L365,150L365,161L406,161" class="l" marker-end="url(#a)"/>
+<path d="M365,161L365,239L406,239" class="l" marker-end="url(#a)"/>
+<rect x="406" y="318" width="168" height="40" rx="2" class="b"/>
+<text x="490" y="335" class="n" text-anchor="middle">a Download</text>
+<text x="490" y="351" class="t" text-anchor="middle">has no room</text>
+<path d="M490,318L490,262" class="l" marker-end="url(#a)"/>
+<rect x="640" y="127" width="110" height="60" rx="2" class="b"/>
+<text x="695" y="154" class="n" text-anchor="middle">check again</text>
+<text x="695" y="170" class="t" text-anchor="middle">just before</text>
+<path d="M574,161L640,161" class="l" marker-end="url(#a)"/>
+<path d="M574,239L607,239L607,175L640,175" class="l" marker-end="url(#a)"/>
+<rect x="790" y="127" width="70" height="60" rx="2" class="b"/>
+<text x="825" y="146.5" class="n" text-anchor="middle">delete</text>
+<text x="825" y="162.5" class="t" text-anchor="middle">Title</text>
+<text x="825" y="176.5" class="t" text-anchor="middle">files</text>
+<path d="M750,157L790,157" class="l g" marker-end="url(#g)"/>
+<text x="770" y="150" class="t" text-anchor="middle">yes</text>
+<path d="M695,187L695,250" class="l r"/>
+<path d="M687,250H703" class="l rs"/>
+<text x="695" y="268" class="t" text-anchor="middle">kept: matches no more,</text>
+<text x="695" y="282" class="t" text-anchor="middle">frees nothing</text>
+<path d="M574,63L825,63L825,127" class="l g" marker-end="url(#g)"/>
+<text x="700" y="56" class="t" text-anchor="middle">any time</text>
+<path d="M20,330h40" class="l g"/>
+<text x="68" y="334" class="t">deleted</text>
+<path d="M20,352h40" class="l r"/>
+<text x="68" y="356" class="t">kept</text>
+</svg>

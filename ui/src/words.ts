@@ -636,6 +636,9 @@ export function changeWords(change: TaskChange): string {
       return `Move to ${change.media_path_id}`;
     case "title.remove":
       return "Remove";
+    case "title.tidy":
+    case "title.tidy_by_rule":
+      return "Delete";
     case "file.replace":
       return "Replace";
     case "file.ignore":
@@ -1493,6 +1496,7 @@ const CONFIG_KIND_WORDS: Record<string, string> = {
   profile: "Profile",
   library: "Library",
   tag_rule_set: "Tag rule set",
+  tidy_rule: "Tidy rule",
   jellyfin_sink: "Jellyfin server",
   plex_server: "Plex server",
 };
@@ -1585,6 +1589,8 @@ export function changedValueWords(value: unknown): string | undefined {
   if (typeof value === "number") return String(value);
   // A whole source or a long text says only that it changed.
   if (typeof value === "string" && value.length > 80) return undefined;
+  const size = typeof value === "string" && /^([\d.]+)([TGMK]B(?:\/h)?)$/.exec(value);
+  if (size) return `${size[1]} ${size[2]}`;
   if (typeof value === "string") return spanWords(value) ?? value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
   if (!Array.isArray(value)) return undefined;
   if (value.length === 0) return NOT_SET;
@@ -1723,6 +1729,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   media_path_full: "Full",
   files_copied: "Copied",
   hardlink_refused: "Refused",
+  titles_to_delete: "Titles to delete",
 };
 
 /** What was found, for a Warning that names no reason, Title, Release or file. */
@@ -1786,6 +1793,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   media_path_full: "no longer full",
   files_copied: "no longer copied",
   hardlink_refused: "closed",
+  titles_to_delete: "closed",
 };
 
 /** A `setting_needed`'s subject: each key `SettingsSection::needs` names, in words. */

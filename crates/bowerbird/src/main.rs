@@ -259,6 +259,8 @@ fn app(
         bowerbird_library::library_on_save,
     )?;
     let tag_rule_sets = tag_rules_save::claim(&mut config, &store)?;
+    let tidy_rules = config.kind::<bowerbird_core::TidyRule>()?;
+    let tidy_settings = settings.section::<bowerbird_engine::TidySettings>()?;
     let files = config.clone();
     let library_config = bowerbird_library::LibraryConfig::new(libraries.clone())
         .with_own_folders(own_folders)
@@ -422,6 +424,10 @@ fn app(
             download_client,
             seeding_rules,
             hit_and_run_threshold,
+            bowerbird_engine::Tidy {
+                rules: Arc::new(move || (**tidy_rules.borrow()).clone()),
+                limit: Arc::new(move || tidy_settings.get().limit()),
+            },
         ),
         library_config.clone(),
         statting.clone(),
@@ -598,6 +604,7 @@ fn app(
                 engine.clone(),
             ),
             schedule_work::prowlarr_saved(prowlarr, schedules.clone()),
+            schedule_work::tidy_saved(engine.clone()),
             client_test::joint_check(http.clone(), secrets.clone()),
         ],
     )?;
@@ -814,6 +821,7 @@ fn plugins(
     download_client: Arc<DownloadClientNow>,
     seeding_rules: Arc<SeedingRules>,
     hit_and_run_threshold: Arc<HitAndRunThreshold>,
+    tidy: bowerbird_engine::Tidy,
 ) -> Plugins {
     Plugins {
         metadata_source,
@@ -825,6 +833,7 @@ fn plugins(
         placer: Arc::new(bowerbird_files::placer::FilePlacer),
         seeding_rules,
         hit_and_run_threshold,
+        tidy,
     }
 }
 
