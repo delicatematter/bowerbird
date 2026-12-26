@@ -115,7 +115,8 @@ impl Relay {
 
     /// The relay's answer, not found included. A refusal or no answer goes on to the own key,
     /// and the sooner Retry-After of the two stands. When both fail, a relay that was held back
-    /// may still answer later, so the error stays held back. The document is read when due.
+    /// may still answer later, so the error stays held back; one that failed did
+    /// answer, whatever held the own key back. The document is read when due.
     async fn first_answer<T, F, Fut>(&self, kind: Kind, call: F) -> Result<T, OperationError>
     where
         F: Fn(Arc<dyn MetadataSource>) -> Fut,

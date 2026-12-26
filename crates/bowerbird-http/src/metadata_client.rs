@@ -346,16 +346,13 @@ impl MetadataClient {
         let sent = self.http.send_limited(&self.key, request).await;
         // The Rate limit refuses without sending while the source is paused or spent.
         let answer = match &sent {
-            Err(HttpError::RateLimited(_)) => "refused",
+            Err(HttpError::RateLimited(_) | HttpError::Failed(_)) => "refused",
             _ => "network",
         };
         metrics::counter!("bowerbird_metadata_requests_total", "source" => source, "answer" => answer)
             .increment(1);
-        // A 429 too: the relay's pace, not the Title.
-        let held_back = matches!(
-            (&self.via, &sent),
-            (Via::Relay(_), Err(HttpError::RateLimited(_)))
-        );
+        // A 429 too: the source's pace, not the Title.
+        let held_back = matches!(&sent, Err(HttpError::RateLimited(_)));
         let response = sent.map_err(|error| match self.failure(error, path) {
             Failed::Error(error) if held_back => Failed::Error(error.held_back()),
             failed => failed,
@@ -411,7 +408,7 @@ impl MetadataClient {
             }
             wait if status.is_server_error() => {
                 let paused = self.http.pause(&self.key, wait).await;
-                return self.failed(HttpError::RateLimited(paused), path);
+                return self.failed(HttpError::Failed(paused), path);
             }
             _ => {}
         }
@@ -778,22 +775,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Held back is what says nothing of the Title: a call never sent, a wait the relay asked
-    /// for, a page in front of it. The relay's own failure is not, though the pause it starts
-    /// holds the next call back.
+    /// Held back is what says nothing of the Title: a call never sent, a wait the source asked
+    /// for, a page in front of the relay. The source's own failure is not, though the pause it
+    /// starts holds the next call back.
     #[tokio::test]
-    async fn a_relay_call_is_held_back_unless_the_relay_answered_for_the_title() {
+    async fn a_call_is_held_back_unless_the_source_answered_for_the_title() {
         const REFUSED: &str = r#"{"error": "not_found"}"#;
         // The answer to the first call, whether that one is held back, and the next.
-        for (status, wait, body, first, next) in [
-            (502, None, "", true, true),
-            (403, None, "<html>Blocked</html>", true, true),
-            (503, Some("60"), r#"{"error": "busy"}"#, true, true),
-            (429, Some("60"), r#"{"error": "pace"}"#, true, true),
-            (426, None, r#"{"error": "client_too_old"}"#, true, true),
-            (500, None, r#"{"error": "upstream"}"#, false, true),
-            (404, None, REFUSED, false, false),
-            (403, None, r#"{"error": "unknown_path"}"#, false, false),
+        for (relay, status, wait, body, first, next) in [
+            (true, 502, None, "", true, true),
+            (true, 403, None, "<html>Blocked</html>", true, true),
+            (true, 503, Some("60"), r#"{"error": "busy"}"#, true, true),
+            (true, 429, Some("60"), r#"{"error": "pace"}"#, true, true),
+            (
+                true,
+                426,
+                None,
+                r#"{"error": "client_too_old"}"#,
+                true,
+                true,
+            ),
+            (true, 500, None, r#"{"error": "upstream"}"#, false, true),
+            (true, 404, None, REFUSED, false, false),
+            (
+                true,
+                403,
+                None,
+                r#"{"error": "unknown_path"}"#,
+                false,
+                false,
+            ),
+            // An own key: any body is the source's.
+            (false, 429, Some("60"), "", true, true),
+            (false, 503, Some("60"), "", true, true),
+            (false, 502, None, "", false, true),
+            (false, 401, None, "", false, false),
+            (false, 404, None, "", false, false),
         ] {
             let app = Router::new().fallback(move || async move {
                 let mut answer = axum::http::Response::builder().status(status);
@@ -807,22 +824,51 @@ mod tests {
             tokio::spawn(async move { axum::serve(listener, app).await });
             let dir = tempfile_dir("bowerbird-relay-held");
             let caches = Caches::new(dir.clone());
-            let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
-            let clock: crate::Clock = Arc::new(|| 0);
             let http = HttpClient::new().unwrap();
-            let address =
-                RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install()).unwrap();
-            let client = MetadataClient::relayed(cache, Arc::new(address));
+            let client = if relay {
+                let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
+                let clock: crate::Clock = Arc::new(|| 0);
+                let address =
+                    RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install());
+                MetadataClient::relayed(cache, Arc::new(address.unwrap()))
+            } else {
+                let rate = RateLimit::per_minute(60, 10);
+                let tmdb = MetadataSourceName::Tmdb;
+                MetadataClient::new(tmdb, http, &caches, &url, 1, rate).unwrap()
+            };
             for (call, held_back) in [("first", first), ("next", next)] {
                 let asked = client.get::<String>("/film/tmdb/1", &[], None).await;
                 let error = asked.unwrap_err();
                 assert_eq!(
                     error.held_back, held_back,
-                    "{status} {body} {call}: {error}"
+                    "relay {relay} {status} {body} {call}: {error}"
                 );
             }
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    #[tokio::test]
+    async fn a_spent_quota_holds_a_call_back_until_it_resets() {
+        let app = Router::new().fallback(|| async { axum::Json("found") });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = tempfile_dir("bowerbird-own-quota");
+        let caches = Caches::new(dir.clone());
+        let rate = RateLimit {
+            daily: Some(Frequency::new(1, bowerbird_core::Span::days(1))),
+            ..RateLimit::per_minute(60, 10)
+        };
+        let http = HttpClient::new().unwrap();
+        let tmdb = MetadataSourceName::Tmdb;
+        let client = MetadataClient::new(tmdb, http, &caches, &url, 1, rate).unwrap();
+        let _: String = client.get("/movie/1", &[], None).await.unwrap();
+        let spent = client.get::<String>("/movie/2", &[], None).await;
+        let spent = spent.unwrap_err();
+        assert!(spent.held_back, "{spent}");
+        assert!(spent.retry_after.is_some(), "{spent}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

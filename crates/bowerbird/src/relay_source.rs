@@ -1404,6 +1404,37 @@ async fn a_relay_held_back_beside_a_refused_own_key_is_asked_again_when_its_stop
     assert_eq!(refused.retry_after, Some(Duration::from_secs(300)));
 }
 
+/// The relay answered for the film, with an error: an own key held back does not undo that.
+#[tokio::test]
+async fn a_relay_that_failed_beside_an_own_key_held_back_is_a_failed_lookup() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.behind(Edge {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        page: r#"{"error": "upstream"}"#,
+        at: None,
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let busy_tmdb = format!("http://{}", listener.local_addr().expect("its address"));
+    let busy = Router::new().fallback(|| async { StatusCode::TOO_MANY_REQUESTS });
+    tokio::spawn(async move { axum::serve(listener, busy).await });
+    let app = films_through(dir.path(), &busy_tmdb, &tvdb, &relay, &clock(), true).await;
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let failed = app.registry.call(context, "metadata_lookup", FILM()).await;
+    let failed = failed.expect_err("no source answers");
+    assert!(
+        failed.message.contains("TMDB"),
+        "the own key was asked: {failed}"
+    );
+    assert!(!failed.held_back, "{failed}");
+}
+
 /// The stop is in memory: a start asks at once, and its first edge page is a first one.
 #[tokio::test]
 async fn a_restart_ends_the_stop_after_an_edge_page() {
