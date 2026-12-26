@@ -339,13 +339,14 @@ async fn a_release_without_every_file_is_never_added() {
 }
 
 /// A check that ends short is made once more, as a restart of the client can cut one short. Short
-/// again, the torrent is removed and the files stay. One not begun yet is waited for, and one that
-/// runs is removed at once: it would write into the files.
+/// again, the torrent is removed and the files stay. One not begun yet is waited for. One that ends
+/// in an error is not checked again, and one that runs is removed at once: it would write into the
+/// files.
 #[tokio::test]
 async fn a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept() {
     for (state, checks) in [
         (DownloadState::Paused, 1),
-        (DownloadState::Error, 1),
+        (DownloadState::Error, 0),
         (DownloadState::Downloading, 0),
     ] {
         let seeds = Seeds::same().await;
@@ -374,11 +375,15 @@ async fn a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept() {
         assert_eq!(client.over_files().len(), 1, "{state:?}: not again");
     }
 
-    let seeds = Seeds::same().await;
-    seeds.placed().await;
-    seeds.says(DownloadState::Paused, 0.996);
-    seeds.at(MINUTE - 1).await;
-    assert_eq!(seeds.rig.client.checked_again(), [], "not begun yet");
+    for state in [DownloadState::Paused, DownloadState::Error] {
+        let seeds = Seeds::same().await;
+        seeds.placed().await;
+        seeds.says(state, 0.996);
+        seeds.at(MINUTE - 1).await;
+        let client = &seeds.rig.client;
+        assert_eq!(client.checked_again(), [], "{state:?}: not begun yet");
+        assert_eq!(client.removed(), [], "{state:?}: not begun yet");
+    }
 }
 
 /// The client was restarted in the middle of the first check.
@@ -510,6 +515,33 @@ async fn a_feed_s_release_is_cross_seeded() {
     seeds.rig.engine.follow(seeds.start + HOUR).await;
     seeds.at(HOUR).await;
     assert_eq!(seeds.rig.client.over_files(), []);
+}
+
+/// Its Download seeds on, and neither a Feed's Release nor one that waits is added to it.
+#[tokio::test]
+async fn a_title_removed_from_the_library_gets_no_new_cross_seed() {
+    let listed_away = || listed("away", AWAY_NAME, film().len(), 5);
+    for waits in [false, true] {
+        let on_away = if waits { vec![listed_away()] } else { vec![] };
+        let seeds = Seeds::with(on_away, torrent_of(FILE, &film())).await;
+        let silent = OperationError::new(ErrorKind::Unavailable, "no answer");
+        *seeds.away.link_error.lock().unwrap() = Some(silent);
+        seeds.placed().await;
+        seeds.rig.engine.follow(seeds.start + HOUR).await;
+        let titles = seeds.rig.call("title_list", json!({})).await;
+        let title_id = titles["items"][0]["title"]["id"].clone();
+        let input = json!({ "title_id": title_id });
+        seeds.rig.call("title_delete", input).await;
+        *seeds.away.link_error.lock().unwrap() = None;
+        if !waits {
+            seeds.away.publish([listed_away()]);
+        }
+        seeds.rig.engine.follow(seeds.start + 2 * HOUR).await;
+        seeds.at(2 * HOUR).await;
+        let client = &seeds.rig.client;
+        assert_eq!(client.over_files(), [], "waits: {waits}");
+        assert_eq!(client.removed(), [], "waits: {waits}, the first seeds on");
+    }
 }
 
 /// The client has the torrent already. Over files of its own it is left as it is; over these it is

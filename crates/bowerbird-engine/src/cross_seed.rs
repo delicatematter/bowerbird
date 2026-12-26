@@ -218,12 +218,15 @@ fn waiting(connection: &Connection) -> Result<Vec<Next>, StoreError> {
     Ok(next)
 }
 
-/// The placed Jobs whose own Download still seeds, but those from before cross-seeding.
+/// The placed Jobs whose own Download still seeds, but those from before cross-seeding and those
+/// of removed Titles.
 fn placed(connection: &Connection) -> Result<Vec<JobRecord>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, body FROM job WHERE json_extract(body, '$.client_download_id') IS NOT NULL
              AND json_extract(body, '$.seeding_since') IS NOT NULL
              AND json_extract(body, '$.cross_seeds') IS NOT NULL
+             AND title_id NOT IN
+                 (SELECT id FROM title WHERE json_extract(title.body, '$.removed_at') IS NOT NULL)
          ORDER BY id",
     )?;
     let rows = statement
@@ -443,8 +446,9 @@ impl Engine {
                 let step = step(StepOutcome::Ok, "seeding from the same files".into());
                 return self.checked(seeding, (CrossSeed::Seeding, now), step).await;
             }
-            // One that runs is not: it would write into the files.
-            DownloadState::Paused | DownloadState::Error | DownloadState::Completed
+            // One that runs is not: it would write into the files. Nor one in error: qBittorrent
+            // can say it still checks that one until it is restarted.
+            DownloadState::Paused | DownloadState::Completed
                 if seeding.cross_seed == Some(CrossSeed::Checking) =>
             {
                 let asked = client.check_again(id).await;

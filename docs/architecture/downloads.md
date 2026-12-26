@@ -227,9 +227,9 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 **Revisit if:** each client can check without a rename.
 
 ### A check that ends short is made once more
-**Chose:** the client checks a second time (`DownloadClient::check_again`) before the cross-seed is removed.
+**Chose:** the client checks a second time (`DownloadClient::check_again`) before the cross-seed is removed. One that ends in an error is removed without it.
 **Over:** removing it at once.
-**Because:** Bowerbird has read every byte, so a short check mostly says that the client was restarted in it. qBittorrent then stays stopped at 99%, with the files renamed when it marks incomplete ones. A second check gives them their names back.
+**Because:** Bowerbird has read every byte, so a short check mostly says that the client was restarted in it. qBittorrent then stays stopped at 99%, with the files renamed when it marks incomplete ones. A second check gives them their names back. After an error, qBittorrent can say `checkingDL` until it is restarted.
 **Revisit if:** a client goes on with a check after a restart.
 
 ### Releases come from what was already found
