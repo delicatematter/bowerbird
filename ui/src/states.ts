@@ -46,7 +46,7 @@ export const WANT_STATES = Object.keys(WANT) as WantState[];
 export const STATES: Record<State, Said> = {
   ...WANT,
   /** An agent's report that no answer came for. */
-  unconfirmed: { word: "Not confirmed", tone: "trouble" },
+  unconfirmed: { word: "No relay answer", tone: "trouble" },
   skipped: { word: "Not wanted", tone: "off" },
   quota_spent: { word: "Quota spent" },
   rate_limited: { word: "Waiting" },
