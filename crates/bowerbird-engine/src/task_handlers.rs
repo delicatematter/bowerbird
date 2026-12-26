@@ -1300,15 +1300,16 @@ pub struct LibraryScanOp {
 
 impl Operation for LibraryScanOp {
     const NAME: &'static str = "library_scan";
-    const DESCRIPTION: &'static str = "Adopt the films and episodes in the Library's Media paths: \
-        match each file to a Title (creating one if none matches) and mark its Parts available. \
-        Never changes or renames files on disk. Safe to rerun; a removed Title's files are never \
-        taken in again. A file missing everywhere is marked gone and raises a file_gone Warning. \
-        A Media path not loaded (its folder missing or unreadable, or none of its files there) is \
-        refused, the last unless confirm_gone is set; one that overlaps another or Bowerbird's \
-        own folders always is. A scan_refused Warning stays open until a scan succeeds. Queues a \
-        Task per Media path not waiting; refused when all wait. media_path_list has each result, \
-        library_unmatched and warning_list what it found.";
+    const DESCRIPTION: &'static str = "Adopt the films and episodes in the Library's Media \
+        paths: match each file to a Title (creating one if none matches) and mark its Parts \
+        available. Never changes or renames files on disk. Safe to rerun; a removed Title's \
+        files are never taken in again. A file missing everywhere is marked gone and raises a \
+        file_gone Warning. A Media path not loaded (its folder missing or unreadable, or none of \
+        its files there) is refused, the last unless confirm_gone is set; one that overlaps \
+        another or Bowerbird's own folders always is. A scan_refused Warning, titled Media path \
+        not loaded or Scan refused, stays open until a scan succeeds. Queues a Task per Media path \
+        not waiting; refused when all wait. media_path_list has each result, library_unmatched and \
+        warning_list what it found.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = LibraryScanInput;
     type Output = LibraryScanStarted;

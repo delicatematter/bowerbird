@@ -21,6 +21,7 @@ pub fn lean(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
     inline_single_use(schema, pointers);
     drop_null_options(schema, pointers);
     drop_null_defaults(schema);
+    drop_empty(schema);
 }
 
 /// A default object of nulls only (`ids`) says what leaving the property out does.
@@ -33,6 +34,26 @@ fn drop_null_defaults(schema: &mut Map<String, Value>) {
     }
     for value in schema.values_mut() {
         each_object(value, &mut drop_null_defaults);
+    }
+}
+
+/// Drops an empty default (`false`, `[]`, `{}`), which an optional property left out is anyway,
+/// and a minimum of 0: a number below it is still refused.
+fn drop_empty(schema: &mut Map<String, Value>) {
+    let empty = match schema.get("default") {
+        Some(Value::Bool(on)) => !on,
+        Some(Value::Array(all)) => all.is_empty(),
+        Some(Value::Object(all)) => all.is_empty(),
+        _ => false,
+    };
+    if empty {
+        schema.remove("default");
+    }
+    if schema.get("minimum").and_then(Value::as_u64) == Some(0) {
+        schema.remove("minimum");
+    }
+    for value in schema.values_mut() {
+        each_object(value, &mut drop_empty);
     }
 }
 
@@ -315,12 +336,17 @@ mod tests {
     }
 
     #[test]
-    fn a_default_of_nulls_goes_and_any_other_stays() {
+    fn a_default_that_says_nothing_goes_and_any_other_stays() {
         let schema = json!({
             "properties": {
                 "ids": {"type": "object", "default": {"tmdb_id": null, "imdb_id": null}},
                 "scope": {"type": "object", "default": {"future": true, "specials": null}},
                 "values": {"type": "object", "default": {}},
+                "names": {"type": "array", "default": []},
+                "plan": {"type": "boolean", "default": false},
+                "on": {"type": "boolean", "default": true},
+                "offset": {"type": "integer", "default": 0, "minimum": 0},
+                "limit": {"type": "integer", "default": 100, "minimum": 1},
             },
         });
         assert_eq!(
@@ -329,7 +355,12 @@ mod tests {
                 "properties": {
                     "ids": {"type": "object"},
                     "scope": {"type": "object", "default": {"future": true, "specials": null}},
-                    "values": {"type": "object", "default": {}},
+                    "values": {"type": "object"},
+                    "names": {"type": "array"},
+                    "plan": {"type": "boolean"},
+                    "on": {"type": "boolean", "default": true},
+                    "offset": {"type": "integer", "default": 0},
+                    "limit": {"type": "integer", "default": 100, "minimum": 1},
                 },
             })
         );

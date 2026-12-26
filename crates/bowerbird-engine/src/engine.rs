@@ -559,15 +559,15 @@ fn stuck_refusal(stuck: &StuckFor) -> (RefusalCause, String) {
 }
 
 /// A running Download no person picked, and its Title.
-struct DownloadingUnder {
-    row: JobRow,
+pub(crate) struct DownloadingUnder {
+    pub(crate) row: JobRow,
     release: Release,
-    title: Title,
-    parts: Vec<Part>,
+    pub(crate) title: Title,
+    pub(crate) parts: Vec<Part>,
 }
 
 /// Those of the Titles under `profile_id`.
-fn downloading_under(
+pub(crate) fn downloading_under(
     connection: &rusqlite::Connection,
     profile_id: &ProfileId,
 ) -> Result<Vec<DownloadingUnder>, StoreError> {
@@ -6881,39 +6881,38 @@ impl Engine {
             .call(move |c| downloading_under(c, &id))
             .await?;
         let mut out = 0u32;
-        for DownloadingUnder {
-            row,
-            release,
-            title,
-            parts,
-        } in running
-        {
-            let part_ids = &row.job.part_ids;
-            let wanted = unskipped(parts.iter().filter(|part| part_ids.contains(&part.id)));
-            if wanted.is_empty() {
-                continue;
-            }
-            let used = decide::used(self.inner.plugins.indexers.as_ref(), &title);
-            let judged = self
-                .judge_under(
-                    (compiled.clone(), used),
-                    &title,
-                    &parts,
-                    &wanted,
-                    None,
-                    vec![release],
-                )
-                .await
-                .map_err(|error| OperationError::new(ErrorKind::Internal, error))?;
-            if judged
-                .0
-                .iter()
-                .any(|one| one.outcome != StepOutcome::Accepted)
-            {
+        for one in &running {
+            if self.rules_out(compiled.clone(), one).await? {
                 out = out.saturating_add(1);
             }
         }
         Ok(out)
+    }
+
+    /// Whether `profile` rules out the running Download, as [`Engine::ruled_out`] judges it.
+    pub(crate) async fn rules_out(
+        &self,
+        profile: CompiledProfile,
+        running: &DownloadingUnder,
+    ) -> Result<bool, OperationError> {
+        let DownloadingUnder {
+            row,
+            release,
+            title,
+            parts,
+        } = running;
+        let part_ids = &row.job.part_ids;
+        let wanted = unskipped(parts.iter().filter(|part| part_ids.contains(&part.id)));
+        if wanted.is_empty() {
+            return Ok(false);
+        }
+        let used = decide::used(self.inner.plugins.indexers.as_ref(), title);
+        let releases = vec![release.clone()];
+        let (judged, ..) = self
+            .judge_under((profile, used), title, parts, &wanted, None, releases)
+            .await
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error))?;
+        Ok((judged.iter()).any(|one| one.outcome != StepOutcome::Accepted))
     }
 
     /// Decide over `releases` for `wanted`, the `ruled_out` one refused among them.

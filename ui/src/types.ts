@@ -3454,7 +3454,6 @@ export type RefreshedTitle = {
   added: PartId[];
   /** Parts whose release dates changed; their states did not. */
   redated: PartId[];
-  /** The Title it joined, when that one already was this entry. */
   title_id: TitleId;
   /**
    * Parts held on disk the source does not list; their files stay, and a
@@ -6935,6 +6934,11 @@ export type TitleUpdateOutput = {
   refused: SaveRefusal[];
   /** The Releases taken. */
   release_names: string[];
+  /**
+   * Running Downloads the new Profile rules out. Each goes on until another Release that
+   * fits is found, then leaves the client with its data.
+   */
+  ruled_out: CanceledDownload[];
   /** Null when nothing is searched for. */
   search: SaveSearch | null;
   /** Another Media path whose Tags it has once saved: a move to offer. Null when the save changes no Tag or moves it. */
@@ -8272,7 +8276,7 @@ export type TagRuleSet = {
   rules: TagRule[];
 };
 
-/** The operations that only read. */
+/** The operations that change nothing. */
 export const READ_OPERATIONS: readonly string[] = [
   "adapter_check",
   "adapter_contract",
@@ -8300,6 +8304,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "list_preview",
   "list_test",
   "match_attempt_list",
+  "media_path_check",
   "media_path_list",
   "metadata_lookup",
   "metadata_search",

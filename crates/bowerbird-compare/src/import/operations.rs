@@ -1588,14 +1588,14 @@ impl Operation for ImportRun {
         tags, its files under a Media path are adopted where they lie (others are listed, never \
         moved), and each monitored one gets its Want, scoped to what the source monitors, under \
         the Profile its quality profile maps to. A held Title the source monitors nothing of \
-        takes that Profile too, set Locked. A Title with a Want widens it; a canceled one stays \
-        canceled. Under a Media path that may not be mounted, files count as held, nothing is \
-        wanted, and a scan_refused Warning says Media path not loaded. Answers at once; \
-        import_get shows how far it is and what it skipped. Running it again adds only what is \
-        new. In setup it brings nothing in while import_get lists `unseen` folders: import_rescan \
-        answers them. In setup with no Media path only the Titles come in; import_get's `found` \
-        then lists the root folders and `waits_for_path` is set, and with a Media path saved, \
-        import_run with no address goes on.";
+        takes that Profile too, set Locked. A Title with a \
+        Want widens it; a canceled one stays canceled. Under a Media path that may not be \
+        mounted, files count as held, nothing is wanted, and a scan_refused Warning says Media path not loaded. \
+        Answers at once; import_get shows how far it is and what it skipped. \
+        Running it again adds only what is new. The API key is not kept. In setup it brings nothing in while import_get \
+        lists `unseen` folders: import_rescan answers them. In setup with no Media path only the \
+        Titles come in; import_get's `found` then lists the root folders and `waits_for_path` is set, and with a \
+        Media path saved, import_run with no address goes on.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = ImportInput;
     type Output = ImportState;

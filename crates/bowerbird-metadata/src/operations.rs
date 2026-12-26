@@ -570,7 +570,6 @@ pub struct TitleRefreshOutput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RefreshedTitle {
-    /// The Title it joined, when that one already was this entry.
     pub title_id: TitleId,
     pub added: Vec<PartId>,
     /// Parts whose release dates changed; their states did not.
@@ -594,10 +593,11 @@ impl Operation for TitleRefresh {
         newly announced episodes as Parts (skipped unless the Want's Scope takes them) and \
         updates changed release dates. With title_id alone it asks the source itself, not its \
         cache; an answer such as no episodes for a show that has them is refused. Without \
-        title_id it queues a title.refresh Task for every matched show whose Want may still grow, \
-        and answers with how many. A Title not matched yet is matched here by its ids, else by \
-        the one result with its name and year; when several fit it is refused, and title_update's \
-        match_ids picks one. It can join the Title that already is that entry.";
+        title_id it queues a title.refresh Task for every matched show whose Want may still \
+        grow, and answers with how many. A Title not matched yet is matched here by its ids, \
+        else by the one result with its name and year; when several fit it is refused, and \
+        title_update's match_ids picks one. It can join the Title that already is that entry: \
+        the answer's title_id names it.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;

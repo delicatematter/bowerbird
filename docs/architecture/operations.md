@@ -80,7 +80,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 
 - It has no output schemas, and neither has `GET /api/v1/operations`. `GET /api/v1/operations/<name>` serves one operation whole, and the MCP server's instructions say so.
 - Every schema drops `$schema`, numeric `format` widths and `"default": null`.
-- The list's input schemas also drop `"additionalProperties": false` and a default object of nulls only. A call with an unknown key is still refused by name.
+- The list's input schemas also drop `"additionalProperties": false` a default object of nulls only, an empty default (`false`, `[]`, `{}`) and a minimum of 0. A call with an unknown key is still refused by name, and one below 0 too.
 - In them, an embedded Config item is a pointer to `config_schema`, and a definition used once is written where it is used.
 - An optional `anyOf: [T, null]` is written as `T`, since serde reads null as absent.
 - A field's own description stands in for its type's, unless the type is such a pointer.

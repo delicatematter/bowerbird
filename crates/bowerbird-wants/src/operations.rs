@@ -157,16 +157,16 @@ pub struct TitleCreate {
 
 impl Operation for TitleCreate {
     const NAME: &'static str = "title_create";
-    const DESCRIPTION: &'static str = "Ask for a Title. A Title already known (adopted, removed, \
-        or wanted before) is reused; one with a Want answers that Want with `existed` true: \
-        `scope` widens it, reopening a done or canceled one, and `profile_id` changes its Profile \
-        as title_set_profile does. Refused while the Media path its Kind and Tags pick is \
-        read-only. It answers at once: the worker then matches one Want a minute (`match_at`) for \
-        its year, ids and Parts; title_refresh matches one now. With release_name (Pick release) \
-        it is matched at once and takes that Release as title_set_pick does; with nothing to pick \
-        it is added on Best, `picked: false`. A name no Tracker lists while others are, one a \
-        pick may not take, or one for a Part the Title lacks, is refused before anything is \
-        written.";
+    const DESCRIPTION: &'static str = "Ask for a Title. A Title has one Want for life. A Title \
+        already known (adopted, removed, or wanted before) is reused; one with a Want answers \
+        that Want with `existed` true: `scope` widens it, reopening a done or canceled one, and \
+        `profile_id` changes its Profile as title_set_profile does. Refused while the Media path \
+        its Kind and Tags pick is read-only. It answers at once: the worker then matches one Want a minute (`match_at`) \
+        for its year, ids and Parts; title_refresh matches one now. With release_name (Pick \
+        release) it is matched at once and takes that Release as title_set_pick does; with nothing \
+        to pick it is added on Best, `picked: false`. A name no Tracker lists while \
+        others are, one a pick may not take, or one for a Part the Title lacks, is refused \
+        before anything is written.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleCreateInput;
     type Output = TitleCreateOutput;
@@ -659,9 +659,10 @@ pub struct TitleListWanted {
 
 impl Operation for TitleListWanted {
     const NAME: &'static str = "title_list_wanted";
-    const DESCRIPTION: &'static str = "List Wants, needing a person first. `needs_pick`: pass the \
-        chosen tmdb_id to title_update as match_ids. Each says why its last search took nothing, \
-        the best Release it saw, and when the worker matches or searches it next.";
+    const DESCRIPTION: &'static str = "List Wants, needing a person first. `by_state` counts \
+        every Want `name` fits by state, whatever `states` asks. `needs_pick`: pass the chosen tmdb_id to \
+        title_update as match_ids. Each says why its last search took nothing, the best Release it saw, and \
+        when the worker matches or searches it next.";
     const READ_ONLY: bool = true;
     type Input = TitleListWantedInput;
     type Output = TitleListWantedOutput;
@@ -839,7 +840,9 @@ pub struct WarningList {
 impl Operation for WarningList {
     const NAME: &'static str = "warning_list";
     const DESCRIPTION: &'static str = "Open Warnings, oldest first: what a person should decide \
-        on, with the answers each takes. A dismissed one is still open.";
+        on, with the answers each takes. A dismissed one is still open. `client_unavailable` \
+        says the download client is off, not answering or refused its login (`client`, why in \
+        `reason`); `read_only` names a Media path found read-only.";
     const READ_ONLY: bool = true;
     type Input = WarningListInput;
     type Output = WarningListOutput;

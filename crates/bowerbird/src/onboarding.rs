@@ -154,18 +154,21 @@ pub struct OnboardingGet(Onboarding);
 impl Operation for OnboardingGet {
     const NAME: &'static str = "onboarding_get";
     const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: nobody ended it with \
-        onboarding_skip. Its steps: Import (import_check, then import_run; its `offers` name \
-        their download client and Trackers); Download client (save downloads.client and that \
-        client's keys; download_list's `client` tests it; download_folder_list says where its \
-        downloads go); Media paths (save the library Config item's media_paths, each with its \
-        download_folder, which scans each; then import_run with no address for the files and \
-        Wants); Scan (import_rescan while import_get lists `unseen` folders; library_unmatched, \
-        then library_adopt or library_ignore for each; import_get's `compared` for what is \
-        missing); Trackers (save a tracker Config item and its Secrets, which starts a search for \
-        everything missing); Complete (onboarding_skip). A new install runs in Shadow and \
-        downloads nothing until server.mode is active: without Radarr and Sonarr, save that \
-        first. `metadata` says why no Title can be looked up yet, such as an empty \
-        metadata.relay_url or no tmdb.api_key. settings_save does each save.";
+        onboarding_skip. Its steps: Import (import_check counts what Radarr and Sonarr hold; \
+        import_run brings in their Titles; its `offers` say what download client and Trackers \
+        they use); Download client (downloads.client, then that client's .url, with .username and .password, \
+        or .api_key, or none of them, with settings_save, which download_list's `client` tests; \
+        download_folder_list says where Radarr's films, Sonarr's shows and its other downloads \
+        go); Media paths (the library Config item's \
+        media_paths, each with its download_folder, with settings_save, which scans each, then import_run with no address for \
+        the files and Wants); Scan \
+        (import_rescan while import_get lists `unseen` folders; library_unmatched, then \
+        library_adopt or library_ignore for each; import_get's `compared` for what is \
+        missing); Trackers (a tracker Config item and its access Secrets, with settings_save, which starts a search for everything missing); \
+        Complete (onboarding_skip). A new install runs in Shadow and downloads nothing until \
+        server.mode is active: without Radarr and Sonarr, save that first. `metadata` says why \
+        no Title can be looked up yet, such as an empty metadata.relay_url or no tmdb.api_key: \
+        save it with settings_save.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = OnboardingState;
@@ -195,8 +198,8 @@ pub struct OnboardingSkip(Onboarding);
 
 impl Operation for OnboardingSkip {
     const NAME: &'static str = "onboarding_skip";
-    const DESCRIPTION: &'static str = "End Onboarding, every step done or not: onboarding_get \
-        stops calling it unfinished. With `step`, only that step is passed.";
+    const DESCRIPTION: &'static str = "End Onboarding, every step done or not: \
+        onboarding_get stops calling it unfinished. Ended already, `change` is null. With `step`, only that step is passed.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = OnboardingSkipInput;
     type Output = OnboardingSkipOutput;

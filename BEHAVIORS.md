@@ -565,9 +565,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A release you picked is never replaced this way.
 
+  The `title_update` plan of a new profile names the running downloads that profile rules out.
+
   A restart judges no download again. A profile file changed by hand while Bowerbird was down is loaded like any other.
-  - Tests: `a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known`; `a_change_that_still_takes_a_running_download_keeps_it`; `a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_brings_one`; `a_restart_judges_a_replacement_under_the_profile_its_release_never_fit` (`crates/bowerbird-engine/tests/download_faults.rs`); `a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart` (`crates/bowerbird-engine/tests/pick_scope.rs`); `a_profile_edit_keeps_a_running_pick`
-  - Code: `Engine::ruled_out`, `Engine::replace_ruled_out` (`bowerbird-engine/src/engine.rs`), `Engine::ruled_out_by_edit`, `tuning_save::joint_check` (`bowerbird/src/tuning_save.rs`)
+  - Tests: `a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known`; `a_profile_changes_plan_names_the_running_download_it_rules_out`; `a_change_that_still_takes_a_running_download_keeps_it`; `a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_brings_one`; `a_restart_judges_a_replacement_under_the_profile_its_release_never_fit` (`crates/bowerbird-engine/tests/download_faults.rs`); `a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart` (`crates/bowerbird-engine/tests/pick_scope.rs`); `a_profile_edit_keeps_a_running_pick`
+  - Code: `Engine::ruled_out`, `Engine::replace_ruled_out` (`bowerbird-engine/src/engine.rs`), `Engine::ruled_out_by_edit`, `Engine::rules_out`, `tuning_save::joint_check` (`bowerbird/src/tuning_save.rs`)
 - **2.14** A profile in use cannot be removed. A save refuses to remove a profile a film or show has. The refusal gives their count and names up to five.
 
   Every profile has a bin on the Tuner. For a profile in use the bin is off, and a help mark gives the save's own reason. The Tuner also turns the bin off for your default profile, though the save itself does not check that.

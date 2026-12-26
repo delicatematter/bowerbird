@@ -84,7 +84,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `title_set_pick` | Files | Downloads one Release now. It replaces the held file even when the Profile rules it out. It can stop a running Download. | `title_cancel_download` until it is placed. The replaced file is lost. | `title_list_releases` |
 | `title_set_profile` | Files | Changes the Profile and searches now. Better files replace held ones. A running Download the new Profile rules out can be replaced. | Set the old Profile. Replaced files are lost. | `title_update`, `plan: true`, `profile_id` |
 | `title_update` | Files | Changes the match, Tags, Profile, Locked, wanted seasons, Media path. `seasons_deleted` deletes files. `media_path_id` moves files. Can start Downloads. | Save the old values. Deleted files are lost. | Itself, `plan: true` |
-| `warning_answer` | Files | `want` searches and downloads. `cancel` stops the Want and its Download. `remove` takes the Title out when no other file of it is on disk. `keep` accepts. | No | `warning_get`: its `answers` |
+| `warning_answer` | Files | `want` searches and downloads. `cancel` stops the Want and its Download. `remove` takes the Title out when no other file of it is on disk. `keep` leaves everything as it is. See "Answer a Warning". | No | `warning_get`: its `answers` |
 | `import_rescan` | Download | In setup only: looks again for folders the import could not see. The import then goes on by itself. | No | `import_get` |
 | `import_run` | Download | Brings in Titles, files and Wants from Radarr and Sonarr, and the lists you name. Writes nothing to them. Starts no search. Feeds and later searches then download what is missing. | No bulk undo | `import_check` |
 | `library_adopt` | Download | Records files already on disk as a Title's, and wants the Title. Moves nothing. A Feed can then bring missing or better files. | `title_delete`, after its plan | `library_unmatched` |
@@ -191,6 +191,7 @@ A Download that was added in Active finishes in Shadow and is placed. A switch t
 - A list takes `offset` and `limit`, 1 to 500, 100 by default. It answers `items`, `total` and `next_offset`. On the last page `next_offset` is null.
 - A failure has `isError: true` and `{kind, message, hint}`. The kinds are `invalid_input`, `not_found`, `unauthenticated`, `forbidden`, `conflict`, `unavailable` and `internal`.
 - An unknown input field is refused by name.
+- An input field you leave out is false, empty or null, unless its schema or description says otherwise.
 - `change` in an answer says what the call did. It is null when nothing changed, and for most plans.
 - `not_searched` in an answer says why no search ran, such as `no_tracker` or `not_loaded`. The change itself was still saved.
 - Work goes on after the answer. Follow a Job with `job_get`, a Task with `task_list`, and everything else with `event_list`.
@@ -201,7 +202,7 @@ A Download that was added in Active finishes in Shadow and is placed. A switch t
 2. `warning_list`: a fault that is already open, such as a disk that is not mounted.
 3. `title_read` for one Title, or `settings_get` and `config_list` for settings. Keep the old values. They are your undo.
 4. `media_path_list` before a move, a removal or a scan. Each Media path must be loaded.
-5. The plan. Look at `deletes_files`, `deleted`, `move`, `canceled`, `hit_and_run`, `search` and `refused`.
+5. The plan. Look at `deletes_files`, `deleted`, `move`, `canceled`, `ruled_out`, `hit_and_run`, `search` and `refused`.
 6. After the change, read the Title or setting again.
 
 ## Common jobs
@@ -211,14 +212,14 @@ A Download that was added in Active finishes in Shadow and is placed. A switch t
 1. `metadata_search` with the name. Several can share a name, so compare the year. `known` says Bowerbird already has it.
 2. `metadata_lookup` with its ids. Check the episodes and the Media path.
 3. `profile_list`, if the person wants a certain quality.
-4. `title_create`. In Active this leads to a Download.
+4. `title_create`. In Active this leads to a Download. A show with no `scope` is wanted whole: every season except the specials, and every episode announced later. For season 1 alone, send `scope: {"selection": {"seasons": [1]}, "future": false}`.
 5. `title_read` to follow it.
 
 To undo it, stop wanting it as under "Remove a Title".
 
 ### Change a Title's Profile
 
-1. `title_update` with `plan: true` and the new `profile_id`. The plan says what is searched and canceled.
+1. `title_update` with `plan: true` and the new `profile_id`. The plan says what is searched. `ruled_out` names each running Download that the new Profile does not take. Bowerbird removes it with its files as soon as it finds another Release that fits.
 2. Send it again without `plan`.
 
 For many Titles, use `task_add` with `title.set_profile`, first with `plan: true`. An agent cannot set `search: true` there. Better files then come from the Feeds.
@@ -258,7 +259,18 @@ Choose with the person first:
 2. For a file that is gone, call `media_path_list` first. A disk that is not mounted is no deletion.
 3. Ask the person. Then `warning_answer`. It has no plan and no undo.
 
-`warning_dismiss` only sets it aside, and takes `undo`.
+| Warning | Answer | What it does |
+|---|---|---|
+| `file_gone` | `want` | Searches for the file again and downloads it. |
+| `file_gone` | `remove` | Takes the Title out and stops its running Download. Deletes no Library file. A show with other files on disk stays, and only the missing episodes stop being wanted. |
+| `file_incomplete` | `want` | Searches for a new file. The old one is deleted once the new one is placed. |
+| `still_wanted` | `keep` | Goes on looking, and asks again after the same wait. |
+| `still_wanted` | `cancel` | Stops the Want and its running Download. |
+| `parts_unlisted` | `keep` | The files stay, and Bowerbird does not ask about those episodes again. |
+| `videos_beside` | `keep` | The other videos stay on disk. |
+| `read_only` | `keep` | Closes the Warning. The Media path stays read-only, and nothing is downloaded for it. |
+
+To leave a missing file missing, do not answer. Nothing is downloaded for it until someone answers `want`. `warning_dismiss` sets the Warning aside, and takes `undo`.
 
 ### Add or change a Tracker
 
@@ -267,7 +279,7 @@ Choose with the person first:
 3. `indexer_test` once, with the Tracker unsaved. A wrong password can lock the account, so do not repeat a failed sign-in.
 4. `settings_save` with `plan: true`, then without.
 
-A new Tracker with its Feed on starts one search of everything missing. A change of its address needs its Secrets again.
+A new Tracker with its Feed on starts one search of everything missing. A stored Secret stays when you save the Tracker without sending it, as long as the Tracker still names it. A Secret that nothing names after the save is deleted. A change of the Tracker's address needs its Secrets again.
 
 ## What a save can start
 

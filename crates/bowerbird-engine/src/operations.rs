@@ -207,7 +207,8 @@ impl Operation for DownloadList {
     const NAME: &'static str = "download_list";
     const DESCRIPTION: &'static str = "Whether the download client answers, and the Downloads in \
         its category by name, each with its Job and Title, and a seeding one's Tracker `seeding` \
-        rule.";
+        rule. `client`: `off` with no address for the one downloads.client names or no \
+        password for its login, `refused` when it refuses the login, `down` for any other failure.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = DownloadListInput;
@@ -356,12 +357,10 @@ pub struct TitleCancelDownload {
 
 impl Operation for TitleCancelDownload {
     const NAME: &'static str = "title_cancel_download";
-    const DESCRIPTION: &'static str = "Cancel a running Job's Download, in the client or on its \
-        way there. The worker's next round removes it from the client with its files. Nothing in \
-        the Library changes. The Release is blocked for its Title: only a pick takes it again, or \
-        Bowerbird after title_clear_refusals. Refused (a conflict) for a complete one moving into \
-        the Library, and for a Job with none: one still searching, seeding after placing, or \
-        ended. Call with plan: true first: tell the person its `hit_and_run`.";
+    const DESCRIPTION: &'static str = "Cancel a running Job's Download, in the client or on its way there. The worker's next round \
+        removes it from the client with its files. Nothing in the Library changes. The Release is blocked for its Title: only a pick takes it \
+        again, or Bowerbird after title_clear_refusals. Refused (a conflict) for a complete one moving into the Library, \
+        and for a Job with none: one still searching, seeding after placing, or ended. `change` is null when this cancel was asked already. Call with plan: true first: tell the person its `hit_and_run`.";
     type Input = TitleCancelDownloadInput;
     type Output = TitleCancelDownloadOutput;
 
@@ -604,9 +603,9 @@ pub struct TitleClearRefusals {
 
 impl Operation for TitleClearRefusals {
     const NAME: &'static str = "title_clear_refusals";
-    const DESCRIPTION: &'static str = "Forget the refused Releases of a Title, or those named, so \
-        they may be taken again, and search the Title now as title_search does. With nothing to \
-        forget, it searches nothing.";
+    const DESCRIPTION: &'static str = "Forget the refused Releases of a Title, or those named, \
+        so they may be taken again, and search the Title now as title_search does. With nothing \
+        to forget, `change` is null and it searches nothing.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleClearRefusalsInput;
     type Output = TitleClearRefusalsOutput;
@@ -819,8 +818,8 @@ impl Operation for TitleSearch {
         Jobs for its missing Parts, and for each available Part, whose file a better Release \
         replaces. A Part a running Job holds is left out. It forgets every pick of the Title. A \
         held file goes only once the new one passes Verify. Follow it with job_get. With no \
-        Tracker, a read-only Media path or none that takes it, it starts nothing, and \
-        `not_searched` says why. A canceled Want searches nothing and answers `canceled`: title_create \
+        Tracker, a read-only Media path or none that takes it, it starts nothing and answers \
+        `not_searched`. A canceled Want searches nothing and answers `canceled`: title_create \
         asks for it again. To find a film or show by name, metadata_search; to take one \
         Release, title_set_pick.";
     const CLASS: ToolClass = ToolClass::Download;
@@ -882,8 +881,8 @@ impl Operation for TitleSetPick {
         Job starts at once, even when the Profile rules the Release out, and its file replaces \
         the held one and is kept as your choice; if it is refused the next best is taken. It \
         reopens the Title's Want for the Parts it takes, or makes one. With no Tracker, a \
-        read-only Media path or none that takes it, it starts nothing, and `not_searched` says \
-        why.";
+        read-only Media path or none that takes it, it starts nothing and answers \
+        `not_searched`.";
     type Input = TitleSetPickInput;
     type Output = TitleSetPickOutput;
 
@@ -922,10 +921,12 @@ impl Operation for TitleListReleases {
         marked `best`. Uses Tracker quota. Starts nothing. A row the Profile or a Rule rules out \
         says why and can still be picked; `pickable` is false only for another film or show, \
         other episodes, a Release refused before, or a shared file. Give title_id, or for one not \
-        added yet kind, ids and profile_id. A Title with no Profile is judged under your New Want \
-        Profile. With nothing asked for out yet, it asks no Tracker and lists nothing. \
-        title_create or title_set_pick with a release_name within half an hour searches no second \
-        time.";
+        added yet kind, ids and profile_id. `held` marks the Release a held file came from. A \
+        Title with no Profile is judged under your New Want Profile. With nothing asked for out \
+        yet, it asks no Tracker and lists nothing, `out` false. The answers are kept for half an \
+        hour: title_create or title_set_pick with a release_name takes them with no second \
+        search. A running download of all that is asked is named in `running_release`; picking \
+        another replaces it.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = crate::pick::TitleListReleasesInput;
@@ -996,8 +997,9 @@ impl Operation for WarningAnswerOp {
     const NAME: &'static str = "warning_answer";
     const DESCRIPTION: &'static str = "Answer a Warning, which closes it; a `file_incomplete` \
         closes once the new file is placed. `want` is refused (a conflict) while the Media path \
-        its files were in is read-only. `want` answers the Jobs started, or `not_searched`, why \
-        it searched nothing.";
+        its files were in is read-only. Answers the Warning as it was, the `want_id` its Parts \
+        are now under, `title_removed` for a `remove` that took the Title out of the Library, and \
+        for `want` the Jobs started, or `not_searched`.";
     type Input = WarningAnswerInput;
     type Output = WarningAnswerOutput;
 
@@ -1083,9 +1085,9 @@ impl Operation for TitleSetProfile {
     const DESCRIPTION: &'static str = "Change a Title's Profile, in effect at once: a choice \
         being collected for is judged again, and missing Parts and better files for what is held \
         are searched for now, in every season. A running download the new Profile rules out is \
-        replaced once another is found. Answers the Title with `change`, the Jobs it judged again \
-        or started, and `not_searched`, why it searched nothing. title_update with plan: true \
-        says first what it would do.";
+        replaced once another is found. Answers the Title with `change` (null when the Profile \
+        was already that), the Jobs it judged again or started, and `not_searched` when it \
+        searched nothing. title_update with plan: true says first what it would do.";
     type Input = TitleSetProfileInput;
     type Output = TitleSetProfileOutput;
 
@@ -1248,7 +1250,8 @@ impl Operation for TitleList {
     const DESCRIPTION: &'static str = "The Library's Titles with a file on disk (`held` asks for \
         others), each with its Part counts, Download progress, the `bytes` and lowest \
         `resolution` of its files on disk, and whether a running Job is `upgrading` one. Filters \
-        narrow together. Titles adopted by library_scan are here without a Want.";
+        narrow together. Titles adopted by library_scan are here without a Want. The first \
+        page's `media_paths` counts the Titles under each Media path.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
     type Output = TitleListOutput;
@@ -1579,10 +1582,12 @@ pub struct TitleRead {
 
 impl Operation for TitleRead {
     const NAME: &'static str = "title_read";
-    const DESCRIPTION: &'static str = "One Title with each season's counts, its Want and why its \
-        last search took nothing, its running Jobs and Downloads and its `file_gone` and \
+    const DESCRIPTION: &'static str = "One Title with each season's counts, its Want and why \
+        its last search took nothing, its running Jobs and Downloads and its `file_gone` and \
         `file_incomplete` Warnings. A season's Parts and media files are served only when \
-        `seasons` or `held_or_wanted` asks; a film's always. When its name fits several Titles, \
+        `seasons` or `held_or_wanted` asks; a film's always. Each media file has what its \
+        headers say, why it was not read, and how the Title's Profile judges it. A show read \
+        from TheTVDB has its other episode `orders`. When its name fits several Titles, \
         match_attempt_list has them and title_update's match_ids picks one.";
     const READ_ONLY: bool = true;
     type Input = TitleReadInput;
@@ -2193,7 +2198,8 @@ impl Operation for TitleDelete {
         deleted unless storage.delete_files_of_removed_titles is off (on by default). Call with \
         plan: true first to tell the person which, then apply with the plan's deletes_files. When \
         it has files to delete, it is refused in Shadow and while a Media path of its files is \
-        empty or unreadable, which may be a drive not mounted. title_create brings it back.";
+        empty or unreadable, which may be a drive not mounted. title_create brings it back. On a \
+        Title removed already `change` is null.";
     type Input = TitleDeleteInput;
     type Output = TitleDeleteOutput;
 

@@ -73,7 +73,7 @@ impl Operation for ScheduleSet {
     const NAME: &'static str = "schedule_set";
     const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it, without a \
         restart: turned on or retimed, it next runs one `when` from now. Fields left out stay as \
-        they are. Given what it has, its next run stays.";
+        they are. Given what it has, `change` is null and its next run stays.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = ScheduleSetInput;
     type Output = ScheduleSetOutput;

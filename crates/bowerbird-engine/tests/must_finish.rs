@@ -294,6 +294,11 @@ async fn a_ruled_out_download_past_the_share_finishes() {
         let d = Downloading::new(Some("10%"), 8, done_gb, false).await;
         d.tracker.find(vec![release_gb(BETTER, 8)]);
         let input = json!({ "title_id": d.title_id, "profile_id": "uhd" });
+        let mut plan = input.clone();
+        plan["plan"] = json!(true);
+        let plan = d.call("title_update", plan).await;
+        let replaceable = plan["ruled_out"].as_array().unwrap().len();
+        assert_eq!(replaceable, taken.len() - 1, "{done_gb} GB down: {plan}");
         d.call("title_set_profile", input).await;
         for _ in 0..3 {
             d.tick().await;
