@@ -22,6 +22,8 @@ GHCR=ghcr.io/delicatematter/bowerbird-relay
 # Cloudflare's registry, namespaced by the account wrangler names.
 CLOUDFLARE=registry.cloudflare.com
 REPOSITORY=bowerbird-relay
+# wrangler.jsonc's D1 database of agents' reports.
+DATABASE=bowerbird-feedback
 RELAY_ADDRESS=https://relay.bowerbird.sh
 # Fixed, as in image.yml: the registry the images are assembled in lives only for this run.
 LOCAL=127.0.0.1:55000
@@ -161,6 +163,12 @@ publish() {
   echo "Relay build $id: $REPOSITORY@$DIGEST" >&2
 }
 
+# Sets DATABASE_ID; the first deploy makes the database.
+find_database() {
+  wrangler d1 list --json >"$work/databases" || fail "wrangler d1 list failed: the API token needs D1: Edit"
+  DATABASE_ID=$(jq -r --arg name "$DATABASE" '.[] | select(.name == $name) | .uuid' "$work/databases")
+}
+
 served_build() {
   curl -fsS --max-time 30 "$RELAY_ADDRESS/about" 2>/dev/null | jq -r '.build // empty' 2>/dev/null || true
 }
@@ -176,9 +184,18 @@ deploy() {
   fi
   [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || fail "CLOUDFLARE_ACCOUNT_ID is not set"
   config="$here/wrangler.deploy.jsonc"
-  sed "s|$CLOUDFLARE/<account-id>/$REPOSITORY@sha256:<digest>|$CLOUDFLARE/$CLOUDFLARE_ACCOUNT_ID/$REPOSITORY@$digest|" \
+  find_database
+  if [ -z "$DATABASE_ID" ]; then
+    wrangler d1 create "$DATABASE" </dev/null >&2
+    find_database
+  fi
+  sed -e "s|$CLOUDFLARE/<account-id>/$REPOSITORY@sha256:<digest>|$CLOUDFLARE/$CLOUDFLARE_ACCOUNT_ID/$REPOSITORY@$digest|" \
+    -e "s|<database-id>|$DATABASE_ID|" \
     "$here/wrangler.jsonc" >"$config"
   grep -q "@$digest\"" "$config" || fail "wrangler.jsonc has no image line to fill in"
+  grep -Eq '"database_id": "[0-9a-f-]{36}"' "$config" || fail "wrangler.jsonc has no database id to fill in"
+  # Before the Worker that needs them.
+  (cd "$here" && node_modules/.bin/wrangler d1 migrations apply "$DATABASE" --remote --config wrangler.deploy.jsonc)
   (cd "$here" && node_modules/.bin/wrangler deploy --config wrangler.deploy.jsonc "$@")
   until [ "$(served_build)" = "$id" ]; do
     [ "$waited" -lt "$DEPLOY_WAIT_SECS" ] || fail "$RELAY_ADDRESS/about does not name build $id after ${DEPLOY_WAIT_SECS}s"

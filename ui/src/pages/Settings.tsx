@@ -14,7 +14,7 @@ import { ClientConnect, useChosenClient, useClientState } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
 import { NameRules } from "./NameRules";
-import { ConfigItems, LetsEncrypt, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, Feedback, LetsEncrypt, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { TagRules } from "./TagRules";
@@ -162,6 +162,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
           <MetadataSources>
             <InstallId />
           </MetadataSources>
+          <Feedback />
           <MetadataCredits />
         </section>
       );

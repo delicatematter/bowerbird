@@ -95,6 +95,9 @@ const JOBS: &[Walk] = &[walk_of("job", "FROM job WHERE 1 = 1")];
 /// names (a User's, a revoked Token's) are read by id.
 const EVENTS: &[Walk] = &[walk_of("event", "FROM event WHERE 1 = 1")];
 
+/// The page newest first by id, and its count: at most 20 rows a day, pruned with Activity.
+const FEEDBACK: &[Walk] = &[walk_of("feedback", "FROM feedback")];
+
 const LIVE_BYTES: Walk = walk_of("media_file", "AS bytes FROM media_file WHERE");
 const LAST_SCANS: Walk = walk_of("library_last_scan", "FROM library_last_scan");
 const REMOVED_TITLES: Walk = walk_of(
@@ -235,6 +238,11 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             name: "Tasks in progress",
             run: Run::Operation("task_list", json!({"in_progress": true})),
             walks: TASKS,
+        },
+        Screen {
+            name: "The reports sent",
+            run: Run::Operation("feedback_list", json!({})),
+            walks: FEEDBACK,
         },
         Screen {
             name: "A Title's Jobs",

@@ -3783,6 +3783,15 @@ tr.arrived {
   overflow-wrap: anywhere;
 }
 
+/* In a table, the values line up from row to row. */
+td > .facts {
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+td > .facts dd {
+  white-space: pre-line;
+}
+
 .facts .fact-group {
   display: contents;
 }

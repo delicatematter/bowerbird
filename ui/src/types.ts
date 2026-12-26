@@ -1211,6 +1211,29 @@ export type Feed = {
   worked_at: string | null;
 };
 
+export type FeedbackAdded = {
+  feedback_id: FeedbackId;
+};
+
+/** A `feedback_` id: one report an agent sent about Bowerbird. */
+export type FeedbackId = string;
+
+/** One report, as it was sent. */
+export type FeedbackSent = {
+  /** The feature, page or tool it is about. */
+  about?: string | null;
+  doing?: string | null;
+  expected?: string | null;
+  feedback?: string | null;
+  happened?: string | null;
+  id: FeedbackId;
+  kind?: Kind | null;
+  /** RFC 3339, UTC. */
+  sent_at: string;
+  /** No answer said whether the relay stored it. The same report sent again settles it. */
+  unconfirmed: boolean;
+};
+
 /**
  * One key of a settings section or a Config kind, read from its JSON Schema, so a page
  * draws an input for it without naming the key.
@@ -5811,6 +5834,19 @@ export type FeedListOutput = {
   feeds: Feed[];
 };
 
+export type FeedbackAddOutput = {
+  /** Null when the same report was sent before: it is not sent again. */
+  change: FeedbackAdded | null;
+};
+
+export type FeedbackListOutput = {
+  items: FeedbackSent[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
+  total: number;
+};
+
 export type FolderListOutput = {
   /** Why the folder there cannot be listed, such as no permission; `items` is then empty. */
   error?: string | null;
@@ -7237,6 +7273,28 @@ export type EventListInput = {
 
 export type FeedListInput = Record<string, never>;
 
+export type FeedbackAddInput = {
+  /** The feature or tool. */
+  about?: string | null;
+  /** What was being done. */
+  doing?: string | null;
+  /** What should have happened. */
+  expected?: string | null;
+  /** Anything else. */
+  feedback?: string | null;
+  /** What went wrong. */
+  happened?: string | null;
+  /** Films or shows. */
+  kind?: Kind | null;
+};
+
+export type FeedbackListInput = {
+  /** The page's size. */
+  limit?: number;
+  /** The previous page's `next_offset`. */
+  offset?: number;
+};
+
 export type FolderListInput = {
   /** The page's size. */
   limit?: number;
@@ -8202,6 +8260,8 @@ export type Nudge = {
 } | {
   name: "new_want_profile";
 } | {
+  name: "feedback";
+} | {
   name: "task";
 } | {
   name: "tuner_search";
@@ -8291,6 +8351,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "download_list",
   "event_list",
   "feed_list",
+  "feedback_list",
   "folder_list",
   "import_check",
   "import_folder_check",

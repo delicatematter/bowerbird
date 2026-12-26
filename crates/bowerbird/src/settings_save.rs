@@ -2737,6 +2737,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("server.log_level", json!("debug")),
         ("server.metrics.enabled", json!(false)),
         ("appearance.theme", json!("amber_terminal")),
+        ("feedback.enabled", json!(false)),
         // Needs `server.public_url`, a restart key: the file sets it.
         ("server.lets_encrypt_email", json!("you@example.com")),
         ("server.lets_encrypt.enabled", json!(true)),

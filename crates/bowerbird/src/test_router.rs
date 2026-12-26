@@ -23,12 +23,14 @@ pub(crate) fn router_of(app: crate::App) -> (Router, Arc<Registry>) {
         outlets,
         store,
         config_pointers,
+        feedback,
         ..
     } = app;
     let registry = Arc::new(registry);
     let router = crate::serve::router(
         Arc::clone(&registry),
         &config_pointers,
+        feedback,
         auth,
         &outlets,
         store,

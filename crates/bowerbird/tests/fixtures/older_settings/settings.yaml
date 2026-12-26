@@ -37,6 +37,8 @@ engine:
     points: 100
   - language: french
     points: 50
+feedback:
+  enabled: false
 matching:
   refuse_film_under_half_length: false
   refuse_one_disc_of_a_set: false

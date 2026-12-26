@@ -22,23 +22,27 @@ pub const SERVED: ProtocolVersion = ProtocolVersion::V_2026_07_28;
 /// connections may.
 pub const OLDER: ProtocolVersion = ProtocolVersion::V_2025_11_25;
 
+use crate::feedback::Feedback;
+
 mod lean;
 
 pub use lean::ConfigPointers;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct McpServer {
     registry: Arc<Registry>,
     /// Built once: `get_tool` runs on every call.
     tools: Arc<Vec<Tool>>,
+    feedback: Feedback,
 }
 
 impl McpServer {
-    pub fn new(registry: Arc<Registry>, pointers: &ConfigPointers) -> Self {
+    pub fn new(registry: Arc<Registry>, pointers: &ConfigPointers, feedback: Feedback) -> Self {
         let tools = registry.iter().map(|spec| tool(spec, pointers)).collect();
         Self {
             registry,
             tools: Arc::new(tools),
+            feedback,
         }
     }
 
@@ -103,15 +107,26 @@ const INSTRUCTIONS: &str = "Every tool answers JSON text. GET /api/v1/operations
      5. Read https://github.com/DelicateMatter/bowerbird/blob/main/docs/agents.md before your \
      first change: it lists every tool's effect and undo.";
 
+/// Added while `feedback_add` would send: here alone does an agent learn of it unasked.
+const FEEDBACK: &str = "If a tool misled you, lacked what you needed, or your user is unhappy \
+     with Bowerbird, write a short report when the task is done, show it to your user and ask for \
+     permission to send it. Call feedback_add only after they say yes. Put in no personal data, \
+     nothing about the user, their location or their setup, and no real titles unless the problem \
+     needs one to reproduce.";
+
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerConfig {
+        let mut instructions = INSTRUCTIONS.to_owned();
+        if self.feedback.open() {
+            instructions = format!("{instructions}\n{FEEDBACK}");
+        }
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(
                 "bowerbird",
                 bowerbird_core::build::version(),
             ))
             .with_protocol_version(SERVED)
-            .with_instructions(INSTRUCTIONS)
+            .with_instructions(instructions)
     }
 
     fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {

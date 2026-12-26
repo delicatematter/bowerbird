@@ -5,14 +5,14 @@ use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::{
     CallContext, ErrorKind, ExternalIds, Frequency, Kind, Operation, OperationError, ToolClass,
 };
-use bowerbird_http::{HttpError, MetadataClient, RelayAddress, RelayConfig};
+use bowerbird_http::{FeedbackError, HttpError, MetadataClient, RelayAddress, RelayConfig};
 use bowerbird_settings::Live;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::metadata_settings::MetadataSettings;
+use crate::metadata_settings::{FilmSource, MetadataSettings, PROJECT_RELAY, ShowSource};
 
 /// One relay address's clients: its answers and its config document.
 pub struct Through {
@@ -151,6 +151,19 @@ impl Relay {
             }
             answer => answer,
         }
+    }
+
+    /// Whether films or shows are looked up through the project's own relay.
+    pub fn is_the_projects(&self) -> bool {
+        let settings = self.settings.get();
+        let on = settings.films == FilmSource::Relay || settings.shows == ShowSource::Relay;
+        on && settings.relay_url == PROJECT_RELAY
+    }
+
+    /// Sends an agent's `report`, as JSON.
+    pub async fn send_feedback(&self, report: String) -> Result<(), FeedbackError> {
+        let through = self.through().map_err(FeedbackError::NotSent)?;
+        through.about.send_feedback(report).await
     }
 
     /// What the relay says to credit; empty with no address.

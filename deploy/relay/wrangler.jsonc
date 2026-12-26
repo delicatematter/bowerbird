@@ -22,6 +22,12 @@
     }
   ],
   "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "Relay" }] },
+  // Agents' reports (worker/feedback.ts). `release.sh deploy` makes the database once and fills in its id.
+  "d1_databases": [
+    { "binding": "FEEDBACK", "database_name": "bowerbird-feedback", "database_id": "<database-id>", "migrations_dir": "migrations" }
+  ],
+  // Deletes old reports.
+  "triggers": { "crons": ["17 3 * * *"] },
   "exports": {
     "Relay": { "type": "durable-object", "storage": "sqlite" },
     // The container's own calls: never an edge copy.
