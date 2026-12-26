@@ -179,7 +179,7 @@ export const listLeftOut = ({ left_out, their_kind }: Pick<SourceList, "left_out
 
 /** What to do about a list left out; undefined where there is nothing. */
 export const listAdvice = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string | undefined =>
-  left_out === "kind" && /imdb|letterboxd/i.test(their_kind) ? "Add it on mdblist.com, then that address in Settings > Connections" : undefined;
+  left_out === "kind" && /imdb|letterboxd/i.test(their_kind) ? "Add it on mdblist.com, then as a Custom address" : undefined;
 
 /** Radarr's and Sonarr's names for folders and files. */
 export const SOURCE_NAME: Record<SourceNameKind, string> = {

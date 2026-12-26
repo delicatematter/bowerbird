@@ -235,6 +235,39 @@ mod tests {
         title.tags.keys().any(|tag| tag.as_str() == "friends")
     }
 
+    /// By any one of its ids, and never as the other Kind.
+    #[test]
+    fn a_title_is_found_by_any_of_its_ids_within_its_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::testing::store(dir.path());
+        store
+            .call_at_start(|connection| {
+                let ids = |tmdb_id, imdb: Option<&str>, tvdb_id| ExternalIds {
+                    tmdb_id,
+                    imdb_id: imdb.map(str::to_owned),
+                    tvdb_id,
+                };
+                let input = NewWant {
+                    kind: Kind::Show,
+                    ids: ids(Some(1), Some("tt9000001"), Some(2)),
+                    ..film("Lantern", 1)
+                };
+                want::add(connection, &EventBus::default(), input, "test")?;
+                let had = HadByIds::read(connection)?;
+                for (ids, found) in [
+                    (ids(Some(1), None, None), true),
+                    (ids(None, Some("tt9000001"), None), true),
+                    (ids(None, None, Some(2)), true),
+                    (ids(Some(2), None, Some(1)), false),
+                ] {
+                    assert_eq!(had.get(Kind::Show, &ids).is_some(), found, "{ids:?}");
+                    assert!(had.get(Kind::Film, &ids).is_none(), "{ids:?}");
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
     /// A rule on a List tags a Title asked for from it, one had before that is found on it, and
     /// one on several Lists; none on another List alone.
     #[test]

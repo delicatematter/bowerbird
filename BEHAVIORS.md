@@ -347,7 +347,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Each list has a profile and tags, which each new film and show from it gets. A list takes both films and shows. A show is asked for whole, with its new episodes and without its specials.
 
-  Preview, beside Save, reads the list and saves nothing. It counts what the list would ask for. It also counts what it would not, by reason: in the library or on Wants, removed or canceled here, kept off lists in Radarr or Sonarr (8.7), or without an id.
+  You add a list through its Preview, which reads the list and saves nothing. A list turned on, or changed to read another place, goes through it too. It counts what the list will ask for, and what it will not, by reason: in the library or on Wants, removed or canceled here, kept off lists in Radarr or Sonarr (8.7), or without an id.
 
   Connect reads each list and shows how many films and shows it holds, or why it did not answer. A token and a Client ID are secrets (9.7). A list cannot be saved on without the one it needs.
   - Tests: `a_saved_list_asks_for_what_is_new_on_it_and_leaves_the_rest_alone`, `a_preview_counts_and_saves_nothing`, `plex_and_trakt_are_read_whole_and_one_that_fails_stops_no_other`, `a_lists_profile_is_renamed_with_it_and_not_removed` (`crates/bowerbird/src/followed_lists.rs`), `an_address_reads_the_mdblist_form` (`crates/bowerbird-lists/src/read.rs`), `each_kind_takes_its_own_fields_and_needs_its_key_while_on` (`crates/bowerbird-lists/src/list.rs`); `ui/scripts/lists.test.ts`
@@ -359,7 +359,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A film or show is recognized by its TMDB, TheTVDB or IMDb id, never by its name. One with none of them is passed over.
   - A list that does not answer changes nothing, and the others are still read.
   - Nothing is asked for before setup is finished.
-  - Tests: `a_list_only_adds_and_never_brings_back_what_a_person_took_away`, `plex_and_trakt_are_read_whole_and_one_that_fails_stops_no_other`, `no_list_is_read_before_setup_ends` (`crates/bowerbird/src/followed_lists.rs`)
+  - Tests: `a_list_only_adds_and_never_brings_back_what_a_person_took_away`, `plex_and_trakt_are_read_whole_and_one_that_fails_stops_no_other`, `no_list_is_read_before_setup_ends` (`crates/bowerbird/src/followed_lists.rs`), `a_title_is_found_by_any_of_its_ids_within_its_kind` (`crates/bowerbird-wants/src/listed.rs`)
   - Code: `HadByIds`, `listed::ask` (`bowerbird-wants/src/listed.rs`); `read_lists`, `list_saved` (`crates/bowerbird/src/schedule_work.rs`)
 
 ## 2. Quality and profiles
