@@ -146,6 +146,8 @@ pub struct FakeFeed {
     pub show_points: i64,
     pub torrents: Mutex<HashMap<String, TorrentFile>>,
     pub fetched: Mutex<Vec<String>>,
+    /// Every link asked for fails so.
+    pub link_error: Mutex<Option<OperationError>>,
     /// What `search_terms` answers for any query.
     pub terms: Option<String>,
     /// Set, the Tracker searches as an Adapter whose film search asks by IMDb id: a query
@@ -337,6 +339,9 @@ impl IndexerProtocol for FakeFeed {
         release: &'a Release,
     ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
         lock(&self.fetched).push(release.name.clone());
+        if let Some(error) = &*lock(&self.link_error) {
+            return future::ready(Err(error.clone())).boxed();
+        }
         match lock(&self.torrents).get(&release.name) {
             Some(file) => future::ready(Ok(FetchedLink::Torrent(file.clone()))).boxed(),
             None => magnet_link(release),
@@ -425,6 +430,11 @@ impl FakeDownloadClient {
     /// Every `add` from now on fails with `error`, or works again with `None`.
     pub fn fail_adds(&self, error: Option<OperationError>) {
         lock(&self.downloads).add_error = error;
+    }
+
+    /// Every `add` of the Release named `name` works again.
+    pub fn take_adds_of(&self, name: &str) {
+        lock(&self.downloads).add_errors_of.remove(name);
     }
 
     /// Every `add` of the Release named `name` fails with `error`; `fail_adds` wins over it.

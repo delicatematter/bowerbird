@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::id::{IndexerId, JobId, ReleaseId};
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, DownloadClient, DownloadFile, DownloadFiles, DownloadState,
-    FailingCause, FetchedLink, RemoveFiles, TorrentFile,
+    ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFile, DownloadFiles,
+    DownloadState, FetchedLink, RemoveFiles, TorrentFile,
 };
 use bowerbird_core::store::StoreError;
 use bowerbird_core::store::record;
@@ -26,8 +26,8 @@ use crate::job::{
     self, CROSS_SEED_STEP, JobRecord, NewStepResult, Seeding, SeedingOut, Stage, StepDetail,
     StepOutcome,
 };
-use crate::last_search::{self, FRESH_FOR};
-use crate::same_file::same_elsewhere;
+use crate::same_file::{plain, same_elsewhere};
+use crate::{feed, last_search};
 
 /// Where a cross-seed stands in the client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,18 +43,31 @@ pub(crate) enum CrossSeed {
 pub(crate) struct CrossSeedCandidate {
     /// Its link holds Secret markers, never a key.
     pub release: Release,
-    /// Unix seconds: given up then, its link too old to trust.
-    pub until: i64,
-    /// Unix seconds: its Tracker did not answer, so not before then.
+    /// Unix seconds: its Tracker did not answer or the client did not add it, so not before then.
     #[serde(default)]
     pub not_before: i64,
+    /// Seconds of that wait. The next is twice as long, up to a day.
+    #[serde(default)]
+    pub waits: i64,
 }
 
-/// One candidate's files read against its torrent, in a thread of their own.
+impl CrossSeedCandidate {
+    fn put_off(&mut self, now: i64) {
+        self.waits = (self.waits * 2).clamp(RETRY_SECONDS, LONGEST_WAIT);
+        self.not_before = now.saturating_add(self.waits);
+    }
+}
+
+const LONGEST_WAIT: i64 = 86_400;
+
+/// One candidate's files read against its torrent, in a thread of their own. It keeps the torrent
+/// file until the client took it, so waiting costs the Tracker no second call.
 pub(crate) struct Comparing {
     job_id: JobId,
     release: Release,
     torrent: TorrentFile,
+    hashes: TorrentHashes,
+    files: Arc<Vec<DownloadFile>>,
     folder: PathBuf,
     /// Ends the reading.
     stop: Arc<AtomicBool>,
@@ -65,6 +78,21 @@ enum Held {
     Reading(tokio::task::JoinHandle<std::io::Result<bool>>),
     /// Every piece is there: to be added.
     Whole,
+}
+
+impl Comparing {
+    fn seeding_out(&self, id: ClientDownloadId, now: i64) -> SeedingOut {
+        SeedingOut {
+            client_download_id: id,
+            indexer_id: self.release.indexer_id.clone(),
+            release_name: Some(self.release.name.clone()),
+            since: now,
+            removal_unanswered: false,
+            unplaced: false,
+            no_room: None,
+            cross_seed: Some(CrossSeed::Checking),
+        }
+    }
 }
 
 /// What the Job says of its cross-seed on `indexer_id`.
@@ -86,11 +114,9 @@ fn said(
 /// How long after its add a stopped cross-seed may still show its state from before the check.
 const CHECK_STARTS_WITHIN: i64 = 60;
 
-/// Bounds what one Job stores; the same Release is rarely on more Trackers.
-const MOST_CANDIDATES: usize = 20;
-
-/// Adds to the Job, whose files were just placed, its Release on other Trackers as its search,
-/// its Decide and the Feeds found it.
+/// Adds to the Job its Release on other Trackers as its search and the Feeds found it. Asked when
+/// the Release is chosen, as a search's answers count for 12 hours only, and again once its files
+/// are placed.
 pub(crate) fn find(
     connection: &Connection,
     record: &mut JobRecord,
@@ -99,32 +125,31 @@ pub(crate) fn find(
     let searches = last_search::of_title(connection, &record.title_id)?;
     let found = (searches.into_iter())
         .filter(|search| search.fresh(now))
-        .flat_map(|search| search.releases)
-        .chain(record.alternatives.clone());
-    offer(record, found.collect::<Vec<_>>().iter(), now);
+        .flat_map(|search| search.releases);
+    let fed = match &record.release {
+        Some(own) => feed::released(connection, &plain(&own.name))?,
+        None => Vec::new(),
+    };
+    let found = found.chain(fed);
+    offer(record, found.collect::<Vec<_>>().iter());
     Ok(())
 }
 
 /// Keeps those of `releases` that are the Job's own on another Tracker. Whether it kept any.
-fn offer<'a>(
-    record: &mut JobRecord,
-    releases: impl Iterator<Item = &'a Release>,
-    now: i64,
-) -> bool {
+fn offer<'a>(record: &mut JobRecord, releases: impl Iterator<Item = &'a Release>) -> bool {
     let Some(own) = &record.release else {
         return false;
     };
     let candidates = record.cross_seeds.get_or_insert_default();
     let before = candidates.len();
     for release in releases {
-        if candidates.len() < MOST_CANDIDATES
-            && same_elsewhere(own, release)
+        if same_elsewhere(own, release)
             && !(candidates.iter()).any(|known| known.release.id == release.id)
         {
             candidates.push(CrossSeedCandidate {
                 release: release.clone(),
-                until: now.saturating_add(FRESH_FOR),
                 not_before: 0,
+                waits: 0,
             });
         }
     }
@@ -136,55 +161,58 @@ struct Next {
     job_id: JobId,
     stage: Stage,
     own: ClientDownloadId,
-    release: Release,
+    candidate: CrossSeedCandidate,
 }
 
 impl Next {
+    fn is(&self, comparing: &Comparing) -> bool {
+        self.job_id == comparing.job_id && self.candidate.release.id == comparing.release.id
+    }
+
     fn refused(&self, reason: String) -> NewStepResult {
         let Release {
             indexer_id, name, ..
-        } = &self.release;
+        } = &self.candidate.release;
         let rejected = StepOutcome::Rejected;
+        let reason = format!("not added: {reason}");
         said(self.stage, indexer_id, Some(name.clone()), rejected, reason)
+    }
+
+    /// Said once, not at each try.
+    fn waiting(&self, reason: &str) -> Option<NewStepResult> {
+        let Release {
+            indexer_id, name, ..
+        } = &self.candidate.release;
+        let reason = format!("waiting: {reason}");
+        let name = Some(name.clone());
+        (self.candidate.waits == 0)
+            .then(|| said(self.stage, indexer_id, name, StepOutcome::Ok, reason))
     }
 }
 
-/// The candidates whose turn it is, oldest Job first. Those past their time are dropped.
-fn due(connection: &Connection, now: i64) -> Result<Vec<Next>, StoreError> {
+/// Every candidate, oldest Job first, those that wait too.
+fn waiting(connection: &Connection) -> Result<Vec<Next>, StoreError> {
     let mut next = Vec::new();
-    for mut record in with_own_download(connection)? {
-        let Some(own) = (record.client_download_id.clone())
-            .filter(|_| record.seeding_since.is_some() && record.cross_seeds.is_some())
-        else {
+    for record in placed(connection)? {
+        let (Some(own), Some(candidates)) = (record.client_download_id, record.cross_seeds) else {
             continue;
         };
-        let candidates = record.cross_seeds.get_or_insert_default();
-        let before = candidates.len();
-        candidates.retain(|candidate| candidate.until > now);
-        next.extend(
-            (candidates.iter())
-                .filter(|candidate| candidate.not_before <= now)
-                .map(|candidate| Next {
-                    job_id: record.id.clone(),
-                    stage: record.stage,
-                    own: own.clone(),
-                    release: candidate.release.clone(),
-                }),
-        );
-        if candidates.len() < before {
-            job::write(connection, &record)?;
-        }
+        next.extend(candidates.into_iter().map(|candidate| Next {
+            job_id: record.id.clone(),
+            stage: record.stage,
+            own: own.clone(),
+            candidate,
+        }));
     }
     Ok(next)
 }
 
-/// The Jobs with a Download of their own in the client, downloading or seeding.
-fn with_own_download(connection: &Connection) -> Result<Vec<JobRecord>, StoreError> {
+/// The placed Jobs whose own Download still seeds, but those from before cross-seeding.
+fn placed(connection: &Connection) -> Result<Vec<JobRecord>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, body FROM job WHERE json_extract(body, '$.client_download_id') IS NOT NULL
-             AND (json_extract(body, '$.state') = 'running'
-                 OR (json_extract(body, '$.seeding_since') IS NOT NULL
-                     AND json_extract(body, '$.cross_seeds') IS NOT NULL))
+             AND json_extract(body, '$.seeding_since') IS NOT NULL
+             AND json_extract(body, '$.cross_seeds') IS NOT NULL
          ORDER BY id",
     )?;
     let rows = statement
@@ -197,26 +225,35 @@ fn with_own_download(connection: &Connection) -> Result<Vec<JobRecord>, StoreErr
         .collect()
 }
 
-/// Changes the Job's candidate `release_id`: put off until `not_before`, or without one gone,
-/// its `added` Download seeding out from now on, `step` saying how it ended.
+/// What becomes of a candidate.
+enum Settled {
+    /// Tried again later than now.
+    PutOff(i64),
+    /// Never again; the Download it was added as, if it was.
+    Gone(Option<SeedingOut>),
+}
+
+/// Settles the Job's candidate `release_id`, `step` saying how.
 fn settle(
     connection: &mut Connection,
     (job_id, release_id): (&JobId, &ReleaseId),
-    not_before: Option<i64>,
-    added: Option<SeedingOut>,
+    settled: Settled,
     step: Option<&NewStepResult>,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let mut record = job::read(&transaction, job_id)?;
-    if let Some(candidates) = &mut record.cross_seeds {
-        match not_before {
-            Some(at) => (candidates.iter_mut())
-                .filter(|candidate| candidate.release.id == *release_id)
-                .for_each(|candidate| candidate.not_before = at),
-            None => candidates.retain(|candidate| candidate.release.id != *release_id),
+    let candidates = record.cross_seeds.iter_mut().flatten();
+    match settled {
+        Settled::PutOff(now) => candidates
+            .filter(|candidate| candidate.release.id == *release_id)
+            .for_each(|candidate| candidate.put_off(now)),
+        Settled::Gone(added) => {
+            if let Some(candidates) = &mut record.cross_seeds {
+                candidates.retain(|candidate| candidate.release.id != *release_id);
+            }
+            record.seeding_out.extend(added);
         }
     }
-    record.seeding_out.extend(added);
     job::write(&transaction, &record)?;
     if let Some(step) = step {
         job::record_step(&transaction, job_id, step)?;
@@ -271,18 +308,20 @@ fn same_files(torrent: &TorrentFile, own: &DownloadFiles) -> Option<Vec<Download
 /// What a look at one candidate came to.
 enum Look {
     /// Its files are being read.
-    Reading,
+    Reading(Box<Comparing>),
     /// The client does not answer: every candidate waits.
     ClientDown,
-    /// It waits, until then where the time is known.
-    Waits(Option<i64>),
+    /// Its Tracker turns down links: not asked.
+    Skipped,
+    /// It waits, and why.
+    PutOff(String),
     /// No cross-seed, and why, if a person is told.
     No(Option<String>),
 }
 
 impl Engine {
-    /// Keeps the Feeds' new Releases that a Job downloads or seeds from another Tracker, for a
-    /// Tracker that is cross-seeded to.
+    /// Keeps the Feeds' new Releases of the Trackers that are cross-seeded to: on the Jobs that
+    /// seed them from another Tracker, and for the Downloads placed later.
     pub(crate) async fn cross_seeds_in(
         &self,
         releases: &[Release],
@@ -298,8 +337,9 @@ impl Engine {
         (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                for mut record in with_own_download(&transaction)? {
-                    if offer(&mut record, wanted.iter(), now) {
+                feed::keep_released(&transaction, &wanted, now)?;
+                for mut record in placed(&transaction)? {
+                    if offer(&mut record, wanted.iter()) {
                         job::write(&transaction, &record)?;
                     }
                 }
@@ -403,75 +443,85 @@ impl Engine {
         let percent = (f64::from(download.progress) * 100.0).floor();
         let step = step(
             StepOutcome::Rejected,
-            format!("the client found {percent}% of its files"),
+            format!("removed: the client found {percent}% of its files"),
         );
         self.stop_seeding(job_id, id, seeding.hold, step).await;
         Ok(())
     }
 
+    /// Goes on with those whose files are read, then looks at the next ones until one's files are.
     async fn next_cross_seed(
         &self,
         client: &dyn DownloadClient,
         now: i64,
         in_line: bool,
     ) -> Result<(), StoreError> {
-        let due = self.inner.store.call(move |c| due(c, now)).await?;
-        let mut slot = self.inner.comparing.lock().await;
-        if let Some(comparing) = slot.take() {
+        let waiting = self.inner.store.call(|c| waiting(c)).await?;
+        let mut held = self.inner.comparing.lock().await;
+        let mut went_on = Vec::new();
+        for comparing in std::mem::take(&mut *held) {
             // Its Job let go of the files meanwhile, or its Tracker was switched off.
             let on = (self.inner.plugins.cross_seeding)(&comparing.release.indexer_id);
-            let still = (due.iter()).find(|next| {
-                on && next.job_id == comparing.job_id && next.release.id == comparing.release.id
-            });
-            if let Some(Next { stage, .. }) = still {
-                *slot = (self.compared(client, (comparing, *stage), now, in_line)).await?;
-                return Ok(());
-            }
-            if let Held::Reading(_) = comparing.held {
+            let Some(next) = (waiting.iter()).find(|next| on && next.is(&comparing)) else {
                 comparing.stop.store(true, Ordering::Relaxed);
-            }
+                continue;
+            };
+            went_on.push((&next.job_id, &next.candidate.release.id));
+            held.extend(self.compared(client, comparing, next, now, in_line).await?);
         }
-        for next in due {
-            if self.client_refusing_adds(now).await {
+        for next in &waiting {
+            let reading = |held: &[Comparing]| {
+                (held.iter()).any(|comparing| matches!(comparing.held, Held::Reading(_)))
+            };
+            if reading(&held) || self.adds_refused(now).await {
                 return Ok(());
             }
-            let look = self.look_at(client, &next, now, &mut slot).await;
-            let (not_before, step) = match look {
-                Look::Reading => {
-                    if in_line && let Some(comparing) = slot.take() {
-                        *slot = (self.compared(client, (comparing, next.stage), now, true)).await?;
+            let id = (&next.job_id, &next.candidate.release.id);
+            if next.candidate.not_before > now || went_on.contains(&id) {
+                continue;
+            }
+            let (settled, step) = match self.look_at(client, next, now).await {
+                Look::Reading(comparing) => {
+                    if in_line {
+                        held.extend(self.compared(client, *comparing, next, now, true).await?);
+                    } else {
+                        held.push(*comparing);
                     }
-                    return Ok(());
+                    continue;
                 }
                 Look::ClientDown => return Ok(()),
-                Look::Waits(None) => continue,
-                Look::Waits(at) => (at, None),
-                Look::No(reason) => {
-                    let step = reason.map(|reason| next.refused(reason));
-                    (None, step)
-                }
+                Look::Skipped => continue,
+                Look::PutOff(reason) => (Settled::PutOff(now), next.waiting(&reason)),
+                Look::No(reason) => (
+                    Settled::Gone(None),
+                    reason.map(|reason| next.refused(reason)),
+                ),
             };
-            let (job_id, release_id) = (next.job_id.clone(), next.release.id);
-            (self.inner.store)
-                .call(move |c| settle(c, (&job_id, &release_id), not_before, None, step.as_ref()))
-                .await?;
-            self.inner.bus.nudge(Nudge::Job {
-                job_id: next.job_id,
-            });
+            self.settle_cross_seed(next, settled, step).await?;
         }
         Ok(())
     }
 
-    /// Fetches the candidate's torrent file and compares its list with the Job's own Download;
-    /// where they are the same, starts reading the files into `slot`.
-    async fn look_at(
+    async fn settle_cross_seed(
         &self,
-        client: &dyn DownloadClient,
         next: &Next,
-        now: i64,
-        slot: &mut Option<Comparing>,
-    ) -> Look {
-        let release = &next.release;
+        settled: Settled,
+        step: Option<NewStepResult>,
+    ) -> Result<(), StoreError> {
+        let (job_id, release_id) = (next.job_id.clone(), next.candidate.release.id.clone());
+        (self.inner.store)
+            .call(move |c| settle(c, (&job_id, &release_id), settled, step.as_ref()))
+            .await?;
+        self.inner.bus.nudge(Nudge::Job {
+            job_id: next.job_id.clone(),
+        });
+        Ok(())
+    }
+
+    /// Fetches the candidate's torrent file and compares its list with the Job's own Download;
+    /// where they are the same, starts reading the files.
+    async fn look_at(&self, client: &dyn DownloadClient, next: &Next, now: i64) -> Look {
+        let release = &next.candidate.release;
         let indexer_id = &release.indexer_id;
         let indexer = (self.inner.plugins.indexers)().remove(indexer_id);
         let Some(indexer) = indexer.filter(|_| (self.inner.plugins.cross_seeding)(indexer_id))
@@ -479,7 +529,7 @@ impl Engine {
             return Look::No(None);
         };
         if self.turning_down_links(indexer_id).await {
-            return Look::Waits(None);
+            return Look::Skipped;
         }
         // Before the torrent file, which counts toward the Tracker's quota.
         let own = client.files(&next.own).await;
@@ -487,7 +537,9 @@ impl Engine {
         let own = match own {
             Ok(own) => own,
             Err(error) if error.kind == ErrorKind::Unavailable => return Look::ClientDown,
-            Err(_) => return Look::No(None),
+            // Gone from the client: its Job stops seeding this round.
+            Err(error) if error.kind == ErrorKind::NotFound => return Look::No(None),
+            Err(error) => return Look::No(Some(error.message)),
         };
         let torrent = match indexer.fetch_link(release).await {
             Ok(fetched) => {
@@ -499,15 +551,10 @@ impl Engine {
                     }
                 }
             }
-            Err(error) if error.kind == ErrorKind::Forbidden => {
-                self.indexer_failed(indexer_id, FailingCause::LinkRefused, error.message)
-                    .await;
-                return Look::Waits(None);
-            }
             Err(error) if error.kind == ErrorKind::Unavailable => {
-                tracing::debug!(%indexer_id, %error, "fetching a cross-seed's torrent file; retrying");
-                return Look::Waits(Some(now.saturating_add(RETRY_SECONDS)));
+                return Look::PutOff(error.message);
             }
+            // A refusal too: a link days old says nothing of the Tracker's other links.
             Err(error) => return Look::No(Some(error.message)),
         };
         let Some(hashes) = TorrentHashes::of(&torrent.0) else {
@@ -519,32 +566,25 @@ impl Engine {
         let Some(pieces) = TorrentPieces::of(&torrent.0) else {
             return Look::No(Some("its torrent file cannot be compared".into()));
         };
-        match self.in_client_already(client, &hashes, &files).await {
-            Ok(false) => {}
-            Ok(true) => return Look::No(None),
-            Err(error) => {
-                tracing::debug!(%error, "asking the client for a cross-seed; retrying");
-                // Asking again fetches the torrent file again.
-                return Look::Waits(Some(now.saturating_add(RETRY_SECONDS)));
-            }
-        }
+        let files = Arc::new(files);
         let wakes = self.clone();
         let stop = Arc::new(AtomicBool::new(false));
-        let stopped = Arc::clone(&stop);
+        let (stopped, read) = (Arc::clone(&stop), Arc::clone(&files));
         let reading = tokio::task::spawn_blocking(move || {
-            let held = pieces.held_by(&files, &stopped);
+            let held = pieces.held_by(&read, &stopped);
             wakes.inner.wake.notify_one();
             held
         });
-        *slot = Some(Comparing {
+        Look::Reading(Box::new(Comparing {
             job_id: next.job_id.clone(),
             release: release.clone(),
             torrent,
+            hashes,
+            files,
             folder: own.save_path,
             stop,
             held: Held::Reading(reading),
-        });
-        Look::Reading
+        }))
     }
 
     /// Whether the client has the torrent for something else: as a Job's Download, or given it by
@@ -581,11 +621,12 @@ impl Engine {
         Ok(theirs.len() != files.len() || !theirs.iter().all(|file| files.contains(file)))
     }
 
-    /// What is left of `comparing`: itself while it reads or the client takes no add.
+    /// What is left of `comparing`: itself while it reads or waits for the client.
     async fn compared(
         &self,
         client: &dyn DownloadClient,
-        (mut comparing, stage): (Comparing, Stage),
+        mut comparing: Comparing,
+        next: &Next,
         now: i64,
         in_line: bool,
     ) -> Result<Option<Comparing>, StoreError> {
@@ -606,56 +647,53 @@ impl Engine {
                 }
             },
         };
-        let release = &comparing.release;
-        let refused = |reason: &str| {
-            let name = Some(release.name.clone());
-            let rejected = StepOutcome::Rejected;
-            (
-                None,
-                Some(said(stage, &release.indexer_id, name, rejected, reason)),
-            )
-        };
-        let (added, step) = if whole {
-            // It keeps the torrent file, so waiting costs the Tracker no second call.
-            comparing.held = Held::Whole;
-            if self.client_refusing_adds(now).await {
-                return Ok(Some(comparing));
+        if !whole {
+            let step = next.refused("its files differ".into());
+            self.settle_cross_seed(next, Settled::Gone(None), Some(step))
+                .await?;
+            return Ok(None);
+        }
+        comparing.held = Held::Whole;
+        if next.candidate.not_before > now || self.adds_refused(now).await {
+            return Ok(Some(comparing));
+        }
+        let added = match self
+            .in_client_already(client, &comparing.hashes, &comparing.files)
+            .await
+        {
+            Ok(false) => {
+                (client.add_over_files(&comparing.release, &comparing.torrent, &comparing.folder))
+                    .await
             }
-            let added = (client)
-                .add_over_files(&comparing.release, &comparing.torrent, &comparing.folder)
-                .await;
-            self.client_added(&added, now).await;
-            match added {
-                Ok(id) => {
-                    let out = SeedingOut {
-                        client_download_id: id,
-                        indexer_id: comparing.release.indexer_id.clone(),
-                        release_name: Some(comparing.release.name.clone()),
-                        since: now,
-                        removal_unanswered: false,
-                        unplaced: false,
-                        no_room: None,
-                        cross_seed: Some(CrossSeed::Checking),
-                    };
-                    (Some(out), None)
-                }
-                Err(error) if error.kind == ErrorKind::Unavailable => {
-                    return Ok(Some(comparing));
-                }
-                Err(error) => refused(&error.message),
+            Ok(true) => {
+                self.settle_cross_seed(next, Settled::Gone(None), None)
+                    .await?;
+                return Ok(None);
             }
-        } else {
-            refused("its files differ")
+            Err(error) => Err(error),
         };
-        let job_id = comparing.job_id.clone();
-        let release_id = comparing.release.id.clone();
-        (self.inner.store)
-            .call(move |c| settle(c, (&job_id, &release_id), None, added, step.as_ref()))
-            .await?;
-        self.inner.bus.nudge(Nudge::Job {
-            job_id: comparing.job_id,
-        });
-        Ok(None)
+        let (settled, step) = match added {
+            // It answers and did not take this one: that says nothing of a new download.
+            Err(error)
+                if error.kind == ErrorKind::Unavailable
+                    && ClientState::of(&error) == ClientState::Error =>
+            {
+                (Settled::PutOff(now), next.waiting(&error.message))
+            }
+            added => {
+                self.client_added(&added, now).await;
+                match added {
+                    Ok(id) => (Settled::Gone(Some(comparing.seeding_out(id, now))), None),
+                    Err(error) if error.kind == ErrorKind::Unavailable => {
+                        return Ok(Some(comparing));
+                    }
+                    Err(error) => (Settled::Gone(None), Some(next.refused(error.message))),
+                }
+            }
+        };
+        let waits = matches!(settled, Settled::PutOff(_));
+        self.settle_cross_seed(next, settled, step).await?;
+        Ok(waits.then_some(comparing))
     }
 
     /// Why the Download's files stay when it goes: another in the client's category has one of

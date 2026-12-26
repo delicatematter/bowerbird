@@ -205,7 +205,7 @@ pub(crate) struct Inner {
     /// The one Job whose Process and Place runs off the round (engine.md).
     pub(crate) file_work: Mutex<Option<FileWork>>,
     /// The one cross-seed whose files are read against its torrent, off the round.
-    pub(crate) comparing: Mutex<Option<crate::cross_seed::Comparing>>,
+    pub(crate) comparing: Mutex<Vec<crate::cross_seed::Comparing>>,
     /// Each running Job's search, off the round (searching.md).
     searches: std::sync::Mutex<HashMap<JobId, SearchWork>>,
     pub(crate) tracker_lines: crate::tracker_line::TrackerLines,
@@ -7686,9 +7686,17 @@ impl Engine {
     /// client turned one down within [`RETRY_SECONDS`], or `client_unavailable` is open for
     /// any state but `error`. An open `error` from a Download the client stopped holds back
     /// nothing. A store error reads as not: the add then finds out for itself.
-    pub(crate) async fn client_refusing_adds(&self, now: i64) -> bool {
+    async fn client_refusing_adds(&self, now: i64) -> bool {
         if let Some(turned_down) = &mut *self.inner.adds_turned_down.lock().await {
             turned_down.asked = true;
+        }
+        self.adds_refused(now).await
+    }
+
+    /// [`Self::client_refusing_adds`] with nothing marked: a cross-seed that waits keeps no
+    /// Warning open.
+    pub(crate) async fn adds_refused(&self, now: i64) -> bool {
+        if let Some(turned_down) = &*self.inner.adds_turned_down.lock().await {
             if now < turned_down.tried_at.saturating_add(RETRY_SECONDS) {
                 return true;
             }

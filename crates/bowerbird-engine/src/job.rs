@@ -202,8 +202,8 @@ pub(crate) struct JobRecord {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seeding_out: Vec<SeedingOut>,
     /// Releases of its own on other Trackers, to seed there too from the same files
-    /// ([`crate::cross_seed`]). None before its files are placed or a Feed brings one, and in a
-    /// record from before, whose Download is never cross-seeded.
+    /// ([`crate::cross_seed`]). None before it chose, and in a record from before, whose Download
+    /// is never cross-seeded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cross_seeds: Option<Vec<CrossSeedCandidate>>,
     /// While it downloads or places: other Releases its Profile accepted for its Parts, from
@@ -1180,45 +1180,44 @@ pub(crate) fn start_picked(
     }
     let want_id = want::of_title(transaction, title_id)?.map(|want| want.id);
     let at = date::timestamp(now);
-    write(
-        transaction,
-        &JobRecord {
-            id: id.clone(),
-            title_id: title_id.clone(),
-            want_id: want_id.clone(),
-            stage: Stage::Fetch,
-            state: JobState::Running,
-            release: Some(release.clone()),
-            offered: Vec::new(),
-            found_by: None,
-            followed_only: false,
-            from_feed: Vec::new(),
-            picked: true,
-            client_download_id: None,
-            client: DownloadClientKind::default(),
-            grabbed_at: None,
-            seeding_since: None,
-            placed: false,
-            searches: 1,
-            started_at: at.clone(),
-            updated_at: at,
-            choose_at: None,
-            replaced: Vec::new(),
-            replaced_files: Vec::new(),
-            seeding_out: Vec::new(),
-            cross_seeds: None,
-            alternatives: Vec::new(),
-            newly_offered: Vec::new(),
-            shadowed_at: None,
-            shadowed_over: Some(live_files(transaction, parts)?),
-            cancel: None,
-            put_off: None,
-            no_room: None,
-            listed: None,
-            torrent_name: None,
-            profile_check: None,
-        },
-    )?;
+    let mut record = JobRecord {
+        id: id.clone(),
+        title_id: title_id.clone(),
+        want_id: want_id.clone(),
+        stage: Stage::Fetch,
+        state: JobState::Running,
+        release: Some(release.clone()),
+        offered: Vec::new(),
+        found_by: None,
+        followed_only: false,
+        from_feed: Vec::new(),
+        picked: true,
+        client_download_id: None,
+        client: DownloadClientKind::default(),
+        grabbed_at: None,
+        seeding_since: None,
+        placed: false,
+        searches: 1,
+        started_at: at.clone(),
+        updated_at: at,
+        choose_at: None,
+        replaced: Vec::new(),
+        replaced_files: Vec::new(),
+        seeding_out: Vec::new(),
+        cross_seeds: None,
+        alternatives: Vec::new(),
+        newly_offered: Vec::new(),
+        shadowed_at: None,
+        shadowed_over: Some(live_files(transaction, parts)?),
+        cancel: None,
+        put_off: None,
+        no_room: None,
+        listed: None,
+        torrent_name: None,
+        profile_check: None,
+    };
+    cross_seed::find(transaction, &mut record, now)?;
+    write(transaction, &record)?;
     for part_id in parts {
         hold(transaction, &id, part_id)?;
         settle(transaction, part_id, PartState::Searching)?;
@@ -1452,7 +1451,12 @@ pub(crate) fn apply(
         record.offered.clone_from(found);
         record.found_by = Some(job.id.clone());
     }
+    let mut finds_cross_seeds = seeding;
     if let Some(release) = &transition.release {
+        if (record.release.as_ref()).is_none_or(|chosen| chosen.id != release.id) {
+            record.cross_seeds = None;
+            finds_cross_seeds = true;
+        }
         record.release = Some(release.clone());
         record.offered.clear();
         record.profile_check = None;
@@ -1500,6 +1504,8 @@ pub(crate) fn apply(
     if seeding {
         record.seeding_since = Some(date::timestamp(now));
         record.placed = true;
+    }
+    if finds_cross_seeds {
         cross_seed::find(transaction, &mut record, now)?;
     }
     if let Some(out) = &transition.seed_out {

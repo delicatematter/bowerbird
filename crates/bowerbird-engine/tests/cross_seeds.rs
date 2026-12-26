@@ -11,10 +11,11 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::fake::{FakeFeed, torrent_of};
 use bowerbird_core::id::{IndexerId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, TorrentFile,
+    ClientDownloadId, ClientState, DownloadFigures, DownloadFile, DownloadState, TorrentFile,
 };
 use bowerbird_core::{
     ErrorKind, Mode, OperationError, PartState, Release, RemoveWhen, SeedingRule, TorrentHashes,
+    WarningKind,
 };
 use serde_json::{Value, json};
 
@@ -51,7 +52,6 @@ struct Seeds {
     away: Arc<FakeFeed>,
     /// The Trackers that are cross-seeded to.
     on: Arc<Mutex<HashSet<IndexerId>>>,
-    title_id: TitleId,
     start: i64,
 }
 
@@ -64,7 +64,18 @@ fn rule_of(tracker: &IndexerId) -> SeedingRule {
 impl Seeds {
     /// `away` lists the film as `on_away`, its torrent holding `torrent`.
     async fn with(on_away: Vec<Release>, torrent: TorrentFile) -> Self {
-        let home = FakeFeed::finding(vec![listed("home", NAME, film().len(), 90)]);
+        let on_home = vec![listed("home", NAME, film().len(), 90)];
+        let seeds = Self::unwanted(on_home, on_away, torrent).await;
+        let search = seeds.rig.engine.search_title(seeds.wanted().await);
+        search.await.unwrap();
+        seeds.at(0).await;
+        assert_eq!(seeds.rig.taken(), [NAME], "taken from home");
+        seeds
+    }
+
+    /// The same with nothing wanted yet.
+    async fn unwanted(on_home: Vec<Release>, on_away: Vec<Release>, torrent: TorrentFile) -> Self {
+        let home = FakeFeed::finding(on_home);
         let away = FakeFeed::finding(on_away);
         (away.torrents.lock().unwrap()).insert(AWAY_NAME.into(), torrent);
         let on = Arc::new(Mutex::new(HashSet::from([IndexerId::new("away")])));
@@ -78,23 +89,19 @@ impl Seeds {
             let on = Arc::clone(&on);
             plugins.cross_seeding = Arc::new(move |tracker| on.lock().unwrap().contains(tracker));
         });
-        let (want, _) = rig
-            .matched_film("Heron", 2020, "up", PartState::Missing, None)
-            .await;
-        let title_id = want.title.id.clone();
-        let search = rig.engine.search_title(title_id.clone());
-        search.await.unwrap();
         let start = common::now();
-        rig.engine.tick_at(start).await.unwrap();
-        assert_eq!(rig.taken(), [NAME], "taken from home");
         Self {
             rig,
             home,
             away,
             on,
-            title_id,
             start,
         }
+    }
+
+    async fn wanted(&self) -> TitleId {
+        let film = (self.rig).matched_film("Heron", 2020, "up", PartState::Missing, None);
+        film.await.0.title.id
     }
 
     /// `away` has the very same film.
@@ -151,17 +158,14 @@ impl Seeds {
 
     /// What its Job says of its cross-seeds.
     async fn said(&self) -> Vec<String> {
-        let title_id = self.title_id.clone();
         (self.rig.store)
             .call(move |c| {
                 let mut statement = c.prepare(
                     "SELECT json_extract(step_result.body, '$.reason') FROM step_result
-                     JOIN job ON job.id = step_result.job_id
-                     WHERE job.title_id = ?1
-                         AND json_extract(step_result.body, '$.step') = 'cross-seed'
+                     WHERE json_extract(step_result.body, '$.step') = 'cross-seed'
                      ORDER BY step_result.id",
                 )?;
-                let said = statement.query_map([title_id], |row| row.get(0))?;
+                let said = statement.query_map([], |row| row.get(0))?;
                 Ok(said.collect::<Result<_, _>>()?)
             })
             .await
@@ -259,21 +263,21 @@ async fn a_release_with_other_files_is_never_added() {
             vec![same()],
             torrent_of("heron.mkv", &bytes),
             1,
-            Some("its files differ"),
+            Some("not added: its files differ"),
         ),
         (
             "another file size",
             vec![same()],
             torrent_of(FILE, shorter),
             1,
-            Some("its files differ"),
+            Some("not added: its files differ"),
         ),
         (
             "another byte",
             vec![same()],
             torrent_of(FILE, &damaged),
             1,
-            Some("its files differ"),
+            Some("not added: its files differ"),
         ),
     ];
     for (case, on_away, torrent, fetched, said) in cases {
@@ -301,7 +305,7 @@ async fn a_release_without_every_file_is_never_added() {
     seeds.at(0).await;
     seeds.at(HOUR).await;
     assert_eq!(seeds.rig.client.over_files(), []);
-    assert_eq!(seeds.said().await, ["its files differ"]);
+    assert_eq!(seeds.said().await, ["not added: its files differ"]);
 }
 
 /// A check that ends short removes the torrent and keeps the files. One not begun yet is waited
@@ -330,7 +334,7 @@ async fn a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept() {
         assert_eq!(client.removed(), [download(2)], "{state:?}");
         assert_eq!(client.kept_files(), [download(2)], "{state:?}");
         assert_eq!(client.started(), [], "{state:?}");
-        let said = "the client found 99% of its files";
+        let said = "removed: the client found 99% of its files";
         assert_eq!(seeds.said().await, [said], "{state:?}");
         assert_eq!(seeds.rows().await.len(), 1, "{state:?}");
         seeds.at(2 * HOUR).await;
@@ -472,4 +476,93 @@ async fn a_torrent_the_client_already_has_elsewhere_is_left_alone() {
         assert_eq!(client.over_files().len(), added, "{folder}");
         assert_eq!(client.removed(), [], "{folder}");
     }
+}
+
+/// One Feed's Release starts the Download. Another Tracker's Feed showed the same one before that,
+/// in the same poll or while nothing asked for the film.
+#[tokio::test]
+async fn a_release_another_feed_showed_before_the_download_is_cross_seeded() {
+    for together in [true, false] {
+        let seeds = Seeds::unwanted(vec![], vec![], torrent_of(FILE, &film())).await;
+        let engine = &seeds.rig.engine;
+        (seeds.away).publish([listed("away", AWAY_NAME, film().len(), 5)]);
+        if together {
+            seeds.wanted().await;
+        } else {
+            engine.follow(seeds.start - HOUR).await;
+            seeds.wanted().await;
+        }
+        (seeds.home).publish([listed("home", NAME, film().len(), 90)]);
+        engine.follow(seeds.start).await;
+        seeds.at(0).await;
+        assert_eq!(seeds.rig.taken(), [NAME], "together: {together}");
+        seeds.placed().await;
+        let added = seeds.rig.client.over_files();
+        assert_eq!(added, [download(2)], "together: {together}");
+    }
+}
+
+/// What the search found counts however long the Download takes.
+#[tokio::test]
+async fn a_download_of_days_is_cross_seeded() {
+    let mut seeds = Seeds::same().await;
+    seeds.start += 3 * DAY;
+    seeds.placed().await;
+    assert_eq!(seeds.rig.client.over_files(), [download(2)]);
+}
+
+/// The client answers and does not add the cross-seed: it alone waits, its torrent file kept.
+#[tokio::test]
+async fn a_cross_seed_the_client_does_not_add_holds_back_nothing_else() {
+    let seeds = Seeds::same().await;
+    let client = &seeds.rig.client;
+    let error = OperationError::new(ErrorKind::Unavailable, "did not add the torrent");
+    client.fail_adds_of(AWAY_NAME, error.client_state(ClientState::Error));
+    seeds.placed().await;
+    seeds.at(MINUTE).await;
+    assert_eq!(client.over_files(), []);
+    let open = seeds.rig.open_warnings(WarningKind::ClientUnavailable);
+    assert_eq!(open.await.len(), 0);
+
+    let other = "Osprey.2021.1080p.WEB-DL-GROUP";
+    (seeds.home).find(vec![listed("home", other, film().len(), 9)]);
+    let film = (seeds.rig).matched_film("Osprey", 2021, "up", PartState::Missing, None);
+    let search = seeds.rig.engine.search_title(film.await.0.title.id);
+    search.await.unwrap();
+    seeds.at(2 * MINUTE).await;
+    assert_eq!(seeds.rig.taken().last().unwrap(), other);
+
+    client.take_adds_of(AWAY_NAME);
+    seeds.at(10 * MINUTE - 1).await;
+    assert_eq!(client.over_files().len(), 0, "ten minutes after the try");
+    seeds.at(10 * MINUTE).await;
+    assert_eq!((client.over_files().len(), seeds.fetched()), (1, 1));
+    assert_eq!(seeds.said().await, ["waiting: did not add the torrent"]);
+}
+
+/// While its Tracker does not answer, each wait is twice the last. A link the Tracker refuses is
+/// asked for once, and new downloads from there go on.
+#[tokio::test]
+async fn a_link_that_fails_waits_or_is_left() {
+    let fails = |kind| Some(OperationError::new(kind, "no answer"));
+    let seeds = Seeds::same().await;
+    *seeds.away.link_error.lock().unwrap() = fails(ErrorKind::Unavailable);
+    seeds.placed().await;
+    for (minutes, fetched) in [(9, 1), (10, 2), (29, 2), (30, 3), (69, 3)] {
+        seeds.at(minutes * MINUTE).await;
+        assert_eq!(seeds.fetched(), fetched, "{minutes}");
+    }
+    *seeds.away.link_error.lock().unwrap() = None;
+    seeds.at(70 * MINUTE).await;
+    assert_eq!(seeds.rig.client.over_files(), [download(2)]);
+    assert_eq!(seeds.said().await, ["waiting: no answer"]);
+
+    let seeds = Seeds::same().await;
+    *seeds.away.link_error.lock().unwrap() = fails(ErrorKind::Forbidden);
+    seeds.placed().await;
+    seeds.at(2 * DAY - 1).await;
+    assert_eq!(seeds.fetched(), 1);
+    assert_eq!(seeds.said().await, ["not added: no answer"]);
+    let open = seeds.rig.open_warnings(WarningKind::IndexerFailing);
+    assert_eq!(open.await.len(), 0);
 }

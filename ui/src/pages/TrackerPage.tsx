@@ -51,7 +51,7 @@ const TITLES: Record<Section, string> = {
   site: "Site",
   rate_limit: "Rate limit",
   seeding: "Seeding",
-  cross_seeding: "Cross-seeding",
+  cross_seeding: "Cross-seeding from other Trackers",
   searching: "Searching",
 };
 

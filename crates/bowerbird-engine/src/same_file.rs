@@ -216,7 +216,7 @@ fn near(held: Option<u64>, listed: Option<u64>, per_mille: u64) -> bool {
 }
 
 /// Trackers write dots, spaces and case their own way.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     (text.chars().filter(|c| c.is_alphanumeric()))
         .flat_map(char::to_lowercase)
         .collect()

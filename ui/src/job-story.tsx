@@ -277,7 +277,7 @@ function Outcome({ step }: { step: StepResult }) {
   if (step.detail?.name === "cross_seeded") {
     return (
       <>
-        <TrackerName id={step.detail.indexer_id} />: {shownError(step.reason)}
+        <TrackerName id={step.detail.indexer_id} /> · {shownError(step.reason)}
       </>
     );
   }

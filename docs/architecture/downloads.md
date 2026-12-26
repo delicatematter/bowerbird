@@ -221,10 +221,16 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 **Revisit if:** each client can check without a rename.
 
 ### Releases come from what was already found
-**Chose:** the candidates are the kept answers of the Title's last search, the Job's Alternatives and what Feeds bring while the Download runs or seeds. They are stored on the Job for 12 hours, as long as a kept link is trusted.
+**Chose:** the candidates are the kept answers of the Title's last search, and what the Feeds showed in the last 14 days and bring while the Download seeds (table `feed_release`, only for Trackers that are cross-seeded to). Those of the search go onto the Job when its Release is chosen, since its links are dropped after 12 hours and a Download can take longer. They stay until tried. A link the Tracker refuses is not asked for again, and says nothing of its other links.
 **Over:** a search of each Tracker once a Download completes.
 **Because:** the search that found the Release asked every Tracker. A second one would double the calls for the same answer.
-**Revisit if:** many Releases reach the second Tracker after those 12 hours and miss the Feed.
+**Revisit if:** many Releases reach the second Tracker without its Feed.
+
+### One that fails waits alone
+**Chose:** when the Tracker does not answer, or the client answers and does not add the torrent, that one is tried again after 10 minutes, then after twice as long each time, up to a day. The torrent file is kept in memory, so a client's refusal costs the Tracker no call.
+**Over:** the client's hold on adds (`Engine::client_added`), which stops new downloads for 10 minutes.
+**Because:** a cross-seed is an extra. Its failure says nothing of the next film.
+**Revisit if:** a client refuses every add over files.
 
 ### The extra Download is one its Job seeds out
 **Chose:** a `seeding_out` entry marked `cross_seed`. While `checking`, no rule removes it.

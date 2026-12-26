@@ -185,6 +185,13 @@ CREATE TABLE release_seen (
     seen_at TEXT NOT NULL
 ) STRICT;
 INSERT INTO release_seen VALUES('release_kGSUDO0QiTpoja3P0','2026-12-13T05:00:00Z');
+CREATE TABLE feed_release (
+    release_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    seen_at TEXT NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO feed_release VALUES('release_oOsWKWA5bP0KS12tc','saltmeridian20211080pbluraygrp','2026-12-13T05:00:00Z','{"id":"release_oOsWKWA5bP0KS12tc","indexer_id":"example","name":"Salt.Meridian.2021.1080p.BluRay-GRP","link":"http://127.0.0.1:9/download/1?key=⟦access:key⟧","bytes":8000000000,"seeders":40,"peers":3,"published_at":"2026-12-13T05:00:00Z","ids":{"tmdb_id":900001,"imdb_id":"tt9000001","tvdb_id":null},"info_url":"http://127.0.0.1:9/torrents/1","info_hash":"0123456789abcdef0123456789abcdef01234567"}');
 CREATE TABLE collected_release (
     part_id TEXT NOT NULL REFERENCES part (id),
     release_id TEXT NOT NULL,
@@ -322,6 +329,7 @@ CREATE INDEX job_title_id ON job (title_id);
 CREATE INDEX job_part_part_id ON job_part (part_id);
 CREATE INDEX step_result_job_id ON step_result (job_id);
 CREATE INDEX refusal_part_id ON refusal (part_id);
+CREATE INDEX feed_release_name ON feed_release (name);
 CREATE INDEX release_seen_seen_at ON release_seen (seen_at);
 CREATE INDEX media_file_live_bytes ON media_file (
     part_id,
