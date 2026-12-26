@@ -11,6 +11,7 @@ use crate::common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
@@ -28,11 +29,13 @@ use serde_json::json;
 
 const HOUR: i64 = 3600;
 
-/// Films by TMDB id, each looked up as last set; the ids in `down` fail. Counts lookups.
+/// Films by TMDB id, each looked up as last set; the ids in `down` fail, and those in `held` are
+/// held back with that Retry-After. Counts lookups.
 #[derive(Default)]
 struct Films {
     titles: Mutex<BTreeMap<u64, TitleMetadata>>,
     down: Mutex<BTreeSet<u64>>,
+    held: Mutex<BTreeMap<u64, Option<Duration>>>,
     lookups: Mutex<BTreeMap<u64, u32>>,
 }
 
@@ -69,6 +72,10 @@ impl MetadataSource for Films {
         *self.lookups.lock().unwrap().entry(id).or_default() += 1;
         let answer = if self.down.lock().unwrap().contains(&id) {
             Err(OperationError::new(ErrorKind::Unavailable, "down"))
+        } else if let Some(wait) = self.held.lock().unwrap().get(&id) {
+            let mut held = OperationError::new(ErrorKind::Forbidden, "not asked").held_back();
+            held.retry_after = *wait;
+            Err(held)
         } else {
             Ok(self.titles.lock().unwrap().get(&id).cloned().unwrap())
         };
@@ -297,6 +304,48 @@ async fn a_failing_refresh_keeps_the_stored_data_and_backs_off() {
     assert_eq!(library.source.lookups(7201), 1, "the other film");
     let title = library.title(&ids[0]).await;
     assert_eq!(title.name, "Quay Film 0", "stored data kept");
+}
+
+/// A lookup held back is no failed one: it is tried again when its wait ends, or at the next
+/// hourly run with none, and the other films go on.
+#[tokio::test(start_paused = true)]
+async fn a_lookup_held_back_starts_no_backoff_and_is_tried_when_its_wait_ends() {
+    let start = now();
+    for (case, wait, expected) in [
+        (
+            "ten minutes",
+            Some(Duration::from_secs(600)),
+            vec![0, 10, 20, 30],
+        ),
+        ("no wait known", None, vec![0, 60, 120]),
+    ] {
+        let films = films("Quay Film", 7200, 2);
+        let (library, ids) = Library::new(&films, start, 200 * DAY).await;
+        library.source.held.lock().unwrap().insert(7200, wait);
+        library.source.set(film("Quay Film Renamed", 7200));
+        let last = expected[expected.len() - 1];
+        let mut tried = Vec::new();
+        for minute in 0..=last + 90 {
+            // It answers from the last try on.
+            if minute == last {
+                library.source.held.lock().unwrap().clear();
+            }
+            let at = start + minute * 60;
+            if minute % 60 == 0 {
+                let run = library.engine.refresh_titles_since(at, false).await;
+                run.unwrap();
+            }
+            let before = library.source.lookups(7200);
+            library.engine.pace_at(at).await;
+            if library.source.lookups(7200) > before {
+                tried.push(minute);
+            }
+        }
+        assert_eq!(tried, expected, "{case}: the minutes it was tried");
+        assert_eq!(library.source.lookups(7201), 1, "{case}: the other film");
+        let title = library.title(&ids[0]).await;
+        assert_eq!(title.name, "Quay Film Renamed", "{case}");
+    }
 }
 
 /// A removed film is looked up again at 180 days, however new it is, and takes what the source

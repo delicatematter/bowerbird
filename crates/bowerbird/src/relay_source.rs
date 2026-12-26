@@ -1382,6 +1382,28 @@ async fn an_edge_page_with_no_own_key_is_the_one_metadata_warning_and_is_never_s
     assert!(too_old(&warnings).is_empty(), "{warnings}");
 }
 
+/// The own key's refusal is no answer about the film, and the relay may still give one: the
+/// error says when to ask it again.
+#[tokio::test]
+async fn a_relay_held_back_beside_a_refused_own_key_is_asked_again_when_its_stop_ends() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.behind(BLOCKED);
+    let app = app_at(dir.path(), &tmdb, &tvdb, &clock()).await;
+    let input = json!({"values": {"metadata.films": "relay", "metadata.relay_url": relay.url,
+        "tmdb.api_key": "tmdb.api_key"}, "secrets": {"tmdb.api_key": REFUSED_TMDB_KEY}});
+    save(&app, input).await;
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let refused = app.registry.call(context, "metadata_lookup", FILM()).await;
+    let refused = refused.expect_err("no source answers");
+    assert!(refused.held_back, "{refused}");
+    assert_eq!(refused.retry_after, Some(Duration::from_secs(300)));
+}
+
 /// The stop is in memory: a start asks at once, and its first edge page is a first one.
 #[tokio::test]
 async fn a_restart_ends_the_stop_after_an_edge_page() {

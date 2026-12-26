@@ -134,6 +134,11 @@ pub struct OperationError {
     /// sooner is refused too. Never shown: the message says it.
     #[serde(skip)]
     pub retry_after: Option<Duration>,
+    /// Set when a metadata relay was not asked, or what came back says nothing of the Title
+    /// asked for: it was busy, or something in front of it answered. Never shown: the
+    /// message says it.
+    #[serde(skip)]
+    pub held_back: bool,
     /// Set by the download client on an `unavailable` that is not a missed answer. Never
     /// shown: the message says it.
     #[serde(skip)]
@@ -151,9 +156,15 @@ impl OperationError {
             hint: None,
             indexer_failing: None,
             retry_after: None,
+            held_back: false,
             client_state: None,
             disk_fault: None,
         }
+    }
+
+    pub fn held_back(mut self) -> Self {
+        self.held_back = true;
+        self
     }
 
     pub fn client_state(mut self, state: ClientState) -> Self {
