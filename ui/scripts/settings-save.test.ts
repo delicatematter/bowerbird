@@ -3,7 +3,7 @@
 // settings_save. Keys are real ones; the server side is `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chosen, draftItem, itemChanges, itemsLeft, draftRead, readLeft, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
+import { chosen, draftItem, itemChanges, itemsLeft, draftRead, readLeft, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, withEdit, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
 import { withAt } from "../src/tree.ts";
 import type { Field } from "../src/types.ts";
 
@@ -127,4 +127,33 @@ test("a save names what each setting read when its edits began, whatever was sav
   const group = draftRead(draftRead({}, "tmdb.rate_limit.at_once", 5, 20), "tmdb.rate_limit", null, { at_once: 20 });
   assert.deepEqual(group, { "tmdb.rate_limit": { at_once: 20 } }, "the group stands for its keys");
   assert.equal(draftRead(group, "tmdb.rate_limit.at_once", 5, 20), group);
+});
+
+test("a key the stored item leaves out is left out again once it reads as before", () => {
+  const on = field("cross.enabled", "switch");
+  const fields = [
+    field("feed", "switch", { default: true }),
+    field("pages", "integer", { default: 3 }),
+    field("cross", "group", { fields: [on, field("cross.partly", "switch")] }),
+    field("limit", "group", { nullable: true, fields: [field("limit.at_once", "integer", { default: 20 })] }),
+    field("*", "secret"),
+  ];
+  type Edit = [key: string, value: unknown];
+  const edited = (original: unknown, ...edits: Edit[]) => edits.reduce((item, [key, value]) => withEdit(fields, item, original, key, value), original);
+  const bare = { adapter: "made-up" };
+  const rows: [string, unknown, Edit[], unknown][] = [
+    ["a Switch on by default, off", bare, [["feed", false]], { ...bare, feed: false }],
+    ["and on again", bare, [["feed", false], ["feed", true]], bare],
+    ["a number typed back to its default", bare, [["pages", 35], ["pages", 3]], bare],
+    ["a Switch with no default, in a group left out", bare, [["cross.enabled", true], ["cross.enabled", false]], bare],
+    ["one of two in it", bare, [["cross.enabled", true], ["cross.partly", true], ["cross.enabled", false]], { ...bare, cross: { enabled: false, partly: true } }],
+    ["both of them", bare, [["cross.enabled", true], ["cross.partly", true], ["cross.enabled", false], ["cross.partly", false]], bare],
+    ["a group that takes null, once set, stays", bare, [["limit", { at_once: 5 }], ["limit.at_once", 20]], { ...bare, limit: { at_once: 20 } }],
+    ["null is unset, not the default", bare, [["pages", null]], { ...bare, pages: null }],
+    ["a stored default stays", { feed: true }, [["feed", false], ["feed", true]], { feed: true }],
+    ["and can be reset", { feed: true }, [["feed", undefined]], {}],
+    ["a key no field names", bare, [["api_key", ""]], { ...bare, api_key: "" }],
+  ];
+  for (const [name, original, edits, item] of rows) assert.deepEqual(edited(original, ...edits), item, name);
+  assert.deepEqual(withEdit(fields, bare, undefined, "feed", true), { ...bare, feed: true }, "a new item has nothing to go back to");
 });

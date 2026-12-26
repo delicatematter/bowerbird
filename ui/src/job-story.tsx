@@ -18,6 +18,7 @@ import {
   RELEASE_ROW_LABEL,
   chosenWords,
   countOf,
+  mediaPathWords,
   pointsLabel,
   scoreParts,
   sizeLabel,
@@ -290,6 +291,7 @@ function Outcome({ step }: { step: StepResult }) {
       </>
     );
   }
+  if (step.step === "media path choice") return <>{mediaPathWords(step.reason)}</>;
   if (step.step === "refuse") {
     const compared = step.detail?.name === "file_compared" ? step.detail.compared : undefined;
     return (

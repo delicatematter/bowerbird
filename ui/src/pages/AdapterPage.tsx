@@ -79,7 +79,8 @@ function AdapterForm({ id }: { id: string }) {
   const adapter = listed.status === "ready" ? listed.value.adapters.find((a) => a.id === id) : undefined;
   const file = configured.status !== "ready" ? undefined : configured.value.kinds[0]?.items.find((item) => item.id === id);
   const saved = contract.status === "ready" ? contract.value.adapter : undefined;
-  const own = useItemAccess({ kind: KIND, id, file });
+  const fields = schema.status === "ready" ? (schema.value.fields[KIND] ?? []) : [];
+  const own = useItemAccess({ kind: KIND, id, fields, file });
   const { item, errors } = own;
 
   const failed = [listed, configured, schema, contract].find((load) => load.status === "failed");
@@ -89,7 +90,6 @@ function AdapterForm({ id }: { id: string }) {
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || contract.status !== "ready" || !saved) return <Loading />;
   if (!adapter || !file || item === undefined) return <NotFound />;
 
-  const fields = schema.value.fields[KIND] ?? [];
   const access: Access = own.access;
   const sourceText = typeof (item as { source?: unknown } | null)?.source === "string" ? (item as { source: string }).source : "";
   const result: CheckResult = checked && same(checked.of, item) ? checked : { passes: saved.check.passes, total: saved.check.total, problems: saved.problems };

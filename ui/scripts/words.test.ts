@@ -50,6 +50,7 @@ import {
   rateBytes,
   noneRecommendedWords,
   reasonWords,
+  mediaPathWords,
   seasonRuns,
   wantedWords,
   barredBy,
@@ -762,6 +763,14 @@ test("a reason's constant is put in words where it opens a line or follows other
   assert.match(other("none"), /listed none$/, "nothing listed to be instead of");
   assert.equal(reasonWords("disk_full · 3 GB free"), "disk_full · 3 GB free");
   assert.equal(reasonWords("a plain reason"), "a plain reason");
+});
+
+test("a Media path Step shows no code, and leaves the path alone", () => {
+  for (const reason of ["already_there", "picked", "rule", "default"]) {
+    const said = mediaPathWords(`rule · /media/default · ${reason}`);
+    assert.ok(said.startsWith("rule · /media/default · "));
+    assert.ok(!said.endsWith(` · ${reason}`), reason);
+  }
 });
 
 test("a score's parts read by their keys, signed, a language by its name", () => {

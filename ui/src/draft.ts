@@ -2,7 +2,7 @@
 // Schedule) that sends them. Each input turns what a person types or picks into the value it
 // drafts.
 // node --test runs this file, and node needs the extension on a runtime import.
-import { withAt } from "./tree.ts";
+import { at, withAt } from "./tree.ts";
 import type { Field, SettingsSaveInput } from "./types";
 
 function canonical(value: unknown): unknown {
@@ -60,6 +60,35 @@ export function defaults(field: Field): unknown {
     default:
       return null;
   }
+}
+
+/** `value` as `field` reads it: a key left out is its default, and a Switch with none is off. A null stays: it is unset. */
+function filled(field: Field, value: unknown): unknown {
+  const held = value === undefined ? (field.default ?? null) : value;
+  if (field.shape === "switch") return held ?? false;
+  if (field.shape === "list" || field.shape === "map") return held ?? defaults(field);
+  // Unset, a group that takes null is not its keys' defaults.
+  if (field.shape !== "group" || (held === null && field.nullable)) return held;
+  return { ...(held as object | null), ...Object.fromEntries(field.fields.map((child) => [lastKey(child.key), filled(child, at(held, lastKey(child.key)))])) };
+}
+
+const fieldAt = (fields: Field[], key: string): Field | undefined => {
+  const field = fields.find((one) => one.key === key || key.startsWith(`${one.key}.`));
+  return field && field.key !== key ? fieldAt(field.fields, key) : field;
+};
+
+/**
+ * `item` with `value` under `key`. A key, or its group, that `original` leaves out is left out again once it reads the
+ * same: a Switch turned on and off is no change.
+ */
+export function withEdit(fields: Field[], item: unknown, original: unknown, key: string, value: unknown): unknown {
+  const next = withAt(item, key, value);
+  // A new item has nothing to go back to.
+  if (original == null) return next;
+  const parts = key.split(".");
+  const out = parts.map((_, i) => parts.slice(0, i + 1).join(".")).find((one) => at(original, one) === undefined);
+  const field = out === undefined ? undefined : fieldAt(fields, out);
+  return out !== undefined && field && same(filled(field, at(next, out)), filled(field, undefined)) ? withAt(next, out, undefined) : next;
 }
 
 /** What a typed-in field drafts from `text`: a number stays text when it is none, so the save refuses it by its words. */

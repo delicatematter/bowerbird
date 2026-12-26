@@ -25,6 +25,7 @@ import type {
   Comparison,
   ComparisonReason,
   RefusalCause,
+  MediaPathReason,
   Fact,
   Facts,
   Point,
@@ -743,6 +744,18 @@ const REFUSAL_WORDS: Partial<Record<RefusalCause, string>> = {
   no_video: "No video",
   canceled: "Canceled",
 };
+
+/** Why a Title's files go to a Media path. */
+const MEDIA_PATH_REASON_WORDS: Record<MediaPathReason, string> = {
+  already_there: "Files already there",
+  picked: "Picked by hand",
+  rule: "Tags match",
+  default: "No Tags match",
+};
+
+/** A Media path Step's stored line, `shows · /media/shows · already_there`, with its reason in words. */
+export const mediaPathWords = (line: string): string =>
+  line.replace(/(?<= · )[a-z_]+$/, (reason) => MEDIA_PATH_REASON_WORDS[reason as MediaPathReason] ?? reason);
 
 const REASON_WORDS: Record<string, string | undefined> = { ...COMPARISON_WORDS, ...REFUSAL_WORDS };
 

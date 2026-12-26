@@ -82,9 +82,11 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const file = adding ? undefined : saved.find((item) => item.id === id);
   const adapters = adapterList.status === "ready" ? adapterList.value.adapters : [];
   const tracker = listed.status === "ready" ? listed.value.trackers.find((t) => t.id === id) : undefined;
+  const fields = schema.status === "ready" ? (schema.value.fields.tracker ?? []) : [];
   const own = useItemAccess({
     kind: "tracker",
     id,
+    fields,
     file,
     base: BASE,
   });
@@ -105,7 +107,6 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
   if (!adding && !file) return id === picked ? <Loading /> : <NotFound />;
-  const fields = schema.value.fields.tracker ?? [];
   const seedingField = fields.find((field) => field.key === "seeding");
   const limitField = fields.find((field) => field.key === "rate_limit");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
@@ -285,7 +286,8 @@ export function NewSite({ picked, unsaved = [], focus = false, onPick }: { picke
   const connecting = picked === PICKED_PROWLARR;
   // Saved, until its page opens.
   const file = configured.status === "ready" ? configured.value.kinds[0]?.items.find((item) => item.id === picked) : undefined;
-  const own = useItemAccess({ kind: "tracker", id: connecting ? "" : (picked ?? ""), file, base: BASE });
+  const fields = schema.status === "ready" ? (schema.value.fields.tracker ?? []) : [];
+  const own = useItemAccess({ kind: "tracker", id: connecting ? "" : (picked ?? ""), fields, file, base: BASE });
   const { item } = own;
   const adapter = adapters.find((adapter) => adapter.id === at(item, "adapter"));
   const failed = [listed, configured, schema, secrets, settings].find((load) => load.status === "failed");
@@ -343,7 +345,6 @@ export function NewSite({ picked, unsaved = [], focus = false, onPick }: { picke
       else own.access.write(key, variableValue(key, value, adapter?.variables ?? []));
     },
   };
-  const fields = schema.value.fields.tracker ?? [];
   return (
     <>
       {/* A new Tracker is on, so its switch is on its page alone. */}
@@ -506,7 +507,8 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
   const needed = (f: Field): Field => ({ ...f, nullable: false });
   const own: Access = {
     ...access,
-    write: (key, value) => (key === "seeding.enabled" ? access.write("seeding", withEnabled(seeding, value === true)) : access.write(key, value)),
+    // The schema leaves the default out, as the file does: `any` is never written.
+    write: (key, value) => (key === "seeding.enabled" ? access.write("seeding", withEnabled(seeding, value === true)) : access.write(key, key === "seeding.remove_when" && value === "any" ? undefined : value)),
     // Known before a save, so it stands from the Switch until a condition has a value.
     errorOf: (key) => (key !== "seeding.enabled" ? access.errorOf(key) : needsCondition(seeding) ? NEEDS_CONDITION : undefined),
   };
@@ -531,7 +533,6 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
       {enabledField && <FieldEditor field={enabledField} access={own} />}
       {enabled(seeding) && CONDITIONS.map(shown)}
       {enabled(seeding) && removeWhen && CONDITIONS.every((key) => checked(seeding, key)) && (
-        // The schema leaves the default out, as the file does: `any` is never written.
         <FieldEditor field={{ ...removeWhen, default: "any" }} access={own} />
       )}
       {error && <FieldError>{error}</FieldError>}
