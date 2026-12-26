@@ -85,7 +85,7 @@ Paths are under `ui/src/`.
 | Connect answer | What one Connect over several things came to for one of them, in its own place: a spinner, then a check, or a cross with the reason | `ConnectAnswer` from `connect-button.tsx` | `--success` `--error` |
 | Order arrows | A row's place in an order a person sets, and moving it | `MoveArrows` from `move-arrows.tsx` | `--dim` |
 | Delete dialog | Names the thing ("Delete Profile 4k-web?"), then Delete and Cancel; every delete that is not a bin opens it from its own button | `AskDelete` from `delete.tsx` | `--red` `--error` `--white` |
-| Destroy | Asks in place before a step that is not a delete, or whose plan needs the page; the red button | `useConfirm`, `Confirm` from `confirm.tsx` | `--red` `--error` `--white` |
+| Destroy | Asks in place before a step that is not a delete, or whose plan needs the page; the red button, or the primary one when the step deletes nothing (`harmless`) | `useConfirm`, `Confirm` from `confirm.tsx` | `--red` `--error` `--white` |
 
 ## Hints and states
 

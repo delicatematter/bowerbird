@@ -32,7 +32,7 @@ export const pickedOnly = (saved: unknown) => (settings: SettingsDraft, secrets:
 };
 
 /** What a save asks first when downloads are in progress in another client than the one it chooses, or at another address. */
-export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLeft[], shadow: boolean): { title: string; text: string; action: string } {
+export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLeft[], shadow: boolean): { title: string; text: string; action: string; removes: boolean } {
   const to = clientIn(saved, edits);
   const url = `${to}.url`;
   // The client saved now can be another again: one saved with no address left them where they were.
@@ -47,6 +47,7 @@ export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLe
   const next = moved ? `at ${String(url in edits ? edits[url] : at(saved, url))}` : `in ${CLIENT_NAMES[to]}`;
   return {
     ...(moved ? { title: `Change ${CLIENT_NAMES[to]}'s address?`, action: "Change" } : { title: `Switch to ${CLIENT_NAMES[to]}?`, action: "Switch" }),
+    removes: left.some(({ removed }) => removed > 0),
     text: [...lines, shadow ? `In Shadow, Bowerbird does not queue ${them(count)} again.` : `Bowerbird queues ${them(count)} again ${next}.`].join(" "),
   };
 }

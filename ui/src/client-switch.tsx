@@ -28,7 +28,7 @@ export function useClientSwitch(saved: unknown): { ask: (planned: SettingsSaveOu
         <h2>{asking.title}</h2>
       </div>
       <p>{asking.text}</p>
-      <Confirm action={asking.action} back="Cancel" onConfirm={() => close(true)} onBack={() => close(false)} as="div" />
+      <Confirm action={asking.action} harmless={!asking.removes} back="Cancel" onConfirm={() => close(true)} onBack={() => close(false)} as="div" />
     </Modal>
   );
   return { ask, dialog };

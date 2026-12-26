@@ -1,6 +1,6 @@
 // One way to ask before a destructive action, in the page.
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ButtonDanger } from "./button";
+import { ButtonDanger, ButtonPrimary } from "./button";
 import { KEEP_LABEL } from "./words";
 
 /** Closes the one confirm open: opening another closes it. */
@@ -53,6 +53,8 @@ export function useConfirm<T = true>() {
 export function Confirm(props: {
   /** Absent when it cannot be done: only Keep shows. */
   action?: ReactNode;
+  /** The action deletes nothing: its button is not red. */
+  harmless?: boolean;
   onConfirm: () => void;
   onBack: () => void;
   busy?: boolean;
@@ -64,7 +66,8 @@ export function Confirm(props: {
   children?: ReactNode;
   other?: ReactNode;
 }) {
-  const { action, onConfirm, onBack, busy = false, refused = false, back = KEEP_LABEL, as: Tag = "p", children, other } = props;
+  const { action, harmless = false, onConfirm, onBack, busy = false, refused = false, back = KEEP_LABEL, as: Tag = "p", children, other } = props;
+  const Action = harmless ? ButtonPrimary : ButtonDanger;
   const safe = useRef<HTMLButtonElement>(null);
   useEffect(() => safe.current?.focus(), []);
   const onKeyDown = (event: KeyboardEvent) => {
@@ -81,7 +84,7 @@ export function Confirm(props: {
         {other != null && " "}
         {action != null && (
           <>
-            <ButtonDanger disabled={busy || refused} onClick={onConfirm}>{action}</ButtonDanger>{" "}
+            <Action disabled={busy || refused} onClick={onConfirm}>{action}</Action>{" "}
           </>
         )}
         <button ref={safe} type="button" disabled={busy} onClick={onBack}>
