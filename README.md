@@ -180,8 +180,8 @@ Group=1000
 # The folder that holds /mnt/films, /mnt/shows and /mnt/downloads. Bowerbird hardlinks inside
 # one line.
 BindPaths=/mnt
-# Only to change where it listens. On a server on the internet, 127.0.0.1:7979 with an SSH tunnel
-# or Tailscale.
+# Only to change where it listens. On a server on the internet, 127.0.0.1:7979 with an SSH
+# tunnel, Tailscale or Cloudflare Tunnel.
 # Environment=BOWERBIRD_SERVER__LISTEN=0.0.0.0:7979
 ```
 
@@ -240,24 +240,34 @@ A site with Torznab, UNIT3D, NexusPHP, Arcadia or an RSS feed of your own needs 
 
 ## Agents
 
-Claude needs an HTTPS address for Bowerbird. [Tailscale](https://tailscale.com) can give you one:
+Claude needs an HTTPS address for Bowerbird. Tailscale or Cloudflare Tunnel can give you one. The address is open to the internet, so create your account first and use a strong password. An agent can call `/mcp` only with its own Token, which it gets after you sign in to Bowerbird and allow it.
 
-1. On the machine that runs Bowerbird, run `tailscale funnel --bg 7979`. The address it prints is open to the internet, so create your account first and use a strong password.
+[Tailscale](https://tailscale.com):
+
+1. On the machine that runs Bowerbird, run `tailscale funnel --bg 7979`. It prints the address, `https://<machine>.<tailnet>.ts.net`.
 2. In Settings > Advanced, set `public_url` to that address and save.
+
+[Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/setup/), with your own Cloudflare account and a domain on it:
+
+1. In the Cloudflare dashboard, open Networking > Tunnels and create a tunnel. Run the commands it shows on the machine that runs Bowerbird. They install `cloudflared`, which connects out to Cloudflare, so you open no port.
+2. In the tunnel's Routes, add a published application. Pick its hostname and set the Service URL to `http://localhost:7979`. The address is `https://<hostname>`.
+3. In Settings > Advanced, set `public_url` to that address and save.
+
+A quick tunnel needs no Cloudflare account. It does not suit Bowerbird: its address changes on every start, and the one you set in `public_url` and Claude stops working.
 
 Claude mobile app:
 
-1. On [claude.ai](https://claude.ai/customize/connectors), add a custom connector with the address `https://<machine>.<tailnet>.ts.net/mcp`.
+1. On [claude.ai](https://claude.ai/customize/connectors), add a custom connector with the address `<public_url>/mcp`.
 2. Sign in to Bowerbird and allow it. The connector then works in the app on your phone too.
 
 Claude CLI:
 
 ```sh
-claude mcp add --scope user --transport http bowerbird https://<machine>.<tailnet>.ts.net/mcp
+claude mcp add --scope user --transport http bowerbird "<public_url>/mcp"
 claude mcp login bowerbird
 ```
 
-If you only use the CLI, run `tailscale serve --bg 7979` in step 1 instead. That address is open only to your own devices.
+If you only use the CLI, you can run `tailscale serve --bg 7979` in step 1 of Tailscale instead. That address is open only to your own devices.
 
 ## Security
 
