@@ -22,6 +22,10 @@ use crate::plugins::FormerClient;
 /// How long a client chosen before is not asked again once it did not answer.
 const SILENT_FOR: Duration = Duration::from_secs(60);
 
+/// A client in a container on a Mac sees a folder for up to 25 ms after it is deleted outside. Deluge
+/// then does not make it again, and ends in error.
+const SEEN_LATE: Duration = Duration::from_millis(250);
+
 /// How long to wait after each look for what a client removes: 5 seconds in all.
 fn waits() -> impl Iterator<Item = Duration> {
     (0..9).map(|look| Duration::from_millis(10 << look))
@@ -287,6 +291,7 @@ async fn until_deleted(id: &ClientDownloadId, files: DownloadFiles) {
         let looked = files.clone();
         let there = move || looked.iter().any(|file| guard::on_disk(file).is_ok());
         if !blocking(there).await.unwrap_or(false) {
+            tokio::time::sleep(SEEN_LATE).await;
             return;
         }
         tokio::time::sleep(wait).await;

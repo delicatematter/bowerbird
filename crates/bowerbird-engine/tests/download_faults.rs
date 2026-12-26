@@ -658,6 +658,23 @@ async fn the_new_client_gets_the_release_once_the_old_ones_files_are_deleted() {
     }
 }
 
+/// The files are gone here at once, and the new client can still see them for a moment.
+#[tokio::test]
+async fn the_new_client_gets_the_release_a_moment_after_the_files_are_gone() {
+    let offered = offered(Of::Film, World::new(), None).await;
+    offered.round().await;
+    offered.status(DownloadState::Downloading, GB);
+    let new = Arc::new(FakeDownloadClient::default());
+    new.become_kind(DownloadClientKind::Transmission);
+    *offered.world.switched_to.lock().unwrap() = Some(new.clone());
+
+    let switched = std::time::Instant::now();
+    offered.round().await;
+    offered.round().await;
+    assert_eq!(new.added().len(), 1);
+    assert!(switched.elapsed() >= Duration::from_millis(250));
+}
+
 /// The same client gets another address while two Jobs share one Download: the first removes it and
 /// queues it again there, and the second does not remove that one.
 #[tokio::test]
