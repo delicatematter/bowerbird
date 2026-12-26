@@ -148,7 +148,7 @@ fn followed(done: Followed) -> Result<Outcome, String> {
     }
     said.push_str(&format!(", {} wanted", count(wanted, "Title")));
     if nowhere > 0 {
-        said.push_str(&format!(", {nowhere} with no Media path"));
+        said.push_str(&format!(", {} with no Media path", count(nowhere, "Title")));
     }
     // Each new Title logged its own `want_added`.
     Ok(Outcome::nothing_if(failed == 0, said))

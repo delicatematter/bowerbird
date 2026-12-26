@@ -15,7 +15,7 @@ test("a List has the keys its kind takes, and another kind drops the rest", () =
 test("a key its kind needs is asked for, but no Secret of a List that is off", () => {
   const bare: Partial<List> = { kind: "trakt" };
   assert.deepEqual(["client_id", "user", "list", "url"].map((key) => keyGiven(bare, key)), [false, false, undefined, undefined]);
-  assert.deepEqual(["client_id", "user"].map((key) => keyGiven({ ...bare, enabled: false }, key)), [undefined, false]);
+  assert.deepEqual(["client_id", "user"].map((key) => keyGiven({ ...bare, enabled: false }, key)), ["can wait", false]);
   assert.equal(keyGiven(trakt, "client_id"), true);
 });
 

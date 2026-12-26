@@ -127,7 +127,7 @@ function TheirRules(props: { app: string; found: SourceFound; ticked: (rule: Sou
   );
 }
 
-const LIST_COLUMNS: Columns = { name: "import-lists", widths: ["40%", null, "72px"] };
+const LIST_COLUMNS: Columns = { name: "import-lists", widths: ["30%", null, "72px"] };
 
 /** An app's lists, each with a tick; one of a kind Bowerbird does not read has why in place of its kind. */
 function TheirLists(props: { app: string; lists: SourceList[]; ticked: (one: SourceList) => boolean; more: (one: SourceList) => string | undefined; onTick: (name: string, on: boolean) => void }) {
@@ -149,8 +149,8 @@ function TheirLists(props: { app: string; lists: SourceList[]; ticked: (one: Sou
                 <span className="tag type-small tone-bad">{listLeftOut(one)}</span>
               ) : (
                 <>
-                  {choiceWords(one.kind)} {one.needs_key ? <span className="tag type-small">{LIST_NEEDS_KEY}</span> : one.off && <span className="tag type-small">Off</span>}
-                  {props.more(one) && <span className="cell-note">{props.more(one)}</span>}
+                  {choiceWords(one.kind)}
+                  <span className="muted">{[one.needs_key ? LIST_NEEDS_KEY : one.off && "Off", props.more(one)].filter(Boolean).map((note) => ` · ${note}`)}</span>
                 </>
               )}
               {listAdvice(one) && <span className="cell-note">{listAdvice(one)}</span>}

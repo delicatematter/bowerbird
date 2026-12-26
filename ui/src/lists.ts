@@ -23,9 +23,10 @@ const takenBy = (item: Partial<List>) => (item.kind ? TAKES[item.kind] : {}) as 
 /** Whether a List of `item`'s kind has `key`. */
 export const hasKey = (item: Partial<List>, key: string) => !KEYS.has(key) || key in takenBy(item);
 
-/** For a key `item`'s kind needs: whether it is given. */
-export function keyGiven(item: Partial<List>, key: string): boolean | undefined {
-  if (!takenBy(item)[key] || (item.enabled === false && SECRETS.includes(key))) return undefined;
+/** For a key `item`'s kind needs: whether it is given, or that it can wait. */
+export function keyGiven(item: Partial<List>, key: string): boolean | "can wait" | undefined {
+  if (!takenBy(item)[key]) return undefined;
+  if (item.enabled === false && SECRETS.includes(key)) return "can wait";
   return !!item[key as keyof List];
 }
 

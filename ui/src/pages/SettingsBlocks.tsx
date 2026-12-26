@@ -718,9 +718,9 @@ function ListRows({ items, onEdit }: { items: Item[]; onEdit: (id: string) => vo
               off={!on}
               onEdit={() => onEdit(file.id)}
               connect={{
-                disabled: !on || file.errors.length > 0,
+                off: file.errors.length > 0 ? { text: "Its file has an error" } : on ? undefined : { text: "Off" },
                 connect: () => test().then(({ answer, failed }) => asked(answer?.lists[file.id], failed)),
-                known: on ? (testing ? "asking" : asked(read, failed)) : undefined,
+                known: on ? (asked(read, failed) ?? (testing ? "asking" : undefined)) : undefined,
               }}
             >
               <td data-label="Kind">{list.kind && choiceWords(list.kind)}</td>
@@ -775,7 +775,7 @@ function addressOf(file: Item): string {
 }
 
 /** `children`: its cells between its name and its actions. */
-function ConfigRow(props: { kind: string; file: Item; off?: boolean; onEdit: () => void; address?: string; connect?: Pick<Parameters<typeof ConnectButton>[0], "connect" | "known" | "disabled">; children?: ReactNode }) {
+function ConfigRow(props: { kind: string; file: Item; off?: boolean; onEdit: () => void; address?: string; connect?: Pick<Parameters<typeof ConnectButton>[0], "connect" | "known" | "off">; children?: ReactNode }) {
   const { kind, file } = props;
   const id = file.id;
   const actions = (

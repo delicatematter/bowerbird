@@ -473,8 +473,8 @@ export type Access = {
   shows?: (field: Field) => boolean;
   /** A new item: a required key never filled in is refused too, where an edit is judged by what it changed. */
   fresh?: boolean;
-  /** For a key this form asks for though its Field is optional: whether it is given. */
-  given?: (key: string) => boolean | undefined;
+  /** For a key this form asks for though its Field is optional: whether it is given, or that it can wait. */
+  given?: (key: string) => boolean | "can wait" | undefined;
   /** A page's own input for a Field, such as a Profile's Levels as bars; undefined draws the shape's. */
   input?: (props: InputProps) => ReactNode;
   disabled?: boolean;
@@ -563,7 +563,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
       <FieldKey name={name} plain={props.plain} origin={states.length > 0 && <StateMarks tip={tip} text={props.reason} name={name} id={described} states={states} />}>
-        <RequiredMark when={mustGive(field) || access.given?.(field.key) !== undefined} />
+        <RequiredMark when={mustGive(field) || access.given?.(field.key) !== undefined} held={access.given?.(field.key) === "can wait"} />
         {states.length === 0 && <Help tip={props.reason === undefined ? tip : undefined} text={props.reason} about={name} id={described} />}
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
@@ -636,10 +636,10 @@ export function FieldError({ children, role, field, aside = false }: { children:
 }
 
 /** The one mark of a value that must be given, after its key, on every page. */
-export function RequiredMark({ when }: { when: boolean }) {
+export function RequiredMark({ when, held }: { when: boolean; /** Only its room: a control beside it takes the need away. */ held?: boolean }) {
   if (!when) return null;
   return (
-    <span className="required-mark">
+    <span className={`required-mark${held ? " held-room" : ""}`}>
       <span aria-hidden="true">*</span>
       <span className="visually-hidden"> required</span>
     </span>

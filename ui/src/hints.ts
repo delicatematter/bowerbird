@@ -76,7 +76,7 @@ export const HINTS: Record<string, string> = {
   // Schedules
   "schedule.certificate": "Renews the certificate. On while Let's Encrypt is on.",
   "schedule.new_releases": "Checks each Tracker's newest Releases for what you want.",
-  "schedule.list_sync": "Adds what is new. On while a List is enabled.",
+  "schedule.list_sync": "Adds what is new on each List while one is on.",
   "schedule.library_scan": "Finds files added or removed outside Bowerbird.",
   "schedule.search_again": "Searches for what had to wait, an hour or more after start.",
   "schedule.stuck_downloads": "Cancels a stuck download and tries another Release.",
@@ -183,7 +183,7 @@ export const HINTS: Record<string, string> = {
   "list.token": "In Plex Web, on a film: ⋯ → Get Info → View XML → address, the value after `X-Plex-Token=`.",
   "list.client_id": "On trakt.tv: Settings → Your API Apps → Client ID.",
   "list.user": "The name after `/users/` in the list's address.",
-  "list.list": "The name after `/lists/`. Empty: the watchlist.",
+  "list.list": "The name after `/lists/`, for any but the watchlist.",
   "list.url": "On mdblist.com: the list's address, then `/json`.",
   "list.profile": "What each new film and show starts with.",
   "list.tags": "Added to each new film and show.",

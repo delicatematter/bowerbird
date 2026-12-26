@@ -41,7 +41,7 @@ export function useListPreview() {
 export function ListPreviewDialog(props: Omit<Asked, "answer"> & { onSave: () => void; onCancel: () => void }) {
   const { name, submit, counts, error, onSave, onCancel } = props;
   return (
-    <Modal label={PREVIEW_WORDS.title} busy={!counts && !error} onClose={onCancel}>
+    <Modal label={PREVIEW_WORDS.title} className="list-preview" busy={!counts && !error} onClose={onCancel}>
       <div className="dialog-head">
         <h2>{PREVIEW_WORDS.title}</h2>
       </div>
