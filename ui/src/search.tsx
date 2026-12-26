@@ -31,6 +31,7 @@ import { hasTag } from "./placement-rules";
 import { ProfileSelect } from "./profile-select";
 import { addedWith, pickAtOf, pickWaits, scopeAt, type ReleaseChoice } from "./release-pick";
 import { ReleasePicker, headWords, useReleaseList } from "./release-picker";
+import { TrackerLine } from "./tracker-line";
 import { Link, navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf, offersNewEpisodes } from "./scope";
 import { scopeSplit } from "./scope-adding";
@@ -746,7 +747,10 @@ export function AddDialog(props: {
         <div ref={picker}>
           {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
           {list.loaded.status === "ready" && list.loaded.value && (
-            <ReleasePicker list={list.loaded.value} picked={releaseName} onPick={({ name }) => setTaken({ listed, name })} />
+            <div className="add-pick">
+              <TrackerLine list={list.loaded.value} />
+              <ReleasePicker list={list.loaded.value} season={pickAt?.season !== undefined} picked={releaseName} onPick={(release) => setTaken(release && { listed, name: release.name })} />
+            </div>
           )}
         </div>
       )}

@@ -281,10 +281,10 @@ pub struct TitleCancelDownload {
 
 impl Operation for TitleCancelDownload {
     const NAME: &'static str = "title_cancel_download";
-    const DESCRIPTION: &'static str = "Cancel a running Job's Download. The worker's next round \
+    const DESCRIPTION: &'static str = "Cancel a running Job's Download, in the client or on its way there. The worker's next round \
         removes it from the client with its files. Nothing in the Library changes. The Release is blocked for its Title: only a pick takes it \
         again, or Bowerbird after title_clear_refusals. Refused (a conflict) for a complete one moving into the Library, \
-        and for a Job with no Download in the client: one seeding after placing, or ended. `change` is null when this cancel was asked already. Call with plan: true first: tell the person its `hit_and_run`.";
+        and for a Job with none: one still searching, seeding after placing, or ended. `change` is null when this cancel was asked already. Call with plan: true first: tell the person its `hit_and_run`.";
     type Input = TitleCancelDownloadInput;
     type Output = TitleCancelDownloadOutput;
 

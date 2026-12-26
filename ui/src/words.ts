@@ -110,7 +110,7 @@ export const NUMBERING_TAGS: Record<string, { label: string }> = {
 /** Choose's two answers: Bowerbird chooses, or the person does. */
 export const RELEASE_CHOICE_LABEL = { best: "Best", pick: "Choose" } as const;
 
-/** A download cancel's two choices: both remove it; the first then opens Choose. */
+/** A download cancel's two choices: the first opens Choose, and what is saved there replaces it. */
 export const SELECT_DIFFERENT_LABEL = "Choose another";
 export const CANCEL_AND_REMOVE_LABEL = "Cancel and remove";
 
@@ -741,8 +741,18 @@ export function reasonWords(line: string): string {
   });
 }
 
-/** What a row of a Release list is, where the list says it in a word too: the held file, and the one Decide takes. */
-export const RELEASE_ROW_LABEL = { held: YOUR_FILE, maybe: "Same file?", best: "Recommended" } as const;
+/** Why Choose recommends nothing: the Release held against the file as every page says it, then the score one needs. No episodes: the dialog names what it is for. */
+export function noneRecommendedWords(why: Comparison | string | null): string {
+  if (why === null) return NONE_RECOMMENDED;
+  if (typeof why === "string") return `${NONE_RECOMMENDED}: ${why}`;
+  const { reason, held, min_increase: min } = why;
+  const needed = reason === "score_short" && held.score && min != null && `${held.score.total + min} needed`;
+  return `${NONE_RECOMMENDED}: ${[comparisonWords({ ...why, parts: null }), needed].filter(Boolean).join(", ")}`;
+}
+const NONE_RECOMMENDED = "Nothing recommended";
+
+/** What a row of a Release list is, where the list says it in a word too. */
+export const RELEASE_ROW_LABEL = { held: YOUR_FILE, same: "Same Release", maybe: "Same file?", best: "Recommended", chosen: "Chosen" } as const;
 
 /** What told that an adopted file is a Release's. */
 export const RECOGNIZED_BY: Record<RecognizedBy, string> = { size: "Inferred · size", file_list: "Inferred · file list" };
@@ -1899,6 +1909,9 @@ export const SEARCH_FAILURE_WORDS: Record<SearchFailure, string> = {
   failed: TEST_FAILED,
 };
 
+/** What a search came to: "12 Releases", or why it failed. */
+export const cameTo = ({ failed, releases }: Pick<SearchTerms, "failed" | "releases">) => (failed ? SEARCH_FAILURE_WORDS[failed] : countOf(releases, "Release"));
+
 /** "Juniper Bay: Not answering, Fern: Unauthorized": the Trackers that failed, where a line has no room for `TrackerAnswers`. */
 export const failedWords = (terms: SearchTerms[], tracker: (id: string) => string): string =>
   trackerAnswers(terms)
@@ -2076,14 +2089,15 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
 /** A Job's one word and its tone: a running one's Stage, or in Fetch its `download`'s word; an ended one's outcome. */
 export function jobWord(
   job: Pick<JobSummary, "state" | "stage"> &
-    Partial<Pick<JobSummary, "placed" | "shadowed_at" | "canceled" | "taken_over" | "outcome" | "no_room">>,
+    Partial<Pick<JobSummary, "placed" | "shadowed_at" | "canceled" | "taken_over" | "outcome" | "no_room" | "client_download_id">>,
   download?: DownloadWordOf | null,
 ): Said & { tip?: string } {
   const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
   if (placed) return placed;
   if (job.state === "running") {
     if (job.shadowed_at) return { word: SHADOWED_LABEL };
-    if (job.no_room) return STATES.queued;
+    // Its Release is not in the client yet.
+    if (job.no_room || (job.stage === "fetch" && job.client_download_id === null)) return STATES.queued;
     return STATES[job.stage === "fetch" && download ? downloadState(download) : job.stage];
   }
   if (job.state === "failed") {

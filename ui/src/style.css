@@ -2760,10 +2760,46 @@ td .field-error {
   gap: var(--space-4);
 }
 
-.pick-at {
+.pick-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-5) var(--space-9);
+}
+
+.pick-top:empty {
+  display: none;
+}
+
+.pick-top > select {
+  width: var(--text-box);
+}
+
+.tracker-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tracker-line > li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* One width for the reel and the marks, so no name moves. */
+.tracker-line > li > :first-child {
+  display: inline-flex;
+  justify-content: center;
+  width: 18px;
+}
+
+.add-pick {
+  display: grid;
+  gap: var(--space-6);
 }
 
 .from-to > .move-arrow {
@@ -3294,6 +3330,13 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   gap: var(--space-6);
 }
 
+/* An episode's cell is narrower than Cancel's three. */
+.seasons .confirm-choices {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: var(--space-4);
+}
+
 .confirm ul {
   flex-basis: 100%;
   margin: 0;
@@ -3469,6 +3512,34 @@ table:not(.rows) > tbody > tr:nth-child(even) {
 tbody > tr:hover,
 table:not(.rows) > tbody > tr:hover {
   --row-paint: var(--row-hover);
+}
+
+/* The file held: part of the head. In Choose nothing lights it, since it cannot be chosen. */
+table:not(.rows) > tbody > tr.held,
+.release-pick > table:not(.rows) > tbody > tr.held:hover {
+  --row-paint: var(--raised);
+  color: var(--dim);
+}
+
+table:not(.rows) > tbody > tr.held:hover {
+  --row-paint: var(--row-hover);
+}
+
+tr.held > * {
+  border-top: 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+tbody:last-child > tr.held:last-child > * {
+  border-bottom: 0;
+}
+
+tbody:has(> tr.held) + tbody > tr:first-child > * {
+  border-top: 0;
+}
+
+tr.held .release-state {
+  color: var(--ink);
 }
 
 table:not(.rows) > tbody > tr.current {
@@ -8562,19 +8633,56 @@ button.bin-button:active {
   margin-right: var(--space-2);
 }
 
+/* A reason after the name, where the table has no Quality. */
+.release-table .rel > .tag {
+  margin-left: var(--space-4);
+}
+
 .release-state {
   margin-right: var(--space-5);
   font-weight: 600;
   white-space: nowrap;
 }
 
-.release-state + code.release {
+.release-state + code.release,
+.release-table .rel > code.release {
   display: inline;
 }
 
-/* Show all and each Tracker's answer, under the list. */
+/* The line over the list, and Show all under it. */
 .release-pick > * + * {
   margin-top: var(--space-6);
+}
+
+/* Fixed, so no answer and no choice moves a column. */
+.release-pick > .release-table {
+  table-layout: fixed;
+}
+
+.release-pick th:nth-child(2) {
+  width: 144px;
+}
+
+.release-pick th:is(:nth-child(3), :nth-child(4)) {
+  width: 96px;
+}
+
+.release-pick th:nth-child(5) {
+  width: 172px;
+}
+
+.release-pick :is(th:nth-child(6), .release-score) {
+  width: 76px;
+  min-width: 0;
+}
+
+.release-pick .release-tags {
+  white-space: normal;
+}
+
+/* Two lines of them stay apart. */
+.release-pick td .tag {
+  margin-block: calc(var(--space-2) / 2);
 }
 
 /* Under the Releases a Job found. */
@@ -9153,7 +9261,8 @@ button.bin-button:active {
   padding: var(--space-2) var(--space-6);
 }
 
-.tag-preview-new {
+.tag-preview-new,
+.choose-button {
   display: inline-flex;
   align-items: center;
 }

@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addedWith, canAdd, listedOf, pickAtOf, pickAtParts, packsOnly, topRows } from "../src/release-pick.ts";
+import { addedWith, canAdd, clicked, listedOf, noneRecommended, pickAtOf, pickAtParts, packsOnly, topRows } from "../src/release-pick.ts";
 
 import type { ListedRelease } from "../src/types.ts";
 
@@ -38,7 +38,7 @@ test("Choose is off for what is not out", () => {
   assert.equal(pickAtOf("show", chosen(3), episodes), undefined, "a season with no episodes yet");
 });
 
-const ready = (...pickable: boolean[]) => listedOf({ status: "ready", releases: pickable.map((one) => ({ pickable: one })) });
+const ready = (...pickable: boolean[]) => listedOf({ status: "ready", asking: [], releases: pickable.map((one) => ({ pickable: one })) });
 
 // With nothing to pick, the Want is added on Best.
 test("with nothing to pick, Choose falls back to Best and Add works", () => {
@@ -56,18 +56,47 @@ test("Add waits only while Releases are listed, or coming, and none is picked", 
   assert.equal(canAdd("pick", some, undefined), false);
   assert.equal(canAdd("pick", some, "Some.Film.2018.1080p.WEB-DL-X"), true);
   assert.equal(addedWith("pick", some), "pick");
-  const loading = listedOf({ status: "loading" });
-  assert.equal(canAdd("pick", loading, undefined), false);
-  assert.equal(canAdd("best", loading, undefined), true);
+  for (const loading of [listedOf({ status: "loading" }), listedOf({ status: "ready", asking: ["fern"], releases: [] })]) {
+    assert.equal(canAdd("pick", loading, undefined), false);
+    assert.equal(canAdd("best", loading, undefined), true);
+  }
 });
 
 test("a list shows ten by score, the held and the recommended among them where their scores put them", () => {
-  const rows = [...Array(30)].map((_, at) => ({ score: at, current: at === 2, recommended: at === 20 }));
+  const rows = [...Array(30)].map((_, at) => ({ score: at, held: at === 2, recommended: at === 20 }));
   const shown = topRows(rows).map((row) => row.score);
   assert.deepEqual(shown, [29, 28, 27, 26, 25, 24, 23, 22, 20, 2]);
-  const tied = ["a", "b"].map((name) => ({ name, score: 5, current: false, recommended: false }));
+  const tied = ["a", "b"].map((name) => ({ name, score: 5, held: false, recommended: false }));
   assert.deepEqual(topRows(tied).map((row) => row.name), ["a", "b"]);
   assert.equal(topRows(rows, true).length, 30);
+});
+
+test("a second click unchooses, and one on another row moves the choice", () => {
+  const [a, b] = [{ name: "a" }, { name: "b" }];
+  assert.equal(clicked(a, undefined), a);
+  assert.equal(clicked(b, "a"), b);
+  assert.equal(clicked(a, "a"), undefined);
+});
+
+test("with none recommended, the reason is that of the Release that came closest", () => {
+  const row = (ruled_out: string | null, reason?: string, best = false) => ({ best, ruled_out, reason: reason ? "not_upgrade" : null, compared: reason ? [{ better: false, reason }] : [] }) as unknown as ListedRelease;
+  const short = row("Not better", "score_short");
+  const picked = row("Not better", "picked");
+  const seeders = row("Few seeders");
+  const running = { ...short, ruled_out: "Running", reason: null } as ListedRelease;
+  for (const [name, rows, why] of [
+    ["one recommended", [row(null, undefined, true), short], undefined],
+    ["no rows", [], undefined],
+    ["one reason", [picked, picked], "picked"],
+    ["the best ranked of two", [short, picked], "score_short"],
+    ["one a Rule refuses comes after", [seeders, short], "score_short"],
+    ["only refused by Rules", [seeders, row("Outside the Profile")], "Few seeders"],
+    ["one that runs", [running], "Running"],
+    ["none ruled out", [row(null)], null],
+  ] as const) {
+    const found = noneRecommended([...rows]);
+    assert.equal(found && typeof found === "object" ? found.reason : found, why, name);
+  }
 });
 
 test("a whole season lists season packs only, and says single episodes were left out", () => {

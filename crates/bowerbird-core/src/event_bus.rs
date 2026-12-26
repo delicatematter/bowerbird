@@ -74,6 +74,8 @@ pub enum Nudge {
     Task,
     /// The Tuner's search of the Title ended, kept or failed.
     TunerSearch { title_id: TitleId },
+    /// A Tracker answered a list Choose asked for with `progress`, or that list ended.
+    ReleaseList,
 }
 
 /// Room for a burst; a subscriber that falls further behind gets `Lagged` and should

@@ -6,6 +6,7 @@ import { PathName, ReleaseName, WantLine, WantPill, When } from "./common";
 import { useHold } from "./form-hold";
 import { Help } from "./help";
 import { ProfileSelect } from "./profile-select";
+import { unsent } from "./live-downloads";
 import { liveDownload, useNow } from "./live";
 import { Progress } from "./progress";
 import { isWantable } from "./rematch";
@@ -142,7 +143,7 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
   const wanted = show ? someSeasonWanted(got) : files.length > 0 || (!!want && want.state !== "canceled");
   const running = show ? undefined : downloads[0];
   const moving = got.want_state === "processing" || (!!running && isMoving(liveDownload(running)));
-  const job = running && jobs.find((one) => one.client_download_id === running.client_download_id);
+  const job = show ? undefined : jobs.find((one) => (running ? one.client_download_id === running.client_download_id : unsent(one)));
   const cancel = useCancelDownload({ jobId: job?.id, titleId: title.id, download: running && liveDownload(running) });
   const incomplete = show ? undefined : parts.flatMap((part) => again.get(part.id) ?? [])[0];
   return (
@@ -153,7 +154,7 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
       actions={
         <>
           {undo}
-          {running && cancel.opener}
+          {cancel.opener}
           <SearchNow title={title} state={want?.state} planned={at.planned.length > 0} off={searchOff(at, parts, wanted)} />
           {!show && (
             <ButtonSecondary off={pickOff(at, { out: !!parts[0]?.out, moving, replacing: !!running && files.length > 0 })} onClick={() => onPanel({ pick: {} })}>
@@ -173,7 +174,10 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
         ) : downloads.length > 0 ? (
           <ShowDownloads downloads={downloads} />
         ) : (
-          <Looking got={got} edits={edits} looks={looks} barred={barredBy(plan?.not_searched)} parts={parts} />
+          <>
+            {job?.release_name && <ReleaseName name={job.release_name} />}
+            <Looking got={got} edits={edits} looks={looks} barred={barredBy(plan?.not_searched)} parts={parts} />
+          </>
         )}
         {cancel.asking}
         {cancel.error}

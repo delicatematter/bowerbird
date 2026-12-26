@@ -26,7 +26,8 @@ fn finding(offered: &Release) -> Rig {
 
 /// Once the search already asked for decides, every reader serves `reason` and one comparison:
 /// the Job's judged step, the pick list (of season 1 for a show) and `release_explain` given
-/// the Title, which names no Tracker for the Release. The last is returned.
+/// the Title, which names no Tracker for the Release. The pick list leaves Lock out. The last
+/// is returned.
 async fn agree(
     rig: &Rig,
     case: &str,
@@ -69,7 +70,12 @@ async fn agree(
     let explained = unlisted(&explained["releases"][0]["upgrade"]);
     assert_eq!(step["reason"], reason, "{case}: {step:#}");
     let listed = unlisted(&listed["compared"][0]);
-    assert_eq!(listed, step, "{case}: the pick list");
+    if reason == "locked" {
+        // Lock stops only Bowerbird's own upgrades: a person reads the list.
+        assert_eq!(listed["reason"], "level_up", "{case}: the pick list");
+    } else {
+        assert_eq!(listed, step, "{case}: the pick list");
+    }
     assert_eq!(explained, step, "{case}: release_explain");
     explained
 }

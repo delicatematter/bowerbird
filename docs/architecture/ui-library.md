@@ -202,14 +202,14 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### Choose is the Tuner's table in a dialog
 **Chose:** `TitlePick` (`ui/src/title-pick.tsx`) draws `title_list_releases` with the Tuner's `ReleaseTable`.
 
-- The highest score is first. Ten rows show, the held and the recommended always among them.
-- A row's comparison opens under it once picked, one at a time.
+- The held file is the first line, under the heads (`held_file`). Then the highest score is first. Ten rows show, the recommended always among them.
+- A click on a row only picks it, and a second one unpicks it.
+- The page asks with `progress`: the held file is there at once, and each Tracker's mark ends its spinner as it answers. A `release_list` Nudge tells the page to ask again, as `tuner_search` does for the Tuner. The Releases come together once every Tracker answered, so no row moves under the pointer.
 - A season's list leaves out Releases of single episodes (`packsOnly`).
-- The held file is the row of the Release it came from, else a row of its own (`held_file`).
 - Choose puts the pick in the draft. On a Warning, which has no draft, it takes it at once.
 
-**Over:** a panel under the season; groups for best, fitting and ruled out; the browser scoring the held file.
-**Because:** a person learns one table for both places. With every comparison open the page was too long to read.
+**Over:** a panel under the season; groups for best, fitting and ruled out; the browser scoring the held file; the comparison under a picked row.
+**Because:** a person learns one table for both places. The held file's quality, size and score stand right over the Releases, so a comparison under each row said them twice.
 **Revisit if:** the highest score is often a ruled-out Release.
 
 ### A row beside a held file shows the comparison's score

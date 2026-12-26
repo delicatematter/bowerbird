@@ -1,15 +1,15 @@
 // Choose's list: what every Tracker has, ranked by score.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
-import { type Loaded, useLoad } from "./common";
-import { Comparisons } from "./comparison";
-import { TrackerAnswers } from "./tracker-answers-table";
+import { type Loaded, toOperationError } from "./common";
+import { onChange } from "./live";
+import { trackerAnswers } from "./tracker-answers";
 import { TrackerName } from "./tracker-names";
 import { STATES } from "./states";
 import type { ExternalIds, Kind, ListedRelease, RankedRelease, TitleListReleasesOutput, Tag } from "./types";
-import { JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, capitalized, reasonWords, sizeLabel, sizeTextLabel } from "./words";
-import { listedOf, packsOnly, topRows, type Listed, type PickAt } from "./release-pick";
+import { JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, YOUR_FILES, dotJoined, noneRecommendedWords, reasonWords, sizeLabel, sizeTextLabel } from "./words";
+import { clicked, listedOf, noneRecommended, notBetter, packsOnly, topRows, type Listed, type PickAt } from "./release-pick";
 import { ReleaseTable, type ReleaseRowView } from "./release-table";
 
 /** A Title in the Library, or one not added yet as the add dialog has it. */
@@ -21,60 +21,87 @@ type Listing = TitleListReleasesOutput & { /** Releases of single episodes were 
 
 export type TitleListReleases = { loaded: Loaded<Listing | undefined>; listed: Listed };
 
-/** The list for `at`, asked only while `on`. */
+/** The list for `at`, asked only while `on`: the held file at once, each Tracker as it answers, then the Releases. */
 export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean): TitleListReleases {
   const asked = on && at !== undefined;
-  const key = asked ? `title_list_releases:${JSON.stringify({ ...of, ...at })}` : "title_list_releases:off";
-  // No live refresh: each load asks every Tracker, so it runs only when what is asked changes.
-  const loaded = useLoad(key, async () => (asked ? packsOnly(await call<TitleListReleasesOutput>("title_list_releases", { ...of, ...at }), at) : undefined), false);
+  const key = asked ? JSON.stringify({ ...of, ...at }) : "";
+  const [got, setGot] = useState<{ key: string; loaded: Loaded<Listing | undefined> }>();
+  const [tick, setTick] = useState(0);
+  const loaded: Loaded<Listing | undefined> = !asked ? { status: "ready", value: undefined } : got?.key === key ? got.loaded : { status: "loading" };
   const listed = listedOf(
-    loaded.status === "ready" ? { status: "ready", releases: loaded.value?.releases ?? [] } : loaded,
+    loaded.status === "ready" ? { status: "ready", asking: loaded.value?.asking ?? [], releases: loaded.value?.releases ?? [] } : loaded,
   );
+  // The first ask for a film, a season or an episode asks the Trackers that failed before once more; the rest follow
+  // it, as a page that waits or tries another Profile would search in a loop.
+  const opened = useRef<string>(undefined);
+  // Asked again only while the search runs: later, an ask could search every Tracker anew.
+  const waiting = useRef(false);
+  waiting.current = listed === "loading";
+  useEffect(
+    () =>
+      onChange((change) => {
+        if (waiting.current && (change.kind === "reload" || (change.kind === "nudge" && change.nudge.name === "release_list"))) setTick((n) => n + 1);
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (!asked) {
+      opened.current = undefined;
+      return;
+    }
+    const subject = JSON.stringify("title_id" in of ? [of.title_id, at] : [of.kind, of.ids, at]);
+    const follow = opened.current === subject;
+    opened.current = subject;
+    let current = true;
+    const show = (loaded: Loaded<Listing>) => current && setGot({ key, loaded });
+    call<TitleListReleasesOutput>("title_list_releases", { ...of, ...at, progress: true, follow }).then(
+      (list) => show({ status: "ready", value: packsOnly(list, at) }),
+      (error: unknown) => show({ status: "failed", error: toOperationError(error) }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [key, tick]);
   return { loaded, listed };
 }
 
-const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_out !== null;
+/** The best one can be the running Download's: it reads Recommended, and why it cannot be chosen. */
+const isRuledOut = (release: ListedRelease) => !(release.best && release.pickable) && release.ruled_out != null && release.ruled_out !== RELEASE_ROW_LABEL.maybe;
 
-/** Ruled out by the rules, not only no better than the held file, which alone comes with its comparison: the Tuner's line. */
-const isRefused = (release: ListedRelease) => isRuledOut(release) && !release.compared?.length;
-
-/** Why Choose lists nothing, in a word or two; null over a list, whose rows say it all. */
+/** Why Choose lists nothing, in a word or two; null over a list, whose rows say it all, and while Trackers are asked. */
 export function headWords(list: TitleListReleases): string | null {
   if (list.loaded.status !== "ready" || !list.loaded.value) return null;
-  const { out, releases, singles } = list.loaded.value;
+  const { asking, out, releases, singles, terms, unsearched } = list.loaded.value;
   if (!out) return STATES.unreleased.word;
-  if (releases.length > 0) return null;
-  return singles ? "No season pack" : JOB_OUTCOME_LABEL.nothing_found;
+  if (releases.length > 0 || asking.length > 0) return null;
+  if (singles) return "No season pack";
+  return JOB_OUTCOME_LABEL[trackerAnswers(terms, unsearched).every(({ failed }) => failed) ? "failed" : "nothing_found"];
 }
 
-/** The Releases to pick from, by score, the held file among them. A click picks one and opens how it compares. */
-export function ReleasePicker({ list, picked, onPick }: { list: TitleListReleasesOutput; picked?: string; onPick: (release: ListedRelease) => void }) {
-  const { releases, unsearched, terms, held_file: held } = list;
-  const [open, setOpen] = useState<string>();
+/** What is held, then the Releases to pick from, by score. A click picks one, and a second click unpicks it. `season`: a whole one is asked for. */
+export function ReleasePicker({ list, season, picked, onPick }: { list: TitleListReleasesOutput; season: boolean; picked?: string; onPick: (release: ListedRelease | undefined) => void }) {
+  const { releases, held_file: held } = list;
   const [all, setAll] = useState(false);
-  const rowOf = (release: ListedRelease) => {
-    const { compared, name, pickable, reason } = release;
-    return listedRow(release, {
-      picked: picked === name,
-      open: open === name,
-      onToggle: pickable || compared?.length || reason ? () => {
-        setOpen(open === name ? undefined : name);
-        if (pickable) onPick(release);
-      } : undefined,
-    });
-  };
-  const rows = [...releases.map(rowOf), ...(held ? [heldRow(held)] : [])];
-  const shown = topRows(rows, all);
+  const shown = topRows(
+    releases.map((release) => listedRow(release, picked === release.name, () => onPick(clicked(release, picked)))),
+    all,
+  );
+  const none = noneRecommended(releases);
   return (
     <div className="release-pick">
-      {releases.length > 0 && <ReleaseTable quality score picks rows={shown} />}
-      {shown.length < rows.length && <ButtonSecondary onClick={() => setAll(true)}>Show all {rows.length}</ButtonSecondary>}
-      <TrackerAnswers terms={terms} unsearched={unsearched} />
+      {none !== undefined && <p>{noneRecommendedWords(none)}</p>}
+      {(held || releases.length > 0) && <ReleaseTable quality score picks rows={[...(held ? [heldRow(held, season)] : []), ...shown]} />}
+      {shown.length < releases.length && <ButtonSecondary onClick={() => setAll(true)}>Show all {releases.length}</ButtonSecondary>}
     </div>
   );
 }
 
-function listedRow(release: ListedRelease, row: { picked: boolean; open: boolean; onToggle?: () => void }): ReleaseRowView {
+function listedRow(release: ListedRelease, picked: boolean, onToggle: () => void): ReleaseRowView {
+  // One only no better than the held file has no reason in its row, unless it cannot be picked.
+  const better = notBetter(release);
+  const reason = isRuledOut(release) && !(better && release.pickable);
+  const { chosen, best, same, maybe } = RELEASE_ROW_LABEL;
+  const is = release.best ? best : release.held ? same : release.ruled_out === maybe && maybe;
   return {
     name: release.name,
     tracker: <TrackerName id={release.indexer_id} />,
@@ -82,28 +109,27 @@ function listedRow(release: ListedRelease, row: { picked: boolean; open: boolean
     seeders: release.seeders,
     quality: release.quality,
     score: release.score,
-    state: release.held ? RELEASE_ROW_LABEL.held : release.ruled_out === RELEASE_ROW_LABEL.maybe ? RELEASE_ROW_LABEL.maybe : release.best ? RELEASE_ROW_LABEL.best : undefined,
-    current: release.held,
-    picked: row.picked,
+    state: dotJoined([picked && chosen, is]) || undefined,
+    held: false,
+    picked,
     recommended: release.best,
-    out: isRefused(release),
+    // Faded as a button that is off: one a Rule refuses can still be chosen.
+    out: !release.pickable,
     fewSeeders: release.rule === "min_seeders",
-    reason: release.ruled_out,
-    open: row.open,
-    expansion: release.compared?.length ? <Comparisons compared={release.compared} /> : release.reason && <p className="muted">{capitalized(reasonWords(release.reason))}</p>,
-    onToggle: row.onToggle,
+    reason: reason && (better ? reasonWords(better.reason) : release.ruled_out),
+    onToggle: release.pickable ? onToggle : undefined,
   };
 }
 
-const heldRow = (held: RankedRelease): ReleaseRowView => ({
+const heldRow = (held: RankedRelease, season: boolean): ReleaseRowView => ({
   name: held.name,
   tracker: held.indexer_id && <TrackerName id={held.indexer_id} />,
   sizeText: held.bytes != null && sizeLabel(held.bytes),
   seeders: held.seeders,
   quality: held.quality,
   score: held.score.total,
-  state: RELEASE_ROW_LABEL.held,
-  current: true,
+  state: season ? YOUR_FILES : RELEASE_ROW_LABEL.held,
+  held: true,
   recommended: false,
   out: false,
   fewSeeders: false,

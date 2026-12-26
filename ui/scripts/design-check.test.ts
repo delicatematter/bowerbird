@@ -194,7 +194,7 @@ function rowFaults({ file, elements, classes }: Source): Found[] {
   });
 }
 
-/** A look given to `tr` that is no row style: `tr.held`, `tr[data-held]`. */
+/** A look given to `tr` that is no row style: `tr.owned`, `tr[data-owned]`. */
 function rowLookFaults(file: string, rules: Rule[]): Found[] {
   return outside(rules).flatMap((rule) =>
     rule.selectors.flatMap(spelled).flatMap((selector) =>
@@ -209,11 +209,11 @@ function rowLookFaults(file: string, rules: Rule[]): Found[] {
 }
 
 test("design-check: rule 63, every table row has one style from the list", () => {
-  const caught = (jsx: string) => rowFaults(sourceOf("src/x.tsx", `const look = a ? "current" : "held"; const x = ${jsx};`)).length;
-  for (const bad of ["<tr />", `<tr className="plain" />`, `<TableRow rowStyle="held" />`, `<TableRow rowStyle={a ? "plain" : "current plain"} />`, "<TableRow rowStyle={look} />", "<TableRow rowStyle={given as RowStyle} />", "<TableRow rowStyle={`row-${a}`} />", `<div className="organizer-row current" />`]) assert.equal(caught(bad), 1, bad);
+  const caught = (jsx: string) => rowFaults(sourceOf("src/x.tsx", `const look = a ? "current" : "owned"; const x = ${jsx};`)).length;
+  for (const bad of ["<tr />", `<tr className="plain" />`, `<TableRow rowStyle="owned" />`, `<TableRow rowStyle={a ? "plain" : "current plain"} />`, "<TableRow rowStyle={look} />", "<TableRow rowStyle={given as RowStyle} />", "<TableRow rowStyle={`row-${a}`} />", `<div className="organizer-row current" />`]) assert.equal(caught(bad), 1, bad);
   for (const good of [`<TableRow rowStyle="plain" />`, `<TableRow rowStyle={a ? "current" : "off"} key={b} />`]) assert.equal(caught(good), 0, good);
-  assert.equal(rowLookFaults("x.css", rulesOf("table > tbody > tr:is(.current, .held) { color: var(--ink); }")).length, 1);
-  assert.equal(rowLookFaults("x.css", rulesOf("tr:not(.held):hover > td, tr.current .tag { color: var(--ink); }")).length, 0);
+  assert.equal(rowLookFaults("x.css", rulesOf("table > tbody > tr:is(.current, .owned) { color: var(--ink); }")).length, 1);
+  assert.equal(rowLookFaults("x.css", rulesOf("tr:not(.owned):hover > td, tr.current .tag { color: var(--ink); }")).length, 0);
   holds(["row"], [...SOURCES.flatMap(rowFaults), ...STYLES.flatMap(({ file, rules }) => rowLookFaults(file, rules))]);
 });
 

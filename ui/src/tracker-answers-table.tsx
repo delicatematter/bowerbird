@@ -4,9 +4,7 @@ import { TableRow } from "./table-row";
 import { trackerAnswers } from "./tracker-answers";
 import { TrackerName } from "./tracker-names";
 import type { SearchTerms } from "./types";
-import { SEARCH_FAILURE_WORDS, countOf } from "./words";
-
-const cameTo = ({ failed, releases }: Pick<SearchTerms, "failed" | "releases">) => (failed ? SEARCH_FAILURE_WORDS[failed] : countOf(releases, "Release"));
+import { cameTo } from "./words";
 
 /** A row per Tracker: a check and its Releases, or a cross and why it failed; then what it was asked. */
 export function TrackerAnswers({ terms, unsearched }: { terms: SearchTerms[]; unsearched?: string[] }) {

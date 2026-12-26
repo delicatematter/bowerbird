@@ -30,6 +30,14 @@ export function trackerAnswers(terms: SearchTerms[], unsearched: string[] = []):
   return [...answers.values()];
 }
 
+/** Every Tracker of an open search by its id, so that none moves as they answer. No `answer` while it is asked. */
+export function trackerLine(asking: string[], terms: SearchTerms[], unsearched: string[]): { tracker: string; answer?: TrackerAnswer }[] {
+  return [
+    ...asking.map((tracker) => ({ tracker })),
+    ...trackerAnswers(terms, unsearched).map((answer) => ({ tracker: answer.tracker, answer })),
+  ].sort((a, b) => (a.tracker < b.tracker ? -1 : 1));
+}
+
 /** The searches among a Job's steps; not a Feed's Releases, nor those another Job found. */
 export const searchesOf = (steps: StepResult[]): SearchTerms[] =>
   steps.flatMap(({ step, outcome, detail }) =>

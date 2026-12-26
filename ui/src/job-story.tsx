@@ -15,6 +15,7 @@ import { TrackerNames } from "./tracker-names";
 import { STATES } from "./states";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
+  RELEASE_ROW_LABEL,
   chosenWords,
   countOf,
   pointsLabel,
@@ -196,16 +197,18 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
         score={false}
         rows={offered.map((o) => {
           const rejects = o.judged.rules.filter((rule) => rule.verdict === "reject").map((rule) => rule.rule);
+          const out = o !== picked && o.step.outcome !== "accepted";
           return {
             name: o.name,
             tracker: <TrackerNames ids={o.trackers} />,
             sizeText: sizeWords(o.judged),
             seeders: o.judged.seeders,
-            current: held.some((name) => sameRelease(name, o.name)),
+            held: false,
+            state: held.some((name) => sameRelease(name, o.name)) ? RELEASE_ROW_LABEL.same : undefined,
             recommended: o === picked,
-            out: o !== picked && o.step.outcome !== "accepted",
-            fewSeeders: rejects.includes("min_seeders"),
-            reason: o.judged.ruled_out_words,
+            out,
+            fewSeeders: out && rejects.includes("min_seeders"),
+            reason: out && o.judged.ruled_out_words,
             open: true,
             expansion: o.judged.compared?.length ? <Comparisons compared={o.judged.compared} /> : undefined,
           };

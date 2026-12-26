@@ -6,6 +6,7 @@ import { ErrorBox, Loading, PartPill, ReleaseName, StatePill } from "./common";
 import { FieldError } from "./fields";
 import { Checkbox } from "./checkbox";
 import { Help } from "./help";
+import { unsent } from "./live-downloads";
 import { liveDownload, useNow } from "./live";
 import { WantFileAgain } from "./pages/Warnings";
 import { inShadow } from "./nav";
@@ -207,9 +208,9 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
       const warning = again.get(part.id);
       const code = episodeCode(part.season, part.number);
       // One Cancel to a Download, on the first of its episodes here.
-      const first = download && !canceling.has(download.client_download_id);
-      if (download) canceling.add(download.client_download_id);
-      const job = first ? got.jobs.find((one) => one.client_download_id === download.client_download_id) : undefined;
+      const running = got.jobs.find((one) => (download ? one.client_download_id === download.client_download_id : unsent(one) && one.part_ids.includes(part.id)));
+      const job = running && !canceling.has(running.id) ? running : undefined;
+      if (job) canceling.add(job.id);
       return (
         <TableRow rowStyle={part.state === "skipped" && its.length === 0 ? "episode-off" : "episode"} key={part.id}>
           <td />
@@ -236,7 +237,7 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
           </td>
           <td className="num">{its.length > 0 ? sizeLabel(its.reduce((sum, file) => sum + file.bytes, 0)) : download && <InClient download={download} />}</td>
           <td>
-            {job && download && <CancelDownload jobId={job.id} titleId={got.title.id} download={liveDownload(download)} />}
+            {job && <CancelDownload jobId={job.id} titleId={got.title.id} download={download && liveDownload(download)} />}
           </td>
         </TableRow>
       );

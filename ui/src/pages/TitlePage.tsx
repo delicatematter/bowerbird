@@ -142,12 +142,13 @@ function Drafted({ got }: { got: TitleReadOutput }) {
   const roots = useRoots();
   const aim = useAim(got);
   const close = () => setPanel(undefined);
-  // `?pick=1`: a cancel's Choose another, from this page or another.
+  // `?pick=`, a season and episode as `2.5`: a cancel's Choose another, from this page or another.
   const { path, query } = useLocation();
-  const askedToPick = query.has("pick");
+  const askedToPick = query.get("pick");
   useEffect(() => {
-    if (!askedToPick) return;
-    setPanel({ pick: {} });
+    if (askedToPick === null) return;
+    const [season, episode] = askedToPick.split(".").filter(Boolean).map(Number);
+    setPanel({ pick: { season, episode } });
     redirect(path);
   }, [askedToPick, path]);
   const setEdits = (next: TitleEdits) => {

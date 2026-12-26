@@ -247,10 +247,11 @@ pub(crate) enum ProfileCheck {
 }
 
 /// A cancel a person asked for, of the one Download it names: a Job that has since moved
-/// to another Download ignores it.
+/// to another Download ignores it. With none named, its Release was not in the client yet
+/// ([`apply`] names the Download once it is).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct DownloadCancel {
-    pub client_download_id: ClientDownloadId,
+    pub client_download_id: Option<ClientDownloadId>,
     /// Who asked.
     pub by: String,
     /// The pick that takes the Download's place ([`ask_pick_over`]): the Job goes on with it
@@ -266,12 +267,12 @@ pub(crate) struct PickOver {
     pub parts: Vec<PartId>,
 }
 
-/// A running Job's Download that a pick may replace.
+/// A running Job's Download that a pick may replace, in the client or still to be added.
 #[derive(Debug, Clone)]
 pub(crate) struct RunningDownload {
     pub job_id: JobId,
     pub release_name: String,
-    pub client_download_id: ClientDownloadId,
+    pub client_download_id: Option<ClientDownloadId>,
     pub part_ids: Vec<PartId>,
 }
 
@@ -282,18 +283,21 @@ impl RunningDownload {
     }
 }
 
-/// The Title's Jobs downloading at Fetch.
+/// The Title's Jobs downloading at Fetch, or about to; a Shadow choice does neither.
 pub(crate) fn downloading(
     connection: &Connection,
     title_id: &TitleId,
 ) -> Result<Vec<RunningDownload>, StoreError> {
     Ok(running(connection)?
         .into_iter()
-        .filter(|row| row.job.title_id == *title_id && row.job.stage == Stage::Fetch)
+        .filter(|row| {
+            let job = &row.job;
+            job.title_id == *title_id && job.stage == Stage::Fetch && job.shadowed_at.is_none()
+        })
         .filter_map(|row| {
             Some(RunningDownload {
                 release_name: row.release?.name,
-                client_download_id: row.job.client_download_id?,
+                client_download_id: row.job.client_download_id,
                 job_id: row.job.id,
                 part_ids: row.job.part_ids,
             })
@@ -377,7 +381,7 @@ pub(crate) fn ask_pick_over(
     let mut record = still_downloading(connection, downloading)?;
     let fileless = fileless(connection, &pick.parts)?;
     record.cancel = Some(DownloadCancel {
-        client_download_id: downloading.client_download_id.clone(),
+        client_download_id: record.client_download_id.clone(),
         by,
         pick: Some(pick),
     });
@@ -425,7 +429,11 @@ fn still_downloading(
     let record = read(connection, &downloading.job_id)?;
     let same = record.state == JobState::Running
         && record.stage == Stage::Fetch
-        && record.client_download_id.as_ref() == Some(&downloading.client_download_id);
+        && (record.release.as_ref())
+            .is_some_and(|release| release.name == downloading.release_name)
+        // It may have reached the client since.
+        && (downloading.client_download_id.is_none()
+            || record.client_download_id == downloading.client_download_id);
     if !same {
         return Err(StoreError::Conflict(format!(
             "{} is no longer downloading: list the releases again",
@@ -1446,11 +1454,19 @@ pub(crate) fn apply(
             record.torrent_name.clone_from(&transition.torrent_name);
         }
     }
-    // A cancel names one Download: spent once the Job ends or holds another.
-    if (record.cancel.as_ref()).is_some_and(|cancel| {
-        ended || record.client_download_id.as_ref() != Some(&cancel.client_download_id)
-    }) {
-        record.cancel = None;
+    // A cancel names one Download: spent once the Job ends or holds another. One asked while
+    // the Release was on its way to the client names the Download now, and stands until the
+    // Refusal a cancel or a pick over it makes.
+    let let_go_by_hand = (transition.refused.as_ref()).is_some_and(|one| one.blocked_by.is_some());
+    if let Some(cancel) = &mut record.cancel {
+        if cancel.client_download_id.is_none() {
+            cancel
+                .client_download_id
+                .clone_from(&record.client_download_id);
+        }
+        if ended || let_go_by_hand || cancel.client_download_id != record.client_download_id {
+            record.cancel = None;
+        }
     }
     // Written on every transition, not kept when `None`: that is how a wait ends.
     record.put_off = transition.put_off.clone();
@@ -3274,14 +3290,14 @@ pub(crate) fn ask_cancel(
     by: String,
 ) -> Result<(Job, bool), StoreError> {
     let mut record = read(connection, job_id)?;
-    let id = match (&record.state, &record.client_download_id) {
-        (JobState::Running, Some(id)) => id.clone(),
-        _ => {
-            return Err(StoreError::Conflict(format!(
-                "job {job_id} has no download to cancel"
-            )));
-        }
-    };
+    let id = record.client_download_id.clone();
+    // Its Release chosen, not in the client yet: a Shadow choice never will be.
+    let on_its_way = record.stage == Stage::Fetch && record.shadowed_at.is_none();
+    if record.state != JobState::Running || (id.is_none() && !on_its_way) {
+        return Err(StoreError::Conflict(format!(
+            "job {job_id} has no download to cancel"
+        )));
+    }
     if record
         .cancel
         .as_ref()
@@ -3672,7 +3688,7 @@ mod tests {
             .unwrap();
         assert_eq!(older.cancel, None);
         let cancel = DownloadCancel {
-            client_download_id: ClientDownloadId::new("fake-1"),
+            client_download_id: Some(ClientDownloadId::new("fake-1")),
             by: "user_x".into(),
             pick: None,
         };

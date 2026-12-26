@@ -4,6 +4,7 @@ import { PageHead } from "../page-head";
 import { Segment, Segmented } from "../segmented";
 import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName, StatePill, Waiting } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
+import { unsent } from "../live-downloads";
 import { Link, redirect, useLocation } from "../router";
 import { STATES } from "../states";
 import type {
@@ -585,6 +586,7 @@ function JobRow({ job }: { job: JobSummary }) {
   const phrase = jobPhrase(job, useNames().tracker);
   const release = jobReleaseName(job);
   const running = job.state === "running" && download && download.state !== "queued";
+  const waits = job.state === "running" && unsent(job);
   return (
     <>
       <TableRow rowStyle="plain" opens>
@@ -615,10 +617,10 @@ function JobRow({ job }: { job: JobSummary }) {
       {(open || running) && (
         <TableRow rowStyle="more">
           <td colSpan={4}>
-            {running && (
+            {(running || waits) && (
               <div className="job-download">
-                <DownloadBar download={download} />
-                <CancelDownload jobId={job.id} titleId={job.title.id} download={download} />
+                {running && <DownloadBar download={download} />}
+                <CancelDownload jobId={job.id} titleId={job.title.id} download={running ? download : undefined} />
               </div>
             )}
             {open && <Refusals job={job} />}

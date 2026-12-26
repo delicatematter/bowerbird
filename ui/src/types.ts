@@ -6583,10 +6583,9 @@ export type TitleListRefusalsOutput = {
 };
 
 export type TitleListReleasesOutput = {
-  /**
-   * The held file as a row of its own, scored as the rest. Null when none is held, or a
-   * listed Release is the held one.
-   */
+  /** With `progress`, the Trackers still asked: `releases` is empty until none is. */
+  asking: IndexerId[];
+  /** What is held of what was asked for, as one row scored as the rest. Null when nothing is. */
   held_file: RankedRelease | null;
   /**
    * To tell the person before a pick replaces it: its Tracker likely counts that a hit and
@@ -7773,11 +7772,21 @@ export type TitleListRefusalsInput = {
 export type TitleListReleasesInput = {
   /** One episode of `season`. */
   episode?: number | null;
+  /**
+   * Ask again after that Nudge: the answers as they stand. Any other ask searches the
+   * Trackers whose search failed once more.
+   */
+  follow?: boolean;
   ids?: ExternalIdsInput;
   /** For one not added. */
   kind?: Kind | null;
   /** For one not added: the Profile it would be added with. */
   profile_id?: ProfileId | null;
+  /**
+   * Answer at once and search on: a `release_list` Nudge tells to ask again while `asking`
+   * names a Tracker.
+   */
+  progress?: boolean;
   /** Required for a show: it is listed one season, or one episode, at a time. */
   season?: number | null;
   /** For one not added. `daily` searches by air date. */
@@ -8071,6 +8080,8 @@ export type Nudge = {
 } | {
   name: "tuner_search";
   title_id: TitleId;
+} | {
+  name: "release_list";
 };
 
 /**
