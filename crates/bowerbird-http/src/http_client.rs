@@ -41,6 +41,9 @@ pub enum HttpError {
     Challenge { host: String },
     #[error(transparent)]
     RateLimited(#[from] RateLimitError),
+    /// The 5xx that paused a [`RateLimitKey::Metadata`]: the source failed this call.
+    #[error(transparent)]
+    Failed(RateLimitError),
     #[error("{host} answered more than {}", Size::from_bytes(*.limit as u64))]
     TooLarge { host: String, limit: usize },
     /// The whole body came and does not decode, such as gzip that is not.
@@ -80,7 +83,8 @@ impl HttpError {
                 RateLimitError::Paused { .. }
                 | RateLimitError::QuotaSpent { .. }
                 | RateLimitError::Unread { .. },
-            ) => None,
+            )
+            | HttpError::Failed(_) => None,
             HttpError::Request {
                 host,
                 through: Some(proxy),
@@ -260,13 +264,15 @@ impl From<HttpError> for OperationError {
             | HttpError::Status { .. }
             | HttpError::Challenge { .. }
             | HttpError::RateLimited(_)
+            | HttpError::Failed(_)
             | HttpError::TooLarge { .. } => ErrorKind::Unavailable,
         };
         let mut operation_error = OperationError::new(kind, error.to_string());
         operation_error.retry_after = match &error {
             HttpError::RateLimited(
                 RateLimitError::Paused { wait, .. } | RateLimitError::QueueTooLong { wait, .. },
-            ) => Some(*wait),
+            )
+            | HttpError::Failed(RateLimitError::Paused { wait, .. }) => Some(*wait),
             HttpError::RateLimited(RateLimitError::QuotaSpent { resets_in, .. }) => {
                 Some(*resets_in)
             }
@@ -614,9 +620,9 @@ impl HttpClient {
         })
     }
 
-    /// [`HttpClient::send`] after `key`'s turn. A 429, a 503 with Retry-After, or for a
-    /// [`RateLimitKey::Metadata`] any 5xx, pauses `key` and comes back as
-    /// [`HttpError::RateLimited`]. An Indexer's 503 with none pauses it and comes back as it
+    /// [`HttpClient::send`] after `key`'s turn. A 429 or a 503 with Retry-After pauses `key` and
+    /// comes back as [`HttpError::RateLimited`]. Any other 5xx for a [`RateLimitKey::Metadata`]
+    /// pauses it too, as [`HttpError::Failed`]. An Indexer's 503 with none pauses it and comes back as it
     /// is, as does a relay's 5xx, which pauses nothing.
     pub async fn send_limited(
         &self,
@@ -699,7 +705,9 @@ impl HttpClient {
             // Whose page a relay's 5xx is decides its pause: `MetadataClient` reads it.
             _ if matches!(key, RateLimitKey::Relay(_)) => return Ok(response),
             (StatusCode::SERVICE_UNAVAILABLE, Some(wait)) => Some(wait),
-            (status, wait) if status.is_server_error() && key.backs_off_on_server_error() => wait,
+            (status, wait) if status.is_server_error() && key.backs_off_on_server_error() => {
+                return Err(HttpError::Failed(self.pause(key, wait).await));
+            }
             // Too busy or down, the site does not say which: left alone as after a 429, but the
             // caller reads the page, as only its Adapter knows what it answers.
             (StatusCode::SERVICE_UNAVAILABLE, None)

@@ -134,8 +134,8 @@ pub struct OperationError {
     /// sooner is refused too. Never shown: the message says it.
     #[serde(skip)]
     pub retry_after: Option<Duration>,
-    /// Set when a metadata relay was not asked, or what came back says nothing of the Title
-    /// asked for: it was busy, or something in front of it answered. Never shown: the
+    /// Set when a Metadata source was not asked, or what came back says nothing of the Title
+    /// asked for: a wait, or an answer from something in front of the relay. Never shown: the
     /// message says it.
     #[serde(skip)]
     pub held_back: bool,
