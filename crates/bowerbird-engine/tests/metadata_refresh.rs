@@ -445,8 +445,9 @@ async fn a_show_whose_source_never_listed_its_episodes_is_refreshed() {
 
     run(&rig, start + 23 * HOUR).await;
     assert_eq!(source.lookups(&empty), 1, "it rests a day");
-    run(&rig, start + DAY).await;
-    run(&rig, start + 2 * DAY).await;
+    // The refresh stamps the wall clock, which can be past `start`.
+    run(&rig, start + DAY + 60).await;
+    run(&rig, start + 2 * DAY + 60).await;
     assert_eq!(source.lookups(&empty), 3, "the answer counts: no backoff");
 }
 
