@@ -4,14 +4,16 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use bowerbird_core::plugin::{ClientState, DownloadClient as _};
-use bowerbird_core::{ErrorKind, OperationError};
+use bowerbird_core::OperationError;
+use bowerbird_core::plugin::{ClientState, DownloadClientKind};
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings, REFUSED_FOR};
+use bowerbird_indexers::REFUSED_FOR;
+use bowerbird_indexers::qbittorrent::QbittorrentSettings;
 use bowerbird_secrets::{Plaintext, Secrets, hashed};
 use bowerbird_settings::config::{ClientTest, Joint, JointCheck, JointSave};
+use serde_json::{Map, Value};
 
-use crate::save_path_overlap::settings_in;
+use crate::download_client::{chosen_in, kind, section};
 
 /// The last sign-in refused, as a hash: qBittorrent bans an address after five wrong passwords,
 /// and each test is a client of its own, which remembers none.
@@ -31,7 +33,7 @@ pub(crate) fn joint_check(http: HttpClient, secrets: Secrets) -> JointCheck {
             let mut joint = Joint::default();
             if save.test_client && !save.refused {
                 let secrets = secrets.with_given(save.secrets);
-                joint.client = Some(test(settings_in(&save.after), http, secrets, &last).await?);
+                joint.client = Some(test(&save.after, http, secrets, &last).await?);
             }
             Ok(joint)
         })
@@ -39,12 +41,12 @@ pub(crate) fn joint_check(http: HttpClient, secrets: Secrets) -> JointCheck {
 }
 
 async fn test(
-    settings: QbittorrentSettings,
+    values: &Map<String, Value>,
     http: HttpClient,
     secrets: Secrets,
     last: &LastRefused,
 ) -> Result<ClientTest, OperationError> {
-    let sign_in = password_sign_in(&settings, &secrets);
+    let sign_in = password_sign_in(values, &secrets);
     if let Some(sign_in) = sign_in.clone() {
         let last = Arc::clone(last);
         let known = bowerbird_core::blocking(move || known(&last, &sign_in)).await?;
@@ -52,9 +54,7 @@ async fn test(
             return Ok(test);
         }
     }
-    let client = Qbittorrent::new(settings, http, secrets)
-        .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
-    let Some(client) = client else {
+    let Some(client) = chosen_in(values, http, secrets)? else {
         return Ok(ClientTest {
             state: ClientState::Off,
             error: None,
@@ -89,9 +89,11 @@ fn known(last: &LastRefused, sign_in: &Plaintext) -> Option<ClientTest> {
         .map(|last| last.test.clone())
 }
 
-/// The address, user name and password as one text; `None` for an API key, which bans nobody.
-fn password_sign_in(settings: &QbittorrentSettings, secrets: &Secrets) -> Option<Plaintext> {
-    if settings.api_key.is_some() {
+/// The address, user name and password as one text; `None` for what bans nobody: an API key, or
+/// Transmission, whose limit is off by default and 100 wrong passwords when on.
+fn password_sign_in(values: &Map<String, Value>, secrets: &Secrets) -> Option<Plaintext> {
+    let settings: QbittorrentSettings = section(values);
+    if kind(values) != DownloadClientKind::Qbittorrent || settings.api_key.is_some() {
         return None;
     }
     let password = (settings.password.as_ref()).and_then(|name| secrets.peek(name));
@@ -107,6 +109,7 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::Ordering;
 
+    use axum::response::IntoResponse as _;
     use serde_json::{Value, json};
 
     use crate::settings_save::{STAND_IN_PASSWORD, stand_in};
@@ -175,6 +178,57 @@ mod tests {
             assert_eq!(state().await, before, "{said}");
         }
         assert_eq!(b.refused.load(Ordering::SeqCst), 1);
+    }
+
+    /// The client typed is the one asked, while the saved one stays the chosen one.
+    #[tokio::test]
+    async fn a_client_test_asks_the_client_picked_and_leaves_the_saved_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = crate::app_offline(dir.path());
+        let (_saved, url) = stand_in().await;
+        call(&app, "settings_save", typed(&url, STAND_IN_PASSWORD)).await;
+        let transmission = axum::Router::new().route(
+            "/transmission/rpc",
+            axum::routing::post(|headers: axum::http::HeaderMap| async move {
+                // admin:right
+                if headers
+                    .get("authorization")
+                    .is_none_or(|sent| sent != "Basic YWRtaW46cmlnaHQ=")
+                {
+                    return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                }
+                let arguments = json!({"rpc-version": 17, "torrents": []});
+                axum::Json(json!({"result": "success", "arguments": arguments})).into_response()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("address");
+        tokio::spawn(async move { axum::serve(listener, transmission).await });
+        for (password, said) in [
+            ("wrong", "refused"),
+            ("right", "ready"),
+            ("wrong", "refused"),
+        ] {
+            let answer = test(
+                &app,
+                json!({
+                    "values": {"downloads.client": "transmission",
+                        "transmission.url": format!("http://{address}"),
+                        "transmission.username": "admin",
+                        "transmission.password": "transmission.password"},
+                    "secrets": {"transmission.password": password},
+                }),
+            )
+            .await;
+            assert_eq!(answer["client"]["state"], said, "{answer}");
+        }
+        let values = call(&app, "settings_get", json!({})).await["values"].clone();
+        assert_eq!(values["downloads"]["client"], "qbittorrent");
+        assert_eq!(values["transmission"]["url"], Value::Null);
+        let client = call(&app, "download_list", json!({})).await["client"].clone();
+        assert_eq!(client, "ready");
     }
 
     /// The running client is signed in at the same address: its session answers for no other password.

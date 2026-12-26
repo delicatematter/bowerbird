@@ -9,8 +9,8 @@ use serde::Serialize;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct SecretUse {
     /// A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
-    /// `tvdb`, `qbittorrent`, `oidc`, `sonarr`, `radarr`). `settings` appears in
-    /// `used_by` alone; no read records it as a last use.
+    /// `tvdb`, `qbittorrent`, `transmission`, `oidc`, `sonarr`, `radarr`). `settings` appears
+    /// in `used_by` alone; no read records it as a last use.
     pub by: String,
     /// The Config item.
     #[serde(skip_serializing_if = "Option::is_none")]

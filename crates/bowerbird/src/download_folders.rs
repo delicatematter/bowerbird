@@ -42,10 +42,11 @@ impl Operation for DownloadFolderList {
         let Some(client) = (self.client)() else {
             return Ok(DownloadFolderListOutput::default());
         };
+        let kind = client.kind();
         let categories = (self.store)
-            .call(|connection| {
+            .call(move |connection| {
                 Ok([ImportSource::Radarr, ImportSource::Sonarr]
-                    .map(|source| bowerbird_compare::import::category(connection, source)))
+                    .map(|source| bowerbird_compare::import::category(connection, source, kind)))
             })
             .await?;
         let [radarr, sonarr] = categories;

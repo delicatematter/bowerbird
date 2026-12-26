@@ -8,6 +8,7 @@ import { FROM_SETUP, SWITCH_PATH } from "../compare";
 import { keptConnection } from "../compare-connection";
 import { useSecretList } from "../fields";
 import { StepHold } from "../form-hold";
+import { Help } from "../help";
 import { countListed, importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
 import { inShadow } from "../nav";
@@ -108,6 +109,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
         >
           Skip
         </button>
+        <Help about="Skip" tip="setup.skip" />
       </>
     );
   };

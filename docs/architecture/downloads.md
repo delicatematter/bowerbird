@@ -103,6 +103,7 @@ A Download missing from the answer is gone. The exception is one just added that
 | **The Release.** The client cannot read it, or holds it outside the category. It vanished. It came out under a quarter of its listed size. It held no video for a Part, or one named for another episode or show. A Processor or Verify refused the file. It was stuck. | The Release is refused and the next is tried. |
 | **The Title or the disk.** A naming, Placer, Guard or Processor error. | The Job ends and nothing is refused. The Part is `missing` again, or keeps its file, and waits for a Feed or an ask. |
 | **The client.** No answer, a refused login, an add it would not take though it read the file, or a Download it stopped on its own error: a full disk, a save path it cannot write, files gone. | The Job waits, the client's Warning says why, and work goes on once the client does. Nothing is refused. |
+| **Another client is chosen.** The Download is still in the one before. | The Job lets go of it and searches again, or fetches a picked Release again. Nothing is refused. |
 
 A Release placed for only some Parts ends the Job, and the rest waits for a Feed or an ask.
 **Over:** refusing on every failure after Fetch.

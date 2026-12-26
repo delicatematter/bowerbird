@@ -25,6 +25,7 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 - [tasks.md](tasks.md): queued changes to Titles, and moves
 - [downloads.md](downloads.md): watching, canceling and seeding a Download
 - [qbittorrent.md](qbittorrent.md): what qBittorrent does that we must allow for
+- [transmission.md](transmission.md): what Transmission does that we must allow for
 - [process.md](process.md): unpacking and checking a video before it is placed
 - [placement.md](placement.md): which Media path a file goes to, and how it gets there
 - [naming.md](naming.md): the folder and file names Bowerbird writes

@@ -64,17 +64,17 @@ The packages hold `bowerbird.asc`, so an update brings a machine the next subkey
 | --- | --- | --- | --- |
 | `latest` | the newest release | each release | always |
 | `v0` | the newest release of a major version | each release of it | always |
-| `v0.8` | the newest release of a minor version | each release of it | always |
-| `v0.8.0` | one release | never | 90 days |
+| `v0.10` | the newest release of a minor version | each release of it | always |
+| `v0.10.0` | one release | never | 90 days |
 | `main` | the newest merge that passed its checks, to try before its release | each merge | always |
 
-- Someone who does not use `latest` should stay on `v0` or `v0.8`.
+- Someone who does not use `latest` should stay on `v0` or `v0.10`.
 
 ### How long an image stays
 
 `prune-images.yml` deletes old images each day, scheduled half an hour after the release. You can also run it by hand: that is a dry run unless you turn `dry_run` off. It logs each one. The numbers are at the top of the workflow.
 
-- **A patch release** goes 90 days after its build, unless `latest`, `v0`, `v0.8` or `main` still names it. Pulling it then fails with `manifest unknown`, by digest too. A container that already has the image keeps running. The GitHub release and its binaries stay.
+- **A patch release** goes 90 days after its build, unless `latest`, `v0`, `v0.10` or `main` still names it. Pulling it then fails with `manifest unknown`, by digest too. A container that already has the image keeps running. The GitHub release and its binaries stay.
 - **An image `main` has left**, never released, goes 2 days after its build. A deploy that pins `main` by digest has that long to move on.
 - **`bowerbird-ci` and `bowerbird-relay`**, both private, keep their 10 newest tagged images, the pinned CI image and the relay's `main`.
 
@@ -97,7 +97,7 @@ It fails if the image was not built here. For a release's binary, unpack the arc
 GitHub also signs which files a release has. For a file you downloaded:
 
 ```sh
-gh release verify-asset v0.8.0 bowerbird-linux-amd64.deb -R delicatematter/bowerbird
+gh release verify-asset v0.10.0 bowerbird-linux-amd64.deb -R delicatematter/bowerbird
 ```
 
 What the image contains is signed too, as a CycloneDX list:

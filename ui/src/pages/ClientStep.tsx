@@ -3,20 +3,17 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import type { Asked } from "../button";
 import { Loading, announceChange, useLoad } from "../common";
-import { DraftProvider, useDraft } from "../fields";
+import { DraftProvider, useDraft, useLeaveGuard } from "../fields";
 import { Refusals } from "../form";
+import { CLIENT_KEY, CLIENT_NAMES, pickedOnly, signInKeys } from "../download-client";
 import { clientFilled } from "../import-offers";
 import { enterStays } from "../modal";
 import { isConnected } from "../onboarding";
 import { StepButtons, useStepNext } from "../step-buttons";
 import type { DownloadListOutput } from "../types";
-import { DOWNLOAD_CLIENT_NAME } from "../words";
-import { ClientConnect, type useClientState } from "./Downloads";
+import { ClientConnect, useChosenClient, type useClientState } from "./Downloads";
 import { importRunChanged, loadImport } from "./ImportStep";
 import { SettingValues, useSettings } from "./SettingsBlocks";
-
-const URL_KEY = "qbittorrent.url";
-const SIGN_IN = [URL_KEY, "qbittorrent.username", "qbittorrent.password", "qbittorrent.api_key"];
 
 type Props = { shown: ReturnType<typeof useClientState>; onNext: () => void; skip: ReactNode };
 
@@ -33,7 +30,7 @@ export function ClientStep(props: Props) {
     );
   const offers = imported.status === "ready" ? imported.value.offers : undefined;
   return (
-    <DraftProvider inHead onSaved={() => undefined} suggested={settings.status === "ready" ? clientFilled(offers, settings.value.values) : undefined}>
+    <DraftProvider inHead onSaved={() => undefined} suggested={settings.status === "ready" ? clientFilled(offers, settings.value.values) : undefined} only={pickedOnly(settings.status === "ready" ? settings.value.values : undefined)}>
       <Client {...props} />
     </DraftProvider>
   );
@@ -42,8 +39,12 @@ export function ClientStep(props: Props) {
 function Client({ shown, onNext, skip }: Props) {
   const next = useStepNext(onNext);
   const draft = useDraft();
+  const client = useChosenClient();
   const [answer, setAnswer] = useState<Asked>();
   const form = useRef<HTMLFormElement>(null);
+  // Also with nothing typed: a check beside what the import filled in reads as kept.
+  const guard = useLeaveGuard(!!answer?.ok && draft.changes > 0);
+  const url = `${client}.url`;
   useEffect(() => form.current?.querySelector("input")?.focus(), []);
   const apply = async () => {
     if (draft.changes > 0 && !(await draft.save(true))) return false;
@@ -53,13 +54,15 @@ function Client({ shown, onNext, skip }: Props) {
   };
   return (
     <>
+      {guard}
       <form noValidate onKeyDown={enterStays} onSubmit={(event) => event.preventDefault()} ref={form}>
-        <SettingValues page="downloads" title={DOWNLOAD_CLIENT_NAME} only={SIGN_IN} needs={[URL_KEY]} />
+        <SettingValues page="downloads" only={[CLIENT_KEY]} />
+        <SettingValues page="downloads" title={CLIENT_NAMES[client]} only={signInKeys(client)} needs={[url]} />
         <ClientConnect shown={shown} onMark={setAnswer} />
         {/* A client that does not answer says so above already. */}
         {!(shown?.error && draft.failed?.kind === "unavailable") && <Refusals />}
       </form>
-      <StepButtons next={next} now={{ given: isConnected({ answer }) }} onNext={() => next.press(apply)} skip={skip} />
+      <StepButtons next={next} now={{ given: isConnected({ answer }) }} onNext={() => next.press(apply)} note={draft.changes > 0 && <span className="changed-count">{draft.changes} changed</span>} skip={skip} />
     </>
   );
 }

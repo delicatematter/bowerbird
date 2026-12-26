@@ -17,8 +17,8 @@ use std::time::Duration;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, ClientState, DownloadFigures, DownloadFile, DownloadState, PartMetadata,
-    ReleaseDates, TitleMetadata, TorrentFile,
+    ClientDownloadId, ClientState, DownloadClientKind, DownloadFigures, DownloadFile,
+    DownloadState, PartMetadata, ReleaseDates, TitleMetadata, TorrentFile,
 };
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, InfoHash, Kind, OperationError, Part,
@@ -477,6 +477,69 @@ async fn a_release_not_added_vanished_or_far_too_small_is_refused_and_the_next_t
             offered.assert_next_tried(&case, cause, reason).await;
             if matches!(fault, Fault::NeverListed | Fault::ListedLateThenGone) {
                 tokio::time::resume();
+            }
+        }
+    }
+}
+
+/// Another client chosen: a Download left in the old one, running or complete, refuses
+/// nothing, and the new one gets the same Release. A picked one stays picked.
+#[tokio::test]
+async fn a_download_left_in_the_client_chosen_before_goes_to_the_new_one() {
+    for of in BOTH {
+        for complete in [false, true] {
+            for picked in [false, true] {
+                let case = format!("{of:?}, complete: {complete}, picked: {picked}");
+                let mut offered = offered(of, World::new(), None).await;
+                offered.round().await;
+                let first = offered.names[0];
+                if picked {
+                    let sql = "UPDATE job SET body = json_set(body, '$.picked', json('true'))";
+                    offered
+                        .store
+                        .call(|c| Ok(c.execute(sql, [])?))
+                        .await
+                        .unwrap();
+                }
+                if complete {
+                    offered.complete(1, 4 * GB);
+                }
+                offered.client.forget(&id(1));
+                offered.client.become_kind(DownloadClientKind::Transmission);
+                for _ in 0..3 {
+                    offered.round().await;
+                }
+                assert_eq!(offered.refused(), [], "{case}");
+                assert_eq!(offered.taken(), [first, first], "{case}");
+                assert_eq!(offered.client.removed(), [], "{case}");
+                let state = offered.part_state().await;
+                assert_eq!(state, PartState::Downloading, "{case}");
+                let mark: bool = offered
+                    .store
+                    .call(|c| {
+                        Ok(c.query_row(
+                            "SELECT json_extract(body, '$.picked') FROM job",
+                            [],
+                            |row| row.get(0),
+                        )?)
+                    })
+                    .await
+                    .unwrap();
+                assert_eq!(mark, picked, "{case}");
+
+                // Gone from the client it is in now: refused as before.
+                offered.client.forget(&id(2));
+                offered.round().await;
+                let refused = offered.refused();
+                assert_eq!(
+                    refused,
+                    [(
+                        first.to_owned(),
+                        RefusalCause::Vanished,
+                        VANISHED.to_owned()
+                    )],
+                    "{case}"
+                );
             }
         }
     }

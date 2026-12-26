@@ -39,7 +39,7 @@ mkdir state secrets cache key
 sudo chown -R 1000:1000 state secrets cache key
 ```
 
-Bowerbird needs every library folder and every download folder, where qBittorrent saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so one mount of `/mnt` gives it all three and lets it hardlink. From one mount to another it copies each file. qBittorrent must see its download folder at the same path. In setup, each media path names its download folder.
+Bowerbird needs every library folder and every download folder, where qBittorrent or Transmission saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so one mount of `/mnt` gives it all three and lets it hardlink. From one mount to another it copies each file. The client must see its download folder at the same path. In setup, each media path names its download folder.
 
 #### Docker Compose
 
@@ -96,7 +96,7 @@ docker run -d --name bowerbird --restart unless-stopped \
 
 To update, run `docker pull ghcr.io/delicatematter/bowerbird:latest`, `docker stop bowerbird` and `docker rm bowerbird`, then the command above again.
 
-There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.8`. A single release, like `v0.8.0`, is kept for 90 days only.
+There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.10`. A single release, like `v0.10.0`, is kept for 90 days only.
 
 </details>
 
@@ -164,7 +164,7 @@ To update, run it again without `useradd`, then `sudo systemctl daemon-reload` a
 
 #### Name your folders and start it
 
-Bowerbird needs every library folder and every download folder, where qBittorrent saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so the line `BindPaths=/mnt` gives it all three and lets it hardlink. From one `BindPaths` line to another it copies each file. It can change only the folders named there and its own. In setup, each media path names its download folder.
+Bowerbird needs every library folder and every download folder, where qBittorrent or Transmission saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so the line `BindPaths=/mnt` gives it all three and lets it hardlink. From one `BindPaths` line to another it copies each file. It can change only the folders named there and its own. In setup, each media path names its download folder.
 
 Run `sudo systemctl edit bowerbird` and add this. Change `1000` to the ids of the user that owns your media, which `id` prints.
 
@@ -214,7 +214,7 @@ There is no macOS version. Run Bowerbird in Docker: follow the Docker steps in T
 
 </details>
 
-qBittorrent must already run beside Bowerbird. Bowerbird must be able to write every folder you give it: its own four, each media path and each download folder. The simplest is one user that owns your media and runs qBittorrent too.
+qBittorrent or Transmission (4.0 or later) must already run beside Bowerbird. Bowerbird must be able to write every folder you give it: its own four, each media path and each download folder. The simplest is one user that owns your media and runs the client too.
 
 Then open `http://<machine>:7979`, create your account and walk through setup.
 
@@ -224,8 +224,8 @@ Then open `http://<machine>:7979`, create your account and walk through setup.
 - Bowerbird then starts in Shadow: it picks releases but acts on none of them. The Compare page shows where its picks differ from theirs.
 - When you are ready, press Switch to Active on the Compare page and stop Radarr and Sonarr.
 - Without them, press Skip there. Bowerbird is Active from then on.
-- A file takes its space once when Bowerbird can hardlink it: your media and qBittorrent's folder are on one filesystem, in one mount. Where it cannot, Bowerbird asks the filesystem to share the space, which ZFS, Btrfs and XFS can do within one pool or filesystem. Else it copies the file, and the file takes its space twice.
-- To let Bowerbird hardlink, run qBittorrent as the same user as Bowerbird, or in the same group with umask 002. Change the files it already has too, with `chown` or `chmod -R g+w`.
+- A file takes its space once when Bowerbird can hardlink it: your media and the client's folder are on one filesystem, in one mount. Where it cannot, Bowerbird asks the filesystem to share the space, which ZFS, Btrfs and XFS can do within one pool or filesystem. Else it copies the file, and the file takes its space twice.
+- To let Bowerbird hardlink, run the client as the same user as Bowerbird, or in the same group with umask 002. Change the files it already has too, with `chown` or `chmod -R g+w`.
 
 ### Adding trackers
 

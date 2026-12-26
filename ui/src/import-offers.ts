@@ -1,5 +1,6 @@
 // What setup's Download client and Trackers steps offer from Radarr and Sonarr. Kept apart from the page so node --test can import it.
 import { SOURCES } from "./compare-connection.ts";
+import { CLIENT_KEY, clientIn } from "./download-client.ts";
 import { PROWLARR, PROWLARR_KEYS, prowlarrUrl } from "./prowlarr.ts";
 import { newTracker } from "./tracker-add.ts";
 import { at } from "./tree.ts";
@@ -14,9 +15,10 @@ export const sourcesWords = (from: ImportSource[]) => from.map(nameOf).join(" an
 
 /** The download client's settings to fill in; none once one is saved. */
 export function clientFilled(offers: ImportOffers | null | undefined, settings: unknown): Record<string, unknown> | undefined {
-  const client = offers?.qbittorrent;
-  if (!client || at(settings, "qbittorrent.url")) return undefined;
-  return { "qbittorrent.url": client.url, ...(client.username && { "qbittorrent.username": client.username }) };
+  const client = offers?.client;
+  if (!client || at(settings, `${clientIn(settings)}.url`)) return undefined;
+  const { kind, url, username } = client;
+  return { ...(kind !== clientIn(settings) && { [CLIENT_KEY]: kind }), [`${kind}.url`]: url, ...(username && { [`${kind}.username`]: username }) };
 }
 
 /** A row to add or remove: a Prowlarr, or with `tracker` one site. */

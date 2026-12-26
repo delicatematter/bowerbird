@@ -290,10 +290,10 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Revisit if:** people keep Libraries of links to other disks on purpose.
 
 ### A Download's files are deleted only when provably outside the Library
-**Chose:** `Delete` only when every Media path and every file resolves here, and no file's resolved folders are a Media path's folder by device and inode. Anything else keeps the files. A file hardlinked into the Library is deleted all the same.
+**Chose:** `Delete` only when every Media path and every file resolves here, and no file's resolved folders are a Media path's folder by device and inode. Anything else keeps the files. A file hardlinked into the Library is deleted all the same. An unfinished file counts under the name the client gives it, `.part` or `.!qB` added. A file not there is passed over when another of the Download's is: the client has not begun it.
 **Over:** comparing resolved paths as text and passing over what does not resolve.
 **Because:** an unmapped save path, an unmounted Media path or a bind mount made the old check say "not in the Library" about Library files. A kept Download costs disk that a person clears; a hardlink's other link keeps the data.
-**Revisit if:** kept files pile up from Downloads whose files the client lists before writing them. Or someone mounts a subfolder of a Media path a second time as the downloads folder: its files share no folder inode with the Media path, so this check misses it, as `OwnFolders` does.
+**Revisit if:** a client names unfinished files another way. Or someone mounts a subfolder of a Media path a second time as the downloads folder: its files share no folder inode with the Media path, so this check misses it, as `OwnFolders` does.
 
 ### Which overlaps are refused
 **Chose:**

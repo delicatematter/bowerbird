@@ -76,6 +76,11 @@
   },
   {
     "file": "scripts/tooltips.json",
+    "text": "Transmission tells Bowerbird where each download was saved. If Transmission runs in its own container, that folder can have another path there than in Bowerbird, and Bowerbird then cannot find the files. Each entry says: this path in Transmission is this path in Bowerbird. Leave it empty when both see the same paths.",
+    "reason": "A path mapping hint must say what it does and why it is needed."
+  },
+  {
+    "file": "scripts/tooltips.json",
     "text": "Bowerbird tells Jellyfin which folders changed, by Bowerbird's paths. If Jellyfin runs in its own container, it can know those folders by other paths. Each entry says: this path in Bowerbird is this path in Jellyfin. Leave it empty when both see the same paths.",
     "reason": "A path mapping hint must say what it does and why it is needed."
   },

@@ -27,6 +27,7 @@ compare:
     api_key: compare.sonarr.api_key
     url: http://127.0.0.1:1/
 downloads:
+  client: transmission
   least_daily_progress: 3%
   replace_not_started_after: 2d
   replace_stalled_after: 5d
@@ -111,6 +112,14 @@ tmdb:
     at_once: 10
     calls: 60/m
     daily: 1000/d
+transmission:
+  category: films
+  password: transmission.password
+  path_mappings:
+  - client: /downloads
+    local: /data
+  url: http://127.0.0.1:1/
+  username: operator
 tvdb:
   api_key: tvdb.api_key
   pin: tvdb.pin

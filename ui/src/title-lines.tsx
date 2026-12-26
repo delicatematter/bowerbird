@@ -22,6 +22,7 @@ import { movingPlaces } from "./title-places";
 import { WhyTags } from "./title-tags-why";
 import { useNames } from "./tracker-names";
 import { pickOff, searchOff } from "./want-actions";
+import { useClientName } from "./settings";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
 import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, DOWNLOAD_LINE, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
@@ -191,7 +192,7 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
 function FilmDownload({ download, name }: { download: DownloadProgress; name?: string | null }) {
   const now = useNow();
   const live = liveDownload(download);
-  const says = clientSays(live);
+  const says = clientSays(live, useClientName());
   return (
     <div className="release-download">
       {name && <ReleaseName name={name} />}

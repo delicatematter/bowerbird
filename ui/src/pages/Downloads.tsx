@@ -8,14 +8,17 @@ import { saveInput } from "../draft";
 import { useDraft } from "../fields";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
+import { at } from "../tree";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { type Asked } from "../button";
 import { ConnectButton } from "../connect-button";
 import { testClient } from "../settings-save";
 import { TableRow } from "../table-row";
-import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_SET_UP, CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, REMOVED_LABEL, downloadState, nameAndYear, NO_CLIENT, pillClass, shownError } from "../words";
+import { CLIENT_NAMES, clientIn, isClientKey } from "../download-client";
+import { useClientName, useSettings } from "../settings";
+import type { DownloadClientKind, DownloadListOutput, DownloadSummary } from "../types";
+import { CLIENT_SET_UP, CLIENT_STATE_WORDS, REMOVED_LABEL, downloadState, nameAndYear, NO_CLIENT, pillClass, shownError } from "../words";
 
 const PAGE = 100;
 
@@ -32,11 +35,11 @@ function useDownloads() {
 export const DOWNLOADS_PATH = "/downloads";
 const CLIENT_SETTINGS = "/settings/downloads";
 
-/** The client's name, a link to its settings; one that does not work has its state beside it, the reason behind a mark. */
+/** The client's name, its state where it does not work, the reason behind a mark, and a link to its settings. */
 function ClientPill({ client: { client, error } }: { client: Pick<DownloadListOutput, "client" | "error"> }) {
   return (
     <span className="client-state">
-      <Link to={CLIENT_SETTINGS}>{DOWNLOAD_CLIENT_NAME}</Link>
+      {useClientName()}
       {client !== "ready" && client !== "off" && (
         <>
           {" "}
@@ -44,6 +47,7 @@ function ClientPill({ client: { client, error } }: { client: Pick<DownloadListOu
           <Help text={shownError(error)} about={CLIENT_STATE_WORDS[client]} />
         </>
       )}
+      {client !== "off" && <Link to={CLIENT_SETTINGS}>Settings</Link>}
     </span>
   );
 }
@@ -53,12 +57,20 @@ export function useClientState(): Pick<DownloadListOutput, "client" | "error"> |
   return useDownloads().last;
 }
 
-const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qbittorrent.");
+/** The client picked on this page, saved or not. Needs a DraftProvider. */
+export function useChosenClient(): DownloadClientKind {
+  const settings = useSettings();
+  return clientIn(settings.status === "ready" ? settings.value.values : undefined, useDraft().settings);
+}
 
 /** Under the client's fields: asks the client with what is typed, and saves nothing. Needs a DraftProvider. */
 export function ClientConnect({ shown, onMark }: { shown: ReturnType<typeof useClientState>; onMark?: (mark: Asked | undefined) => void }) {
   const draft = useDraft();
   const { settings, secrets } = draft;
+  const chosen = useChosenClient();
+  const saved = useSettings();
+  const urlKey = `${chosen}.url`;
+  const url = urlKey in settings ? settings[urlKey] : saved.status === "ready" && at(saved.value.values, urlKey);
   // Any Secret: the password and the API key are the only ones on either page, and a custom name is keyed by that name.
   const edited = Object.keys(settings).some(isClientKey) || Object.keys(secrets).length > 0;
   const connect = async () => {
@@ -74,7 +86,7 @@ export function ClientConnect({ shown, onMark }: { shown: ReturnType<typeof useC
   };
   return (
     <div className="actions">
-      <ConnectButton name={DOWNLOAD_CLIENT_NAME} typed={edited ? [settings, secrets] : undefined} saving={draft.saving} form disabled={draft.saving || !shown || (shown.client === "off" && !edited)} known={edited || !shown ? undefined : clientAsked(shown)} connect={connect} onMark={onMark} />
+      <ConnectButton name={CLIENT_NAMES[chosen]} typed={edited ? [settings, secrets] : undefined} saving={draft.saving} form disabled={draft.saving || !shown || !url} known={edited || !shown ? undefined : clientAsked(shown)} connect={connect} onMark={onMark} />
     </div>
   );
 }
@@ -98,7 +110,7 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
   useNow();
   if (!list.items || !list.last) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
   const { client, total } = list.last;
-  // The head says the state of a client that is set and links to it; the list says only that it is empty.
+  // The head says the state of a client that is set and links to its settings; the list says only that it is empty.
   if (client === "off") {
     return (
       <Empty title={NO_CLIENT}>

@@ -1,6 +1,6 @@
 # qBittorrent
 
-This doc records how Bowerbird works with qBittorrent, the download client, and what qBittorrent really answers. Read it before you change how a torrent is added, polled or removed, or when a client problem becomes a Warning. qBittorrent's answers differ by version and often say less than they seem to. A wrong guess here loses a Download, refuses good Releases, or deletes files another program owns.
+This doc records how Bowerbird works with qBittorrent, one of its two download clients, and what qBittorrent really answers. Read it before you change how a torrent is added, polled or removed, or when a client problem becomes a Warning. qBittorrent's answers differ by version and often say less than they seem to. A wrong guess here loses a Download, refuses good Releases, or deletes files another program owns.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/qbittorrent-add-dark.svg">
@@ -129,11 +129,11 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 
 ## Settings
 
-### One qBittorrent, in a settings section
-**Chose:** one client, from the `qbittorrent` settings section.
+### One client at a time, each program in a settings section
+**Chose:** `downloads.client` names the program. `qbittorrent` and [`transmission`](transmission.md) are a settings section each, and only the chosen one's is used. Every other part of Bowerbird sees a `DownloadClient` and never asks which.
 **Over:** a Config kind for Download clients.
-**Because:** the engine needs only one client. A Config kind would need the engine to pick among several.
-**Revisit if:** a second Download client, or a second qBittorrent, is wanted.
+**Because:** the engine needs only one client. A Config kind would need the engine to pick among several. A section each keeps every saved key as it was, and the other client's address and Secret are still there when a person goes back.
+**Revisit if:** two clients at once are wanted.
 
 ### A Media path names its own download folder
 **Chose:** a `download_folder` on the Media path, as Bowerbird sees it. The path mappings turn it into the torrent's save path when it is added. A folder none gives qBittorrent holds the Download back, and refuses no Release. The Media path is chosen before the add as it is at placement, by [`media_path_choice::choose`](../../crates/bowerbird-library/src/media_path_choice.rs). It is required: qBittorrent's own default folder can change or lie inside the Library without a save here. Without one, as an older build may have saved it, a Download waits as it does for a folder with no mapping. Setup fills it in from the folder of Radarr's or Sonarr's category, read once over the connection.

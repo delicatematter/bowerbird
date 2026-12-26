@@ -6,6 +6,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv6Addr;
 
+use bowerbird_core::plugin::DownloadClientKind;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::url_field;
 use reqwest::Url;
@@ -66,7 +67,17 @@ impl Listed {
         text.contains(|c| c != '*').then_some(text)
     }
 
+    /// `None` for a program Bowerbird has no client for.
     fn client(&self) -> Option<Client> {
+        let (kind, folders): (_, &[&str]) = match self.implementation.as_deref()? {
+            "QBittorrent" => (DownloadClientKind::Qbittorrent, &[]),
+            // It has no categories: a folder, or else the name of one in its default folder.
+            "Transmission" => (
+                DownloadClientKind::Transmission,
+                &["movieDirectory", "tvDirectory"],
+            ),
+            _ => return None,
+        };
         let tls = self.value("useSsl").and_then(Value::as_bool) == Some(true);
         let scheme = if tls { "https" } else { "http" };
         let host = self.text("host")?;
@@ -77,10 +88,11 @@ impl Listed {
         let port = self.value("port")?.as_u64()?;
         let base = self.text("urlBase").unwrap_or_default().trim_matches('/');
         Some(Client {
+            kind,
             url: address(&format!("{scheme}://{host}:{port}/{base}"))?,
             username: self.text("username").map(str::to_owned),
-            category: ["movieCategory", "tvCategory"]
-                .into_iter()
+            category: (folders.iter())
+                .chain(&["movieCategory", "tvCategory"])
                 .find_map(|field| self.text(field))
                 .map(str::to_owned),
         })
@@ -115,20 +127,24 @@ fn address(text: &str) -> Option<String> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Client {
+    /// Each kept before there was a second was a qBittorrent.
+    #[serde(default)]
+    kind: DownloadClientKind,
     url: String,
     username: Option<String>,
-    /// The category its downloads go in. Never Bowerbird's own.
+    /// The category its downloads go in, or their folder at a client without categories. Never
+    /// Bowerbird's own.
     #[serde(default)]
     category: Option<String>,
 }
 
-/// The category `source` files its downloads under, where it has one.
+/// The category `source` files its downloads under in `kind`, where it has one.
 pub fn category(
     connection: &Connection,
     source: ImportSource,
+    kind: DownloadClientKind,
 ) -> Result<Option<String>, StoreError> {
-    let client = Offered::kept(connection, source)?.client;
-    Ok(client.and_then(|client| client.category))
+    Ok(Offered::kept(connection, source)?.category(kind))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,17 +172,21 @@ pub(crate) struct Offered {
 }
 
 impl Offered {
-    /// The first qBittorrent, and each Torznab indexer. What is switched off there is left out.
+    /// The first client Bowerbird can use, and each Torznab indexer. What is switched off there is left out.
     pub fn of(clients: &[Listed], indexers: &[Listed]) -> Self {
-        let mut clients: Vec<&Listed> = (clients.iter())
-            .filter(|one| one.is("QBittorrent") && one.on())
-            .collect();
+        let mut clients: Vec<&Listed> = clients.iter().filter(|one| one.on()).collect();
         clients.sort_by_key(|one| one.priority);
         let indexers = indexers.iter().filter(|one| one.is("Torznab") && one.on());
         Self {
             client: clients.into_iter().find_map(Listed::client),
             trackers: indexers.filter_map(Listed::tracker).collect(),
         }
+    }
+
+    /// Another client's category says nothing of a folder in `kind`.
+    fn category(self, kind: DownloadClientKind) -> Option<String> {
+        let client = self.client.filter(|client| client.kind == kind)?;
+        client.category
     }
 
     pub fn keep(&self, connection: &Connection, source: ImportSource) -> Result<(), StoreError> {
@@ -192,7 +212,7 @@ impl Offered {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ImportOffers {
     /// Radarr's where the two differ.
-    pub qbittorrent: Option<ClientOffer>,
+    pub client: Option<ClientOffer>,
     /// The Prowlarr their indexers come through: once it is connected, each is a Tracker.
     pub prowlarr: Option<ProwlarrOffer>,
     /// Their other Torznab indexers.
@@ -201,7 +221,9 @@ pub struct ImportOffers {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ClientOffer {
-    /// For `qbittorrent.url`, as the source reaches it.
+    /// For `downloads.client`.
+    pub kind: DownloadClientKind,
+    /// For that client's `url`, as the source reaches it.
     pub url: String,
     pub username: Option<String>,
     pub from: BTreeSet<ImportSource>,
@@ -243,12 +265,15 @@ impl ImportOffers {
             using.map(|(source, _)| *source).collect::<BTreeSet<_>>()
         };
         let client = both.iter().find_map(|(_, offered)| offered.client.as_ref());
-        let qbittorrent = client.map(|client| ClientOffer {
+        let client = client.map(|client| ClientOffer {
+            kind: client.kind,
             url: client.url.clone(),
             username: client.username.clone(),
             from: from(&|offered| {
-                (offered.client.as_ref())
-                    .is_some_and(|one| (&one.url, &one.username) == (&client.url, &client.username))
+                (offered.client.as_ref()).is_some_and(|one| {
+                    (one.kind, &one.url, &one.username)
+                        == (client.kind, &client.url, &client.username)
+                })
             }),
         });
         let urls = prowlarrs(both.iter().flat_map(|(_, offered)| &offered.trackers));
@@ -278,7 +303,7 @@ impl ImportOffers {
             }
         }
         Self {
-            qbittorrent,
+            client,
             prowlarr,
             trackers,
         }
@@ -399,8 +424,32 @@ mod tests {
         assert_eq!(category(&radarr()).as_deref(), Some("radarr"));
         assert_eq!(category(&sonarr(json!("tv"))).as_deref(), Some("tv"));
         assert_eq!(category(&sonarr(json!(""))), None, "none set");
-        let offer = ImportOffers::of(&radarr(), &sonarr(json!("tv"))).qbittorrent;
+        let offer = ImportOffers::of(&radarr(), &sonarr(json!("tv"))).client;
         assert_eq!(offer.unwrap().from, [Radarr, Sonarr].into());
+    }
+
+    /// Transmission files by folder: the one named whole goes before the category's name.
+    #[test]
+    fn a_transmission_is_offered_with_the_folder_its_downloads_go_to() {
+        let plain = with(client("t", MASK), "implementation", json!("Transmission"));
+        let plain = with_field(plain, "urlBase", json!("/transmission/"));
+        let folder = with_field(plain.clone(), "movieDirectory", json!("/downloads/films"));
+        for (entry, category) in [(plain, "radarr"), (folder, "/downloads/films")] {
+            let offered = uses(json!([entry]), json!([]));
+            assert_eq!(
+                offered.clone().category(DownloadClientKind::Qbittorrent),
+                None
+            );
+            let found = offered.client.unwrap();
+            assert_eq!(found.kind, DownloadClientKind::Transmission);
+            assert_eq!(found.url, "http://t:8080/transmission");
+            assert_eq!(found.category.as_deref(), Some(category));
+        }
+        // One kept before there was a second kind.
+        let kept: Client =
+            serde_json::from_value(json!({"url": "http://q", "username": null, "category": null}))
+                .unwrap();
+        assert_eq!(kept.kind, DownloadClientKind::Qbittorrent);
     }
 
     #[test]
@@ -419,11 +468,12 @@ mod tests {
             ("none", none(), none(), None),
         ] {
             let expected = expected.map(|(host, from)| ClientOffer {
+                kind: DownloadClientKind::Qbittorrent,
                 url: format!("http://{host}:8080"),
                 username: Some("someone".to_owned()),
                 from: from.into_iter().collect(),
             });
-            let found = ImportOffers::of(&radarr, &sonarr).qbittorrent;
+            let found = ImportOffers::of(&radarr, &sonarr).client;
             assert_eq!(found, expected, "{name}");
         }
     }

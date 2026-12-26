@@ -6,6 +6,9 @@ mod adapter_check;
 mod adapter_contract;
 mod adapter_fixture;
 mod capabilities;
+mod client_download_id;
+mod client_now;
+mod client_paths;
 mod days_sign_ins;
 mod gauges;
 mod host_functions;
@@ -26,6 +29,7 @@ mod sign_in_hold;
 mod site_request;
 mod stored_rate_limits;
 mod tracker;
+pub mod transmission;
 mod variable;
 
 pub use adapter::{
@@ -46,6 +50,8 @@ pub use adapter_fixture::{
     AdapterFixtureRemove, AdapterFixtureRemoved, FixtureExpect, FixtureName, FixtureSource,
     delete_fixtures, place_fixtures, place_fixtures_with,
 };
+pub use client_now::{REFUSED_FOR, following};
+pub use client_paths::{NOT_MAPPED, PathMapping, theirs};
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
 pub use indexers::{Indexers, TrackersOnDisk};

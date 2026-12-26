@@ -1,10 +1,10 @@
-use std::path::{Path, PathBuf};
-
-use bowerbird_core::{ValidationError, path_mapping, url_field};
+use bowerbird_core::{ValidationError, url_field};
 use bowerbird_secrets::SecretName;
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+use crate::client_paths::PathMapping;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -90,13 +90,6 @@ impl QbittorrentSettings {
             .as_deref()
             .filter(|name| !name.trim().is_empty())
     }
-
-    /// `folder`, as Bowerbird sees it, as qBittorrent does; `None` when no path of qBittorrent's
-    /// is that folder here, and when relative.
-    pub fn theirs(&self, folder: &Path) -> Option<PathBuf> {
-        folder.is_absolute().then_some(())?;
-        unmap_path(&self.path_mappings, folder)
-    }
 }
 
 // No `resolve_paths`: these are qBittorrent's paths, not under Bowerbird's state folder.
@@ -109,34 +102,6 @@ impl SettingsSection for QbittorrentSettings {
             .into_iter()
             .collect()
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["client", "local"]))]
-pub struct PathMapping {
-    /// A path as qBittorrent shows it, like `/downloads`.
-    #[schemars(example = "/downloads")]
-    pub client: PathBuf,
-    /// That path as Bowerbird sees it, like `/data/torrents`.
-    #[schemars(example = "/data/downloads")]
-    pub local: PathBuf,
-}
-
-/// Unchanged when no mapping matches; the first match wins.
-pub(crate) fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
-    mappings
-        .iter()
-        .find_map(|mapping| path_mapping::map_prefix(&mapping.client, &mapping.local, path))
-        .unwrap_or_else(|| path.to_owned())
-}
-
-/// The path of qBittorrent's that [`map_path`] turns into `local`; `None` when none does.
-fn unmap_path(mappings: &[PathMapping], local: &Path) -> Option<PathBuf> {
-    (mappings.iter())
-        .filter_map(|mapping| path_mapping::map_prefix(&mapping.local, &mapping.client, local))
-        .chain([local.to_owned()])
-        .find(|path| map_path(mappings, path) == local)
 }
 
 #[cfg(test)]
@@ -163,55 +128,5 @@ mod tests {
                 "path_mappings"
             ]
         );
-    }
-
-    #[test]
-    fn maps_by_whole_components_and_first_match_wins() {
-        let mappings = [
-            PathMapping {
-                client: "/downloads/films".into(),
-                local: "/media/films".into(),
-            },
-            PathMapping {
-                client: "/downloads".into(),
-                local: "/data/torrents".into(),
-            },
-        ];
-        let map = |p: &str| map_path(&mappings, Path::new(p));
-        assert_eq!(
-            map("/downloads/films/a.mkv"),
-            Path::new("/media/films/a.mkv")
-        );
-        assert_eq!(
-            map("/downloads/b/b.mkv"),
-            Path::new("/data/torrents/b/b.mkv")
-        );
-        assert_eq!(map("/downloadsX/c.mkv"), Path::new("/downloadsX/c.mkv"));
-    }
-
-    /// Only a path that reads back as the same folder here.
-    #[test]
-    fn a_folder_here_goes_to_qbittorrent_only_as_a_path_that_reads_back() {
-        let mapping = |client: &str, local: &str| PathMapping {
-            client: client.into(),
-            local: local.into(),
-        };
-        let settings = QbittorrentSettings {
-            path_mappings: vec![
-                mapping("/downloads/films", "/media/films"),
-                mapping("/downloads", "/data/torrents"),
-            ],
-            ..QbittorrentSettings::default()
-        };
-        for (here, theirs) in [
-            ("/data/torrents/tv", Some("/downloads/tv")),
-            ("/media/films", Some("/downloads/films")),
-            ("/other", Some("/other")),
-            ("/downloads/tv", None),
-            ("films", None),
-        ] {
-            let found = settings.theirs(Path::new(here));
-            assert_eq!(found.as_deref(), theirs.map(Path::new), "{here}");
-        }
     }
 }

@@ -60,7 +60,7 @@ pub struct MediaPath {
     /// Starts with `/`.
     #[schemars(example = MediaPath::EXAMPLE)]
     pub path: PathBuf,
-    /// Where qBittorrent saves this Media path's downloads.
+    /// Where the download client saves this Media path's downloads.
     ///
     /// Required. As Bowerbird sees it. On the same filesystem as `path`, a placed file can share
     /// its space with the download.

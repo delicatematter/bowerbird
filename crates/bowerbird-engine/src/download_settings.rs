@@ -1,3 +1,4 @@
+use bowerbird_core::plugin::DownloadClientKind;
 use bowerbird_core::{Percent, Span, ValidationError};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
@@ -8,8 +9,12 @@ use crate::stall::Limits;
 /// Bowerbird only ever removes a Download it added, in its own client category.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["stuck_after", "least_daily_progress"]))]
+#[schemars(extend("x-order" = ["client", "stuck_after", "least_daily_progress"]))]
 pub struct DownloadSettings {
+    /// The program that does the downloads.
+    ///
+    /// Bowerbird uses one at a time.
+    pub client: DownloadClientKind,
     /// How long a download may be stuck before it is canceled.
     pub stuck_after: Span,
     /// A download gaining less of its size a day is stuck.
@@ -20,6 +25,7 @@ pub struct DownloadSettings {
 impl Default for DownloadSettings {
     fn default() -> Self {
         Self {
+            client: DownloadClientKind::default(),
             stuck_after: Span::days(7),
             least_daily_progress: Percent::whole(1),
         }

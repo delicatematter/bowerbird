@@ -12,11 +12,11 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
-    DownloadClient, DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress, DownloadState,
-    EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol, NameChecks,
-    Picture, Placed, PlacedAs, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery,
-    SourcePath, StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread, cannot_read,
-    past_the_cache, unchecked,
+    DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles,
+    DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink,
+    IndexerProtocol, NameChecks, Picture, Placed, PlacedAs, PlacementMethod, Processed,
+    RemoveFiles, Retire, SearchQuery, SourcePath, StorageProbe, Stuck, StuckKind, Tracks,
+    Unchecked, Unread, cannot_read, past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -371,8 +371,14 @@ fn wakes_worker(event: &Event) -> bool {
             // Ending Onboarding raises what it held back (BEHAVIORS.md 8.12).
             | Event::OnboardingSkipped { .. }
     ) || matches!(event, Event::SettingsSaved { keys, .. }
-        // The round's list says at once whether the client saved answers.
-        if keys.iter().any(|key| key.starts_with("qbittorrent.")))
+    // The round's list says at once whether the client saved answers.
+    if keys.iter().any(|key| {
+        key == "downloads.client"
+            || DownloadClientKind::ALL.iter().any(|client| {
+                key.strip_prefix(client.as_str())
+                    .is_some_and(|key| key.starts_with('.'))
+            })
+    }))
 }
 
 /// The Media paths of `after` that `before` lacks or has at another path: each is scanned.
@@ -4233,8 +4239,9 @@ impl Engine {
                                 want::Unplaceable::NoMediaPath(_) | want::Unplaceable::NotLoaded(_)
                             )
                         ) {
-                            let working =
-                                self.start_file_work(job, &title, held, release, id).await;
+                            let working = self
+                                .start_file_work(running, &title, held, release, id)
+                                .await;
                             if working && in_line {
                                 self.finish_file_work().await;
                                 return Ok(Advanced::Moved);
@@ -5825,6 +5832,7 @@ impl Engine {
             step.release_name = Some(release.name.clone());
             return Some(Transition {
                 client_download_id: Some(id),
+                client: client.kind(),
                 ..ended(
                     Stage::Fetch,
                     JobState::Running,
@@ -6068,6 +6076,7 @@ impl Engine {
                 };
                 Some(Transition {
                     client_download_id: Some(id),
+                    client: client.kind(),
                     listed: read_at_fetch,
                     torrent_name,
                     events: vec![event],
@@ -6231,13 +6240,15 @@ impl Engine {
         let job = &running.job;
         let status = match self.download(id, polled).await {
             Ok(status) => status?,
-            Err(Lost::Gone(_)) if self.still_unlisted(&job.id).await => {
+            Err(Lost::Gone(_))
+                if !self.client_switched(running) && self.still_unlisted(&job.id).await =>
+            {
                 tracing::debug!(job_id = %job.id, "the added Download is not listed yet; waiting");
                 return None;
             }
             Err(lost) => {
                 return self
-                    .lost(job, title, held, release, Stage::Fetch, lost)
+                    .lost(running, title, held, release, Stage::Fetch, lost)
                     .await;
             }
         };
@@ -6265,7 +6276,7 @@ impl Engine {
                     Ok(files) => files?,
                     Err(lost) => {
                         return self
-                            .lost(job, title, held, release, Stage::Fetch, lost)
+                            .lost(running, title, held, release, Stage::Fetch, lost)
                             .await;
                     }
                 };
@@ -7786,17 +7797,45 @@ impl Engine {
         })
     }
 
-    /// A Download the client lost stops the Job, or refuses its Release when it is gone.
+    /// Another client is chosen than the one the Job's Download is in.
+    fn client_switched(&self, running: &JobRow) -> bool {
+        (self.inner.plugins.download_client)().is_some_and(|client| client.kind() != running.client)
+    }
+
+    /// A Download the client lost stops the Job, or refuses its Release when it is gone. One
+    /// left in the client chosen before refuses nothing: its Parts are searched for again, and
+    /// a picked Release is fetched again.
     async fn lost(
         &self,
-        job: &Job,
+        running: &JobRow,
         title: &Title,
         held: &[Part],
         release: &Release,
         stage: Stage,
         lost: Lost,
     ) -> Option<Transition> {
+        let job = &running.job;
         match lost {
+            Lost::Gone(_) if self.client_switched(running) => {
+                self.inner.watches.lock().await.remove(&job.id);
+                let mut step = NewStepResult::new(
+                    stage,
+                    "download client",
+                    StepOutcome::Ok,
+                    "left in the client chosen before",
+                );
+                step.release_name = Some(release.name.clone());
+                let next = if job.picked {
+                    Stage::Fetch
+                } else {
+                    Stage::Search
+                };
+                Some(Transition {
+                    let_go: true,
+                    alternatives: Alternatives::Set(Vec::new()),
+                    ..ended(next, JobState::Running, PartState::Searching, vec![step])
+                })
+            }
             Lost::Stop(stop) => {
                 self.inner.watches.lock().await.remove(&job.id);
                 Some(self.seed_out_ended(job, release, ended_on(stop), false))
@@ -7842,21 +7881,21 @@ impl Engine {
     /// no file work to wait on.
     async fn start_file_work(
         &self,
-        job: &Job,
+        running: &JobRow,
         title: &Title,
         held: Vec<Part>,
         release: &Release,
         id: &ClientDownloadId,
     ) -> bool {
         let stop = Arc::new(AtomicBool::new(false));
-        let (engine, job, title, release, id) = (
+        let (engine, running, title, release, id) = (
             self.clone(),
-            job.clone(),
+            running.clone(),
             title.clone(),
             release.clone(),
             id.clone(),
         );
-        let job_id = job.id.clone();
+        let job_id = running.job.id.clone();
         // Two rounds at once (a test's `tick` while the worker runs) start one task. A Title
         // with a move queued or running places nothing until the move ends: a file placed
         // between its file Tasks would stay behind in the old Media path. Nor while its Tasks
@@ -7887,7 +7926,7 @@ impl Engine {
             let (stop, job_id) = (stop.clone(), job_id.clone());
             tokio::spawn(async move {
                 let placed = engine
-                    .process_and_place(&job, &title, held, &release, &id, &stop)
+                    .process_and_place(&running, &title, held, &release, &id, &stop)
                     .await;
                 tracing::debug!(%job_id, "processing and placing ended");
                 engine.inner.wake.notify_one();
@@ -7907,18 +7946,19 @@ impl Engine {
     /// placed, and when the Media path is not loaded: it runs again once it is.
     async fn process_and_place(
         &self,
-        job: &Job,
+        running: &JobRow,
         title: &Title,
         held: Vec<Part>,
         release: &Release,
         id: &ClientDownloadId,
         stop: &AtomicBool,
     ) -> Option<Transition> {
+        let job = &running.job;
         let DownloadFiles { save_path, files } = match self.files(Stage::Process, id).await {
             Ok(files) => files?,
             Err(lost) => {
                 return self
-                    .lost(job, title, &held, release, Stage::Process, lost)
+                    .lost(running, title, &held, release, Stage::Process, lost)
                     .await;
             }
         };
@@ -11706,6 +11746,7 @@ pub(crate) fn ended(
         part_state,
         release: None,
         client_download_id: None,
+        client: DownloadClientKind::default(),
         steps,
         events: Vec::new(),
         parts: None,
@@ -12165,7 +12206,9 @@ mod tests {
             keys: vec![key.into()],
             values: Vec::new(),
         };
-        assert!(wakes_worker(&saved("qbittorrent.url")));
+        for key in ["qbittorrent.url", "transmission.url", "downloads.client"] {
+            assert!(wakes_worker(&saved(key)), "{key}");
+        }
         assert!(!wakes_worker(&saved("engine.poll_interval_seconds")));
         assert!(wakes_worker(&Event::SecretSaved {
             by: "wren".into(),

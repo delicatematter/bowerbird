@@ -562,7 +562,7 @@ async fn a_restart_keeps_what_an_import_waits_for() {
         ["/data/copies", "/data/movies", "/data/tv"]
     );
     let offers = json!({
-        "qbittorrent": {"url": "http://qbittorrent:8080", "username": "someone", "from": ["radarr"]},
+        "client": {"kind": "qbittorrent", "url": "http://qbittorrent:8080", "username": "someone", "from": ["radarr"]},
         "prowlarr": null,
         "trackers": [{"name": "Quay", "url": "https://quay.example", "path": "api",
             "has_key": true, "from": ["radarr"]}],

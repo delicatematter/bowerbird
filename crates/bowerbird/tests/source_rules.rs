@@ -131,6 +131,10 @@ const OWN_PROGRAM: &[(&str, &str)] = &[
         "run by hand",
     ),
     (
+        "crates/bowerbird-indexers/tests/transmission_live.rs",
+        "run by hand",
+    ),
+    (
         "crates/bowerbird-metadata/tests/tmdb_live.rs",
         "run by hand",
     ),
@@ -904,7 +908,7 @@ fn unlimited_sends(code: &str) -> Vec<String> {
 }
 
 /// Invariant 4: every request to an Indexer's host waits its turn. `HttpClient::send`
-/// stays public for the download client and Jellyfin, so this keeps it, and
+/// stays public for the download clients and Jellyfin, so this keeps it, and
 /// every other unlimited way out, out of `bowerbird-indexers`.
 #[test]
 fn indexer_requests_go_through_the_rate_limit() {
@@ -912,7 +916,9 @@ fn indexer_requests_go_through_the_rate_limit() {
     for (relative, text) in sources(&["src"]) {
         // The download client is local, not a Tracker: no Tracker's limit applies.
         if !relative.starts_with("crates/bowerbird-indexers/")
-            || relative.starts_with("crates/bowerbird-indexers/src/qbittorrent")
+            || ["qbittorrent", "transmission"].iter().any(|client| {
+                relative.starts_with(&format!("crates/bowerbird-indexers/src/{client}"))
+            })
         {
             continue;
         }
@@ -927,10 +933,10 @@ fn indexer_requests_go_through_the_rate_limit() {
     );
 }
 
-/// Downloads are torrents through qBittorrent only. A heuristic: an `impl` split across
+/// Downloads are torrents through a client listed here. A heuristic: an `impl` split across
 /// lines is missed (BEHAVIORS.md 10.3).
 #[test]
-fn qbittorrent_is_the_only_download_client() {
+fn every_download_client_is_a_torrent_client() {
     let mut clients = Vec::new();
     for (relative, text) in sources(&["src"]) {
         if relative == "crates/bowerbird-core/src/fake.rs" {
@@ -943,10 +949,13 @@ fn qbittorrent_is_the_only_download_client() {
             }
         }
     }
+    // The disk lists files in an order of its own.
+    clients.sort();
     assert_eq!(
         clients,
         [
-            "crates/bowerbird-indexers/src/qbittorrent/client.rs: impl DownloadClient for Qbittorrent {"
+            "crates/bowerbird-indexers/src/qbittorrent/client.rs: impl DownloadClient for Qbittorrent {",
+            "crates/bowerbird-indexers/src/transmission/client.rs: impl DownloadClient for Transmission {",
         ]
     );
     let protocol = fs::read_to_string(
@@ -972,8 +981,8 @@ const SECTION_COPIED: &[(&str, &str)] = &[
         "Qbittorrent",
     ),
     (
-        "crates/bowerbird-indexers/src/qbittorrent/client.rs",
-        "Built",
+        "crates/bowerbird-indexers/src/transmission/client.rs",
+        "Transmission",
     ),
 ];
 

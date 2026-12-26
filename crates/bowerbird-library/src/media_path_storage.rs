@@ -426,7 +426,7 @@ impl From<crate::gauges::Scanned> for LastScan {
 pub struct MediaPathStatus {
     pub media_path_id: MediaPathId,
     pub path: PathBuf,
-    /// Where qBittorrent saves its downloads, as Config gives it; absent when none is its own.
+    /// Where the download client saves its downloads, as Config gives it; absent when none is its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub download_folder: Option<PathBuf>,
     /// Whether new films go here, as Config gives it.

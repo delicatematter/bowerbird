@@ -2662,6 +2662,15 @@ async fn a_live_key_saved_restarts_nothing() {
             json!([{"client": "/downloads", "local": "/data"}]),
         ),
         ("qbittorrent.api_key", json!("qbittorrent.api_key")),
+        ("downloads.client", json!("transmission")),
+        ("transmission.username", json!("operator")),
+        ("transmission.url", json!("http://127.0.0.1:1/")),
+        ("transmission.password", json!("transmission.password")),
+        ("transmission.category", json!("films")),
+        (
+            "transmission.path_mappings",
+            json!([{"client": "/downloads", "local": "/data"}]),
+        ),
         ("storage.delete_files_of_removed_titles", json!(false)),
         ("storage.allow_unchecked_files", json!(true)),
         (
@@ -2763,6 +2772,7 @@ async fn a_live_key_saved_restarts_nothing() {
     // group in the file.
     let secrets = json!({
         "qbittorrent.password": "x",
+        "transmission.password": "x",
         "tmdb.api_key": "z",
         "tvdb.api_key": "k",
         "tvdb.pin": "p",
@@ -2967,6 +2977,33 @@ async fn the_download_client_follows_its_saved_settings() {
         .collect();
     assert_eq!(kinds, [&json!("client_unavailable")], "{warnings}");
     assert!(serve.borrow().is_none());
+}
+
+/// Another client chosen is the one asked from the next call on, with its own address.
+#[tokio::test]
+async fn the_chosen_client_is_the_one_asked() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let (stand_in, url) = stand_in().await;
+    let save = |input: Value| async {
+        let answer = call(&app, "settings_save", input).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+    };
+    save(json!({
+        "values": {"qbittorrent.url": url, "qbittorrent.username": "admin", "qbittorrent.password": "qbittorrent.password"},
+        "secrets": {"qbittorrent.password": STAND_IN_PASSWORD},
+    }))
+    .await;
+    let client = async || call(&app, "download_list", json!({})).await["client"].clone();
+    assert_eq!(client().await, "ready");
+    save(json!({"values": {"downloads.client": "transmission"}})).await;
+    assert_eq!(client().await, "off");
+    // The stand-in answers, and is no Transmission.
+    save(json!({"values": {"transmission.url": url}})).await;
+    assert_eq!(client().await, "down");
+    save(json!({"values": {"downloads.client": "qbittorrent"}})).await;
+    assert_eq!(client().await, "ready");
+    assert_eq!(stand_in.logins.load(Ordering::SeqCst), 1);
 }
 
 /// Each `(name, value)` sealed into `dir`'s Secrets folder, as `bowerbird secret set` does.
