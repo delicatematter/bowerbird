@@ -330,11 +330,12 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 - The age counts from `metadata_at`, which every match and every successful lookup set, whoever answered: the source, the relay or the File cache.
 - The worker takes one Title each start spacing, a minute by default, from the same pacer as matches. The shortest-lived facts go first. The next run queues what is left again.
 - A failed lookup keeps the stored facts and waits a day, then longer, up to a week. Those waits are in memory.
+- A lookup the relay never answered for (`OperationError::held_back`) is not a failed one: a call not sent, a wait the relay asked for, or an edge's page. The Title goes behind the rest of the queue until the error's Retry-After ends, or waits for the next run when there is none. The relay's own error counts as failed, though it pauses the address: asked again each minute, one Title the relay cannot answer would pause it for all.
 - A removed film is looked up at 180 days, with no Event and no new id, so it never merges with a Title of the Library.
 - No Warning says that facts are old.
 - [A feed Release for an unlisted episode](searching.md#a-feed-release-for-an-unlisted-episode-looks-its-show-up-again) still looks its show up at once.
 
-**Over:** every Title at one age, five months, with a Warning past six; a second rule for wanted shows and films not out yet; asking as rarely as the relay does.
+**Over:** every Title at one age, five months, with a Warning past six; a second rule for wanted shows and films not out yet; asking as rarely as the relay does; a day's wait for every lookup that got no metadata, which held a Title back long after the relay was asked again.
 **Because:** a show that airs changes daily, and an old film hardly ever. The relay keeps its own cache with its own clock, so it is what spares the sources, and Bowerbird can ask often enough that its own facts are not stale. One minute between lookups bounds a run whatever is due: a 5,000-Title library whose facts are all too old after an upgrade takes about 83 hours at 60 lookups an hour. With 300 shows that air, 100 films new or to come, 1,600 Titles under 5 years and 3,000 older, it then sends about 16 an hour.
 **Revisit if:** a library holds more than about 1,400 shows that air, which is all that 60 lookups an hour can renew in a day.
 

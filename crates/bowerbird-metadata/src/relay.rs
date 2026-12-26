@@ -63,9 +63,11 @@ impl Relay {
         let address = self.settings.get().relay_url.clone();
         if address.is_empty() {
             return Err(
-                OperationError::new(ErrorKind::Unavailable, "no relay address is set").with_hint(
-                    "set metadata.relay_url, or another metadata.films or metadata.shows",
-                ),
+                OperationError::new(ErrorKind::Unavailable, "no relay address is set")
+                    .with_hint(
+                        "set metadata.relay_url, or another metadata.films or metadata.shows",
+                    )
+                    .held_back(),
             );
         }
         let mut connected = self
@@ -112,7 +114,8 @@ impl Relay {
     }
 
     /// The relay's answer, not found included. A refusal or no answer goes on to the own key,
-    /// and the sooner Retry-After of the two stands. The document is read when due.
+    /// and the sooner Retry-After of the two stands. When both fail, a relay that was held back
+    /// may still answer later, so the error stays held back. The document is read when due.
     async fn first_answer<T, F, Fut>(&self, kind: Kind, call: F) -> Result<T, OperationError>
     where
         F: Fn(Arc<dyn MetadataSource>) -> Fut,
@@ -141,6 +144,7 @@ impl Relay {
                     .min();
                 Err(OperationError {
                     retry_after,
+                    held_back: refused.held_back,
                     ..error
                 })
             }

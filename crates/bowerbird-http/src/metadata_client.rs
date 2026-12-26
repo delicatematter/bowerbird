@@ -351,7 +351,15 @@ impl MetadataClient {
         };
         metrics::counter!("bowerbird_metadata_requests_total", "source" => source, "answer" => answer)
             .increment(1);
-        let response = sent.map_err(|error| self.failure(error, path))?;
+        // A 429 too: the relay's pace, not the Title.
+        let held_back = matches!(
+            (&self.via, &sent),
+            (Via::Relay(_), Err(HttpError::RateLimited(_)))
+        );
+        let response = sent.map_err(|error| match self.failure(error, path) {
+            Failed::Error(error) if held_back => Failed::Error(error.held_back()),
+            failed => failed,
+        })?;
         let status = response.status();
         if !status.is_success() {
             let error = HttpError::answered(&response);
@@ -489,7 +497,7 @@ async fn relay_answer(response: reqwest::Response) -> RelayAnswer {
 
 /// A page from in front of the relay: the address is held for `wait`. The page is not shown.
 fn edge_page(host: &str, wait: Duration) -> OperationError {
-    OperationError::new(
+    let mut edge = OperationError::new(
         ErrorKind::Forbidden,
         format!(
             "{host} answered with a page that is not the relay's; it is left alone for another {}",
@@ -497,6 +505,9 @@ fn edge_page(host: &str, wait: Duration) -> OperationError {
         ),
     )
     .with_hint(RELAY_HINT)
+    .held_back();
+    edge.retry_after = Some(wait);
+    edge
 }
 
 /// The relay's 503 with Retry-After, for `call`s alone.
@@ -508,7 +519,8 @@ fn busy(host: &str, call: RelayCall, wait: Duration) -> OperationError {
             call.plural(),
             duration_words(wait.max(Duration::from_secs(1)))
         ),
-    );
+    )
+    .held_back();
     busy.retry_after = Some(wait);
     busy
 }
@@ -522,6 +534,7 @@ fn too_old(host: &str) -> OperationError {
         format!("{host} serves only a newer Bowerbird"),
     )
     .with_hint(TOO_OLD_HINT)
+    .held_back()
 }
 
 /// The relay turned the call down without asking its source, or would by its document
@@ -539,7 +552,11 @@ fn relay_refused(
         (_, Some(status)) => format!("{host} refused {path}: {} {reason}", status.as_str()),
         (_, None) => format!("{host} refused {path}: {reason}"),
     };
-    OperationError::new(ErrorKind::Forbidden, message).with_hint(RELAY_HINT)
+    let refused = OperationError::new(ErrorKind::Forbidden, message).with_hint(RELAY_HINT);
+    match status {
+        Some(_) => refused,
+        None => refused.held_back(),
+    }
 }
 
 #[cfg(test)]
@@ -759,6 +776,53 @@ mod tests {
             "the silent answer was asked twice"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Held back is what says nothing of the Title: a call never sent, a wait the relay asked
+    /// for, a page in front of it. The relay's own failure is not, though the pause it starts
+    /// holds the next call back.
+    #[tokio::test]
+    async fn a_relay_call_is_held_back_unless_the_relay_answered_for_the_title() {
+        const REFUSED: &str = r#"{"error": "not_found"}"#;
+        // The answer to the first call, whether that one is held back, and the next.
+        for (status, wait, body, first, next) in [
+            (502, None, "", true, true),
+            (403, None, "<html>Blocked</html>", true, true),
+            (503, Some("60"), r#"{"error": "busy"}"#, true, true),
+            (429, Some("60"), r#"{"error": "pace"}"#, true, true),
+            (426, None, r#"{"error": "client_too_old"}"#, true, true),
+            (500, None, r#"{"error": "upstream"}"#, false, true),
+            (404, None, REFUSED, false, false),
+            (403, None, r#"{"error": "unknown_path"}"#, false, false),
+        ] {
+            let app = Router::new().fallback(move || async move {
+                let mut answer = axum::http::Response::builder().status(status);
+                if let Some(wait) = wait {
+                    answer = answer.header(RETRY_AFTER, wait);
+                }
+                answer.body(axum::body::Body::from(body)).unwrap()
+            });
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, app).await });
+            let dir = tempfile_dir("bowerbird-relay-held");
+            let caches = Caches::new(dir.clone());
+            let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
+            let clock: crate::Clock = Arc::new(|| 0);
+            let http = HttpClient::new().unwrap();
+            let address =
+                RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install()).unwrap();
+            let client = MetadataClient::relayed(cache, Arc::new(address));
+            for (call, held_back) in [("first", first), ("next", next)] {
+                let asked = client.get::<String>("/film/tmdb/1", &[], None).await;
+                let error = asked.unwrap_err();
+                assert_eq!(
+                    error.held_back, held_back,
+                    "{status} {body} {call}: {error}"
+                );
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[tokio::test]

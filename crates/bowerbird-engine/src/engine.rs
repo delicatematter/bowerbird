@@ -165,8 +165,8 @@ pub(crate) struct Inner {
     adopted_budget: Mutex<CallBudget>,
     lookups: Mutex<Lookups>,
     /// The start of the last `metadata_refresh` run, and what it found due and is not looked up
-    /// yet, first to go first.
-    refresh_queue: Mutex<(i64, VecDeque<TitleId>)>,
+    /// yet, first to go first, each no sooner than its Unix seconds.
+    refresh_queue: Mutex<(i64, VecDeque<(TitleId, i64)>)>,
     /// The start of the Run now of `metadata_refresh` still going: every filled Title last looked
     /// up before it is due. An on-time run leaves it; a start resumes it.
     run_now_since: Mutex<Option<i64>>,
@@ -1752,8 +1752,10 @@ impl Engine {
         // What changes most often goes first, so a long queue holds back no airing show.
         due.sort_by_key(|(age, due_at, _)| (*age, *due_at));
         let count = due.len();
-        *self.inner.refresh_queue.lock().await =
-            (since, due.into_iter().map(|(_, _, id)| id).collect());
+        *self.inner.refresh_queue.lock().await = (
+            since,
+            due.into_iter().map(|(_, _, id)| (id, since)).collect(),
+        );
         self.inner.wake.notify_one();
         Ok(count)
     }
@@ -2705,13 +2707,21 @@ impl Engine {
     }
 
     /// Looks up what the last `metadata_refresh` run queued, as far as the match pacer allows.
+    /// One held back goes behind the rest, for when its source may be asked again.
     async fn refresh_titles(&self, now: i64) -> Result<(), StoreError> {
         let (since, queued) = {
             let mut queue = self.inner.refresh_queue.lock().await;
-            let taken = (self.inner.match_pacer.lock().await).take(now, queue.1.len());
-            (queue.0, queue.1.drain(..taken).collect::<Vec<_>>())
+            let ready = queue.1.iter().filter(|(_, from)| *from <= now).count();
+            let mut left = (self.inner.match_pacer.lock().await).take(now, ready);
+            let (taken, rest) = queue.1.drain(..).partition::<VecDeque<_>, _>(|(_, from)| {
+                let take = left > 0 && *from <= now;
+                left -= usize::from(take);
+                take
+            });
+            queue.1 = rest;
+            (queue.0, taken)
         };
-        for id in queued {
+        for (id, _) in queued {
             let read = id.clone();
             let title = (self.inner.store)
                 .read(move |c| want::filled_title(c, &read))
@@ -2722,7 +2732,15 @@ impl Engine {
                 continue;
             };
             if last.unwrap_or(filled_at).max(filled_at) < since {
-                self.refresh_title(title, now).await?;
+                let looked_up = self.refresh_title(title, now).await?;
+                if let LookedUp::HeldBack(Some(wait)) = looked_up {
+                    let wait = i64::try_from(wait.as_secs()).unwrap_or(i64::MAX).max(1);
+                    let mut queue = self.inner.refresh_queue.lock().await;
+                    // A run since then queued it itself.
+                    if queue.0 == since {
+                        queue.1.push_back((id, now.saturating_add(wait)));
+                    }
+                }
             }
         }
         Ok(())
@@ -2743,23 +2761,29 @@ impl Engine {
         Ok(true)
     }
 
-    /// Answers whether the stored Title was refreshed; a failed lookup keeps what is stored.
-    async fn refresh_title(&self, title: Title, now: i64) -> Result<bool, StoreError> {
+    /// A failed lookup keeps what is stored, and one held back does not count as a lookup.
+    async fn refresh_title(&self, title: Title, now: i64) -> Result<LookedUp, StoreError> {
         let title_id = title.id.clone();
-        let refreshed = self.look_up_again(title).await;
-        let done = matches!(refreshed, Ok(true));
-        (self.inner.lookups.lock().await).ended(&title_id, now, done);
-        refreshed
+        let looked_up = self.look_up_again(title).await;
+        if !matches!(looked_up, Ok(LookedUp::HeldBack(_))) {
+            let done = matches!(looked_up, Ok(LookedUp::Refreshed));
+            (self.inner.lookups.lock().await).ended(&title_id, now, done);
+        }
+        looked_up
     }
 
-    async fn look_up_again(&self, title: Title) -> Result<bool, StoreError> {
+    async fn look_up_again(&self, title: Title) -> Result<LookedUp, StoreError> {
         let title_id = title.id;
         let source = self.inner.plugins.metadata_source.as_ref();
         let metadata = match source.lookup(title.kind, &title.ids).await {
             Ok(metadata) => metadata,
+            Err(error) if error.held_back => {
+                tracing::debug!(%title_id, %error, "refreshing a Title waits");
+                return Ok(LookedUp::HeldBack(error.retry_after));
+            }
             Err(error) => {
                 tracing::warn!(%title_id, %error, "refreshing a Title");
-                return Ok(false);
+                return Ok(LookedUp::Failed);
             }
         };
         let store = &self.inner.store;
@@ -2773,17 +2797,19 @@ impl Engine {
             .call(move |c| want::refresh_title(c, &bus, &id, &metadata, &today))
             .await;
         match refreshed {
-            Ok(refreshed) if refreshed.added.is_empty() && refreshed.redated.is_empty() => Ok(true),
+            Ok(refreshed) if refreshed.added.is_empty() && refreshed.redated.is_empty() => {
+                Ok(LookedUp::Refreshed)
+            }
             Ok(refreshed) => {
                 tracing::info!(%title_id, added = refreshed.added.len(),
                     redated = refreshed.redated.len(), "refreshed a Title");
-                Ok(true)
+                Ok(LookedUp::Refreshed)
             }
             // A Want asked for again and not matched yet, or an answer listing no episodes
             // after one that listed some.
             Err(StoreError::Conflict(reason)) => {
                 tracing::info!(%title_id, %reason, "Title not refreshed");
-                Ok(false)
+                Ok(LookedUp::Failed)
             }
             Err(error) => Err(error),
         }
@@ -9923,6 +9949,15 @@ async fn held_back(indexer: &dyn IndexerProtocol, error: &OperationError) -> Opt
         why: NotSearched::RateLimited,
         until: date::now_seconds().saturating_add(asked_to_wait(error)?),
     })
+}
+
+/// How the lookup of a stored Title ended.
+#[derive(Clone, Copy)]
+enum LookedUp {
+    Refreshed,
+    Failed,
+    /// `OperationError::held_back`, and its `retry_after`.
+    HeldBack(Option<Duration>),
 }
 
 /// The seconds a failed Feed poll or search was asked to wait, with no failing cause.
