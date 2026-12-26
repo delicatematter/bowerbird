@@ -590,8 +590,27 @@ pub fn inside_library<'a>(
     })
 }
 
+/// What Transmission and qBittorrent add to the name of a file they have not finished.
+const UNFINISHED: [&str; 2] = [".part", ".!qB"];
+
+/// `file` where it is on disk, whole or unfinished.
+fn on_disk(file: &Path) -> io::Result<PathBuf> {
+    let whole = fs::canonicalize(file);
+    match &whole {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        _ => return whole,
+    }
+    let unfinished = UNFINISHED.iter().find_map(|added| {
+        let mut name = file.as_os_str().to_owned();
+        name.push(added);
+        fs::canonicalize(PathBuf::from(name)).ok()
+    });
+    unfinished.map_or(whole, Ok)
+}
+
 /// Why removing a Download must keep its files, if it must. A file hardlinked into the Library
-/// is deleted all the same: it is another link, and the Library's keeps the data.
+/// is deleted all the same: it is another link, and the Library's keeps the data. A file not
+/// there keeps nothing while another of the Download is: the client has not begun it.
 pub fn keep_files<'a>(
     library: &Library,
     files: impl IntoIterator<Item = &'a Path>,
@@ -603,21 +622,30 @@ pub fn keep_files<'a>(
             Err(reason) => return Some(reason),
         }
     }
+    let (mut found, mut missing) = (false, None);
     for file in files {
         if !file.is_absolute() {
             return Some(format!("{} is not an absolute path", file.display()));
         }
-        let resolved = match fs::canonicalize(file) {
+        let resolved = match on_disk(file) {
             Ok(resolved) => resolved,
-            Err(error) => return Some(format!("{} is not found here: {error}", file.display())),
+            Err(error) => {
+                let why = format!("{} is not found here: {error}", file.display());
+                if error.kind() != io::ErrorKind::NotFound {
+                    return Some(why);
+                }
+                missing.get_or_insert(why);
+                continue;
+            }
         };
+        found = true;
         match lies_in(&resolved, &media_paths) {
             Ok(None) => {}
             Ok(Some(id)) => return Some(inside(file, id)),
             Err(error) => return Some(format!("{}: {error}", file.display())),
         }
     }
-    None
+    missing.filter(|_| !found)
 }
 
 fn inside(file: &Path, id: &MediaPathId) -> String {
@@ -969,6 +997,21 @@ mod tests {
         let kept = keep_files(&library, [unmapped.as_path()]).unwrap();
         assert!(kept.contains("not found here"), "{kept}");
         assert!(keep_files(&library, [Path::new("Dune/dune.mkv")]).is_some());
+    }
+
+    /// A running Download: one file unfinished under the client's name for it, one not begun.
+    #[test]
+    fn an_unfinished_download_may_be_deleted_unless_it_lies_in_a_media_path() {
+        for added in UNFINISHED {
+            let (dir, films, _) = setup();
+            let library = library(&[("films", films.clone())]);
+            for (folder, kept) in [(dir.path().join("downloads"), false), (films, true)] {
+                let [begun, not_begun] = ["a.mkv", "b.mkv"].map(|name| folder.join(name));
+                fs::write(folder.join(format!("a.mkv{added}")), b"fi").unwrap();
+                let files = [not_begun.as_path(), begun.as_path()];
+                assert_eq!(keep_files(&library, files).is_some(), kept, "{folder:?}");
+            }
+        }
     }
 
     #[test]

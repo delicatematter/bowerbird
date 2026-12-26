@@ -12,9 +12,21 @@ use crate::release::Release;
 use crate::size::Percent;
 use crate::text_enum;
 
+text_enum! {
+    /// The programs Bowerbird can hand a Release to.
+    #[derive(Default)]
+    pub enum DownloadClientKind ("download client") {
+        #[default]
+        Qbittorrent = "qbittorrent",
+        Transmission = "transmission",
+    }
+}
+
 /// Add, read, remove a Download. One value per configured client; category and save
 /// path are its own settings.
 pub trait DownloadClient: Send + Sync {
+    fn kind(&self) -> DownloadClientKind;
+
     /// Adds what the Release's Indexer fetched; the client never reaches an Indexer.
     /// `invalid_input` refuses the Release; `unavailable` retries: a fault on the client's
     /// side, such as an add it would not take, is `unavailable` with Client state `error`.

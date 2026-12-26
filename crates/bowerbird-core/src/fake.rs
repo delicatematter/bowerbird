@@ -15,10 +15,10 @@ use crate::library::PlacementRule;
 use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{
     ClientDownload, ClientDownloadId, ClientState, Container, ContainerReader, DestinationPath,
-    DownloadClient, DownloadFigures, DownloadFile, DownloadFiles, DownloadState, FeedPage,
-    FetchedLink, IndexerProtocol, MetadataSource, PageToken, Placed, PlacedAs, PlacementMethod,
-    Placer, Processed, Processor, ReadFailure, RemoveFiles, SearchQuery, SourcePath, TitleMetadata,
-    TitleQuery, TorrentFile,
+    DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles,
+    DownloadState, FeedPage, FetchedLink, IndexerProtocol, MetadataSource, PageToken, Placed,
+    PlacedAs, PlacementMethod, Placer, Processed, Processor, ReadFailure, RemoveFiles, SearchQuery,
+    SourcePath, TitleMetadata, TitleQuery, TorrentFile,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -352,6 +352,7 @@ pub struct FakeDownloadClient {
 
 #[derive(Debug, Default)]
 struct FakeDownloads {
+    kind: DownloadClientKind,
     added: Vec<Release>,
     statuses: HashMap<ClientDownloadId, FakeDownload>,
     removed: Vec<ClientDownloadId>,
@@ -506,6 +507,11 @@ impl FakeDownloadClient {
         lock(&self.downloads).kept_files.clone()
     }
 
+    /// Which program it is from now on: with the Downloads forgotten, another client chosen.
+    pub fn become_kind(&self, kind: DownloadClientKind) {
+        lock(&self.downloads).kind = kind;
+    }
+
     /// How many `downloads` calls were made.
     pub fn downloads_calls(&self) -> usize {
         lock(&self.downloads).downloads_calls
@@ -579,6 +585,10 @@ impl FakeDownloads {
 }
 
 impl DownloadClient for FakeDownloadClient {
+    fn kind(&self) -> DownloadClientKind {
+        lock(&self.downloads).kind
+    }
+
     fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
         lock(&self.downloads).takes(folder)
     }

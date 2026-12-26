@@ -659,7 +659,9 @@ export type ClientDownloadId = string;
 
 export type ClientOffer = {
   from: ImportSource[];
-  /** For `qbittorrent.url`, as the source reaches it. */
+  /** For `downloads.client`. */
+  kind: DownloadClientKind;
+  /** For that client's `url`, as the source reaches it. */
   url: string;
   username: string | null;
 };
@@ -900,6 +902,9 @@ export type Dismissal = {
   /** The Caller, as `Caller` displays. */
   by: string;
 };
+
+/** The programs Bowerbird can hand a Release to. */
+export type DownloadClientKind = "qbittorrent" | "transmission";
 
 export type DownloadFile = {
   bytes: number;
@@ -1508,10 +1513,10 @@ export type ImportFound = {
  * asked, until a person saves them. Their password and key fields are not here.
  */
 export type ImportOffers = {
+  /** Radarr's where the two differ. */
+  client: ClientOffer | null;
   /** The Prowlarr their indexers come through: once it is connected, each is a Tracker. */
   prowlarr: ProwlarrOffer | null;
-  /** Radarr's where the two differ. */
-  qbittorrent: ClientOffer | null;
   /** Their other Torznab indexers. */
   trackers: TrackerOffer[];
 };
@@ -1776,8 +1781,8 @@ export type LastUse = {
   at: string;
   /**
    * A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
-   * `tvdb`, `qbittorrent`, `oidc`, `sonarr`, `radarr`). `settings` appears in
-   * `used_by` alone; no read records it as a last use.
+   * `tvdb`, `qbittorrent`, `transmission`, `oidc`, `sonarr`, `radarr`). `settings` appears
+   * in `used_by` alone; no read records it as a last use.
    */
   by: string;
   /** The item's dotted field, or the setting's key. */
@@ -2820,7 +2825,7 @@ export type MediaPathStatus = {
   copies: boolean;
   /** The Kinds it is the last to take: a Title no other takes goes here. */
   default_for: Kind[];
-  /** Where qBittorrent saves its downloads, as Config gives it; absent when none is its own. */
+  /** Where the download client saves its downloads, as Config gives it; absent when none is its own. */
   download_folder?: string | null;
   /** Whether new films go here, as Config gives it. */
   films: boolean;
@@ -3906,8 +3911,8 @@ export type SecretName = string;
 export type SecretUse = {
   /**
    * A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
-   * `tvdb`, `qbittorrent`, `oidc`, `sonarr`, `radarr`). `settings` appears in
-   * `used_by` alone; no read records it as a last use.
+   * `tvdb`, `qbittorrent`, `transmission`, `oidc`, `sonarr`, `radarr`). `settings` appears
+   * in `used_by` alone; no read records it as a last use.
    */
   by: string;
   /** The item's dotted field, or the setting's key. */

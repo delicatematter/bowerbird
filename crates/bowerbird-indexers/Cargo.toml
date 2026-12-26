@@ -72,5 +72,9 @@ path = "tests/example_token.rs"
 name = "qbittorrent_live"
 path = "tests/qbittorrent_live.rs"
 
+[[test]]
+name = "transmission_live"
+path = "tests/transmission_live.rs"
+
 [lints]
 workspace = true

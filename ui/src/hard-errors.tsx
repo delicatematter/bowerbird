@@ -8,15 +8,16 @@ import { DOWNLOADS_PATH } from "./pages/Downloads";
 import { WARNINGS_PATH } from "./pages/Warnings";
 import { ONBOARDING_PATH, stepPath, type Step } from "./onboarding";
 import { useLocation } from "./router";
+import { useClientName } from "./settings";
 import type { ClientState, HardError, HardErrorKind, SystemInfoOutput, TrackersCause } from "./types";
-import { CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords, NO_CLIENT } from "./words";
+import { CLIENT_SET_UP, listWords, NO_CLIENT } from "./words";
 
 /** Every kind but a Config file's, whose line names the file. */
 type StateKind = Exclude<HardErrorKind, "config_item">;
 
 /** Each banner is a sentence: what is wrong, then what it stops. `unset`: nothing is set, so no Warning stands behind it. */
-const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; to: string; fix: string }> = {
-  download_client: { broken: "The download client is not available", to: "/settings/downloads", fix: DOWNLOAD_CLIENT_NAME },
+const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; /** The download client's own name where there is none. */ fix?: string; to: string }> = {
+  download_client: { broken: "The download client is not available", to: "/settings/downloads" },
   media_paths: {
     broken: "No Media path can be written to, so nothing can be added to the Library",
     unset: "No Media path is set, so nothing can be added to the Library",
@@ -45,11 +46,11 @@ const TRACKERS_BANNER: Record<TrackersCause, string> = {
   none_working: HARD_ERROR.trackers.broken,
 };
 
-function hardErrorLine(error: HardError): BannerLine {
+function hardErrorLine(error: HardError, clientName: string): BannerLine {
   const { kind, client, config_item } = error;
   if (config_item) return invalidItemLine(config_item);
   const { to, fix } = HARD_ERROR[kind as StateKind];
-  return { key: kind, text: hardErrorWords(error), to, fix: client === "off" ? CLIENT_SET_UP : fix };
+  return { key: kind, text: hardErrorWords(error), to, fix: client === "off" ? CLIENT_SET_UP : (fix ?? clientName) };
 }
 
 function hardErrorWords({ kind, warning_ids, missing, client, trackers }: HardError): string {
@@ -97,6 +98,7 @@ function inSetupLine(line: BannerLine): BannerLine {
 /** Above every page: what keeps Bowerbird from its work, each linked to where it is fixed. */
 export function HardErrors({ inSetup }: { inSetup: boolean }) {
   const { path, query } = useLocation();
-  const lines = useHardErrors()?.filter((error) => !saidOnPage(error, path, query)).map(hardErrorLine).map((line) => (inSetup ? inSetupLine(line) : line));
+  const clientName = useClientName();
+  const lines = useHardErrors()?.filter((error) => !saidOnPage(error, path, query)).map((error) => hardErrorLine(error, clientName)).map((line) => (inSetup ? inSetupLine(line) : line));
   return <Banner lines={lines} label="Hard errors" page={path} />;
 }

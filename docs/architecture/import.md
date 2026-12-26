@@ -41,9 +41,9 @@ A run lists each source's films and shows, then takes them one at a time through
 **Revisit if:** people move their disks after setup and ask for the same help.
 
 ### Setup offers their download client and Trackers, without the keys
-**Chose:** a run in setup also reads each source's `downloadclient` and `indexer` lists. It keeps the first qBittorrent and the Torznab indexers that are on (`import_offered`, one row per source), and `import_get` gives them as `offers` until setup ends. Several numbered addresses on one host, or a name ending in `(Prowlarr)`, are one Prowlarr.
+**Chose:** a run in setup also reads each source's `downloadclient` and `indexer` lists. It keeps the first qBittorrent or Transmission and the Torznab indexers that are on (`import_offered`, one row per source), and `import_get` gives them as `offers` until setup ends. Several numbered addresses on one host, or a name ending in `(Prowlarr)`, are one Prowlarr.
 **Over:** importing them; storing a key where an older version sends one.
-**Because:** both apps answer a password or key as `********`, so a person has to type it anyway. Their category is not offered: with it, Bowerbird would manage their downloads. Its name is kept, because its folder in qBittorrent is where the Media paths of that app's root folders save, and neither gives a save path itself.
+**Because:** both apps answer a password or key as `********`, so a person has to type it anyway. Their category is not offered: with it, Bowerbird would manage their downloads. Its name is kept, because its folder in the client is where the Media paths of that app's root folders save, and neither gives a save path itself. For Transmission, which has no categories, it is the folder that app names, or else the category's name under the default folder.
 **Cost:** two more calls per source. When one fails, nothing is offered from that source and the import goes on.
 **Revisit if:** they give the keys to a client they trust.
 
@@ -72,7 +72,7 @@ What was read is counted per source in `import_found`, which stays after the run
 ### A file counts where the source says it is, or at the same place under a root folder's Media path
 **Chose:** a file is adopted only when the path Radarr or Sonarr reports lies under a Media path as Bowerbird sees it, and is on disk there. A file under a root folder a person named a Media path for is looked for at the same place under that Media path, and is taken from there when it is on disk. One that is not keeps its reported path, so it is outside and held, not missing: a wrong folder would else ask for a whole library again. Others are counted and the first 20 outside are listed (`outside`, `files_not_found`), never moved.
 In setup a folder not seen is asked about ([above](#in-setup-a-run-waits-while-a-sources-folder-is-not-seen-here)).
-**Over:** a setting for path mappings, as `qbittorrent.path_mappings` has; moving or copying files into a Media path.
+**Over:** a setting for path mappings, as `qbittorrent.path_mappings` is; moving or copying files into a Media path.
 **Because:** both usually mount the library at the same paths, and Bowerbird never moves what a library holds (BEHAVIORS.md 8.11).
 **Revisit if:** files a mapped root folder lacks should read missing, as those under a Media path do.
 

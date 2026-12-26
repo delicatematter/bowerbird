@@ -61,7 +61,7 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** the crate knows which of its keys could lock a person out.
 
 ### Relative paths start in the state folder
-**Chose:** a section that holds a path of Bowerbird's own joins a relative one onto the state folder in `SettingsSection::resolve_paths`. No section holds one now: the paths under `qbittorrent` are the client's own and stay as written.
+**Chose:** a section that holds a path of Bowerbird's own joins a relative one onto the state folder in `SettingsSection::resolve_paths`. No section holds one now: the paths under `qbittorrent` and `transmission` are the client's own and stay as written.
 **Over:** each crate resolving paths at startup.
 **Because:** the image starts Bowerbird in `/`.
 
@@ -251,6 +251,6 @@ Every key below needs a restart or is pinned; every other key applies live. A ke
 **Revisit if:** saves that restart come so often that 3 seconds each matters.
 
 ### The download client is rebuilt at its first use after a save
-**Chose:** each use asks for the client the `qbittorrent` section names now. If the section changed, a new client is built and logs in again. A call that holds the old one finishes on it. Downloads already added under the old `url` or `category` stay there, as after a restart. A Fetch that runs across the save adds under the new values.
+**Chose:** each use asks for the client `downloads.client` and its section name now. If the section changed, a new client is built and logs in again. A call that holds the old one finishes on it. Downloads already added under the old client, `url` or `category` stay there, as after a restart. A Job whose Download is in the other client (`JobRecord::client`) lets go of it and refuses nothing. A Fetch that runs across the save adds under the new values.
 **Over:** a task that waits on `changed()` and swaps the client in.
 **Because:** a task would leave a moment after the save when the next call still reaches the old address. Building is cheap: no call goes out until the client is used.

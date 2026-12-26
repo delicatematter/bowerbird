@@ -8,7 +8,7 @@ pub(crate) use bowerbird_core::RuledOut;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, PartId, ProfileId, ReleaseId, StepResultId, TitleId, WantId,
 };
-use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadClientKind, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
     Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, LoggedEvent, Missed,
@@ -172,6 +172,9 @@ pub(crate) struct JobRecord {
     #[serde(default)]
     pub picked: bool,
     pub client_download_id: Option<ClientDownloadId>,
+    /// The client `client_download_id` is in. A record from before had only qBittorrent.
+    #[serde(default)]
+    pub client: DownloadClientKind,
     /// RFC 3339, UTC: when Fetch added `client_download_id`. None in a record from before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grabbed_at: Option<String>,
@@ -505,6 +508,7 @@ impl JobRecord {
                 no_room: self.no_room,
             },
             release: self.release,
+            client: self.client,
             offered: self.offered,
             found_by: self.found_by,
             followed_only: self.followed_only,
@@ -768,6 +772,8 @@ impl NewStepResult {
 pub(crate) struct JobRow {
     pub job: Job,
     pub release: Option<Release>,
+    /// The client its Download is in.
+    pub client: DownloadClientKind,
     /// What a Feed or `found_by` offered it; Search asks the Indexers when empty.
     pub offered: Vec<Release>,
     pub found_by: Option<JobId>,
@@ -866,6 +872,8 @@ pub(crate) struct Transition {
     /// `None` keeps what is stored.
     pub release: Option<Release>,
     pub client_download_id: Option<ClientDownloadId>,
+    /// The client a new `client_download_id` is in.
+    pub client: DownloadClientKind,
     pub steps: Vec<NewStepResult>,
     pub events: Vec<Event>,
     /// The Job's Parts from here on; `None` keeps them. A Part let go goes back to
@@ -883,7 +891,7 @@ pub(crate) struct Transition {
     /// another.
     pub refused: Option<NewRefusal>,
     /// Forgets the Job's Download as `refused` does, with no Refusal: a better Release
-    /// takes its place.
+    /// takes its place, or another client is chosen.
     pub let_go: bool,
     /// The Job collects rather than chooses. Any other transition forgets what its Parts
     /// collected: the choice is made, or the Job ends.
@@ -1070,6 +1078,7 @@ pub(crate) fn start_in(
                 from_feed: Vec::new(),
                 picked: false,
                 client_download_id: None,
+                client: DownloadClientKind::default(),
                 grabbed_at: None,
                 seeding_since: None,
                 placed: false,
@@ -1172,6 +1181,7 @@ pub(crate) fn start_picked(
             from_feed: Vec::new(),
             picked: true,
             client_download_id: None,
+            client: DownloadClientKind::default(),
             grabbed_at: None,
             seeding_since: None,
             placed: false,
@@ -1444,6 +1454,7 @@ pub(crate) fn apply(
     } else if let Some(id) = &transition.client_download_id {
         let grabbed = record.client_download_id.as_ref() != Some(id);
         if grabbed {
+            record.client = transition.client;
             record.grabbed_at = Some(date::timestamp(now));
         }
         record.client_download_id = Some(id.clone());
@@ -3535,6 +3546,7 @@ mod tests {
             part_state: PartState::Searching,
             release: None,
             client_download_id: None,
+            client: DownloadClientKind::default(),
             steps: Vec::new(),
             events: Vec::new(),
             parts: None,

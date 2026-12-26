@@ -1,17 +1,16 @@
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFile, DownloadFiles,
-    FetchedLink, RemoveFiles, SourcePath,
+    ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadClientKind,
+    DownloadFiles, FetchedLink, RemoveFiles,
 };
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, read_body};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
-use bowerbird_settings::Live;
+use bowerbird_settings::SettingsSection;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use reqwest::header::{COOKIE, SET_COOKIE};
@@ -22,8 +21,10 @@ use serde::de::DeserializeOwned;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use crate::qbittorrent::client_download_id;
-use crate::qbittorrent::qbittorrent_settings::{QbittorrentSettings, SignInWith, map_path};
+use crate::client_download_id;
+use crate::client_now::REFUSED_FOR;
+use crate::client_paths::ClientPaths;
+use crate::qbittorrent::qbittorrent_settings::{QbittorrentSettings, SignInWith};
 use crate::qbittorrent::save_folder::{Category, Preferences};
 use crate::qbittorrent::torrent::{TorrentContentEntry, TorrentInfo, TrackerEntry, why_stuck};
 
@@ -32,13 +33,6 @@ pub enum QbittorrentError {
     #[error("qbittorrent.url is not a URL: {0}")]
     Url(url::ParseError),
 }
-
-/// Why a download folder cannot be used.
-pub const NOT_MAPPED: &str = "No path mapping gives this folder to qBittorrent";
-
-/// How long a refused username or password is believed before Bowerbird tries again:
-/// qBittorrent bans the address for an hour after five failures in a row.
-pub const REFUSED_FOR: Duration = Duration::from_secs(15 * 60);
 
 /// About 4 KB of URL: a reverse proxy in front of qBittorrent may refuse a request line
 /// past 8 KB (nginx's default), though qBittorrent itself read 2,001 hashes in one.
@@ -53,12 +47,6 @@ pub struct Qbittorrent {
     secrets: Secrets,
     /// Held across a login, so parallel calls log in once.
     session: Mutex<LoginState>,
-}
-
-/// The client `following` hands out and the settings it was built from.
-struct Built {
-    settings: Arc<QbittorrentSettings>,
-    client: Option<Arc<dyn DownloadClient>>,
 }
 
 #[derive(Clone, Default)]
@@ -101,43 +89,6 @@ impl Qbittorrent {
         }))
     }
 
-    /// The client `live` names now, `None` while `url` is unset. A changed value builds a new
-    /// client, which logs in again; a call holding the old one finishes on it. Fails only on
-    /// the start's value: `validate` keeps an unparsable `url` from being saved.
-    pub fn following(
-        live: Live<QbittorrentSettings>,
-        http: HttpClient,
-        secrets: Secrets,
-    ) -> Result<impl Fn() -> Option<Arc<dyn DownloadClient>> + Send + Sync, QbittorrentError> {
-        let build = move |settings: &QbittorrentSettings| {
-            let client = Self::new(settings.clone(), http.clone(), secrets.clone())?;
-            Ok::<_, QbittorrentError>(
-                client.map(|client| Arc::new(client) as Arc<dyn DownloadClient>),
-            )
-        };
-        let settings = live.get();
-        let client = build(&settings)?;
-        let built = std::sync::Mutex::new(Built { settings, client });
-        let rebuild = move |settings: &QbittorrentSettings| {
-            build(settings).unwrap_or_else(|error| {
-                tracing::warn!(%error, "building the download client");
-                None
-            })
-        };
-        Ok(move || {
-            let now = live.get();
-            // A poisoned lock only loses the cache: build afresh and leave it.
-            let Ok(mut built) = built.lock() else {
-                return rebuild(&now);
-            };
-            if !Arc::ptr_eq(&built.settings, &now) {
-                built.client = rebuild(&now);
-                built.settings = now;
-            }
-            built.client.clone()
-        })
-    }
-
     /// Every torrent in Bowerbird's category.
     async fn listed(&self) -> Result<Vec<ClientDownload>, OperationError> {
         let torrents: Vec<TorrentInfo> = self
@@ -162,23 +113,12 @@ impl Qbittorrent {
             .await
     }
 
-    /// `folder`, one of qBittorrent's, as Bowerbird sees it.
-    fn here(&self, folder: &Path) -> Result<PathBuf, OperationError> {
-        let local = self.map_path(folder);
-        if local.is_absolute() {
-            return Ok(local);
+    fn paths(&self) -> ClientPaths<'_> {
+        ClientPaths {
+            client: "qBittorrent",
+            section: QbittorrentSettings::KEY,
+            mappings: &self.settings.path_mappings,
         }
-        Err(OperationError::new(
-            ErrorKind::InvalidInput,
-            format!(
-                "qBittorrent saves in {}, which no path mapping makes a folder here",
-                folder.display()
-            ),
-        ))
-    }
-
-    pub(crate) fn map_path(&self, path: &Path) -> PathBuf {
-        map_path(&self.settings.path_mappings, path)
     }
 
     fn request(&self, method: Method, endpoint: &str) -> RequestBuilder {
@@ -419,22 +359,12 @@ impl Qbittorrent {
         Ok(infos)
     }
 
-    /// `folder` as qBittorrent sees it. With no mapping the Release is not at fault, so it waits
-    /// for a person to fix that.
-    fn theirs(&self, folder: &Path) -> Result<PathBuf, OperationError> {
-        self.settings.theirs(folder).ok_or_else(|| {
-            OperationError::new(ErrorKind::Unavailable, NOT_MAPPED)
-                .with_hint("correct qbittorrent.path_mappings or the Media path's download_folder")
-                .client_state(ClientState::Error)
-        })
-    }
-
     async fn add_fetched(
         &self,
         upload: FetchedLink,
         folder: &Path,
     ) -> Result<ClientDownloadId, OperationError> {
-        let folder = self.theirs(folder)?;
+        let folder = self.paths().theirs(folder)?;
         let id = match &upload {
             // Each line of `urls` is a download of its own.
             FetchedLink::Magnet(magnet) if magnet.expose().contains(char::is_control) => {
@@ -543,27 +473,10 @@ impl Qbittorrent {
             return Err(not_found());
         }
         let files: Vec<TorrentContentEntry> = parse(self.check(response)?).await?;
-        let root = self.map_path(info.files_root());
-        bowerbird_core::blocking(move || {
-            let files = files
-                .into_iter()
-                .map(|file| {
-                    let path = content_path(&root, &file.name)?;
-                    if SourcePath::in_download(&root, &path).leads_outside() {
-                        return Err(leads_out(&file.name));
-                    }
-                    Ok(DownloadFile {
-                        path,
-                        bytes: file.size,
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(DownloadFiles {
-                save_path: root,
-                files,
-            })
-        })
-        .await?
+        let named = (files.into_iter())
+            .map(|file| (file.name, file.size))
+            .collect();
+        self.paths().files(info.files_root(), named).await
     }
 
     async fn delete(
@@ -646,28 +559,6 @@ fn added_by(body: &str) -> Result<bool, OperationError> {
     Ok(answer.success_count + answer.pending_count > 0)
 }
 
-/// A file `name` qBittorrent reports, under `root`. A name that is absolute or holds `..`
-/// would point outside the Download, where its files are deleted or placed from.
-fn content_path(root: &Path, name: &str) -> Result<PathBuf, OperationError> {
-    let relative = Path::new(name);
-    let normal = relative
-        .components()
-        .all(|component| matches!(component, Component::Normal(_)));
-    if !normal || name.is_empty() {
-        return Err(leads_out(name));
-    }
-    Ok(root.join(relative))
-}
-
-/// Internal, not Unavailable like `parse`: this stops the Job instead of retrying a name
-/// that will never change.
-fn leads_out(name: &str) -> OperationError {
-    OperationError::new(
-        ErrorKind::Internal,
-        format!("qBittorrent file name {name:?} leads outside its Download"),
-    )
-}
-
 async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, OperationError> {
     let body = read_body(response, MAX_LIST_BYTES).await?;
     serde_json::from_slice(&body).map_err(|error| {
@@ -681,6 +572,10 @@ async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, OperationEr
 }
 
 impl DownloadClient for Qbittorrent {
+    fn kind(&self) -> DownloadClientKind {
+        DownloadClientKind::Qbittorrent
+    }
+
     fn add<'a>(
         &'a self,
         _: &'a Release,
@@ -691,7 +586,7 @@ impl DownloadClient for Qbittorrent {
     }
 
     fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
-        self.theirs(folder).map(|_| ())
+        self.paths().theirs(folder).map(|_| ())
     }
 
     fn downloads<'a>(
@@ -753,10 +648,11 @@ impl DownloadClient for Qbittorrent {
             let preferences = self.preferences().await?;
             let category = self.settings.category.as_str();
             if category.is_empty() || !preferences.by_category() {
-                return self.here(&preferences.save_path).map(Some);
+                return self.paths().here(&preferences.save_path).map(Some);
             }
             let categories = self.categories().await?;
-            self.here(&preferences.category_folder(&categories, category))
+            self.paths()
+                .here(&preferences.category_folder(&categories, category))
                 .map(Some)
         }
         .boxed()
@@ -772,7 +668,8 @@ impl DownloadClient for Qbittorrent {
                 return Ok(None);
             }
             let preferences = self.preferences().await?;
-            self.here(&preferences.folder_of(&categories, name))
+            self.paths()
+                .here(&preferences.folder_of(&categories, name))
                 .map(Some)
         }
         .boxed()
@@ -807,56 +704,5 @@ mod tests {
         let response = Response::from(http::Response::new("<html>proxy error</html>"));
         let error = parse::<Vec<TorrentInfo>>(response).await.unwrap_err();
         assert_eq!(error.client_state, Some(ClientState::Down), "{error:?}");
-    }
-
-    #[test]
-    fn a_file_name_leading_outside_the_download_is_refused() {
-        let root = Path::new("/downloads");
-        assert_eq!(
-            content_path(root, "Film (2020)/Film.mkv").unwrap(),
-            Path::new("/downloads/Film (2020)/Film.mkv")
-        );
-        for name in [
-            "../library/Film.mkv",
-            "Film/../../x",
-            "/library/Film.mkv",
-            "",
-        ] {
-            assert!(content_path(root, name).is_err(), "{name}");
-        }
-    }
-
-    #[test]
-    fn a_symlink_leading_out_of_the_download_is_refused() {
-        use std::os::unix::fs::symlink;
-        let dir = tempfile::tempdir().unwrap();
-        let (saved, root) = (dir.path().join("saved"), dir.path().join("root"));
-        std::fs::create_dir_all(saved.join("Film/Sub")).unwrap();
-        std::fs::create_dir_all(saved.join("Other")).unwrap();
-        for file in ["Film/film.mkv", "Film/Sub/a.mkv", "Other/other.mkv"] {
-            std::fs::write(saved.join(file), b"video").unwrap();
-        }
-        std::fs::write(dir.path().join("private"), b"private").unwrap();
-        // The save path itself may be a link.
-        symlink(&saved, &root).unwrap();
-        symlink(dir.path().join("private"), saved.join("Film/out.mkv")).unwrap();
-        symlink("../Other/other.mkv", saved.join("Film/other.mkv")).unwrap();
-        symlink(dir.path(), saved.join("Film/up")).unwrap();
-        symlink("Sub/a.mkv", saved.join("Film/within.mkv")).unwrap();
-        symlink(dir.path().join("private"), saved.join("single.mkv")).unwrap();
-        symlink("Other", saved.join("Linked")).unwrap();
-        for (name, out) in [
-            ("Film/film.mkv", false),
-            ("Film/within.mkv", false),
-            ("Film/not there yet.mkv", false),
-            ("Film/out.mkv", true),
-            ("Film/other.mkv", true),
-            ("Film/up/private", true),
-            ("single.mkv", true),
-            ("Linked/other.mkv", true),
-        ] {
-            let source = SourcePath::in_download(&root, root.join(name));
-            assert_eq!(source.leads_outside(), out, "{name}");
-        }
     }
 }

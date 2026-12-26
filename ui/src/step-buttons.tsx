@@ -49,7 +49,7 @@ export function StepButtons(props: {
   onNext: () => void;
   /** The button that does the step's work, before Next. */
   work?: ReactNode;
-  /** Beside Next, before the mark. */
+  /** Beside Next, until its mark takes the place. */
   note?: ReactNode;
   skip: ReactNode;
 }) {
@@ -65,7 +65,7 @@ export function StepButtons(props: {
         <ButtonPrimary disabled={busy || !!next.mark || !canGoOn({ ...now, asking: asks || now.asking, refused: held || !!now.refused })} onClick={props.onNext}>
           Next
         </ButtonPrimary>
-        {props.note}
+        {!next.mark && props.note}
         <span className="step-mark" role="status">
           {working ? (
             <Spinner />

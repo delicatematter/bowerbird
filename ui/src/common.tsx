@@ -3,6 +3,7 @@ import { ApiError, call, type OperationError } from "./api";
 import { type LiveMessage, configApplied, emit, liveDownload, onChange, useNow } from "./live";
 import { Progress } from "./progress";
 import { Link } from "./router";
+import { useClientName } from "./settings";
 import { STATES, type Said, type State } from "./states";
 import type {
   ConfigListOutput,
@@ -385,8 +386,9 @@ export function DownloadBar(props: { download: DownloadShown; stated?: boolean; 
 
 /** What the client says of a Download, behind a question mark: never shown as its state. */
 export function ClientWord({ download }: { download: DownloadWordOf & Pick<DownloadProgress, "message"> }) {
+  const client = useClientName();
   if (download.stopping) return null;
-  return <Help text={clientSays(download) ?? undefined} about={downloadWord(download)} />;
+  return <Help text={clientSays(download, client) ?? undefined} about={downloadWord(download)} />;
 }
 
 /** A Tracker's seeding rule in words, Unmanaged with its mark; with `trackerId`, a link to where the rule is set. */

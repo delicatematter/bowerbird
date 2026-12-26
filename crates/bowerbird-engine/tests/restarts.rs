@@ -19,9 +19,9 @@ use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{JobId, MediaPathId, ProfileId};
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
-    DownloadFile, DownloadFiles, FetchedLink, PartMetadata, Placed, PlacementMethod, Placer,
-    Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles, Retire, SourcePath, StorageProbe,
-    TitleMetadata,
+    DownloadClientKind, DownloadFile, DownloadFiles, FetchedLink, PartMetadata, Placed,
+    PlacementMethod, Placer, Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles, Retire,
+    SourcePath, StorageProbe, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope};
 use bowerbird_engine::{Engine, Job, JobState, Plugins, Stage};
@@ -80,6 +80,10 @@ impl Crash {
 struct Client(Arc<FakeDownloadClient>, Arc<Crash>);
 
 impl DownloadClient for Client {
+    fn kind(&self) -> DownloadClientKind {
+        self.0.kind()
+    }
+
     fn add<'a>(
         &'a self,
         release: &'a Release,

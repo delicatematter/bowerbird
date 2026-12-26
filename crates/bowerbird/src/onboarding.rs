@@ -156,8 +156,8 @@ impl Operation for OnboardingGet {
     const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: nobody ended it with \
         onboarding_skip. Its steps: Import (import_check counts what Radarr and Sonarr hold; \
         import_run brings in their Titles; its `offers` say what download client and Trackers \
-        they use); Download client (qbittorrent.url, with .api_key, or .username and .password, \
-        or none of them, with settings_save, which download_list's `client` tests; \
+        they use); Download client (downloads.client, then that client's .url, with .username and .password, \
+        or .api_key, or none of them, with settings_save, which download_list's `client` tests; \
         download_folder_list says where Radarr's films, Sonarr's shows and its other downloads \
         go); Media paths (the library Config item's \
         media_paths, each with its download_folder, with settings_save, which scans each, then import_run with no address for \

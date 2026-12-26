@@ -94,6 +94,7 @@ import type {
   WarningKind,
   FixtureExpect,
 } from "./types";
+import { CLIENT_NAMES } from "./download-client.ts";
 import { STATES, type Said, type State, type Tone } from "./states.ts";
 import { trackerAnswers } from "./tracker-answers.ts";
 import { timeAmount } from "./units.ts";
@@ -1179,7 +1180,7 @@ export function bitrateLabel(bitsPerSecond: number): string {
 }
 
 /** qBittorrent keeps its small q. */
-export const capitalized = (words: string) => (words.startsWith(DOWNLOAD_CLIENT_NAME) ? words : words.charAt(0).toUpperCase() + words.slice(1));
+export const capitalized = (words: string) => (words.startsWith(CLIENT_NAMES.qbittorrent) ? words : words.charAt(0).toUpperCase() + words.slice(1));
 
 /**
  * An episode's name in the case its neighbors use: a name the source gave all in capitals ("THE LONG NIGHT") reads
@@ -1440,9 +1441,6 @@ export const WILL_BE_COPIED = "Files will be copied and take their space twice."
 /** A Media path whose files are copied from its download folder, in Settings > Storage, setup and its Warning. */
 export const FILES_COPIED = "Files take space twice";
 
-/** The only download client (BEHAVIORS 10.3). */
-export const DOWNLOAD_CLIENT_NAME = "qBittorrent";
-
 export const PASSWORD_ENABLED = "auth.password.enabled";
 export const ALLOWED_EMAILS = "auth.oidc.allowed_emails";
 /** The server's refusal, shown before a save where both lists were stored empty. */
@@ -1459,7 +1457,7 @@ const CHOICE_NAMES: Record<string, string> = {
   naming: "Names of new folders",
   oidc: "OIDC",
   portuguese_br: "Portuguese (Brazil)",
-  qbittorrent: DOWNLOAD_CLIENT_NAME,
+  ...CLIENT_NAMES,
   sd: "SD",
   spanish_latino: "Spanish (Latin America)",
   xfs: "XFS",
@@ -2260,10 +2258,10 @@ export function downloadState(d: DownloadWordOf): State {
 export const downloadWord = (d: DownloadWordOf): string => STATES[downloadState(d)].word;
 
 /** What the client says of a Download, for its question mark: a Stuck one's why, such as its Tracker's error, in
- * place of the client's bare word. Null when it says nothing. */
-export function clientSays(d: DownloadWordOf & Pick<DownloadProgress, "message">): string | null {
+ * place of the client's bare word. `client` is its name. Null when it says nothing. */
+export function clientSays(d: DownloadWordOf & Pick<DownloadProgress, "message">, client: string): string | null {
   const said = d.stuck?.reason ?? d.message;
-  return said ? `${DOWNLOAD_CLIENT_NAME}: ${said}` : null;
+  return said ? `${client}: ${said}` : null;
 }
 
 /** What leads to the client's settings while there is none: on Downloads, its Warning and the banner. */

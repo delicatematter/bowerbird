@@ -31,6 +31,8 @@ import { TagsBox } from "../tags-box";
 import { ConnectButton } from "../connect-button";
 import { askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary, CheckedMark } from "../button";
+import { settingsSaved as saved, useSettings } from "../settings";
+import { clientIn, isClient } from "../download-client";
 import { at, withAt } from "../tree";
 import { configApplied, type LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -85,9 +87,6 @@ import { TableRow } from "../table-row";
 
 export type SettingsPage = keyof typeof HOMES;
 
-const saved = (change: LiveMessage) =>
-  change.kind === "event" && ["config_applied", "settings_saved"].includes(change.event.name);
-
 /** The page whose prefix is the longest `key` falls under; the Rust test `settings_homes` holds every key to one. */
 export function homeOf(key: string): SettingsPage | undefined {
   let best: { page: SettingsPage; length: number } | undefined;
@@ -112,7 +111,7 @@ function homedOn(field: Field, page: SettingsPage): boolean {
   return homeOf(field.key) === page;
 }
 
-export const useSettings = () => useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), saved);
+export { useSettings };
 
 /** The folders a Media path's `download_folder` is filled in with, none while the client does not say. */
 export function useDownloadFolders(): { known: boolean; folders?: DownloadFolderListOutput } {
@@ -186,8 +185,9 @@ function Values({ page, only, needs, title, add, after, under }: Parameters<type
       </SettingsGroup>
     );
   }
+  const client = clientIn(loaded.value.values, draft.settings);
   const homed = fields.filter(
-    (section) => !APART.includes(section.key) && homedOn(section, page) && section.fields.some((field) => !APART.includes(field.key) && homedOn(field, page)),
+    (section) => (!isClient(section.key) || section.key === client) && !APART.includes(section.key) && homedOn(section, page) && section.fields.some((field) => !APART.includes(field.key) && homedOn(field, page)),
   );
   // The one with no heading comes first: under another's fields it would read as part of them.
   const sections = [...homed.filter(({ key }) => key === page), ...homed.filter(({ key }) => key !== page)];

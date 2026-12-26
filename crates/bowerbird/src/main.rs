@@ -12,6 +12,7 @@ mod client_test;
 mod debug_budget;
 #[cfg(test)]
 mod described;
+mod download_client;
 mod download_folders;
 mod folders;
 #[cfg(test)]
@@ -170,14 +171,13 @@ fn app(
     // Built once: clones share the connection pool and the Rate limits. Plugin
     // crates take a clone at registration.
     let http = HttpClient::new()?;
-    let qbittorrent: Live<bowerbird_indexers::qbittorrent::QbittorrentSettings> =
-        settings.section()?;
-    let download_client: Arc<DownloadClientNow> =
-        Arc::new(bowerbird_indexers::qbittorrent::Qbittorrent::following(
-            qbittorrent.clone(),
-            http.clone(),
-            secrets.clone(),
-        )?);
+    let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;
+    let download_client: Arc<DownloadClientNow> = Arc::new(download_client::chosen(
+        &mut settings,
+        download_settings.clone(),
+        &http,
+        &secrets,
+    )?);
     let bus = EventBus::default();
     let store = Store::open(database, AREAS)?;
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
@@ -404,7 +404,6 @@ fn app(
             matching.clone(),
         ),
     )?;
-    let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;
     let statting = bowerbird_library::gauges::Statting::default();
     // Before the store area's operations: a repeated title_create changes a Profile through it.
     let engine = Engine::new(

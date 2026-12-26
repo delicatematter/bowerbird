@@ -9,7 +9,7 @@
   },
   "trackers": { "settings": ["prowlarr"], "config": ["tracker", "adapter"] },
   "downloads": {
-    "settings": ["qbittorrent", "downloads"],
+    "settings": ["qbittorrent", "transmission", "downloads"],
     "config": []
   },
   "metadata": {

@@ -2,6 +2,7 @@
 //! with, so Bowerbird works it out before adding. A v1 torrent's id is its info hash. A
 //! v2 or hybrid torrent's is its SHA-256 info hash cut to 20 bytes (libtorrent's
 //! `get_best`), and `torrents/info?hashes=` finds it by nothing else: seen on 5.3.1.
+//! Transmission answers with its own id, so there this only checks what the link gave.
 
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::{InfoHash, TorrentHashes};

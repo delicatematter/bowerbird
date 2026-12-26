@@ -7,7 +7,7 @@ import { PICKED_PROWLARR, prowlarrTyped } from "../src/prowlarr.ts";
 import type { ImportOffers, ListedAdapter } from "../src/types.ts";
 
 const OFFERS: ImportOffers = {
-  qbittorrent: { url: "http://qbittorrent:8080", username: "someone", from: ["radarr", "sonarr"] },
+  client: { kind: "qbittorrent", url: "http://qbittorrent:8080", username: "someone", from: ["radarr", "sonarr"] },
   prowlarr: { url: "http://prowlarr:9696", from: ["radarr"] },
   trackers: [
     { name: "Quay", url: "https://quay.example/torznab", path: "api", has_key: true, from: ["radarr"] },
@@ -19,9 +19,11 @@ const TORZNAB = { id: "torznab", url: null, variables: [{ name: "api_key", label
 test("the client's address and user name are filled in, until one is saved", () => {
   const url = { "qbittorrent.url": "http://qbittorrent:8080" };
   assert.deepEqual(clientFilled(OFFERS, {}), { ...url, "qbittorrent.username": "someone" });
-  assert.deepEqual(clientFilled({ ...OFFERS, qbittorrent: { ...OFFERS.qbittorrent!, username: null } }, {}), url);
-  assert.equal(clientFilled(OFFERS, { qbittorrent: { url: "http://mine:8080" } }), undefined);
-  for (const none of [undefined, null, { ...OFFERS, qbittorrent: null }]) assert.equal(clientFilled(none, {}), undefined);
+  assert.deepEqual(clientFilled({ ...OFFERS, client: { ...OFFERS.client!, username: null } }, {}), url);
+  const other = { ...OFFERS, client: { ...OFFERS.client!, kind: "transmission" as const, url: "http://transmission:9091" } };
+  assert.deepEqual(clientFilled(other, {}), { "downloads.client": "transmission", "transmission.url": "http://transmission:9091", "transmission.username": "someone" });
+  for (const offers of [OFFERS, other]) assert.equal(clientFilled(offers, { qbittorrent: { url: "http://mine:8080" } }), undefined);
+  for (const none of [undefined, null, { ...OFFERS, client: null }]) assert.equal(clientFilled(none, {}), undefined);
 });
 
 test("an offer goes once it is added or removed, but stays on the page that added it", () => {

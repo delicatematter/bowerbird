@@ -1472,7 +1472,7 @@ impl Operation for ImportGet {
     const DESCRIPTION: &'static str = "The import running, or the last one since Bowerbird \
         started: its counts, what it did and why it stopped, if it did. `compared`: what \
         is missing here; look at it before the first Tracker, which starts a search for all of \
-        it. `offers`, in setup: the qBittorrent, Prowlarr and Torznab indexers they use, to save \
+        it. `offers`, in setup: the download client, Prowlarr and Torznab indexers they use, to save \
         with settings_save once the person agrees and gives the password or key.";
     const READ_ONLY: bool = true;
     type Input = NoInput;

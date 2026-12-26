@@ -33,6 +33,7 @@ import { ScanButton, refusalWords } from "../scan";
 import { ColumnTable, type Columns } from "../columns";
 import { TableRow } from "../table-row";
 import { TitlePick } from "../title-pick";
+import { useClientName } from "../settings";
 import { type Names, TrackerName, useNames } from "../tracker-names";
 import { homeOf } from "./SettingsBlocks";
 import { trackerPage, useConfigList } from "./Trackers";
@@ -40,7 +41,6 @@ import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from ".
 import {
   FILES_COPIED,
   CLIENT_SET_UP,
-  DOWNLOAD_CLIENT_NAME,
   MATCH_BY_HAND_LABEL,
   METADATA_SOURCE_LABEL,
   ALLOWED_EMAILS,
@@ -135,6 +135,7 @@ export function Warnings() {
   const open = useOpenWarnings();
   const aside = useDismissedWarnings();
   const names = useNames();
+  const clientName = useClientName();
   const { shown, send, failed } = useHiddenAtClick(list.items, dismissed);
   const filters = [
     { on: !dismissed, label: "Shown", count: open, to: PATH },
@@ -181,7 +182,7 @@ export function Warnings() {
             </thead>
             <tbody>
               {shown.map((one) => {
-                const words = `${aboutWords(one, names)} ${warningWord(one)}`;
+                const words = `${aboutWords(one, names, clientName)} ${warningWord(one)}`;
                 return (
                   <WarningLine
                     key={one.id}
@@ -298,6 +299,7 @@ function Found({ warning }: { warning: WarningDetail }) {
 
 /** What a Warning is about, by name, linked to its page: a Title, Metadata source, Tracker or Media path. */
 export function WarningSubject({ warning }: { warning: Warning }) {
+  const clientName = useClientName();
   const trackers = useConfigList("tracker");
   const { title } = warning;
   if (title) {
@@ -314,7 +316,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
       </Link>
     );
   }
-  if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return <Link to="/settings/downloads">{DOWNLOAD_CLIENT_NAME}</Link>;
+  if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return <Link to="/settings/downloads">{clientName}</Link>;
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
   if (warning.kind === "unknown_key") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/storage">{unplacedWords(warning)}</Link>;
@@ -672,10 +674,10 @@ function titleWords(warning: Warning): string {
 }
 
 /** The subject in words: "Severance (2022) S01E02", "TMDB", a Tracker or a Media path. */
-function aboutWords(warning: Warning, names: Names): string {
+function aboutWords(warning: Warning, names: Names, clientName: string): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
-  if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return DOWNLOAD_CLIENT_NAME;
+  if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return clientName;
   if (warning.kind === "history_unreadable") return historySource(warning);
   if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "setting_needed") return neededWords(warning);

@@ -455,7 +455,7 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Challenge | `bowerbird_http::is_challenge`, `HttpError::Challenge` | `challenge` | A second factor, CAPTCHA or browser check a site puts in front. Bowerbird never answers one. |
 | Parser | `Parser` | `parser` | Reads a Release name into fields: `FilmParser`, `ShowParser`. [parser.md](parser.md). |
 | Rule | `RULE_CHAIN` entries | `rule` | Accepts or rejects a Release, whatever its Profile. |
-| Download client | `DownloadClient`, `DownloadClientNow`, `ClientDownload`, `DownloadSummary` | `download_client`, `download_list`, `client`, `seeding_since` | Adds, reads and removes Downloads in its category. |
+| Download client | `DownloadClient`, `DownloadClientKind`, `DownloadClientNow`, `ClientDownload`, `DownloadSummary` | `download_client`, `downloads.client`, `download_list`, `client`, `seeding_since` | Adds, reads and removes Downloads in its category. |
 | Client test | `ClientTest`, `client_test::joint_check` | `test_client`, `client` | One call to the download client with the values of a `settings_save` that saves nothing. |
 | Client state | `ClientState`, `OperationError.client_state` | `off`, `down`, `refused`, `error`, `ready` | Where the download client stands. `error`: it answers, but would not add a Download or stopped one on its own error. |
 | Processor | `Processor` | `processor` | Makes new files from a Download's into the Unpack folder, never changing the Download. Unpack is the only one. |
@@ -584,7 +584,7 @@ What Radarr and Sonarr hold, brought over once, or every hour in Shadow. Crate `
 | Skip reason | `SkipReason`, `SkippedItem` | `skipped`, `skipped_by`, `no_ids`, `removed`, `files_elsewhere`, `unmonitored`, `nothing_wanted`, `ended`, `locked` | Why a run left a film or show out, kept per item in `import_get`. Not the Part state `skipped`. |
 | Root folder | `SourceItem::root_folder`, `RootFolders`, `RootFolderFound` | `root_folders`, `radarr_root_folders`, `sonarr_root_folders` | The folder an Import source keeps a film or show under, as that source sees it. Not a Media path. |
 | Unseen folder | `UnseenFolder`, `unseen::Looked`, `FolderLooked`, `FolderAnswer` | `unseen`, `suggested`, `import_folder_check`, `import_rescan`, `import_unseen_folder`, `import_waiting` | In setup, an Import source's folder none of whose files are found here. The Import waits until a person says where it is here, or leaves it out. The page's Next sends the answers. |
-| Import offer | `ImportOffers`, `Offered`, `offerRows` | `offers`, `import_offered` | The qBittorrent, Prowlarr or Torznab indexer an Import source uses, offered in setup for a person to save, without its password or key. |
+| Import offer | `ImportOffers`, `Offered`, `offerRows` | `offers`, `import_offered` | The download client, Prowlarr or Torznab indexer an Import source uses, offered in setup for a person to save, without its password or key. |
 | Source profile | `SourceProfile`, `ProfileMapped`, `SourceItem::quality_profile` | `profiles`, `radarr_profiles`, `sonarr_profiles`, `import_profile` | An Import source's quality profile, and the Profile its items take. |
 | Outside every Media path | `MediaPaths::locate` | `outside`, `files_outside` | A file an Import source holds under no Media path. It is counted, never adopted. |
 
@@ -788,5 +788,5 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Proxy | `Tracker::proxy`, `HttpClient::through` | `proxy` | An HTTP proxy one Tracker's calls all go through, `http://host:port`. Bowerbird never reads the proxy environment variables. |
 | Fixture | `bowerbird_http::testing::scrub`, `SCRUB_RULES` | | A response from an outside service saved for tests: recorded, written by hand, or synthetic, as the README beside it says. A recorded one goes through the scrubber first. |
 | Key scan | `bowerbird_http::key_runs`, `KeyRun` | | Finds what looks like a key: runs of 16 or more letters and digits, with at least one of each. It says where and how long, never the value. |
-| Client category | | `qbittorrent.category` | The label the download client files Bowerbird's Downloads under. Not a Category. |
+| Client category | | `qbittorrent.category`, `transmission.category` | What the download client files Bowerbird's Downloads under: a category in qBittorrent, a label in Transmission. Not a Category. |
 | Path mapping | `PathMapping`, `map_prefix` | `path_mappings`, `local` | A prefix swap between Bowerbird's paths and an outside service's. |

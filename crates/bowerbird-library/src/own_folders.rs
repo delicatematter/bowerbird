@@ -240,8 +240,8 @@ pub fn save_path_refusal(overlap: Overlap, other: &str) -> String {
     format!("This folder {stands} {other}. {DOWNLOADS_APART}")
 }
 
-/// The `save_path_overlap` Warning's reason: "Media path films (/films) holds qBittorrent's
-/// save path (/films/incoming): …".
+/// The `save_path_overlap` Warning's reason: "Media path films (/films) holds the
+/// download folder (/films/incoming): …".
 pub fn save_path_warning(media_path: &str, overlap: Overlap, save_path: &str) -> String {
     format!(
         "{media_path} {} {save_path}. {DOWNLOADS_APART}",

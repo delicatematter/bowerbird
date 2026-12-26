@@ -167,15 +167,17 @@ export function stopAt(): boolean {
  */
 /**
  * `suggested`: settings filled in at the start for a person to save or change, lost without asking while untouched.
+ * `only` answers which edits count and are saved; the others stay typed, out of sight.
  * `keep` takes the edited Config items in place of a save, for a page that saves them later, and answers what it refused.
  */
-export function DraftProvider({ children, onSaved, inHead, edits, suggested, keep }: { children: ReactNode; keep?: (items: ItemsDraft) => Promise<SaveFieldError[]>; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits; suggested?: Record<string, unknown> }) {
-  const [settings, setSettings] = useState<Record<string, unknown>>(suggested ?? {});
+export function DraftProvider({ children, onSaved, inHead, edits, suggested, only, keep }: { children: ReactNode; only?: (settings: SettingsDraft, secrets: Record<string, string>) => { settings: SettingsDraft; secrets: Record<string, string> }; keep?: (items: ItemsDraft) => Promise<SaveFieldError[]>; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits; suggested?: Record<string, unknown> }) {
+  const [typedSettings, setSettings] = useState<Record<string, unknown>>(suggested ?? {});
   const [read, setRead] = useState<SettingsDraft>({});
   const [items, setItems] = useState<ItemsDraft>({});
   const [schedules, setSchedules] = useState<SchedulesDraft>({});
   const [scheduleErrors, setScheduleErrors] = useState<Record<string, OperationError>>({});
-  const [secrets, setSecrets] = useState<Record<string, string>>({});
+  const [typedSecrets, setSecrets] = useState<Record<string, string>>({});
+  const { settings, secrets } = only?.(typedSettings, typedSecrets) ?? { settings: typedSettings, secrets: typedSecrets };
   const [own, setOwnEdits] = useState<Record<string, OwnEdit>>({});
   const [ownErrors, setOwnErrors] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
@@ -522,6 +524,7 @@ type Check = { on: boolean; onChange: (on: boolean) => void; disabled?: boolean 
  */
 export function FieldEditor(props: { field: Field; access: Access; label?: string; plain?: boolean; above?: Field; check?: Check; reason?: ReactNode }) {
   const { field, access, label, above, check } = props;
+  const draft = useContext(DraftContext);
   const about = useId();
   const tip = useContext(HintScope) + field.key;
   const hidden = access.shows && !access.shows(field);
@@ -532,7 +535,9 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const fallback = (v: unknown) => ((v === undefined || (v === null && field.shape === "choice")) && field.default != null ? field.default : v);
   const value = fallback(read.value);
   const original = fallback(read.original);
-  const changed = !same(value, original);
+  // A Secret typed over a stored one keeps the name the field holds.
+  const retyped = field.shape === "secret" && typeof value === "string" && value in (draft?.secrets ?? {});
+  const changed = retyped || !same(value, original);
   const disabled = access.disabled || field.pinned != null;
   const off = check && !check.on;
   const known: Refusal[] =

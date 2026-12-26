@@ -11,16 +11,16 @@ import { useNames } from "../tracker-names";
 import {
   choiceWords,
   configItemWords,
-  DOWNLOAD_CLIENT_NAME,
   METADATA_SOURCE_LABEL,
   NOT_SET,
 } from "../words";
+import { CLIENT_NAMES } from "../download-client";
 import { kindHome } from "./SettingsBlocks";
 
 /** A part of Bowerbird that reads a Secret, by `SecretUse.by`. */
 const PART_WORDS: Record<string, string> = {
   ...METADATA_SOURCE_LABEL,
-  qbittorrent: DOWNLOAD_CLIENT_NAME,
+  ...CLIENT_NAMES,
   oidc: choiceWords("oidc"),
   lets_encrypt: "Let's Encrypt",
   sonarr: "Sonarr",

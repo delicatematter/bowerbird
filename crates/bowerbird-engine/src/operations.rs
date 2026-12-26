@@ -204,8 +204,8 @@ impl Operation for DownloadList {
     const NAME: &'static str = "download_list";
     const DESCRIPTION: &'static str = "Whether the download client answers, and the Downloads in \
         its category by name, each with its Job and Title, and a seeding one's Tracker `seeding` \
-        rule. `client`: `off` with no qbittorrent.url or no password for its login, `refused` \
-        when it refuses the login, `down` for any other failure.";
+        rule. `client`: `off` with no address for the one downloads.client names or no \
+        password for its login, `refused` when it refuses the login, `down` for any other failure.";
     const READ_ONLY: bool = true;
     type Input = DownloadListInput;
     type Output = DownloadListOutput;

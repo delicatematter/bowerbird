@@ -18,8 +18,9 @@ pub use container_reader::{
     SubtitleTrack, TRACKS_KEPT, Tracks, Unchecked, VideoTrack, language_tag, track_name, unchecked,
 };
 pub use download_client::{
-    ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFigures, DownloadFile,
-    DownloadFiles, DownloadProgress, DownloadState, RemoveFiles, Slow, Stuck, StuckKind,
+    ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadClientKind,
+    DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress, DownloadState, RemoveFiles,
+    Slow, Stuck, StuckKind,
 };
 pub use indexer_protocol::{
     DropReason, Dropped, FailingCause, FeedPace, FeedPaces, FeedPage, FetchedLink, IndexerProtocol,

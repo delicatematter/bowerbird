@@ -1,5 +1,5 @@
 //! No Media path holds a folder downloads are saved in, or lies inside it: a save that would make
-//! one is refused, and one a hand-edited file, qBittorrent or the disk brings raises a
+//! one is refused, and one a hand-edited file, the download client or the disk brings raises a
 //! `save_path_overlap` Warning. Such a folder is a Media path's `download_folder`, which each must
 //! have. Both ask `bowerbird_library::save_path_overlaps`.
 
@@ -10,24 +10,16 @@ use std::sync::Arc;
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, Event, EventBus, Library, LoggedEvent, MediaPath};
-use bowerbird_indexers::qbittorrent::{NOT_MAPPED, QbittorrentSettings};
+use bowerbird_indexers::{NOT_MAPPED, PathMapping, theirs};
 use bowerbird_library::{
     LibraryConfig, Overlap, download_folder_of, save_path_refusal, save_path_warning,
 };
-use bowerbird_settings::SettingsSection;
 use bowerbird_settings::config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_wants::warning;
-use serde_json::{Map, Value};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 
+use crate::download_client::path_mappings;
 use crate::warning_checks;
-
-/// `qbittorrent` as `values` holds it among every section.
-pub(crate) fn settings_in(values: &Map<String, Value>) -> QbittorrentSettings {
-    (values.get(QbittorrentSettings::KEY))
-        .and_then(|section| serde_json::from_value(section.clone()).ok())
-        .unwrap_or_default()
-}
 
 /// Refuses a save that adds or edits a Media path without a `download_folder`, or brings a Media
 /// path and a `download_folder` into an overlap; each under the key the save changed. One already
@@ -38,7 +30,7 @@ pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
         Box::pin(async move {
             // Blocks on file I/O.
             let refused = bowerbird_core::blocking(move || {
-                download_folder_refusals(&library, &settings_in(&save.after), &save.changes)
+                download_folder_refusals(&library, &path_mappings(&save.after), &save.changes)
             })
             .await?;
             Ok(Joint {
@@ -64,7 +56,7 @@ fn library_after(current: Option<&Library>, changes: &[Change]) -> Option<Librar
 
 fn download_folder_refusals(
     library: &LibraryConfig,
-    settings: &QbittorrentSettings,
+    mappings: &[PathMapping],
     changes: &[Change],
 ) -> Vec<SaveFieldError> {
     let current = library.library();
@@ -102,7 +94,7 @@ fn download_folder_refusals(
         let folder_moved = was(&of.id).and_then(MediaPath::own_download_folder) != Some(folder);
         let unusable = || match folder.is_absolute() {
             true => bowerbird_library::unreadable(folder)
-                .or_else(|| settings.theirs(folder).is_none().then_some(NOT_MAPPED)),
+                .or_else(|| theirs(mappings, folder).is_none().then_some(NOT_MAPPED)),
             false => Some("an absolute path, like /downloads/films"),
         };
         if let Some(why) = folder_moved.then(unusable).flatten() {
