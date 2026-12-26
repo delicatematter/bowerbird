@@ -1,6 +1,6 @@
 import { same } from "./draft.ts";
 
-/** The Kinds a placement rule may name, also the broad Tags (Rust `Tag::broad`); `show` matches every show. */
+/** The Kinds a placement rule may name; `show` matches every show. */
 export const RULE_KINDS = ["film", "show"] as const;
 
 export type RuleKind = (typeof RULE_KINDS)[number];
@@ -178,7 +178,7 @@ export function tagSuggestions(typed: string, known: string[]): string[] {
   const typing = parts.pop() ?? "";
   const before = parts.map((part) => part.trimEnd()).filter(Boolean);
   return known
-    .filter((tag) => !hasTag(before, tag) && tagKey(tag).startsWith(tagKey(typing)) && !(RULE_KINDS as readonly string[]).includes(tag))
+    .filter((tag) => !hasTag(before, tag) && tagKey(tag).startsWith(tagKey(typing)))
     .map((tag) => tagsText([...before, /\s/.test(typing) ? tag.replaceAll("-", " ") : tag]));
 }
 

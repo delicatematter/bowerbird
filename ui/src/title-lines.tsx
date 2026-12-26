@@ -79,8 +79,7 @@ export function TitleLines(props: {
         </div>
       </SettingLine>
       <SettingLine label="Tags" {...line("tags")} actions={tags.from.length > 0 && <WhyTags tags={tags.from} />}>
-        {/* The head says `film` or `show`. */}
-        <TagEditor of={title} listed={tags.ordered.filter((tag) => !tags.fixed.includes(tag))} edits={edits.tags} onEdit={(next) => onEdit({ tags: next })} />
+        <TagEditor of={title} listed={tags.ordered} edits={edits.tags} onEdit={(next) => onEdit({ tags: next })} />
       </SettingLine>
       {show && offersNewEpisodes(title.status) && (
         <SettingLine

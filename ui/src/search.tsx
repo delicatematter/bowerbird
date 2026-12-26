@@ -699,7 +699,7 @@ export function AddDialog(props: {
         <dd>
           <TagEditor
             of={titleTags}
-            listed={titleTags.tags.filter((tag) => tag !== kind && !boxes.some((box) => box.tag === tag))}
+            listed={titleTags.tags.filter((tag) => !boxes.some((box) => box.tag === tag))}
             edits={{ added: edits.added, removed: tags.removed }}
             onEdit={editTags}
           />

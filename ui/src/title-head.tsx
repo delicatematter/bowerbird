@@ -206,8 +206,8 @@ export function missedLines(want: WantDetail, parts: Part[]): ReactNode[] {
   });
 }
 
-/** A Title's Tags in order, the rules' first, then those people added; `film` or `show` cannot be removed. `from`: what each comes from, once read. */
-export function useTagOrder(title: Title): { ordered: string[]; fixed: string[]; from: TitleTag[] } {
+/** A Title's Tags in order, the rules' first, then those people added. `from`: what each comes from, once read. */
+export function useTagOrder(title: Title): { ordered: string[]; from: TitleTag[] } {
   const origins = useLoad(
     `title_list_tags:${title.id}:${title.tags.join(",")}`,
     () => call<TitleListTagsOutput>("title_list_tags", { title_id: title.id }),
@@ -227,9 +227,6 @@ export function useTagOrder(title: Title): { ordered: string[]; fixed: string[];
     from: last?.tags ?? [],
     // The rules' in place when one is added.
     ordered: derived ? [...title.tags.filter((tag) => derived.has(tag)), ...title.tags.filter((tag) => !derived.has(tag))] : title.tags,
-    // The kind badge says it already; removed, it would stay gone through every refresh
-    // and the Media path holding it would lose the Title.
-    fixed: [title.kind].filter((tag) => !derived || derived.has(tag)),
   };
 }
 
