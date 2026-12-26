@@ -169,8 +169,6 @@ export const LIST_COUNTS: Record<Exclude<keyof Counts, "total">, string> = {
   wanted: "Newly wanted",
 };
 
-/** An app adds only its own of the two from a list. */
-export const LIST_TAKES = "Adds films and shows";
 export const LIST_COMES_OFF = "Turned off after import";
 export const LIST_NEEDS_KEY = `${LIST_COMES_OFF}: add a client_id in Connections`;
 /** Of a list's folder in its app. */

@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countRows, hasKey, keyGiven, listNotes, listsInput, listsShown, listTicked, readsAnew, withKind } from "../src/lists.ts";
+import { countRows, hasKey, keyGiven, listNote, listsInput, listsShown, listTicked, readsAnew, withKind } from "../src/lists.ts";
 import { foundWith } from "../src/setup-arr.ts";
 import type { List, SourceFound, SourceList } from "../src/types.ts";
 
@@ -60,6 +60,8 @@ test("a list left out at Next stays without a tick, and comes in once ticked, ov
 });
 
 test("a list's line says when it comes in off, and one left out or here never does", () => {
-  const notes = (more: Partial<SourceList>) => listNotes(one("a", { off: true, ...more })).length;
-  assert.deepEqual([notes({}), notes({ off: false }), notes({ left_out: "kind" }), notes({ here: true })], [2, 1, 0, 1]);
+  const note = (more: Partial<SourceList>) => listNote(one("a", { off: true, ...more }));
+  assert.notEqual(note({}), undefined);
+  assert.notEqual(note({ here: true }), note({}));
+  assert.deepEqual([note({ off: false }), note({ left_out: "kind" })], [undefined, undefined]);
 });

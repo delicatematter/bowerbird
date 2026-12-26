@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type Dispatch, type FormEvent, type ReactN
 import { call, type OperationError } from "../api";
 import { AskingButton, type Asked } from "../button";
 import { Checkbox } from "../checkbox";
-import { ColumnTable, type Columns } from "../columns";
+import { ColumnTable, Th, type Columns } from "../columns";
 import { ErrorBox, fieldOf, Loading, StatePill, toOperationError, useAction, useChoices, useLoad, withCode } from "../common";
 import { ADDRESS_PLACEHOLDER, connectionTyped, connectionsSave, keptConnection, urlShown, type Source } from "../compare-connection";
 import { ConnectAnswer } from "../connect-button";
@@ -25,7 +25,7 @@ import { RuleIf, RuleThen } from "../tag-rule-words";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
 import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound, SourceList, SourceName, SourceTagRule } from "../types";
-import { canTick, listNotes, listsInput, listsShown, listTicked } from "../lists";
+import { canTick, listNote, listsInput, listsShown, listTicked } from "../lists";
 import { choiceWords, IMPORTED_LABEL, listAdvice, listFolder, listLeftOut, NAME_LEFT_OUT, REQUIRED, RULE_LEFT_OUT, SOURCE_NAME } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { fieldAt, useSettings } from "./SettingsBlocks";
@@ -135,7 +135,7 @@ function TheirLists(props: { app: string; lists: SourceList[]; ticked: (one: Sou
     <ColumnTable columns={LIST_COLUMNS} className="stack">
       <thead>
         <TableRow rowStyle="head">
-          <th>List</th>
+          <Th tip="import.lists">List</Th>
           <th>Kind</th>
           <th>Import</th>
         </TableRow>
@@ -146,9 +146,7 @@ function TheirLists(props: { app: string; lists: SourceList[]; ticked: (one: Sou
             <td>{one.name}</td>
             <td data-label="Kind">
               {one.kind === null ? <span className="tag type-small tone-bad">{listLeftOut(one)}</span> : choiceWords(one.kind)}
-              {listNotes(one).map((note) => (
-                <span className="cell-note" key={note}>{note}</span>
-              ))}
+              {listNote(one) && <span className="cell-note">{listNote(one)}</span>}
               {one.root_folder && canTick(one) && (
                 <span className="cell-note">
                   {listFolder(one.root_folder)} <Help tip="import.list_folder" about={`Folder of ${one.name}`} />

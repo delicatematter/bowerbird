@@ -2078,7 +2078,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Connect in setup also lists the lists each app adds from (1.43), each with its kind and a tick. Next saves the ticked ones. An import by itself brings no list.
   - A list of a kind Bowerbird does not read is named with that reason and has no tick. An IMDb list also says to add it on MDBList.
   - A list both apps follow becomes one list, with the tags of both. When the two would take different profiles, Next is refused and names both lists.
-  - Every list takes films and shows here, and its line says so.
+  - Every list adds both films and shows here. The `?` at the head of the table says so.
   - The folder a list saves to in the app is not brought over. The line of each list names that folder and says so, and its `?` says what to use. Where its films and shows go here is set by a tag rule on the list (5.50): the rule gives them a tag, and the tag picks the media path (5.31).
   - A list you left out with Next stays without a tick when you come back. Tick it and press Next, and it comes in. You do not type the key again.
   - A list comes in off when the app did not add from it by itself, or took only some seasons of a show. A Trakt list comes in off until you give it a Client ID.

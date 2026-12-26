@@ -134,6 +134,7 @@ export const HINTS: Record<string, string> = {
   "import.missing": "Searched for once a Tracker is on.",
   "import.issues": "Files on disk that wait for you to import or dismiss them.",
   "import.held": "You choose which file to keep.",
+  "import.lists": "A List adds both films and shows here.",
   "import.list_folder": "A Tag rule on the List places its Titles.",
   "import.locked": "Not monitored there: the file is never upgraded.",
   "setup.skip": "Goes on with only what is saved.",
