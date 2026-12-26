@@ -7,7 +7,7 @@ use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::store::event_log;
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, Kind, NoInput, Operation, OperationError, Percent,
-    Registry, RegistryError, Release, ValidationError, date,
+    Registry, RegistryError, Release, ToolClass, ValidationError, date,
 };
 use bowerbird_core::{ConfigKind, SeedingRule};
 use bowerbird_http::{RateLimit, RateLimitKey};
@@ -328,14 +328,16 @@ impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
     const DESCRIPTION: &'static str = "Call a Tracker's site live, saving nothing: with \
         `indexer_id` and `query` (a search) or `feed: true`, answer the Releases found and each \
-        Listing, with why the contract check dropped any; with `look`, only get a page. It counts against the Tracker's Rate \
-        limit, quota and sign-ins; indexer_response then shows the request and response. To try \
-        one before saving, give `adapter`, `tracker` or both; an unsaved Tracker reads one page, \
-        reaches only its Adapter's `hosts` and its `url`, and names only Secrets under \
-        `tracker.<indexer_id>.`. A saved Secret goes only where its saved Tracker does: for a \
-        new Tracker or another host, give the values in `secrets`. An unsaved one is first \
-        checked as settings_save would: any `errors` come back and nothing runs. A call with \
-        Secrets is logged as `indexer_tested`. adapter_check tries an Adapter with no network.";
+        Listing, with why the contract check dropped any; with `look`, only get a page. It counts \
+        against the Tracker's Rate limit, quota and sign-ins; indexer_response then shows the \
+        request and response. To try one before saving, give `adapter`, `tracker` or both; an \
+        unsaved Tracker reads one page, reaches only its Adapter's `hosts` and its `url`, and \
+        names only Secrets under `tracker.<indexer_id>.`. A saved Secret goes only where its \
+        saved Tracker does: for a new Tracker or another host, give the values in `secrets`. An \
+        unsaved one is first checked as settings_save would: any `errors` come back and nothing \
+        runs. adapter_check tries an Adapter with no network.";
+    const CLASS: ToolClass = ToolClass::Settings;
+    const OPEN_WORLD: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;
 
@@ -511,6 +513,7 @@ impl Operation for SignInHoldClear {
     const DESCRIPTION: &'static str = "Clear a Tracker's Sign-in hold, after checking the \
         account in a browser: its next Feed poll or search signs in once. Signs in nothing \
         itself. Answers the hold it cleared.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = SignInHoldClearInput;
     type Output = SignInHold;
 

@@ -178,6 +178,37 @@ impl OperationError {
     }
 }
 
+/// The most an operation can do. `docs/agents.md` lists every tool under its class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ToolClass {
+    /// Reads what Bowerbird has.
+    Read,
+    /// Calls another service or tests a folder; changes no setting, Want or Library file.
+    LiveRead,
+    /// Changes settings or records; starts no Download and touches no media file.
+    Settings,
+    /// Can start a Download, now or later, whose better file replaces a held one.
+    Download,
+    /// Can move or delete Library files, or delete a Download's.
+    Files,
+    /// Refused to an agent.
+    Person,
+}
+
+impl ToolClass {
+    /// As the guide writes it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Read => "Read",
+            Self::LiveRead => "Live read",
+            Self::Settings => "Settings",
+            Self::Download => "Download",
+            Self::Files => "Files",
+            Self::Person => "Person",
+        }
+    }
+}
+
 /// One capability. Implement this and register it; never write per-surface code.
 pub trait Operation: Send + Sync + 'static {
     /// snake_case. The MCP tool name and REST path segment.
@@ -185,6 +216,19 @@ pub trait Operation: Send + Sync + 'static {
     const DESCRIPTION: &'static str;
     /// Sets the MCP `readOnlyHint`.
     const READ_ONLY: bool = false;
+    /// A write that names none counts as the most dangerous.
+    const CLASS: ToolClass = if Self::READ_ONLY {
+        ToolClass::Read
+    } else {
+        ToolClass::Files
+    };
+    /// Sets the MCP `destructiveHint` of a write: what it deletes or replaces is lost.
+    const DESTRUCTIVE: bool = matches!(Self::CLASS, ToolClass::Download | ToolClass::Files);
+    /// Sets the MCP `openWorldHint`: the call, or what it starts, reaches another service.
+    const OPEN_WORLD: bool = matches!(
+        Self::CLASS,
+        ToolClass::LiveRead | ToolClass::Download | ToolClass::Files
+    );
     /// Must be a struct: MCP requires an object at the schema root, so `()` is rejected.
     type Input: DeserializeOwned + JsonSchema + Send + 'static;
     type Output: Serialize + JsonSchema + Send + 'static;
@@ -264,6 +308,9 @@ pub struct OperationSpec {
     pub name: &'static str,
     pub description: &'static str,
     pub read_only: bool,
+    pub class: ToolClass,
+    pub destructive: bool,
+    pub open_world: bool,
     pub input_schema: Arc<JsonObject>,
     pub output_schema: Arc<JsonObject>,
     handler: Handler,
@@ -318,6 +365,9 @@ impl Registry {
                 name: O::NAME,
                 description: O::DESCRIPTION,
                 read_only: O::READ_ONLY,
+                class: O::CLASS,
+                destructive: O::DESTRUCTIVE,
+                open_world: O::OPEN_WORLD,
                 input_schema,
                 output_schema,
                 handler,

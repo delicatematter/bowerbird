@@ -8,7 +8,7 @@ use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Kind, Operation, OperationError, Reached, Registry,
-    RegistryError, ValidationError, url_field,
+    RegistryError, ToolClass, ValidationError, url_field,
 };
 use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimit, RateLimitKey, read_body, refuses_the_key,
@@ -535,6 +535,7 @@ impl Operation for ProwlarrTest {
     const NAME: &'static str = "prowlarr_test";
     const DESCRIPTION: &'static str = "Tests the stored Prowlarr (settings `prowlarr`), or `url` with `api_key`, saving nothing: `ready`, `down`, `refused`, `wrong_app`, or null.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = ProwlarrTestInput;
     type Output = ProwlarrTestOutput;
 

@@ -642,6 +642,7 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 |---|---|---|---|
 | Operation | `Operation` | `operation` | One capability, defined once, reachable from every surface. |
 | Registry | `Registry`, `Reply` | `registry` | Holds every Operation; the single dispatch path. |
+| Tool class | `ToolClass` | | The most an Operation can do: Read, Live read, Settings, Download, Files or Person. Its MCP hints follow from it, and [the guide for agents](../agents.md) lists every tool by it. |
 | Operation spec | `OperationSpec` | | A registered Operation with its types erased: name, description, schemas. |
 | Surface | | `surface` | A way to reach Operations: REST or MCP. |
 | Caller | `Caller` | `caller`, `by`, `callers` | Who is calling: a User by a Session (`OidcUser` when OIDC made it), or a Token. An Event's `by` is its Caller, or none when Bowerbird acted alone. |

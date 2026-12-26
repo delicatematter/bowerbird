@@ -15,7 +15,7 @@ use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::want::{NotSearched, SearchWait};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError,
-    Page, PartState, date, text_enum,
+    Page, PartState, ToolClass, date, text_enum,
 };
 use bowerbird_library::guard::Identity;
 use bowerbird_wants::want;
@@ -2389,6 +2389,7 @@ impl Operation for TaskCancel {
     const NAME: &'static str = "task_cancel";
     const DESCRIPTION: &'static str =
         "Cancel a queued Task, or `all` of them; one started is refused.";
+    const CLASS: ToolClass = ToolClass::Settings;
     type Input = TaskCancelInput;
     type Output = TaskCancelOutput;
 

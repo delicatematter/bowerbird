@@ -9,7 +9,7 @@ use std::sync::{Arc, LazyLock};
 use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, date};
+use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, ToolClass, date};
 use bowerbird_http::key_runs;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
@@ -477,6 +477,7 @@ impl Operation for AdapterFixtureKeep {
         with what it should yield. Refused while the response holds a cookie or a run of 16 or \
         more letters and digits that looks like a key, outside a query parameter the Adapter's \
         `plain_params` names; the refusal says where, never the value.";
+    const CLASS: ToolClass = ToolClass::Settings;
     type Input = AdapterFixtureKeepInput;
     type Output = AdapterFixtureKept;
 
@@ -584,6 +585,8 @@ pub struct AdapterFixtureRemove {
 impl Operation for AdapterFixtureRemove {
     const NAME: &'static str = "adapter_fixture_remove";
     const DESCRIPTION: &'static str = "Remove a fixture of an Adapter.";
+    const CLASS: ToolClass = ToolClass::Settings;
+    const DESTRUCTIVE: bool = true;
     type Input = AdapterFixtureInput;
     type Output = AdapterFixtureRemoved;
 

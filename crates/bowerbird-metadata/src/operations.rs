@@ -9,7 +9,7 @@ use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::tag_rule::{evaluate, shown};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
-    Registry, RegistryError, Scope, Tag, Title, Want, WantState,
+    Registry, RegistryError, Scope, Tag, Title, ToolClass, Want, WantState,
 };
 use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_library::media_file;
@@ -183,6 +183,7 @@ impl Operation for MetadataSearch {
         for a show the source knows only by it) to metadata_lookup and title_create. `known` is set \
         when it is a Title Bowerbird has, and its `held` when it is in the Library.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = MetadataSearchInput;
     type Output = MetadataSearchOutput;
 
@@ -431,6 +432,7 @@ impl Operation for MetadataLookup {
         it), the others title_create may be given, and the Tags the source suggests (`daily`, \
         `anime`). At least one id from metadata_search is needed, flat or in `ids`.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = MetadataLookupInput;
     type Output = MetadataLookupOutput;
 
@@ -568,6 +570,7 @@ pub struct TitleRefreshOutput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RefreshedTitle {
+    /// The Title it joined, when that one already was this entry.
     pub title_id: TitleId,
     pub added: Vec<PartId>,
     /// Parts whose release dates changed; their states did not.
@@ -591,11 +594,11 @@ impl Operation for TitleRefresh {
         newly announced episodes as Parts (skipped unless the Want's Scope takes them) and \
         updates changed release dates. With title_id alone it asks the source itself, not its \
         cache; an answer such as no episodes for a show that has them is refused. Without \
-        title_id it queues a title.refresh Task for every matched show whose Want may still \
-        grow, and answers with how many. A Title not matched yet is matched here by its ids, \
-        else by the one result with its name and year; when several fit it is refused, and \
-        title_update's match_ids picks one. It can join the Title that already is that entry: \
-        the answer's title_id names it.";
+        title_id it queues a title.refresh Task for every matched show whose Want may still grow, \
+        and answers with how many. A Title not matched yet is matched here by its ids, else by \
+        the one result with its name and year; when several fit it is refused, and title_update's \
+        match_ids picks one. It can join the Title that already is that entry.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 

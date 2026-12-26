@@ -277,12 +277,11 @@ pub struct TitleUpdate {
 impl Operation for TitleUpdate {
     const NAME: &'static str = "title_update";
     const DESCRIPTION: &'static str = "Change one Title, one thing or several at once, and search \
-        once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Media path, \
-        picked Releases, and files of seasons no longer wanted to delete. What is left out \
-        stays. A new Profile or match searches every season, a season turned on only that \
-        season, unlocking for better files; Tags, locking and a move search nothing. Call with \
-        plan: true first to tell the person what it will do. One refused part refuses the whole \
-        save. `change` is null when nothing changed.";
+        once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Media path, picked \
+        Releases, and files of seasons no longer wanted to delete. What is left out stays. A new \
+        Profile or match searches every season, a season turned on only that season, unlocking \
+        for better files; Tags, locking and a move search nothing. Call with plan: true first to \
+        tell the person what it will do. One refused part refuses the whole save.";
     type Input = TitleUpdateInput;
     type Output = TitleUpdateOutput;
 

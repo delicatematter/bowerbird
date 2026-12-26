@@ -376,6 +376,14 @@ async fn stopping_a_download_past_the_share_says_so_first() {
         assert_eq!(cancel["change"], Value::Null, "{case}: cancel");
 
         let input = json!({ "title_id": title_id, "plan": true });
+        let stop = d.call("title_cancel", input).await;
+        assert_eq!(stop["hit_and_run"], json!(each), "{case}: cancel the film");
+        assert_eq!(stop["state"], "canceled", "{case}: as it would be");
+        assert_eq!(stop["change"], Value::Null, "{case}: cancel the film");
+        let read = d.call("title_read", json!({ "title_id": title_id })).await;
+        assert_ne!(read["want"]["state"], "canceled", "{case}: only a plan");
+
+        let input = json!({ "title_id": title_id, "plan": true });
         let remove = d.call("title_delete", input).await;
         assert_eq!(remove["hit_and_run"], json!(each), "{case}: remove");
 

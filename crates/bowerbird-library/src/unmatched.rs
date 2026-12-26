@@ -12,7 +12,7 @@ use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     Announced, CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, Library,
     LibraryPath, LoggedEvent, Operation, OperationError, PartNumber, PartState, Scope, TagOrigin,
-    Title,
+    Title, ToolClass,
 };
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
@@ -148,6 +148,7 @@ impl Operation for LibraryAdopt {
         the Library has none with these ids (or name and year). Pass the kind, name, year and ids \
         of a metadata_search result. The Title is then wanted: a film, or a show's \
         `seasons` and `new_episodes`. Never moves or renames a file, and searches for nothing.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = LibraryAdoptInput;
     type Output = LibraryAdoptOutput;
 
@@ -904,7 +905,8 @@ impl Operation for LibraryIgnore {
     const DESCRIPTION: &'static str = "Say a file or folder in a Media path is not media: no \
         library_scan lists or adopts it, or anything under it, again. Changes nothing on disk. \
         Refused for a path that is a media file. A path under an ignored folder comes back only \
-        with that folder. `change` is null when it already was as asked.";
+        with that folder.";
+    const CLASS: ToolClass = ToolClass::Settings;
     type Input = LibraryIgnoreInput;
     type Output = LibraryIgnoreOutput;
 

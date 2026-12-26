@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, LibraryId, MediaPathId, WantId};
 use bowerbird_core::plugin::{IndexerProtocol, StorageProbe};
-use bowerbird_core::{Library, PartState, Registry, WantState, WarningKind};
+use bowerbird_core::{EventBus, Library, PartState, Registry, WantState, WarningKind};
 use bowerbird_engine::{Indexers, Plugins};
 use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_profiles::Profiles;
@@ -102,7 +102,6 @@ async fn title_list_wanted_hides_done_and_canceled_unless_named() {
     let world = World::new();
     let registry = world.registry(&profiles());
     let mut ids = Vec::new();
-    let mut titles = Vec::new();
     for (name, state) in [
         ("Quillon", PartState::Missing),
         ("Brasswick", PartState::Unreleased),
@@ -111,10 +110,13 @@ async fn title_list_wanted_hides_done_and_canceled_unless_named() {
     ] {
         let (want, _) = world.matched_film(name, 2019, "hd", state, None).await;
         ids.push(want.id);
-        titles.push(want.title.id);
     }
     set_state(&world, &ids[2], PartState::Available).await;
-    call(&registry, "title_cancel", json!({"title_id": titles[3]})).await;
+    let id = ids[3].clone();
+    (world.store)
+        .call(move |c| want::cancel(c, &EventBus::default(), &id, "local"))
+        .await
+        .unwrap();
     let show = world
         .matched_show("Ferrowind", 2021, "hd", &[(1, 1), (1, 2)], None)
         .await;

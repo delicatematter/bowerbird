@@ -6,7 +6,7 @@ use bowerbird_core::id::{ConfigItemId, EventId, JellyfinSinkId, PlexServerId, Ti
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
     CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Reached,
-    Registry, RegistryError, date,
+    Registry, RegistryError, ToolClass, date,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::Secrets;
@@ -185,6 +185,7 @@ impl Operation for JellyfinTest {
     const NAME: &'static str = "jellyfin_test";
     const DESCRIPTION: &'static str = "Tests each Jellyfin sink in Config, one call to its `url`: `ready`, `down`, `refused`, `wrong_app`, or null.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = NoInput;
     type Output = JellyfinTestOutput;
 
@@ -218,6 +219,7 @@ impl Operation for PlexTest {
     const NAME: &'static str = "plex_test";
     const DESCRIPTION: &'static str = "Tests each Plex server in Config at its `url`: `ready`, `down`, `refused`, `wrong_app`, `wrong_path` (a path mapping points into none of its libraries), or null.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = NoInput;
     type Output = PlexTestOutput;
 

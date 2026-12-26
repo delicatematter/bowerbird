@@ -96,7 +96,7 @@ docker run -d --name bowerbird --restart unless-stopped \
 
 To update, run `docker pull ghcr.io/delicatematter/bowerbird:latest`, `docker stop bowerbird` and `docker rm bowerbird`, then the command above again.
 
-There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.10`. A single release, like `v0.10.0`, is kept for 90 days only.
+There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.14`. A single release, like `v0.14.0`, is kept for 90 days only.
 
 </details>
 
@@ -268,6 +268,8 @@ claude mcp login bowerbird
 ```
 
 If you only use the CLI, you can run `tailscale serve --bg 7979` in step 1 of Tailscale instead. That address is open only to your own devices.
+
+Your agent reads what each tool does, and how to undo it, in [the guide for agents](docs/agents.md).
 
 ## Security
 

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::{
-    CallContext, ErrorKind, ExternalIds, Frequency, Kind, Operation, OperationError,
+    CallContext, ErrorKind, ExternalIds, Frequency, Kind, Operation, OperationError, ToolClass,
 };
 use bowerbird_http::{HttpError, MetadataClient, RelayAddress, RelayConfig};
 use bowerbird_settings::Live;
@@ -251,6 +251,7 @@ impl Operation for RelayAbout {
     const NAME: &'static str = "relay_about";
     const DESCRIPTION: &'static str = "The relay's credit for each source.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = RelayAboutInput;
     type Output = RelayConfig;
 

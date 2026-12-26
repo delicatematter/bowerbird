@@ -76,6 +76,8 @@ mod tag_rules_save;
 mod test_router;
 #[cfg(test)]
 mod testing;
+#[cfg(test)]
+mod tool_classes;
 mod tracker_rename;
 mod tuning_save;
 #[cfg(test)]

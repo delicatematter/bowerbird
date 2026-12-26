@@ -68,7 +68,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** a refused method is ever slow.
 
 ### A typed folder is checked by the real probe
-**Chose:** `media_path_check` runs the Media path probe on a folder not saved yet and records nothing. In Shadow it does not probe, and only the copy check writes there.
+**Chose:** `media_path_check` runs the Media path probe on a folder not saved yet and records nothing. It is no read-only tool, because it writes test files. In Shadow it does not probe, and only the copy check writes there.
 **Over:** a check that only reads, by `statfs` and permissions.
 **Because:** only writing a file tells a read-only mount from a writable one, so a folder that takes no write reads Read-only before it is saved. The probe removes its files.
 **Revisit if:** writing into a folder a person only typed, during setup, is ever unwelcome.

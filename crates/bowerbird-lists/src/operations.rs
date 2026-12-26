@@ -6,7 +6,7 @@ use bowerbird_core::config::foreign_secrets;
 use bowerbird_core::id::{ConfigItemId, ListId};
 use bowerbird_core::{
     CallContext, ConfigKind as _, ErrorKind, NoInput, Operation, OperationError, Registry,
-    RegistryError, ValidationError,
+    RegistryError, ToolClass, ValidationError,
 };
 use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_wants::recheck_profile;
@@ -44,6 +44,7 @@ impl Operation for ListTest {
     const DESCRIPTION: &'static str =
         "Reads each List that is on: how many Titles it holds, or why it does not answer.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = NoInput;
     type Output = ListTestOutput;
 
@@ -98,6 +99,7 @@ impl Operation for ListPreview {
     const DESCRIPTION: &'static str =
         "Counts what a List, saved or not, would ask for. Saves nothing.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = ListPreviewInput;
     type Output = ListPreviewOutput;
 

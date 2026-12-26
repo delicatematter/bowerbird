@@ -9,7 +9,7 @@ use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Kind, Library, Mode, NoInput, Operation, OperationError,
-    Registry, RegistryError, ValidationError, Warning, WarningKind, build,
+    Registry, RegistryError, ToolClass, ValidationError, Warning, WarningKind, build,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_library::{LibraryConfig, onboarding};
@@ -149,6 +149,8 @@ impl Operation for InstallRotate {
     const NAME: &'static str = "install_rotate";
     const DESCRIPTION: &'static str = "Gives this install a new random install id, which a relay \
         counts as a new install.";
+    const CLASS: ToolClass = ToolClass::Settings;
+    const DESTRUCTIVE: bool = true;
     type Input = NoInput;
     type Output = InstallRotateOutput;
 
@@ -183,10 +185,8 @@ impl Operation for SystemInfo {
     const NAME: &'static str = "system_info";
     const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and \
         `started_at`, which changes at every start: after a save that restarts `serve`, retry \
-        until it differs. `films_source` and `shows_source` are the Metadata sources asked now. \
-        `hard_errors` says what keeps it from its work until a person fixes it, each with the \
-        open Warnings behind it; the rest is in warning_list. `certificate` is Let's Encrypt's \
-        state.";
+        until it differs. `hard_errors` says what keeps it from its work until a person fixes it, \
+        each with the open Warnings behind it; the rest is in warning_list.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SystemInfoOutput;

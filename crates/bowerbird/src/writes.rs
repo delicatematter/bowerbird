@@ -26,6 +26,7 @@ const WRITES: &[&str] = &[
     "library_adopt",
     "library_ignore",
     "library_search",
+    "media_path_check",
     "settings_save",
     "onboarding_skip",
     "schedule_set",

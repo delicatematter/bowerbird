@@ -14,8 +14,8 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::TitleId;
-use bowerbird_core::{ErrorKind, PartState, Registry, Release};
+use bowerbird_core::id::{TitleId, TokenId, UserId};
+use bowerbird_core::{CallContext, Caller, ErrorKind, PartState, Registry, Release};
 use common::{GB, Rig, World, levels, now, release_from};
 use serde_json::{Value, json};
 
@@ -128,13 +128,23 @@ impl Harness {
     }
 }
 
+/// A call with an agent's Token.
+fn agent() -> CallContext {
+    CallContext {
+        caller: Caller::Token {
+            user: UserId::generate(),
+            token: TokenId::generate(),
+        },
+    }
+}
+
 fn better(tracker: &str) -> Release {
     release_from(tracker, "Dune.2021.2160p.WEB-DL.H.265-FLUX")
 }
 
 /// A search is offered. Cancel drops the searches not made and offers it again; a second start
 /// is refused while one runs. The run lists what betters the held file and starts no Job;
-/// Apply downloads that Release with no second search, and starts nothing for the film nothing
+/// Apply, which an agent may not press, downloads that Release with no second search, and starts nothing for the film nothing
 /// was found for.
 #[tokio::test(start_paused = true)]
 async fn apply_downloads_what_was_found_and_searches_nothing_again() {
@@ -146,7 +156,7 @@ async fn apply_downloads_what_was_found_and_searches_nothing_again() {
 
     assert_eq!(h.act("start").await, 2);
     let start = json!({"action": "start"});
-    let again = common::try_call(&h.registry, "library_search", start).await;
+    let again = common::try_call(&h.registry, "library_search", start.clone()).await;
     assert_eq!(again.unwrap_err().kind, ErrorKind::Conflict, "a second");
     assert!(h.engine.library_search_lets_tune().await.is_err(), "runs");
     h.act("cancel").await;
@@ -155,7 +165,8 @@ async fn apply_downloads_what_was_found_and_searches_nothing_again() {
     assert_eq!(h.asks(), [0], "canceled");
     assert!(h.engine.library_search_lets_tune().await.is_ok());
 
-    assert_eq!(h.act("start").await, 2, "started again");
+    let by_agent = h.registry.call(agent(), "library_search", start).await;
+    assert_eq!(by_agent.unwrap()["started"], 2, "an agent starts it again");
     h.work(120).await;
     let search = h.search().await;
     assert_eq!(search["state"], "searched", "{search:#}");
@@ -169,6 +180,12 @@ async fn apply_downloads_what_was_found_and_searches_nothing_again() {
     let name = "Dune.2021.2160p.WEB-DL.H.265-FLUX";
     assert_eq!(found["release"]["name"], name, "searched");
     assert_eq!((h.jobs_made().await, h.asks()), (0, vec![2]), "searched");
+
+    let apply = json!({"action": "apply"});
+    let by_agent = h.registry.call(agent(), "library_search", apply).await;
+    assert_eq!(by_agent.unwrap_err().kind, ErrorKind::Forbidden, "an agent");
+    assert_eq!(h.search().await["state"], "searched", "an agent");
+    assert_eq!(h.jobs_made().await, 0, "an agent");
 
     assert_eq!(h.act("apply").await, 1);
     h.work(60).await;

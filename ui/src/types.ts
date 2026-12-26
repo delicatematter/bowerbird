@@ -3454,6 +3454,7 @@ export type RefreshedTitle = {
   added: PartId[];
   /** Parts whose release dates changed; their states did not. */
   redated: PartId[];
+  /** The Title it joined, when that one already was this entry. */
   title_id: TitleId;
   /**
    * Parts held on disk the source does not list; their files stay, and a
@@ -6560,6 +6561,10 @@ export type TaskRunOutput = {
 export type TitleCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /** `canceled`; null when it was already, and for a plan. */
+  change: string | null;
+  /** To tell the person first: a Tracker likely counts a Download this stops a hit and run. */
+  hit_and_run: string[];
   id: WantId;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
@@ -7422,7 +7427,7 @@ export type LibraryScanInput = {
 };
 
 export type LibrarySearchInput = {
-  /** `apply` downloads; `dismiss` drops the offer. */
+  /** `apply` downloads, for a person only; `dismiss` drops the offer. */
   action: LibrarySearchAction;
 };
 
@@ -7761,6 +7766,8 @@ export type TaskRunInput = {
 };
 
 export type TitleCancelInput = {
+  /** Say what canceling would do, change nothing. */
+  plan?: boolean;
   title_id: TitleId;
 };
 
@@ -8293,7 +8300,6 @@ export const READ_OPERATIONS: readonly string[] = [
   "list_preview",
   "list_test",
   "match_attempt_list",
-  "media_path_check",
   "media_path_list",
   "metadata_lookup",
   "metadata_search",
