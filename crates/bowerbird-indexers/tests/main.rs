@@ -3,6 +3,7 @@
 mod adapter_check;
 mod adapter_fixture;
 mod common;
+mod deluge_flow;
 mod example_form;
 mod fixtures;
 mod proxy;

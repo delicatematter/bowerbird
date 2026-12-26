@@ -6,7 +6,7 @@ import type { DownloadClientKind } from "./types";
 export const CLIENT_KEY = "downloads.client";
 
 /** Each client's settings section has its kind's name. */
-export const CLIENT_NAMES: Record<DownloadClientKind, string> = { qbittorrent: "qBittorrent", transmission: "Transmission" };
+export const CLIENT_NAMES: Record<DownloadClientKind, string> = { qbittorrent: "qBittorrent", transmission: "Transmission", deluge: "Deluge" };
 
 export const isClient = (section: string): section is DownloadClientKind => Object.hasOwn(CLIENT_NAMES, section);
 

@@ -19,6 +19,7 @@ text_enum! {
         #[default]
         Qbittorrent = "qbittorrent",
         Transmission = "transmission",
+        Deluge = "deluge",
     }
 }
 

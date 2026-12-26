@@ -21,6 +21,7 @@ use tokio::time::Instant;
 use crate::client_download_id;
 use crate::client_now::REFUSED_FOR;
 use crate::client_paths::ClientPaths;
+use crate::client_text::base64;
 use crate::transmission::torrent::{
     CONTENTS_FIELDS, Contents, Labeled, TORRENT_FIELDS, Torrent, TrackerStats, why_stuck,
 };
@@ -449,11 +450,6 @@ fn gone(id: &ClientDownloadId) -> OperationError {
         ErrorKind::NotFound,
         format!("Transmission has no torrent {id}"),
     )
-}
-
-fn base64(bytes: &[u8]) -> String {
-    use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 /// Where Transmission at `url` answers calls. `url` is what a person opens: the address alone,

@@ -39,7 +39,7 @@ mkdir state secrets cache key
 sudo chown -R 1000:1000 state secrets cache key
 ```
 
-Bowerbird needs every library folder and every download folder, where qBittorrent or Transmission saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so one mount of `/mnt` gives it all three and lets it hardlink. From one mount to another it copies each file. The client must see its download folder at the same path. In setup, each media path names its download folder.
+Bowerbird needs every library folder and every download folder, where qBittorrent, Transmission or Deluge saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so one mount of `/mnt` gives it all three and lets it hardlink. From one mount to another it copies each file. The client must see its download folder at the same path. In setup, each media path names its download folder.
 
 #### Docker Compose
 
@@ -164,7 +164,7 @@ To update, run it again without `useradd`, then `sudo systemctl daemon-reload` a
 
 #### Name your folders and start it
 
-Bowerbird needs every library folder and every download folder, where qBittorrent or Transmission saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so the line `BindPaths=/mnt` gives it all three and lets it hardlink. From one `BindPaths` line to another it copies each file. It can change only the folders named there and its own. In setup, each media path names its download folder.
+Bowerbird needs every library folder and every download folder, where qBittorrent, Transmission or Deluge saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so the line `BindPaths=/mnt` gives it all three and lets it hardlink. From one `BindPaths` line to another it copies each file. It can change only the folders named there and its own. In setup, each media path names its download folder.
 
 Run `sudo systemctl edit bowerbird` and add this. Change `1000` to the ids of the user that owns your media, which `id` prints.
 
@@ -214,7 +214,7 @@ There is no macOS version. Run Bowerbird in Docker: follow the Docker steps in T
 
 </details>
 
-qBittorrent or Transmission (4.0 or later) must already run beside Bowerbird. Bowerbird must be able to write every folder you give it: its own four, each media path and each download folder. The simplest is one user that owns your media and runs the client too.
+qBittorrent, Transmission (4.0 or later) or Deluge (2.0 or later, with its Label plugin on) must already run beside Bowerbird. Bowerbird must be able to write every folder you give it: its own four, each media path and each download folder. The simplest is one user that owns your media and runs the client too.
 
 Then open `http://<machine>:7979`, create your account and walk through setup.
 

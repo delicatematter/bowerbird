@@ -76,6 +76,11 @@ impl Listed {
                 DownloadClientKind::Transmission,
                 &["movieDirectory", "tvDirectory"],
             ),
+            // Its label, or the folder named for what is finished, or for all.
+            "Deluge" => (
+                DownloadClientKind::Deluge,
+                &["completedDirectory", "downloadDirectory"],
+            ),
             _ => return None,
         };
         let tls = self.value("useSsl").and_then(Value::as_bool) == Some(true);
@@ -397,7 +402,7 @@ mod tests {
             ("off", with(plain(), "enable", json!(false)), None),
             (
                 "another client",
-                with(plain(), "implementation", json!("Deluge")),
+                with(plain(), "implementation", json!("RTorrent")),
                 None,
             ),
         ];
@@ -428,9 +433,9 @@ mod tests {
         assert_eq!(offer.unwrap().from, [Radarr, Sonarr].into());
     }
 
-    /// Transmission files by folder: the one named whole goes before the category's name.
+    /// A folder named whole goes before the category's name.
     #[test]
-    fn a_transmission_is_offered_with_the_folder_its_downloads_go_to() {
+    fn a_transmission_or_a_deluge_is_offered_with_the_folder_its_downloads_go_to() {
         let plain = with(client("t", MASK), "implementation", json!("Transmission"));
         let plain = with_field(plain, "urlBase", json!("/transmission/"));
         let folder = with_field(plain.clone(), "movieDirectory", json!("/downloads/films"));
@@ -443,6 +448,23 @@ mod tests {
             let found = offered.client.unwrap();
             assert_eq!(found.kind, DownloadClientKind::Transmission);
             assert_eq!(found.url, "http://t:8080/transmission");
+            assert_eq!(found.category.as_deref(), Some(category));
+        }
+        // Deluge has labels. What is finished leaves the first folder for the second.
+        let plain = with(client("d", MASK), "implementation", json!("Deluge"));
+        let folder = with_field(plain.clone(), "downloadDirectory", json!("/downloads/new"));
+        let moved = with_field(
+            folder.clone(),
+            "completedDirectory",
+            json!("/downloads/done"),
+        );
+        for (entry, category) in [
+            (plain, "radarr"),
+            (folder, "/downloads/new"),
+            (moved, "/downloads/done"),
+        ] {
+            let found = uses(json!([entry]), json!([])).client.unwrap();
+            assert_eq!(found.kind, DownloadClientKind::Deluge);
             assert_eq!(found.category.as_deref(), Some(category));
         }
         // One kept before there was a second kind.

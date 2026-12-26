@@ -12293,7 +12293,12 @@ mod tests {
             keys: vec![key.into()],
             values: Vec::new(),
         };
-        for key in ["qbittorrent.url", "transmission.url", "downloads.client"] {
+        for key in [
+            "qbittorrent.url",
+            "transmission.url",
+            "deluge.url",
+            "downloads.client",
+        ] {
             assert!(wakes_worker(&saved(key)), "{key}");
         }
         assert!(!wakes_worker(&saved("engine.poll_interval_seconds")));

@@ -7,6 +7,7 @@ use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_engine::DownloadSettings;
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::PathMapping;
+use bowerbird_indexers::deluge::{Deluge, DelugeSettings};
 use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings};
 use bowerbird_indexers::transmission::{Transmission, TransmissionSettings};
 use bowerbird_secrets::Secrets;
@@ -35,9 +36,15 @@ pub(crate) fn chosen(
             Transmission::new(section.clone(), http.clone(), secrets.clone())
         },
     )?;
+    let (http, secrets) = with();
+    let deluge =
+        bowerbird_indexers::following(settings.section()?, move |section: &DelugeSettings| {
+            Deluge::new(section.clone(), http.clone(), secrets.clone())
+        })?;
     Ok(move || match downloads.get().client {
         DownloadClientKind::Qbittorrent => qbittorrent(),
         DownloadClientKind::Transmission => transmission(),
+        DownloadClientKind::Deluge => deluge(),
     })
 }
 
@@ -59,6 +66,7 @@ pub(crate) fn chosen_in(
         DownloadClientKind::Transmission => {
             built(Transmission::new(section(values), http, secrets))
         }
+        DownloadClientKind::Deluge => built(Deluge::new(section(values), http, secrets)),
     }
 }
 
@@ -71,6 +79,7 @@ pub(crate) fn path_mappings(values: &Map<String, Value>) -> Vec<PathMapping> {
     match kind(values) {
         DownloadClientKind::Qbittorrent => section::<QbittorrentSettings>(values).path_mappings,
         DownloadClientKind::Transmission => section::<TransmissionSettings>(values).path_mappings,
+        DownloadClientKind::Deluge => section::<DelugeSettings>(values).path_mappings,
     }
 }
 

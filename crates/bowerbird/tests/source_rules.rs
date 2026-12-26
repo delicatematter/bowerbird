@@ -119,6 +119,10 @@ const OWN_PROGRAM: &[(&str, &str)] = &[
         "its sparse files fill CI's disk",
     ),
     (
+        "crates/bowerbird-indexers/tests/deluge_live.rs",
+        "run by hand",
+    ),
+    (
         "crates/bowerbird-indexers/tests/example_key.rs",
         "sets the process's log subscriber",
     ),
@@ -921,9 +925,11 @@ fn indexer_requests_go_through_the_rate_limit() {
     for (relative, text) in sources(&["src"]) {
         // The download client is local, not a Tracker: no Tracker's limit applies.
         if !relative.starts_with("crates/bowerbird-indexers/")
-            || ["qbittorrent", "transmission"].iter().any(|client| {
-                relative.starts_with(&format!("crates/bowerbird-indexers/src/{client}"))
-            })
+            || ["qbittorrent", "transmission", "deluge"]
+                .iter()
+                .any(|client| {
+                    relative.starts_with(&format!("crates/bowerbird-indexers/src/{client}"))
+                })
         {
             continue;
         }
@@ -959,6 +965,7 @@ fn every_download_client_is_a_torrent_client() {
     assert_eq!(
         clients,
         [
+            "crates/bowerbird-indexers/src/deluge/client.rs: impl DownloadClient for Deluge {",
             "crates/bowerbird-indexers/src/qbittorrent/client.rs: impl DownloadClient for Qbittorrent {",
             "crates/bowerbird-indexers/src/transmission/client.rs: impl DownloadClient for Transmission {",
         ]
@@ -981,6 +988,7 @@ fn every_download_client_is_a_torrent_client() {
 /// start, which a save that applies at once cannot reach. A `Live<S>` field is no copy.
 const SECTION_COPIED: &[(&str, &str)] = &[
     // Built from one value and rebuilt at the first use after a save (settings.md).
+    ("crates/bowerbird-indexers/src/deluge/client.rs", "Deluge"),
     (
         "crates/bowerbird-indexers/src/qbittorrent/client.rs",
         "Qbittorrent",

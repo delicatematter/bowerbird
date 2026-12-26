@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, DownloadFigures, DownloadState};
 use serde::Deserialize;
 
+use crate::client_text::printable;
+
 /// One entry of `torrent-get`; only the fields Bowerbird reads.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -197,11 +199,6 @@ fn status_word(status: i64) -> String {
         other => return other.to_string(),
     };
     word.to_owned()
-}
-
-/// `said`, unless it is empty or quotes a URL, which could carry a passkey.
-fn printable(said: &str) -> Option<&str> {
-    (!said.is_empty() && !said.contains("://")).then_some(said)
 }
 
 /// One Tracker of a torrent. Its address carries a private Tracker's passkey, so it is not read.

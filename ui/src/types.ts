@@ -929,7 +929,7 @@ export type Dismissal = {
 };
 
 /** The programs Bowerbird can hand a Release to. */
-export type DownloadClientKind = "qbittorrent" | "transmission";
+export type DownloadClientKind = "qbittorrent" | "transmission" | "deluge";
 
 export type DownloadFile = {
   bytes: number;
@@ -1831,8 +1831,8 @@ export type LastUse = {
   at: string;
   /**
    * A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
-   * `tvdb`, `qbittorrent`, `transmission`, `oidc`, `sonarr`, `radarr`). `settings` appears
-   * in `used_by` alone; no read records it as a last use.
+   * `tvdb`, `qbittorrent`, `transmission`, `deluge`, `oidc`, `sonarr`, `radarr`). `settings`
+   * appears in `used_by` alone; no read records it as a last use.
    */
   by: string;
   /** The item's dotted field, or the setting's key. */
@@ -4015,8 +4015,8 @@ export type SecretName = string;
 export type SecretUse = {
   /**
    * A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
-   * `tvdb`, `qbittorrent`, `transmission`, `oidc`, `sonarr`, `radarr`). `settings` appears
-   * in `used_by` alone; no read records it as a last use.
+   * `tvdb`, `qbittorrent`, `transmission`, `deluge`, `oidc`, `sonarr`, `radarr`). `settings`
+   * appears in `used_by` alone; no read records it as a last use.
    */
   by: string;
   /** The item's dotted field, or the setting's key. */

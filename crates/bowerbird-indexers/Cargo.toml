@@ -61,6 +61,10 @@ name = "main"
 path = "tests/main.rs"
 
 [[test]]
+name = "deluge_live"
+path = "tests/deluge_live.rs"
+
+[[test]]
 name = "example_key"
 path = "tests/example_key.rs"
 
