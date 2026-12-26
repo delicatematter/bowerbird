@@ -24,6 +24,7 @@ import type {
 import { CancelDownload } from "../cancel-download";
 import { ChosenReason } from "../chosen-why";
 import { FilterBar, FilterChips, MoreOnScroll } from "../paged-list";
+import { eventList } from "../event-list";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
@@ -149,13 +150,7 @@ export function Activity() {
       ? older
       : undefined;
   const fresh = new Set(arrived.map((event) => event.id));
-  const seen = new Set<string>();
-  const events = [...arrived, ...fetched, ...(below?.events ?? [])].filter((event) => {
-    if (seen.has(event.id)) return false;
-    seen.add(event.id);
-    return true;
-  });
-  const left = below ? below.left : read.value.total - fetched.length;
+  const { events, left, total } = eventList(arrived, read.value, below);
   const callers = { ...below?.callers, ...read.value.callers };
   const readOlder = () => {
     const last = events[events.length - 1];
@@ -241,7 +236,7 @@ export function Activity() {
       ))}
     </select>
   );
-  const eventList = (
+  const eventRows = (
     <>
       {events.length === 0 ? (
         filter || titleId ? (
@@ -272,7 +267,7 @@ export function Activity() {
   const moreEvents = { count: events.length, left, loading: reading, error: readError, more: readOlder };
   const tabs: [string, string, number | undefined][] = [
     ["jobs", "Jobs", jobs.value.running.length + jobs.value.endedTotal],
-    ["events", "Events", read.value.total],
+    ["events", "Events", total],
     ...(titleId ? [] : ([
           ["tasks", "Tasks", tasks.status === "ready" ? tasks.value.total : undefined],
           ["feeds", "Feeds", undefined],
@@ -304,7 +299,7 @@ export function Activity() {
       {tab === "events" && (
         <>
           <FilterBar>{pick}</FilterBar>
-          {eventList}
+          {eventRows}
           <MoreOnScroll list={moreEvents} />
         </>
       )}
