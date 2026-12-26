@@ -129,9 +129,13 @@ pub fn unambiguous_torrent_files(torrent: &[u8]) -> Option<Vec<DownloadFile>> {
     }
     let listed = torrent_files(torrent)?;
     if let Some(tree) = dict_value(info, b"file tree") {
-        let name = PathBuf::from(text(dict_value(info, b"name")?)?);
+        // A torrent of one file has no folder: its tree holds just the file's name.
+        let folder = match length {
+            Some(_) => PathBuf::new(),
+            None => PathBuf::from(text(dict_value(info, b"name")?)?),
+        };
         let mut found = Vec::new();
-        tree_files(tree, &name, 0, &mut { MAX_PATH_BYTES }, &mut found)?;
+        tree_files(tree, &folder, 0, &mut { MAX_PATH_BYTES }, &mut found)?;
         if !plain_tree(tree)? || found != listed {
             return None;
         }
@@ -535,6 +539,21 @@ mod tests {
         let single = |more: &str| torrent(format!("d{more}6:lengthi7e4:name1:ae").as_bytes());
         assert!(unambiguous_torrent_files(&single("")).is_some());
         assert_eq!(unambiguous_torrent_files(&single("4:attr1:p")), None);
+        for (case, tree, clear) in [
+            ("the same file", "1:ad0:d6:lengthi7eee", true),
+            ("another name", "1:bd0:d6:lengthi7eee", false),
+            ("another size", "1:ad0:d6:lengthi8eee", false),
+            ("a folder", "1:ad1:ad0:d6:lengthi7eeee", false),
+            ("no name", "0:d6:lengthi7ee", false),
+            (
+                "a file more",
+                "1:ad0:d6:lengthi7eee1:bd0:d6:lengthi7eee",
+                false,
+            ),
+        ] {
+            let files = unambiguous_torrent_files(&single(&format!("9:file treed{tree}e")));
+            assert_eq!(files.is_some(), clear, "one file, {case}");
+        }
     }
 
     /// Two files over three pieces, the second piece across both.

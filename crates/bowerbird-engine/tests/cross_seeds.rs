@@ -642,9 +642,7 @@ async fn a_tracker_that_does_not_answer_is_asked_once_a_round() {
     seeds.at(9 * MINUTE).await;
     assert_eq!(fetched().len(), 1);
     seeds.at(10 * MINUTE).await;
-    assert_eq!(fetched().len(), 2);
-    seeds.at(20 * MINUTE).await;
     let fetched = fetched();
-    assert_eq!(fetched.len(), 3);
-    assert_ne!(fetched[1], fetched[2], "the other's turn");
+    assert_eq!(fetched.len(), 2);
+    assert_ne!(fetched[0], fetched[1], "the other's turn");
 }

@@ -199,7 +199,8 @@ impl Next {
     }
 }
 
-/// Every candidate, oldest Job first, those that wait too.
+/// Every candidate, those that wait too: the least put off first, so a link that never works holds
+/// back its Tracker's others once only, then the oldest Job's.
 fn waiting(connection: &Connection) -> Result<Vec<Next>, StoreError> {
     let mut next = Vec::new();
     for record in placed(connection)? {
@@ -213,6 +214,7 @@ fn waiting(connection: &Connection) -> Result<Vec<Next>, StoreError> {
             candidate,
         }));
     }
+    next.sort_by_key(|next| next.candidate.waits);
     Ok(next)
 }
 

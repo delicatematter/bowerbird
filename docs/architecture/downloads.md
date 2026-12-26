@@ -241,7 +241,7 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 ### One that fails waits alone
 **Chose:** when the Tracker does not answer, or the client answers and does not add the torrent, that one is tried again after 10 minutes, then after twice as long each time, up to a day. The torrent file is kept in memory, so a client's refusal costs the Tracker no call.
 **Over:** the client's hold on adds (`Engine::client_added`), which stops new downloads for 10 minutes.
-**Because:** a cross-seed is an extra. Its failure says nothing of the next film. A Tracker that does not answer holds a round for up to 30 seconds, so it is asked for one link a round. Its others wait 10 minutes, and their own waits do not grow.
+**Because:** a cross-seed is an extra. Its failure says nothing of the next film. A Tracker that does not answer holds a round for up to 30 seconds, so it is asked for one link a round. Its others wait 10 minutes, then go first, and their own waits do not grow.
 **Revisit if:** a client refuses every add over files.
 
 ### The extra Download is one its Job seeds out
