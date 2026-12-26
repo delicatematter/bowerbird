@@ -155,6 +155,13 @@ async fn the_client_reads_a_real_deluge() {
     let one = settled(&client, &hybrid_id, DownloadState::Completed).await;
     assert_eq!(one.state, DownloadState::Completed, "{one:?}");
 
+    // Another torrent over the same file.
+    assert!(!client.shares_files(&hybrid_id).await.unwrap());
+    let twin = torrent(&hybrid_name, &hybrid_data, false);
+    let twin = add(&other, &twin, &folder).await.unwrap();
+    assert!(client.shares_files(&hybrid_id).await.unwrap());
+    other.remove(&twin, RemoveFiles::Keep).await.unwrap();
+
     let unreadable = add(&client, b"d4:infod6:pieces0:ee", &folder).await;
     assert_eq!(unreadable, Err(ErrorKind::InvalidInput));
 

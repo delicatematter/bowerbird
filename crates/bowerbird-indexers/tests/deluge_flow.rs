@@ -98,10 +98,11 @@ impl Fake {
         self.labels.iter().any(|one| label == one.as_str())
     }
 
-    /// Those `filter` leaves: by `id` or by `label`, an unknown one unsaid.
+    /// Those `filter` leaves: by `id` or by `label`, an unknown one unsaid; all with neither.
     fn listed(&self, filter: &Value) -> Value {
         let left = |(id, torrent): &(&String, &Value)| match filter["id"].as_array() {
             Some(ids) => ids.iter().any(|one| one == id.as_str()),
+            None if filter.get("label").is_none() => true,
             None => self.plugin && torrent["label"] == filter["label"],
         };
         let left = self.torrents.iter().filter(left);
@@ -628,4 +629,71 @@ async fn a_stuck_download_says_what_its_tracker_said() {
     let quotes = "Error: failed: https://tracker.example/key123/announce";
     let told = why(json!({"tracker_status": quotes, "total_seeds": -1})).await;
     assert_eq!(told, said("not working"));
+}
+
+/// Another torrent's data goes with a removal that deletes a file it uses.
+#[tokio::test]
+async fn another_torrent_over_the_same_file_is_found() {
+    let (fake, client, _secrets) = start_with("hunter2").await;
+    let torrent = |label: &str, folder: &str, files: &[&str]| {
+        let files: Vec<Value> = (files.iter())
+            .map(|path| json!({"path": path, "size": 4}))
+            .collect();
+        json!({"label": label, "download_location": folder, "files": files})
+    };
+    let own = torrent(
+        "bowerbird",
+        "/downloads/films",
+        &["Film/a.mkv", "Film/b.srt"],
+    );
+    for (case, other, shared) in [
+        (
+            "another label",
+            torrent("films", "/downloads/films", &["c.mkv", "Film/b.srt"]),
+            true,
+        ),
+        (
+            "no label",
+            torrent("", "/downloads/films/Film", &["a.mkv"]),
+            true,
+        ),
+        (
+            "our label",
+            torrent("bowerbird", "/downloads/films", &["Film/a.mkv"]),
+            true,
+        ),
+        (
+            "by the other path to it",
+            torrent("", &format!("{DOWNLOADS}/films"), &["Film/a.mkv"]),
+            true,
+        ),
+        (
+            "another folder",
+            torrent("", "/downloads/tv", &["Film/a.mkv"]),
+            false,
+        ),
+        (
+            "other files",
+            torrent("", "/downloads/films", &["Film/c.mkv"]),
+            false,
+        ),
+    ] {
+        {
+            let mut fake = fake.lock().unwrap();
+            // More than one request holds, with the one that matters last.
+            fake.torrents = (0..150)
+                .map(|n| {
+                    (
+                        format!("0{n}"),
+                        torrent("", "/downloads/tv", &["Film/a.mkv"]),
+                    )
+                })
+                .collect();
+            fake.torrents.insert(HASH.into(), own.clone());
+            fake.torrents.insert("ff".into(), other);
+        }
+        assert_eq!(client.shares_files(&id()).await.unwrap(), shared, "{case}");
+    }
+    fake.lock().unwrap().fails = Some("core.get_torrents_status");
+    client.shares_files(&id()).await.unwrap_err();
 }

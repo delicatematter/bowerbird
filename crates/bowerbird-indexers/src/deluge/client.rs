@@ -16,7 +16,7 @@ use futures::future::BoxFuture;
 use reqwest::Method;
 use reqwest::header::{COOKIE, SET_COOKIE};
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
@@ -24,13 +24,18 @@ use crate::client_download_id;
 use crate::client_paths::ClientPaths;
 use crate::client_text::{base64, client_address, printable};
 use crate::deluge::deluge_settings::DelugeSettings;
-use crate::deluge::torrent::{Contents, Labeled, TORRENT_FIELDS, Torrent, TrackerStatus};
+use crate::deluge::torrent::{
+    CONTENTS_FIELDS, Contents, Labeled, TORRENT_FIELDS, Torrent, TrackerStatus,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum DelugeError {
     #[error("deluge.url is not a URL: {0}")]
     Url(url::ParseError),
 }
+
+/// With every file of each, an answer about all torrents could pass [`MAX_LIST_BYTES`].
+const TORRENTS_PER_REQUEST: usize = 100;
 
 /// The Download client for Deluge 2.0 and later, through its web page: that takes the calls and
 /// hands them to the daemon it is connected to.
@@ -427,12 +432,32 @@ impl Deluge {
     }
 
     async fn download_files(&self, id: &ClientDownloadId) -> Result<DownloadFiles, OperationError> {
-        let fields = ["download_location", "files"];
-        let contents: Contents = (self.one(id.as_str(), &fields).await?).ok_or_else(|| gone(id))?;
+        let contents: Contents =
+            (self.one(id.as_str(), CONTENTS_FIELDS).await?).ok_or_else(|| gone(id))?;
         let named = (contents.files.into_iter())
             .map(|file| (file.path, file.size))
             .collect();
         self.paths().files(&contents.download_location, named).await
+    }
+
+    async fn shared(&self, id: &ClientDownloadId) -> Result<bool, OperationError> {
+        let places = |torrent: &Contents| {
+            let names = torrent.files.iter().map(|file| file.path.as_str());
+            self.paths().places(&[&torrent.download_location], names)
+        };
+        let own: Contents =
+            (self.one(id.as_str(), CONTENTS_FIELDS).await?).ok_or_else(|| gone(id))?;
+        let ours = places(&own);
+        let all: BTreeMap<String, IgnoredAny> = self.torrents(json!({}), &["hash"]).await?;
+        let others: Vec<&String> = all.keys().filter(|hash| *hash != id.as_str()).collect();
+        for some in others.chunks(TORRENTS_PER_REQUEST) {
+            let read: BTreeMap<String, Contents> =
+                self.torrents(json!({"id": some}), CONTENTS_FIELDS).await?;
+            if read.values().any(|other| !ours.is_disjoint(&places(other))) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     async fn delete(
@@ -551,6 +576,13 @@ impl DownloadClient for Deluge {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<DownloadFiles, OperationError>> {
         self.download_files(id).boxed()
+    }
+
+    fn shares_files<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<bool, OperationError>> {
+        self.shared(id).boxed()
     }
 
     fn remove<'a>(

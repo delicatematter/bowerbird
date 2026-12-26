@@ -12,8 +12,8 @@ use crate::client_text::base64;
 pub(crate) enum Param<'a> {
     Text(&'a str),
     Data(&'a [u8]),
-    /// For `system.multicall`: each method and its one parameter.
-    Calls(&'a [(&'a str, &'a str)]),
+    /// For `system.multicall`: each method and its parameters.
+    Calls(&'a [(&'a str, Vec<&'a str>)]),
 }
 
 /// What rTorrent answers for a call it cannot do.
@@ -34,14 +34,18 @@ pub(crate) fn call(method: &str, params: &[Param<'_>]) -> String {
             }
             Param::Calls(calls) => {
                 xml.push_str("<array><data>");
-                for (method, param) in *calls {
+                for (method, params) in *calls {
                     xml.push_str("<value><struct><member><name>methodName</name><value>");
                     string(&mut xml, method);
                     xml.push_str(
-                        "</value></member><member><name>params</name><value><array><data><value>",
+                        "</value></member><member><name>params</name><value><array><data>",
                     );
-                    string(&mut xml, param);
-                    xml.push_str("</value></data></array></value></member></struct></value>");
+                    for param in params {
+                        xml.push_str("<value>");
+                        string(&mut xml, param);
+                        xml.push_str("</value>");
+                    }
+                    xml.push_str("</data></array></value></member></struct></value>");
                 }
                 xml.push_str("</data></array>");
             }

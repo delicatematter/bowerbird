@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -40,6 +41,9 @@ const LABEL: &str = "d.custom1";
 /// often to look for it, and how long between two looks.
 const LOOKS: usize = 10;
 const BETWEEN_LOOKS: Duration = Duration::from_millis(200);
+
+/// With every file of each, an answer about all torrents could pass [`MAX_LIST_BYTES`].
+const TORRENTS_PER_REQUEST: usize = 100;
 
 /// The Download client for rTorrent 0.9.8 and later, through the web server in front of it.
 pub struct RTorrent {
@@ -174,8 +178,8 @@ impl RTorrent {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let calls: Vec<(&str, &str)> = (ids.iter())
-            .flat_map(|id| fields.iter().map(move |field| (*field, *id)))
+        let calls: Vec<(&str, Vec<&str>)> = (ids.iter())
+            .flat_map(|id| fields.iter().map(move |field| (*field, vec![*id])))
             .collect();
         let answer = self
             .call("system.multicall", &[Param::Calls(&calls)])
@@ -195,6 +199,58 @@ impl RTorrent {
             torrents.push(torrent);
         }
         Ok(torrents)
+    }
+
+    /// Where the files of each torrent of `ids` may be; none for one rTorrent does not have.
+    async fn places(&self, ids: &[&str]) -> Result<Vec<HashSet<PathBuf>>, OperationError> {
+        let calls: Vec<(&str, Vec<&str>)> = (ids.iter())
+            .flat_map(|id| {
+                [
+                    ("d.directory", vec![*id]),
+                    ("f.multicall", vec![*id, "", "f.path="]),
+                ]
+            })
+            .collect();
+        let answer = self
+            .call("system.multicall", &[Param::Calls(&calls)])
+            .await?;
+        let answers = xml_rpc::answers(answer).ok_or_else(unreadable)?;
+        if answers.len() != calls.len() {
+            return Err(unreadable());
+        }
+        let mut answers = answers.into_iter();
+        let mut places = Vec::with_capacity(ids.len());
+        while let (Some(folder), Some(files)) = (answers.next(), answers.next()) {
+            places.push(match (folder, files) {
+                (Ok(folder), Ok(files)) => {
+                    let (folder, files): (PathBuf, Vec<(String,)>) = (read(folder)?, read(files)?);
+                    let names = files.iter().map(|(name,)| name.as_str());
+                    self.paths().places(&[&folder], names)
+                }
+                (Err(fault), _) | (_, Err(fault)) if fault.no_torrent() => HashSet::new(),
+                (Err(fault), _) | (_, Err(fault)) => return Err(fault.of("system.multicall")),
+            });
+        }
+        Ok(places)
+    }
+
+    async fn shared(&self, id: &ClientDownloadId) -> Result<bool, OperationError> {
+        let own = theirs(id);
+        let params = ["", "main", "d.hash="].map(Param::Text);
+        let all: Vec<(String,)> = read(self.call("d.multicall2", &params).await?)?;
+        let (ours, others): (Vec<&str>, Vec<&str>) =
+            (all.iter().map(|(hash,)| hash.as_str())).partition(|hash| *hash == own);
+        if ours.is_empty() {
+            return Err(gone(id));
+        }
+        let ours: HashSet<PathBuf> = self.places(&ours).await?.into_iter().flatten().collect();
+        for some in others.chunks(TORRENTS_PER_REQUEST) {
+            let theirs = self.places(some).await?;
+            if theirs.iter().any(|places| !ours.is_disjoint(places)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     async fn read(&self, ids: &[&str]) -> Result<Vec<ClientDownload>, OperationError> {
@@ -444,6 +500,13 @@ impl DownloadClient for RTorrent {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<DownloadFiles, OperationError>> {
         self.download_files(id).boxed()
+    }
+
+    fn shares_files<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<bool, OperationError>> {
+        self.shared(id).boxed()
     }
 
     fn remove<'a>(

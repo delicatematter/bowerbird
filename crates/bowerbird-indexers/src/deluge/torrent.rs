@@ -70,6 +70,9 @@ pub(crate) struct Contents {
     pub files: Vec<FileEntry>,
 }
 
+/// The fields [`Contents`] reads.
+pub(crate) const CONTENTS_FIELDS: &[&str] = &["download_location", "files"];
+
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct FileEntry {
     /// Relative, `/`-separated, starting with the torrent's folder if it has one.

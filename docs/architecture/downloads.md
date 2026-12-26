@@ -29,7 +29,7 @@ The Warning for turned-down adds stays open through those tries. It closes when 
 **Revisit if:** a client turns down adds one torrent at a time, so that one must not hold back every Job.
 
 ### A Download in progress is removed from the client left for another
-**Chose:** the Job removes its Download from the client it was added to, with its files, before it fetches the Release again (`Engine::leave_client`). It reaches that client by the kind and address stored on the Job and the sign-in in its settings. A finished Download stays. So does one the client does not answer for, one outside Bowerbird's category, and one whose files Bowerbird may not delete.
+**Chose:** the Job removes its Download from the client it was added to, with its files, before it fetches the Release again (`Engine::leave_client`). It reaches that client by the kind and address stored on the Job and the sign-in in its settings. A finished Download stays. So does one the client does not answer for, one outside Bowerbird's category, and one whose files Bowerbird may not delete. When another torrent there uses its files, or the client does not say, only the Download goes and the files stay.
 **Over:** leaving every Download there; removing them inside the save.
 **Because:** both clients save to the same folder, and two programs writing one file spoil it. A Job's step survives a restart and also covers a save by an agent.
 

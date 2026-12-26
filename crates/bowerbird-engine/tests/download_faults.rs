@@ -487,6 +487,9 @@ async fn a_release_not_added_vanished_or_far_too_small_is_refused_and_the_next_t
 enum LeftAs {
     InProgress,
     NotBegun,
+    /// Another torrent there uses its files, or the client does not say.
+    Shared,
+    MaybeShared,
     Finished,
     /// A person gave it another category there.
     NotOurs,
@@ -506,6 +509,8 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
     let cases = [
         (LeftAs::InProgress, true, false, (1, 0)),
         (LeftAs::NotBegun, true, true, (1, 0)),
+        (LeftAs::Shared, true, true, (1, 0)),
+        (LeftAs::MaybeShared, true, true, (1, 0)),
         (LeftAs::Finished, false, false, (0, 0)),
         (LeftAs::NotOurs, false, false, (0, 1)),
         (LeftAs::InLibrary, false, false, (0, 1)),
@@ -542,6 +547,11 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
             old.set_files(&id(1), vec![file]);
             match left_as {
                 LeftAs::InProgress | LeftAs::NotBegun | LeftAs::InLibrary => {}
+                LeftAs::Shared => old.set_shares_files(Ok(true)),
+                LeftAs::MaybeShared => {
+                    let failed = OperationError::new(ErrorKind::Internal, "no answer");
+                    old.set_shares_files(Err(failed));
+                }
                 LeftAs::Finished => offered.complete(1, 4 * GB),
                 LeftAs::NotOurs => old.take_label(&id(1)),
                 LeftAs::ClientDown => {

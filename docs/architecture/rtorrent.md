@@ -27,7 +27,7 @@ This doc records how Bowerbird works with rTorrent, and what rTorrent really ans
 ### Bowerbird deletes the files itself
 **Chose:** a removal with files closes the torrent, deletes each file rTorrent names, then the folders that leaves empty, and erases the torrent last. Everything goes through the path mappings and `confined`. A file that cannot be deleted keeps the torrent, and the removal is tried again.
 **Over:** `execute` with `rm -rf` on the torrent's folder, which rTorrent then runs.
-**Because:** rTorrent's `d.erase` leaves every file. `execute` deletes a whole folder with whatever a person put there, needs an `rm` beside rTorrent, which small images lack, and is refused on a connection marked untrusted. Bowerbird already reads those files under the same paths, and the engine has just checked that none is in the Library ([file-safety.md](file-safety.md)). A file placed by hard link stays: only the name in the download folder goes.
+**Because:** rTorrent's `d.erase` leaves every file. `execute` deletes a whole folder with whatever a person put there, needs an `rm` beside rTorrent, which small images lack, and is refused on a connection marked untrusted. Bowerbird already reads those files under the same paths, and the engine has just checked that none is in the Library and that no other torrent uses one ([file-safety.md](file-safety.md)). A file placed by hard link stays: only the name in the download folder goes.
 **Cost:** Bowerbird needs write access to the download folder.
 **Revisit if:** rTorrent deletes files by itself.
 

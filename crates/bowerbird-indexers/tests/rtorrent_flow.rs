@@ -109,7 +109,14 @@ impl Fake {
             }
             "d.multicall2" => {
                 let ids = self.torrents.iter();
-                Ok(ids.map(|(id, one)| json!([id, one["d.custom1"]])).collect())
+                let row = |(id, one): (&String, &Map<String, Value>)| {
+                    let asked = params[2..].iter().map(|field| match field.as_str() {
+                        "d.hash=" => json!(id),
+                        field => one[field.trim_end_matches('=')].clone(),
+                    });
+                    asked.collect::<Value>()
+                };
+                Ok(ids.map(row).collect())
             }
             "f.multicall" | "t.multicall" => {
                 let held = held.ok_or_else(no_torrent)?;
@@ -143,12 +150,14 @@ async fn answer(State(fake): State<Shared>, headers: HeaderMap, body: String) ->
     let method = texts(&body, "methodName").remove(0);
     let texts = texts(&body, "string");
     let answered = if method == "system.multicall" {
-        let answers = texts
-            .chunks(2)
-            .map(|call| match fake.answer(&call[0], &call[1..]) {
+        let calls = self::texts(&body, "struct");
+        let answers = calls.iter().map(|call| {
+            let call = self::texts(call, "string");
+            match fake.answer(&call[0], &call[1..]) {
                 Ok(value) => xml(&json!([value])),
                 Err(said) => fault(&said),
-            });
+            }
+        });
         Ok(format!(
             "<value><array><data>{}</data></array></value>",
             answers.collect::<String>()
@@ -554,4 +563,68 @@ async fn a_label_files_in_the_default_folder_unless_one_is_named() {
             "{name}"
         );
     }
+}
+
+/// Another torrent's data goes with a removal that deletes a file it uses.
+#[tokio::test]
+async fn another_torrent_over_the_same_file_is_found() {
+    let start = start_with("hunter2").await;
+    let torrent = |label: &str, folder: &str, files: &[&str]| {
+        let files: Vec<Value> = files.iter().map(|file| json!([file])).collect();
+        let one = json!({"d.custom1": label, "d.directory": folder, "f.multicall f.path=": files});
+        one.as_object().unwrap().clone()
+    };
+    let own = torrent("bowerbird", "/downloads/films/Film", &["a.mkv", "b.srt"]);
+    let here = start.downloads.join("films/Film");
+    for (case, other, shared) in [
+        (
+            "another label",
+            torrent("films", "/downloads/films/Film", &["c.mkv", "b.srt"]),
+            true,
+        ),
+        (
+            "no label",
+            torrent("", "/downloads/films", &["Film/a.mkv"]),
+            true,
+        ),
+        (
+            "our label",
+            torrent("bowerbird", "/downloads/films/Film", &["a.mkv"]),
+            true,
+        ),
+        (
+            "by the other path to it",
+            torrent("", here.to_str().unwrap(), &["a.mkv"]),
+            true,
+        ),
+        (
+            "another folder",
+            torrent("", "/downloads/tv/Film", &["a.mkv"]),
+            false,
+        ),
+        (
+            "other files",
+            torrent("", "/downloads/films/Film", &["c.mkv"]),
+            false,
+        ),
+    ] {
+        {
+            let mut fake = start.fake.lock().unwrap();
+            // More than one request holds, with the one that matters last.
+            fake.torrents = (0..150)
+                .map(|n| {
+                    (
+                        format!("0{n}"),
+                        torrent("", "/downloads/tv/Film", &["a.mkv"]),
+                    )
+                })
+                .collect();
+            fake.torrents.insert(HASH.to_uppercase(), own.clone());
+            fake.torrents.insert("FF".into(), other);
+        }
+        let shares = start.client.shares_files(&id()).await.unwrap();
+        assert_eq!(shares, shared, "{case}");
+    }
+    start.fake.lock().unwrap().fails = Some(("f.multicall", "no such command"));
+    start.client.shares_files(&id()).await.unwrap_err();
 }
