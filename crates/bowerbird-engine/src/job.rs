@@ -2543,6 +2543,10 @@ pub(crate) struct DownloadHolder {
     pub hold: Hold,
     /// `Own` only: placed from it, and the client still has it.
     pub seeding: bool,
+    /// The client the Job's Download is in.
+    pub client: DownloadClientKind,
+    /// [`SeedingOut::removal_unanswered`].
+    pub removal_unanswered: bool,
 }
 
 impl DownloadHolder {
@@ -2577,13 +2581,14 @@ pub(crate) fn download_holders(
     // `seeding_since` covers a record stored before `placed`.
     let mut statement = connection.prepare(
         "SELECT id, title_id, json_extract(body, '$.state'), NULL,
-             json_extract(body, '$.seeding_since') IS NOT NULL
+             json_extract(body, '$.seeding_since') IS NOT NULL, json_extract(body, '$.client')
          FROM job WHERE json_extract(body, '$.client_download_id') = ?1
              AND (json_extract(body, '$.state') IN (?2, ?3)
                  OR json_extract(body, '$.placed') = 1
                  OR json_extract(body, '$.seeding_since') IS NOT NULL)
          UNION ALL
-         SELECT job.id, job.title_id, json_extract(job.body, '$.state'), out.value, 0
+         SELECT job.id, job.title_id, json_extract(job.body, '$.state'), out.value, 0,
+             json_extract(job.body, '$.client')
          FROM job, json_each(job.body, '$.seeding_out') AS out
          WHERE json_extract(out.value, '$.client_download_id') = ?1",
     )?;
@@ -2601,6 +2606,11 @@ pub(crate) fn download_holders(
                     state: record::parsed(row, 2)?,
                     hold: Hold::Own,
                     seeding: row.get(4)?,
+                    client: match row.get::<_, Option<String>>(5)? {
+                        Some(_) => record::parsed(row, 5)?,
+                        None => DownloadClientKind::default(),
+                    },
+                    removal_unanswered: false,
                 };
                 Ok((holder, row.get::<_, Option<String>>(3)?))
             },
@@ -2614,6 +2624,7 @@ pub(crate) fn download_holders(
             let out: SeedingOut = record::decode("job", holder.job_id.as_str(), &out)?;
             Ok(DownloadHolder {
                 hold: Hold::SeedingOut(out.since),
+                removal_unanswered: out.removal_unanswered,
                 ..holder
             })
         })

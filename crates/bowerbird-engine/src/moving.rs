@@ -1564,6 +1564,7 @@ pub(crate) mod testing {
             indexers: Arc::new(BTreeMap::new),
             profiles: Profiles::new(tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1),
             download_client: Arc::new(move || Some(client.clone())),
+            former_client: Arc::new(|_, _| None),
             processor: None,
             container_reader: Arc::new(FakeContainerReader),
             placer: Arc::new(FakePlacer::default()),

@@ -31,23 +31,28 @@
   },
   {
     "file": "src/download-client.ts",
-    "text": "1 download in progress is",
-    "reason": "A destructive action's consequence, kept as a sentence: these downloads start again from nothing."
+    "text": "1 download in progress is lost: Bowerbird removes it and its files from x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
   },
   {
     "file": "src/download-client.ts",
-    "text": "x downloads in progress are",
-    "reason": "A destructive action's consequence, kept as a sentence: these downloads start again from nothing."
+    "text": "x downloads in progress are lost: Bowerbird removes them and their files from x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
   },
   {
     "file": "src/download-client.ts",
-    "text": "x lost x . Bowerbird queues x again x .",
-    "reason": "A destructive action's consequence, kept as a sentence: these downloads start again from nothing."
+    "text": "x in x , because Bowerbird cannot remove x . Remove x there.",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
   },
   {
     "file": "src/download-client.ts",
-    "text": "once a download client is set",
-    "reason": "A destructive action's consequence, kept as a sentence: these downloads start again from nothing."
+    "text": "In Shadow, Bowerbird does not queue x again.",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "Bowerbird queues x again x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
   },
   {
     "file": "src/cancel-download.tsx",

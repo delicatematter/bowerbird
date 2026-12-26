@@ -187,6 +187,9 @@ pub(crate) struct Inner {
     /// The Downloads the last [`Engine::give_up_stuck`] found past their limit, and why. Not
     /// stored: the next run finds them again.
     given_up: Mutex<HashMap<ClientDownloadId, (RefusalCause, String)>>,
+    /// A client chosen before that did not answer, and when: not asked again for each Download
+    /// left in it.
+    pub(crate) former_silent: Mutex<Option<(DownloadClientKind, Option<String>, TokioInstant)>>,
     /// Whether the first round has put back to work the Parts `refusal::back_to_work` finds.
     put_back: AtomicBool,
     /// The round's list, which answers fine, must not close this Warning while a Job
@@ -291,6 +294,8 @@ enum FileWorkFor {
 /// watch.
 #[derive(Default)]
 struct Polled {
+    /// The client asked: its kind and address.
+    client: Option<(DownloadClientKind, String)>,
     asked: HashSet<ClientDownloadId>,
     answer: Option<Result<HashMap<ClientDownloadId, ClientDownload>, OperationError>>,
     /// [`DownloadClient::why_stuck`]'s answer for each Download shown Stuck at the last poll
@@ -776,6 +781,7 @@ impl Engine {
                 judged_from: Mutex::default(),
                 stuck: Mutex::default(),
                 given_up: Mutex::default(),
+                former_silent: Mutex::default(),
                 put_back: AtomicBool::new(false),
                 adds_turned_down: Mutex::default(),
                 folder_refused: Mutex::default(),
@@ -1911,9 +1917,12 @@ impl Engine {
         let Some(client) = (self.inner.plugins.download_client)() else {
             return Polled::default();
         };
+        let at = (client.kind(), client.address());
+        // One left in another client can have the same id here, for a Download this round takes
+        // out and adds anew.
         let fetching: Fetching = running
             .iter()
-            .filter(|row| row.job.stage == Stage::Fetch)
+            .filter(|row| row.job.stage == Stage::Fetch && row.is_in(at.0, &at.1))
             .filter_map(|row| {
                 let id = row.job.client_download_id.clone()?;
                 Some((id, row.job.part_ids.clone()))
@@ -1943,6 +1952,7 @@ impl Engine {
             Err(_) => HashMap::new(),
         };
         Polled {
+            client: Some(at),
             asked: ids.into_iter().collect(),
             answer: Some(answer),
             why_stuck,
@@ -6028,7 +6038,13 @@ impl Engine {
                         return None;
                     }
                 };
-                let added = client.add(release, fetched, &folder).await;
+                let cleared = self
+                    .clear_given_up(client.as_ref(), release, &fetched)
+                    .await;
+                let added = match cleared {
+                    Ok(()) => client.add(release, fetched, &folder).await,
+                    Err(error) => Err(error),
+                };
                 self.client_added(&added, now).await;
                 added
             }
@@ -7615,6 +7631,16 @@ impl Engine {
     ) -> Result<Option<String>, OperationError> {
         let files = client.files(id).await;
         self.client_said(&files).await;
+        Ok(match self.keeps(files).await? {
+            None => self.shared(client, id).await,
+            kept => kept,
+        })
+    }
+
+    pub(crate) async fn keeps(
+        &self,
+        files: Result<DownloadFiles, OperationError>,
+    ) -> Result<Option<String>, OperationError> {
         let files = match files {
             Ok(files) => files.files,
             Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
@@ -7632,18 +7658,24 @@ impl Engine {
             guard::keep_files(&library, files.iter().map(|file| file.path.as_path()))
         })
         .await;
-        if let Some(reason) = kept.unwrap_or_else(|error| Some(error.to_string())) {
-            return Ok(Some(reason));
-        }
-        // Asked last, right before the removal: another program can add a torrent at any time.
-        Ok(match client.shares_files(id).await {
+        Ok(kept.unwrap_or_else(|error| Some(error.to_string())))
+    }
+
+    /// Why the Download's files must stay for another torrent in the client, if they must. Asked
+    /// last, right before the removal: another program can add a torrent at any time.
+    pub(crate) async fn shared(
+        &self,
+        client: &dyn DownloadClient,
+        id: &ClientDownloadId,
+    ) -> Option<String> {
+        match client.shares_files(id).await {
             Ok(false) => None,
             Ok(true) => Some("another torrent in the download client uses them".into()),
             Err(error) => {
                 tracing::warn!(%id, %error, "whether another torrent uses its files is unknown");
                 Some("the download client did not say if another torrent uses them".into())
             }
-        })
+        }
     }
 
     async fn inside_library(&self, files: Vec<DownloadFile>) -> Option<String> {
@@ -7827,7 +7859,9 @@ impl Engine {
             return Ok(None);
         };
         let asked_now;
-        let answer = match polled.answer.as_ref().filter(|_| polled.asked.contains(id)) {
+        let asked =
+            polled.asked.contains(id) && polled.client == Some((client.kind(), client.address()));
+        let answer = match polled.answer.as_ref().filter(|_| asked) {
             Some(answer @ Ok(_)) => answer,
             Some(answer @ Err(error)) if error.kind == ErrorKind::Unavailable => answer,
             // Added this tick, after the poll; or the poll failed, maybe for another
@@ -7880,21 +7914,9 @@ impl Engine {
         }
     }
 
-    /// How many running Jobs have a Download in another client than `kind` at `address`.
-    pub async fn downloads_elsewhere(
-        &self,
-        kind: DownloadClientKind,
-        address: String,
-    ) -> Result<u32, OperationError> {
-        let running = self.inner.store.call(|c| job::running(c)).await?;
-        let elsewhere = (running.iter())
-            .filter(|row| row.job.client_download_id.is_some() && !row.is_in(kind, &address))
-            .count();
-        Ok(u32::try_from(elsewhere).unwrap_or(u32::MAX))
-    }
-
     /// A Download the client lost stops the Job, or refuses its Release when it is gone. One
-    /// left in the client chosen before refuses nothing: its Release is fetched again.
+    /// in the client chosen before refuses nothing: one in progress is removed there, and its
+    /// Release is fetched again.
     async fn lost(
         &self,
         running: &JobRow,
@@ -7908,11 +7930,12 @@ impl Engine {
         match lost {
             Lost::Gone(_) if self.client_switched(running) => {
                 self.inner.watches.lock().await.remove(&job.id);
+                let left = self.leave_client(running).await;
                 let mut step = NewStepResult::new(
                     stage,
                     "download client",
-                    StepOutcome::Ok,
-                    "queued again: the download client changed",
+                    left.outcome(),
+                    left.words(running.client),
                 );
                 step.release_name = Some(release.name.clone());
                 Some(Transition {

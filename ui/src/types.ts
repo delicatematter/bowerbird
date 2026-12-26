@@ -657,6 +657,17 @@ export type ChosenWhy = {
 /** The client's own id for a Download, e.g. a torrent's info hash. */
 export type ClientDownloadId = string;
 
+/** Downloads in progress in another client than the one a save chooses. */
+export type ClientLeft = {
+  address: string;
+  /** The client they are in, and its address, empty when unknown. */
+  client: DownloadClientKind;
+  /** Those Bowerbird removes there, with their files. */
+  removed: number;
+  /** Those it cannot remove: they stay until a person removes them there. */
+  stays: number;
+};
+
 export type ClientOffer = {
   from: ImportSource[];
   /** For `downloads.client`. */
@@ -6483,13 +6494,13 @@ export type SettingsSaveOutput = {
   config: Written[];
   /** Nothing was written while any are here. */
   errors: SaveFieldError[];
+  /**
+   * With `plan`: Downloads in progress in another client than the one the save chooses, or at
+   * another address. Each is queued again in the chosen one.
+   */
+  left_behind?: ClientLeft[];
   /** It was a plan, so nothing was written; absent for a save. */
   plan?: boolean;
-  /**
-   * Downloads in progress that the save leaves behind, in the client chosen before or at its
-   * old address. Each is queued again in the client the save chooses.
-   */
-  queued_again?: number;
   /**
    * With `plan`, an estimate from each Title's last search, however old: the held files a
    * Release of it would now replace. No Tracker is asked.

@@ -382,9 +382,16 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
   const pageSaving = useSaving();
   const before: Before | undefined = ask && (async (shown) => {
     if (settingsChanges === 0 || hold.held) return true;
-    // One refused is left to the save, which says why at its field.
-    const planned = await saveSettings({ ...saveInput(settings, items, secrets, read), plan: true }).catch(() => undefined);
-    const asked = planned && ask(planned, settings);
+    let planned: SettingsSaveOutput;
+    try {
+      planned = await saveSettings({ ...saveInput(settings, items, secrets, read), plan: true });
+    } catch (thrown) {
+      // One refused is left to the save, which says why at its field.
+      if (refusedFields(thrown).length > 0) return true;
+      setFailed(toOperationError(thrown));
+      return "refused";
+    }
+    const asked = ask(planned, settings);
     if (asked) shown();
     return asked ?? true;
   });

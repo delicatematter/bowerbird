@@ -113,10 +113,10 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 ### Downloads and unpacking
 
 **The download client deletes a Download with its data:** `Engine::remove_download` → `DownloadClient::remove`
-- **Starts from:** a cancel, a refused Release (a stalled or failed Download too), or a placed one that its Tracker's `seeding` removes.
+- **Starts from:** a cancel, a refused Release (a stalled or failed Download too), or a placed one that its Tracker's `seeding` removes. `Engine::leave_client` removes one in progress from the client left for another.
 - **Can touch:** the Download's files, wherever the client saved them.
-- **Held by:** Fetch claims only Downloads in Bowerbird's category. It asks for `Delete` only when `guard::keep_files` passes, else for `Keep`, and the step says why. Then it asks the client if another torrent, in any category, uses one of the files (`DownloadClient::shares_files`): a yes means `Keep`, and so does a failed call. The client's file names may not hold `..` or be absolute. Process places nothing from a Download inside a Media path.
-- **Tests:** `a_download_inside_the_library_out_of_sight_or_shared_keeps_its_files`; `cross_seeds.rs`: `files_stay_until_the_last_download_that_seeds_them_is_removed`; `another_torrent_over_the_same_file_is_found` in `qbittorrent_flow.rs` and `transmission_flow.rs`; unit tests of `guard` and `qbittorrent`
+- **Held by:** Fetch claims only Downloads in Bowerbird's category. It asks for `Delete` only when `guard::keep_files` passes, else for `Keep`, and the step says why. In a client left for another it then removes nothing. A finished Download there is never removed. On every route it then asks the client if another torrent, in any category, uses one of the files (`DownloadClient::shares_files`): a yes means `Keep`, and so does a failed call. The client's file names may not hold `..` or be absolute. Process places nothing from a Download inside a Media path.
+- **Tests:** `a_download_inside_the_library_out_of_sight_or_shared_keeps_its_files`, `a_download_in_progress_is_removed_from_the_client_left_and_queued_again_in_the_new_one`; `cross_seeds.rs`: `files_stay_until_the_last_download_that_seeds_them_is_removed`; `another_torrent_over_the_same_file_is_found` in each client's `*_flow.rs`; unit tests of `guard` and `qbittorrent`
 
 **The download client gets a torrent over files already there:** `Engine::cross_seed` → `DownloadClient::add_over_files`, `DownloadClient::start`
 - **Starts from:** a placed Download whose Release another Tracker has, with that Tracker's `cross_seeding.enabled` on.

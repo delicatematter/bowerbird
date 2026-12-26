@@ -6,7 +6,7 @@
 //! rTorrent knows a torrent by its v1 info hash alone, a hybrid too, and answers an add with
 //! nothing.
 
-use bowerbird_core::plugin::ClientDownloadId;
+use bowerbird_core::plugin::{ClientDownloadId, FetchedLink};
 use bowerbird_core::{InfoHash, TorrentHashes};
 
 /// From `xt=urn:btmh:1220…` (v2) before `xt=urn:btih:` (v1, hex or base32), as a hybrid
@@ -28,6 +28,19 @@ pub(crate) fn from_magnet(magnet: &str) -> Option<ClientDownloadId> {
 /// Its v1 info hash; `None` for one with only a v2 hash.
 pub(crate) fn v1_from_magnet(magnet: &str) -> Option<ClientDownloadId> {
     v1_of(&topics(magnet)?)
+}
+
+/// Each id a client can know it by, for [`bowerbird_core::plugin::DownloadClient::ids_of`].
+pub(crate) fn all_of(fetched: &FetchedLink) -> Vec<ClientDownloadId> {
+    let (best, v1) = match fetched {
+        FetchedLink::Magnet(magnet) => (
+            from_magnet(magnet.expose()),
+            v1_from_magnet(magnet.expose()),
+        ),
+        FetchedLink::Torrent(torrent) => (from_torrent(&torrent.0), v1_from_torrent(&torrent.0)),
+    };
+    let v1 = v1.filter(|v1| best.as_ref() != Some(v1));
+    best.into_iter().chain(v1).collect()
 }
 
 fn topics(magnet: &str) -> Option<Vec<String>> {

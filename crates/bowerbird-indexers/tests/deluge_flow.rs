@@ -48,6 +48,8 @@ struct Fake {
     torrents: Map<String, Value>,
     /// What an add answers in place of adding.
     refuses_add: Option<Value>,
+    /// The folders it can see.
+    folders: Vec<String>,
     /// Answers this call with an error.
     fails: Option<&'static str>,
     /// Every call for the daemon, and its parameters.
@@ -114,6 +116,10 @@ impl Fake {
             "core.get_enabled_plugins" => result(if self.plugin { vec!["Label"] } else { vec![] }),
             "daemon.get_version" if self.version.is_some() => result(self.version),
             "core.get_config_value" => result("/downloads"),
+            "core.get_free_space" => {
+                let there = self.folders.iter().any(|folder| params[0] == *folder);
+                result(if there { 227_665_772_544_i64 } else { -1 })
+            }
             "core.get_torrents_status" => result(self.listed(&params[0])),
             "core.add_torrent_file" | "core.add_torrent_magnet" => {
                 if let Some(refused) = &self.refuses_add {
@@ -213,6 +219,7 @@ async fn start_with(password: &str) -> (Shared, Deluge, tempfile::TempDir) {
             "move_completed_path": ""}),
         torrents: Map::new(),
         refuses_add: None,
+        folders: Vec::new(),
         fails: None,
         calls: Vec::new(),
         refuses: None,
@@ -227,7 +234,10 @@ async fn start_with(password: &str) -> (Shared, Deluge, tempfile::TempDir) {
     let (dir, secrets) = bowerbird_secrets::testing::secrets_with(&[(name, password)]);
     let settings: DelugeSettings = serde_json::from_value(json!({
         "url": url, "password": name,
-        "path_mappings": [{"client": "/downloads", "local": DOWNLOADS}],
+        "path_mappings": [
+            {"client": "/downloads", "local": DOWNLOADS},
+            {"client": "/made", "local": dir.path()},
+        ],
     }))
     .unwrap();
     let http = HttpClient::new().unwrap();
@@ -348,6 +358,22 @@ async fn what_deluge_must_not_get_is_never_sent() {
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
     assert_eq!(fake.lock().unwrap().sign_ins, 0);
+}
+
+/// A folder that is here and not there is another folder: Deluge would download nothing and say
+/// nothing. One missing on both sides it makes itself.
+#[tokio::test]
+async fn an_add_waits_while_deluge_has_no_such_folder() {
+    let (fake, client, here) = start().await;
+    let added = async |folder: &Path| client.add(&release(), link(), folder).await;
+    let error = added(here.path()).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
+    let adds = called(&fake, "core.add_torrent_file");
+    assert!(adds.is_empty(), "{adds:?}");
+    added(&here.path().join("missing")).await.unwrap();
+    fake.lock().unwrap().torrents.clear();
+    fake.lock().unwrap().folders.push("/made".into());
+    added(here.path()).await.unwrap();
 }
 
 /// Only a file or magnet it cannot read is the Release's fault; any other refusal waits.

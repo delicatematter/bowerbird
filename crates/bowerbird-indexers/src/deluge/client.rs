@@ -7,7 +7,7 @@ use bowerbird_core::plugin::{
     DownloadFiles, FetchedLink, RemoveFiles,
 };
 use bowerbird_core::words::UNAUTHORIZED;
-use bowerbird_core::{ErrorKind, OperationError, Release};
+use bowerbird_core::{ErrorKind, OperationError, Release, blocking};
 use bowerbird_http::{HttpClient, HttpError, MAX_LIST_BYTES, read_body};
 use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
 use bowerbird_settings::SettingsSection;
@@ -331,6 +331,7 @@ impl Deluge {
         fetched: FetchedLink,
         folder: &Path,
     ) -> Result<ClientDownloadId, OperationError> {
+        let here = folder.to_owned();
         let folder = self.paths().theirs(folder)?;
         let refused = |message| OperationError::new(ErrorKind::InvalidInput, message);
         // An add takes no label, so its name says whose it is until it has one.
@@ -366,6 +367,19 @@ impl Deluge {
         if !self.labels().await?.contains(&self.settings.category) {
             self.call::<Value>("label.add", json!([self.settings.category]))
                 .await?;
+        }
+        // With no such folder it downloads nothing and never says why. One missing here too it can
+        // make itself.
+        if blocking(move || here.is_dir()).await?
+            && self
+                .call::<i64>("core.get_free_space", json!([folder.to_string_lossy()]))
+                .await?
+                < 0
+        {
+            return Err(
+                trouble(format!("Deluge has no folder {}", folder.display()))
+                    .with_hint("correct deluge.path_mappings, or make the folder there"),
+            );
         }
         let known = match self.try_call(method, params).await? {
             Ok(id) => {
@@ -510,6 +524,10 @@ impl DownloadClient for Deluge {
         folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         self.add_fetched(release, fetched, folder).boxed()
+    }
+
+    fn ids_of(&self, _: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId> {
+        client_download_id::all_of(fetched)
     }
 
     fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {

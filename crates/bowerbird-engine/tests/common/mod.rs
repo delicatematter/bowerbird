@@ -9,8 +9,8 @@ mod rig;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::{
@@ -54,6 +54,8 @@ pub struct World {
     pub store: Store,
     pub bus: EventBus,
     pub client: Arc<FakeDownloadClient>,
+    /// The client chosen now, when it is no longer `client`.
+    pub switched_to: Arc<Mutex<Option<Arc<FakeDownloadClient>>>>,
     pub placer: Arc<FakePlacer>,
     pub library_config: LibraryConfig,
     pub schedule_settings: ScheduleSettings,
@@ -97,6 +99,7 @@ impl World {
             store,
             bus: EventBus::default(),
             client: Arc::new(FakeDownloadClient::default()),
+            switched_to: Arc::default(),
             placer: Arc::new(FakePlacer::default()),
             library_config,
             schedule_settings: ScheduleSettings::default(),
@@ -154,11 +157,21 @@ impl World {
     /// No Indexer, no Profile, a metadata source that knows nothing, and the World's
     /// download client and Placer.
     pub fn plugins(&self) -> Plugins {
+        let (client, now) = (self.client.clone(), Arc::clone(&self.switched_to));
+        let download_client = move || {
+            let now = now.lock().unwrap().clone();
+            Some(now.unwrap_or_else(|| client.clone()) as Arc<dyn DownloadClient>)
+        };
+        let client = self.client.clone();
         Plugins {
             metadata_source: Arc::new(FakeMetadataSource::default()),
             indexers: Arc::new(BTreeMap::new),
             profiles: profiles(serde_json::json!({})),
-            download_client: always(self.client.clone()),
+            download_client: Arc::new(download_client),
+            // At any address: one client can have two.
+            former_client: Arc::new(move |kind, _| {
+                (client.kind() == kind).then(|| client.clone() as Arc<dyn DownloadClient>)
+            }),
             processor: None,
             container_reader: Arc::new(FakeContainerReader),
             placer: self.placer.clone(),

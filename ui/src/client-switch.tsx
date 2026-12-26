@@ -1,20 +1,22 @@
-// Asked before a save that leaves downloads in progress behind in another download client, or at its old address.
+// Asked before a save that chooses another download client, or gives it another address, while downloads are in progress in the one before.
 import { useState, type ReactNode } from "react";
 import { Confirm } from "./confirm";
 import type { SettingsDraft } from "./draft";
 import { switchWords } from "./download-client";
 import { Modal } from "./modal";
 import type { SettingsSaveOutput } from "./types";
+import { useMode } from "./use-mode";
 
 type Asking = ReturnType<typeof switchWords> & { answer: (go: boolean) => void };
 
 /** `ask` for a DraftProvider, and the dialog, drawn beside it. `saved`: the settings as saved. */
 export function useClientSwitch(saved: unknown): { ask: (planned: SettingsSaveOutput, edits: SettingsDraft) => Promise<boolean> | undefined; dialog: ReactNode } {
   const [asking, setAsking] = useState<Asking>();
+  const shadow = useMode() === "shadow";
   const ask = (planned: SettingsSaveOutput, edits: SettingsDraft) => {
-    const count = planned.queued_again ?? 0;
-    if (count === 0) return undefined;
-    return new Promise<boolean>((answer) => setAsking({ ...switchWords(saved, edits, count), answer }));
+    const left = planned.left_behind ?? [];
+    if (left.length === 0) return undefined;
+    return new Promise<boolean>((answer) => setAsking({ ...switchWords(saved, edits, left, shadow), answer }));
   };
   const close = (go: boolean) => {
     asking?.answer(go);

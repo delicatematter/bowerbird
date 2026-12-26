@@ -24,6 +24,30 @@ text_enum! {
     }
 }
 
+impl DownloadClientKind {
+    /// As its makers write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Qbittorrent => "qBittorrent",
+            Self::Transmission => "Transmission",
+            Self::Deluge => "Deluge",
+            Self::RTorrent => "rTorrent",
+        }
+    }
+}
+
+/// Downloads in progress in another client than the one a save chooses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ClientLeft {
+    /// The client they are in, and its address, empty when unknown.
+    pub client: DownloadClientKind,
+    pub address: String,
+    /// Those Bowerbird removes there, with their files.
+    pub removed: u32,
+    /// Those it cannot remove: they stay until a person removes them there.
+    pub stays: u32,
+}
+
 /// Add, read, remove a Download. One value per configured client; category and save
 /// path are its own settings.
 pub trait DownloadClient: Send + Sync {
@@ -70,6 +94,9 @@ pub trait DownloadClient: Send + Sync {
     /// Starts a stopped Download, a whole one to seed. `not_found` when the client no longer has
     /// it.
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>>;
+
+    /// Each id the client can know what `fetched` holds by.
+    fn ids_of(&self, release: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId>;
 
     /// Why an `add` into `folder` cannot work, answered with no call to the client: as `add` does.
     fn takes_folder(&self, _folder: &Path) -> Result<(), OperationError> {

@@ -370,6 +370,8 @@ struct FakeDownloads {
     address: String,
     added: Vec<Release>,
     statuses: HashMap<ClientDownloadId, FakeDownload>,
+    /// Those under another program's category.
+    not_ours: HashSet<ClientDownloadId>,
     removed: Vec<ClientDownloadId>,
     /// Those of `removed` whose files the client was told to keep.
     kept_files: Vec<ClientDownloadId>,
@@ -553,12 +555,17 @@ impl FakeDownloadClient {
         lock(&self.downloads).kept_files.clone()
     }
 
-    /// Which program it is from now on: with the Downloads forgotten, another client chosen.
+    /// The Download is under another program's category from now on: `list` leaves it out.
+    pub fn take_label(&self, id: &ClientDownloadId) {
+        lock(&self.downloads).not_ours.insert(id.clone());
+    }
+
+    /// Which program it is from now on.
     pub fn become_kind(&self, kind: DownloadClientKind) {
         lock(&self.downloads).kind = kind;
     }
 
-    /// Where it is from now on: with the Downloads forgotten, another client's address saved.
+    /// Where it is from now on.
     pub fn move_to(&self, address: &str) {
         address.clone_into(&mut lock(&self.downloads).address);
     }
@@ -645,6 +652,14 @@ impl DownloadClient for FakeDownloadClient {
         lock(&self.downloads).takes(folder)
     }
 
+    fn ids_of(&self, release: &Release, _: &FetchedLink) -> Vec<ClientDownloadId> {
+        let downloads = lock(&self.downloads);
+        (downloads.statuses.keys())
+            .filter(|id| (downloads.release_of(id)).is_some_and(|added| same(added, release)))
+            .cloned()
+            .collect()
+    }
+
     /// Ids are `fake-1`, `fake-2`, … in order of adding; each starts `queued`. A Release
     /// it still holds, or one with the same info hash, answers that Download's id, as a
     /// torrent client keeps one per info hash. One it removed comes back under its old id,
@@ -682,10 +697,7 @@ impl DownloadClient for FakeDownloadClient {
             return future::ready(Err(error.clone())).boxed();
         }
         let same = |id: &&ClientDownloadId| {
-            downloads.release_of(id).is_some_and(|added| {
-                added.id == release.id
-                    || (added.info_hash.is_some() && added.info_hash == release.info_hash)
-            })
+            (downloads.release_of(id)).is_some_and(|added| same(added, release))
         };
         if let Some(id) = downloads.statuses.keys().find(same) {
             return future::ready(Ok(id.clone())).boxed();
@@ -832,7 +844,9 @@ impl DownloadClient for FakeDownloadClient {
             return future::ready(Err(error.clone())).boxed();
         }
         let listed = (1..=downloads.added.len())
-            .filter_map(|index| downloads.listed(&ClientDownloadId::new(format!("fake-{index}"))))
+            .map(|index| ClientDownloadId::new(format!("fake-{index}")))
+            .filter(|id| !downloads.not_ours.contains(id))
+            .filter_map(|id| downloads.listed(&id))
             .collect();
         future::ready(Ok(listed)).boxed()
     }
@@ -848,6 +862,11 @@ impl DownloadClient for FakeDownloadClient {
         }
         future::ready(Ok(downloads.stuck_reasons.get(id).cloned())).boxed()
     }
+}
+
+/// Whether both are one torrent.
+fn same(added: &Release, release: &Release) -> bool {
+    added.id == release.id || (added.info_hash.is_some() && added.info_hash == release.info_hash)
 }
 
 fn not_found(id: &ClientDownloadId) -> OperationError {

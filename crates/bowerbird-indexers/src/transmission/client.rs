@@ -542,6 +542,10 @@ impl DownloadClient for Transmission {
         self.begin(id).boxed()
     }
 
+    fn ids_of(&self, _: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId> {
+        client_download_id::all_of(fetched)
+    }
+
     fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
         self.paths().theirs(folder).map(|_| ())
     }

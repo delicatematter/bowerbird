@@ -1,7 +1,7 @@
 // Which download client is chosen. Kept apart from the pages so node --test can import it.
 import { at } from "./tree.ts";
 import type { SettingsDraft } from "./draft.ts";
-import type { DownloadClientKind } from "./types";
+import type { ClientLeft, DownloadClientKind } from "./types";
 
 export const CLIENT_KEY = "downloads.client";
 
@@ -31,21 +31,27 @@ export const pickedOnly = (saved: unknown) => (settings: SettingsDraft, secrets:
   };
 };
 
-/** What a save asks first when it leaves `count` downloads in progress in the client saved, or at its old address. */
-export function switchWords(saved: unknown, edits: SettingsDraft, count: number): { title: string; text: string; action: string } {
-  const [from, to] = [clientIn(saved), clientIn(saved, edits)];
-  const urlOf = (kind: DownloadClientKind, edited: SettingsDraft) => {
-    const url = `${kind}.url` in edited ? edited[`${kind}.url`] : at(saved, `${kind}.url`);
-    return typeof url === "string" ? url : "";
-  };
-  const next = urlOf(to, edits);
-  const [old, chosen] = from === to ? [`at ${urlOf(from, {})}`, `at ${next}`] : [`in ${CLIENT_NAMES[from]}`, `in ${CLIENT_NAMES[to]}`];
-  const [are, them] = count === 1 ? ["1 download in progress is", "it"] : [`${count} downloads in progress are`, "them"];
+/** What a save asks first when downloads are in progress in another client than the one it chooses, or at another address. */
+export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLeft[], shadow: boolean): { title: string; text: string; action: string } {
+  const to = clientIn(saved, edits);
+  const url = `${to}.url`;
+  // The client saved now can be another again: one saved with no address left them where they were.
+  const moved = left.every(({ client }) => client === to);
+  const lines = left.flatMap(({ client, address, removed, stays }) => {
+    const old = client === to ? address : CLIENT_NAMES[client];
+    const lost = removed === 1 ? `1 download in progress is lost: Bowerbird removes it and its files from ${old}.` : `${removed} downloads in progress are lost: Bowerbird removes them and their files from ${old}.`;
+    const stay = `${stays === 1 ? "1 download in progress stays" : `${stays} downloads in progress stay`} in ${old}, because Bowerbird cannot remove ${them(stays)}. Remove ${them(stays)} there.`;
+    return [...(removed > 0 ? [lost] : []), ...(stays > 0 ? [stay] : [])];
+  });
+  const count = left.reduce((sum, { removed, stays }) => sum + removed + stays, 0);
+  const next = moved ? `at ${String(url in edits ? edits[url] : at(saved, url))}` : `in ${CLIENT_NAMES[to]}`;
   return {
-    ...(from === to ? { title: `Change ${CLIENT_NAMES[to]}'s address?`, action: "Change" } : { title: `Switch to ${CLIENT_NAMES[to]}?`, action: "Switch" }),
-    text: `${are} lost ${old}. Bowerbird queues ${them} again ${next ? chosen : "once a download client is set"}.`,
+    ...(moved ? { title: `Change ${CLIENT_NAMES[to]}'s address?`, action: "Change" } : { title: `Switch to ${CLIENT_NAMES[to]}?`, action: "Switch" }),
+    text: [...lines, shadow ? `In Shadow, Bowerbird does not queue ${them(count)} again.` : `Bowerbird queues ${them(count)} again ${next}.`].join(" "),
   };
 }
+
+const them = (count: number) => (count === 1 ? "it" : "them");
 
 /** What setup asks of a client: its address and its sign-in. One without API keys has no such field. */
 export const signInKeys = (kind: DownloadClientKind) => ["url", "username", "password", "api_key"].map((name) => `${kind}.${name}`);

@@ -14,11 +14,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
+use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, ClientState, DownloadClientKind, DownloadFigures, DownloadFile,
-    DownloadState, PartMetadata, ReleaseDates, TitleMetadata, TorrentFile,
+    ClientDownloadId, ClientState, DownloadClient as _, DownloadClientKind, DownloadFigures,
+    DownloadFile, DownloadState, PartMetadata, ReleaseDates, TitleMetadata, TorrentFile,
 };
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, InfoHash, Kind, OperationError, Part,
@@ -482,84 +482,192 @@ async fn a_release_not_added_vanished_or_far_too_small_is_refused_and_the_next_t
     }
 }
 
-/// Another client chosen, or its address changed: a Download left behind, running or complete,
-/// refuses nothing, and the new one gets the same Release. A picked one stays picked.
+/// How a Download stands in the client left for another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum LeftAs {
+    InProgress,
+    NotBegun,
+    Finished,
+    /// A person gave it another category there.
+    NotOurs,
+    /// Its file is in a Media path.
+    InLibrary,
+    ClientDown,
+    GoneThere,
+}
+
+/// Another client chosen, or its address changed: the client left keeps every Download but
+/// Bowerbird's own in progress. In each case nothing is refused and the new client gets the same
+/// Release. A picked one stays picked.
 #[tokio::test]
-async fn a_download_left_in_the_client_chosen_before_is_queued_again_in_the_new_one() {
+async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again_in_the_new_one() {
+    // What is removed there, whether its files are kept, and what the save says first:
+    // removed and staying.
+    let cases = [
+        (LeftAs::InProgress, true, false, (1, 0)),
+        (LeftAs::NotBegun, true, true, (1, 0)),
+        (LeftAs::Finished, false, false, (0, 0)),
+        (LeftAs::NotOurs, false, false, (0, 1)),
+        (LeftAs::InLibrary, false, false, (0, 1)),
+        (LeftAs::ClientDown, false, false, (0, 1)),
+        (LeftAs::GoneThere, false, false, (1, 0)),
+    ];
     let ways = [Some(DownloadClientKind::Transmission), None];
     for (of, kind) in BOTH.into_iter().flat_map(|of| ways.map(|kind| (of, kind))) {
-        for complete in [false, true] {
-            for picked in [false, true] {
-                let case = format!("{of:?}, {kind:?}, complete: {complete}, picked: {picked}");
-                let mut offered = offered(of, World::new(), None).await;
-                offered.round().await;
-                let engine = offered
-                    .world
-                    .engine(offered.world.settings(), offered.world.plugins());
-                let first = offered.names[0];
-                if picked {
-                    let sql = "UPDATE job SET body = json_set(body, '$.picked', json('true'))";
-                    offered
-                        .store
-                        .call(|c| Ok(c.execute(sql, [])?))
-                        .await
-                        .unwrap();
+        for (left_as, removed, kept, (says_removed, says_stays)) in cases {
+            let picked = kind.is_some();
+            let case = format!("{of:?}, {kind:?}, {left_as:?}");
+            let mut offered = offered(of, World::new(), None).await;
+            offered.round().await;
+            let first = offered.names[0];
+            if picked {
+                let sql = "UPDATE job SET body = json_set(body, '$.picked', json('true'))";
+                let set = offered.store.call(|c| Ok(c.execute(sql, [])?));
+                set.await.unwrap();
+            }
+            let partial = match left_as {
+                LeftAs::InLibrary => offered.world.path("films/part.mkv"),
+                _ => offered.world.path("part.mkv"),
+            };
+            if left_as != LeftAs::NotBegun {
+                std::fs::write(&partial, b"part").unwrap();
+            }
+            let old = offered.client.clone();
+            let begun = if left_as == LeftAs::NotBegun { 0 } else { GB };
+            offered.status(DownloadState::Downloading, begun);
+            let file = DownloadFile {
+                path: partial,
+                bytes: 4 * GB,
+            };
+            old.set_files(&id(1), vec![file]);
+            match left_as {
+                LeftAs::InProgress | LeftAs::NotBegun | LeftAs::InLibrary => {}
+                LeftAs::Finished => offered.complete(1, 4 * GB),
+                LeftAs::NotOurs => old.take_label(&id(1)),
+                LeftAs::ClientDown => {
+                    let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
+                    old.set_down(Some(down));
                 }
-                if complete {
-                    offered.complete(1, 4 * GB);
-                }
-                // Else the new client has the same torrent, of another program.
-                if complete || !picked {
-                    offered.client.forget(&id(1));
-                }
-                let (kind, address) = match kind {
-                    Some(kind) => (kind, String::new()),
-                    None => (DownloadClientKind::default(), "http://other".to_owned()),
-                };
-                let lost = async || {
-                    engine
-                        .downloads_elsewhere(kind, address.clone())
-                        .await
-                        .unwrap()
-                };
-                assert_eq!(lost().await, 1, "{case}: said before the save");
-                offered.client.become_kind(kind);
-                offered.client.move_to(&address);
-                for _ in 0..3 {
-                    offered.round().await;
-                }
-                assert_eq!(offered.refused(), [], "{case}");
-                assert_eq!(offered.taken(), [first, first], "{case}");
-                assert_eq!(offered.client.removed(), [], "{case}");
-                let state = offered.part_state().await;
-                assert_eq!(state, PartState::Downloading, "{case}");
-                assert_eq!(lost().await, 0, "{case}");
-                let mark: bool = offered
-                    .store
-                    .call(|c| {
-                        Ok(c.query_row(
-                            "SELECT json_extract(body, '$.picked') FROM job",
-                            [],
-                            |row| row.get(0),
-                        )?)
-                    })
-                    .await
-                    .unwrap();
-                assert_eq!(mark, picked, "{case}");
+                LeftAs::GoneThere => old.forget(&id(1)),
+            }
 
-                // Gone from the client it is in now: refused as before.
-                offered.client.forget(&id(1));
-                offered.client.forget(&id(2));
+            let new = Arc::new(FakeDownloadClient::default());
+            match kind {
+                Some(kind) => new.become_kind(kind),
+                None => new.move_to("http://other"),
+            }
+            let former = offered.world.plugins().former_client;
+            let engine = offered.engine.clone();
+            let left = async || {
+                let address = new.address();
+                let left = engine.left_behind(new.kind(), &address, former.as_ref());
+                let left = left.await.unwrap();
+                assert!(left.len() <= 1, "{case}: {left:?}");
+                (left.first()).map_or((0, 0), |left| (left.removed, left.stays))
+            };
+            assert_eq!(left().await, (says_removed, says_stays), "{case}: said");
+            assert_eq!(old.removed(), [], "{case}: said only");
+            *offered.world.switched_to.lock().unwrap() = Some(new.clone());
+            for _ in 0..3 {
                 offered.round().await;
-                let refused = offered.refused();
+            }
+            let ids = |is: bool| if is { vec![id(1)] } else { vec![] };
+            assert_eq!(old.removed(), ids(removed), "{case}");
+            assert_eq!(old.kept_files(), ids(kept), "{case}");
+            assert_eq!(offered.refused(), [], "{case}");
+            assert_eq!(offered.taken(), [first], "{case}: once in the old client");
+            let added: Vec<_> = new.added().into_iter().map(|added| added.name).collect();
+            assert_eq!(added, [first], "{case}");
+            assert_eq!(new.removed(), [], "{case}");
+            assert_eq!(offered.client_warning().await, None, "{case}");
+            assert_eq!(left().await, (0, 0), "{case}");
+            let state = offered.part_state().await;
+            assert_eq!(state, PartState::Downloading, "{case}");
+            let mark: Option<bool> = offered
+                .store
+                .call(|c| {
+                    let sql = "SELECT json_extract(body, '$.picked') FROM job";
+                    Ok(c.query_row(sql, [], |row| row.get(0))?)
+                })
+                .await
+                .unwrap();
+            assert_eq!(mark.unwrap_or_default(), picked, "{case}");
+
+            // Gone from the client it is in now: refused as before.
+            new.forget(&id(1));
+            offered.round().await;
+            let vanished = (RefusalCause::Vanished, VANISHED.to_owned());
+            let refused = [(first.to_owned(), vanished.0, vanished.1)];
+            assert_eq!(offered.refused(), refused, "{case}");
+        }
+    }
+}
+
+/// The same client gets another address while two Jobs share one Download: the first removes it and
+/// queues it again there, and the second does not remove that one.
+#[tokio::test]
+async fn a_shared_download_is_removed_once_when_its_client_gets_another_address() {
+    let mut offered = offered(Of::Season, World::new(), None).await;
+    offered.round().await;
+    offered.status(DownloadState::Downloading, GB);
+    // The second episode's Job is another one, with the same season pack.
+    let copy = "INSERT INTO job SELECT 'job_00000000000000002', title_id,
+        json_set(body, '$.id', 'job_00000000000000002') FROM job";
+    let give = "UPDATE job_part SET job_id = 'job_00000000000000002'
+        WHERE part_id = (SELECT id FROM part WHERE json_extract(body, '$.number') = 2)";
+    let copied = (offered.store).call(|c| Ok(c.execute(copy, [])? + c.execute(give, [])?));
+    assert_eq!(copied.await.unwrap(), 2);
+
+    offered.client.move_to("http://other");
+    offered.round().await;
+    offered.round().await;
+    assert_eq!(offered.client.removed(), [id(1)]);
+    assert_eq!(offered.refused(), []);
+    let states = offered.client.downloads(&[id(1)]).await.unwrap();
+    assert_eq!(states.len(), 1, "there again");
+}
+
+/// A Download the client still has though no Job holds it, such as one that finished there
+/// before another client was chosen, is not taken as the Release's: its files can be another
+/// client's by now. It is added anew, its files kept for the client to check. One of another
+/// program is not touched.
+#[tokio::test]
+async fn a_download_no_job_holds_is_added_anew_not_taken_as_finished() {
+    for of in BOTH {
+        for ours in [true, false] {
+            let case = format!("{of:?}, ours: {ours}");
+            let offered = offered(of, World::new(), None).await;
+            offered.round().await;
+            let old = offered.client.clone();
+            offered.complete(1, 4 * GB);
+            if !ours {
+                old.take_label(&id(1));
+            }
+            let new = Arc::new(FakeDownloadClient::default());
+            new.become_kind(DownloadClientKind::Deluge);
+            let chosen = offered.world.switched_to.clone();
+            *chosen.lock().unwrap() = Some(new.clone());
+            for _ in 0..3 {
+                offered.round().await;
+            }
+            assert_eq!(old.removed(), [], "{case}: finished, so left");
+
+            // Back while it is in progress in the other one.
+            *chosen.lock().unwrap() = None;
+            let files_read = old.files_calls();
+            offered.round().await;
+            let kept = if ours { vec![id(1)] } else { vec![] };
+            assert_eq!(old.kept_files(), kept, "{case}");
+            assert_eq!(old.removed(), kept, "{case}");
+            if ours {
+                assert_eq!(offered.part_state().await, PartState::Downloading);
+                let now = old.downloads(&[id(1)]).await.unwrap();
+                assert_eq!(now[0].state, DownloadState::Queued, "{case}: to be checked");
+                // Read only of a Download that is complete, as this one was before the add.
                 assert_eq!(
-                    refused,
-                    [(
-                        first.to_owned(),
-                        RefusalCause::Vanished,
-                        VANISHED.to_owned()
-                    )],
-                    "{case}"
+                    old.files_calls(),
+                    files_read,
+                    "{case}: not taken as finished"
                 );
             }
         }

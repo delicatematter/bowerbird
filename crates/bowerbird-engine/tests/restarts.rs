@@ -88,6 +88,10 @@ impl DownloadClient for Client {
         self.0.address()
     }
 
+    fn ids_of(&self, release: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId> {
+        self.0.ids_of(release, fetched)
+    }
+
     fn add<'a>(
         &'a self,
         release: &'a Release,

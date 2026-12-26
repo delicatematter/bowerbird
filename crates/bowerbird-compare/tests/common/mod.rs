@@ -184,6 +184,7 @@ impl World {
             indexers: Arc::new(move || indexers.clone()),
             profiles,
             download_client: Arc::new(move || Some(client.clone() as _)),
+            former_client: Arc::new(|_, _| None),
             processor: None,
             container_reader: Arc::new(FakeContainerReader),
             placer: Arc::new(FakePlacer::default()),
