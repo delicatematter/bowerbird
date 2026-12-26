@@ -3,13 +3,16 @@
 //! writing the same folder spoil each other's files. A finished one stays where it is.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientLeft, DownloadClient, DownloadClientKind,
-    DownloadState, FetchedLink, RemoveFiles,
+    DownloadFiles, DownloadState, FetchedLink, RemoveFiles,
 };
-use bowerbird_core::{ErrorKind, OperationError, Release};
+use bowerbird_core::{ErrorKind, OperationError, Release, blocking};
+use bowerbird_library::guard;
 use tokio::time::Instant;
 
 use crate::engine::Engine;
@@ -19,9 +22,10 @@ use crate::plugins::FormerClient;
 /// How long a client chosen before is not asked again once it did not answer.
 const SILENT_FOR: Duration = Duration::from_secs(60);
 
-/// How often to look whether a removed Download is gone, waiting twice as long each time.
-const LOOKS: u32 = 8;
-const FIRST_WAIT: Duration = Duration::from_millis(10);
+/// How long to wait after each look for what a client removes: 5 seconds in all.
+fn waits() -> impl Iterator<Item = Duration> {
+    (0..9).map(|look| Duration::from_millis(10 << look))
+}
 
 /// Where a Download stands in a client chosen before.
 enum Standing {
@@ -91,8 +95,8 @@ impl Engine {
             let (mut removed, mut stays) = (0_u32, 0_u32);
             for id in &ids {
                 match standing.as_ref().map(|all| all.get(id)) {
-                    Some(Some(Standing::InProgress(_) | Standing::Gone)) => removed += 1,
-                    Some(Some(Standing::Finished)) => {}
+                    Some(Some(Standing::InProgress(_))) => removed += 1,
+                    Some(Some(Standing::Finished | Standing::Gone)) => {}
                     Some(Some(Standing::Stays(_)) | None) | None => stays += 1,
                 }
             }
@@ -199,8 +203,17 @@ impl Engine {
                 {
                     files = RemoveFiles::Keep;
                 }
+                let deleted = match files {
+                    RemoveFiles::Delete => client.files(id).await.ok(),
+                    RemoveFiles::Keep => None,
+                };
                 match client.remove(id, files).await {
-                    Ok(()) => Ok(Left::Removed),
+                    Ok(()) => {
+                        if let Some(deleted) = deleted {
+                            until_deleted(id, deleted).await;
+                        }
+                        Ok(Left::Removed)
+                    }
                     Err(error) if error.kind == ErrorKind::NotFound => Ok(Left::Removed),
                     Err(error) => Err(error.message),
                 }
@@ -238,13 +251,11 @@ impl Engine {
                 Err(error) if error.kind != ErrorKind::NotFound => return Err(error),
                 _ => {}
             }
-            let (one, mut wait) = (std::slice::from_ref(&id), FIRST_WAIT);
-            for _ in 0..LOOKS {
-                if client.downloads(one).await?.is_empty() {
+            for wait in waits() {
+                if (client.downloads(std::slice::from_ref(&id)).await?).is_empty() {
                     break;
                 }
                 tokio::time::sleep(wait).await;
-                wait *= 2;
             }
         }
         Ok(())
@@ -266,6 +277,21 @@ impl Engine {
             Hold::SeedingOut(_) => !holder.removal_unanswered,
         }))
     }
+}
+
+/// A client answers a removal before it deletes the files. Another one given the Release by then
+/// starts on files about to go, and ends in error.
+async fn until_deleted(id: &ClientDownloadId, files: DownloadFiles) {
+    let files: Arc<[PathBuf]> = files.files.into_iter().map(|file| file.path).collect();
+    for wait in waits() {
+        let looked = files.clone();
+        let there = move || looked.iter().any(|file| guard::on_disk(file).is_ok());
+        if !blocking(there).await.unwrap_or(false) {
+            return;
+        }
+        tokio::time::sleep(wait).await;
+    }
+    tracing::warn!(%id, "the files of a removed Download are still there");
 }
 
 fn is_finished(download: &ClientDownload) -> bool {

@@ -126,6 +126,8 @@ fn filter(level: LogLevel) -> Targets {
         .with_default(own.min(LevelFilter::WARN))
         .with_target("bowerbird", own)
         .with_target(PANIC_TARGET, LevelFilter::ERROR)
+        // It warns at the end of every text it reads: each of rTorrent's answers.
+        .with_target("xml5ever", LevelFilter::OFF)
 }
 
 /// Swaps the filter for each saved level: the next line obeys it.
@@ -226,6 +228,7 @@ mod tests {
                 ("bowerbird_indexers::script::host", Level::DEBUG),
                 ("rmcp::service", Level::INFO),
                 ("rmcp::service", Level::WARN),
+                ("xml5ever::tree_builder", Level::WARN),
                 (PANIC_TARGET, Level::ERROR),
             ]
             .into_iter()

@@ -42,7 +42,8 @@ const LABEL: &str = "d.custom1";
 const LOOKS: usize = 10;
 const BETWEEN_LOOKS: Duration = Duration::from_millis(200);
 
-/// With every file of each, an answer about all torrents could pass [`MAX_LIST_BYTES`].
+/// With every file of each, an answer about all torrents could pass [`MAX_LIST_BYTES`]. A question
+/// about more would pass 512 KB, the most an older rTorrent takes unless told otherwise.
 const TORRENTS_PER_REQUEST: usize = 100;
 
 /// The Download client for rTorrent 0.9.8 and later, through the web server in front of it.
@@ -79,6 +80,12 @@ impl Fault {
     /// `Could not find info-hash.` up to 0.9.8, `…: info-hash not found` later.
     fn no_torrent(&self) -> bool {
         self.0.contains("info-hash")
+    }
+
+    /// `XML-RPC request too large. …` up to 0.9.8, `Content size exceeds maximum XML-RPC limit`
+    /// later.
+    fn too_large(&self) -> bool {
+        self.0.contains("XML-RPC request too large") || self.0.contains("maximum XML-RPC limit")
     }
 }
 
@@ -148,7 +155,7 @@ impl RTorrent {
                 .with_hint("check rtorrent.username and rtorrent.password")
                 .client_state(ClientState::Refused));
         }
-        if status == StatusCode::PAYLOAD_TOO_LARGE {
+        if status == StatusCode::PAYLOAD_TOO_LARGE && method.starts_with("load.") {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
                 "the torrent file is larger than rTorrent's web server takes",
@@ -254,7 +261,10 @@ impl RTorrent {
     }
 
     async fn read(&self, ids: &[&str]) -> Result<Vec<ClientDownload>, OperationError> {
-        let torrents: Vec<Option<Torrent>> = self.ask(ids, TORRENT_FIELDS).await?;
+        let mut torrents: Vec<Option<Torrent>> = Vec::with_capacity(ids.len());
+        for some in ids.chunks(TORRENTS_PER_REQUEST) {
+            torrents.extend(self.ask(some, TORRENT_FIELDS).await?);
+        }
         let known = |(id, torrent): (&&str, Option<Torrent>)| {
             Some(torrent?.client_download(ClientDownloadId::new(id.to_ascii_lowercase())))
         };
@@ -350,7 +360,15 @@ impl RTorrent {
             Param::Text(&label),
             Param::Text(&folder),
         ];
-        self.call(method, &params).await?;
+        match self.try_call(method, &params).await? {
+            Ok(_) => {}
+            // The fault of this torrent file alone: the other adds go on.
+            Err(fault) if fault.too_large() => {
+                return Err(refused("the torrent file is larger than rTorrent takes")
+                    .with_hint("raise network.xmlrpc.size_limit in rtorrent.rc"));
+            }
+            Err(fault) => return Err(fault.of(method)),
+        }
         for look in 0..LOOKS {
             if look > 0 {
                 tokio::time::sleep(BETWEEN_LOOKS).await;

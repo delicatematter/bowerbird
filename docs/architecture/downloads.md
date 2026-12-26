@@ -29,9 +29,9 @@ The Warning for turned-down adds stays open through those tries. It closes when 
 **Revisit if:** a client turns down adds one torrent at a time, so that one must not hold back every Job.
 
 ### A Download in progress is removed from the client left for another
-**Chose:** the Job removes its Download from the client it was added to, with its files, before it fetches the Release again (`Engine::leave_client`). It reaches that client by the kind and address stored on the Job and the sign-in in its settings. A finished Download stays. So does one the client does not answer for, one outside Bowerbird's category, and one whose files Bowerbird may not delete. When another torrent there uses its files, or the client does not say, only the Download goes and the files stay.
+**Chose:** the Job removes its Download from the client it was added to, with its files, before it fetches the Release again (`Engine::leave_client`). It reaches that client by the kind and address stored on the Job and the sign-in in its settings. A finished Download stays. So does one the client does not answer for, one outside Bowerbird's category, and one whose files Bowerbird may not delete. When another torrent there uses its files, or the client does not say, only the Download goes and the files stay. The Release is fetched again once the files are gone from the disk, or after 5 seconds.
 **Over:** leaving every Download there; removing them inside the save.
-**Because:** both clients save to the same folder, and two programs writing one file spoil it. A Job's step survives a restart and also covers a save by an agent.
+**Because:** both clients save to the same folder, and two programs writing one file spoil it. A Job's step survives a restart and also covers a save by an agent. Deluge answers a removal up to 22 ms before it deletes the files. Given the Release by then, rTorrent counted on the old file and ended in error.
 
 ### A Download no Job holds is added anew
 **Chose:** before an add, a Download of the same torrent in Bowerbird's category that no Job holds is removed with its files kept, then added again (`Engine::clear_given_up`).

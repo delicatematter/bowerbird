@@ -65,18 +65,23 @@ fn escaped(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+        .replace('\r', "&#13;")
 }
+
+/// Values nested deeper are no answer: rTorrent's go four deep.
+const MAX_NESTING: usize = 32;
 
 /// The value or the fault in `body`; `None` when it is no answer to a call.
 pub(crate) fn answer(body: &[u8]) -> Option<Result<Value, Fault>> {
-    let text = String::from_utf8_lossy(body);
-    let dom = parse_document(RcDom::default(), XmlParseOpts::default()).one(text.as_ref());
+    // XML reads a bare one as a line feed, and a file's name can hold it.
+    let text = String::from_utf8_lossy(body).replace('\r', "&#13;");
+    let dom = parse_document(RcDom::default(), XmlParseOpts::default()).one(text);
     let response = child(&dom.document, "methodResponse")?;
     if let Some(fault) = child(&response, "fault") {
-        return Some(Err(fault_of(&value(&child(&fault, "value")?)?)?));
+        return Some(Err(fault_of(&value(&child(&fault, "value")?, 0)?)?));
     }
     let param = child(&child(&response, "params")?, "param")?;
-    Some(Ok(value(&child(&param, "value")?)?))
+    Some(Ok(value(&child(&param, "value")?, 0)?))
 }
 
 /// The answers to [`Param::Calls`], in order; `None` when `answer` is not that.
@@ -96,7 +101,10 @@ fn fault_of(value: &Value) -> Option<Fault> {
 }
 
 /// What a `<value>` holds.
-fn value(node: &Handle) -> Option<Value> {
+fn value(node: &Handle, nested: usize) -> Option<Value> {
+    if nested > MAX_NESTING {
+        return None;
+    }
     let Some(typed) = children(node).next() else {
         return Some(text(node).into());
     };
@@ -105,13 +113,13 @@ fn value(node: &Handle) -> Option<Value> {
         "i4" | "i8" | "int" => text(&typed).trim().parse::<i64>().ok()?.into(),
         "array" => {
             let data = child(&typed, "data")?;
-            let values = children(&data).map(|one| value(&one));
+            let values = children(&data).map(|one| value(&one, nested + 1));
             Value::Array(values.collect::<Option<_>>()?)
         }
         "struct" => {
             let member = |member: Handle| {
                 let name = text(&child(&member, "name")?);
-                Some((name, value(&child(&member, "value")?)?))
+                Some((name, value(&child(&member, "value")?, nested + 1)?))
             };
             let members = children(&typed).map(member);
             Value::Object(members.collect::<Option<Map<_, _>>>()?)
@@ -164,6 +172,7 @@ mod tests {
     fn an_answer_reads_as_json_in_either_versions_writing() {
         for (xml, read) in [
             ("<value><string>a &amp; b</string></value>", json!("a & b")),
+            ("<value><string>a\rb</string></value>", json!("a\rb")),
             ("<value>untyped</value>", json!("untyped")),
             ("<value><string/></value>", json!("")),
             ("<value><i4>-1</i4></value>", json!(-1)),
@@ -176,13 +185,19 @@ mod tests {
             assert_eq!(answered(xml), Some(Ok(read)), "{xml}");
         }
         assert_eq!(answered("<value><i8>x</i8></value>"), None);
+        let deep = |deep| {
+            let (open, close) = ("<value><array><data>", "</data></array></value>");
+            answered(&[open.repeat(deep), close.repeat(deep)].concat())
+        };
+        assert!(deep(8).is_some());
+        assert_eq!(deep(1_000), None);
         assert_eq!(answer(b"<html><body>502</body></html>"), None);
         assert_eq!(answer(b""), None);
     }
 
     #[test]
     fn a_text_reaches_rtorrent_as_it_is() {
-        let given = "a&b=<c>&amp;";
+        let given = "a&b=<c>&amp;\rd";
         let xml = call("x", &[Param::Text(given)]);
         let sent = xml.split_once("<param>").unwrap().1;
         let value = sent.split_once("</param>").unwrap().0;

@@ -23,6 +23,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, InfoHash, Kind, OperationError, Part,
     PartState, Profile, RefusalCause, Release, Scope, Scoring, TorrentHashes, WarningKind,
+    confined,
 };
 use bowerbird_engine::Plugins;
 use bowerbird_profiles::Profiles;
@@ -515,7 +516,7 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
         (LeftAs::NotOurs, false, false, (0, 1)),
         (LeftAs::InLibrary, false, false, (0, 1)),
         (LeftAs::ClientDown, false, false, (0, 1)),
-        (LeftAs::GoneThere, false, false, (1, 0)),
+        (LeftAs::GoneThere, false, false, (0, 0)),
     ];
     let ways = [Some(DownloadClientKind::Transmission), None];
     for (of, kind) in BOTH.into_iter().flat_map(|of| ways.map(|kind| (of, kind))) {
@@ -610,6 +611,50 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
             let refused = [(first.to_owned(), vanished.0, vanished.1)];
             assert_eq!(offered.refused(), refused, "{case}");
         }
+    }
+}
+
+/// A client answers a removal and deletes the files after. A file on its way out is not left for
+/// the new client to start on, whether it has its own name or an unfinished one's.
+#[tokio::test]
+async fn the_new_client_gets_the_release_once_the_old_ones_files_are_deleted() {
+    for unfinished in ["", ".part", ".!qB"] {
+        let offered = offered(Of::Film, World::new(), None).await;
+        offered.round().await;
+        offered.status(DownloadState::Downloading, GB);
+        let path = offered.world.path("part.mkv");
+        let there = offered.world.path(format!("part.mkv{unfinished}"));
+        std::fs::write(&there, b"part").unwrap();
+        let old = offered.client.clone();
+        old.set_files(
+            &id(1),
+            vec![DownloadFile {
+                path,
+                bytes: 4 * GB,
+            }],
+        );
+        let new = Arc::new(FakeDownloadClient::default());
+        new.become_kind(DownloadClientKind::Transmission);
+        *offered.world.switched_to.lock().unwrap() = Some(new.clone());
+
+        tokio::time::pause();
+        let deletes = async {
+            let mut tick = tokio::time::interval(Duration::from_millis(1));
+            while old.removed().is_empty() {
+                tick.tick().await;
+            }
+            tokio::time::advance(Duration::from_secs(1)).await;
+            let added = new.added().len();
+            confined::remove_file(offered.world.dir.path(), &there).unwrap();
+            added
+        };
+        let (added, _) = tokio::join!(deletes, async {
+            offered.round().await;
+            offered.round().await;
+        });
+        assert_eq!(added, 0, "{unfinished:?}: not before");
+        assert_eq!(new.added().len(), 1, "{unfinished:?}");
+        tokio::time::resume();
     }
 }
 

@@ -14,6 +14,10 @@ This doc records how Bowerbird works with rTorrent, and what rTorrent really ans
 **Over:** the add's own answer.
 **Because:** rTorrent answers 0 for every add: for a torrent it has, which stays as it is, and for a file it cannot read.
 
+### A torrent file larger than rTorrent takes refuses the Release
+**Chose:** only that Release is refused, whether rTorrent says so or the web server does with a 413. The error names the setting to raise.
+**Because:** no later try can pass, and an add that rTorrent fails would hold back every other. rTorrent's own limit is `network.xmlrpc.size_limit`, 512 KB by default on 0.9.8, and nginx's is 1 MB by default. The file travels as base64, a third larger.
+
 ### A torrent with only a v2 hash is never sent
 **Chose:** such a link refuses the Release. A hybrid goes by its v1 hash.
 **Because:** rTorrent has no v2. A magnet with only a v2 hash makes 0.9.8 crash.
@@ -37,6 +41,11 @@ This doc records how Bowerbird works with rTorrent, and what rTorrent really ans
 **Chose:** calls to `rtorrent.url`, at `/RPC2` when it has no path, with the web server's user name and password. A call is sent as `text/xml` with each value's type named.
 **Over:** its SCGI socket; JSON-RPC.
 **Because:** rTorrent has no password of its own, so a web server stands before it. 0.9.8 knows no JSON-RPC. 0.16 answers nothing for another content type, and refuses a value with no type.
+
+### Details are asked for 100 torrents at a time
+**Chose:** one call names at most 100 torrents.
+**Over:** one call for all of them.
+**Because:** a call asks for each figure of each torrent by itself, 4 KB a torrent. 260 of them pass nginx's default limit, and 140 rTorrent's own.
 
 ### Only a missing info hash reads as gone
 **Chose:** in an answer for many torrents, a fault that names the info hash leaves that torrent out. Any other fault fails the whole call.

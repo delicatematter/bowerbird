@@ -16,7 +16,7 @@ Seen on both, and read by the client as-is:
 - `d.erase` leaves every file.
 - `d.directory` ends in the torrent's own folder when it has more than one file, and `f.path` starts below it. An rTorrent set to move what is finished answers the new folder by the time `d.complete` is 1.
 - 0.9.8 says `Could not find info-hash.`, 0.16.29 `invalid parameters: info-hash not found`.
-- A torrent file larger than the web server's limit is answered with 413.
+- A call larger than the web server's limit is answered with 413. One larger than rTorrent's own limit gets a fault: `XML-RPC request too large` on 0.9.8, `Content size exceeds maximum XML-RPC limit` on 0.16.29.
 
 `tests/rtorrent_live.rs` runs the client against such an rTorrent. It is ignored by default:
 

@@ -29,6 +29,11 @@ use serde_json::{Map, Value, json};
 use crate::common::made_torrent::{bytes, release, torrent};
 
 const HASH: &str = "abababababababababababababababababababab";
+/// 0.9.8's limit unless told otherwise, and its words; then those of 0.16.
+const TOO_LARGE: [&str; 2] = [
+    "XML-RPC request too large. Max allowed is 524288 bytes",
+    "Content size exceeds maximum XML-RPC limit",
+];
 const VERSIONS: [&str; 2] = ["0.16.29", "0.9.8"];
 
 struct Fake {
@@ -41,6 +46,8 @@ struct Fake {
     /// Every call but a read of `d.*`: the method and its texts.
     calls: Vec<(String, Vec<String>)>,
     refuses: Option<StatusCode>,
+    /// The bytes it takes in one call, and what it says to more.
+    limit: (usize, &'static str),
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -147,6 +154,14 @@ async fn answer(State(fake): State<Shared>, headers: HeaderMap, body: String) ->
     }
     let sent = &headers[header::CONTENT_TYPE];
     assert_eq!(sent, "text/xml", "0.16 answers nothing else");
+    let (limit, said) = fake.limit;
+    if body.len() > limit {
+        let answer = format!(
+            "<methodResponse><fault>{}</fault></methodResponse>",
+            fault(said)
+        );
+        return answer.into_response();
+    }
     let method = texts(&body, "methodName").remove(0);
     let texts = texts(&body, "string");
     let answered = if method == "system.multicall" {
@@ -187,6 +202,7 @@ async fn start_with(password: &str) -> Start {
         fails: None,
         calls: Vec::new(),
         refuses: None,
+        limit: (524_288, TOO_LARGE[0]),
     }));
     let app = Router::new()
         .route("/RPC2", post(answer))
@@ -316,11 +332,23 @@ async fn only_what_rtorrent_cannot_read_refuses_the_release() {
     let calls = start.fake.lock().unwrap().calls.len();
     assert_eq!(calls, 0, "one with only a v2 hash ends an older rTorrent");
 
+    // Its own limit, or the web server's. Smaller ones are still added.
+    let of = |size| {
+        let file = torrent("a.mkv", &bytes("a", size), false);
+        FetchedLink::Torrent(TorrentFile(file))
+    };
+    for said in TOO_LARGE {
+        start.fake.lock().unwrap().limit = (2_000, said);
+        let error = start.add(of(2_000_000)).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::InvalidInput, "{error:?}");
+        start.add(link()).await.unwrap();
+        start.fake.lock().unwrap().torrents.clear();
+    }
+    start.fake.lock().unwrap().limit.0 = 524_288;
+
     // It answers an add it cannot use like any other.
     start.fake.lock().unwrap().reads_adds = false;
-    let file = torrent("a.mkv", &bytes("a", 100), false);
-    let file = FetchedLink::Torrent(TorrentFile(file));
-    let error = start.add(file).await.unwrap_err();
+    let error = start.add(of(100)).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::InvalidInput, "{error:?}");
 }
 
@@ -524,6 +552,14 @@ async fn only_its_own_are_listed_and_only_a_missing_one_reads_as_gone() {
     let error = start.client.files(&other).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::NotFound);
 
+    // More than one call carries.
+    let many = (0..350).map(|n| {
+        let one = one("bowerbird").as_object().unwrap().clone();
+        (format!("{n:040X}"), one)
+    });
+    start.fake.lock().unwrap().torrents.extend(many);
+    assert_eq!(start.client.list().await.unwrap().len(), 351);
+
     // A command it refuses would else read as a torrent that is gone, and be fetched again.
     start.fake.lock().unwrap().fails = Some(("d.ratio", "Command \"d.ratio\" does not exist."));
     let error = start.client.downloads(&[id()]).await.unwrap_err();
@@ -539,7 +575,12 @@ async fn a_wrong_password_and_a_page_that_is_no_rtorrent_read_apart() {
 
     let start = start_with("hunter2").await;
     // nginx with no rTorrent behind it, and some other page.
-    for status in [StatusCode::BAD_GATEWAY, StatusCode::OK] {
+    let statuses = [
+        StatusCode::BAD_GATEWAY,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        StatusCode::OK,
+    ];
+    for status in statuses {
         start.fake.lock().unwrap().refuses = Some(status);
         let error = start.client.list().await.unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
