@@ -367,10 +367,7 @@ async fn a_relay_that_cannot_be_reached_lists_no_new_report() {
 
     for report in [json!({"feedback": "new"}), earlier] {
         let error = stand.add(report).await.unwrap_err();
-        assert_eq!(
-            error["message"],
-            "the relay cannot be reached, so nothing was sent; try again in a few minutes"
-        );
+        assert_eq!(error["kind"], "unavailable", "{error}");
     }
     let listed = stand.sent().await;
     assert_eq!(listed.len(), 1);

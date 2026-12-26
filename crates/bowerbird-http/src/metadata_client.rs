@@ -217,8 +217,9 @@ impl MetadataClient {
         let response = match self.http.send(request).await {
             Ok(response) => response,
             Err(HttpError::Request { error, .. }) if error.is_connect() => {
-                let error =
-                    "the relay cannot be reached, so nothing was sent; try again in a few minutes";
+                // True of a first try and of one whose earlier try may be stored.
+                let error = "the relay cannot be reached, so this try sent nothing; send the same \
+                             report again in a few minutes, word for word: it is stored once";
                 return Err(FeedbackError::NotSent(OperationError::new(
                     ErrorKind::Unavailable,
                     error,

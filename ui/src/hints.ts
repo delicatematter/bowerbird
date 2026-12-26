@@ -282,7 +282,7 @@ export const HINTS: Record<string, string> = {
   "column.function": "The Script function the answer came from.",
   "column.per_hour": "Its size for each hour of running time.",
   "column.score": "Its points added up, to rank it within a Level.",
-  "column.report_state": "Not confirmed: the report went out and no answer came back.",
+  "column.report_state": "The relay did not answer, so an agent can send it again.",
   "column.seeding": "When its downloads stop seeding.",
   "column.used_by": "The Trackers that use this Adapter.",
   "column.won_on": "What put it above the other Releases.",
