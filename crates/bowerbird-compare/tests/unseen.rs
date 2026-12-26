@@ -248,6 +248,11 @@ fn answer(films: &[Film], shows: &[Film], call: &Call) -> Answer {
             let path = format!("/data/tv/{name}/Season 1/S01E01.mkv");
             json!([{"id": 1, "path": path, "size": bytes}])
         }),
+        "tag" => json!([{"id": 1, "label": "kept"}]),
+        "autotagging" => {
+            let source = call.path.split('/').nth(1).unwrap();
+            json!([{"name": source, "tags": [1]}])
+        }
         "downloadclient" => json!([{"implementation": "QBittorrent", "enable": true, "fields": [
             {"name": "host", "value": "qbittorrent"}, {"name": "port", "value": 8080},
             {"name": "username", "value": "someone"}, {"name": "password", "value": MASK},
@@ -676,7 +681,8 @@ async fn with_no_media_path_titles_come_first_and_their_files_once_there_is_one(
     }
 }
 
-/// Sonarr connected after Radarr's part was read and waits: both come in.
+/// Sonarr connected after Radarr's part was read and waits: both come in, and each one's Tag
+/// rules are offered.
 #[tokio::test]
 async fn an_app_connected_later_leaves_what_waits_of_the_other() {
     let mut world = World::new(&[HEAT, RONIN], &[("Andor", 8)]).await;
@@ -695,7 +701,11 @@ async fn an_app_connected_later_leaves_what_waits_of_the_other() {
         (&state["counts"]["films"], &state["counts"]["shows"]),
         (&json!(2), &json!(1))
     );
-    world.restart().await;
+    let state = world.restart().await;
+    for source in ["radarr", "sonarr"] {
+        let rule = &state["found"][source]["tag_rules"][0]["rule"]["name"];
+        assert_eq!(rule, source, "{state}");
+    }
     world.libraries.send_replace(saved);
     let confirmed = json!({
         "radarr_root_folders": {"/data/movies": "movies"},

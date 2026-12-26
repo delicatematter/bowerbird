@@ -10,7 +10,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Before you ask, you see which media path the files would go to. You can pick another media path that could hold them. When files of that film or show are already in a media path, the rest go there too and there is nothing to pick.
 
-  You can also add and remove its tags before you ask, as on its page (1.30). The media path shown follows the tags, unless you picked one. The first search and the first download use those tags, so the download is saved for that media path (5.1).
+  You can also add and remove its tags before you ask, as on its page (1.30). A tag typed when you press Add is added too. The media path shown follows the tags, unless you picked one. The first search and the first download use those tags, so the download is saved for that media path (5.1).
   - Tests: `a_person_is_offered_the_choice_its_matches_then_the_rest`; `a_person_asks_from_the_web_ui_for_a_film_in_another_place`; `an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear`; `ui/scripts/media-path-pick.test.ts`; `tags_given_on_asking_pick_the_media_path_and_its_download_folder` (`crates/bowerbird-engine/tests/download_folders.rs`); `each_user_starts_on_4k_and_only_make_default_moves_it`, `make_default_nudges_open_pages`, `new_want_profile_set_moves_only_the_callers_default`
   - Code: `metadata_lookup`; `AddDialog` (`ui/src/search.tsx`); `NewWantProfileSet`, `Nudge::NewWantProfile`, `useChoices`, `ProfileSelect`
 - **1.2** Bowerbird first confirms which film or show you mean. It searches no tracker until it has. A film or show with no id from any metadata source is not confirmed, whatever else is stored for it. One you pick from the search results is confirmed at once.

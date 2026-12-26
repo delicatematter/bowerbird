@@ -181,7 +181,6 @@ struct Incoming {
     root_folders: RootFolders,
     /// By the source's own id.
     profiles: BTreeMap<u64, ProfileMapped>,
-    tag_rules: Vec<SourceTagRule>,
     items: Items,
 }
 
@@ -641,7 +640,6 @@ impl Shared {
         let each = listed.into_iter().map(|(source, listed)| Incoming {
             source: source.arr.source(),
             profiles: self.mapped(&source, &listed, profile_id),
-            tag_rules: listed.tag_rules(source.arr.source()),
             root_folders: source.root_folders,
             items: Items::Listed(Box::new(source.arr), listed),
         });
@@ -697,9 +695,10 @@ impl Shared {
         }
         let pathless = self.pathless();
         let (mut sources, mut reads): (Vec<_>, Vec<_>) = left.into_iter().unzip();
-        let mut names = BTreeMap::new();
+        let mut offered = BTreeMap::new();
         for (source, of) in self.found().await?.unwrap_or_default().each() {
-            names.insert(source, std::mem::take(&mut of.names));
+            let (tag_rules, names) = (&mut of.tag_rules, &mut of.names);
+            offered.insert(source, (std::mem::take(tag_rules), std::mem::take(names)));
         }
         {
             let mut state = self.state.lock().await;
@@ -711,7 +710,8 @@ impl Shared {
         for one in incoming {
             let items = match one.items {
                 Items::Listed(arr, listed) => {
-                    names.insert(one.source, listed.names(one.source));
+                    let of = (listed.tag_rules(one.source), listed.names(one.source));
+                    offered.insert(one.source, of);
                     let mut items = Vec::new();
                     let mut each = pin!(arr.items(listed));
                     while let Some(item) = each.next().await {
@@ -726,7 +726,6 @@ impl Shared {
             sources.push(KeptSource {
                 source: one.source,
                 profiles: one.profiles,
-                tag_rules: one.tag_rules,
             });
             reads.push(Read {
                 source: one.source,
@@ -750,7 +749,7 @@ impl Shared {
         };
         let mut found = waiting.found();
         for (source, of) in found.each() {
-            of.names = names.remove(&source).unwrap_or_default();
+            (of.tag_rules, of.names) = offered.remove(&source).unwrap_or_default();
         }
         let keep = move |connection: &mut _| waiting::keep_found(connection, &found);
         self.store.call(keep).await?;
@@ -1360,7 +1359,6 @@ fn incoming_of(waiting: Waiting) -> Vec<Incoming> {
         source: read.source,
         root_folders: read.root_folders,
         profiles: of.profiles,
-        tag_rules: of.tag_rules,
         items: Items::Read(read.items),
     })
     .collect()

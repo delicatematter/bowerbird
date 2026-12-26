@@ -589,7 +589,23 @@ export function AddDialog(props: {
   // The summary then reads Nothing, which is the reason.
   const none = summary && wanted.length === 0 && !future;
   const waits = none ? "Nothing" : pickWaits(releaseChoice, pickAt, wanted.length, list.listed, releaseName);
-  const ready = !!chosen && lookup.status !== "loading" && placing.status !== "loading" && !adding && !unwritable && !noMediaPath && waits === null;
+  const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && !noMediaPath && waits === null;
+  const send = () =>
+    ready && chosen
+      ? onAdd(pick, chosen, show ? scope : undefined, mediaPathId, tags, releaseChoice === "pick" ? releaseName : undefined)
+      : Promise.resolve(false);
+  // The press on Add that leaves the Tag box adds its Tag, so Add waits for that Tag's Media path and then sends it.
+  const placeRead = placing.status !== "loading";
+  const newest = useRef(send);
+  newest.current = send;
+  const waiting = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (placeRead) waiting.current?.();
+  }, [placeRead]);
+  const submit = async () => {
+    if (!placeRead) await new Promise<void>((read) => (waiting.current = read));
+    return newest.current();
+  };
   const nothing = notOut ? STATES.unreleased.word : asked === "pick" ? headWords(list) : null;
   // Drawn under every episode, so it scrolls into view.
   const drawn = asked === "pick" && (list.loaded.status === "failed" || (list.loaded.status === "ready" && !!list.loaded.value));
@@ -630,11 +646,7 @@ export function AddDialog(props: {
               )}
         </>
       }
-      onSubmit={() =>
-        chosen
-          ? onAdd(pick, chosen, show ? scope : undefined, mediaPathId, tags, releaseChoice === "pick" ? releaseName : undefined)
-          : Promise.resolve(false)
-      }
+      onSubmit={submit}
       onClose={onClose}
     >
       <dl className="facts">
