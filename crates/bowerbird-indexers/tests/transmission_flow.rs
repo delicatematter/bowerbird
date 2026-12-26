@@ -322,6 +322,63 @@ async fn files_are_where_transmission_keeps_them_now() {
     }
 }
 
+/// Another torrent's data goes with a removal that deletes a file it uses.
+#[tokio::test]
+async fn another_torrent_over_the_same_file_is_found() {
+    let (fake, client, _secrets) = start().await;
+    let done = json!({"hashString": HASH, "status": 6, "leftUntilDone": 0});
+    let own = with(recorded("torrent_get_files"), done);
+    let other = |more: Value| with(with(own.clone(), json!({"hashString": "aa"})), more);
+    let files = |names: &[&str]| -> Vec<Value> {
+        (names.iter())
+            .map(|name| json!({"name": name, "length": 1}))
+            .collect()
+    };
+    let last = "Move.new/Sub/b.srt";
+    for (case, torrent, shared) in [
+        ("the same files", other(json!({})), true),
+        (
+            "one of ours among others",
+            other(json!({"files": files(&["c.mkv", last])})),
+            true,
+        ),
+        (
+            "finished, and verified again",
+            other(json!({"status": 2, "leftUntilDone": 5})),
+            true,
+        ),
+        (
+            "the same names in another folder",
+            other(json!({"downloadDir": "/downloads/tv"})),
+            false,
+        ),
+        (
+            "other names in the same folder",
+            other(json!({"files": files(&["c.mkv"])})),
+            false,
+        ),
+    ] {
+        // More than one request holds, with the one that matters last.
+        let mut torrents: Vec<Value> = (0..150)
+            .map(|n| other(json!({"hashString": format!("b{n}"), "downloadDir": "/downloads/tv"})))
+            .collect();
+        torrents.extend([own.clone(), torrent]);
+        {
+            let mut fake = fake.lock().unwrap();
+            fake.torrents = torrents;
+            fake.incomplete = true;
+        }
+        assert_eq!(client.shares_files(&id()).await.unwrap(), shared, "{case}");
+    }
+    // Both on the way, in the incomplete folder, to different ones.
+    let going = json!({"status": 4, "leftUntilDone": 5});
+    let theirs = with(going.clone(), json!({"downloadDir": "/downloads/tv"}));
+    fake.lock().unwrap().torrents = vec![with(own.clone(), going), other(theirs)];
+    assert!(client.shares_files(&id()).await.unwrap(), "unfinished");
+    fake.lock().unwrap().refuses = Some(StatusCode::INTERNAL_SERVER_ERROR);
+    client.shares_files(&id()).await.unwrap_err();
+}
+
 #[tokio::test]
 async fn a_restart_of_transmission_costs_one_more_request() {
     let (fake, client, _secrets) = start().await;

@@ -7605,7 +7605,8 @@ impl Engine {
     }
 
     /// Why the client must keep the Download's files when it removes it, if it must:
-    /// `guard::keep_files`, plus the client-side reasons (files call failed, no Library).
+    /// `guard::keep_files`, plus the client-side reasons (files call failed, no Library, files
+    /// another torrent uses).
     async fn keep_files(
         &self,
         client: &dyn DownloadClient,
@@ -7630,7 +7631,18 @@ impl Engine {
             guard::keep_files(&library, files.iter().map(|file| file.path.as_path()))
         })
         .await;
-        Ok(kept.unwrap_or_else(|error| Some(error.to_string())))
+        if let Some(reason) = kept.unwrap_or_else(|error| Some(error.to_string())) {
+            return Ok(Some(reason));
+        }
+        // Asked last, right before the removal: another program can add a torrent at any time.
+        Ok(match client.shares_files(id).await {
+            Ok(false) => None,
+            Ok(true) => Some("another torrent in the download client uses them".into()),
+            Err(error) => {
+                tracing::warn!(%id, %error, "whether another torrent uses its files is unknown");
+                Some("the download client did not say if another torrent uses them".into())
+            }
+        })
     }
 
     async fn inside_library(&self, files: Vec<DownloadFile>) -> Option<String> {

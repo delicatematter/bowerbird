@@ -77,6 +77,9 @@ struct Fake {
     signed_in_with: String,
     /// Torrents are managed automatically, so a category's folder counts.
     by_category: bool,
+    /// Another program's torrents, each as `torrents/info` lists it, with its file names under
+    /// `files`: null fails that call.
+    others: Vec<serde_json::Value>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -184,6 +187,12 @@ async fn info(
     }
     let mut fake = fake.lock().unwrap();
     fake.infos += 1;
+    if query.is_empty() {
+        let seeding = fixture("hand-written/torrents_info_seeding.json");
+        let mut all: Vec<serde_json::Value> = serde_json::from_str(&seeding).unwrap();
+        all.extend(fake.others.clone());
+        return axum::Json(all).into_response();
+    }
     let asked = |key: &str, value: &str| {
         query
             .iter()
@@ -221,11 +230,26 @@ fn downloading(category: &str) -> String {
     json!(torrents).to_string()
 }
 
-async fn files(State(fake): State<Shared>, headers: HeaderMap) -> Response {
+async fn files(
+    State(fake): State<Shared>,
+    headers: HeaderMap,
+    Query(query): Query<Vec<(String, String)>>,
+) -> Response {
     if !signed_in(&fake, &headers) {
         return forbidden(&fake);
     }
-    fake.lock().unwrap().files += 1;
+    let mut fake = fake.lock().unwrap();
+    fake.files += 1;
+    let other = (fake.others.iter()).find(|other| query.iter().any(|(_, v)| other["hash"] == **v));
+    if let Some(other) = other {
+        let Some(names) = other["files"].as_array() else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        let files: Vec<_> = (names.iter())
+            .map(|name| json!({"name": name, "size": 1}))
+            .collect();
+        return axum::Json(files).into_response();
+    }
     fixture("hand-written/torrents_files.json").into_response()
 }
 
@@ -541,6 +565,86 @@ async fn a_torrent_already_held_is_claimed_only_in_the_category() {
         assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
         assert!(fake.lock().unwrap().deleted.is_empty(), "left alone");
     }
+}
+
+/// Another torrent's data goes with a removal that deletes a file it uses.
+#[tokio::test]
+async fn another_torrent_over_the_same_file_is_found() {
+    let (fake, client, _secrets) = start(Answers::Json).await;
+    let id = ClientDownloadId::new(HASH);
+    let film = "Night.of.the.Living.Dead.1968.1080p.BluRay.x264-EXAMPLE.mkv";
+    let other = |save: &str, content: &str, files: serde_json::Value| {
+        json!({
+            "hash": "aa", "category": "films", "progress": 1, "save_path": save,
+            "download_path": "", "content_path": content, "files": files,
+        })
+    };
+    let ours = "/library/downloads";
+    let alone = other(ours, &format!("{ours}/{film}"), json!([film]));
+    let with = |more: serde_json::Value| {
+        let mut torrent = alone.clone();
+        (torrent.as_object_mut().unwrap()).extend(more.as_object().unwrap().clone());
+        torrent
+    };
+    // Each with how many torrents' files are asked for: ours, and one that can have the file.
+    for (case, torrent, shared, asked) in [
+        ("the same file", alone.clone(), Some(true), 2),
+        (
+            "one file of several, from before `content_path`",
+            other(ours, "", json!(["b.mkv", film])),
+            Some(true),
+            2,
+        ),
+        (
+            "the folder under its other path",
+            other(
+                "/downloads/bowerbird",
+                &format!("/downloads/bowerbird/{film}"),
+                json!([film]),
+            ),
+            Some(true),
+            2,
+        ),
+        (
+            "finished, and checked again",
+            with(json!({"progress": 0, "download_path": "/incomplete"})),
+            Some(true),
+            2,
+        ),
+        (
+            "unfinished, elsewhere until it is done",
+            with(json!({
+                "progress": 0.5, "save_path": "/tv", "download_path": ours,
+                "content_path": format!("{ours}/{film}.!qB"),
+            })),
+            Some(true),
+            2,
+        ),
+        (
+            "the same name in another folder",
+            other("/tv", &format!("/tv/{film}"), json!([film])),
+            Some(false),
+            1,
+        ),
+        (
+            "another file in the same folder",
+            other(ours, "", json!(["b.mkv"])),
+            Some(false),
+            2,
+        ),
+        ("no answer", with(json!({"files": null})), None, 2),
+    ] {
+        {
+            let mut fake = fake.lock().unwrap();
+            fake.others = vec![torrent];
+            fake.files = 0;
+        }
+        let found = client.shares_files(&id).await.ok();
+        assert_eq!(found, shared, "{case}");
+        assert_eq!(fake.lock().unwrap().files, asked, "{case}");
+    }
+    fake.lock().unwrap().others.clear();
+    assert!(!client.shares_files(&id).await.unwrap(), "no other torrent");
 }
 
 /// `Fails.` before 5.2, 409 since, and qBittorrent does not hold it either: qBittorrent's

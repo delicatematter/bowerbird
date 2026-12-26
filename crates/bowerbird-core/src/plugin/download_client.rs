@@ -60,6 +60,13 @@ pub trait DownloadClient: Send + Sync {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<DownloadFiles, OperationError>>;
 
+    /// Whether another torrent the client has, in any category, uses a file of the Download's:
+    /// removing the Download with its files would take them from it.
+    fn shares_files<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<bool, OperationError>>;
+
     fn remove<'a>(
         &'a self,
         id: &'a ClientDownloadId,

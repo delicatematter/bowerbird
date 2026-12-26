@@ -365,6 +365,8 @@ struct FakeDownloads {
     adds_unlisted: bool,
     list_error: Option<OperationError>,
     files_error: Option<OperationError>,
+    /// What `shares_files` answers; `None` is no.
+    shares_files: Option<Result<bool, OperationError>>,
     /// Every call fails with it: the client does not answer. It keeps its Downloads.
     down: Option<OperationError>,
     /// How often `downloads` and `list` were called.
@@ -496,6 +498,11 @@ impl FakeDownloadClient {
     /// under the same id.
     pub fn added(&self) -> Vec<Release> {
         lock(&self.downloads).added.clone()
+    }
+
+    /// What `shares_files` answers from now on, of every Download.
+    pub fn set_shares_files(&self, answer: Result<bool, OperationError>) {
+        lock(&self.downloads).shares_files = Some(answer);
     }
 
     pub fn removed(&self) -> Vec<ClientDownloadId> {
@@ -685,6 +692,18 @@ impl DownloadClient for FakeDownloadClient {
             files,
         });
         future::ready(files.ok_or_else(|| not_found(id))).boxed()
+    }
+
+    fn shares_files<'a>(
+        &'a self,
+        _: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<bool, OperationError>> {
+        let downloads = lock(&self.downloads);
+        let answer = match &downloads.down {
+            Some(down) => Err(down.clone()),
+            None => downloads.shares_files.clone().unwrap_or(Ok(false)),
+        };
+        future::ready(answer).boxed()
     }
 
     fn remove<'a>(

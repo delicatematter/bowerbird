@@ -22,7 +22,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadFile, DownloadState,
     Placed, PlacementMethod, Placer, ReadFailure, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_core::{Mode, OperationError, PartState, WarningKind};
+use bowerbird_core::{ErrorKind, Mode, OperationError, PartState, WarningKind};
 use bowerbird_engine::{Engine, Job, JobState, Plugins, StepOutcome, StepResult};
 use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_files::process::Unpack;
@@ -891,9 +891,9 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
 /// The download client saving into a Media path: nothing is placed from it. A canceled Job's
 /// Download is removed with its files only when Bowerbird sees them outside the Library: not
 /// those in a Media path, nor those the client names and Bowerbird cannot see, as with its save
-/// path unmapped.
+/// path unmapped, nor those another torrent uses, or may use.
 #[tokio::test]
-async fn a_download_inside_the_library_or_out_of_sight_keeps_its_files() {
+async fn a_download_inside_the_library_out_of_sight_or_shared_keeps_its_files() {
     let lib = films();
     let (title, _) = lib.dune_at(OLD_PATH).await;
     let incoming = "films/incoming/Dune.2021.1080p/dune.mkv";
@@ -909,16 +909,40 @@ async fn a_download_inside_the_library_or_out_of_sight_keeps_its_files() {
     assert!(!lib.exists(NEW_PATH), "placing");
     assert!(lib.client.kept_files().is_empty(), "placing");
 
-    for (name, path, written, keeps) in [
-        ("Arrival", "films/incoming/Arrival/arrival.mkv", true, true),
-        ("Sicario", "client-only/Sicario/sicario.mkv", false, true),
+    let no_answer = OperationError::new(ErrorKind::Internal, "no answer");
+    for (name, path, written, shared, keeps) in [
+        (
+            "Arrival",
+            "films/incoming/Arrival/arrival.mkv",
+            true,
+            Ok(false),
+            true,
+        ),
+        (
+            "Sicario",
+            "client-only/Sicario/sicario.mkv",
+            false,
+            Ok(false),
+            true,
+        ),
         (
             "Prisoners",
             "downloads/Prisoners/prisoners.mkv",
             true,
+            Ok(false),
             false,
         ),
+        // Another torrent in the client uses the file, or the client does not say.
+        ("Enemy", "downloads/Enemy/enemy.mkv", true, Ok(true), true),
+        (
+            "Incendies",
+            "downloads/Incendies/incendies.mkv",
+            true,
+            Err(no_answer),
+            true,
+        ),
     ] {
+        lib.client.set_shares_files(shared);
         if written {
             lib.write(path, b"half");
         }

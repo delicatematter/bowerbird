@@ -26,7 +26,9 @@ use crate::client_now::REFUSED_FOR;
 use crate::client_paths::ClientPaths;
 use crate::qbittorrent::qbittorrent_settings::{QbittorrentSettings, SignInWith};
 use crate::qbittorrent::save_folder::{Category, Preferences};
-use crate::qbittorrent::torrent::{TorrentContentEntry, TorrentInfo, TrackerEntry, why_stuck};
+use crate::qbittorrent::torrent::{
+    Kept, TorrentContentEntry, TorrentInfo, TrackerEntry, why_stuck,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum QbittorrentError {
@@ -454,29 +456,52 @@ impl Qbittorrent {
             .text("autoTMM", "false")
     }
 
-    async fn download_files(&self, id: &ClientDownloadId) -> Result<DownloadFiles, OperationError> {
-        let not_found = || {
-            OperationError::new(
-                ErrorKind::NotFound,
-                format!("qBittorrent has no torrent {id}"),
-            )
-        };
-        let info = self.info(id).await?.ok_or_else(not_found)?;
+    /// `None` when qBittorrent has no torrent `hash`.
+    async fn contents(
+        &self,
+        hash: &str,
+    ) -> Result<Option<Vec<TorrentContentEntry>>, OperationError> {
         let response = self
             .send_unchecked(|c| {
                 c.request(Method::GET, "torrents/files")
-                    .query(&[("hash", id.as_str())])
+                    .query(&[("hash", hash)])
             })
             .await?;
-        // Removed between the two calls.
         if response.status() == StatusCode::NOT_FOUND {
-            return Err(not_found());
+            return Ok(None);
         }
-        let files: Vec<TorrentContentEntry> = parse(self.check(response)?).await?;
+        parse(self.check(response)?).await.map(Some)
+    }
+
+    async fn download_files(&self, id: &ClientDownloadId) -> Result<DownloadFiles, OperationError> {
+        let info = self.info(id).await?.ok_or_else(|| gone(id))?;
+        // Removed between the two calls.
+        let files = self.contents(id.as_str()).await?.ok_or_else(|| gone(id))?;
         let named = (files.into_iter())
             .map(|file| (file.name, file.size))
             .collect();
         self.paths().files(info.files_root(), named).await
+    }
+
+    async fn shared(&self, id: &ClientDownloadId) -> Result<bool, OperationError> {
+        let all: Vec<Kept> = self
+            .json(|c| c.request(Method::GET, "torrents/info"))
+            .await?;
+        let (own, others): (Vec<&Kept>, Vec<&Kept>) =
+            all.iter().partition(|torrent| torrent.hash == id.as_str());
+        let own = own.first().ok_or_else(|| gone(id))?;
+        let places = async |torrent: &Kept| {
+            let files = self.contents(&torrent.hash).await?;
+            let names = files.iter().flatten().map(|file| file.name.as_str());
+            Ok::<_, OperationError>(self.paths().places(&torrent.roots(), names))
+        };
+        let ours = places(own).await?;
+        for other in others {
+            if other.may_hold(&ours, self.paths()) && !ours.is_disjoint(&places(other).await?) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     async fn delete(
@@ -485,12 +510,7 @@ impl Qbittorrent {
         files: RemoveFiles,
     ) -> Result<(), OperationError> {
         // Never another owner's torrent, whatever id the engine holds.
-        let Some(info) = self.info(id).await? else {
-            return Err(OperationError::new(
-                ErrorKind::NotFound,
-                format!("qBittorrent has no torrent {id}"),
-            ));
-        };
+        let info = self.info(id).await?.ok_or_else(|| gone(id))?;
         if info.category != self.settings.category {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
@@ -511,6 +531,13 @@ impl Qbittorrent {
         .await?;
         Ok(())
     }
+}
+
+fn gone(id: &ClientDownloadId) -> OperationError {
+    OperationError::new(
+        ErrorKind::NotFound,
+        format!("qBittorrent has no torrent {id}"),
+    )
 }
 
 /// Why a login gave no cookie.
@@ -608,6 +635,13 @@ impl DownloadClient for Qbittorrent {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<DownloadFiles, OperationError>> {
         self.download_files(id).boxed()
+    }
+
+    fn shares_files<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<bool, OperationError>> {
+        self.shared(id).boxed()
     }
 
     fn remove<'a>(

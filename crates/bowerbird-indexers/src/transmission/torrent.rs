@@ -77,6 +77,7 @@ pub(crate) struct Labeled {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Contents {
+    pub hash_string: String,
     /// Where it is saved once finished.
     pub download_dir: PathBuf,
     pub status: i64,
@@ -91,6 +92,16 @@ pub(crate) struct FileEntry {
     pub name: String,
     pub length: u64,
 }
+
+/// The fields [`Contents`] reads.
+pub(crate) const CONTENTS_FIELDS: &[&str] = &[
+    "hashString",
+    "downloadDir",
+    "status",
+    "leftUntilDone",
+    "metadataPercentComplete",
+    "files",
+];
 
 impl Contents {
     pub fn finished(&self) -> bool {

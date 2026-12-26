@@ -1,6 +1,7 @@
 //! The folders and files a download client names, as Bowerbird sees them: the same mapping and
 //! the same checks for every client.
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::plugin::{ClientState, DownloadFile, DownloadFiles, SourcePath};
@@ -83,6 +84,20 @@ impl ClientPaths<'_> {
                 ))
                 .client_state(ClientState::Error)
         })
+    }
+
+    /// Every place the files `named` may be at, under each of `roots`, folders of the client's:
+    /// as the client sees it, and as Bowerbird does, since the client can have two paths to one
+    /// folder. Two torrents with a place in common use the same file.
+    pub fn places<'a>(
+        &self,
+        roots: &[&Path],
+        named: impl IntoIterator<Item = &'a str>,
+    ) -> HashSet<PathBuf> {
+        (named.into_iter())
+            .flat_map(|name| roots.iter().map(move |root| root.join(name)))
+            .flat_map(|path| [self.map(&path), path])
+            .collect()
     }
 
     /// The files `named` with their sizes under `root`, a folder of the client's. Refused when
