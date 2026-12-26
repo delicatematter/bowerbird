@@ -750,7 +750,7 @@ impl TaskHandler for FileIgnore {
 }
 
 /// Library Doctor's Keep this: one of two files for one film or episode stays, the
-/// others leave the Library ([`Engine::keep_file`]).
+/// others leave the Library, deleted only as its plan said ([`Engine::keep_file`]).
 pub(crate) struct FileKeep;
 
 // As `FileReplaceChange`: the plan stores the kept file's Title.
@@ -790,7 +790,13 @@ impl TaskHandler for FileKeep {
         Box::pin(async move {
             let keeping: FileKeepChange = read(change).map_err(invalid)?;
             let title_id = engine
-                .keep_file(keeping.keep, keeping.drop, Commit::Plan, by.to_owned())
+                .keep_file(
+                    keeping.keep,
+                    keeping.drop,
+                    Commit::Plan,
+                    by.to_owned(),
+                    None,
+                )
                 .await?;
             let change = TaskChange {
                 title_id: Some(title_id),
@@ -810,10 +816,16 @@ impl TaskHandler for FileKeep {
     ) -> BoxFuture<'a, Result<Option<String>, String>> {
         Box::pin(async move {
             let keeping: FileKeepChange = read(&task.change)?;
-            (engine.keep_file(keeping.keep, keeping.drop, Commit::Apply, task.by.clone()))
-                .await
-                .map(|_| None)
-                .map_err(|error| error.message)
+            (engine.keep_file(
+                keeping.keep,
+                keeping.drop,
+                Commit::Apply,
+                task.by.clone(),
+                task.deletes_files,
+            ))
+            .await
+            .map(|_| None)
+            .map_err(|error| error.message)
         })
     }
 }

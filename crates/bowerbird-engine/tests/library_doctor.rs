@@ -644,6 +644,33 @@ async fn a_keep_checks_the_file_again_when_its_task_runs() {
     assert!(library.on_disk(TIDE));
 }
 
+/// Deleting is switched after the Task was planned: the Task fails, both files stay, and the
+/// same one is held.
+#[tokio::test(start_paused = true)]
+async fn a_keep_fails_when_deleting_changed_since_its_plan() {
+    for planned in [false, true] {
+        let mut library = Library::deleting(Vec::new(), planned);
+        let title_id = tide_and_timber(&library).await;
+        let changes = json!({ "changes": keep(TIDE_DVD, TIDE) });
+        let added = library.call("task_add", changes).await;
+        assert_eq!(added["items"][0]["deletes_files"], planned, "{added:#}");
+
+        library.0.world.storage.delete_files_of_removed_titles = !planned;
+        library.0.restart();
+        library.engine.run_tasks().await;
+        assert!(library.on_disk(TIDE), "planned {planned}: deleted");
+        assert!(library.on_disk(TIDE_DVD), "planned {planned}");
+        assert_eq!(library.held(&title_id).await, [json!(TIDE)], "{planned}");
+        let tasks = library.call("task_list", json!({})).await;
+        assert!(
+            tasks
+                .to_string()
+                .contains("since the plan; nothing removed"),
+            "planned {planned}: {tasks:#}"
+        );
+    }
+}
+
 /// Invariant 7: with deleting on, Shadow refuses a keep, and one queued while Active fails when
 /// it runs after a restart in Shadow. Both files stay.
 #[tokio::test(start_paused = true)]

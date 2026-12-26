@@ -103,11 +103,12 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** the dropped files, which are the other files of the same film or episode.
 - **Held by:**
   - refused in Shadow while deleting;
+  - the Task carries its plan's `deletes_files` and fails, changing nothing, when deleting changed since;
   - the kept file must be on disk, not empty, and not one of the dropped files by device and inode;
   - every dropped held file must be at the kept file's film or episode, of its Title or a known duplicate Title;
   - a second video must be listed beside it, and is deleted only while no live row holds that file;
   - a refused file refuses the whole keep, changing nothing.
-- **Tests:** `library_doctor.rs`: `keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other`, `a_not_merged_pair_reads_duplicate_until_one_side_is_kept`, `a_keep_that_could_lose_the_film_is_refused_and_changes_nothing`
+- **Tests:** `library_doctor.rs`: `keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other`, `a_not_merged_pair_reads_duplicate_until_one_side_is_kept`, `a_keep_that_could_lose_the_film_is_refused_and_changes_nothing`, `a_keep_fails_when_deleting_changed_since_its_plan`
 
 ### Downloads and unpacking
 
@@ -234,7 +235,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 ## Removing a Title
 
-### A removal's apply carries what its plan showed
+### The apply of a removal or a Keep this carries what its plan showed
 **Chose:** the apply passes back the plan's `deletes_files` and refuses, removing nothing, when deleting changed since.
 **Over:** reading the setting again at apply and trusting it.
 **Because:** a setting saved between the two would delete what the person was told stays.
