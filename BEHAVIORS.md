@@ -203,7 +203,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Not wanted: it holds only an episode your request leaves out. You can still pick it.
   - Left out: a season pack that also holds an episode your request leaves out. Bowerbird never recommends it. You can still pick it when that episode is in the season listed (4.8).
 
-  When no release is recommended, one line over the list says why: Nothing recommended, then a reason, such as Score not high enough, 388 needed. The number is the lowest score that would replace your file. When the releases have different reasons, it gives the reason of the one that came closest: the best release that is only no better than your file, else the best one ruled out. When no release listed is ruled out, it gives no reason.
+  When no release is recommended, one line over the list says why: Nothing recommended, then a reason, such as Score not high enough: 288 → 304, 388 needed. The reason shows what decided it for your file, then for the release, as in Activity. The number needed is the lowest score that would replace your file. When the releases have different reasons, it gives the reason of the one that came closest: the best release that is only no better than your file, else the best one ruled out. When no release listed is ruled out, it gives no reason.
 
   What a pick may overrule is in 4.8.
 

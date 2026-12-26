@@ -741,13 +741,13 @@ export function reasonWords(line: string): string {
   });
 }
 
-/** Why Choose recommends nothing: "Nothing recommended: Score not high enough, 6185 needed", as its Score column counts. */
+/** Why Choose recommends nothing: the Release held against the file as every page says it, then the score one needs. No episodes: the dialog names what it is for. */
 export function noneRecommendedWords(why: Comparison | string | null): string {
   if (why === null) return NONE_RECOMMENDED;
   if (typeof why === "string") return `${NONE_RECOMMENDED}: ${why}`;
   const { reason, held, min_increase: min } = why;
   const needed = reason === "score_short" && held.score && min != null && `${held.score.total + min} needed`;
-  return `${NONE_RECOMMENDED}: ${[reasonWords(reason), needed].filter(Boolean).join(", ")}`;
+  return `${NONE_RECOMMENDED}: ${[comparisonWords({ ...why, parts: null }), needed].filter(Boolean).join(", ")}`;
 }
 const NONE_RECOMMENDED = "Nothing recommended";
 

@@ -964,10 +964,14 @@ test("a failed run's outcome says failed once, a stored one too", () => {
 });
 
 test("why Choose recommends nothing names the score a Release needs", () => {
-  const why = (reason: string, min_increase?: number) => ({ reason, min_increase, held: { score: { total: 288 } } }) as unknown as Comparison;
-  assert.equal(noneRecommendedWords(why("score_short", 100)), "Nothing recommended: Score not high enough, 388 needed");
-  assert.equal(noneRecommendedWords(why("score_short")), "Nothing recommended: Score not high enough", "one an older build stored");
-  assert.equal(noneRecommendedWords(why("locked", 100)), "Nothing recommended: Locked");
+  const why = (reason: string, min_increase?: number) =>
+    ({ reason, min_increase, decided: reason === "score_short" ? "score" : null, parts: "S01E01", held: { score: { total: 288 } }, release: { score: { total: 304 } } }) as unknown as Comparison;
+  const needed = noneRecommendedWords(why("score_short", 100));
+  const said = (reason: string) => comparisonWords({ ...why(reason), parts: null });
+  assert.ok(needed.includes(said("score_short")), "as every other page says it");
+  assert.match(needed, /288.*304.*388/);
+  assert.doesNotMatch(noneRecommendedWords(why("score_short")), /388/, "one an older build stored");
+  assert.ok(noneRecommendedWords(why("locked", 100)).endsWith(said("locked")));
   assert.equal(noneRecommendedWords("Few seeders"), "Nothing recommended: Few seeders");
   assert.equal(noneRecommendedWords(null), "Nothing recommended");
 });
