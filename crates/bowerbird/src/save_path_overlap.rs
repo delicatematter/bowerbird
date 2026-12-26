@@ -23,7 +23,7 @@ use tokio::sync::broadcast::{Receiver, error::RecvError};
 use crate::warning_checks;
 
 /// `qbittorrent` as `values` holds it among every section.
-fn settings_in(values: &Map<String, Value>) -> QbittorrentSettings {
+pub(crate) fn settings_in(values: &Map<String, Value>) -> QbittorrentSettings {
     (values.get(QbittorrentSettings::KEY))
         .and_then(|section| serde_json::from_value(section.clone()).ok())
         .unwrap_or_default()

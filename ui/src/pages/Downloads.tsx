@@ -3,7 +3,8 @@ import { type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { useCancelDownload } from "../cancel-download";
-import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, announceChange, sameRelease, When, toOperationError } from "../common";
+import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, sameRelease, When, toOperationError } from "../common";
+import { saveInput } from "../draft";
 import { useDraft } from "../fields";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
@@ -11,6 +12,7 @@ import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { type Asked } from "../button";
 import { ConnectButton } from "../connect-button";
+import { testClient } from "../settings-save";
 import { TableRow } from "../table-row";
 import type { DownloadListOutput, DownloadSummary } from "../types";
 import { CLIENT_SET_UP, CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, REMOVED_LABEL, downloadState, nameAndYear, NO_CLIENT, pillClass, shownError } from "../words";
@@ -53,7 +55,7 @@ export function useClientState(): Pick<DownloadListOutput, "client" | "error"> |
 
 const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qbittorrent.");
 
-/** Under the client's fields: saves what is typed and asks the client. Needs a DraftProvider. */
+/** Under the client's fields: asks the client with what is typed, and saves nothing. Needs a DraftProvider. */
 export function ClientConnect({ shown, onMark }: { shown: ReturnType<typeof useClientState>; onMark?: (mark: Asked | undefined) => void }) {
   const draft = useDraft();
   const { settings, secrets } = draft;
@@ -61,18 +63,18 @@ export function ClientConnect({ shown, onMark }: { shown: ReturnType<typeof useC
   const edited = Object.keys(settings).some(isClientKey) || Object.keys(secrets).length > 0;
   const connect = async () => {
     try {
-      // What it refused stands at its field, and nothing was asked.
-      if (draft.changes > 0 && !(await draft.save(true))) return undefined;
-      return clientAsked(await call<DownloadListOutput>("download_list", { limit: 1 })) ?? { ok: false as const, reason: NO_CLIENT };
+      const none = { ok: false as const, reason: NO_CLIENT };
+      // What a save would refuse stands at its field, and nothing was asked.
+      if (edited && !(await draft.check())) return undefined;
+      const tested = await testClient(saveInput(settings, {}, secrets));
+      return (tested && clientAsked({ client: tested.state, error: tested.error })) ?? none;
     } catch (error: unknown) {
       return { ok: false as const, reason: toOperationError(error).message };
-    } finally {
-      announceChange();
     }
   };
   return (
     <div className="actions">
-      <ConnectButton name={DOWNLOAD_CLIENT_NAME} typed={[settings, secrets]} form disabled={draft.saving || !shown || (shown.client === "off" && !edited)} known={edited || !shown ? undefined : clientAsked(shown)} connect={connect} onMark={onMark} />
+      <ConnectButton name={DOWNLOAD_CLIENT_NAME} typed={edited ? [settings, secrets] : undefined} saving={draft.saving} form disabled={draft.saving || !shown || (shown.client === "off" && !edited)} known={edited || !shown ? undefined : clientAsked(shown)} connect={connect} onMark={onMark} />
     </div>
   );
 }

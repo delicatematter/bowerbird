@@ -2806,7 +2806,8 @@ async fn one_key_of_a_group_without_a_default_saves_on_a_fresh_instance() {
 /// `release` fires.
 #[derive(Default)]
 pub(crate) struct StandIn {
-    logins: AtomicUsize,
+    pub(crate) logins: AtomicUsize,
+    pub(crate) refused: AtomicUsize,
     categories: Mutex<Vec<String>>,
     held: AtomicBool,
     entered: Notify,
@@ -2825,6 +2826,7 @@ pub(crate) async fn stand_in() -> (Arc<StandIn>, String) {
                     |State(s): State<Arc<StandIn>>,
                      Form(form): Form<HashMap<String, String>>| async move {
                         if form.get("password").map(String::as_str) != Some(STAND_IN_PASSWORD) {
+                            s.refused.fetch_add(1, Ordering::SeqCst);
                             return StatusCode::UNAUTHORIZED.into_response();
                         }
                         s.logins.fetch_add(1, Ordering::SeqCst);

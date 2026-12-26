@@ -69,7 +69,7 @@ export const useStepHeld = () => useContext(StepHeldContext);
 /** Whether a Connect in the step around has no answer yet. */
 export const useStepAsks = () => useContext(StepAsksContext);
 
-/** Holds the step's Next while `asking`: a Connect saves before it asks, and Next would save the same again. */
+/** Holds the step's Next while `asking`: what a Connect has not answered yet cannot be gone on from. */
 export function useStepAsk(asking: boolean) {
   const ask = useContext(StepAskContext);
   useLayoutEffect(() => (asking && ask ? ask() : undefined), [asking, ask]);

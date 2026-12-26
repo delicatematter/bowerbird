@@ -22,7 +22,7 @@ export function clientFilled(offers: ImportOffers | null | undefined, settings: 
 /** A row to add or remove: a Prowlarr, or with `tracker` one site. */
 export type OfferRow = { key: string; name: string; url: string; from: ImportSource[]; tracker?: TrackerOffer };
 
-/** Those not added yet and not removed, a Prowlarr first. `saved`: the Trackers' items. `kept`: added on this page, so their lines stay. */
+/** Those not added yet and not removed, a Prowlarr first. `saved`: the Trackers' items, and those tested in the form. `kept`: tested on their lines, which stay. */
 export function offerRows(offers: ImportOffers | null | undefined, settings: unknown, saved: unknown[], removed: string[], kept: string[] = []): OfferRow[] {
   if (!offers) return [];
   const bare = (url: unknown) => String(url ?? "").replace(/\/+$/, "");
@@ -43,11 +43,11 @@ export const hasNoKey = ({ tracker }: OfferRow, typed: OfferTyped | undefined) =
 
 export const urlOf = (row: OfferRow, typed: OfferTyped | undefined) => (typed?.url ?? row.url).trim();
 
-/** Whether the row can be saved: it has its address, and its key or that it has none. */
+/** Whether the row can be tested and saved: it has its address, and its key or that it has none. */
 export const isComplete = (row: OfferRow, typed: OfferTyped | undefined) => urlOf(row, typed) !== "" && (hasNoKey(row, typed) || !!typed?.api_key);
 
-/** Whether a found line's Connect presses itself: it was found with all it needs, nobody typed in it, and it is not saved yet. */
-export const connectsItself = (row: OfferRow, typed: OfferTyped | undefined, saved: boolean) => !saved && typed === undefined && isComplete(row, undefined);
+/** Whether a found line's Connect presses itself: it was found with all it needs, nobody typed in it, and it was not tested yet. */
+export const connectsItself = (row: OfferRow, typed: OfferTyped | undefined, tested: boolean) => !tested && typed === undefined && isComplete(row, undefined);
 
 /** The save of a complete row; an offered site becomes the Tracker `id`. */
 export function offerSave(row: OfferRow, typed: OfferTyped | undefined, id: string, torznab: ListedAdapter): SettingsSaveInput {
@@ -59,3 +59,16 @@ export function offerSave(row: OfferRow, typed: OfferTyped | undefined, id: stri
   const item = { ...(newTracker(torznab, row.name) as object), url, variables: { path: row.tracker.path }, ...(keyed && { api_key: secret }) };
   return { config: [{ kind: "tracker", id, item }], secrets };
 }
+
+/** What setup's Trackers step tested and has not saved: a Tracker by its id, or the Prowlarr. `line`: the found line it is on; without one it came from the form. */
+export type Unsaved = { id: string; input: SettingsSaveInput; line?: string; typed?: OfferTyped };
+
+/** The one save of the whole list. */
+export const saveOfAll = (list: Unsaved[]): SettingsSaveInput => ({
+  values: Object.assign({}, ...list.map(({ input }) => input.values)),
+  config: list.flatMap(({ input }) => input.config ?? []),
+  secrets: Object.assign({}, ...list.map(({ input }) => input.secrets)),
+});
+
+/** `list` with `one`, in place of what had its id or its line. */
+export const listedWith = (list: Unsaved[], one: Unsaved): Unsaved[] => [...list.filter(({ id, line }) => id !== one.id && (line === undefined || line !== one.line)), one];

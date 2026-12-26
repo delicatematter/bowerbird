@@ -1803,6 +1803,9 @@ export const NOT_READ_LABEL = "Not checked";
 /** What a site without a key is marked with, in place of its key. */
 export const NO_API_KEY = "No API key";
 
+/** A saved key goes nowhere new until it is typed again. */
+export const KEY_AGAIN = "Type the key again to test it";
+
 /** The one reason for a refused key, token, or user name and password: `words::UNAUTHORIZED` in bowerbird-core. */
 export const UNAUTHORIZED = "Unauthorized";
 

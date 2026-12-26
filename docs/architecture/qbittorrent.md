@@ -54,7 +54,7 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 | `torrents/info`, `ratio` | -1 at or above 9999 | same | 9999 |
 
 **Over:** branching on `app/version`.
-**Because:** it is one call fewer, and a patched build answers in one of the two shapes whatever it calls itself. qBittorrent bans an address for an hour after five wrong passwords, so a refused password is remembered. A new password is tried at once.
+**Because:** it is one call fewer, and a patched build answers in one of the two shapes whatever it calls itself. qBittorrent bans an address for an hour after five wrong passwords, so a refused password is remembered, by a Client test too, as a hash. A new password is tried at once, also while the session the old one opened still answers.
 **Revisit if:** a qBittorrent release changes the shape of an answer again.
 
 ### Many Downloads are read in one `torrents/info`

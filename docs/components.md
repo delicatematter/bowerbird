@@ -74,7 +74,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Primary button | The page's one main action, an Add over a list | `ButtonPrimary` from `button.tsx`; in a form `SubmitButton` from `form-hold.tsx`, and for a save the Save button above | `--ink` `--selected-ink` `--white` `--black` |
 | Secondary button | Any other action; with `ask`, a Check that spins while it runs, then leaves a check or a cross with its reason (`AskedMark`); with `off`, disabled in its place, its tooltip saying why | `ButtonSecondary` from `button.tsx` | `--raised` `--line` `--success` `--error` |
-| Connect button | Every save and test of a thing at an address: Connect, then the film reel, a check, or a cross with the reason beside it. The row's other buttons are its children | `ConnectButton` from `connect-button.tsx` | `--raised` `--line` `--success` `--error` |
+| Connect button | Every test of a thing at an address, with the values in view and saving nothing: Connect, then the film reel, a check, or a cross with the reason beside it. The row's other buttons are its children | `ConnectButton` from `connect-button.tsx` | `--raised` `--line` `--success` `--error` |
 | Checked field's mark | What a field's check came to ([rule 76](design-language.md#words-hints-and-states)), after its button: the spinner, a check, an amber mark or a cross, each with its reason | `CheckedMark` from `button.tsx`; for a folder `FolderMark` from `folder-check.tsx` | `--beam` `--success` `--attention` `--error` |
 | Danger button | The one red delete | `ButtonDanger` from `button.tsx` | `--red` |
 | Link button | A quiet action that reads as a link | `ButtonLink` from `button.tsx` | `--dim` `--ink` |

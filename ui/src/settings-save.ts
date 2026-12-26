@@ -1,7 +1,7 @@
 // The one sender of settings_save.
 // node --test runs this file, and node needs the extension on a runtime import.
 import { ApiError, call } from "./api.ts";
-import type { SaveFieldError, SettingsSaveInput, SettingsSaveOutput } from "./types";
+import type { ClientTest, SaveFieldError, SettingsSaveInput, SettingsSaveOutput } from "./types";
 
 /** A save that wrote nothing: what it refused, value by value. */
 class SaveRefused extends ApiError {
@@ -24,6 +24,13 @@ export async function saveSettings(input: SettingsSaveInput): Promise<SettingsSa
   const saved = await answer;
   if (saved.errors.length > 0) throw new SaveRefused(saved.errors);
   return saved;
+}
+
+/** Asks the download client with `input`'s values, and saves none. Out of the queue above: a slow client holds up no save. */
+export async function testClient(input: SettingsSaveInput): Promise<ClientTest | undefined> {
+  const { client, errors } = await call<SettingsSaveOutput>("settings_save", { ...input, test_client: true });
+  if (errors.length > 0) throw new SaveRefused(errors);
+  return client ?? undefined;
 }
 
 /** What a thrown save refused, for a form that shows each at its field; empty when it failed another way. */

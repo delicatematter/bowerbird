@@ -6,21 +6,23 @@ import { useHeld, useStepAsk } from "./form-hold";
 import { capitalized, CHECKING_LABEL, CONNECTED_LABEL, shownError } from "./words";
 
 /**
- * Connect: `connect` saves what is typed for this one thing, then tests it. A spinner covers the word meanwhile; then a
- * check stands in its row, or a cross with the reason as text. It is the only place the state shows.
+ * Connect: `connect` tests the thing with the values in view, saved or not, and saves nothing. A spinner covers the word
+ * meanwhile; then a check stands in its row, or a cross with the reason as text. It is the only place the state shows.
  */
 export function ConnectButton(props: {
   /** What it connects, for a screen reader, where a page has more than one. */
   name?: string;
   disabled?: boolean;
-  /** It saves the form around it, so what that form refuses holds it too (rule 60). */
+  /** It sends the form around it, so what that form refuses holds it too (rule 60). */
   form?: boolean;
   /** Never rejects; undefined leaves no mark. */
   connect: () => Promise<Asked | undefined>;
   /** What the page itself knows. The newer of it and the last answer shows. */
   known?: Asked | "asking";
-  /** The values in its fields: an edit takes the last answer away. */
+  /** The values typed in its fields, undefined with none: an edit takes the last answer away. */
   typed?: unknown;
+  /** Those values are being saved: the answer they had stands for the saved ones too. */
+  saving?: boolean;
   /** Presses itself, once. */
   itself?: boolean;
   /** Told each mark it shows; undefined while it asks. */
@@ -35,10 +37,14 @@ export function ConnectButton(props: {
   const now = useRef(false);
   const typed = JSON.stringify(props.typed);
   const seen = known === "asking" ? undefined : JSON.stringify(known);
+  const wasSaving = useRef(false);
   useEffect(() => {
-    // The save of its own press empties the fields' draft.
-    if (!now.current) setAnswer(undefined);
+    // While its own press runs, `known` moves with it.
+    if (!now.current && !(wasSaving.current && typed === undefined)) setAnswer(undefined);
   }, [typed, seen]);
+  useEffect(() => {
+    wasSaving.current = !!props.saving;
+  }, [props.saving]);
   const waits = asking || known === "asking";
   useStepAsk(waits);
   // While it asks, the last mark keeps its room, so a long reason moves nothing (rule 34).

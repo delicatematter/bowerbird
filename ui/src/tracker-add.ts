@@ -106,6 +106,12 @@ export function newTrackerId(name: unknown, adapter: string, taken: string[]): s
   return id;
 }
 
+/** Of the typed `secrets`, those `item` names: `indexer_test` refuses any other. */
+export const secretsOf = (item: unknown, secrets: Record<string, string>) => {
+  const named = Object.values(valuesOf(item));
+  return Object.fromEntries(Object.entries(secrets).filter(([name]) => named.includes(name)));
+};
+
 const under = (id: string) => `tracker.${id}.`;
 
 /** `item` drafted as the Tracker `from`, as `to`: the Secrets named for it take its new id. */
