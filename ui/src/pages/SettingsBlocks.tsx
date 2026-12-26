@@ -19,7 +19,7 @@ import { RULE_KINDS, TAG_MAX_CHARS, addedId, kindSwitched, kindsWord, lacking, l
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
-import { defaults, lastKey, same } from "../draft";
+import { defaults, lastKey, same, withEdit } from "../draft";
 import { storedOn, turned } from "../lets-encrypt";
 import { nameExample, nameValues } from "../naming";
 import { inShadow } from "../nav";
@@ -584,8 +584,8 @@ function LibraryTrouble() {
  * How a Config item's fields read and write it in the nearest Draft. `item` is as edited; `errors` what the last save
  * refused of it.
  */
-export function useItemAccess(props: { kind: string; id: string; file?: Item; /** What a new one holds before its first edit. */ start?: unknown; input?: Access["input"]; base?: string }) {
-  const { kind, id, file, start, input, base } = props;
+export function useItemAccess(props: { kind: string; id: string; fields: Field[]; file?: Item; /** What a new one holds before its first edit. */ start?: unknown; input?: Access["input"]; base?: string }) {
+  const { kind, id, fields, file, start, input, base } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
   // As its edits began; undefined for a new one, with nothing to go back to.
@@ -597,7 +597,7 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; /*
     base: base && `${base}.`,
     // A new item has nothing to differ from: none of its fields reads as changed.
     read: (key) => ({ value: at(item, key), original: at(original === undefined ? item : original, key) }),
-    write: (key, value) => replace(withAt(item, key, value)),
+    write: (key, value) => replace(withEdit(fields, item, original, key, value)),
     pinned: (key) => at(item, key) !== undefined,
     // A refusal of the file on disk stands at its field until that field, or the Secret it names, is edited.
     ...errorLookup([

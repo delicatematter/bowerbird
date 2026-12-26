@@ -2699,7 +2699,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_test_says_whether_each_stored_connection_answers`; `a_test_reads_each_server_in_the_client_state_words`; `a_test_reads_each_plex_in_the_client_state_words`
   - Code: `ui/src/pages/CompareConnections.tsx`, `ui/src/connection-row.tsx`, `ui/src/compare-connection.ts`, `ui/src/reach.tsx`; `compare_test` (`bowerbird-compare/src/operations.rs`); `jellyfin_test`, `plex_test` (`bowerbird/src/events/operations.rs`)
 - **9.14** A form changes nothing until you press its Save, and every Save has Cancel beside it.
-  - Cancel puts every changed field back. On a page it is off until something changed, as Save is. In a dialog it stays on, because it closes the dialog. While a save runs, it is off in both.
+  - Cancel puts every changed field back. On a page it is off until something changed, as Save is. A setting put back as it was is no change, also when the file does not name it. In a dialog Cancel stays on, because it closes the dialog. While a save runs, it is off in both.
   - Escape cancels a dialog. If something was changed, the dialog asks first. On a page, leaving with unsaved changes asks first too.
   - Escape in one field of a page never silently drops what you changed in the others.
   - Enter never saves a form.
@@ -2710,9 +2710,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Add Tracker shows one Add and one Cancel.
   - Escape closes the dialogs Choose, Change match and Move to, wherever the cursor is.
   - If you type `/` and some letters before the page has drawn the search bar, the letters are in the search box once it appears.
-  - Tests: `a_save_with_the_unchanged_form_of_a_secret_keeps_it`; `errors_name_the_nested_key_in_the_fields_words`; `ui/scripts/cancel-off.test.ts`
+  - Tests: `a_save_with_the_unchanged_form_of_a_secret_keeps_it`; `errors_name_the_nested_key_in_the_fields_words`; `ui/scripts/cancel-off.test.ts`, `ui/scripts/settings-save.test.ts`
   - Waits on #14: a local run, by hand
-  - Code: `AddBox`, `choicesMatching`, `ListInput` (`ui/src/fields.tsx`)
+  - Code: `withEdit` (`ui/src/draft.ts`); `AddBox`, `choicesMatching`, `ListInput` (`ui/src/fields.tsx`)
 - **9.15** A new password needs at least 10 characters. There is no maximum and no rule about which characters. This holds at setup, when you change your password, and when you add a user.
   - A shorter password that was set before this rule still signs in.
   - At setup and when you add a user, the password is typed twice. Save waits until the two agree. If they differ, the second box says Passwords differ.
