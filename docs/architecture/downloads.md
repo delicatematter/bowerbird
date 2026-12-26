@@ -239,7 +239,6 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 **Revisit if:** one is ever added for a file with no Job.
 
 ### Files go with the last Download that has them
-**Chose:** before a removal deletes files, the client's list is read (`Engine::shared_files`). Another Download of the category of the same size, or of unknown size, is asked for its files. One path in both keeps them all.
+**Chose:** the check every removal makes (`DownloadClient::shares_files`): any other torrent in the client that uses a file keeps them all, a cross-seed or another program's.
 **Over:** reading it from the stored Jobs.
-**Because:** only the client knows where its files are now, and a wrong delete cannot be undone.
-**Revisit if:** a client is slow to list files.
+**Because:** only the client knows every torrent it has, and a wrong delete cannot be undone.

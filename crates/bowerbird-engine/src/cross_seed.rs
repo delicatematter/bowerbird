@@ -695,45 +695,4 @@ impl Engine {
         self.settle_cross_seed(next, settled, step).await?;
         Ok(waits.then_some(comparing))
     }
-
-    /// Why the Download's files stay when it goes: another in the client's category has one of
-    /// them, as a cross-seed has every one. The last of them takes the files with it.
-    pub(crate) async fn shared_files(
-        &self,
-        client: &dyn DownloadClient,
-        id: &ClientDownloadId,
-        files: &[DownloadFile],
-    ) -> Result<Option<String>, OperationError> {
-        let listed = client.list().await;
-        self.client_said(&listed).await;
-        let listed = listed?;
-        let own = (listed.iter())
-            .find(|download| download.client_download_id == *id)
-            .and_then(|download| download.figures.total_bytes);
-        for other in &listed {
-            let other_bytes = other.figures.total_bytes;
-            // Two torrents over one set of files are the same size.
-            let differs = own
-                .zip(other_bytes)
-                .is_some_and(|(own, other)| own != other);
-            if other.client_download_id == *id || differs {
-                continue;
-            }
-            let theirs = match client.files(&other.client_download_id).await {
-                Ok(theirs) => theirs.files,
-                Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
-                Err(error) if error.kind == ErrorKind::NotFound => continue,
-                Err(error) => {
-                    return Ok(Some(format!(
-                        "where those of {} are is unknown: {}",
-                        other.name, error.message
-                    )));
-                }
-            };
-            if (theirs.iter()).any(|file| files.iter().any(|own| own.path == file.path)) {
-                return Ok(Some("another download seeds from them".into()));
-            }
-        }
-        Ok(None)
-    }
 }

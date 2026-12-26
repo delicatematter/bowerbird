@@ -379,7 +379,7 @@ struct FakeDownloads {
     adds_unlisted: bool,
     list_error: Option<OperationError>,
     files_error: Option<OperationError>,
-    /// What `shares_files` answers; `None` is no.
+    /// What `shares_files` answers; `None` compares the files of the Downloads it holds.
     shares_files: Option<Result<bool, OperationError>>,
     /// Every call fails with it: the client does not answer. It keeps its Downloads.
     down: Option<OperationError>,
@@ -759,12 +759,19 @@ impl DownloadClient for FakeDownloadClient {
 
     fn shares_files<'a>(
         &'a self,
-        _: &'a ClientDownloadId,
+        id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<bool, OperationError>> {
         let downloads = lock(&self.downloads);
-        let answer = match &downloads.down {
-            Some(down) => Err(down.clone()),
-            None => downloads.shares_files.clone().unwrap_or(Ok(false)),
+        let own = downloads.statuses.get(id);
+        let shared = || {
+            let others = downloads.statuses.iter().filter(|(other, _)| *other != id);
+            (others.flat_map(|(_, other)| &other.files))
+                .any(|file| own.is_some_and(|own| own.files.iter().any(|o| o.path == file.path)))
+        };
+        let answer = match (&downloads.down, &downloads.shares_files) {
+            (Some(down), _) => Err(down.clone()),
+            (None, Some(answer)) => answer.clone(),
+            (None, None) => Ok(shared()),
         };
         future::ready(answer).boxed()
     }

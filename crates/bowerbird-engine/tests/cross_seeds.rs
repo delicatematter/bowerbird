@@ -234,6 +234,21 @@ async fn files_stay_until_the_last_download_that_seeds_them_is_removed() {
     assert_eq!(client.kept_files(), [download(1)], "the last");
 }
 
+/// Another program's torrent over the same files keeps them, whichever download goes last.
+#[tokio::test]
+async fn files_another_program_seeds_stay_after_the_last_cross_seed() {
+    let seeds = Seeds::seeding().await;
+    let client = &seeds.rig.client;
+    let other = ClientDownloadId::new("other");
+    let figures = DownloadFigures::default();
+    client.set_status(&other, DownloadState::Completed, 1.0, figures);
+    client.set_files(&other, vec![seeds.on_disk()]);
+    seeds.at(DAY).await;
+    seeds.at(2 * DAY + MINUTE).await;
+    assert_eq!(client.removed(), [download(1), download(2)]);
+    assert_eq!(client.kept_files(), [download(1), download(2)]);
+}
+
 /// Nothing is added unless every name, size and byte is the same.
 #[tokio::test]
 async fn a_release_with_other_files_is_never_added() {
