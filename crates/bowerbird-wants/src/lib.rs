@@ -5,6 +5,7 @@ use rusqlite::Connection;
 
 mod first_start;
 pub mod gauges;
+pub mod listed;
 mod old_kinds;
 mod operations;
 mod other_order;

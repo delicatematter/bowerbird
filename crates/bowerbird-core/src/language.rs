@@ -324,6 +324,7 @@ mod tests {
                     kind: crate::Kind::Show,
                     year: None,
                     status: None,
+                    lists: None,
                     facts: Some(&facts),
                 };
                 let given = evaluate(&title, &TagRuleSet::built_in_alone());

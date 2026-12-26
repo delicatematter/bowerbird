@@ -16,6 +16,8 @@ mod download_client;
 mod download_folders;
 mod folders;
 #[cfg(test)]
+mod followed_lists;
+#[cfg(test)]
 mod form_order;
 mod frequency_rewrite;
 #[cfg(test)]
@@ -119,6 +121,7 @@ const AREAS: &[Tables] = &[
     bowerbird::onboarding::TABLES,
     bowerbird_indexers::TABLES,
     bowerbird_compare::TABLES,
+    bowerbird_lists::TABLES,
 ];
 
 /// The registry, and what `serve` runs beside it.
@@ -191,6 +194,7 @@ fn app(
         Some(stand_in) => stand_in,
         None => lets_encrypt::Acme::lets_encrypt()?,
     };
+    let list_addresses = sources.lists.take().unwrap_or_default();
     let (metadata_source, relay, routing) = metadata_source(
         &mut settings,
         &http,
@@ -308,6 +312,7 @@ fn app(
         store: store.clone(),
     })?;
     let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
+    let compare_saved = compare.clone();
     let adapters = bowerbird_indexers::Adapters::new(
         config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
     );
@@ -487,6 +492,7 @@ fn app(
     )?;
     let jellyfin_sinks = config.kind::<bowerbird::events::JellyfinSink>()?;
     let plex_servers = config.kind::<bowerbird::events::PlexServer>()?;
+    let list_items = config.kind_validated(bowerbird_lists::validate_list(profiles.clone()))?;
     bowerbird::onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
     bowerbird_settings::config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store)?;
@@ -499,6 +505,22 @@ fn app(
         config.clone(),
     );
     bowerbird_indexers::prowlarr::register(&mut registry, &prowlarr)?;
+    let list_readers = bowerbird_lists::Readers::new(http.clone(), list_addresses);
+    importer.bring_lists(&config, &secrets, &list_readers, &compare_saved);
+    let lists = bowerbird_lists::Lists::new(
+        list_items,
+        list_readers,
+        bowerbird_lists::Handles {
+            store: store.clone(),
+            bus: bus.clone(),
+            secrets: secrets.clone(),
+            profiles: profiles.clone(),
+            unplaceable_of: served.unplaceable_of.clone(),
+            adopt_kept_of: bowerbird_library::media_file::adopt_kept_of(library_config.clone()),
+            pick_of: engine.pick_of(),
+        },
+    );
+    bowerbird_lists::register(&mut registry, &lists)?;
     let through_prowlarr = trackers_saved.clone();
     let follows = schedule_work::follows(
         server.clone(),
@@ -506,6 +528,7 @@ fn app(
         plex_servers.clone(),
         prowlarr.clone(),
         move || (through_prowlarr.borrow().values()).any(|tracker| tracker.prowlarr.is_some()),
+        lists.clone(),
     );
     let outlets = Outlets::new(
         jellyfin_sinks,
@@ -526,6 +549,7 @@ fn app(
             store.clone(),
             lets_encrypt.work(),
             prowlarr.clone(),
+            lists.clone(),
         ),
         Arc::new(move || {
             (trackers_on().into_iter())
@@ -598,6 +622,7 @@ fn app(
                 engine.clone(),
             ),
             schedule_work::prowlarr_saved(prowlarr, schedules.clone()),
+            schedule_work::list_saved(lists, store.clone(), schedules.clone()),
             client_test::joint_check(http.clone(), secrets.clone()),
         ],
     )?;
@@ -708,6 +733,7 @@ fn metadata_source(
         relay_clock,
         project_relay,
         acme: _,
+        lists: _,
     } = sources;
     let tmdb = Arc::new(bowerbird_metadata::tmdb::Tmdb::new(
         settings.section()?,
@@ -800,6 +826,8 @@ struct SourceConstants {
     project_relay: Option<String>,
     /// In place of Let's Encrypt: no test reaches it.
     acme: Option<lets_encrypt::Acme>,
+    /// In place of Plex's and Trakt's own: no test reaches them.
+    lists: Option<bowerbird_lists::Addresses>,
 }
 
 /// A relay answer that sends nothing this long went silent, and is asked again on a new
@@ -993,6 +1021,14 @@ pub(crate) fn try_app_in(
 ) -> anyhow::Result<App> {
     // The discard port: nothing listens, so a call is refused at once.
     (sources.project_relay).get_or_insert_with(|| "http://127.0.0.1:9".to_owned());
+    (sources.lists).get_or_insert_with(|| {
+        let closed = || "http://127.0.0.1:9".to_owned();
+        bowerbird_lists::Addresses {
+            plex: closed(),
+            plex_account: closed(),
+            trakt: closed(),
+        }
+    });
     if sources.acme.is_none() {
         sources.acme = Some(lets_encrypt::Acme::at("http://127.0.0.1:9/directory")?);
     }

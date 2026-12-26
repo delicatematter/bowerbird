@@ -20,6 +20,7 @@ const PLACE: Record<string, { to: string; fix: string }> = {
   adapter: { to: "/settings/trackers#adapters", fix: "Adapters" },
   jellyfin_sink: CONNECTIONS,
   plex_server: CONNECTIONS,
+  list: CONNECTIONS,
 };
 
 /** A Config file that does not load: its name, then why, its first reason in full and how many more. */

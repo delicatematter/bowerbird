@@ -1,5 +1,7 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  Counts,
+  SourceList,
   NameLeftOut,
   RuleLeftOut,
   SourceNameKind,
@@ -158,6 +160,28 @@ export const RULE_LEFT_OUT: Record<RuleLeftOut, string> = {
   other: "Not imported: no Tag rule can say it",
 };
 
+/** What a List's Preview counts, in its order. */
+export const LIST_COUNTS: Record<Exclude<keyof Counts, "total">, string> = {
+  known: "Already in the Library or on Wants",
+  away: "Removed or canceled here, not added again",
+  barred: "Kept off lists in Radarr or Sonarr, not added",
+  unidentified: "No TMDB, TheTVDB or IMDb id, not added",
+  wanted: "Newly wanted",
+};
+
+export const LIST_COMES_OFF = "Turned off after import";
+export const LIST_NEEDS_KEY = `${LIST_COMES_OFF}: add a client_id in Connections`;
+/** Of a list's folder in its app. */
+export const listFolder = (path: string) => `Folder ${path} not imported`;
+
+/** Why one of Radarr's or Sonarr's lists is not brought in. */
+export const listLeftOut = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string =>
+  left_out === "address" ? "Not imported: no address a List can read" : `Not imported: ${their_kind}`;
+
+/** What to do about a list left out; undefined where there is nothing. */
+export const listAdvice = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string | undefined =>
+  left_out === "kind" && /imdb/i.test(their_kind) ? "Add it on mdblist.com, then as a Custom address" : undefined;
+
 /** Radarr's and Sonarr's names for folders and files. */
 export const SOURCE_NAME: Record<SourceNameKind, string> = {
   film_folder: "Film folder",
@@ -235,6 +259,7 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   watch_sync_off: "Sync off",
   lets_encrypt_on: "Let's Encrypt on",
   prowlarr_saved: "Prowlarr saved",
+  list_saved: "List saved",
 };
 
 /** Let's Encrypt's state at its switch, while it is none in use. */
@@ -1456,6 +1481,8 @@ const CHOICE_NAMES: Record<string, string> = {
   auth: "Sign-in",
   naming: "Names of new folders",
   oidc: "OIDC",
+  address: "Custom address",
+  plex_watchlist: "Plex Watchlist",
   portuguese_br: "Portuguese (Brazil)",
   ...CLIENT_NAMES,
   sd: "SD",
@@ -1495,6 +1522,7 @@ const CONFIG_KIND_WORDS: Record<string, string> = {
   tag_rule_set: "Tag rule set",
   jellyfin_sink: "Jellyfin server",
   plex_server: "Plex server",
+  list: "List",
 };
 
 export const configKindOne = (kind: string) => CONFIG_KIND_WORDS[kind];

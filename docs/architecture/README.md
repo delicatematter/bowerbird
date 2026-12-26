@@ -38,6 +38,7 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 - [matching.md](matching.md): which film or show a Title is
 - [metadata.md](metadata.md): dates, episodes and names from TMDB and TheTVDB
 - [relay.md](relay.md): the hosted cache in front of them
+- [lists.md](lists.md): what is on a followed list becomes wanted
 - [import.md](import.md): reading an existing Radarr or Sonarr
 - [compare.md](compare.md): Shadow's choices against theirs
 

@@ -10,6 +10,7 @@ use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_engine::{Engine, OWN, Polls};
 use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
 use bowerbird_library::LibraryScanInput;
+use bowerbird_lists::{Followed, List, Lists};
 use bowerbird_settings::SettingsSection as _;
 use bowerbird_settings::config::{Joint, JointCheck, JointSave, KindReceiver};
 use bowerbird_wants::Retention;
@@ -21,6 +22,7 @@ pub fn works(
     store: Store,
     certificate: Work,
     prowlarr: Prowlarr,
+    lists: Lists,
 ) -> impl Fn(ScheduleName) -> Work {
     move |name| match name {
         ScheduleName::NewReleases => new_releases(engine.clone()),
@@ -35,17 +37,19 @@ pub fn works(
         ScheduleName::WatchSync => watch_sync(outlets.clone(), store.clone()),
         ScheduleName::Certificate => certificate.clone(),
         ScheduleName::ProwlarrSync => prowlarr_sync(prowlarr.clone()),
+        ScheduleName::ListSync => list_sync(lists.clone(), store.clone()),
     }
 }
 
-/// Whether the feature `certificate`, `watch_sync` and `prowlarr_sync` follow is set up, read
-/// at each look. `through_prowlarr`: a Tracker is still there to remove.
+/// Whether the feature `certificate`, `watch_sync`, `prowlarr_sync` and `list_sync` follow is set
+/// up, read at each look. `through_prowlarr`: a Tracker is still there to remove.
 pub fn follows(
     lets_encrypt: bowerbird_settings::Live<bowerbird::server_settings::ServerSettings>,
     jellyfin: KindReceiver<bowerbird::events::JellyfinSink>,
     plex: KindReceiver<bowerbird::events::PlexServer>,
     prowlarr: Prowlarr,
     through_prowlarr: impl Fn() -> bool + Send + Sync + 'static,
+    lists: Lists,
 ) -> bowerbird_engine::schedules::Follows {
     std::sync::Arc::new(move |name| match name {
         ScheduleName::Certificate => Some(lets_encrypt.get().lets_encrypt_name().is_some()),
@@ -54,6 +58,7 @@ pub fn follows(
                 || plex.borrow().values().any(|server| server.sync_watch_data),
         ),
         ScheduleName::ProwlarrSync => Some(prowlarr.connected() || through_prowlarr()),
+        ScheduleName::ListSync => Some(lists.any_on()),
         _ => None,
     })
 }
@@ -109,6 +114,90 @@ async fn sync_now(prowlarr: Prowlarr, schedules: Schedules) {
             });
         }
         Err(error) => tracing::warn!(%error, "running prowlarr_sync after a save"),
+    }
+}
+
+fn list_sync(l: Lists, s: Store) -> Work {
+    work(move |_: Run| {
+        let (lists, store) = (l.clone(), s.clone());
+        async move { read_lists(&lists, &store).await }
+    })
+}
+
+async fn read_lists(lists: &Lists, store: &Store) -> Result<Outcome, String> {
+    let asking = store.call(|connection| bowerbird_library::onboarding::asking(connection));
+    if asking.await.map_err(|error| error.to_string())? {
+        return Ok(Outcome::nothing_if(true, "setup is not finished"));
+    }
+    followed(lists.follow(OWN).await.map_err(|error| error.to_string())?)
+}
+
+fn followed(done: Followed) -> Result<Outcome, String> {
+    let Followed {
+        read,
+        failed,
+        wanted,
+        nowhere,
+    } = done;
+    let named = (failed.iter().map(ToString::to_string))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if read == 0 && !failed.is_empty() {
+        return Err(format!("{} failed: {named}", count(failed.len(), "List")));
+    }
+    let mut said = format!("{} read", count(read, "List"));
+    said.push_str(&format!(", {} wanted", count(wanted, "Title")));
+    if nowhere > 0 {
+        said.push_str(&format!(", {} with no Media path", count(nowhere, "Title")));
+    }
+    if !failed.is_empty() {
+        said.push_str(&format!(", {} failed: {named}", failed.len()));
+    }
+    // Each new Title logged its own `want_added`.
+    Ok(Outcome::nothing_if(failed.is_empty(), said))
+}
+
+/// A save of a List that is on, or of its Secret, runs `list_sync` at once. One of a List that is
+/// off only settles which list its id is.
+pub fn list_saved(lists: Lists, store: Store, schedules: Schedules) -> JointCheck {
+    std::sync::Arc::new(move |save: JointSave| {
+        let (lists, store, schedules) = (lists.clone(), store.clone(), schedules.clone());
+        Box::pin(async move {
+            let own = format!("{}.", List::KEY);
+            let on = |item: &serde_json::Value| item["enabled"] != false;
+            let touched = (save.changes.iter())
+                .any(|change| change.kind == List::KEY && change.item.as_ref().is_some_and(on))
+                || (save.secrets.keys()).any(|name| name.as_str().starts_with(&own));
+            let mut joint = Joint::default();
+            if save.changes.iter().any(|change| change.kind == List::KEY) {
+                let lists = lists.clone();
+                joint.then.push(Box::pin(async move {
+                    if let Err(error) = lists.settle(OWN).await {
+                        tracing::warn!(%error, "settling the Lists after a save");
+                    }
+                }));
+            }
+            if touched {
+                joint.then.push(Box::pin(read_now(lists, store, schedules)));
+            }
+            Ok(joint)
+        })
+    })
+}
+
+async fn read_now(lists: Lists, store: Store, schedules: Schedules) {
+    let run = schedules.run_for(ScheduleName::ListSync, RunCause::ListSaved);
+    match run.await {
+        Ok(_) => {}
+        // A run is under way, with the Lists from before: follow it with one more.
+        Err(error) if error.kind == ErrorKind::Conflict => {
+            tokio::spawn(async move {
+                if let Err(error) = read_lists(&lists, &store).await {
+                    tracing::warn!(%error, "reading the Lists again after a save");
+                }
+            });
+        }
+        Err(error) => tracing::warn!(%error, "running list_sync after a save"),
     }
 }
 

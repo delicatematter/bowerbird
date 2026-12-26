@@ -4692,6 +4692,11 @@ button.fold:hover {
   white-space: nowrap;
 }
 
+/* As wide as a List's longest key, `client_id`, so another kind moves no field (rule 34). */
+.field:has(option[value="plex_watchlist"]) > .field-key {
+  min-width: 102px;
+}
+
 /* Room for the `?` a setting gets once it is saved, so Connect moves no input (rule 34). */
 .onboarding .field-key:not(:has(.help-mark)) {
   padding-right: calc(15px + var(--space-3));
@@ -7738,6 +7743,10 @@ table.file-copies td {
 
   .dialog.preview-dialog > .dialog-scroll {
     flex: 0 1 420px;
+  }
+
+  .dialog.list-preview > .dialog-scroll {
+    flex: 0 1 320px;
   }
 }
 

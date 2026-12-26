@@ -645,4 +645,16 @@ CREATE TABLE onboarding_step_passed (
     step TEXT PRIMARY KEY
 ) STRICT, WITHOUT ROWID;
 INSERT INTO onboarding_step_passed VALUES('tracker');
+CREATE TABLE list_barred (
+    kind TEXT NOT NULL,
+    id INTEGER NOT NULL,
+    PRIMARY KEY (kind, id)
+) STRICT;
+INSERT INTO list_barred VALUES('film',9300007);
+CREATE TABLE list_identity (
+    list_id TEXT PRIMARY KEY,
+    place TEXT NOT NULL,
+    account TEXT
+) STRICT;
+INSERT INTO list_identity VALUES('friends','address https://lists.example/friends/json',NULL);
 COMMIT;

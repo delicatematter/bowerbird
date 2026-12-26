@@ -1,8 +1,9 @@
 // The one way to connect and test a thing at an address (docs/components.md, Buttons).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { AskedMark, AskingButton, type Asked } from "./button";
+import { AskedMark, AskingButton, ButtonSecondary, type Asked } from "./button";
 import { Spinner, withCode } from "./common";
 import { useHeld, useStepAsk } from "./form-hold";
+import type { Off } from "./want-actions";
 import { capitalized, CHECKING_LABEL, CONNECTED_LABEL, shownError } from "./words";
 
 /**
@@ -13,6 +14,8 @@ export function ConnectButton(props: {
   /** What it connects, for a screen reader, where a page has more than one. */
   name?: string;
   disabled?: boolean;
+  /** It cannot connect: its tooltip says why (rule 30). */
+  off?: Off;
   /** It sends the form around it, so what that form refuses holds it too (rule 60). */
   form?: boolean;
   /** Never rejects; undefined leaves no mark. */
@@ -73,9 +76,15 @@ export function ConnectButton(props: {
   }, [props.itself]);
   return (
     <div className="connect">
-      <AskingButton label={name && `Connect ${name}`} waits={waits} disabled={props.disabled || (props.form && held)} onClick={() => void press()}>
-        Connect
-      </AskingButton>
+      {props.off ? (
+        <ButtonSecondary label={name && `Connect ${name}`} off={props.off} onClick={() => undefined}>
+          Connect
+        </ButtonSecondary>
+      ) : (
+        <AskingButton label={name && `Connect ${name}`} waits={waits} disabled={props.disabled || (props.form && held)} onClick={() => void press()}>
+          Connect
+        </AskingButton>
+      )}
       {props.children}
       <Answer mark={mark} held={waits} />
     </div>

@@ -405,6 +405,8 @@ config_id! {
     JellyfinSinkId,
     /// A Plex server's id: its Config item's name.
     PlexServerId,
+    /// A List's id: its Config item's name.
+    ListId,
 }
 
 #[cfg(test)]

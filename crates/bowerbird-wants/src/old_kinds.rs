@@ -166,6 +166,7 @@ mod tests {
             facts: None,
             tag_rules: BTreeMap::new(),
             tags_held: false,
+            lists: std::collections::BTreeSet::new(),
         };
         want::write_title(&connection, &today).unwrap();
         connection

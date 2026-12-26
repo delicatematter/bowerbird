@@ -23,6 +23,7 @@ text_enum! {
         WatchSync = "watch_sync",
         Certificate = "certificate",
         ProwlarrSync = "prowlarr_sync",
+        ListSync = "list_sync",
     }
 }
 
@@ -39,6 +40,8 @@ text_enum! {
         LetsEncryptOn = "lets_encrypt_on",
         /// The Prowlarr connection was saved or removed: `prowlarr_sync` runs at once.
         ProwlarrSaved = "prowlarr_saved",
+        /// A List or its Secret was saved: `list_sync` runs at once.
+        ListSaved = "list_saved",
     }
 }
 

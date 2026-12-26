@@ -9,6 +9,7 @@ mod monitored;
 mod offered;
 mod operations;
 mod root_folder;
+mod source_list;
 mod source_name;
 mod source_profile;
 mod source_tag_rule;
@@ -26,6 +27,7 @@ pub use monitored::{
 };
 pub use offered::{ClientOffer, ImportOffers, ProwlarrOffer, TrackerOffer, category};
 pub use operations::{ImportFound, ImportInput, ImportState, Importer, SourceFound, register};
+pub use source_list::{ListLeftOut, SourceList};
 pub use source_name::{NameLeftOut, SourceName, SourceNameKind};
 pub use source_profile::{ProfileMapped, rename_profile};
 pub use source_tag_rule::{RuleLeftOut, SourceTagRule};

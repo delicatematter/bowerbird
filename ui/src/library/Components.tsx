@@ -18,6 +18,7 @@ import { ResetIconButton } from "../icons";
 import { NotFound } from "../not-found";
 import { PageHead } from "../page-head";
 import type { Plan } from "../preview";
+import { ListPreviewDialog } from "../list-preview";
 import { PreviewDialog } from "../preview-dialog";
 import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
@@ -160,6 +161,7 @@ export function Components() {
   const [sort, setSort] = useState("added");
   const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [following, setFollowing] = useState(false);
   const [tagging, setTagging] = useState<"preview" | "rule">();
   const [theme, setTheme] = useState(lastPainted);
   const cards = sample.cards as unknown as TitleSummary[];
@@ -480,6 +482,12 @@ export function Components() {
           {previewing && (
             <PreviewDialog plan={PREVIEWED} onSave={() => setPreviewing(false)} onCancel={() => setPreviewing(false)} />
           )}
+        </Part>
+        <Part name="ListPreviewDialog" from="list-preview.tsx">
+          <button type="button" className="primary" onClick={() => setFollowing(true)}>
+            Preview
+          </button>
+          {following && <ListPreviewDialog name="sunday-films" submit="Add" counts={{ total: 214, known: 151, away: 6, barred: 0, unidentified: 3, wanted: 54 }} onSave={() => setFollowing(false)} onCancel={() => setFollowing(false)} />}
         </Part>
         <Part name="TitlePreviewDialog" from="title-preview.tsx">
           <button type="button" className="primary" onClick={() => setSaving(true)}>
