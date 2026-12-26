@@ -315,6 +315,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - what moves, from where to where
   - what is deleted, and the button then reads Save and delete
   - which downloads stop
+  - which running downloads a new profile rules out (2.13), and that each is removed with its files once another release that fits is found
   - which settings change, with the tags a new match brings
   - what the page says each edit does, such as Larger files wanted for 3 episodes once saved, or Searches 8 missing episodes on a season
 
@@ -565,7 +566,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A release you picked is never replaced this way.
 
-  The `title_update` plan of a new profile names the running downloads that profile rules out.
+  The `title_update` plan of a new profile names the running downloads that profile rules out, and so does Preview (1.40).
 
   A restart judges no download again. A profile file changed by hand while Bowerbird was down is loaded like any other.
   - Tests: `a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known`; `a_profile_changes_plan_names_the_running_download_it_rules_out`; `a_change_that_still_takes_a_running_download_keeps_it`; `a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_brings_one`; `a_restart_judges_a_replacement_under_the_profile_its_release_never_fit` (`crates/bowerbird-engine/tests/download_faults.rs`); `a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart` (`crates/bowerbird-engine/tests/pick_scope.rs`); `a_profile_edit_keeps_a_running_pick`

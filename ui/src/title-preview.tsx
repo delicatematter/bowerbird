@@ -9,11 +9,11 @@ import { TableRow } from "./table-row";
 import { TagLine } from "./tag-preview";
 import { searchLine, type SettingChange } from "./title-draft";
 import type { TitleUpdateOutput } from "./types";
-import { DOWNLOAD_LINE, OTHER_DISK, PREVIEW_WORDS, SAME_DISK, countOf, sizeLabel } from "./words";
+import { DOWNLOAD_LINE, OTHER_DISK, PREVIEW_WORDS, REMOVED_ONCE_REPLACED, RULED_OUT_LABEL, SAME_DISK, countOf, sizeLabel } from "./words";
 
 const filesOf = ({ files, bytes }: { files: number; bytes: number }) => `${countOf(files, "file")}, ${sizeLabel(bytes)}`;
 
-type PreviewedSave = Pick<TitleUpdateOutput, "search" | "move" | "deleted" | "canceled" | "release_names"> & { title: Pick<TitleUpdateOutput["title"], "name" | "year"> };
+type PreviewedSave = Pick<TitleUpdateOutput, "search" | "move" | "deleted" | "canceled" | "ruled_out" | "release_names"> & { title: Pick<TitleUpdateOutput["title"], "name" | "year"> };
 
 type Props = {
   /** What Save will do; without it, or `refused`, it is still calculating. */
@@ -74,7 +74,7 @@ export function TitlePreviewDialog(props: Props) {
 }
 
 function Planned({ plan, settings, looks, film, copies }: Props & { plan: PreviewedSave }) {
-  const { move, deleted, canceled, release_names: releases } = plan;
+  const { move, deleted, canceled, ruled_out: ruledOut, release_names: releases } = plan;
   const searches = searchLine(plan);
   const at = (folder: string) => (film ? `${folder}/${film}` : folder);
   return (
@@ -118,6 +118,12 @@ function Planned({ plan, settings, looks, film, copies }: Props & { plan: Previe
         <Section name="Stops" figure={countOf(canceled.length, "download")}>
           {canceled.map((job) => job.release_name && <ReleaseName key={job.job_id} name={job.release_name} />)}
           <HitAndRuns lines={canceled.flatMap((job) => job.hit_and_run ?? [])} />
+        </Section>
+      )}
+      {ruledOut.length > 0 && (
+        <Section name={RULED_OUT_LABEL} figure={countOf(ruledOut.length, "download")}>
+          {ruledOut.map((job) => job.release_name && <ReleaseName key={job.job_id} name={job.release_name} />)}
+          <p className="type-small">{REMOVED_ONCE_REPLACED}</p>
         </Section>
       )}
       {settings.length > 0 && (
