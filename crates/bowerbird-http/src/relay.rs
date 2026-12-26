@@ -21,8 +21,12 @@ pub const TOO_OLD_HINT: &str = "update Bowerbird, or set tmdb.api_key and tvdb.a
 pub const RELAY_RATE_LIMIT: RateLimit = RateLimit::per_minute(120, 20);
 
 /// The daily check: how long a document without `keep_secs` is kept, a refusal as too old
-/// or an edge page holds, and one silent answer keeps every answer on a connection of its own.
+/// holds, and one silent answer keeps every answer on a connection of its own.
 const DAY: i64 = 24 * 60 * 60;
+
+/// The stop after an edge page, and what each further one in a row adds.
+const EDGE_STEP: i64 = 5 * 60;
+const MAX_EDGE: i64 = 60 * 60;
 
 /// The longest a relay's 503 Retry-After pauses a kind of call.
 const MAX_BUSY: i64 = 5 * 60;
@@ -211,8 +215,8 @@ struct State {
     refused: Option<Refused>,
     /// After a silent answer: until then each answer comes on a new connection.
     one_use_until: Option<i64>,
-    /// After an edge page: until then the address is not asked.
-    edge_until: Option<i64>,
+    /// After an edge page, until the relay itself answers.
+    edge: Option<EdgeStop>,
     /// After a 503 with Retry-After: until then that kind of call is not asked.
     searches_busy_until: Option<i64>,
     lookups_busy_until: Option<i64>,
@@ -225,6 +229,13 @@ impl State {
             RelayCall::Lookup => &mut self.lookups_busy_until,
         }
     }
+}
+
+/// The address is not asked for `wait`, seconds, which ends at `until`, Unix seconds.
+#[derive(Clone, Copy)]
+struct EdgeStop {
+    wait: i64,
+    until: i64,
 }
 
 /// A 426.
@@ -292,18 +303,34 @@ impl RelayAddress {
     /// `keep_secs` ends. Never while [`Self::behind_an_edge`].
     pub fn due(&self) -> bool {
         let now = (self.clock)();
-        !self.behind_an_edge() && self.state().next_fetch.is_none_or(|next| now >= next)
+        self.behind_an_edge().is_none() && self.state().next_fetch.is_none_or(|next| now >= next)
     }
 
-    /// An edge page came from the address within the day: it is not asked.
-    pub(crate) fn behind_an_edge(&self) -> bool {
+    /// How long the address is not asked still after an edge page.
+    pub(crate) fn behind_an_edge(&self) -> Option<Duration> {
         let now = (self.clock)();
-        self.state().edge_until.is_some_and(|until| now < until)
+        let until = self.state().edge?.until;
+        (until > now).then(|| Duration::from_secs((until - now).unsigned_abs()))
     }
 
-    pub(crate) fn answered_as_an_edge(&self) {
+    /// Stops calls to the address; the time they wait. A page that comes during a stop answers
+    /// a call sent before it, and adds nothing.
+    pub(crate) fn answered_as_an_edge(&self) -> Duration {
         let now = (self.clock)();
-        self.state().edge_until = Some(now.saturating_add(DAY));
+        let mut state = self.state();
+        let last = state.edge.map_or(0, |stop| stop.wait);
+        if state.edge.is_none_or(|stop| stop.until <= now) {
+            let wait = (last + EDGE_STEP).min(MAX_EDGE);
+            let until = now.saturating_add(wait);
+            state.edge = Some(EdgeStop { wait, until });
+        }
+        drop(state);
+        self.behind_an_edge().unwrap_or_default()
+    }
+
+    /// The relay itself answered: the next edge page is a first one.
+    pub(crate) fn answered_itself(&self) {
+        self.state().edge = None;
     }
 
     /// How long `call`s wait still after the relay's 503.
@@ -328,6 +355,7 @@ impl RelayAddress {
     /// Takes `document`, fetched now: asked again after its `keep_secs`, or a day. The Rate
     /// limit to set on the address.
     pub fn follow_fetched(&self, document: RelayConfig) -> RateLimit {
+        self.answered_itself();
         let mut state = self.state();
         take(&mut state, document);
         let keep = match state.config.keep_secs {
@@ -426,12 +454,18 @@ fn under(path: &str, prefix: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
     use serde_json::json;
 
     use super::*;
 
     /// Each upstream without a credit gets an empty one: a relay always serves it.
-    fn address(mut document: serde_json::Value) -> RelayAddress {
+    fn address(document: serde_json::Value) -> RelayAddress {
+        address_at(document, std::sync::Arc::new(|| 0))
+    }
+
+    fn address_at(mut document: serde_json::Value, clock: Clock) -> RelayAddress {
         for upstream in document["upstreams"].as_array_mut().unwrap() {
             let upstream = upstream.as_object_mut().unwrap();
             for field in ["attribution", "terms", "link"] {
@@ -439,7 +473,6 @@ mod tests {
             }
         }
         let http = HttpClient::new().unwrap();
-        let clock: Clock = std::sync::Arc::new(|| 0);
         let address = RelayAddress::new(
             "http://relay.example",
             &http,
@@ -502,6 +535,33 @@ mod tests {
             old.serves("/search/show", &[("q", "a".to_owned())]),
             "paths unknown"
         );
+    }
+
+    #[test]
+    fn each_edge_page_in_a_row_adds_five_minutes_up_to_an_hour() {
+        let now = Arc::new(AtomicI64::new(1_800_000_000));
+        let clock = Arc::clone(&now);
+        let address = address_at(
+            json!({"upstreams": []}),
+            Arc::new(move || clock.load(Ordering::SeqCst)),
+        );
+        let minutes = |count: u64| Duration::from_secs(count * 60);
+        for (page, wait) in (1..=14).zip((5..=60).step_by(5).chain([60, 60])) {
+            assert_eq!(address.answered_as_an_edge(), minutes(wait), "page {page}");
+            now.fetch_add(60, Ordering::SeqCst);
+            let left = minutes(wait - 1);
+            assert_eq!(
+                address.answered_as_an_edge(),
+                left,
+                "page {page}: one during the stop adds nothing"
+            );
+            now.fetch_add(i64::try_from(left.as_secs()).unwrap() - 1, Ordering::SeqCst);
+            assert!(!address.due(), "page {page}: stopped to the end");
+            now.fetch_add(1, Ordering::SeqCst);
+            assert_eq!(address.behind_an_edge(), None, "page {page}: over");
+        }
+        address.follow_fetched(RelayConfig::default());
+        assert_eq!(address.answered_as_an_edge(), minutes(5), "after /about");
     }
 
     #[test]
