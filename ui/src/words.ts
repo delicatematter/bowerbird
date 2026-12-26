@@ -120,6 +120,9 @@ export const CANCEL_AND_REMOVE_LABEL = "Cancel and remove";
 /** A Release the Profile, a Rule or a Refusal turns down, wherever a list shows one. */
 export const RULED_OUT_LABEL = "Ruled out";
 
+/** What becomes of a running download that a new Profile rules out. */
+export const REMOVED_ONCE_REPLACED = "Removed with its files once Bowerbird finds another Release that fits";
+
 /** Releases were found and Best would take none of them: Choose's head, a last search. */
 export const NONE_FITS_LABEL = "None fits";
 

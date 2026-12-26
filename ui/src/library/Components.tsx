@@ -101,6 +101,7 @@ const TITLE_SAVE = {
   search: null,
   move: null,
   canceled: [],
+  ruled_out: [],
   release_names: [],
   deleted: [{ season: 1, folder: "/media/shows/Glass Harbour/Season 01", files: 8, bytes: 24 * GB_BYTES }],
   title: { name: "Glass Harbour", year: 2018 },

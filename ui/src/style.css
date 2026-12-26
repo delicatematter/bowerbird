@@ -7743,7 +7743,7 @@ table.file-copies td {
    fills the screen. */
 @media (width > 40rem) {
   .dialog.title-preview > .dialog-scroll {
-    flex: 0 1 320px;
+    flex: 0 1 340px;
   }
 
   .dialog.organizer-dialog > .dialog-scroll {
