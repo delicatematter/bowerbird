@@ -2070,7 +2070,7 @@ impl Engine {
                 ..
             } = seeding;
             // `Engine::cross_seed` starts it or removes it.
-            if cross_seed == Some(CrossSeed::Checking) {
+            if cross_seed.is_some_and(CrossSeed::is_checked) {
                 continue;
             }
             let ratio = match &ratios {

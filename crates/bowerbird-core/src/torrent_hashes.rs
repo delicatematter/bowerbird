@@ -98,6 +98,78 @@ pub fn torrent_files(torrent: &[u8]) -> Option<Vec<DownloadFile>> {
     Some(found)
 }
 
+/// As [`torrent_files`]. `None` too where a download client could find other files in the same
+/// torrent: a path part that is no plain name, a second name for a path, a file that is only
+/// padding or a link, or two lists that differ.
+pub fn unambiguous_torrent_files(torrent: &[u8]) -> Option<Vec<DownloadFile>> {
+    let info = info(torrent)?;
+    let second_name = |dict, key: &[u8], second: &[u8]| {
+        dict_value(dict, second).is_some_and(|other| dict_value(dict, key) != Some(other))
+    };
+    if !plain_name(string(dict_value(info, b"name")?, 0)?.0)
+        || second_name(info, b"name", b"name.utf-8")
+        || !on_disk(info)
+    {
+        return None;
+    }
+    let (files, length) = (dict_value(info, b"files"), dict_value(info, b"length"));
+    if files.is_some() && length.is_some() {
+        return None;
+    }
+    for file in files.map_or(Some(Vec::new()), items)? {
+        let path = items(dict_value(file, b"path")?)?;
+        let plain = |part: &&[u8]| string(part, 0).is_some_and(|(part, _)| plain_name(part));
+        if path.is_empty()
+            || !path.iter().all(plain)
+            || second_name(file, b"path", b"path.utf-8")
+            || !on_disk(file)
+        {
+            return None;
+        }
+    }
+    let listed = torrent_files(torrent)?;
+    if let Some(tree) = dict_value(info, b"file tree") {
+        let name = PathBuf::from(text(dict_value(info, b"name")?)?);
+        let mut found = Vec::new();
+        tree_files(tree, &name, 0, &mut { MAX_PATH_BYTES }, &mut found)?;
+        if !plain_tree(tree)? || found != listed {
+            return None;
+        }
+    }
+    Some(listed)
+}
+
+/// Whether `name` is one path part, which every reader takes as it is written.
+fn plain_name(name: &[u8]) -> bool {
+    !matches!(name, b"" | b"." | b"..")
+        && !name.contains(&b'/')
+        && std::str::from_utf8(name).is_ok()
+}
+
+/// Whether a file entry is a file of its own: `attr` marks padding with `p` and a link with `l`.
+fn on_disk(file: &[u8]) -> bool {
+    let attr = dict_value(file, b"attr");
+    dict_value(file, b"symlink path").is_none()
+        && attr.is_none_or(|attr| {
+            string(attr, 0).is_some_and(|(attr, _)| !attr.contains(&b'p') && !attr.contains(&b'l'))
+        })
+}
+
+/// Whether every name in the v2 `file tree` is plain and every file one of its own.
+fn plain_tree(tree: &[u8]) -> Option<bool> {
+    for (key, value) in entries(tree)? {
+        let plain = if key.is_empty() {
+            on_disk(value)
+        } else {
+            plain_name(key) && plain_tree(value)?
+        };
+        if !plain {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
 /// A v2 `file tree`: a folder maps names to folders, and a file is the entry under `""`.
 fn tree_files(
     tree: &[u8],
@@ -384,6 +456,85 @@ mod tests {
         assert_eq!(torrent_files(b"d4:infod4:name1:ae"), None);
         let deep = format!("d4:infod4:name1:a9:file tree{}", "d1:a".repeat(100));
         assert_eq!(torrent_files(deep.as_bytes()), None);
+    }
+
+    /// Each of these is `Pack/sub/a.mkv` to `torrent_files`, and other files to some client.
+    #[test]
+    fn a_torrent_another_reader_could_read_otherwise_is_ambiguous() {
+        let multi = |file: &str, more: &str| {
+            torrent(format!("d5:filesld6:lengthi7e{file}ee{more}6:pieces0:e").as_bytes())
+        };
+        let (path, name) = ("4:pathl3:sub5:a.mkve", "4:name4:Pack");
+        let tree = |tree: &str| format!("9:file treed{tree}e{name}");
+        let same_tree = "3:subd5:a.mkvd0:d6:lengthi7eeee";
+        for (case, torrent, clear) in [
+            ("plain", multi(path, name), true),
+            (
+                "the same twice",
+                multi(
+                    &format!("{path}10:path.utf-8l3:sub5:a.mkve"),
+                    &format!("{name}10:name.utf-84:Pack"),
+                ),
+                true,
+            ),
+            ("executable", multi(&format!("4:attr1:x{path}"), name), true),
+            ("the same tree", multi(path, &tree(same_tree)), true),
+            ("a slash", multi("4:pathl9:sub/a.mkve", name), false),
+            (
+                "an empty part",
+                multi("4:pathl3:sub0:5:a.mkve", name),
+                false,
+            ),
+            ("a dot", multi("4:pathl3:sub1:.5:a.mkve", name), false),
+            ("dots", multi("4:pathl3:sub2:..5:a.mkve", name), false),
+            ("no path", multi("4:pathle", name), false),
+            (
+                "another path",
+                multi(&format!("{path}10:path.utf-8l5:b.mkve"), name),
+                false,
+            ),
+            (
+                "another name",
+                multi(path, &format!("{name}10:name.utf-84:Else")),
+                false,
+            ),
+            ("a slash in the name", multi(path, "4:name5:Pack/"), false),
+            ("no name", multi(path, "4:name0:"), false),
+            ("padding", multi(&format!("4:attr1:p{path}"), name), false),
+            ("a link", multi(&format!("4:attr2:xl{path}"), name), false),
+            (
+                "a link's target",
+                multi(&format!("{path}12:symlink pathl1:be"), name),
+                false,
+            ),
+            (
+                "one file too",
+                multi(path, &format!("6:lengthi7e{name}")),
+                false,
+            ),
+            (
+                "another tree",
+                multi(path, &tree("5:b.mkvd0:d6:lengthi7eee")),
+                false,
+            ),
+            (
+                "a slash in the tree",
+                multi(path, &tree("9:sub/a.mkvd0:d6:lengthi7eee")),
+                false,
+            ),
+            (
+                "padding in the tree",
+                multi(path, &tree("3:subd5:a.mkvd0:d4:attr1:p6:lengthi7eeee")),
+                false,
+            ),
+        ] {
+            let files = unambiguous_torrent_files(&torrent);
+            assert!(torrent_files(&torrent).is_some(), "{case}: reads");
+            assert_eq!(files.is_some(), clear, "{case}");
+        }
+        let single = |more: &str| torrent(format!("d{more}6:lengthi7e4:name1:ae").as_bytes());
+        assert!(unambiguous_torrent_files(&single("")).is_some());
+        assert_eq!(unambiguous_torrent_files(&single("4:attr1:p")), None);
     }
 
     /// Two files over three pieces, the second piece across both.

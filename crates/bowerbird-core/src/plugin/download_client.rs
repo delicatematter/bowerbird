@@ -56,6 +56,12 @@ pub trait DownloadClient: Send + Sync {
         folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>>;
 
+    /// Has the client check the files of a stopped Download again, as `add_over_files` does.
+    fn check_again<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<(), OperationError>>;
+
     /// Starts a stopped Download, a whole one to seed. `not_found` when the client no longer has
     /// it.
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>>;

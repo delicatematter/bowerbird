@@ -473,7 +473,7 @@ fn held_by(
         if seeding.removal_unanswered {
             continue;
         }
-        let checking = seeding.cross_seed == Some(CrossSeed::Checking);
+        let checking = seeding.cross_seed.is_some_and(CrossSeed::is_checked);
         // A later Job holding the Download keeps when its seeding began.
         let earlier = (holders.get(&seeding.client_download_id)).and_then(|h| h.seeding_since);
         let since = earlier.map_or(seeding.since, |earlier| earlier.min(seeding.since));

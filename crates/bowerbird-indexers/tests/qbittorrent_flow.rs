@@ -1057,6 +1057,9 @@ async fn a_torrent_goes_over_files_stopped_and_checked() {
         client.start(&ClientDownloadId::new(HASH)).await.unwrap();
         let posts = fake.lock().unwrap().posts.clone();
         assert_eq!(posts, [(starts, format!("hashes={HASH}"))], "{answers:?}");
+        (client.check_again(&ClientDownloadId::new(HASH)).await).unwrap();
+        let posts = fake.lock().unwrap().posts.clone();
+        assert_eq!(posts[1], ("recheck", format!("hashes={HASH}")));
     }
 
     let (fake, client, _secrets) = start(Answers::Text).await;

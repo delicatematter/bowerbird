@@ -291,9 +291,14 @@ impl Transmission {
     ) -> Result<ClientDownloadId, OperationError> {
         let upload = FetchedLink::Torrent(torrent.clone());
         let id = self.add_fetched(upload, folder, true).await?;
+        self.check_files(&id).await?;
+        Ok(id)
+    }
+
+    async fn check_files(&self, id: &ClientDownloadId) -> Result<(), OperationError> {
         self.call::<Value>("torrent-verify", json!({"ids": [id.as_str()]}))
             .await?;
-        Ok(id)
+        Ok(())
     }
 
     /// Transmission answers a start of a torrent it does not have as done.
@@ -524,6 +529,13 @@ impl DownloadClient for Transmission {
         folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         self.add_to_check(torrent, folder).boxed()
+    }
+
+    fn check_again<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.check_files(id).boxed()
     }
 
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {

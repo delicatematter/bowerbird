@@ -220,6 +220,18 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 **Because:** some clients rename a file that a check finds short of a piece, `film.mkv` to `film.mkv.part`. The first torrent then has no file. Seen in both clients: their fixture READMEs say when. A library file is mostly a hard link to the same bytes, so a client that downloaded into it would damage the library. The cost is that the files are read twice.
 **Revisit if:** each client can check without a rename.
 
+### A torrent file that can be read in two ways is refused
+**Chose:** `unambiguous_torrent_files` takes no torrent with a slash in a path part, a `path.utf-8` that differs from `path`, a file marked as padding or a link, or a v2 tree that differs from the v1 list.
+**Over:** the client's check alone.
+**Because:** the client then looks for a file Bowerbird did not compare, finds it missing, and renames the good ones. Seen in both clients.
+**Revisit if:** each client can check without a rename.
+
+### A check that ends short is made once more
+**Chose:** the client checks a second time (`DownloadClient::check_again`) before the cross-seed is removed.
+**Over:** removing it at once.
+**Because:** Bowerbird has read every byte, so a short check mostly says that the client was restarted in it. qBittorrent then stays stopped at 99%, with the files renamed when it marks incomplete ones. A second check gives them their names back.
+**Revisit if:** a client goes on with a check after a restart.
+
 ### Releases come from what was already found
 **Chose:** the candidates are the kept answers of the Title's last search, and what the Feeds showed in the last 14 days and bring while the Download seeds (table `feed_release`, only for Trackers that are cross-seeded to). Those of the search go onto the Job when its Release is chosen, since its links are dropped after 12 hours and a Download can take longer. They stay until tried. A link the Tracker refuses is not asked for again, and says nothing of its other links.
 **Over:** a search of each Tracker once a Download completes.
@@ -229,7 +241,7 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 ### One that fails waits alone
 **Chose:** when the Tracker does not answer, or the client answers and does not add the torrent, that one is tried again after 10 minutes, then after twice as long each time, up to a day. The torrent file is kept in memory, so a client's refusal costs the Tracker no call.
 **Over:** the client's hold on adds (`Engine::client_added`), which stops new downloads for 10 minutes.
-**Because:** a cross-seed is an extra. Its failure says nothing of the next film.
+**Because:** a cross-seed is an extra. Its failure says nothing of the next film. A Tracker that does not answer holds a round for up to 30 seconds, so it is asked for one link a round. Its others wait 10 minutes, and their own waits do not grow.
 **Revisit if:** a client refuses every add over files.
 
 ### The extra Download is one its Job seeds out

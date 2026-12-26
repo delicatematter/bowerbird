@@ -121,8 +121,8 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **The download client gets a torrent over files already there:** `Engine::cross_seed` → `DownloadClient::add_over_files`, `DownloadClient::start`
 - **Starts from:** a placed Download whose Release another Tracker has, with that Tracker's `cross_seeding.enabled` on.
 - **Can touch:** the Download's files, if the client wrote to them. A library file can be a hard link to one.
-- **Held by:** the torrent must list the same names and sizes, and its every piece is read from the files first. The client gets it stopped and is told to start only once its own check says 100%. Short of that it is removed with `Keep`.
-- **Tests:** `cross_seeds.rs`: `a_release_with_other_files_is_never_added`, `a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept`; `qbittorrent_live.rs`, `transmission_live.rs`
+- **Held by:** the torrent must list the same names and sizes, in a way no client reads otherwise (`unambiguous_torrent_files`), and its every piece is read from the files first. The client gets it stopped and is told to start only once its own check says 100%. Short of that twice, it is removed with `Keep`.
+- **Tests:** `cross_seeds.rs`: `a_release_with_other_files_is_never_added`, `a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept`, `a_cross_seed_whole_at_its_second_check_seeds`; `a_torrent_another_reader_could_read_otherwise_is_ambiguous`; `qbittorrent_live.rs`, `transmission_live.rs`
 
 **Remove a Job's Unpack folder:** `remove_unpack_folder`, `Engine::remove_unpack_folders` → `confined::remove_dir_all`
 - **Starts from:** before a Processor runs (what a cut-short run left), the end of Process and Place, and the Job worker's start.

@@ -33,6 +33,14 @@ fn film() -> Vec<u8> {
     (0..40_000_u32).map(|at| (at % 251) as u8).collect()
 }
 
+/// `name.utf-8` says another name than `name`.
+fn two_names(torrent: TorrentFile) -> TorrentFile {
+    let mut torrent = torrent.0;
+    let at = (torrent.windows(6).position(|bytes| bytes == b"4:name")).unwrap();
+    torrent.splice(at..at, *b"10:name.utf-85:b.mkv");
+    TorrentFile(torrent)
+}
+
 fn listed(tracker: &str, name: &str, bytes: usize, seeders: u32) -> Release {
     Release {
         bytes: Some(bytes as u64),
@@ -294,6 +302,13 @@ async fn a_release_with_other_files_is_never_added() {
             1,
             Some("not added: its files differ"),
         ),
+        (
+            "two names for the file",
+            vec![same()],
+            two_names(torrent_of(FILE, &bytes)),
+            1,
+            Some("not added: its torrent file cannot be compared"),
+        ),
     ];
     for (case, on_away, torrent, fetched, said) in cases {
         let seeds = Seeds::with(on_away, torrent).await;
@@ -323,14 +338,15 @@ async fn a_release_without_every_file_is_never_added() {
     assert_eq!(seeds.said().await, ["not added: its files differ"]);
 }
 
-/// A check that ends short removes the torrent and keeps the files. One not begun yet is waited
-/// for.
+/// A check that ends short is made once more, as a restart of the client can cut one short. Short
+/// again, the torrent is removed and the files stay. One not begun yet is waited for, and one that
+/// runs is removed at once: it would write into the files.
 #[tokio::test]
 async fn a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept() {
-    for (state, waits) in [
-        (DownloadState::Paused, true),
-        (DownloadState::Downloading, false),
-        (DownloadState::Error, false),
+    for (state, checks) in [
+        (DownloadState::Paused, 1),
+        (DownloadState::Error, 1),
+        (DownloadState::Downloading, 0),
     ] {
         let seeds = Seeds::same().await;
         seeds.placed().await;
@@ -338,14 +354,16 @@ async fn a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept() {
         seeds.says(DownloadState::Queued, 0.4);
         seeds.at(HOUR).await;
         assert_eq!(client.removed(), [], "still checked");
-        let early = Seeds::same().await;
-        early.placed().await;
-        early.says(state, 0.996);
-        early.at(MINUTE - 1).await;
-        assert_eq!(early.rig.client.removed().is_empty(), waits, "{state:?}");
-
         seeds.says(state, 0.996);
         seeds.at(HOUR + MINUTE).await;
+        assert_eq!(client.checked_again().len(), checks, "{state:?}");
+        if checks > 0 {
+            assert_eq!(seeds.rows().await[0]["checking"], true, "{state:?}");
+            seeds.at(HOUR + 2 * MINUTE - 1).await;
+            assert_eq!(client.removed(), [], "{state:?}: not begun yet");
+            seeds.at(HOUR + 2 * MINUTE).await;
+        }
+        assert_eq!(client.checked_again().len(), checks, "{state:?}: once");
         assert_eq!(client.removed(), [download(2)], "{state:?}");
         assert_eq!(client.kept_files(), [download(2)], "{state:?}");
         assert_eq!(client.started(), [], "{state:?}");
@@ -355,6 +373,33 @@ async fn a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept() {
         seeds.at(2 * HOUR).await;
         assert_eq!(client.over_files().len(), 1, "{state:?}: not again");
     }
+
+    let seeds = Seeds::same().await;
+    seeds.placed().await;
+    seeds.says(DownloadState::Paused, 0.996);
+    seeds.at(MINUTE - 1).await;
+    assert_eq!(seeds.rig.client.checked_again(), [], "not begun yet");
+}
+
+/// The client was restarted in the middle of the first check.
+#[tokio::test]
+async fn a_cross_seed_whole_at_its_second_check_seeds() {
+    let mut seeds = Seeds::same().await;
+    seeds.placed().await;
+    seeds.says(DownloadState::Paused, 0.996);
+    seeds.at(MINUTE).await;
+    seeds.rig.restart();
+    seeds.says(DownloadState::Queued, 0.1);
+    seeds.at(HOUR).await;
+    seeds.says(DownloadState::Completed, 1.0);
+    seeds.at(HOUR + MINUTE).await;
+    let client = &seeds.rig.client;
+    assert_eq!(client.checked_again(), [download(2)]);
+    assert_eq!(
+        (client.started(), client.removed()),
+        (vec![download(2)], vec![])
+    );
+    assert_eq!(seeds.said().await, ["seeding from the same files"]);
 }
 
 /// While the client is down, or refuses adds, nothing is lost and the Tracker is not asked again.
@@ -580,4 +625,26 @@ async fn a_link_that_fails_waits_or_is_left() {
     assert_eq!(seeds.said().await, ["not added: no answer"]);
     let open = seeds.rig.open_warnings(WarningKind::IndexerFailing);
     assert_eq!(open.await.len(), 0);
+}
+
+/// A Tracker that does not answer is asked for one link a round. The others wait ten minutes, and
+/// go on although the first one never works.
+#[tokio::test]
+async fn a_tracker_that_does_not_answer_is_asked_once_a_round() {
+    let again = "Heron.2020.1080p.WEB-DL.GROUP";
+    let on_away = [AWAY_NAME, again].map(|name| listed("away", name, film().len(), 5));
+    let seeds = Seeds::with(on_away.to_vec(), torrent_of(FILE, &film())).await;
+    let silent = OperationError::new(ErrorKind::Unavailable, "no answer");
+    *seeds.away.link_error.lock().unwrap() = Some(silent);
+    seeds.placed().await;
+    let fetched = || seeds.away.fetched.lock().unwrap().clone();
+    assert_eq!(fetched().len(), 1);
+    seeds.at(9 * MINUTE).await;
+    assert_eq!(fetched().len(), 1);
+    seeds.at(10 * MINUTE).await;
+    assert_eq!(fetched().len(), 2);
+    seeds.at(20 * MINUTE).await;
+    let fetched = fetched();
+    assert_eq!(fetched.len(), 3);
+    assert_ne!(fetched[1], fetched[2], "the other's turn");
 }

@@ -470,12 +470,17 @@ impl Qbittorrent {
                 }
             }
         }
+        self.check_files(&id).await?;
+        Ok(id)
+    }
+
+    async fn check_files(&self, id: &ClientDownloadId) -> Result<(), OperationError> {
         self.send(|c| {
             c.request(Method::POST, "torrents/recheck")
                 .form(&[("hashes", id.as_str())])
         })
         .await?;
-        Ok(id)
+        Ok(())
     }
 
     /// `torrents/start` was `torrents/resume` before 5.0. Both answer 200 for a hash it does not
@@ -707,6 +712,13 @@ impl DownloadClient for Qbittorrent {
         folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         self.add_to_check(torrent, folder).boxed()
+    }
+
+    fn check_again<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.check_files(id).boxed()
     }
 
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {

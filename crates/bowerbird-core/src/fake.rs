@@ -395,6 +395,7 @@ struct FakeDownloads {
     names: HashMap<ClientDownloadId, String>,
     /// Added by `add_over_files`, in order.
     over_files: Vec<ClientDownloadId>,
+    checked_again: Vec<ClientDownloadId>,
     started: Vec<ClientDownloadId>,
     /// The folder each `add` named, in order.
     added_to: Vec<PathBuf>,
@@ -414,6 +415,10 @@ impl FakeDownloadClient {
     /// The folder each `add` named, in order.
     pub fn added_to(&self) -> Vec<PathBuf> {
         lock(&self.downloads).added_to.clone()
+    }
+
+    pub fn checked_again(&self) -> Vec<ClientDownloadId> {
+        lock(&self.downloads).checked_again.clone()
     }
 
     /// Those `add_over_files` added, in order: each stays `queued`, as under its check, until
@@ -713,6 +718,18 @@ impl DownloadClient for FakeDownloadClient {
             Ok(id)
         }
         .boxed()
+    }
+
+    fn check_again<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<(), OperationError>> {
+        let mut downloads = lock(&self.downloads);
+        if let Some(down) = &downloads.down {
+            return future::ready(Err(down.clone())).boxed();
+        }
+        downloads.checked_again.push(id.clone());
+        future::ready(Ok(())).boxed()
     }
 
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {

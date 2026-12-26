@@ -109,6 +109,13 @@ impl DownloadClient for Client {
         self.0.add_over_files(release, torrent, folder)
     }
 
+    fn check_again<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.0.check_again(id)
+    }
+
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {
         self.0.start(id)
     }

@@ -15,7 +15,8 @@ use bowerbird_core::plugin::{
 use bowerbird_core::store::StoreError;
 use bowerbird_core::store::record;
 use bowerbird_core::{
-    ErrorKind, Nudge, OperationError, Release, TorrentHashes, TorrentPieces, torrent_files,
+    ErrorKind, Nudge, OperationError, Release, TorrentHashes, TorrentPieces,
+    unambiguous_torrent_files,
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -35,7 +36,15 @@ use crate::{feed, last_search};
 pub(crate) enum CrossSeed {
     /// Stopped while the client checks its files.
     Checking,
+    /// The same once more: its first check ended short, as when the client was restarted in it.
+    CheckingAgain,
     Seeding,
+}
+
+impl CrossSeed {
+    pub(crate) fn is_checked(self) -> bool {
+        matches!(self, Self::Checking | Self::CheckingAgain)
+    }
 }
 
 /// A Release to cross-seed from, waiting for its turn.
@@ -111,7 +120,7 @@ fn said(
     step
 }
 
-/// How long after its add a stopped cross-seed may still show its state from before the check.
+/// How long a stopped cross-seed may still show its state from before the check it was asked for.
 const CHECK_STARTS_WITHIN: i64 = 60;
 
 /// Adds to the Job its Release on other Trackers as its search and the Feeds found it. Asked when
@@ -229,6 +238,9 @@ fn placed(connection: &Connection) -> Result<Vec<JobRecord>, StoreError> {
 enum Settled {
     /// Tried again later than now.
     PutOff(i64),
+    /// Not tried: its Tracker did not answer for another one just now. That is no fault of this
+    /// one, so its own wait does not grow.
+    Behind(i64),
     /// Never again; the Download it was added as, if it was.
     Gone(Option<SeedingOut>),
 }
@@ -247,6 +259,9 @@ fn settle(
         Settled::PutOff(now) => candidates
             .filter(|candidate| candidate.release.id == *release_id)
             .for_each(|candidate| candidate.put_off(now)),
+        Settled::Behind(now) => candidates
+            .filter(|candidate| candidate.release.id == *release_id)
+            .for_each(|candidate| candidate.not_before = now.saturating_add(RETRY_SECONDS)),
         Settled::Gone(added) => {
             if let Some(candidates) = &mut record.cross_seeds {
                 candidates.retain(|candidate| candidate.release.id != *release_id);
@@ -262,19 +277,19 @@ fn settle(
     Ok(())
 }
 
-/// The cross-seed `id` seeds from `now` on.
-fn started(
+/// The cross-seed `id`, still checked, goes on to `stand` from `now` on.
+fn goes_on(
     connection: &mut Connection,
     job_id: &JobId,
     id: &ClientDownloadId,
-    now: i64,
+    (stand, now): (CrossSeed, i64),
     step: Option<&NewStepResult>,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let mut record = job::read(&transaction, job_id)?;
     for out in &mut record.seeding_out {
-        if out.client_download_id == *id && out.cross_seed == Some(CrossSeed::Checking) {
-            out.cross_seed = Some(CrossSeed::Seeding);
+        if out.client_download_id == *id && out.cross_seed.is_some_and(CrossSeed::is_checked) {
+            out.cross_seed = Some(stand);
             out.since = now;
         }
     }
@@ -286,10 +301,9 @@ fn started(
     Ok(())
 }
 
-/// `torrent`'s files where `own` has them, in the torrent's order. `None` unless both hold the
-/// very same names and sizes.
-fn same_files(torrent: &TorrentFile, own: &DownloadFiles) -> Option<Vec<DownloadFile>> {
-    let listed = torrent_files(&torrent.0)?;
+/// The `listed` files of a torrent where `own` has them, in the torrent's order. `None` unless
+/// both hold the very same names and sizes.
+fn same_files(listed: Vec<DownloadFile>, own: &DownloadFiles) -> Option<Vec<DownloadFile>> {
     let on_disk: HashSet<(PathBuf, u64)> = (own.files.iter())
         .map(|file| (file.path.clone(), file.bytes))
         .collect();
@@ -373,7 +387,7 @@ impl Engine {
         now: i64,
     ) -> Result<(), OperationError> {
         let mut checking = self.inner.store.call(move |c| job::seeding(c, now)).await?;
-        checking.retain(|seeding| seeding.cross_seed == Some(CrossSeed::Checking));
+        checking.retain(|seeding| seeding.cross_seed.is_some_and(CrossSeed::is_checked));
         if checking.is_empty() {
             return Ok(());
         }
@@ -391,8 +405,9 @@ impl Engine {
         Ok(())
     }
 
-    /// Whole, it is started. Short of a piece it is removed, its files kept: started, it would
-    /// download into files another Download seeds.
+    /// Whole, it is started. Short of a piece it is checked once more, since every byte was there
+    /// when it was added, then removed, its files kept: started, it would download into files
+    /// another Download seeds.
     async fn end_check(
         &self,
         client: &dyn DownloadClient,
@@ -414,7 +429,9 @@ impl Engine {
         let whole = download.progress >= 1.0;
         match download.state {
             DownloadState::Queued => return Ok(()),
-            DownloadState::Paused if !whole && now < seeding.since + CHECK_STARTS_WITHIN => {
+            DownloadState::Paused | DownloadState::Error
+                if !whole && now < seeding.since + CHECK_STARTS_WITHIN =>
+            {
                 return Ok(());
             }
             DownloadState::Completed if whole => {
@@ -422,14 +439,17 @@ impl Engine {
                 self.client_said(&begun).await;
                 begun?;
                 let step = step(StepOutcome::Ok, "seeding from the same files".into());
-                let (job, download) = (job_id.clone(), id.clone());
-                (self.inner.store)
-                    .call(move |c| started(c, &job, &download, now, step.as_ref()))
-                    .await?;
-                self.inner.bus.nudge(Nudge::Job {
-                    job_id: job_id.clone(),
-                });
-                return Ok(());
+                return self.checked(seeding, (CrossSeed::Seeding, now), step).await;
+            }
+            // One that runs is not: it would write into the files.
+            DownloadState::Paused | DownloadState::Error | DownloadState::Completed
+                if seeding.cross_seed == Some(CrossSeed::Checking) =>
+            {
+                let asked = client.check_again(id).await;
+                self.client_said(&asked).await;
+                asked?;
+                let stand = (CrossSeed::CheckingAgain, now);
+                return self.checked(seeding, stand, None).await;
             }
             _ => {}
         }
@@ -446,6 +466,22 @@ impl Engine {
             format!("removed: the client found {percent}% of its files"),
         );
         self.stop_seeding(job_id, id, seeding.hold, step).await;
+        Ok(())
+    }
+
+    /// Its check ended, and it goes on to `stand`.
+    async fn checked(
+        &self,
+        seeding: &Seeding,
+        stand: (CrossSeed, i64),
+        step: Option<NewStepResult>,
+    ) -> Result<(), OperationError> {
+        let job_id = seeding.job_id.clone();
+        let (job, download) = (job_id.clone(), seeding.client_download_id.clone());
+        (self.inner.store)
+            .call(move |c| goes_on(c, &job, &download, stand, step.as_ref()))
+            .await?;
+        self.inner.bus.nudge(Nudge::Job { job_id });
         Ok(())
     }
 
@@ -469,6 +505,8 @@ impl Engine {
             went_on.push((&next.job_id, &next.candidate.release.id));
             held.extend(self.compared(client, comparing, next, now, in_line).await?);
         }
+        // The Trackers that did not answer: a call can take 30 seconds, so none is asked twice.
+        let mut silent = HashSet::new();
         for next in &waiting {
             let reading = |held: &[Comparing]| {
                 (held.iter()).any(|comparing| matches!(comparing.held, Held::Reading(_)))
@@ -478,6 +516,12 @@ impl Engine {
             }
             let id = (&next.job_id, &next.candidate.release.id);
             if next.candidate.not_before > now || went_on.contains(&id) {
+                continue;
+            }
+            let tracker = &next.candidate.release.indexer_id;
+            if silent.contains(tracker) {
+                let behind = Settled::Behind(now);
+                self.settle_cross_seed(next, behind, None).await?;
                 continue;
             }
             let (settled, step) = match self.look_at(client, next, now).await {
@@ -491,7 +535,10 @@ impl Engine {
                 }
                 Look::ClientDown => return Ok(()),
                 Look::Skipped => continue,
-                Look::PutOff(reason) => (Settled::PutOff(now), next.waiting(&reason)),
+                Look::PutOff(reason) => {
+                    silent.insert(tracker);
+                    (Settled::PutOff(now), next.waiting(&reason))
+                }
                 Look::No(reason) => (
                     Settled::Gone(None),
                     reason.map(|reason| next.refused(reason)),
@@ -560,11 +607,12 @@ impl Engine {
         let Some(hashes) = TorrentHashes::of(&torrent.0) else {
             return Look::No(Some("the link is not a torrent file".into()));
         };
-        let Some(files) = same_files(&torrent, &own) else {
-            return Look::No(Some("its files differ".into()));
-        };
-        let Some(pieces) = TorrentPieces::of(&torrent.0) else {
+        let listed = unambiguous_torrent_files(&torrent.0);
+        let (Some(listed), Some(pieces)) = (listed, TorrentPieces::of(&torrent.0)) else {
             return Look::No(Some("its torrent file cannot be compared".into()));
+        };
+        let Some(files) = same_files(listed, &own) else {
+            return Look::No(Some("its files differ".into()));
         };
         let files = Arc::new(files);
         let wakes = self.clone();

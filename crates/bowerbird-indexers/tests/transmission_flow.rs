@@ -533,6 +533,8 @@ async fn a_torrent_goes_over_files_paused_and_checked() {
     assert_eq!(adds[0]["download-dir"], "/downloads/films");
     assert_eq!(called(&fake, "torrent-verify"), [json!({"ids": [HASH]})]);
     assert_eq!(called(&fake, "torrent-start"), Vec::<Value>::new());
+    client.check_again(&id()).await.unwrap();
+    assert_eq!(called(&fake, "torrent-verify").len(), 2);
 
     let gone = client.start(&id()).await.unwrap_err();
     assert_eq!(gone.kind, ErrorKind::NotFound, "{gone:?}");
