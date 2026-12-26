@@ -651,4 +651,10 @@ CREATE TABLE list_barred (
     PRIMARY KEY (kind, id)
 ) STRICT;
 INSERT INTO list_barred VALUES('film',9300007);
+CREATE TABLE list_identity (
+    list_id TEXT PRIMARY KEY,
+    place TEXT NOT NULL,
+    account TEXT
+) STRICT;
+INSERT INTO list_identity VALUES('friends','address https://lists.example/friends/json',NULL);
 COMMIT;

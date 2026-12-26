@@ -6,6 +6,14 @@ CREATE TABLE IF NOT EXISTS title (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
+-- What each List reads whose id a Title's `lists` holds. Another place or account under the same id
+-- is another list: `listed::settle` takes the id off every Title then.
+CREATE TABLE IF NOT EXISTS list_identity (
+    list_id TEXT PRIMARY KEY,
+    place TEXT NOT NULL,
+    account TEXT
+) STRICT;
+
 -- `body` is its `PartRecord`.
 CREATE TABLE IF NOT EXISTS part (
     id TEXT PRIMARY KEY,

@@ -6,8 +6,8 @@ use std::collections::{BTreeSet, HashMap};
 use bowerbird_core::id::{ListId, TitleId};
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::tag_rule::evaluate;
-use bowerbird_core::{Event, EventBus, ExternalIds, Kind};
-use rusqlite::Connection;
+use bowerbird_core::{Event, EventBus, ExternalIds, Kind, LoggedEvent};
+use rusqlite::{Connection, OptionalExtension as _};
 
 use crate::tag;
 use crate::want::{
@@ -86,8 +86,83 @@ impl HadByIds {
     }
 }
 
+/// Which list a List is, whatever its id: an id is used again, and a List can be made to read
+/// another place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub place: String,
+    /// Whose list it is, where the place alone does not say; `None` while not known.
+    pub account: Option<String>,
+}
+
+impl Identity {
+    /// An account not known differs from none.
+    fn is(&self, other: &Self) -> bool {
+        let accounts = self.account.as_ref().zip(other.account.as_ref());
+        self.place == other.place && accounts.is_none_or(|(one, two)| one == two)
+    }
+}
+
+fn identity_of(connection: &Connection, list: &ListId) -> Result<Option<Identity>, StoreError> {
+    let read = connection.query_row(
+        "SELECT place, account FROM list_identity WHERE list_id = ?1",
+        [list.as_str()],
+        |row| {
+            Ok(Identity {
+                place: row.get(0)?,
+                account: row.get(1)?,
+            })
+        },
+    );
+    Ok(read.optional()?)
+}
+
+/// Keeps what List `list` reads from here on. When its id was another list's until now, no Title
+/// is on it any more, and each takes the Tags the Tag rules make of that.
+pub fn settle(
+    connection: &mut Connection,
+    bus: &EventBus,
+    list: &ListId,
+    identity: &Identity,
+    by: &str,
+) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    let before = identity_of(&transaction, list)?;
+    let same = before.as_ref().is_some_and(|before| before.is(identity));
+    if same && (identity.account.is_none() || before.as_ref() == Some(identity)) {
+        return Ok(());
+    }
+    let mut logged = Vec::new();
+    if !same {
+        let titles: Vec<TitleId> = transaction
+            .prepare(
+                "SELECT id FROM title WHERE EXISTS
+                     (SELECT 1 FROM json_each(title.body, '$.lists') WHERE value = ?1)",
+            )?
+            .query_map([list.as_str()], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        logged = change_lists(&transaction, &titles, |lists| lists.remove(list), by)?;
+    }
+    transaction.execute(
+        "INSERT OR REPLACE INTO list_identity (list_id, place, account) VALUES (?1, ?2, ?3)",
+        (list.as_str(), &identity.place, &identity.account),
+    )?;
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(())
+}
+
+/// Whether List `list` still is the list that was read: a save may have come since.
+fn still_is(
+    connection: &Connection,
+    list: &ListId,
+    identity: &Identity,
+) -> Result<bool, StoreError> {
+    Ok(identity_of(connection, list)?.is_some_and(|now| now.is(identity)))
+}
+
 /// Asks for a Title List `list` has, as title_create does for a person. False when Bowerbird has
-/// one of its ids by now: that one is left as it is. A Title of its name with no id stays apart
+/// one of its ids by now: that one is left as it is. False too when `list` is another list by now. A Title of its name with no id stays apart
 /// until a match gives it one.
 #[expect(
     clippy::too_many_arguments,
@@ -97,13 +172,16 @@ pub fn ask(
     connection: &mut Connection,
     bus: &EventBus,
     input: NewWant,
-    list: &ListId,
+    (list, identity): (&ListId, &Identity),
     picked: &Picked,
     unplaceable_of: &UnplaceableOf,
     adopt_kept_of: &AdoptKeptOf,
     by: &str,
 ) -> Result<bool, StoreError> {
     let transaction = connection.transaction()?;
+    if !still_is(&transaction, list, identity)? {
+        return Ok(false);
+    }
     if input.ids.is_empty() || want::by_ids(&transaction, input.kind, &input.ids)?.is_some() {
         return Ok(false);
     }
@@ -129,21 +207,37 @@ pub fn ask(
     Ok(true)
 }
 
-/// Notes on each of `titles` that List `list` has it, and gives it the Tags the Tag rules make of
-/// that. Nothing else of it changes.
+/// Notes on each of `titles` that List `list` has it, unless `list` is another list by now.
 pub fn note(
     connection: &mut Connection,
     bus: &EventBus,
-    list: &ListId,
+    (list, identity): (&ListId, &Identity),
     titles: &[TitleId],
     by: &str,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
-    let sets = tag::rule_sets(&transaction)?;
+    if !still_is(&transaction, list, identity)? {
+        return Ok(());
+    }
+    let logged = change_lists(&transaction, titles, |lists| lists.insert(list.clone()), by)?;
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(())
+}
+
+/// Gives each of `titles` that `change` changes the Tags the Tag rules make of its Lists. Nothing
+/// else of it changes.
+fn change_lists(
+    transaction: &Connection,
+    titles: &[TitleId],
+    change: impl Fn(&mut BTreeSet<ListId>) -> bool,
+    by: &str,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let sets = tag::rule_sets(transaction)?;
     let mut logged = Vec::new();
     for title_id in titles {
-        let mut title = want::read_title(&transaction, title_id)?;
-        if !title.lists.insert(list.clone()) {
+        let mut title = want::read_title(transaction, title_id)?;
+        if !change(&mut title.lists) {
             continue;
         }
         let before = title.title();
@@ -153,22 +247,20 @@ pub fn note(
         {
             tag::replace_given(&mut title, given);
         }
-        want::write_title(&transaction, &title)?;
+        want::write_title(transaction, &title)?;
         let after = title.title();
-        let change = want::tags_changed(&before, &after);
-        if title.removed_at.is_some() || change.is_empty() {
+        let changed = want::tags_changed(&before, &after);
+        if title.removed_at.is_some() || changed.is_empty() {
             continue;
         }
         let event = Event::TitleChanged {
             by: Some(by.to_owned()),
             title: after,
-            change: change.join(" · "),
+            change: changed.join(" · "),
         };
-        logged.push(event_log::append(&transaction, &event)?);
+        logged.push(event_log::append(transaction, &event)?);
     }
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok(())
+    Ok(logged)
 }
 
 #[cfg(test)]
@@ -193,12 +285,25 @@ mod tests {
         }
     }
 
+    fn at(place: &str, account: Option<&str>) -> Identity {
+        Identity {
+            place: place.to_owned(),
+            account: account.map(str::to_owned),
+        }
+    }
+
+    fn settled(connection: &mut Connection, list: &ListId, identity: &Identity) {
+        settle(connection, &EventBus::default(), list, identity, "test").unwrap();
+    }
+
+    /// Asks for it from `list`, which reads `/a`.
     fn on_a_list(connection: &mut Connection, input: NewWant, list: &ListId) -> bool {
+        settled(connection, list, &at("/a", None));
         ask(
             connection,
             &EventBus::default(),
             input,
-            list,
+            (list, &at("/a", None)),
             &Picked::default(),
             &all_placeable(),
             &adopts_nothing(),
@@ -302,12 +407,60 @@ mod tests {
                 let had = HadByIds::read(connection)?;
                 let ids = [&before, &on_both]
                     .map(|input| had.get(input.kind, &input.ids).unwrap().title_id.clone());
-                note(connection, &EventBus::default(), &friends, &ids, "test")?;
+                let read = at("/a", None);
+                note(
+                    connection,
+                    &EventBus::default(),
+                    (&friends, &read),
+                    &ids,
+                    "test",
+                )?;
 
                 let tags = [&new, &before, &on_both, &elsewhere].map(|one| tagged(connection, one));
                 assert_eq!(tags, [true, true, true, false]);
                 Ok(())
             })
             .unwrap();
+    }
+
+    /// Each row is what the List reads next: a rule on it holds for the same list alone.
+    #[test]
+    fn a_list_id_that_is_another_list_by_now_is_on_no_title() {
+        for (was, now, same) in [
+            (at("/a", None), at("/a", None), true),
+            (at("/a", None), at("/b", None), false),
+            (at("plex", Some("1")), at("plex", None), true),
+            (at("plex", None), at("plex", Some("1")), true),
+            (at("plex", Some("1")), at("plex", Some("2")), false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = crate::testing::store(dir.path());
+            store
+                .call_at_start(|connection| {
+                    let set = r#"{"name": "Mine", "rules": [{"name": "Friends", "add": ["friends"],
+                        "conditions": [{"fact": "list", "test": "is", "values": ["friends"]}]}]}"#;
+                    connection.execute(
+                        "INSERT INTO tag_rule_set (id, body) VALUES ('mine', ?1)",
+                        [set],
+                    )?;
+                    let (list, film) = (ListId::new("friends"), film("Harbor", 1));
+                    want::add(connection, &EventBus::default(), film.clone(), "test")?;
+                    matched(connection, &film);
+                    let had = HadByIds::read(connection)?;
+                    let id = [had.get(film.kind, &film.ids).unwrap().title_id.clone()];
+                    settled(connection, &list, &was);
+                    note(connection, &EventBus::default(), (&list, &was), &id, "test")?;
+                    assert!(tagged(connection, &film));
+
+                    settled(connection, &list, &now);
+
+                    assert_eq!(tagged(connection, &film), same, "{was:?} {now:?}");
+                    // A reading of the old list that ends only now says nothing of the new one.
+                    note(connection, &EventBus::default(), (&list, &was), &id, "test")?;
+                    assert_eq!(tagged(connection, &film), same, "{was:?} {now:?}");
+                    Ok(())
+                })
+                .unwrap();
+        }
     }
 }

@@ -4208,6 +4208,8 @@ export type SourceList = {
   off: boolean;
   /** What it reads: two with the same become one List. None for one left out. */
   reads: string | null;
+  /** The root folder it adds Titles to there. Not brought in. */
+  root_folder: string | null;
   /** Its kind as the source names it. */
   their_kind: string;
 };
@@ -7238,13 +7240,13 @@ export type FolderListInput = {
 };
 
 export type ImportCheckInput = {
-  /** Only keep the folders and Profiles named, and bring in the lists named: no Title. */
+  /** Only keep the folders and Profiles named and bring in the lists named. */
   keep_only?: boolean;
-  /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed. */
+  /** The Profile of an item whose own is none or not here. Default: 2160p-compressed. */
   profile_id?: ProfileId | null;
   /** Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
-  /** The lists import_run brings in, by name. */
+  /** The lists import_run brings in, by name; with no address, the saved Radarr's. */
   radarr_lists?: string[];
   /**
    * A Radarr quality profile, by name, to the Profile its films take, kept for
@@ -7287,13 +7289,13 @@ export type ImportRescanInput = {
 };
 
 export type ImportRunInput = {
-  /** Only keep the folders and Profiles named, and bring in the lists named: no Title. */
+  /** Only keep the folders and Profiles named and bring in the lists named. */
   keep_only?: boolean;
-  /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed. */
+  /** The Profile of an item whose own is none or not here. Default: 2160p-compressed. */
   profile_id?: ProfileId | null;
   /** Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
-  /** The lists import_run brings in, by name. */
+  /** The lists import_run brings in, by name; with no address, the saved Radarr's. */
   radarr_lists?: string[];
   /**
    * A Radarr quality profile, by name, to the Profile its films take, kept for

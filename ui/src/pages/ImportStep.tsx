@@ -25,8 +25,8 @@ import { RuleIf, RuleThen } from "../tag-rule-words";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
 import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound, SourceList, SourceName, SourceTagRule } from "../types";
-import { canTick, listsInput, listTicked, takesMore } from "../lists";
-import { choiceWords, IMPORTED_LABEL, LIST_NEEDS_KEY, LIST_TAKES_TOO, listAdvice, listLeftOut, NAME_LEFT_OUT, REQUIRED, RULE_LEFT_OUT, SOURCE_NAME } from "../words";
+import { canTick, listNotes, listsInput, listsShown, listTicked, takesMore } from "../lists";
+import { choiceWords, IMPORTED_LABEL, listAdvice, listLeftOut, NAME_LEFT_OUT, REQUIRED, RULE_LEFT_OUT, SOURCE_NAME } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { useRuleSets } from "./TagRules";
@@ -130,7 +130,7 @@ function TheirRules(props: { app: string; found: SourceFound; ticked: (rule: Sou
 const LIST_COLUMNS: Columns = { name: "import-lists", widths: ["30%", null, "72px"] };
 
 /** An app's lists, each with a tick; one of a kind Bowerbird does not read has why in place of its kind. */
-function TheirLists(props: { app: string; lists: SourceList[]; ticked: (one: SourceList) => boolean; more: (one: SourceList) => string | undefined; onTick: (name: string, on: boolean) => void }) {
+function TheirLists(props: { app: string; lists: SourceList[]; ticked: (one: SourceList) => boolean; notes: (one: SourceList) => string[]; onTick: (name: string, on: boolean) => void }) {
   return (
     <ColumnTable columns={LIST_COLUMNS} className="stack">
       <thead>
@@ -145,14 +145,10 @@ function TheirLists(props: { app: string; lists: SourceList[]; ticked: (one: Sou
           <TableRow rowStyle={one.left_out ? "off" : "plain"} key={one.name}>
             <td>{one.name}</td>
             <td data-label="Kind">
-              {one.kind === null ? (
-                <span className="tag type-small tone-bad">{listLeftOut(one)}</span>
-              ) : (
-                <>
-                  {choiceWords(one.kind)}
-                  <span className="muted">{[one.needs_key ? LIST_NEEDS_KEY : one.off && "Off", props.more(one)].filter(Boolean).map((note) => ` · ${note}`)}</span>
-                </>
-              )}
+              {one.kind === null ? <span className="tag type-small tone-bad">{listLeftOut(one)}</span> : choiceWords(one.kind)}
+              {props.notes(one).map((note) => (
+                <span className="cell-note" key={note}>{note}</span>
+              ))}
               {listAdvice(one) && <span className="cell-note">{listAdvice(one)}</span>}
             </td>
             <td data-label="Import">
@@ -297,7 +293,6 @@ export function ImportStep(props: {
   // An error that names no app, so no Connect says it.
   const loose = ARR_SOURCES.some(({ source }) => whyNot(source, ran)) ? undefined : ran;
   const apps = connected(arr);
-  const bothFound: ImportCheckOutput = { radarr: shownFound(arr, state.found, "radarr"), sonarr: shownFound(arr, state.found, "sonarr") };
   const busy = next.mark !== undefined || running;
   const asked = ARR_SOURCES.map(({ source }) => source).filter((source) => isAsked(arr, source, !!keptOf(source)?.keySet));
   /** What stands under an app's fields. */
@@ -368,10 +363,10 @@ export function ImportStep(props: {
     if (config.length > 0 || names.values || names.reset) await settle({ ...names, ...(config.length > 0 && { config, retag: true }) });
   };
   const apply = async (): Promise<boolean> => {
-    // Kept from before: only a Profile picked or a rule ticked since is left to keep.
+    // Kept from before: only a Profile picked, or a list or a rule ticked since, is left to keep.
     if (apps.length === 0)
       return save.run(async () => {
-        await call<ImportGetOutput>("import_run", { ...goesOnInput(arr), keep_only: true });
+        await call<ImportGetOutput>("import_run", { ...goesOnInput(arr), ...listsInput(arr, state.found), profile_id: usual, keep_only: true });
         await keepRules();
       });
     const from = onlyOf(arr, apps);
@@ -380,7 +375,7 @@ export function ImportStep(props: {
     setEdited(true);
     const started = await save.run(async () => {
       // Before the addresses: Shadow imports by itself from its next poll on.
-      await call<ImportGetOutput>("import_run", { ...arrInput(from, usual), ...listsInput(from), keep_only: true });
+      await call<ImportGetOutput>("import_run", { ...arrInput(from, usual), ...listsInput(arr, state.found), keep_only: true });
       await keepRules();
       if (connections) await settle({ ...connections, values: { ...connections.values, ...(turned && { "server.mode": turned }) } });
       onArr((was) => ({ ...was, edited: Object.fromEntries(Object.entries(was.edited ?? {}).filter(([key]) => !apps.some((app) => key.startsWith(app)))) }));
@@ -465,9 +460,9 @@ export function ImportStep(props: {
               {held && (held.lists ?? []).length > 0 && (
                 <TheirLists
                   app={name}
-                  lists={held.lists}
-                  ticked={(one) => listTicked(arr, source, one)}
-                  more={(one) => (takesMore(arr, bothFound, source, one) ? LIST_TAKES_TOO[source] : undefined)}
+                  lists={listsShown(arr, state.found, source)}
+                  ticked={(one) => listTicked(arr, source, one, state.found)}
+                  notes={(one) => listNotes(one, source, takesMore(arr, source, one, state.found))}
                   onTick={(one, on) => onArr({ ...arr, lists: { ...arr.lists, [source]: { ...arr.lists?.[source], [one]: on } } })}
                 />
               )}

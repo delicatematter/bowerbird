@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use crate::import::{ApiKey, Arr, ArrAccess, ImportInput, ImportSource, Importer};
+use crate::import::{Arr, ArrAccess, ImportInput, ImportSource, Importer};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::Store;
 use bowerbird_core::words::UNAUTHORIZED;
@@ -9,7 +9,7 @@ use bowerbird_core::{ErrorKind, EventBus, Nudge, Reached, date};
 use bowerbird_engine::Engine;
 use bowerbird_http::HttpClient;
 use bowerbird_profiles::Profiles;
-use bowerbird_secrets::{SecretUse, Secrets};
+use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use bowerbird_wants::warning;
 
@@ -199,16 +199,8 @@ impl Poller {
         kept
     }
 
-    /// A stored connection's address and key; none for one not stored, or whose key Secret
-    /// only a hand edit left unset.
     fn access(&self, source: ImportSource) -> Option<ArrAccess> {
-        let settings = self.settings.get();
-        let (url, name) = settings.of(source).given()?;
-        let key = self.secrets.get(name, SecretUse::part(source.as_str()))?;
-        Some(ArrAccess {
-            url: url.to_owned(),
-            api_key: ApiKey::new(key.expose().to_owned()),
-        })
+        self.settings.get().access(source, &self.secrets)
     }
 
     /// Raises `source`'s `history_unreadable` for `cause`, or closes it for none.

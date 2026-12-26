@@ -17,6 +17,7 @@ use bowerbird_library::{
 use bowerbird_lists::Readers;
 use bowerbird_profiles::Profiles;
 use bowerbird_secrets::Secrets;
+use bowerbird_settings::Live;
 use bowerbird_settings::config::Config;
 use futures::StreamExt;
 use schemars::JsonSchema;
@@ -24,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::CompareSettings;
 use crate::import::arr::{ApiKey, Arr, ArrAccess, Listed};
 use crate::import::import_item::{
     FoundFile, ImportCounts, MediaPaths, SkippedItem, add_title, find_files, import_item,
@@ -95,11 +97,18 @@ impl Importer {
     }
 
     /// Imports bring lists over from here on. Called once `config` has every kind.
-    pub fn bring_lists(&self, config: &Config, secrets: &Secrets, readers: &Readers) {
+    pub fn bring_lists(
+        &self,
+        config: &Config,
+        secrets: &Secrets,
+        readers: &Readers,
+        saved: &Live<CompareSettings>,
+    ) {
         let bring = BringLists {
             config: config.clone(),
             secrets: secrets.clone(),
             readers: readers.clone(),
+            saved: saved.clone(),
         };
         if self.0.lists.set(bring).is_err() {
             tracing::error!("an Importer was given its Lists twice");
@@ -252,7 +261,7 @@ pub struct ImportInput {
     /// later Imports. One not named takes what was kept, else what its name says.
     #[serde(default)]
     pub radarr_profiles: BTreeMap<String, ProfileId>,
-    /// The lists import_run brings in, by name.
+    /// The lists import_run brings in, by name; with no address, the saved Radarr's.
     #[serde(default)]
     pub radarr_lists: Vec<String>,
     /// E.g. `http://sonarr:8989`.
@@ -271,10 +280,10 @@ pub struct ImportInput {
     /// The same list in both becomes one.
     #[serde(default)]
     pub sonarr_lists: Vec<String>,
-    /// The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed.
+    /// The Profile of an item whose own is none or not here. Default: 2160p-compressed.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// Only keep the folders and Profiles named, and bring in the lists named: no Title.
+    /// Only keep the folders and Profiles named and bring in the lists named.
     #[serde(default)]
     pub keep_only: bool,
 }
@@ -1219,6 +1228,60 @@ impl Shared {
         Ok(self.store.call(bar).await?)
     }
 
+    /// Names the saved connection of each source with a ticked list and no address: its key is
+    /// never read back to a page.
+    fn with_saved(
+        &self,
+        input: &mut ImportInput,
+        [radarr, sonarr]: &Ticked,
+    ) -> Result<(), OperationError> {
+        let Some(bring) = self.lists.get() else {
+            return Ok(());
+        };
+        for (source, ticked, url, api_key) in [
+            (
+                ImportSource::Radarr,
+                radarr,
+                &mut input.radarr_url,
+                &mut input.radarr_api_key,
+            ),
+            (
+                ImportSource::Sonarr,
+                sonarr,
+                &mut input.sonarr_url,
+                &mut input.sonarr_api_key,
+            ),
+        ] {
+            if ticked.is_empty() || url.is_some() || api_key.is_some() {
+                continue;
+            }
+            let saved = bring.saved.get().access(source, &bring.secrets);
+            let access = saved.ok_or_else(|| {
+                let (field, name) = (source.as_str(), source.display_name());
+                OperationError::new(
+                    ErrorKind::InvalidInput,
+                    format!("{field}_url: no {name} is saved"),
+                )
+            })?;
+            (*url, *api_key) = (Some(access.url), Some(access.api_key));
+        }
+        Ok(())
+    }
+
+    /// What setup last read of each source, with the lists just brought in named as here.
+    async fn keep_brought(&self, sources: &[Source]) -> Result<(), OperationError> {
+        let Some(mut found) = self.found().await? else {
+            return Ok(());
+        };
+        for (source, of) in found.each() {
+            if let Some(one) = sources.iter().find(|one| one.arr.source() == source) {
+                of.lists = self.their_lists(&one.arr).await?;
+            }
+        }
+        let keep = move |connection: &mut _| waiting::keep_found(connection, &found);
+        Ok(self.store.call(keep).await?)
+    }
+
     /// Keeps the download client and Trackers the source uses. The import goes on without them.
     async fn keep_offered(&self, arr: &Arr) {
         let source = arr.source();
@@ -1546,15 +1609,15 @@ impl Operation for ImportRun {
             std::mem::take(&mut input.sonarr_lists),
         ];
         if input.keep_only {
-            if input.names_none() {
-                self.0.keep_confirmed(self.0.confirmed(&input)?).await?;
-            } else {
+            self.0.keep_confirmed(self.0.confirmed(&input)?).await?;
+            self.0.with_saved(&mut input, &ticked)?;
+            if !input.names_none() {
                 let (sources, profile_id) = self.0.sources(input)?;
-                self.0.keep_confirmed(confirmed_of(&sources)).await?;
                 if ticked.iter().any(|names| !names.is_empty()) {
                     (self.0)
                         .bring_lists(&sources, &profile_id, &ticked, &by)
                         .await?;
+                    self.0.keep_brought(&sources).await?;
                 }
             }
             return Ok(self.0.state.lock().await.clone());

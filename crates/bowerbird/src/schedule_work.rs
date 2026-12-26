@@ -139,22 +139,26 @@ fn followed(done: Followed) -> Result<Outcome, String> {
         wanted,
         nowhere,
     } = done;
-    if read == 0 && failed > 0 {
-        return Err(format!("{} failed", count(failed, "List")));
+    let named = (failed.iter().map(ToString::to_string))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if read == 0 && !failed.is_empty() {
+        return Err(format!("{} failed: {named}", count(failed.len(), "List")));
     }
     let mut said = format!("{} read", count(read, "List"));
-    if failed > 0 {
-        said.push_str(&format!(", {failed} failed"));
-    }
     said.push_str(&format!(", {} wanted", count(wanted, "Title")));
     if nowhere > 0 {
         said.push_str(&format!(", {} with no Media path", count(nowhere, "Title")));
     }
+    if !failed.is_empty() {
+        said.push_str(&format!(", {} failed: {named}", failed.len()));
+    }
     // Each new Title logged its own `want_added`.
-    Ok(Outcome::nothing_if(failed == 0, said))
+    Ok(Outcome::nothing_if(failed.is_empty(), said))
 }
 
-/// A save of a List that is on, or of its Secret, runs `list_sync` at once.
+/// A save of a List that is on, or of its Secret, runs `list_sync` at once. One of a List that is
+/// off only settles which list its id is.
 pub fn list_saved(lists: Lists, store: Store, schedules: Schedules) -> JointCheck {
     std::sync::Arc::new(move |save: JointSave| {
         let (lists, store, schedules) = (lists.clone(), store.clone(), schedules.clone());
@@ -165,6 +169,14 @@ pub fn list_saved(lists: Lists, store: Store, schedules: Schedules) -> JointChec
                 .any(|change| change.kind == List::KEY && change.item.as_ref().is_some_and(on))
                 || (save.secrets.keys()).any(|name| name.as_str().starts_with(&own));
             let mut joint = Joint::default();
+            if save.changes.iter().any(|change| change.kind == List::KEY) {
+                let lists = lists.clone();
+                joint.then.push(Box::pin(async move {
+                    if let Err(error) = lists.settle(OWN).await {
+                        tracing::warn!(%error, "settling the Lists after a save");
+                    }
+                }));
+            }
             if touched {
                 joint.then.push(Box::pin(read_now(lists, store, schedules)));
             }

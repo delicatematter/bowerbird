@@ -78,24 +78,27 @@ impl List {
         }
     }
 
-    /// Whether both read the same list, but for a Plex watchlist: its account is behind its token.
-    pub fn same_list(&self, other: &Self) -> bool {
+    /// The place it reads, the same for two that read one list. A Plex watchlist's account is
+    /// behind its token.
+    pub fn reads(&self) -> String {
         let text = |text: &Option<String>| text.as_deref().unwrap_or_default().to_lowercase();
-        self.kind == other.kind
-            && match self.kind {
-                ListSource::PlexWatchlist => false,
-                ListSource::Trakt => {
-                    text(&self.user) == text(&other.user) && text(&self.list) == text(&other.list)
-                }
-                ListSource::Address => {
-                    let at = |list: &Self| {
-                        list.url
-                            .as_deref()
-                            .map(|url| url.trim_end_matches('/').to_owned())
-                    };
-                    at(self) == at(other)
-                }
+        let kind = self.kind;
+        match kind {
+            ListSource::PlexWatchlist => kind.to_string(),
+            ListSource::Trakt => match text(&self.list) {
+                list if list.is_empty() => format!("{kind} {}", text(&self.user)),
+                list => format!("{kind} {}/{list}", text(&self.user)),
+            },
+            ListSource::Address => {
+                let url = self.url.as_deref().unwrap_or_default();
+                format!("{kind} {}", url.trim_end_matches('/'))
             }
+        }
+    }
+
+    /// Whether both read the same list, but for a Plex watchlist.
+    pub fn same_list(&self, other: &Self) -> bool {
+        self.kind != ListSource::PlexWatchlist && self.reads() == other.reads()
     }
 }
 

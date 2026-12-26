@@ -8,11 +8,13 @@ use bowerbird_core::{
 };
 use bowerbird_lists::{List, ListSource, Readers};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
+use bowerbird_settings::Live;
 use bowerbird_settings::config::{Change, Config};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::CompareSettings;
 use crate::import::import_source::ImportSource;
 use crate::import::source_profile::SourceProfile;
 
@@ -27,6 +29,7 @@ pub(crate) struct ImportList {
     fields: Vec<ListField>,
     tags: Vec<u64>,
     quality_profile_id: u64,
+    root_folder_path: String,
     enabled: Option<bool>,
     enable_auto: Option<bool>,
     monitor: Option<String>,
@@ -87,6 +90,9 @@ pub struct SourceList {
     pub off: bool,
     /// A List here reads the same already.
     pub here: bool,
+    /// The root folder it adds Titles to there. Not brought in.
+    #[serde(default)]
+    pub root_folder: Option<String>,
 }
 
 /// A list as it comes in. The token never leaves the server.
@@ -189,20 +195,6 @@ impl ImportList {
     }
 }
 
-/// What a List reads, in one text; a Plex watchlist's account is behind its token.
-fn reads(list: &List) -> String {
-    let user = list.user.as_deref().unwrap_or_default().to_lowercase();
-    match (list.kind, list.list.as_deref()) {
-        (ListSource::PlexWatchlist, _) => list.kind.to_string(),
-        (ListSource::Trakt, None) => format!("{} {user}", list.kind),
-        (ListSource::Trakt, Some(name)) => format!("{} {user}/{}", list.kind, name.to_lowercase()),
-        (ListSource::Address, _) => {
-            let url = list.url.as_deref().unwrap_or_default();
-            format!("{} {}", list.kind, url.trim_end_matches('/'))
-        }
-    }
-}
-
 /// Lowercase ASCII words joined by `-`.
 fn slug(name: &str) -> String {
     let name = name.to_lowercase();
@@ -218,6 +210,8 @@ pub(crate) struct BringLists {
     pub config: Config,
     pub secrets: Secrets,
     pub readers: Readers,
+    /// The connections setup saved.
+    pub saved: Live<CompareSettings>,
 }
 
 /// A List Config holds, with the Plex token it names.
@@ -283,6 +277,7 @@ impl BringLists {
                 needs_key: false,
                 off: false,
                 here: false,
+                root_folder: Some(one.root_folder_path.clone()).filter(|path| !path.is_empty()),
             };
             match one.as_list() {
                 Err(why) => SourceList {
@@ -291,7 +286,7 @@ impl BringLists {
                 },
                 Ok(theirs) => SourceList {
                     kind: Some(theirs.list.kind),
-                    reads: Some(reads(&theirs.list)),
+                    reads: Some(theirs.list.reads()),
                     needs_key: theirs.list.kind == ListSource::Trakt,
                     off: !one.adds(source),
                     here: held.iter().any(|held| same(held, &theirs, &[])),

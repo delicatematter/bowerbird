@@ -162,16 +162,19 @@ export const RULE_LEFT_OUT: Record<RuleLeftOut, string> = {
 
 /** What a List's Preview counts, in its order. */
 export const LIST_COUNTS: Record<Exclude<keyof Counts, "total">, string> = {
-  known: "In the Library or on Wants",
-  away: "Removed or canceled here",
-  barred: "Kept off lists in Radarr or Sonarr",
-  unidentified: "Without an id",
+  known: "Already in the Library or on Wants",
+  away: "Removed or canceled here, not added again",
+  barred: "Kept off lists in Radarr or Sonarr, not added",
+  unidentified: "No TMDB, TheTVDB or IMDb id, not added",
   wanted: "Newly wanted",
 };
 
 /** What a list brought from one app takes here beside its own. */
-export const LIST_TAKES_TOO = { radarr: "Takes shows too", sonarr: "Takes films too" } as const;
-export const LIST_NEEDS_KEY = "Needs a client_id";
+export const LIST_TAKES_TOO = { radarr: "Adds its shows too, not only its films", sonarr: "Adds its films too, not only its shows" } as const;
+export const LIST_COMES_OFF = "Turned off after import";
+export const LIST_NEEDS_KEY = `${LIST_COMES_OFF}: add a client_id in Connections`;
+/** Of a list's folder in its app, and what does its work here. */
+export const listFolder = (path: string) => [`Folder ${path} not imported`, "A Tag rule on the List places its Titles"];
 
 /** Why one of Radarr's or Sonarr's lists is not brought in. */
 export const listLeftOut = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string =>
@@ -179,7 +182,7 @@ export const listLeftOut = ({ left_out, their_kind }: Pick<SourceList, "left_out
 
 /** What to do about a list left out; undefined where there is nothing. */
 export const listAdvice = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string | undefined =>
-  left_out === "kind" && /imdb|letterboxd/i.test(their_kind) ? "Add it on mdblist.com, then as a Custom address" : undefined;
+  left_out === "kind" && /imdb/i.test(their_kind) ? "Add it on mdblist.com, then as a Custom address" : undefined;
 
 /** Radarr's and Sonarr's names for folders and files. */
 export const SOURCE_NAME: Record<SourceNameKind, string> = {

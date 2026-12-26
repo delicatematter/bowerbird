@@ -1,6 +1,6 @@
-use crate::import::ImportSource;
+use crate::import::{ApiKey, ArrAccess, ImportSource};
 use bowerbird_core::{ValidationError, url_field};
-use bowerbird_secrets::SecretName;
+use bowerbird_secrets::{SecretName, SecretUse, Secrets};
 use bowerbird_settings::{Need, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,17 @@ impl CompareSettings {
             ImportSource::Sonarr => &self.sonarr,
             ImportSource::Radarr => &self.radarr,
         }
+    }
+
+    /// A stored connection's address and key; none for one not stored, or whose key Secret
+    /// only a hand edit left unset.
+    pub(crate) fn access(&self, source: ImportSource, secrets: &Secrets) -> Option<ArrAccess> {
+        let (url, name) = self.of(source).given()?;
+        let key = secrets.get(name, SecretUse::part(source.as_str()))?;
+        Some(ArrAccess {
+            url: url.to_owned(),
+            api_key: ApiKey::new(key.expose().to_owned()),
+        })
     }
 }
 

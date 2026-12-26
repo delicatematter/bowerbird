@@ -289,6 +289,7 @@ impl Readers {
     fn plex_request(&self, at: &str, token: &Plaintext) -> RequestBuilder {
         (self.http.request_unfollowed(Method::GET, at))
             .header("X-Plex-Token", token.expose())
+            .header("X-Plex-Client-Identifier", "bowerbird")
             .header(ACCEPT, "application/json")
     }
 

@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use crate::import::{ApiKey, Arr, ArrAccess, ImportSource};
+use crate::import::{Arr, ImportSource};
 use bowerbird_core::Reached;
 use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, RegistryError};
 use bowerbird_engine::{EngineSettings, MatchingSettings};
 use bowerbird_http::HttpClient;
 use bowerbird_profiles::{DecideOf, Profiles, ReleaseExplain};
-use bowerbird_secrets::{SecretUse, Secrets};
+use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use bowerbird_wants::want::TrackerOrderOf;
 use schemars::JsonSchema;
@@ -85,14 +85,7 @@ impl Operation for CompareTest {
 
 impl Shared {
     async fn reach(&self, source: ImportSource) -> Option<Reached> {
-        let settings = self.settings.get();
-        let (url, name) = settings.of(source).given()?;
-        // Only a hand edit leaves the Secret unset (a save refuses it): nothing to ask with.
-        let key = self.secrets.get(name, SecretUse::part(source.as_str()))?;
-        let access = ArrAccess {
-            url: url.to_owned(),
-            api_key: ApiKey::new(key.expose().to_owned()),
-        };
+        let access = self.settings.get().access(source, &self.secrets)?;
         match Arr::new(source, access, self.http.clone()) {
             Ok(arr) => Some(arr.reach().await),
             // Only a hand edit gets an address past `url_field::check`.

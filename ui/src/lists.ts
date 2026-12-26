@@ -2,9 +2,9 @@
 // node --test runs this file, and node needs the extension on a runtime import.
 import type { Source } from "./compare-connection";
 import { same } from "./draft.ts";
-import type { Arr } from "./setup-arr";
+import { shownFound, type Arr } from "./setup-arr.ts";
 import type { Counts, ImportRunInput, List, ListSource, SourceList } from "./types";
-import { LIST_COUNTS } from "./words.ts";
+import { IMPORTED_LABEL, LIST_COMES_OFF, LIST_COUNTS, LIST_NEEDS_KEY, LIST_TAKES_TOO, listFolder } from "./words.ts";
 
 export const LIST = "list";
 
@@ -47,21 +47,38 @@ export const countRows = (counts: Counts) =>
 // ---- Setup's import
 
 type Ticks = Pick<Arr, "lists">;
+type Read = Arr["found"] | null;
+
+/** An app's lists as its card shows them. `read` is what the last import read: it knows what came in since Connect. */
+export const listsShown = (arr: Pick<Arr, "found" | "edited">, read: Read, source: Source): SourceList[] =>
+  (shownFound(arr, read, source)?.lists ?? []).map((one) => ({ ...one, here: one.here || !!readOf(read, source, one)?.here }));
+
+const readOf = (read: Read, source: Source, { name }: SourceList) => read?.[source]?.lists?.find((one) => one.name === name);
 
 /** Whether a tick can bring it in: one here already stays as it is. */
 export const canTick = ({ left_out, here }: SourceList) => !left_out && !here;
 
-/** Whether one of an app's lists comes in: as ticked, else yes. */
-export const listTicked = ({ lists }: Ticks, source: Source, one: SourceList) => !one.left_out && (one.here || (lists?.[source]?.[one.name] ?? true));
+/** Whether one of an app's lists comes in: as ticked, else as an earlier import (`read`) left it, else yes. */
+export const listTicked = ({ lists }: Ticks, source: Source, one: SourceList, read?: Read) => !one.left_out && (one.here || (lists?.[source]?.[one.name] ?? !readOf(read ?? null, source, one)));
 
 /** The lists `import_run` brings in. */
-export function listsInput(arr: Ticks & Pick<Arr, "found">): Pick<ImportRunInput, "radarr_lists" | "sonarr_lists"> {
-  const of = (source: Source) => (arr.found?.[source]?.lists ?? []).filter((one) => canTick(one) && listTicked(arr, source, one)).map(({ name }) => name);
+export function listsInput(arr: Ticks & Pick<Arr, "found" | "edited">, read?: Read): Pick<ImportRunInput, "radarr_lists" | "sonarr_lists"> {
+  const of = (source: Source) =>
+    listsShown(arr, read ?? null, source)
+      .filter((one) => canTick(one) && listTicked(arr, source, one, read))
+      .map(({ name }) => name);
   return { radarr_lists: of("radarr"), sonarr_lists: of("sonarr") };
 }
 
 /** Whether a list asks for a kind of Title here that its app did not: no ticked list of the other app is the same one. */
-export function takesMore(arr: Ticks, found: Arr["found"] | null, source: Source, one: SourceList): boolean {
+export function takesMore(arr: Ticks & Pick<Arr, "found" | "edited">, source: Source, one: SourceList, read?: Read): boolean {
   const other = source === "radarr" ? "sonarr" : "radarr";
-  return !one.left_out && !(found?.[other]?.lists ?? []).some((theirs) => theirs.reads === one.reads && listTicked(arr, other, theirs));
+  return !one.left_out && !listsShown(arr, read ?? null, other).some((theirs) => theirs.reads === one.reads && listTicked(arr, other, theirs, read));
+}
+
+/** What a list's line says of its import, a note each; one here already only says so. */
+export function listNotes(one: SourceList, source: Source, more: boolean): string[] {
+  if (one.left_out) return [];
+  if (one.here) return [IMPORTED_LABEL];
+  return [one.needs_key ? LIST_NEEDS_KEY : one.off && LIST_COMES_OFF, more && LIST_TAKES_TOO[source], ...(one.root_folder ? listFolder(one.root_folder) : [])].filter((note) => note !== false);
 }

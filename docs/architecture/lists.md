@@ -39,6 +39,11 @@ Crate `bowerbird-lists` reads and follows Lists. What a List does to a Title is 
 **Because:** the rules then read it as they read a genre, with no call. A Title taken off the list keeps its Tag, since a List only adds.
 **Revisit if:** a rule has to know what is on a list now.
 
+### A List's id is not the list
+**Chose:** table `list_identity` holds what each id reads: the place, and for Plex the account behind the token. A save of a List and each run compare it (`listed::settle`). Another place or account takes the id off every Title and runs the Tag rules on those. A deleted List keeps its row, so its id given to another list is caught too. A reading that ends after such a change notes nothing.
+**Over:** the id alone; clearing at a delete; the token as the account.
+**Because:** a rule names the id, and a person uses a name again or edits an address. A delete changes no Title (above). A new token of one account opens the same watchlist, which drops what was watched, so its Titles would lose their Tag for nothing.
+
 ## Reading
 
 ### One Schedule reads them all
@@ -63,9 +68,14 @@ Crate `bowerbird-lists` reads and follows Lists. What a List does to a Title is 
 ## Lists from Radarr and Sonarr
 
 ### Setup brings the ticked ones, once
-**Chose:** Connect shows each of their lists. A kind Bowerbird reads has a tick; another is named with the reason. Next saves the ticked ones before Titles come in. A list that did not add by itself there, or took only part of a show, comes in off. A Trakt list comes in off until it has a Client ID. The page says so for each.
+**Chose:** Connect shows each of their lists. A kind Bowerbird reads has a tick; another is named with the reason. Next saves the ticked ones before Titles come in. A list that did not add by itself there, or took only part of a show, comes in off. A Trakt list comes in off until it has a Client ID. The page says so for each. One left out keeps no tick, and comes in later by its name from the connection setup saved.
 **Over:** a List that asks for more here than it did there, with nothing said.
 **Because:** a run asks for whole shows, so a list that took only pilots would ask for hundreds of seasons.
+
+### The folder of a list stays behind
+**Chose:** the page names each list's root folder and says it is not brought in.
+**Over:** a folder on a List.
+**Because:** Tags pick the Media path, and a Tag rule on the fact `list` gives them.
 
 ### A list both follow is one List
 **Chose:** two that read the same become one, with the Tags of both. When their quality profiles took two Profiles, the Import refuses and names both. The person picks one Profile for the two, or takes one tick off.

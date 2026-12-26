@@ -19,6 +19,8 @@ use crate::testing::call;
 const TOKEN: &str = "made-up-plex-token-5519";
 /// Another token of the same account.
 const TOKEN_TWO: &str = "made-up-plex-token-5520";
+/// A token of another account.
+const TOKEN_OTHER: &str = "made-up-plex-token-7731";
 const CLIENT_ID: &str = "made-up-trakt-client-3307";
 const ARR_KEY: &str = "made-up-arr-key-8842";
 
@@ -46,7 +48,7 @@ fn plex(call: &Call) -> axum::response::Response {
         .headers
         .get("x-plex-token")
         .and_then(|t| t.to_str().ok());
-    if ![Some(TOKEN), Some(TOKEN_TWO)].contains(&token) {
+    if ![Some(TOKEN), Some(TOKEN_TWO), Some(TOKEN_OTHER)].contains(&token) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let film = |n: u64, ids: Value| {
@@ -54,7 +56,12 @@ fn plex(call: &Call) -> axum::response::Response {
             "year": 2001, "Guid": ids})
     };
     let ids = |n: u64| json!([{"id": format!("tmdb://{}", 910_000 + n)}, {"id": "imdb://tt0"}]);
+    let other = token == Some(TOKEN_OTHER);
     match call.path.as_str() {
+        "/plex/library/sections/watchlist/all" if other => {
+            let entries = [film(0, ids(0))];
+            Json(json!({"MediaContainer": {"totalSize": 1, "Metadata": entries}})).into_response()
+        }
         "/plex/library/sections/watchlist/all" => {
             let start = call.query.get("X-Plex-Container-Start").unwrap();
             let entries: Vec<Value> = match start.as_str() {
@@ -67,7 +74,14 @@ fn plex(call: &Call) -> axum::response::Response {
         "/plex/library/metadata/key-100" => {
             Json(json!({"MediaContainer": {"Metadata": [film(100, ids(100))]}})).into_response()
         }
-        "/account/api/v2/user" => Json(json!({"id": 1, "uuid": "made-up-account"})).into_response(),
+        "/account/api/v2/user" => {
+            let uuid = if other {
+                "another-account"
+            } else {
+                "made-up-account"
+            };
+            Json(json!({"id": 1, "uuid": uuid})).into_response()
+        }
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -371,7 +385,7 @@ async fn plex_and_trakt_are_read_whole_and_one_that_fails_stops_no_other() {
     let run = read_again(&app).await;
 
     assert_eq!(
-        run["outcome"], "2 Lists read, 2 failed, 0 Titles wanted",
+        run["outcome"], "2 Lists read, 0 Titles wanted, 2 failed: nobody, page",
         "{run}"
     );
     let found = titles(&app).await;
@@ -620,6 +634,117 @@ async fn an_import_brings_the_ticked_lists_and_one_both_follow_once() {
     assert_eq!(brought().await, lists, "again it brings nothing twice");
     let found = call(&app, "import_check", both(&url, json!({}))).await;
     assert_eq!(found["radarr"]["lists"][1]["here"], true, "{found}");
+}
+
+/// A list left out at Next comes in later by its name alone, from the connection setup saved: the
+/// page has no key to give again. What setup read then says it is here.
+#[tokio::test]
+async fn a_list_left_out_comes_in_later_from_the_saved_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, sites) = stand_in(dir.path()).await;
+    let at = |path: &str| json!({"url": format!("{url}/{path}/json")});
+    let mut friends = import_list("Friends", "RadarrListImport", at("mine"), json!({}));
+    friends["rootFolderPath"] = json!("/data/kids");
+    let later = import_list("Later", "RadarrListImport", at("later"), json!({}));
+    sites.lock().unwrap().radarr = json!([friends, later]);
+    let app = app_at(dir.path(), &url);
+    app.engine.begin_onboarding().await;
+    let radarr = json!({"radarr_url": format!("{url}/radarr"), "radarr_api_key": ARR_KEY});
+    let mut first = radarr.clone();
+    first["radarr_lists"] = json!(["Friends"]);
+    first["keep_only"] = json!(true);
+    let later = json!({"radarr_lists": ["Later"], "keep_only": true});
+    call(&app, "import_run", first).await;
+    let none = refusal(&app, "import_run", later.clone()).await;
+    assert_eq!(none.message, "radarr_url: no Radarr is saved");
+    let saved = json!({"values": {"compare.radarr.url": format!("{url}/radarr"),
+            "compare.radarr.api_key": "compare.radarr.api_key"},
+        "secrets": {"compare.radarr.api_key": ARR_KEY}});
+    save(&app, saved).await;
+    call(&app, "import_run", radarr).await;
+    let here = async || {
+        for _ in 0..1000 {
+            let state = call(&app, "import_get", json!({})).await;
+            if state["running"] == false {
+                let lists = state["found"]["radarr"]["lists"].as_array().unwrap();
+                return lists.iter().map(|one| one["here"].clone()).collect();
+            }
+            tokio::task::yield_now().await;
+        }
+        Vec::<Value>::new()
+    };
+    assert_eq!(here().await, [true, false].map(Value::from));
+    let state = call(&app, "import_get", json!({})).await;
+    assert_eq!(
+        state["found"]["radarr"]["lists"][0]["root_folder"],
+        "/data/kids"
+    );
+
+    call(&app, "import_run", later).await;
+
+    let config = call(&app, "config_list", json!({"kind": "list"})).await;
+    let ids: Vec<&Value> = (config["kinds"][0]["items"].as_array().unwrap().iter())
+        .map(|one| &one["id"])
+        .collect();
+    assert_eq!(ids, ["friends", "later"]);
+    assert_eq!(here().await, [true, true].map(Value::from));
+}
+
+/// A Title is on the list it was read from, not on another one that has its id by now: one at
+/// another address, turned on or not, one added after a delete, and another account's watchlist.
+#[tokio::test]
+async fn a_title_is_not_on_another_list_that_takes_an_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, sites) = stand_in(dir.path()).await;
+    let app = with_a_media_path(dir.path(), &url).await;
+    let on = async || {
+        let titles = titles(&app).await;
+        let had = (app.store)
+            .call(|connection| bowerbird_wants::listed::HadByIds::read(connection))
+            .await
+            .unwrap();
+        let on = |item: &Value| {
+            let ids = serde_json::from_value(item["title"]["ids"].clone()).unwrap();
+            let kind = serde_json::from_value(item["title"]["kind"].clone()).unwrap();
+            had.get(kind, &ids).is_some_and(|had| !had.lists.is_empty())
+        };
+        let on = titles.iter().filter(|(_, item)| on(item));
+        on.map(|(name, _)| name.clone()).collect::<Vec<_>>()
+    };
+    save(&app, list("friends", at_address(&url))).await;
+    read(&app).await;
+    assert_eq!(on().await, ["Harbor Film", "Lantern Show"]);
+
+    sites.lock().unwrap().address = json!([listed("movie", 1, "Harbor Film")]);
+    read_again(&app).await;
+    assert_eq!(on().await, ["Harbor Film", "Lantern Show"], "it only adds");
+    let mut moved = at_address(&format!("{url}/elsewhere"));
+    moved["enabled"] = json!(false);
+    save(&app, list("friends", moved)).await;
+    assert_eq!(on().await, [""; 0], "it reads another address");
+
+    save(&app, list("friends", at_address(&url))).await;
+    read(&app).await;
+    assert_eq!(on().await, ["Harbor Film"]);
+    save(&app, list("friends", Value::Null)).await;
+    assert_eq!(on().await, ["Harbor Film"], "a delete changes no Title");
+    save(&app, plex_list("friends")).await;
+    read(&app).await;
+    let watched = on().await;
+    assert_eq!(watched.len(), 101);
+    assert!(!watched.contains(&"Harbor Film".to_owned()));
+
+    let token = |token: &str| {
+        let mut input = plex_list("friends");
+        input["secrets"]["list.friends.token"] = json!(token);
+        input
+    };
+    save(&app, token(TOKEN_TWO)).await;
+    read(&app).await;
+    assert_eq!(on().await.len(), 101, "a new token of the same account");
+    save(&app, token(TOKEN_OTHER)).await;
+    read(&app).await;
+    assert_eq!(on().await, ["Harbor 0"], "another account's");
 }
 
 /// A Title the person kept Radarr's or Sonarr's lists from is asked for by no List here, and by

@@ -312,6 +312,7 @@ fn app(
         store: store.clone(),
     })?;
     let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
+    let compare_saved = compare.clone();
     let adapters = bowerbird_indexers::Adapters::new(
         config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
     );
@@ -505,7 +506,7 @@ fn app(
     );
     bowerbird_indexers::prowlarr::register(&mut registry, &prowlarr)?;
     let list_readers = bowerbird_lists::Readers::new(http.clone(), list_addresses);
-    importer.bring_lists(&config, &secrets, &list_readers);
+    importer.bring_lists(&config, &secrets, &list_readers, &compare_saved);
     let lists = bowerbird_lists::Lists::new(
         list_items,
         list_readers,

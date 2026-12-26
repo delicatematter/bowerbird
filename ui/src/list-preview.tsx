@@ -47,7 +47,10 @@ export function ListPreviewDialog(props: Omit<Asked, "answer"> & { onSave: () =>
       </div>
       <div className="dialog-scroll">
         {error ? (
-          <ErrorBox error={error} />
+          <>
+            <ListHead title={name} />
+            <ErrorBox error={error} />
+          </>
         ) : !counts ? (
           <Progress style="film" label={PREVIEW_WORDS.calculating} />
         ) : (
