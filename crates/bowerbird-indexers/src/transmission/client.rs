@@ -22,7 +22,7 @@ use crate::client_download_id;
 use crate::client_now::REFUSED_FOR;
 use crate::client_paths::ClientPaths;
 use crate::transmission::torrent::{
-    Contents, Labeled, TORRENT_FIELDS, Torrent, TrackerStats, why_stuck,
+    CONTENTS_FIELDS, Contents, Labeled, TORRENT_FIELDS, Torrent, TrackerStats, why_stuck,
 };
 use crate::transmission::transmission_settings::TransmissionSettings;
 
@@ -37,6 +37,9 @@ const SESSION_ID: &str = "X-Transmission-Session-Id";
 
 /// Transmission 4.0, the first whose `torrent-add` takes labels.
 const LABELS_SINCE: i64 = 17;
+
+/// With every file of each, an answer about all torrents could pass [`MAX_LIST_BYTES`].
+const TORRENTS_PER_REQUEST: usize = 100;
 
 /// The Download client for Transmission 4.0 and later.
 pub struct Transmission {
@@ -340,14 +343,8 @@ impl Transmission {
     }
 
     async fn download_files(&self, id: &ClientDownloadId) -> Result<DownloadFiles, OperationError> {
-        let fields = [
-            "downloadDir",
-            "status",
-            "leftUntilDone",
-            "metadataPercentComplete",
-            "files",
-        ];
-        let contents: Contents = (self.one(id.as_str(), &fields).await?).ok_or_else(|| gone(id))?;
+        let contents: Contents =
+            (self.one(id.as_str(), CONTENTS_FIELDS).await?).ok_or_else(|| gone(id))?;
         let mut root = contents.download_dir.clone();
         if !contents.finished() {
             let folders = self.folders().await?;
@@ -359,6 +356,34 @@ impl Transmission {
             .map(|file| (file.name, file.length))
             .collect();
         self.paths().files(&root, named).await
+    }
+
+    async fn shared(&self, id: &ClientDownloadId) -> Result<bool, OperationError> {
+        let folders = self.folders().await?;
+        let places = |torrent: &Contents| {
+            let mut roots = vec![torrent.download_dir.as_path()];
+            // Either while unfinished: a finished torrent reads so too while it is verified.
+            if folders.incomplete_dir_enabled && !torrent.finished() {
+                roots.push(&folders.incomplete_dir);
+            }
+            let names = torrent.files.iter().map(|file| file.name.as_str());
+            self.paths().places(&roots, names)
+        };
+        let own: Contents =
+            (self.one(id.as_str(), CONTENTS_FIELDS).await?).ok_or_else(|| gone(id))?;
+        let ours = places(&own);
+        let all: Vec<Known> = self.torrents(None, &["hashString"]).await?;
+        let others: Vec<&str> = (all.iter())
+            .map(|torrent| torrent.hash.as_str())
+            .filter(|hash| *hash != own.hash_string)
+            .collect();
+        for some in others.chunks(TORRENTS_PER_REQUEST) {
+            let read: Vec<Contents> = self.torrents(Some(some), CONTENTS_FIELDS).await?;
+            if read.iter().any(|other| !ours.is_disjoint(&places(other))) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     async fn delete(
@@ -485,6 +510,13 @@ impl DownloadClient for Transmission {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<DownloadFiles, OperationError>> {
         self.download_files(id).boxed()
+    }
+
+    fn shares_files<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<bool, OperationError>> {
+        self.shared(id).boxed()
     }
 
     fn remove<'a>(

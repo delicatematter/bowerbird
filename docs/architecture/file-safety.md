@@ -115,8 +115,8 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **The download client deletes a Download with its data:** `Engine::remove_download` → `DownloadClient::remove`
 - **Starts from:** a cancel, a refused Release (a stalled or failed Download too), or a placed one that its Tracker's `seeding` removes.
 - **Can touch:** the Download's files, wherever the client saved them.
-- **Held by:** Fetch claims only Downloads in Bowerbird's category. It asks for `Delete` only when `guard::keep_files` passes, else for `Keep`, and the step says why. The client's file names may not hold `..` or be absolute. Process places nothing from a Download inside a Media path.
-- **Tests:** `a_download_inside_the_library_or_out_of_sight_keeps_its_files`; unit tests of `guard` and `qbittorrent`
+- **Held by:** Fetch claims only Downloads in Bowerbird's category. It asks for `Delete` only when `guard::keep_files` passes, else for `Keep`, and the step says why. Then it asks the client if another torrent, in any category, uses one of the files (`DownloadClient::shares_files`): a yes means `Keep`, and so does a failed call. The client's file names may not hold `..` or be absolute. Process places nothing from a Download inside a Media path.
+- **Tests:** `a_download_inside_the_library_out_of_sight_or_shared_keeps_its_files`; `another_torrent_over_the_same_file_is_found` in `qbittorrent_flow.rs` and `transmission_flow.rs`; unit tests of `guard` and `qbittorrent`
 
 **Remove a Job's Unpack folder:** `remove_unpack_folder`, `Engine::remove_unpack_folders` → `confined::remove_dir_all`
 - **Starts from:** before a Processor runs (what a cut-short run left), the end of Process and Place, and the Job worker's start.

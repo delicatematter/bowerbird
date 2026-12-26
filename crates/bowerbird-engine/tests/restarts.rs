@@ -114,6 +114,13 @@ impl DownloadClient for Client {
         self.0.files(id)
     }
 
+    fn shares_files<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<bool, OperationError>> {
+        self.0.shares_files(id)
+    }
+
     fn remove<'a>(
         &'a self,
         id: &'a ClientDownloadId,

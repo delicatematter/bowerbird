@@ -1,9 +1,12 @@
 //! qBittorrent's JSON, and how its states map onto a Download state.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, DownloadFigures, DownloadState};
 use serde::Deserialize;
+
+use crate::client_paths::ClientPaths;
 
 /// One entry of `/api/v2/torrents/info`; only the fields Bowerbird reads.
 #[derive(Debug, Clone, Deserialize)]
@@ -99,6 +102,46 @@ impl TorrentInfo {
         } else {
             &self.save_path
         }
+    }
+}
+
+/// Where one entry of `/api/v2/torrents/info` keeps its files. Read of every torrent the client
+/// has, so it holds no more than that.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Kept {
+    pub hash: String,
+    progress: f32,
+    save_path: PathBuf,
+    /// As [`TorrentInfo::download_path`].
+    #[serde(default)]
+    download_path: PathBuf,
+    /// The torrent's one file, or the folder all of them are in. Missing before Web API 2.6.1.
+    #[serde(default)]
+    content_path: PathBuf,
+}
+
+impl Kept {
+    /// The folders its file names may be relative to: both while unfinished, since a finished
+    /// torrent reads so too while qBittorrent checks it again.
+    pub fn roots(&self) -> Vec<&Path> {
+        let unfinished = self.progress < 1.0 && !self.download_path.as_os_str().is_empty();
+        let mut roots = vec![self.save_path.as_path()];
+        roots.extend(unfinished.then_some(self.download_path.as_path()));
+        roots
+    }
+
+    /// Whether one of its files can be at one of `places`: saves asking for the files of most
+    /// torrents. An unfinished file can have a suffix in `content_path`, so it says nothing then.
+    pub fn may_hold(&self, places: &HashSet<PathBuf>, paths: ClientPaths<'_>) -> bool {
+        // qBittorrent on Windows has `\` in its folders and `/` in its file names.
+        let plain = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let within = [
+            plain(&self.content_path),
+            plain(&paths.map(&self.content_path)),
+        ];
+        self.progress < 1.0
+            || (places.iter().map(|place| plain(place)))
+                .any(|place| within.iter().any(|folder| place.starts_with(folder)))
     }
 }
 
@@ -313,6 +356,25 @@ mod tests {
         assert_eq!(fetching.size, 0, "no metadata yet");
         let figures = fetching.clone().client_download().figures;
         assert_eq!(figures.total_bytes, None, "qBittorrent says -1");
+    }
+
+    /// qBittorrent on Windows, as its paths read once joined here.
+    #[test]
+    fn a_content_path_with_backslashes_holds_its_files() {
+        let kept: Kept = serde_json::from_value(serde_json::json!({
+            "hash": "aa", "progress": 1, "save_path": r"D:\torrents",
+            "content_path": r"D:\torrents\Film",
+        }))
+        .unwrap();
+        let paths = ClientPaths {
+            client: "qBittorrent",
+            section: "qbittorrent",
+            mappings: &[],
+        };
+        for (name, holds) in [("Film/film.mkv", true), ("Other/film.mkv", false)] {
+            let places = paths.places(&kept.roots(), [name]);
+            assert_eq!(kept.may_hold(&places, paths), holds, "{name}");
+        }
     }
 
     #[test]
