@@ -178,7 +178,7 @@ pub(crate) struct TaskRecord {
     /// The file it works on; at most one queued or running Task has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<TaskFile>,
-    /// A removal's plan's `deletes_files`.
+    /// A removal's or a keep's plan's `deletes_files`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deletes_files: Option<bool>,
     /// The searches its plan counted: `task_add` answers it, and a Task of a kind that

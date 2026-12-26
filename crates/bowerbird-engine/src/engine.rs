@@ -9071,13 +9071,8 @@ impl Engine {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.storage.get().delete_files_of_removed_titles;
         let shadow = self.inner.mode.is_shadow();
-        if !plan && shown_deletes.is_some_and(|shown| shown != delete) {
-            let now = if delete {
-                "deleting was turned on since the plan; nothing removed"
-            } else {
-                "deleting was turned off since the plan; nothing removed"
-            };
-            return Err(OperationError::new(ErrorKind::Conflict, now).with_hint("remove again"));
+        if !plan {
+            deletes_as_planned(shown_deletes, delete, "remove again")?;
         }
         // A plan changes nothing, so it does not scan.
         let files_not_found = if delete {
@@ -9201,15 +9196,21 @@ impl Engine {
 
     /// `file.keep`, with [`bowerbird_library::doctor::keep`]'s rules. Dropped files are
     /// deleted while `storage.delete_files_of_removed_titles` is on, so it is refused in Shadow then, as
-    /// a removal is. A plan checks and changes nothing. Returns the kept file's Title.
+    /// a removal is. A plan checks and changes nothing. An apply given its plan's `deletes_files`
+    /// refuses when deleting has changed since. Returns the kept file's Title.
     pub async fn keep_file(
         &self,
         kept: bowerbird_library::doctor::FileAt,
         dropped: Vec<bowerbird_library::doctor::FileAt>,
         commit: want::Commit,
         by: String,
+        shown_deletes: Option<bool>,
     ) -> Result<TitleId, OperationError> {
+        let plan = commit == want::Commit::Plan;
         let delete = self.inner.storage.get().delete_files_of_removed_titles;
+        if !plan {
+            deletes_as_planned(shown_deletes, delete, "keep again")?;
+        }
         if delete && self.inner.mode.is_shadow() {
             return Err(
                 OperationError::new(ErrorKind::Conflict, "Shadow deletes no files")
@@ -9217,7 +9218,6 @@ impl Engine {
             );
         }
         let library_config = self.inner.library_config.clone();
-        let plan = commit == want::Commit::Plan;
         let reader = Arc::clone(&self.inner.plugins.container_reader);
         let read = bowerbird_library::doctor::read_kept(reader.as_ref(), &library_config, &kept);
         let read = read.await;
@@ -12045,6 +12045,19 @@ fn short_of(release: &Release, files: &[DownloadFile]) -> Option<String> {
     let got = (files.iter()).fold(0u64, |sum, file| sum.saturating_add(file.bytes));
     (got.saturating_mul(4) < said)
         .then(|| format!("{} of {}", Size::measured(got), Size::measured(said)))
+}
+
+/// Refuses an apply whose plan `shown` deleting otherwise than `delete`, the setting now.
+fn deletes_as_planned(shown: Option<bool>, delete: bool, hint: &str) -> Result<(), OperationError> {
+    if shown.is_none_or(|shown| shown == delete) {
+        return Ok(());
+    }
+    let now = if delete {
+        "deleting was turned on since the plan; nothing removed"
+    } else {
+        "deleting was turned off since the plan; nothing removed"
+    };
+    Err(OperationError::new(ErrorKind::Conflict, now).with_hint(hint))
 }
 
 /// The row already says replaced or gone; a file left behind is logged, not retried.
