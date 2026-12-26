@@ -109,7 +109,8 @@ impl NameKind {
 
     /// [`Self::check`] for a [`NameRule`](crate::naming_settings::NameRule): an episode's air date
     /// or absolute number can stand for its season and episode, since another format names the
-    /// files they do not fit.
+    /// files they do not fit. Whether a scan reads the absolute number is asked of a new format
+    /// only, by [`absolute_reads_back`](crate::naming::absolute_reads_back).
     pub fn check_rule(self, format: &str) -> Result<(), NameFault> {
         let stands = || {
             let parts = parts(format).unwrap_or_default();
@@ -233,20 +234,12 @@ pub(crate) fn by_air_date(format: &[Part<'_>]) -> bool {
         })
 }
 
-/// Whether an episode is found by its absolute number alone in names of this format. The Parser
-/// reads a number with no ` - ` before it as a season and an episode.
+/// Whether names of this format hold an absolute number and nothing else an episode is found by.
+/// [`naming::absolute_reads_back`](crate::naming::absolute_reads_back) says whether a scan reads it.
 pub(crate) fn by_absolute(format: &[Part<'_>]) -> bool {
     use NameValue as V;
-    let others = [V::Season, V::SeasonShort, V::Episode, V::AirDate];
-    !others
-        .map(Part::Value)
-        .iter()
-        .any(|other| format.contains(other))
-        && format.windows(2).enumerate().any(|(at, pair)| {
-            matches!(pair, [Part::Text(before), Part::Value(V::Absolute)]
-                if before.trim_end_matches(['(', '[']).ends_with(" - "))
-                && apart(&format[at + 2..])
-        })
+    let holds = |value| format.contains(&Part::Value(value));
+    holds(V::Absolute) && ![V::Episode, V::AirDate].into_iter().any(holds)
 }
 
 /// Whether what follows a number does not run into it.

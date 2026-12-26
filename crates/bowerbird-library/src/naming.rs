@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use bowerbird_core::id::PartId;
 use bowerbird_core::{
-    FileNumbering, Hdr, LibraryPath, Modifier, Numbering, ParsedRelease, Part, Quality, Resolution,
-    Source, Title, words,
+    FileNumbering, Hdr, Kind, LibraryPath, Modifier, Numbering, ParsedRelease, Part, PartState,
+    Quality, Resolution, Source, Tag, Title, words,
 };
 
-use bowerbird_core::plugin::Parser as _;
+use bowerbird_core::plugin::{Parser as _, ReleaseDates};
 use bowerbird_core::title::without_year;
 use bowerbird_profiles::parser::ShowParser;
 use sha2::{Digest as _, Sha256};
@@ -87,6 +88,47 @@ fn reads_absolutes(stem: &str, title: &Title, parts: &[&Part]) -> bool {
         .map(|part| part.absolute.map(FileNumbering::Absolute))
         .collect();
     own.is_some_and(|own| read.is_ok_and(|read| read == own))
+}
+
+/// Whether a scan finds the same show and episodes by the absolute numbers in names of `format`:
+/// tried on a few, by the Parser. True of a format that does not count on them.
+pub fn absolute_reads_back(format: &str) -> bool {
+    if !name_format::parts(format).is_some_and(|parts| name_format::by_absolute(&parts)) {
+        return true;
+    }
+    let release = ShowParser.parse("[Group] Frieren - 05 [1080p][WEB-DL]");
+    let samples: [(&str, u32, &[u32]); 6] = [
+        ("Frieren - Beyond Journey's End", 1, &[5]),
+        ("Frieren - Beyond Journey's End", 1, &[5, 6]),
+        ("Frieren", 2, &[29]),
+        ("Bleach", 5, &[105]),
+        ("Bleach", 5, &[105, 106]),
+        ("One Piece", 21, &[1105]),
+    ];
+    samples.into_iter().all(|(show, season, numbers)| {
+        let title = Title {
+            tags: Tag::new("anime").into_iter().collect(),
+            ..Title::new(Kind::Show, show, Some(2023))
+        };
+        let parts: Vec<Part> = (numbers.iter())
+            .map(|&number| Part {
+                id: PartId::generate(),
+                title_id: title.id.clone(),
+                state: PartState::Missing,
+                season: Some(season),
+                number: Some(number),
+                name: Some("Phantoms of the Dead".to_owned()),
+                release_dates: ReleaseDates::default(),
+                absolute: Some(number),
+                tvdb_id: None,
+            })
+            .collect();
+        let parts: Vec<&Part> = parts.iter().collect();
+        file_stem(format, &title, &parts, &release).is_ok_and(|stem| {
+            let read = ShowParser.parse_file(&format!("{stem}.mkv"));
+            read.titles.contains(&title.name) && reads_absolutes(&stem, &title, &parts)
+        })
+    })
 }
 
 /// The name of a file by `format`, without its extension.

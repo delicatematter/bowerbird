@@ -28,6 +28,32 @@ fn form_tracker() -> (Value, Value) {
 }
 
 #[tokio::test]
+async fn a_name_by_a_number_a_scan_misreads_is_refused_by_a_plan_and_a_save() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    for (format, field) in [
+        ("{title} {absolute}", Some("naming.rules.0.format")),
+        ("[{group}] {title} {absolute}", None),
+    ] {
+        let rule = json!({
+            "kind": "show",
+            "match": "all",
+            "conditions": [{"fact": "tag", "test": "is", "values": ["anime"]}],
+            "format": format,
+        });
+        for plan in [true, false] {
+            let save = json!({"values": {"naming.rules": [rule]}, "plan": plan});
+            let answer = call(&app, "settings_save", save).await;
+            assert_eq!(
+                answer["errors"][0]["field"].as_str(),
+                field,
+                "{format}, plan {plan}: {answer}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());

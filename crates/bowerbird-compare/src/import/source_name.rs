@@ -245,8 +245,26 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a constant pattern")
 }
 
-/// `theirs` as the format for `name`, and what it does without.
+/// `theirs` as the format for `name`, and what it does without. Refused where a scan could not
+/// read its names back.
 fn brought(name: SourceNameKind, theirs: &str) -> Result<SourceName, NameLeftOut> {
+    let (kind, brought) = translated(name, theirs)?;
+    let format = brought.format.as_deref().unwrap_or_default();
+    if matches!(
+        name,
+        SourceNameKind::DailyEpisodeFile | SourceNameKind::AnimeEpisodeFile
+    ) {
+        kind.check_rule(format)?;
+        if !naming::absolute_reads_back(format) {
+            return Err(NameLeftOut::NoEpisode);
+        }
+    } else {
+        kind.check(format)?;
+    }
+    Ok(brought)
+}
+
+fn translated(name: SourceNameKind, theirs: &str) -> Result<(NameKind, SourceName), NameLeftOut> {
     use SourceNameKind as Name;
     let (kind, ours) = match name {
         Name::FilmFolder => (NameKind::FilmFolder, "tmdb"),
@@ -278,18 +296,13 @@ fn brought(name: SourceNameKind, theirs: &str) -> Result<SourceName, NameLeftOut
         from = whole.end();
     }
     read(&theirs[from..], &mut pieces, &mut without)?;
-    let format = written(pieces).trim().to_owned();
-    if matches!(name, Name::DailyEpisodeFile | Name::AnimeEpisodeFile) {
-        kind.check_rule(&format)?;
-    } else {
-        kind.check(&format)?;
-    }
-    Ok(SourceName {
-        format: Some(format),
+    let brought = SourceName {
+        format: Some(written(pieces).trim().to_owned()),
         without,
         other_ids,
         ..bare(name)
-    })
+    };
+    Ok((kind, brought))
 }
 
 fn read<'a>(
@@ -372,6 +385,11 @@ fn value(name: &str, digits: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::id::PartId;
+    use bowerbird_core::plugin::{Parser as _, ReleaseDates};
+    use bowerbird_core::{Kind, Part, PartState, Tag, Title};
+    use bowerbird_library::NamingSettings;
+    use bowerbird_profiles::parser::ShowParser;
     use serde_json::json;
 
     use super::SourceNameKind as Name;
@@ -564,6 +582,105 @@ mod tests {
                 .collect();
             assert_eq!(said, expected, "{naming}");
             assert!(read.iter().all(|one| one.fixed.is_some()), "{naming}");
+        }
+    }
+
+    /// The forms of an anime name by its absolute number. One comes over where the names it gives,
+    /// parsed again, are of the same show and numbers, and stays out where they are not.
+    #[test]
+    fn an_anime_name_comes_over_where_a_scan_reads_it_back() {
+        let shows = [
+            ("Frieren", 2, vec![(1, 29)]),
+            ("Bleach", 5, vec![(5, 105)]),
+            ("Frieren - Beyond Journey's End", 1, vec![(5, 5), (6, 6)]),
+        ]
+        .map(|(show, season, episodes)| {
+            let title = Title {
+                tags: vec![Tag::new("anime").unwrap()],
+                ..Title::new(Kind::Show, show, Some(2023))
+            };
+            let part = |(number, absolute)| Part {
+                id: PartId::generate(),
+                title_id: title.id.clone(),
+                state: PartState::Missing,
+                season: Some(season),
+                number: Some(number),
+                name: Some("Phantoms of the Dead".to_owned()),
+                release_dates: ReleaseDates::default(),
+                absolute: Some(absolute),
+                tvdb_id: None,
+            };
+            let parts: Vec<Part> = episodes.into_iter().map(part).collect();
+            (title, parts)
+        });
+        let release = ShowParser.parse("[Group] Frieren - 05 [1080p][WEB-DL]");
+        let reads_back = |format: String| {
+            // No rule, so the name is written whatever a scan makes of it.
+            let naming = NamingSettings {
+                episode_file: format,
+                rules: Vec::new(),
+                ..NamingSettings::default()
+            };
+            shows.iter().all(|(title, parts)| {
+                let parts: Vec<&Part> = parts.iter().collect();
+                let path = naming::placed_path(&naming, title, &parts, &release, "mkv", None);
+                let path = path.unwrap();
+                let read = ShowParser.parse_file(path.as_str().rsplit('/').next().unwrap());
+                let own: Vec<u32> = parts.iter().filter_map(|part| part.absolute).collect();
+                read.titles.contains(&title.name)
+                    && read.numbers.is_empty()
+                    && read.absolute_numbers == own
+            })
+        };
+        let comes = [
+            "{Series Title} - {absolute:000}",
+            "{Series TitleYear} - {absolute:000} - {Episode Title} {Quality Full}",
+            "{Series Title} - {absolute:00} [{Quality Full}]",
+            "{Series Title} - [{absolute:000}] - {Episode Title}",
+            "{Series Title} - {absolute:000}-{Release Group}",
+            "{Series Title}_-_{absolute:000}",
+            "{Series Title} EP{absolute:000}",
+            "{Series Title} - Episode {absolute:000} - {Episode Title}",
+            "[{Release Group}] {Series Title} - {absolute:000} - {Episode Title}",
+            "[{Release Group}] {Series Title} {absolute:000}",
+            "[{Release Group}] {Series TitleYear} {absolute:000} - {Episode Title} [{Quality Full}]",
+            "{[Release Group]} {Series Title} {absolute:000} {Quality Full}",
+            "[{Release Group}] {Series Title} ({absolute:000})",
+            "[{Release Group}] {Series Title}_{absolute:000}",
+            "[{Release Group}] {Series Title}.{absolute:000}",
+            "[{Release Group}]{Series Title}-{absolute:000}",
+        ];
+        let stays = [
+            // Read as a season and an episode.
+            "{Series Title} {absolute:000}",
+            "{Series Title} {absolute:000} - {Episode Title}",
+            "{Series Title} [{absolute:000}]",
+            "{Series Title}.{absolute:000}.{Quality Full}",
+            "{Series Title}-{absolute:000}",
+            "{Series Title} E{absolute:000}",
+            "[{Release Group}] {Series Title} E{absolute:000}",
+            "{Series Title} - S{season:00} - {absolute:000}",
+            "[{Release Group}] {Series Title} - S{season:00} - {absolute:000}",
+            "{Series Title} - {season}x{absolute:000}",
+            // Read as another show, or as no episode.
+            "({Release Group}) {Series Title} - {absolute:000}",
+            "{Series Title} Ep {absolute:000}",
+            "{Series Title} #{absolute:000}",
+            "{Series Title} - {Episode Title} - {absolute:000}",
+            "{absolute:000} - {Series Title}",
+        ];
+        let forms =
+            (comes.map(|form| (form, true)).into_iter()).chain(stays.map(|form| (form, false)));
+        for (theirs, reads) in forms {
+            let (_, ours) = translated(Name::AnimeEpisodeFile, theirs).unwrap();
+            assert_eq!(reads_back(ours.format.unwrap()), reads, "{theirs}");
+            let brought = brought(Name::AnimeEpisodeFile, theirs).map(|_| ());
+            let expected = if reads {
+                Ok(())
+            } else {
+                Err(NameLeftOut::NoEpisode)
+            };
+            assert_eq!(brought, expected, "{theirs}");
         }
     }
 }

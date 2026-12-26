@@ -32,6 +32,7 @@ mod lists;
 mod logs;
 #[cfg(test)]
 mod metadata_live;
+mod naming_save;
 #[cfg(test)]
 mod new_want_profile;
 mod older_state;
@@ -589,6 +590,7 @@ fn app(
             adapter_save::joint_check(Arc::clone(&saving)),
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
             password_sign_in::joint_check(),
+            naming_save::joint_check(),
             tag_rules_save::joint_check(
                 tag_rule_sets,
                 store.clone(),

@@ -5,6 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::name_format::{self, NameFault, NameKind};
+use crate::naming;
 
 /// The names of the folders Bowerbird makes and the files it places. Values stand in braces; one
 /// that is missing goes with the brackets around it. What is in the Library keeps its name.
@@ -170,6 +171,23 @@ impl Default for NamingSettings {
 }
 
 impl NamingSettings {
+    /// Each rule new since `before` whose absolute number a scan does not read, by the field it is
+    /// refused at. Asked at a save alone: a change to the Parser must never refuse a start.
+    pub fn unread_absolutes(&self, before: &Self) -> Vec<ValidationError> {
+        (self.rules.iter().enumerate())
+            .filter(|(_, rule)| rule.kind.is_show() && !before.rules.contains(rule))
+            .filter(|(_, rule)| !naming::absolute_reads_back(&rule.format))
+            .map(|(i, _)| {
+                let field = format!("{}.rules.{i}.format", Self::KEY);
+                ValidationError::new(
+                    field,
+                    "a scan does not find an episode by it: write `{title} - {absolute}` or \
+                     `[{group}] {title} {absolute}`",
+                )
+            })
+            .collect()
+    }
+
     /// The format of a file of `title` that holds `parts`: the first rule's that names it.
     /// `reads_back` says whether a scan finds `parts` by their absolute numbers in a format's name.
     pub(crate) fn file_format(
@@ -282,16 +300,6 @@ mod tests {
                 named(Kind::Show, "{title} - {absolute} - {episode_name}"),
                 None,
             ),
-            (named(Kind::Show, "{title} - [{absolute}]"), None),
-            (named(Kind::Show, "{title} {absolute}"), Some("format")),
-            (
-                named(Kind::Show, "{title} - {absolute}{quality}"),
-                Some("format"),
-            ),
-            (
-                named(Kind::Show, "{title} - S{season} - {absolute}"),
-                Some("format"),
-            ),
             (named(Kind::Film, "{title} - {air_date}"), Some("format")),
         ] {
             let naming = NamingSettings {
@@ -306,5 +314,33 @@ mod tests {
             assert_eq!(fields, expected, "{rule:?}");
         }
         assert_eq!(NamingSettings::default().validate(), []);
+    }
+
+    /// A number a scan reads as another episode's is refused at a save, not at a start.
+    #[test]
+    fn a_new_rule_by_a_number_a_scan_misreads_is_refused() {
+        let naming = |formats: &[&str]| NamingSettings {
+            rules: (formats.iter())
+                .map(|format| NameRule::shows("anime", format))
+                .collect(),
+            ..NamingSettings::default()
+        };
+        let misread = "{title} {absolute}";
+        let after = naming(&[
+            "{title} - {absolute}",
+            misread,
+            "[{group}] {title} {absolute}",
+            "{title} - S{season} - {absolute}",
+            "{title} - {air_date}",
+        ]);
+        assert_eq!(after.validate(), []);
+        let refused = |before: &NamingSettings| -> Vec<String> {
+            (after.unread_absolutes(before).into_iter())
+                .map(|error| error.field)
+                .collect()
+        };
+        let [second, fourth] = [1, 3].map(|at| format!("naming.rules.{at}.format"));
+        assert_eq!(refused(&naming(&[])), [second, fourth.clone()]);
+        assert_eq!(refused(&naming(&[misread])), [fourth], "saved before");
     }
 }
