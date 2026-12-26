@@ -82,8 +82,6 @@ pub struct SourceList {
     /// Its kind as the source names it.
     pub their_kind: String,
     pub left_out: Option<ListLeftOut>,
-    /// What it reads: two with the same become one List. None for one left out.
-    pub reads: Option<String>,
     /// It comes in off, and is read once it has a Trakt Client ID.
     pub needs_key: bool,
     /// It comes in off: the source does not add from it by itself, or takes only part of a show.
@@ -273,7 +271,6 @@ impl BringLists {
                 kind: None,
                 their_kind: one.their_kind(),
                 left_out: None,
-                reads: None,
                 needs_key: false,
                 off: false,
                 here: false,
@@ -286,7 +283,6 @@ impl BringLists {
                 },
                 Ok(theirs) => SourceList {
                     kind: Some(theirs.list.kind),
-                    reads: Some(theirs.list.reads()),
                     needs_key: theirs.list.kind == ListSource::Trakt,
                     off: !one.adds(source),
                     here: held.iter().any(|held| same(held, &theirs, &[])),

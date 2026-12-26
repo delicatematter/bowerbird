@@ -169,12 +169,12 @@ export const LIST_COUNTS: Record<Exclude<keyof Counts, "total">, string> = {
   wanted: "Newly wanted",
 };
 
-/** What a list brought from one app takes here beside its own. */
-export const LIST_TAKES_TOO = { radarr: "Adds its shows too, not only its films", sonarr: "Adds its films too, not only its shows" } as const;
+/** An app adds only its own of the two from a list. */
+export const LIST_TAKES = "Adds films and shows";
 export const LIST_COMES_OFF = "Turned off after import";
 export const LIST_NEEDS_KEY = `${LIST_COMES_OFF}: add a client_id in Connections`;
-/** Of a list's folder in its app, and what does its work here. */
-export const listFolder = (path: string) => [`Folder ${path} not imported`, "A Tag rule on the List places its Titles"];
+/** Of a list's folder in its app. */
+export const listFolder = (path: string) => `Folder ${path} not imported`;
 
 /** Why one of Radarr's or Sonarr's lists is not brought in. */
 export const listLeftOut = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string =>

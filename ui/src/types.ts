@@ -4206,8 +4206,6 @@ export type SourceList = {
   needs_key: boolean;
   /** It comes in off: the source does not add from it by itself, or takes only part of a show. */
   off: boolean;
-  /** What it reads: two with the same become one List. None for one left out. */
-  reads: string | null;
   /** The root folder it adds Titles to there. Not brought in. */
   root_folder: string | null;
   /** Its kind as the source names it. */

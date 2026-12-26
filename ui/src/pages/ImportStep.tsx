@@ -25,8 +25,8 @@ import { RuleIf, RuleThen } from "../tag-rule-words";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
 import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound, SourceList, SourceName, SourceTagRule } from "../types";
-import { canTick, listNotes, listsInput, listsShown, listTicked, takesMore } from "../lists";
-import { choiceWords, IMPORTED_LABEL, listAdvice, listLeftOut, NAME_LEFT_OUT, REQUIRED, RULE_LEFT_OUT, SOURCE_NAME } from "../words";
+import { canTick, listNotes, listsInput, listsShown, listTicked } from "../lists";
+import { choiceWords, IMPORTED_LABEL, listAdvice, listFolder, listLeftOut, NAME_LEFT_OUT, REQUIRED, RULE_LEFT_OUT, SOURCE_NAME } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { useRuleSets } from "./TagRules";
@@ -130,7 +130,7 @@ function TheirRules(props: { app: string; found: SourceFound; ticked: (rule: Sou
 const LIST_COLUMNS: Columns = { name: "import-lists", widths: ["30%", null, "72px"] };
 
 /** An app's lists, each with a tick; one of a kind Bowerbird does not read has why in place of its kind. */
-function TheirLists(props: { app: string; lists: SourceList[]; ticked: (one: SourceList) => boolean; notes: (one: SourceList) => string[]; onTick: (name: string, on: boolean) => void }) {
+function TheirLists(props: { app: string; lists: SourceList[]; ticked: (one: SourceList) => boolean; onTick: (name: string, on: boolean) => void }) {
   return (
     <ColumnTable columns={LIST_COLUMNS} className="stack">
       <thead>
@@ -146,9 +146,14 @@ function TheirLists(props: { app: string; lists: SourceList[]; ticked: (one: Sou
             <td>{one.name}</td>
             <td data-label="Kind">
               {one.kind === null ? <span className="tag type-small tone-bad">{listLeftOut(one)}</span> : choiceWords(one.kind)}
-              {props.notes(one).map((note) => (
+              {listNotes(one).map((note) => (
                 <span className="cell-note" key={note}>{note}</span>
               ))}
+              {one.root_folder && canTick(one) && (
+                <span className="cell-note">
+                  {listFolder(one.root_folder)} <Help tip="import.list_folder" about={`Folder of ${one.name}`} />
+                </span>
+              )}
               {listAdvice(one) && <span className="cell-note">{listAdvice(one)}</span>}
             </td>
             <td data-label="Import">
@@ -462,7 +467,6 @@ export function ImportStep(props: {
                   app={name}
                   lists={listsShown(arr, state.found, source)}
                   ticked={(one) => listTicked(arr, source, one, state.found)}
-                  notes={(one) => listNotes(one, source, takesMore(arr, source, one, state.found))}
                   onTick={(one, on) => onArr({ ...arr, lists: { ...arr.lists, [source]: { ...arr.lists?.[source], [one]: on } } })}
                 />
               )}

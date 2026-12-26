@@ -73,7 +73,7 @@ Crate `bowerbird-lists` reads and follows Lists. What a List does to a Title is 
 **Because:** a run asks for whole shows, so a list that took only pilots would ask for hundreds of seasons.
 
 ### The folder of a list stays behind
-**Chose:** the page names each list's root folder and says it is not brought in.
+**Chose:** the page names each list's root folder and says it is not brought in. The `?` beside it names the Tag rule.
 **Over:** a folder on a List.
 **Because:** Tags pick the Media path, and a Tag rule on the fact `list` gives them.
 

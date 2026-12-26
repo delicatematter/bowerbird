@@ -4,7 +4,7 @@ import type { Source } from "./compare-connection";
 import { same } from "./draft.ts";
 import { shownFound, type Arr } from "./setup-arr.ts";
 import type { Counts, ImportRunInput, List, ListSource, SourceList } from "./types";
-import { IMPORTED_LABEL, LIST_COMES_OFF, LIST_COUNTS, LIST_NEEDS_KEY, LIST_TAKES_TOO, listFolder } from "./words.ts";
+import { IMPORTED_LABEL, LIST_COMES_OFF, LIST_COUNTS, LIST_NEEDS_KEY, LIST_TAKES } from "./words.ts";
 
 export const LIST = "list";
 
@@ -70,15 +70,9 @@ export function listsInput(arr: Ticks & Pick<Arr, "found" | "edited">, read?: Re
   return { radarr_lists: of("radarr"), sonarr_lists: of("sonarr") };
 }
 
-/** Whether a list asks for a kind of Title here that its app did not: no ticked list of the other app is the same one. */
-export function takesMore(arr: Ticks & Pick<Arr, "found" | "edited">, source: Source, one: SourceList, read?: Read): boolean {
-  const other = source === "radarr" ? "sonarr" : "radarr";
-  return !one.left_out && !listsShown(arr, read ?? null, other).some((theirs) => theirs.reads === one.reads && listTicked(arr, other, theirs, read));
-}
-
 /** What a list's line says of its import, a note each; one here already only says so. */
-export function listNotes(one: SourceList, source: Source, more: boolean): string[] {
+export function listNotes(one: SourceList): string[] {
   if (one.left_out) return [];
   if (one.here) return [IMPORTED_LABEL];
-  return [one.needs_key ? LIST_NEEDS_KEY : one.off && LIST_COMES_OFF, more && LIST_TAKES_TOO[source], ...(one.root_folder ? listFolder(one.root_folder) : [])].filter((note) => note !== false);
+  return [one.needs_key ? LIST_NEEDS_KEY : one.off && LIST_COMES_OFF, LIST_TAKES].filter((note) => note !== false);
 }

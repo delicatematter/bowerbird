@@ -575,7 +575,6 @@ async fn an_import_brings_the_ticked_lists_and_one_both_follow_once() {
         [false, false, true, false, false].map(Value::from)
     );
     assert_eq!(of("sonarr", "off"), [false, false, true].map(Value::from));
-    assert_eq!(of("radarr", "reads")[1], of("sonarr", "reads")[1]);
     assert!(!found.to_string().contains(TOKEN) && !found.to_string().contains(TOKEN_TWO));
 
     let ticked = json!({"radarr_lists": ["Our Plex", "Friends", "Sunday", "By hand"],

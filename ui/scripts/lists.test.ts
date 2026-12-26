@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countRows, hasKey, keyGiven, listNotes, listsInput, listsShown, listTicked, readsAnew, takesMore, withKind } from "../src/lists.ts";
+import { countRows, hasKey, keyGiven, listNotes, listsInput, listsShown, listTicked, readsAnew, withKind } from "../src/lists.ts";
 import { foundWith } from "../src/setup-arr.ts";
 import type { List, SourceFound, SourceList } from "../src/types.ts";
 
@@ -36,18 +36,12 @@ test("the Preview leaves out what counts none, but for what will be wanted", () 
   assert.deepEqual(countRows(counts).map(({ key, titles }) => [key, titles]), [["known", 3], ["wanted", 0]]);
 });
 
-const one = (name: string, more: Partial<SourceList> = {}): SourceList => ({ name, kind: "address", their_kind: "Custom", left_out: null, reads: `address ${name}`, needs_key: false, off: false, here: false, ...more });
+const one = (name: string, more: Partial<SourceList> = {}): SourceList => ({ name, kind: "address", their_kind: "Custom", left_out: null, needs_key: false, off: false, here: false, ...more });
 const found = (lists: SourceList[]) => ({ lists }) as unknown as SourceFound;
-const both = foundWith(foundWith(undefined, "radarr", found([one("shared"), one("mine"), one("no"), one("held", { here: true }), one("imdb", { left_out: "kind", reads: null })])), "sonarr", found([one("theirs", { reads: "address shared" })]));
+const both = foundWith(foundWith(undefined, "radarr", found([one("shared"), one("mine"), one("no"), one("held", { here: true }), one("imdb", { left_out: "kind" })])), "sonarr", found([one("theirs")]));
 
 test("an import names the lists ticked, and none left out or here already", () => {
   assert.deepEqual(listsInput({ found: both, lists: { radarr: { no: false } } }), { radarr_lists: ["shared", "mine"], sonarr_lists: ["theirs"] });
-});
-
-test("a list takes a kind its app did not, unless the other app's same list comes too", () => {
-  const more = (ticks: object) => ["shared", "mine", "imdb"].map((name) => takesMore({ lists: ticks, found: both }, "radarr", both?.radarr?.lists.find((list) => list.name === name) as SourceList));
-  assert.deepEqual(more({}), [false, true, false]);
-  assert.deepEqual(more({ sonarr: { theirs: false } }), [true, true, false]);
 });
 
 test("a list left out at Next stays without a tick, and comes in once ticked, over a reload and after Connect", () => {
@@ -65,7 +59,7 @@ test("a list left out at Next stays without a tick, and comes in once ticked, ov
   }
 });
 
-test("a list's line says it comes in off and that its folder stays behind, and one left out or here says neither", () => {
-  const notes = (more: Partial<SourceList>) => listNotes(one("a", { off: true, root_folder: "/data/kids", ...more }), "radarr", true).length;
-  assert.deepEqual([notes({}), notes({ off: false }), notes({ off: false, root_folder: null }), notes({ left_out: "kind" }), notes({ here: true })], [4, 3, 1, 0, 1]);
+test("a list's line says when it comes in off, and one left out or here never does", () => {
+  const notes = (more: Partial<SourceList>) => listNotes(one("a", { off: true, ...more })).length;
+  assert.deepEqual([notes({}), notes({ off: false }), notes({ left_out: "kind" }), notes({ here: true })], [2, 1, 0, 1]);
 });
