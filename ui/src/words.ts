@@ -2280,20 +2280,21 @@ export function wantCardState(state: WantState, downloads: DownloadProgress[]): 
 }
 
 /** A Download as a page draws it: the client's figures, with the stream's age when it has one. */
-export type DownloadShown = Omit<DownloadProgress, "part_ids" | "reported_at"> & { reported_at?: string };
+export type DownloadShown = Omit<DownloadProgress, "part_ids" | "reported_at"> & { reported_at?: string } & Partial<Pick<DownloadSummary, "checking">>;
 
 /** What `downloadWord` reads: a Download as `title_read`, `job_list` and `download_list` serve it. */
-export type DownloadWordOf = Pick<DownloadProgress, "state" | "stopping" | "stuck"> & Partial<Pick<DownloadSummary, "moving">>;
+export type DownloadWordOf = Pick<DownloadProgress, "state" | "stopping" | "stuck"> & Partial<Pick<DownloadSummary, "moving" | "checking">>;
 
 /** Complete, on its way into the Library. Only `download_list` lists others that are complete, so only it serves `moving`. */
 export const isMoving = (d: Pick<DownloadWordOf, "state" | "moving">): boolean => d.state === "completed" && d.moving !== false;
 
 /**
- * A Download's one state, the same on every page: Stopping, Queued, Not started, Stalled, Moving…, then its state, in the
+ * A Download's one state, the same on every page: Stopping, Checking, Queued, Not started, Stalled, Moving…, then its state, in the
  * Want's order (vocabulary.md, Download words). The client's own word (`message`) is never one.
  */
 export function downloadState(d: DownloadWordOf): State {
   if (d.stopping) return "stopping";
+  if (d.checking) return "checking";
   if (d.state === "queued") return "queued";
   if (d.stuck) return d.stuck.kind;
   return isMoving(d) ? "processing" : d.state;
@@ -2444,6 +2445,7 @@ const STEP_WORDS: Record<string, string> = {
   naming: "Named",
   guard: "Kept a file safe",
   placer: "Placed",
+  "cross-seed": "Cross-seed",
   "needs help": "Needs help",
   cancel: "Stopped",
   "step aside": TAKEN_OVER_LABEL,

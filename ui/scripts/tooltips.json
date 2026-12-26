@@ -186,6 +186,8 @@
   "tracker: *": "The keys or passwords this site needs.",
   "tracker: adapter": "The Adapter that talks to this site.",
   "tracker: check_new_releases": "Check this site's newest Releases regularly.",
+  "tracker: cross_seeding": "Seed downloads from your other Trackers here too.",
+  "tracker: cross_seeding.enabled": "Downloads from your other Trackers also seed here.",
   "tracker: enabled": "Use this site.",
   "tracker: film_points": "Points added to the score of its Releases of films.",
   "tracker: hit_and_run_threshold": "At `10%` done, stopping a download counts as a hit and run.",

@@ -203,10 +203,14 @@ impl Engine {
                 }
             }
         }
-        let unseen = polled
+        let unseen: Vec<Release> = polled
             .iter_mut()
             .flat_map(|feed| std::mem::take(&mut feed.unseen))
             .collect();
+        // Like `matched`, before they are marked seen.
+        if let Err(error) = self.cross_seeds_in(&unseen, now).await {
+            tracing::error!(%error, "finding cross-seeds in the Feeds' Releases");
+        }
         // Marked seen only once judged, so a failed judgment leaves them for the next poll.
         let matched = match self.judge(unseen, now, Rejects::Keep).await {
             Ok(matched) => matched,

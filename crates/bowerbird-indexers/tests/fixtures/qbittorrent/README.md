@@ -32,6 +32,13 @@ Seen on 5.3.1 and read by the client as-is:
 
 Not reached: a negative `eta` and a `ratio` of -1 need a peer to take a share past its limit; `Ok.`, `Fails.` and the `paused*` states are 5.0 and 5.1 only; a 409 for a torrent qBittorrent does not then list was only ever the hybrid torrent above.
 
+Seen on 5.3.2, 5.0.4 and 4.6.7 (Web API 2.16, 2.11 and 2.9), for a torrent added over files another one seeds:
+
+- Added with `stopped` or `paused`, then `torrents/recheck`: a full match ends at `progress` 1 and seeds once started. No file is renamed or written, also with an incomplete folder on.
+- Short of a piece it ends below 1 and stays stopped. No byte is written, but with `.!qB` on the file is renamed to `<name>.!qB`, under the other torrent too, and a remove does not name it back. So Bowerbird reads the files against the torrent before the add.
+- After a recheck 5.x says `checkingResumeData` at once. 4.6.7 still says `pausedDL` for over a second.
+- `torrents/start` is 404 on 4.6.7, which has `torrents/resume`. `useDownloadPath` is there since 4.4.0 (Web API 2.8.4).
+
 `tests/qbittorrent_live.rs` runs the client against such a qBittorrent. It is ignored by default; with a qBittorrent whose Web UI port is the published one and whose DHT, PeX and LSD are off:
 
 ```

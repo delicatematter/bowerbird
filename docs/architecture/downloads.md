@@ -211,3 +211,29 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 **Over:** two queries, one per caller.
 **Because:** the two ask different things. Removal asks whether a copy in the client is still needed. Placed-as asks which Title the files went to. A torrent client answers a later add of the same torrent with the same id, so that must outlive the copy. A seeding-out entry placed nothing. One query keeps the set of holds in one place.
 **Revisit if:** a third rule needs a hold the query leaves out.
+
+## Cross-seeding
+
+### Bowerbird reads the files before the client sees the torrent
+**Chose:** a Release of another Tracker with the same name is looked at once the Job's files are placed (`cross_seed.rs`). Its torrent file must list the same names and sizes, and every piece must be in the files, which Bowerbird reads itself. Only then does the client get it: stopped, checked by the client, and started at 100%.
+**Over:** the client's check alone.
+**Because:** some clients rename a file that a check finds short of a piece, `film.mkv` to `film.mkv.part`. The first torrent then has no file. Seen in both clients: their fixture READMEs say when. A library file is mostly a hard link to the same bytes, so a client that downloaded into it would damage the library. The cost is that the files are read twice.
+**Revisit if:** each client can check without a rename.
+
+### Releases come from what was already found
+**Chose:** the candidates are the kept answers of the Title's last search, the Job's Alternatives and what Feeds bring while the Download runs or seeds. They are stored on the Job for 12 hours, as long as a kept link is trusted.
+**Over:** a search of each Tracker once a Download completes.
+**Because:** the search that found the Release asked every Tracker. A second one would double the calls for the same answer.
+**Revisit if:** many Releases reach the second Tracker after those 12 hours and miss the Feed.
+
+### The extra Download is one its Job seeds out
+**Chose:** a `seeding_out` entry marked `cross_seed`. While `checking`, no rule removes it.
+**Over:** a Job of its own.
+**Because:** its Tracker's rule, the Downloads page and the holds already read `seeding_out`. It places nothing, so there is no Job to run.
+**Revisit if:** one is ever added for a file with no Job.
+
+### Files go with the last Download that has them
+**Chose:** before a removal deletes files, the client's list is read (`Engine::shared_files`). Another Download of the category of the same size, or of unknown size, is asked for its files. One path in both keeps them all.
+**Over:** reading it from the stored Jobs.
+**Because:** only the client knows where its files are now, and a wrong delete cannot be undone.
+**Revisit if:** a client is slow to list files.

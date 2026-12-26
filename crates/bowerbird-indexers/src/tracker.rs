@@ -64,6 +64,9 @@ pub struct Tracker {
     /// If empty, Unmanaged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seeding: Option<SeedingRule>,
+    /// Seed downloads from your other Trackers here too.
+    #[serde(default, skip_serializing_if = "CrossSeeding::is_default")]
+    pub cross_seeding: CrossSeeding,
     /// At `10%` done, stopping a download counts as a hit and run.
     ///
     /// A share of the whole torrent. From there on Bowerbird never cancels it for a better
@@ -104,8 +107,25 @@ pub struct Tracker {
     pub access: BTreeMap<String, SecretName>,
 }
 
+/// A Tracker's `cross_seeding`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CrossSeeding {
+    /// Downloads from your other Trackers also seed here.
+    ///
+    /// Once a download is placed, a Release of this Tracker with the very same files is added to
+    /// the download client over them. Nothing is downloaded again.
+    pub enabled: bool,
+}
+
+impl CrossSeeding {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The keys no Adapter may name a variable.
-pub(crate) const OWN_KEYS: [&str; 15] = [
+pub(crate) const OWN_KEYS: [&str; 16] = [
     "enabled",
     "url",
     "proxy",
@@ -114,6 +134,7 @@ pub(crate) const OWN_KEYS: [&str; 15] = [
     "variables",
     "rate_limit",
     "seeding",
+    "cross_seeding",
     "hit_and_run_threshold",
     "check_new_releases",
     "pages_per_search",

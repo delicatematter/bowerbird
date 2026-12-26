@@ -102,7 +102,8 @@ use bowerbird_core::store::{Store, Tables};
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{
-    DownloadClientNow, Engine, HitAndRunThreshold, Indexers, MustFinish, Plugins, SeedingRules,
+    CrossSeeding, DownloadClientNow, Engine, HitAndRunThreshold, Indexers, MustFinish, Plugins,
+    SeedingRules,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::ScriptHost;
@@ -380,6 +381,10 @@ fn app(
             tracker.seeding_rule()
         })
     });
+    let switches_of = Arc::clone(&built);
+    let cross_seeding: Arc<CrossSeeding> = Arc::new(move |id| {
+        (switches_of.get(id)).is_some_and(|tracker| tracker.cross_seeding.enabled)
+    });
     let shares_of = Arc::clone(&built);
     let hit_and_run_threshold: Arc<HitAndRunThreshold> = Arc::new(move |id| {
         let (at, tracker) = shares_of.hit_and_run_threshold(id)?;
@@ -439,6 +444,7 @@ fn app(
             profiles.clone(),
             download_client,
             seeding_rules,
+            cross_seeding,
             hit_and_run_threshold,
         ),
         library_config.clone(),
@@ -855,6 +861,7 @@ fn plugins(
     profiles: Profiles,
     download_client: Arc<DownloadClientNow>,
     seeding_rules: Arc<SeedingRules>,
+    cross_seeding: Arc<CrossSeeding>,
     hit_and_run_threshold: Arc<HitAndRunThreshold>,
 ) -> Plugins {
     Plugins {
@@ -866,6 +873,7 @@ fn plugins(
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(bowerbird_files::placer::FilePlacer),
         seeding_rules,
+        cross_seeding,
         hit_and_run_threshold,
     }
 }

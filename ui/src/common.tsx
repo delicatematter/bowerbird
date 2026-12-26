@@ -362,7 +362,7 @@ export function DownloadBar(props: { download: DownloadShown; stated?: boolean; 
   const age = reported ? reportAgeLabel(reported, now) : null;
   return (
     <div className="download">
-      {props.bar !== false && <Progress value={download.progress} queued={download.state === "queued"} />}
+      {props.bar !== false && <Progress value={download.progress} queued={download.state === "queued" && !props.download.checking} />}
       <span className="download-words">
         <Joined parts={lead} />
         <ClientWord download={download} />
@@ -387,7 +387,7 @@ export function DownloadBar(props: { download: DownloadShown; stated?: boolean; 
 /** What the client says of a Download, behind a question mark: never shown as its state. */
 export function ClientWord({ download }: { download: DownloadWordOf & Pick<DownloadProgress, "message"> }) {
   const client = useClientName();
-  if (download.stopping) return null;
+  if (download.stopping || download.checking) return null;
   return <Help text={clientSays(download, client) ?? undefined} about={downloadWord(download)} />;
 }
 

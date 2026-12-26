@@ -11,7 +11,7 @@ export type Tone = "trouble" | "off" | undefined;
 export type Said = { word: string; tone?: Tone };
 
 /** A name two of the server's lists share reads the same in both. */
-export type State = PartState | WantState | DownloadState | StuckKind | Stage | NotSearched | "seeding" | "stopping" | "unconfirmed";
+export type State = PartState | WantState | DownloadState | StuckKind | Stage | NotSearched | "seeding" | "checking" | "stopping" | "unconfirmed";
 
 /** In the order the server decides a Want's one state. */
 const WANT: Record<WantState, Said> = {
@@ -53,6 +53,8 @@ export const STATES: Record<State, Said> = {
   // A Download's own.
   completed: { word: "Downloaded" },
   seeding: { word: "Seeding" },
+  /** Added over files another Download brought, while the client checks them (BEHAVIORS.md 5.51). */
+  checking: { word: "Checking" },
   /** No Part wants it any more, until the worker removes it. */
   stopping: { word: "Stopping" },
   // A running Job's Stage.

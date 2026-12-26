@@ -93,7 +93,7 @@ The error lists every one, with its file or variable and the known key it resemb
 **Chose:** a key sits under the section the page shows it in, and pages show it whole.
 
 - A setting is under its section in `settings.yaml`.
-- A Tracker's key is plain under `tracker.` (`tracker.url`, `tracker.search_for`). Only `rate_limit` and `seeding` are groups. The page's headings are not in the keys.
+- A Tracker's key is plain under `tracker.` (`tracker.url`, `tracker.search_for`). Only `rate_limit`, `seeding` and `cross_seeding` are groups. The page's headings are not in the keys.
 - A Tracker's sign-in values are plain keys too (`api_key`, `username`), named by its Adapter's `access`. An Adapter may not name one a Tracker already has. `config_schema` serves them as one Field, `*`. A switch, a list or a group there is an unknown key.
 - The Library, a Profile, an Adapter, a Jellyfin server and a Plex server are each edited as one form. Their keys are bare; whether they get a prefix is open.
 

@@ -24,6 +24,7 @@ pub struct Plugins {
     pub container_reader: Arc<dyn ContainerReader>,
     pub placer: Arc<dyn Placer>,
     pub seeding_rules: Arc<SeedingRules>,
+    pub cross_seeding: Arc<CrossSeeding>,
     pub hit_and_run_threshold: Arc<HitAndRunThreshold>,
 }
 
@@ -43,6 +44,10 @@ pub type HitAndRunThreshold = dyn Fn(&IndexerId) -> Option<MustFinish> + Send + 
 /// The seeding rule a Tracker in Config states now, Unmanaged for an id it lacks. Asked at
 /// every round, so a saved rule applies to its downloads from the next one.
 pub type SeedingRules = dyn Fn(&IndexerId) -> SeedingRule + Send + Sync;
+
+/// Whether a Tracker in Config has `cross_seeding.enabled`, false for an id it lacks. Asked at
+/// every round, as [`SeedingRules`] is.
+pub type CrossSeeding = dyn Fn(&IndexerId) -> bool + Send + Sync;
 
 /// The download client the settings name now, `None` when there is none. Asked at each use,
 /// so a saved change reaches the next call; a call in flight finishes on the client it got.

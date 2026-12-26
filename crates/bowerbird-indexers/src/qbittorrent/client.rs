@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadClientKind,
-    DownloadFiles, FetchedLink, RemoveFiles,
+    DownloadFiles, FetchedLink, RemoveFiles, TorrentFile,
 };
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{ErrorKind, OperationError, Release};
@@ -379,10 +379,9 @@ impl Qbittorrent {
                 .ok_or_else(|| {
                     OperationError::new(ErrorKind::InvalidInput, "the magnet has no info hash")
                 })?,
-            FetchedLink::Torrent(torrent) => client_download_id::from_torrent(&torrent.0)
-                .ok_or_else(|| {
-                    OperationError::new(ErrorKind::InvalidInput, "the link is not a torrent file")
-                })?,
+            FetchedLink::Torrent(torrent) => {
+                client_download_id::from_torrent(&torrent.0).ok_or_else(not_a_torrent)?
+            }
         };
         let response = self
             .send_unchecked(|c| {
@@ -407,20 +406,8 @@ impl Qbittorrent {
         match self.info(&id).await? {
             // A file it cannot read is a 415, so this is qBittorrent itself (still
             // starting, say): the Release waits rather than being refused.
-            None => Err(OperationError::new(
-                ErrorKind::Unavailable,
-                "qBittorrent did not add the torrent",
-            )
-            .client_state(ClientState::Error)),
-            Some(torrent) if torrent.category != self.settings.category => {
-                Err(OperationError::new(
-                    ErrorKind::Conflict,
-                    format!(
-                        "qBittorrent already has the torrent outside the {} category",
-                        self.settings.category
-                    ),
-                ))
-            }
+            None => Err(did_not_add()),
+            Some(torrent) if torrent.category != self.settings.category => Err(self.anothers()),
             Some(_) => Ok(id),
         }
     }
@@ -439,6 +426,88 @@ impl Qbittorrent {
         }
         tracing::warn!(%id, "added, not listed after 2.5 s");
         Ok(())
+    }
+
+    /// With a download path qBittorrent moves what a check finds incomplete there, so the add
+    /// turns it off, which needs Web API 2.8.4. Before 5.0 `stopped` was `paused`; each version
+    /// leaves out the other's.
+    async fn add_to_check(
+        &self,
+        torrent: &TorrentFile,
+        folder: &Path,
+    ) -> Result<ClientDownloadId, OperationError> {
+        let folder = self.paths().theirs(folder)?;
+        let id = client_download_id::from_torrent(&torrent.0).ok_or_else(not_a_torrent)?;
+        let version = self
+            .send(|c| c.request(Method::GET, "app/webapiVersion"))
+            .await?;
+        let version = read_body(version, MAX_BODY_BYTES).await?;
+        if !keeps_files_in_place(&String::from_utf8_lossy(&version)) {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "This qBittorrent cannot seed files already on disk: it needs version 4.4 or later",
+            ));
+        }
+        match self.info(&id).await? {
+            Some(held) if held.category != self.settings.category => {
+                return Err(self.anothers());
+            }
+            Some(_) => {}
+            None => {
+                let upload = FetchedLink::Torrent(torrent.clone());
+                self.send(|c| {
+                    let form = (c.add_form(&id, &upload, &folder))
+                        .text("stopped", "true")
+                        .text("paused", "true")
+                        .text("useDownloadPath", "false")
+                        .text("contentLayout", "Original");
+                    c.request(Method::POST, "torrents/add").multipart(form)
+                })
+                .await?;
+                self.until_listed(&id).await?;
+                if self.info(&id).await?.is_none() {
+                    return Err(did_not_add());
+                }
+            }
+        }
+        self.send(|c| {
+            c.request(Method::POST, "torrents/recheck")
+                .form(&[("hashes", id.as_str())])
+        })
+        .await?;
+        Ok(id)
+    }
+
+    /// `torrents/start` was `torrents/resume` before 5.0. Both answer 200 for a hash it does not
+    /// have.
+    async fn begin(&self, id: &ClientDownloadId) -> Result<(), OperationError> {
+        if self.info(id).await?.is_none() {
+            return Err(OperationError::new(
+                ErrorKind::NotFound,
+                format!("qBittorrent has no torrent {id}"),
+            ));
+        }
+        let post = |endpoint: &'static str| {
+            self.send_unchecked(move |c| {
+                c.request(Method::POST, endpoint)
+                    .form(&[("hashes", id.as_str())])
+            })
+        };
+        let mut response = post("torrents/start").await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            response = post("torrents/resume").await?;
+        }
+        self.check(response).map(|_| ())
+    }
+
+    fn anothers(&self) -> OperationError {
+        OperationError::new(
+            ErrorKind::Conflict,
+            format!(
+                "qBittorrent already has the torrent outside the {} category",
+                self.settings.category
+            ),
+        )
     }
 
     /// `folder`, as qBittorrent sees it.
@@ -540,6 +609,25 @@ fn gone(id: &ClientDownloadId) -> OperationError {
     )
 }
 
+fn did_not_add() -> OperationError {
+    OperationError::new(
+        ErrorKind::Unavailable,
+        "qBittorrent did not add the torrent",
+    )
+    .client_state(ClientState::Error)
+}
+
+fn not_a_torrent() -> OperationError {
+    OperationError::new(ErrorKind::InvalidInput, "the link is not a torrent file")
+}
+
+/// Whether `useDownloadPath` can turn the download path off: since Web API 2.8.4.
+fn keeps_files_in_place(web_api: &str) -> bool {
+    let mut parts = web_api.trim().split('.').map(|part| part.parse().ok());
+    let mut part = || parts.next().flatten().unwrap_or(0);
+    (part(), part(), part()) >= (2, 8, 4)
+}
+
 /// Why a login gave no cookie.
 enum LoginRefusal {
     Credentials,
@@ -610,6 +698,19 @@ impl DownloadClient for Qbittorrent {
         folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         self.add_fetched(fetched, folder).boxed()
+    }
+
+    fn add_over_files<'a>(
+        &'a self,
+        _: &'a Release,
+        torrent: &'a TorrentFile,
+        folder: &'a Path,
+    ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
+        self.add_to_check(torrent, folder).boxed()
+    }
+
+    fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.begin(id).boxed()
     }
 
     fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {

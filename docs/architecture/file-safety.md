@@ -116,7 +116,13 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Starts from:** a cancel, a refused Release (a stalled or failed Download too), or a placed one that its Tracker's `seeding` removes.
 - **Can touch:** the Download's files, wherever the client saved them.
 - **Held by:** Fetch claims only Downloads in Bowerbird's category. It asks for `Delete` only when `guard::keep_files` passes, else for `Keep`, and the step says why. Then it asks the client if another torrent, in any category, uses one of the files (`DownloadClient::shares_files`): a yes means `Keep`, and so does a failed call. The client's file names may not hold `..` or be absolute. Process places nothing from a Download inside a Media path.
-- **Tests:** `a_download_inside_the_library_out_of_sight_or_shared_keeps_its_files`; `another_torrent_over_the_same_file_is_found` in `qbittorrent_flow.rs` and `transmission_flow.rs`; unit tests of `guard` and `qbittorrent`
+- **Tests:** `a_download_inside_the_library_out_of_sight_or_shared_keeps_its_files`; `cross_seeds.rs`: `files_stay_until_the_last_download_that_seeds_them_is_removed`; `another_torrent_over_the_same_file_is_found` in `qbittorrent_flow.rs` and `transmission_flow.rs`; unit tests of `guard` and `qbittorrent`
+
+**The download client gets a torrent over files already there:** `Engine::cross_seed` → `DownloadClient::add_over_files`, `DownloadClient::start`
+- **Starts from:** a placed Download whose Release another Tracker has, with that Tracker's `cross_seeding.enabled` on.
+- **Can touch:** the Download's files, if the client wrote to them. A library file can be a hard link to one.
+- **Held by:** the torrent must list the same names and sizes, and its every piece is read from the files first. The client gets it stopped and is told to start only once its own check says 100%. Short of that it is removed with `Keep`.
+- **Tests:** `cross_seeds.rs`: `a_release_with_other_files_is_never_added`, `a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept`; `qbittorrent_live.rs`, `transmission_live.rs`
 
 **Remove a Job's Unpack folder:** `remove_unpack_folder`, `Engine::remove_unpack_folders` → `confined::remove_dir_all`
 - **Starts from:** before a Processor runs (what a cut-short run left), the end of Process and Place, and the Job worker's start.

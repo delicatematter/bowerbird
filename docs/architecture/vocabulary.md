@@ -278,6 +278,7 @@ A Release a Job gave up on reads Refused on every page, never "given up" or "fai
 | Download | Word |
 |---|---|
 | `stopping` | Stopping |
+| `checking` | Checking |
 | `queued` | Queued |
 | `stuck`, `not_started` | Not started |
 | `stuck`, `stalled` | Stalled |
@@ -352,6 +353,7 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Profile check | `ProfileCheck`, `job::ask_profile_check`, `job::profile_checked`, `Engine::ruled_out_by_edit`, `SaveNote::ruled_out` | `job.profile_check`, `ruled_out` (`settings_save`'s written Profile) | Whether a running Download is to be judged again under its Title's Profile (`asked`). Older Jobs say `out` for one already ruled out, which reads the same. Only a change that starts its searches asks. |
 | Found missing | `PartRecord::found_missing_at`, `want::found_missing` | `part.found_missing_at` | When an Import or a scan found the Part missing. Pacing reads it as searched then. |
 | Seeding out | `SeedingOut`, `job::Seeding` (`job::Hold::SeedingOut`) | `job.seeding_out`, `title_list_refusals.seeding` | A complete Download that was refused, canceled or left by a failed Job, with nothing placed from it. It stays in the client as long as its Tracker's Seeding rule says. |
+| Cross-seed | `CrossSeed`, `CrossSeedCandidate`, `SeedingOut::cross_seed`, `Plugins::cross_seeding` | `tracker.cross_seeding.enabled`, `job.cross_seeds`, `checking` (`download_list`), step `cross-seed` | A Download added over the files of another, from a second Tracker that has the same Release. Nothing is downloaded. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
 | Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `title_list_refusals`, `title_clear_refusals`, `refusal_cleared`, `keep`, `refusals` (`WantDetail`: one per Release name, of its missing Parts), `forgotten` (`JobRefusal`: no Refusal of its Job names the Release now) | A Release refused for a Part, with the reason. Decide never takes it for that Part again. Not a Rule's reject. |
 | Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `not_started`, `stalled`, `vanished`, `short`, `processor`, `verify`, `sample`, `below_claim`, `no_video`, `wrong_video`, `wrong_language`, `other_length`, `no_audio`, `unchecked`, `wrong_torrent`, `other_title`, `canceled`, `unsure`. Older Refusals say `ruled_out` for one a Profile change replaced, and say `verify` where newer ones say `sample` or `below_claim`. |

@@ -2,7 +2,10 @@
 //! dictionary.
 
 use std::collections::HashSet;
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
@@ -120,6 +123,64 @@ fn tree_files(
     }
     Some(())
 }
+
+/// A v1 torrent's pieces: one SHA-1 for each run of `piece_bytes` over its files, end to end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TorrentPieces {
+    piece_bytes: u64,
+    hashes: Vec<[u8; 20]>,
+}
+
+impl TorrentPieces {
+    /// `None` for a v2-only torrent, or one that does not read.
+    pub fn of(torrent: &[u8]) -> Option<Self> {
+        let info = info(torrent)?;
+        let piece_bytes = int(dict_value(info, b"piece length")?)?;
+        let (pieces, _) = string(dict_value(info, b"pieces")?, 0)?;
+        let (hashes, rest) = pieces.as_chunks::<20>();
+        (piece_bytes > 0 && rest.is_empty()).then(|| Self {
+            piece_bytes,
+            hashes: hashes.to_vec(),
+        })
+    }
+
+    /// Whether `files`, in the torrent's order, hold every piece. Reads each to its end; false
+    /// once `stop` is set.
+    pub fn held_by(&self, files: &[DownloadFile], stop: &AtomicBool) -> io::Result<bool> {
+        let mut hashes = self.hashes.iter();
+        let mut piece = Sha1::new();
+        let mut left = self.piece_bytes;
+        let mut buffer = vec![0; READ_BYTES];
+        for file in files {
+            let mut open = File::open(&file.path)?;
+            if open.metadata()?.len() != file.bytes {
+                return Ok(false);
+            }
+            loop {
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(false);
+                }
+                let most = usize::try_from(left).map_or(READ_BYTES, |left| left.min(READ_BYTES));
+                let read = open.read(&mut buffer[..most])?;
+                if read == 0 {
+                    break;
+                }
+                piece.update(&buffer[..read]);
+                left -= read as u64;
+                if left == 0 {
+                    if hashes.next() != Some(&piece.finalize_reset().into()) {
+                        return Ok(false);
+                    }
+                    left = self.piece_bytes;
+                }
+            }
+        }
+        let whole = left == self.piece_bytes || hashes.next() == Some(&piece.finalize().into());
+        Ok(whole && hashes.next().is_none())
+    }
+}
+
+const READ_BYTES: usize = 1 << 20;
 
 /// Every path repeats the torrent's name, so a long name times many files is far more than
 /// the torrent file itself. A pack of 20,000 files at 200 bytes each needs a quarter of it.
@@ -323,6 +384,106 @@ mod tests {
         assert_eq!(torrent_files(b"d4:infod4:name1:ae"), None);
         let deep = format!("d4:infod4:name1:a9:file tree{}", "d1:a".repeat(100));
         assert_eq!(torrent_files(deep.as_bytes()), None);
+    }
+
+    /// Two files over three pieces, the second piece across both.
+    #[test]
+    fn only_the_very_same_bytes_hold_a_torrents_pieces() {
+        let folder = tempfile::tempdir().unwrap();
+        let (film, extra) = (b"0123456789".to_vec(), b"abcde".to_vec());
+        let mut pieces = Vec::new();
+        for piece in [film.as_slice(), &extra].concat().chunks(6) {
+            pieces.extend_from_slice(&Sha1::digest(piece));
+        }
+        let torrent_of = |piece_bytes: &str, pieces: &[u8]| {
+            let mut info = format!("d12:piece lengthi{piece_bytes}e6:pieces{}:", pieces.len());
+            info.insert_str(1, "4:name4:Pack");
+            let mut info = info.into_bytes();
+            info.extend_from_slice(pieces);
+            info.push(b'e');
+            torrent(&info)
+        };
+        let pieces_of = |bytes: &[u8]| TorrentPieces::of(&torrent_of("6", bytes)).unwrap();
+        let held = |film: &[u8], extra: &[u8], named: (u64, u64), pieces: &TorrentPieces| {
+            let write = |name: &str, data: &[u8], bytes| {
+                let path = folder.path().join(name);
+                std::fs::write(&path, data).unwrap();
+                DownloadFile { path, bytes }
+            };
+            let files = [write("film", film, named.0), write("extra", extra, named.1)];
+            pieces.held_by(&files, &AtomicBool::new(false)).unwrap()
+        };
+        let all = pieces_of(&pieces);
+        let short = pieces_of(&pieces[..40]);
+        let long = pieces_of(&[pieces.as_slice(), &[0; 20]].concat());
+        for (case, film, extra, named, pieces, whole) in [
+            (
+                "the same",
+                &b"0123456789"[..],
+                &b"abcde"[..],
+                (10, 5),
+                &all,
+                true,
+            ),
+            (
+                "a byte in the first",
+                b"x123456789",
+                b"abcde",
+                (10, 5),
+                &all,
+                false,
+            ),
+            (
+                "a byte across both",
+                b"0123456789",
+                b"xbcde",
+                (10, 5),
+                &all,
+                false,
+            ),
+            (
+                "the last byte",
+                b"0123456789",
+                b"abcdx",
+                (10, 5),
+                &all,
+                false,
+            ),
+            (
+                "a file cut short",
+                b"0123456789",
+                b"abcd",
+                (10, 5),
+                &all,
+                false,
+            ),
+            (
+                "more files than pieces",
+                b"0123456789",
+                b"abcde",
+                (10, 5),
+                &short,
+                false,
+            ),
+            (
+                "more pieces than files",
+                b"0123456789",
+                b"abcde",
+                (10, 5),
+                &long,
+                false,
+            ),
+        ] {
+            assert_eq!(held(film, extra, named, pieces), whole, "{case}");
+        }
+        let gone = [DownloadFile {
+            path: folder.path().join("gone"),
+            bytes: 15,
+        }];
+        assert!(all.held_by(&gone, &AtomicBool::new(false)).is_err());
+        for (piece_bytes, pieces) in [("0", &pieces[..]), ("6", &pieces[..30])] {
+            assert_eq!(TorrentPieces::of(&torrent_of(piece_bytes, pieces)), None);
+        }
     }
 
     /// Under 1 MB of torrent whose paths would come to 100 MB, in v1 and in v2.

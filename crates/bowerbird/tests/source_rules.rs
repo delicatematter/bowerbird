@@ -716,6 +716,11 @@ fn test_code_is_found() {
 /// and why.
 const MODE_ASKED: &[(&str, usize, &str)] = &[
     (
+        "crates/bowerbird-engine/src/cross_seed.rs",
+        1,
+        "no cross-seed is looked for or added in Shadow",
+    ),
+    (
         "crates/bowerbird-engine/src/engine.rs",
         5,
         "start probes no Media path; remove_title and keep_file refuse to delete files; follow_room starts no Job; \

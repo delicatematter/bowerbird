@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadClientKind,
-    DownloadFiles, FetchedLink, RemoveFiles,
+    DownloadFiles, FetchedLink, RemoveFiles, TorrentFile,
 };
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{ErrorKind, OperationError, Release};
@@ -282,10 +282,33 @@ impl Transmission {
         self.call("session-get", json!({"fields": fields})).await
     }
 
+    /// Paused, a torrent is only read. The add's own look compares sizes and one piece, so the
+    /// whole check is asked for.
+    async fn add_to_check(
+        &self,
+        torrent: &TorrentFile,
+        folder: &Path,
+    ) -> Result<ClientDownloadId, OperationError> {
+        let upload = FetchedLink::Torrent(torrent.clone());
+        let id = self.add_fetched(upload, folder, true).await?;
+        self.call::<Value>("torrent-verify", json!({"ids": [id.as_str()]}))
+            .await?;
+        Ok(id)
+    }
+
+    /// Transmission answers a start of a torrent it does not have as done.
+    async fn begin(&self, id: &ClientDownloadId) -> Result<(), OperationError> {
+        self.labeled(id.as_str()).await?.ok_or_else(|| gone(id))?;
+        self.call::<Value>("torrent-start", json!({"ids": [id.as_str()]}))
+            .await?;
+        Ok(())
+    }
+
     async fn add_fetched(
         &self,
         fetched: FetchedLink,
         folder: &Path,
+        paused: bool,
     ) -> Result<ClientDownloadId, OperationError> {
         let folder = self.paths().theirs(folder)?;
         let refused = |message| OperationError::new(ErrorKind::InvalidInput, message);
@@ -293,6 +316,10 @@ impl Transmission {
             "download-dir": folder.to_string_lossy(),
             "labels": [self.settings.category],
         });
+        // Left out otherwise: Transmission's own setting says whether it starts.
+        if paused {
+            arguments["paused"] = json!(true);
+        }
         // Transmission would read a `filename` that is no magnet as a URL or a file of its own.
         let unreadable = match &fetched {
             FetchedLink::Magnet(magnet) => {
@@ -487,7 +514,20 @@ impl DownloadClient for Transmission {
         fetched: FetchedLink,
         folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
-        self.add_fetched(fetched, folder).boxed()
+        self.add_fetched(fetched, folder, false).boxed()
+    }
+
+    fn add_over_files<'a>(
+        &'a self,
+        _: &'a Release,
+        torrent: &'a TorrentFile,
+        folder: &'a Path,
+    ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
+        self.add_to_check(torrent, folder).boxed()
+    }
+
+    fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.begin(id).boxed()
     }
 
     fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {

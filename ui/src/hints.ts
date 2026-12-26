@@ -102,6 +102,7 @@ export const HINTS: Record<string, string> = {
   "tracker.show_points": "Extra points for this site's show Releases.",
   "tracker.search_for": "Its Feed counts only for these too.",
   "tracker.seeding": "When to remove this site's finished downloads.",
+  "tracker.cross_seeding.enabled": "Seeds your downloads from other Trackers here too.",
   "tracker.seeding.enabled": "Lets Bowerbird remove this site's downloads once seeded.",
   "tracker.seeding.ratio": "Removes a download once its upload ratio reaches this.",
   "tracker.seeding.remove_when": "Remove when any condition is met, or only when all are.",

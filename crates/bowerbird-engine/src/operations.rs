@@ -31,6 +31,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::cross_seed::CrossSeed;
 use crate::engine::{
     Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, SeasonAsk, TitleFiles,
     judge_held, measured_over, stops_now,
@@ -188,13 +189,15 @@ pub struct DownloadSummary {
     pub seeding_since: Option<String>,
     /// While it seeds for its Job: its Tracker's rule, which removes it.
     pub seeding: Option<SeedingRule>,
-    /// While it seeds for its Job: the Tracker it came from, whose rule `seeding` is.
+    /// The Tracker it came from, whose rule `seeding` is.
     pub indexer_id: Option<IndexerId>,
     /// Every running Job holding it has no wanted Part left: they let go of it at the worker's
     /// next round.
     pub stopping: bool,
     /// Complete, and its running Job places it: nothing cancels it now.
     pub moving: bool,
+    /// A cross-seed whose files the client still checks: it seeds once every piece is there.
+    pub checking: bool,
     /// As its running Job's Parts last stored it.
     pub stuck: Option<Stuck>,
 }
@@ -438,6 +441,7 @@ fn held_by(
         indexer_id: Option<IndexerId>,
         /// Every running Job holding it stops.
         stopping: bool,
+        checking: bool,
         stuck: Option<Stuck>,
     }
     let mut holders: HashMap<ClientDownloadId, Holder> = HashMap::new();
@@ -458,7 +462,8 @@ fn held_by(
                 release_name: row.job.release_name,
                 seeding_since: None,
                 seeding: None,
-                indexer_id: None,
+                indexer_id: row.release.map(|release| release.indexer_id),
+                checking: false,
                 stopping: stored.as_ref().is_some_and(|progress| progress.stopping),
                 stuck: stored.and_then(|progress| progress.stuck),
             },
@@ -468,6 +473,7 @@ fn held_by(
         if seeding.removal_unanswered {
             continue;
         }
+        let checking = seeding.cross_seed == Some(CrossSeed::Checking);
         // A later Job holding the Download keeps when its seeding began.
         let earlier = (holders.get(&seeding.client_download_id)).and_then(|h| h.seeding_since);
         let since = earlier.map_or(seeding.since, |earlier| earlier.min(seeding.since));
@@ -477,8 +483,10 @@ fn held_by(
                 job_id: seeding.job_id,
                 title_id: seeding.title_id,
                 release_name: seeding.release_name,
-                seeding_since: Some(since),
-                seeding: Some((seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
+                seeding_since: (!checking).then_some(since),
+                seeding: (!checking)
+                    .then(|| (seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
+                checking,
                 indexer_id: seeding.indexer_id,
                 stopping: false,
                 stuck: None,
@@ -499,6 +507,7 @@ fn held_by(
                 indexer_id: None,
                 stopping: false,
                 moving: false,
+                checking: false,
                 stuck: None,
             });
             continue;
@@ -516,6 +525,7 @@ fn held_by(
             indexer_id: holder.indexer_id,
             stopping: holder.stopping,
             moving,
+            checking: holder.checking,
             stuck: holder.stuck,
             download,
         });
@@ -1865,8 +1875,8 @@ pub struct JobSummary {
     /// A canceled Job whose Parts another Job took (its `step aside` step). It reads Taken
     /// over, not Canceled.
     pub taken_over: Option<JobTakenOver>,
-    /// Its newest step result other than the bare `needs help` marker: what an ended Job
-    /// ended on, and why.
+    /// Its newest step result other than the bare `needs help` marker and those of
+    /// cross-seeds: what an ended Job ended on, and why.
     pub last_step: Option<StepResult>,
     /// The chosen Release's Tracker.
     pub indexer_id: Option<IndexerId>,
