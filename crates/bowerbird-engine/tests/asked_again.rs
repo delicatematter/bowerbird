@@ -243,8 +243,11 @@ async fn asking_for_another_season_reopens_a_done_want_and_a_canceled_one() {
     assert_eq!(widened["state"], "missing", "asked by name");
 
     let cancel = json!({"title_id": done["title"]["id"]});
-    let canceled = rig.call("title_cancel", cancel).await;
+    let canceled = rig.call("title_cancel", cancel.clone()).await;
     assert_eq!(canceled["state"], "canceled");
+    assert_eq!(canceled["change"], "canceled");
+    let repeated = rig.call("title_cancel", cancel).await;
+    assert_eq!(repeated["change"], Value::Null, "canceled already");
     assert_eq!(canceled["scope"], seasons(&[]), "canceled");
     assert_eq!(wants_listed(&rig, Value::Null).await, none, "canceled");
 

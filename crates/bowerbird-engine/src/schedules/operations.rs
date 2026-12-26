@@ -1,5 +1,7 @@
 use bowerbird_core::Span;
-use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, RegistryError};
+use bowerbird_core::{
+    CallContext, NoInput, Operation, OperationError, Registry, RegistryError, ToolClass,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +74,7 @@ impl Operation for ScheduleSet {
     const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it, without a \
         restart: turned on or retimed, it next runs one `when` from now. Fields left out stay as \
         they are. Given what it has, `change` is null and its next run stays.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = ScheduleSetInput;
     type Output = ScheduleSetOutput;
 

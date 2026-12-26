@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::SavedSettings;
-use bowerbird_core::{CallContext, ErrorKind, NoInput, Operation, OperationError};
+use bowerbird_core::{CallContext, ErrorKind, NoInput, Operation, OperationError, ToolClass};
 use bowerbird_secrets::{LastUse, SecretName, SecretUse};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -111,6 +111,8 @@ impl Operation for SecretRemove {
     const NAME: &'static str = "secret_remove";
     const DESCRIPTION: &'static str = "Delete a Secret. Refused while anything uses it; \
         secret_list says what.";
+    const CLASS: ToolClass = ToolClass::Settings;
+    const DESTRUCTIVE: bool = true;
     type Input = SecretRemoveInput;
     type Output = ();
 

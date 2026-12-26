@@ -9,7 +9,7 @@ use bowerbird_core::plugin::Unchecked;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     CallContext, Compression, Kind, LevelResolution, Operation, OperationError, PartState, Quality,
-    Resolution, Source, Title, text_enum,
+    Resolution, Source, Title, ToolClass, text_enum,
 };
 use bowerbird_library::media_file;
 use bowerbird_profiles::{CompiledProfile, Profiles, pre_release};
@@ -275,6 +275,7 @@ impl Operation for ShadowLeave {
     const NAME: &'static str = "shadow_leave";
     const DESCRIPTION: &'static str = "Before switching from Shadow to Active: queue, lock or skip \
         the upgrades shadow_plan lists. Then settings_save `server.mode` active.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = ShadowLeaveInput;
     type Output = ShadowLeaveOutput;
 

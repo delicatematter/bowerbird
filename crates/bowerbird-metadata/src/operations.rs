@@ -9,7 +9,7 @@ use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::tag_rule::{evaluate, shown};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
-    Registry, RegistryError, Scope, Tag, Title, Want, WantState,
+    Registry, RegistryError, Scope, Tag, Title, ToolClass, Want, WantState,
 };
 use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_library::media_file;
@@ -183,6 +183,7 @@ impl Operation for MetadataSearch {
         for a show the source knows only by it) to metadata_lookup and title_create. `known` is set \
         when it is a Title Bowerbird has, and its `held` when it is in the Library.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = MetadataSearchInput;
     type Output = MetadataSearchOutput;
 
@@ -431,6 +432,7 @@ impl Operation for MetadataLookup {
         it), the others title_create may be given, and the Tags the source suggests (`daily`, \
         `anime`). At least one id from metadata_search is needed, flat or in `ids`.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = MetadataLookupInput;
     type Output = MetadataLookupOutput;
 
@@ -596,6 +598,7 @@ impl Operation for TitleRefresh {
         else by the one result with its name and year; when several fit it is refused, and \
         title_update's match_ids picks one. It can join the Title that already is that entry: \
         the answer's title_id names it.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 

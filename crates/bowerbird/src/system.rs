@@ -9,7 +9,7 @@ use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Kind, Library, Mode, NoInput, Operation, OperationError,
-    Registry, RegistryError, ValidationError, Warning, WarningKind, build,
+    Registry, RegistryError, ToolClass, ValidationError, Warning, WarningKind, build,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_library::{LibraryConfig, onboarding};
@@ -149,6 +149,8 @@ impl Operation for InstallRotate {
     const NAME: &'static str = "install_rotate";
     const DESCRIPTION: &'static str = "Gives this install a new random install id, which a relay \
         counts as a new install.";
+    const CLASS: ToolClass = ToolClass::Settings;
+    const DESTRUCTIVE: bool = true;
     type Input = NoInput;
     type Output = InstallRotateOutput;
 

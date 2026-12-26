@@ -4067,22 +4067,19 @@ pub(crate) fn let_go(
     Ok(logged)
 }
 
-/// [`cancel`], refused while its Download is [`moving`].
+/// [`cancel`] in the caller's transaction, refused while its Download is [`moving`]. The caller
+/// publishes what it logged: nothing for one canceled already.
 pub fn cancel_unless_moving(
-    connection: &mut Connection,
-    bus: &EventBus,
+    transaction: &Connection,
     unplaceable_of: &UnplaceableOf,
     id: &WantId,
     by: &str,
-) -> Result<Want, StoreError> {
-    let transaction = connection.transaction()?;
-    let (want, logged) = cancel_in(&transaction, id, by)?;
+) -> Result<(Want, Vec<LoggedEvent>), StoreError> {
+    let (want, logged) = cancel_in(transaction, id, by)?;
     if !logged.is_empty() {
-        refuse_to_stop_moving(&transaction, unplaceable_of, &want.title.id)?;
+        refuse_to_stop_moving(transaction, unplaceable_of, &want.title.id)?;
     }
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok(want)
+    Ok((want, logged))
 }
 
 /// Withdraws a Want: it stays, reading Canceled, nothing more is searched or fetched for

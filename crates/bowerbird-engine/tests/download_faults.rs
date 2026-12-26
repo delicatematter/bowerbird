@@ -1599,6 +1599,45 @@ async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_kno
     }
 }
 
+/// The plan of a Profile change names the running Download it rules out, which the save then
+/// replaces, and one another change of the same save stops only once.
+#[tokio::test]
+async fn a_profile_changes_plan_names_the_running_download_it_rules_out() {
+    for of in BOTH {
+        let offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
+        offered.downloading_first().await;
+        let input = |profile_id: &str, more: Value| {
+            let mut input = json!({ "title_id": offered.title_id, "profile_id": profile_id });
+            (input.as_object_mut().unwrap()).extend(more.as_object().unwrap().clone());
+            input
+        };
+        let names = |plan: &Value, field: &str| -> Vec<String> {
+            (plan[field].as_array().unwrap().iter())
+                .map(|one| one["release_name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        for (profile_id, ruled_out) in [("low", vec![first]), ("high", vec![]), ("up", vec![])] {
+            let plan = input(profile_id, json!({ "plan": true }));
+            let plan = offered.call("title_update", plan).await;
+            assert_eq!(names(&plan, "ruled_out"), ruled_out, "{of:?}, {profile_id}");
+            assert_eq!(names(&plan, "canceled"), [""; 0], "{of:?}, {profile_id}");
+        }
+        let picks = input("low", json!({ "plan": true, "release_names": [second] }));
+        let plan = offered.call("title_update", picks).await;
+        assert_eq!(names(&plan, "canceled"), [first], "{of:?}: a pick stops it");
+        assert_eq!(names(&plan, "ruled_out"), [""; 0], "{of:?}: named once");
+        offered.round().await;
+        assert_eq!(offered.client.removed(), [], "{of:?}: only plans");
+
+        let saved = offered.call("title_update", input("low", json!({}))).await;
+        assert_eq!(names(&saved, "ruled_out"), [first], "{of:?}: saved");
+        offered.round().await;
+        assert_eq!(offered.client.removed(), [id(1)], "{of:?}: as planned");
+        assert_eq!(offered.taken(), [first, second], "{of:?}: as planned");
+    }
+}
+
 /// With nothing else that fits, the ruled-out Download keeps running and its Title is flagged:
 /// the change searches once, and then a Feed's Release that fits takes its place. A restart
 /// keeps the flag.

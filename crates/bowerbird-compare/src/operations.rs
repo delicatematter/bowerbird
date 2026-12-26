@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use crate::import::{Arr, ImportSource};
 use bowerbird_core::Reached;
-use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, RegistryError};
+use bowerbird_core::{
+    CallContext, NoInput, Operation, OperationError, Registry, RegistryError, ToolClass,
+};
 use bowerbird_engine::{EngineSettings, MatchingSettings};
 use bowerbird_http::HttpClient;
 use bowerbird_profiles::{DecideOf, Profiles, ReleaseExplain};
@@ -71,6 +73,7 @@ impl Operation for CompareTest {
     const NAME: &'static str = "compare_test";
     const DESCRIPTION: &'static str = "Tests each stored Sonarr and Radarr (settings `compare`): `ready`, `down`, `refused`, `wrong_app`, or null.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = NoInput;
     type Output = CompareTestOutput;
 

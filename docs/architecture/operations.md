@@ -80,7 +80,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 
 - It has no output schemas, and neither has `GET /api/v1/operations`. `GET /api/v1/operations/<name>` serves one operation whole, and the MCP server's instructions say so.
 - Every schema drops `$schema`, numeric `format` widths and `"default": null`.
-- The list's input schemas also drop `"additionalProperties": false` and a default object of nulls only. A call with an unknown key is still refused by name.
+- The list's input schemas also drop `"additionalProperties": false` a default object of nulls only, an empty default (`false`, `[]`, `{}`) and a minimum of 0. A call with an unknown key is still refused by name, and one below 0 too.
 - In them, an embedded Config item is a pointer to `config_schema`, and a definition used once is written where it is used.
 - An optional `anyOf: [T, null]` is written as `T`, since serde reads null as absent.
 - A field's own description stands in for its type's, unless the type is such a pointer.
@@ -101,12 +101,30 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 
 - A description says what the tool does, what tells it from its neighbors, and what it refuses.
 - An answer's fields are described in the output schema, and an input's on the field.
-- What many tools share (the shape of an id, paging) is said once, in the server's instructions.
+- What many tools share (the shape of an id, paging) is said once, in the server's instructions, which also carry the core of [the guide](../agents.md).
 - A text never repeats its field's name, type or bounds.
 
 **Over:** a bigger budget for each new operation; descriptions that go through the answer field by field.
 **Because:** an agent picks a tool from the list alone, but reads an answer's fields only once it calls.
 **Revisit if:** an agent picks the wrong tool because a moved sentence no longer tells two apart: put that sentence back.
+
+### Each tool has a class
+**Chose:** every operation has a `ToolClass`: Read, Live read, Settings, Download, Files or Person. The MCP hints follow from it.
+
+- A write that names no class is Files, the most dangerous.
+- `destructiveHint` is true for Download and Files, and for the few others that delete for good, such as `secret_remove`.
+- `openWorldHint` is true where the call, or what it starts, reaches another service.
+- [The guide for agents](../agents.md) lists every tool under its class. A test compares its table with the registry.
+
+**Over:** `readOnlyHint` alone; the class in each description.
+**Because:** without `destructiveHint` a client must take every write as destructive, so `warning_dismiss` reads as dangerous as `title_delete`. A description has no room for it.
+**Revisit if:** the MCP specification gains a hint that says a call costs quota or starts work.
+
+### An agent starts no change of many files
+**Chose:** `task_add` and `settings_save` refuse an agent's `search: true`, and `library_search` refuses its `apply`. An agent may start the Library search, which downloads nothing.
+**Over:** the guide's word alone.
+**Because:** one call can replace terabytes, so a person accepts it.
+**Revisit if:** a Token can carry a person's leave for one such call.
 
 ## Names
 
@@ -162,7 +180,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Revisit if:** a repeat must redo something, such as retrying a match: give that its own operation.
 
 ### A search that would search nothing says why
-**Chose:** `title_search` on a Title it cannot search starts nothing and answers `not_searched`, the reason word (`no_tracker`, `not_loaded`, `read_only`, `no_place`). It does so for a plan too. Each Want as served carries the same word from the same rule (`NotSearched::of`), and the pages read it.
+**Chose:** `title_search` on a Title it cannot search starts nothing and answers `not_searched`, the reason word (`no_tracker`, `not_matched`, `read_only`, `not_loaded`, `no_place`, `canceled`, `quota_spent`, `rate_limited`). It does so for a plan too. Each Want as served carries the same word from the same rule (`NotSearched::of`), and the pages read it.
 **Over:** a 409; a Job started only to fail; a page that works it out from `tracker_list` or the Media path's state.
 **Because:** an agent that asked why nothing downloads had to piece it together from four other operations. A search that cannot run is a state with a name, not a failure.
 **Revisit if:** an answer must say which Parts it would search once the reason clears.

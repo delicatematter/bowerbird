@@ -25,8 +25,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    ClearedFiles, Engine, JudgedTitle, asks_held, clear_files, delete_cleared, holds_nothing_asked,
-    judge_titles, search_asked_now, search_now, search_unlocked, stops_now,
+    ClearedFiles, Engine, JudgedTitle, asks_held, clear_files, delete_cleared, downloading_under,
+    holds_nothing_asked, judge_titles, search_asked_now, search_now, search_unlocked, stops_now,
 };
 use crate::job::{self, Job};
 use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
@@ -252,6 +252,9 @@ pub struct TitleUpdateOutput {
     /// Files of `seasons_deleted` that stay, each with why.
     pub kept: Vec<String>,
     pub canceled: Vec<CanceledDownload>,
+    /// Running Downloads the new Profile rules out. Each goes on until another Release that
+    /// fits is found, then leaves the client with its data.
+    pub ruled_out: Vec<CanceledDownload>,
     /// The Releases taken.
     pub release_names: Vec<String>,
     /// Whether new episodes are wanted once saved; null when that stays.
@@ -349,6 +352,8 @@ impl Engine {
         planned
             .canceled
             .extend(self.stopped_by_picks(&input).await?);
+        let canceled = &planned.canceled;
+        (planned.ruled_out).retain(|one| canceled.iter().all(|other| other.job_id != one.job_id));
         if input.plan {
             return Ok(planned);
         }
@@ -549,11 +554,12 @@ impl Engine {
         let profiles = self.inner.plugins.profiles.clone();
         let (asked, saving) = (input.clone(), writing.clone());
         let hit_and_runs = self.hit_and_runs();
-        let mut planned = (self.inner.store)
+        let (mut planned, downloading) = (self.inner.store)
             .call(move |c| {
                 // Dropping the transaction rolls it back.
                 let transaction = c.transaction()?;
                 let running = running_of(&transaction, &asked.title_id)?;
+                let before = want::title(&transaction, &asked.title_id)?.profile_id;
                 let followed = follows(&transaction, &asked.title_id)?;
                 let (title_id, mut written) = write(&transaction, &asked, &saving)?;
                 let changes = if asked.profile_id.is_some() {
@@ -609,6 +615,21 @@ impl Engine {
                     }),
                     waits: unsearched,
                 });
+                let mut downloading = Vec::new();
+                if let Some(to) = asked
+                    .profile_id
+                    .as_ref()
+                    .filter(|to| Some(*to) != before.as_ref())
+                {
+                    for one in downloading_under(&transaction, to)? {
+                        // One that must finish is not replaced.
+                        if one.title.id == title_id
+                            && hit_and_runs.of(&transaction, &one.row.job.id)?.is_none()
+                        {
+                            downloading.push(one);
+                        }
+                    }
+                }
                 let follows = follows(&transaction, &title_id)?;
                 let retagged = !(asked.tags_added.is_empty() && asked.tags_removed.is_empty());
                 let library = (saving.engine.inner.library_config.library())
@@ -616,7 +637,7 @@ impl Engine {
                 let current = want::media_paths_of_title(&transaction, &title_id)?.current;
                 let suggested_media_path_id =
                     library.and_then(|library| suggested(&library, &title, current.as_ref()));
-                Ok(TitleUpdateOutput {
+                let planned = TitleUpdateOutput {
                     title,
                     search,
                     looks: Some(SaveLooks {
@@ -627,6 +648,7 @@ impl Engine {
                     deleted: written.deleted,
                     kept: written.kept,
                     canceled,
+                    ruled_out: Vec::new(),
                     release_names: asked.release_names.clone(),
                     new_episodes: (follows != followed).then_some(follows),
                     refused: written.refused,
@@ -635,9 +657,26 @@ impl Engine {
                     jobs: Vec::new(),
                     not_searched: None,
                     change: None,
-                })
+                };
+                Ok((planned, downloading))
             })
             .await?;
+        if let Some(to) = &input.profile_id
+            && !downloading.is_empty()
+        {
+            let profile = self.inner.plugins.profiles.compiled(to)?;
+            for one in downloading {
+                if self.rules_out(profile.clone(), &one).await? {
+                    let job = one.row.job;
+                    planned.ruled_out.push(CanceledDownload {
+                        seasons: seasons_of(&one.parts, |part| job.part_ids.contains(&part.id)),
+                        job_id: job.id,
+                        release_name: job.release_name,
+                        hit_and_run: None,
+                    });
+                }
+            }
+        }
         if let Some(to) = &input.media_path_id {
             match self.plan_move(&input.title_id, Some(to.clone())).await {
                 Ok(plan) => {

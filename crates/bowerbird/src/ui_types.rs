@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use bowerbird_core::Registry;
+use bowerbird_core::{Registry, ToolClass};
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value};
@@ -104,15 +104,16 @@ fn render(registry: &Registry) -> String {
         );
         declare(&mut out, name, schema, renames);
     }
-    // The UI tries a read again while the server restarts, never a write.
+    // The UI tries these again while the server restarts, never a write: by class, so
+    // `media_path_check` too, which removes the test files it writes.
     let reads: Vec<String> = registry
         .iter()
-        .filter(|spec| spec.read_only)
+        .filter(|spec| matches!(spec.class, ToolClass::Read | ToolClass::LiveRead))
         .map(|spec| format!("  {:?},\n", spec.name))
         .collect();
     let _ = write!(
         out,
-        "\n/** The operations that only read. */\nexport const READ_OPERATIONS: readonly string[] = [\n{}];\n",
+        "\n/** The operations that change nothing. */\nexport const READ_OPERATIONS: readonly string[] = [\n{}];\n",
         reads.concat()
     );
     out

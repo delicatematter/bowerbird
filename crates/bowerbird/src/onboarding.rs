@@ -8,7 +8,7 @@ use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::store::{Store, StoreError, Tables, event_log};
 use bowerbird_core::{
     CallContext, ConfigKind, Event, EventBus, Library, NoInput, Operation, OperationError,
-    Registry, RegistryError,
+    Registry, RegistryError, ToolClass,
 };
 use bowerbird_library::{onboarding, warn_not_imported};
 use bowerbird_settings::config::{Config, ConfigError, Item};
@@ -200,6 +200,7 @@ impl Operation for OnboardingSkip {
     const NAME: &'static str = "onboarding_skip";
     const DESCRIPTION: &'static str = "End Onboarding, every step done or not: \
         onboarding_get stops calling it unfinished. Ended already, `change` is null. With `step`, only that step is passed.";
+    const CLASS: ToolClass = ToolClass::Settings;
     type Input = OnboardingSkipInput;
     type Output = OnboardingSkipOutput;
 

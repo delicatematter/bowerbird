@@ -5,8 +5,8 @@ use bowerbird_core::part;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartState,
-    Registry, RegistryError, Scope, Span, Tag, TagOrigin, Want, WantDetail, WantState, Warning,
-    WarningDetail, date,
+    Registry, RegistryError, Scope, Span, Tag, TagOrigin, ToolClass, Want, WantDetail, WantState,
+    Warning, WarningDetail, date,
 };
 use bowerbird_profiles::{LanguagesOf, ProfileSummary, Profiles};
 use rusqlite::Connection;
@@ -67,11 +67,6 @@ pub fn register(
             languages_of: languages_of.clone(),
             match_at_of: match_at_of.clone(),
             search_at_of: search_at_of.clone(),
-        })?
-        .register(TitleCancel {
-            store: store.clone(),
-            bus: bus.clone(),
-            unplaceable_of: served.unplaceable_of.clone(),
         })?
         .register(WarningList {
             store: store.clone(),
@@ -172,6 +167,7 @@ impl Operation for TitleCreate {
         to pick it is added on Best, `picked: false`. A name no Tracker lists while \
         others are, one a pick may not take, or one for a Part the Title lacks, is refused \
         before anything is written.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleCreateInput;
     type Output = TitleCreateOutput;
 
@@ -576,6 +572,7 @@ impl Operation for NewWantProfileSet {
     const NAME: &'static str = "new_want_profile_set";
     const DESCRIPTION: &'static str = "Set the caller's New Want Profile: the one title_create uses \
         when given none, which the web UI calls Default. Other users keep theirs.";
+    const CLASS: ToolClass = ToolClass::Settings;
     type Input = NewWantProfileSetInput;
     type Output = NewWantProfileSetOutput;
 
@@ -813,48 +810,6 @@ pub fn by_season(
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TitleCancelInput {
-    pub title_id: TitleId,
-}
-
-pub struct TitleCancel {
-    store: Store,
-    bus: EventBus,
-    unplaceable_of: want::UnplaceableOf,
-}
-
-impl Operation for TitleCancel {
-    const NAME: &'static str = "title_cancel";
-    const DESCRIPTION: &'static str = "Stop getting a Title: its Want's Scope becomes empty and \
-        new episodes are no longer taken. A running Job, an upgrade's included, stops at the \
-        worker's next round: its Download leaves the client with its files and reads `stopping` \
-        until then. Refused (a conflict) while a complete one is moving into the Library. Files \
-        already in the Library stay; title_delete takes the Title out. title_create asks for it \
-        again.";
-    type Input = TitleCancelInput;
-    type Output = Want;
-
-    async fn call(
-        &self,
-        context: CallContext,
-        input: TitleCancelInput,
-    ) -> Result<Want, OperationError> {
-        let (bus, unplaceable_of) = (self.bus.clone(), self.unplaceable_of.clone());
-        let by = context.caller.to_string();
-        Ok(self
-            .store
-            .call(move |connection| {
-                let title_id = input.title_id;
-                let want = want::of_title(connection, &title_id)?
-                    .ok_or_else(|| StoreError::NotFound(format!("a Want of {title_id}")))?;
-                want::cancel_unless_moving(connection, &bus, &unplaceable_of, &want.id, &by)
-            })
-            .await?)
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct WarningListInput {
     /// Only those about this Want or its Title.
     #[serde(default)]
@@ -1017,6 +972,7 @@ impl Operation for WarningDismiss {
         stays open and can still be answered. Raising it again (its condition back, or another \
         of its kind about the same Title or Media path) clears this. One already as asked stays \
         as it was.";
+    const CLASS: ToolClass = ToolClass::Settings;
     type Input = WarningDismissInput;
     type Output = WarningDismissOutput;
 

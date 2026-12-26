@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bowerbird_compare::import::ImportSource;
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, ErrorKind, NoInput, Operation, OperationError};
+use bowerbird_core::{CallContext, ErrorKind, NoInput, Operation, OperationError, ToolClass};
 use bowerbird_engine::DownloadClientNow;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -31,6 +31,7 @@ impl Operation for DownloadFolderList {
     const DESCRIPTION: &'static str = "The folders downloads are saved in now, as Bowerbird sees \
         them, to give a Media path as its download_folder. Asks the download client.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = NoInput;
     type Output = DownloadFolderListOutput;
 

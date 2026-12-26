@@ -152,13 +152,11 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     // Asking again widens the one Want, canceled too: it stays matched.
     let same = call(&registry, "title_create", add.clone()).await.unwrap();
     assert_eq!(same["id"], want["id"]);
-    call(
-        &registry,
-        "title_cancel",
-        json!({"title_id": want["title"]["id"]}),
-    )
-    .await
-    .unwrap();
+    let id = serde_json::from_value(want["id"].clone()).unwrap();
+    store
+        .call(move |c| want::cancel(c, &bus, &id, "local"))
+        .await
+        .unwrap();
     let second = call(&registry, "title_create", add).await.unwrap();
     assert_eq!(second["id"], want["id"]);
     assert_eq!(second["title"]["id"], title["id"]);

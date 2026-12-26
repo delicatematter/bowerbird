@@ -1,5 +1,5 @@
 use bowerbird_core::{
-    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
+    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, ToolClass,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,7 @@ impl Operation for CacheClear {
     const NAME: &'static str = "cache_clear";
     const DESCRIPTION: &'static str =
         "Empty one cache, or every cache. Safe: the next read goes to the source.";
+    const CLASS: ToolClass = ToolClass::Settings;
     type Input = CacheClearInput;
     type Output = CacheClearOutput;
 

@@ -8,7 +8,7 @@ use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, NoInput, Nudge, Operation, OperationError, Registry,
-    RegistryError, date,
+    RegistryError, ToolClass, date,
 };
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
 use bowerbird_library::{
@@ -1547,6 +1547,7 @@ impl Operation for ImportCheck {
         both, with each root folder's Media path, each quality profile's Profile and the lists \
         they add from. Reads no episode and no disk. Changes nothing; the API key is not kept.";
     const READ_ONLY: bool = true;
+    const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = ImportInput;
     type Output = ImportFound;
 
@@ -1595,6 +1596,7 @@ impl Operation for ImportRun {
         lists `unseen` folders: import_rescan answers them. In setup with no Media path only the \
         Titles come in; import_get's `found` then lists the root folders and `waits_for_path` is set, and with a \
         Media path saved, import_run with no address goes on.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = ImportInput;
     type Output = ImportState;
 
@@ -1735,6 +1737,7 @@ impl Operation for ImportRescan {
     const DESCRIPTION: &'static str = "In setup: say where the folders in import_get's `unseen` \
         are here, and look again. Take a `suggested` path, or one import_folder_check finds the \
         files in. Later Imports keep it. Once none is left the import goes on by itself.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = ImportRescanInput;
     type Output = ImportState;
 

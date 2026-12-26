@@ -11,8 +11,8 @@ use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::title::name_and_year;
 use bowerbird_core::want::SearchWait;
 use bowerbird_core::{
-    CallContext, ComparisonReason, ErrorKind, Operation, OperationError, PartState, Release,
-    SearchTerms, Word, date,
+    CallContext, Caller, ComparisonReason, ErrorKind, Operation, OperationError, PartState,
+    Release, SearchTerms, ToolClass, Word, date,
 };
 use bowerbird_profiles::CompiledProfile;
 use bowerbird_wants::want;
@@ -157,7 +157,7 @@ pub enum LibrarySearchAction {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LibrarySearchInput {
-    /// `apply` downloads; `dismiss` drops the offer.
+    /// `apply` downloads, for a person only; `dismiss` drops the offer.
     pub action: LibrarySearchAction,
 }
 
@@ -869,7 +869,8 @@ pub struct LibrarySearchOp {
 impl Operation for LibrarySearchOp {
     const NAME: &'static str = "library_search";
     const DESCRIPTION: &'static str = "Search for better files after a tuning save, download what \
-        library_search_get lists, or stop.";
+        library_search_get lists (a person only), or stop.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = LibrarySearchInput;
     type Output = LibrarySearchDone;
 
@@ -884,6 +885,13 @@ impl Operation for LibrarySearchOp {
                 (engine.start_library_search(context.caller.to_string())).await?
             }
             LibrarySearchAction::Apply => {
+                if matches!(context.caller, Caller::Token { .. }) {
+                    return Err(OperationError::new(
+                        ErrorKind::Forbidden,
+                        "an agent does not apply a Library search",
+                    )
+                    .with_hint("a person presses Apply on the Library search page"));
+                }
                 let jobs = engine.apply_library_search().await?;
                 u32::try_from(jobs.len()).unwrap_or(u32::MAX)
             }

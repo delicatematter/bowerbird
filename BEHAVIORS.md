@@ -565,9 +565,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A release you picked is never replaced this way.
 
+  The `title_update` plan of a new profile names the running downloads that profile rules out.
+
   A restart judges no download again. A profile file changed by hand while Bowerbird was down is loaded like any other.
-  - Tests: `a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known`; `a_change_that_still_takes_a_running_download_keeps_it`; `a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_brings_one`; `a_restart_judges_a_replacement_under_the_profile_its_release_never_fit` (`crates/bowerbird-engine/tests/download_faults.rs`); `a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart` (`crates/bowerbird-engine/tests/pick_scope.rs`); `a_profile_edit_keeps_a_running_pick`
-  - Code: `Engine::ruled_out`, `Engine::replace_ruled_out` (`bowerbird-engine/src/engine.rs`), `Engine::ruled_out_by_edit`, `tuning_save::joint_check` (`bowerbird/src/tuning_save.rs`)
+  - Tests: `a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known`; `a_profile_changes_plan_names_the_running_download_it_rules_out`; `a_change_that_still_takes_a_running_download_keeps_it`; `a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_brings_one`; `a_restart_judges_a_replacement_under_the_profile_its_release_never_fit` (`crates/bowerbird-engine/tests/download_faults.rs`); `a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart` (`crates/bowerbird-engine/tests/pick_scope.rs`); `a_profile_edit_keeps_a_running_pick`
+  - Code: `Engine::ruled_out`, `Engine::replace_ruled_out` (`bowerbird-engine/src/engine.rs`), `Engine::ruled_out_by_edit`, `Engine::rules_out`, `tuning_save::joint_check` (`bowerbird/src/tuning_save.rs`)
 - **2.14** A profile in use cannot be removed. A save refuses to remove a profile a film or show has. The refusal gives their count and names up to five.
 
   Every profile has a bin on the Tuner. For a profile in use the bin is off, and a help mark gives the save's own reason. The Tuner also turns the bin off for your default profile, though the save itself does not check that.
@@ -1013,7 +1015,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - It says for how many films and shows it found a replacement, and for how many something missing.
   - What it could not search is listed under Not searched, with the reason. For a tracker that failed, that is its name and why (3.23).
 
-  Apply starts the downloads with the releases found, and searches nothing again. You can press it once everything is searched, or while a tracker's limit holds the rest back. The rest then keep their files and wait for a feed. Apply takes nothing found over 12 hours ago, and replaces no file you locked meanwhile (2.10).
+  Apply starts the downloads with the releases found, and searches nothing again. An agent can start the search, but only a person can apply it. You can press it once everything is searched, or while a tracker's limit holds the rest back. The rest then keep their files and wait for a feed. Apply takes nothing found over 12 hours ago, and replaces no file you locked meanwhile (2.10).
 
   Cancel drops the searches not yet made and keeps the answers. The line then shows on the Tuner again.
 
@@ -1688,6 +1690,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - cancel the download
   - pick another release in its place
   - uncheck its season
+  - cancel the film or show (1.5)
   - turn Locked on while it is a better file for one you hold
   - remove the film or show.
   - Tests: `a_feeds_better_release_replaces_only_a_download_its_tracker_lets_go`, `a_flagged_title_is_searched_once_its_download_is_placed`, `a_flag_stays_until_every_tracker_asked_has_answered`, `the_flags_an_older_build_stored_are_searched_again`, `a_ruled_out_download_past_the_share_finishes`, `a_stuck_download_is_canceled_only_under_the_share`, `stopping_a_download_past_the_share_says_so_first` (`crates/bowerbird-engine/tests/must_finish.rs`); `a_tracker_takes_its_own_share_to_finish_from_else_its_adapters` (`crates/bowerbird-indexers/src/indexers.rs`); `a_share_to_finish_from_is_above_0_and_at_most_100_percent` (`crates/bowerbird-indexers/src/tracker.rs`)
@@ -2042,7 +2045,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A film or episode has two files and you keep the other one with Keep this (8.48).
   - You delete the files of a season you no longer want (1.41).
 
-  This holds in Shadow and in Active.
+  In Shadow only the first can happen, when a download added while Active finishes (5.11). Each of the others is refused when it would move or delete a file.
 
   Bowerbird deletes nothing on a media path that is not loaded (8.4). It keeps a file it cannot prove is that film's or episode's own, and points it out to you. It also keeps a file another film or show uses.
 
@@ -2051,7 +2054,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A file with two episodes may arrive while one of them has its own file. The double file is taken for that episode once its own file goes.
 
   A removal does only what you were shown. If the setting changes before you confirm, nothing is removed and you are told. In Shadow, a removal that would delete videos is refused, and one that keeps them goes ahead.
-  - Tests: every test in `crates/bowerbird-engine/tests/file_safety.rs`, among them `an_apply_refuses_when_deleting_changed_since_its_plan`; `old_pieces_put_back_beside_new_pieces_survive_an_upgrade`; `a_film_in_pieces_that_went_comes_back_whole` and `a_piece_that_went_alone_comes_back` (`crates/bowerbird-library/src/library_scan.rs`); `a_rescan_keeps_sonarrs_word_on_a_double_episode` (`crates/bowerbird-compare/src/import/import_item.rs`); `canceling_leaves_the_library_alone`; `a_removed_titles_files_are_deleted_until_a_save_turns_it_off` (`crates/bowerbird-engine/tests/saved_settings.rs`); `adding_a_folder_and_its_first_scan_change_no_file_in_it`; `an_upgrade_replaces_a_moved_file_where_it_is_now`; `a_video_dropped_beside_a_held_file_survives_its_upgrade`, `a_double_episode_is_recorded_only_for_an_episode_that_holds_no_file`, `removing_a_title_deletes_only_its_videos_and_only_when_set_to` (`crates/bowerbird-engine/tests/file_safety.rs`); `in_shadow_only_a_removal_that_deletes_files_is_refused` (`crates/bowerbird-engine/tests/shadow_read_only.rs`); `a_hard_link_of_a_held_file_is_not_listed_and_a_copy_is_a_second_copy`, `a_listed_hard_link_leaves_the_list_once_its_file_is_held` (`crates/bowerbird-library/src/library_scan.rs`)
+  - Tests: every test in `crates/bowerbird-engine/tests/file_safety.rs`, among them `an_apply_refuses_when_deleting_changed_since_its_plan`; `old_pieces_put_back_beside_new_pieces_survive_an_upgrade`; `a_film_in_pieces_that_went_comes_back_whole` and `a_piece_that_went_alone_comes_back` (`crates/bowerbird-library/src/library_scan.rs`); `a_rescan_keeps_sonarrs_word_on_a_double_episode` (`crates/bowerbird-compare/src/import/import_item.rs`); `canceling_leaves_the_library_alone`; `a_removed_titles_files_are_deleted_until_a_save_turns_it_off` (`crates/bowerbird-engine/tests/saved_settings.rs`); `adding_a_folder_and_its_first_scan_change_no_file_in_it`; `an_upgrade_replaces_a_moved_file_where_it_is_now`; `a_video_dropped_beside_a_held_file_survives_its_upgrade`, `a_double_episode_is_recorded_only_for_an_episode_that_holds_no_file`, `removing_a_title_deletes_only_its_videos_and_only_when_set_to` (`crates/bowerbird-engine/tests/file_safety.rs`); `in_shadow_only_a_removal_that_deletes_files_is_refused` (`crates/bowerbird-engine/tests/shadow_read_only.rs`); `in_shadow_a_save_refuses_a_move_and_a_deletion` (`crates/bowerbird-engine/tests/title_update.rs`); `a_hard_link_of_a_held_file_is_not_listed_and_a_copy_is_a_second_copy`, `a_listed_hard_link_leaves_the_list_once_its_file_is_held` (`crates/bowerbird-library/src/library_scan.rs`)
   - Code: `same_file::held_elsewhere`, `media_file::release_title`; `Engine::remove_title` (`delete_files_of_removed_titles`), `want::cancel_in`, `media_file::holds`, `Adoption::revive` and `Adoption::fill_freed` (`bowerbird-library/src/media_file.rs`)
 - **8.6** Bowerbird looks up the films and shows it holds on the metadata source, in the background. So they get tags and a poster without anyone asking. Requests go first.
 
@@ -2603,8 +2606,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Nobody can change another person's password.
   - An agent cannot add or remove people, change a password, make a metrics token or revoke a token.
   - An agent cannot change who signs in, or where. That covers every `auth` setting and secret, `server.public_url`, `server.lets_encrypt.enabled` and `server.lets_encrypt_email`. The refusal tells the agent that a person does this on the web pages.
+  - An agent cannot start a search of many films and shows with a save or a list of changes (2.20, 8.40), and cannot apply Library search (3.43).
   - A metrics token can only read the metrics (9.27).
-  - Tests: `nobody_resets_another_users_password`; `a_token_does_not_manage_users`; `a_token_does_not_change_who_signs_in`
+  - Tests: `nobody_resets_another_users_password`; `a_token_does_not_manage_users`; `a_token_does_not_change_who_signs_in`; `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not` (`crates/bowerbird/src/tuning_save.rs`); `apply_downloads_what_was_found_and_searches_nothing_again` (`crates/bowerbird-engine/tests/library_search.rs`)
 - **9.4** The library, profiles and trackers are kept as files. Bowerbird writes those files when you or an agent saves a change. Agents never edit them on disk.
   - An agent makes every change through one save. Bowerbird checks the whole save first. If anything in it is refused, nothing is saved.
   - An agent can ask what a save would do before it saves. The answer lists each setting and field that would change, with its value before and after, each item added or removed, and each secret that would be deleted. For a secret it says only that it changes.

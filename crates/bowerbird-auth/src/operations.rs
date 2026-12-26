@@ -2,7 +2,7 @@ use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, NoInput, Operation, OperationError, Registry,
-    RegistryError, Span,
+    RegistryError, Span, ToolClass,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -136,6 +136,7 @@ impl Operation for UserAdd {
     const DESCRIPTION: &'static str = "Add a user who signs in with their email, and a password \
         or OIDC. Users made by OIDC sign-in need no adding. A person's Session only: an agent's \
         Token is refused.";
+    const CLASS: ToolClass = ToolClass::Person;
     type Input = UserAddInput;
     type Output = User;
 
@@ -252,6 +253,7 @@ impl Operation for UserSet {
     const DESCRIPTION: &'static str = "Change a user's display name, or your own password. Only \
         a person's Session may set a password, never an agent's Token. Its current display name \
         changes nothing: `change` null.";
+    const CLASS: ToolClass = ToolClass::Settings;
     type Input = UserSetInput;
     type Output = UserSetOutput;
 
@@ -358,6 +360,8 @@ impl Operation for UserRemove {
     const NAME: &'static str = "user_remove";
     const DESCRIPTION: &'static str = "Remove a user with their Sessions and Tokens; never the \
         last. A person's Session only: an agent's Token is refused.";
+    const CLASS: ToolClass = ToolClass::Person;
+    const DESTRUCTIVE: bool = true;
     type Input = UserRemoveInput;
     type Output = User;
 
@@ -440,6 +444,7 @@ impl Operation for TokenAdd {
     const DESCRIPTION: &'static str = "Make a Token that only reads /metrics, for a Prometheus \
         scraper. It lasts for `lifetime`, else until token_remove. `value` is answered this once. A person's \
         Session only: an agent's Token is refused.";
+    const CLASS: ToolClass = ToolClass::Person;
     type Input = TokenAddInput;
     type Output = TokenAddOutput;
 
@@ -482,6 +487,8 @@ impl Operation for TokenRemove {
     const NAME: &'static str = "token_remove";
     const DESCRIPTION: &'static str = "Revoke a Token. Requests using it fail from now on. \
         A person's Session only: an agent's Token is refused.";
+    const CLASS: ToolClass = ToolClass::Person;
+    const DESTRUCTIVE: bool = true;
     type Input = TokenRemoveInput;
     type Output = Token;
 

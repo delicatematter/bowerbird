@@ -158,12 +158,11 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     );
 
     // Wanted again after a cancel: the same Want, matched, its finale still in the Library.
-    call(
-        &registry,
-        "title_cancel",
-        json!({"title_id": want["title"]["id"]}),
-    )
-    .await;
+    let id = serde_json::from_value(want["id"].clone()).unwrap();
+    store
+        .call(move |c| want::cancel(c, &EventBus::default(), &id, "local"))
+        .await
+        .unwrap();
     let again = json!({"kind": "show", "name": "tin compass", "scope": {"future": false},
                        "profile_id": "1080p-compressed"});
     let readded = call(&registry, "title_create", again).await;

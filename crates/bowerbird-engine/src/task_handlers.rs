@@ -9,7 +9,7 @@ use std::time::Duration;
 use bowerbird_core::id::{MediaFileId, MediaPathId, ProfileId, TaskId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    CallContext, ErrorKind, LoggedEvent, Nudge, Operation, OperationError, Part, Title,
+    CallContext, ErrorKind, LoggedEvent, Nudge, Operation, OperationError, Part, Title, ToolClass,
 };
 use bowerbird_library::doctor;
 use bowerbird_library::gauges;
@@ -1310,6 +1310,7 @@ impl Operation for LibraryScanOp {
         not loaded or Scan refused, stays open until a scan succeeds. Queues a Task per Media path \
         not waiting; refused when all wait. media_path_list has each result, library_unmatched and \
         warning_list what it found.";
+    const CLASS: ToolClass = ToolClass::Download;
     type Input = LibraryScanInput;
     type Output = LibraryScanStarted;
 
