@@ -170,6 +170,9 @@ impl MetadataClient {
         }
         let body = self.fetch(path, params, url, None).await?;
         let answer = read(&body).map_err(|error| self.unreadable(error))?;
+        if let Via::Relay(address) = &self.via {
+            address.answered_itself();
+        }
         self.keep(&cache_key, body).await;
         Ok(answer)
     }
@@ -226,8 +229,8 @@ impl MetadataClient {
         if address.too_old() {
             return Err(too_old(address.host()));
         }
-        if address.behind_an_edge() {
-            return Err(edge_page(address.host()));
+        if let Some(wait) = address.behind_an_edge() {
+            return Err(edge_page(address.host(), wait));
         }
         let call = RelayCall::of(path);
         if let Some(wait) = address.busy(call) {
@@ -387,8 +390,10 @@ impl MetadataClient {
             && (status == StatusCode::FORBIDDEN || status.is_server_error())
         {
             tracing::warn!(address = address.address(), %status, "an edge page came from a relay address");
-            address.answered_as_an_edge();
-            return edge_page(&host);
+            return edge_page(&host, address.answered_as_an_edge());
+        }
+        if matches!(answer, RelayAnswer::Refusal(_)) {
+            address.answered_itself();
         }
         match wait {
             Some(Duration::ZERO) => {}
@@ -482,11 +487,14 @@ async fn relay_answer(response: reqwest::Response) -> RelayAnswer {
     }
 }
 
-/// A page from in front of the relay: the address is held a day. The page is not shown.
-fn edge_page(host: &str) -> OperationError {
+/// A page from in front of the relay: the address is held for `wait`. The page is not shown.
+fn edge_page(host: &str, wait: Duration) -> OperationError {
     OperationError::new(
         ErrorKind::Forbidden,
-        format!("{host} answered with a page that is not the relay's; it is left alone for a day"),
+        format!(
+            "{host} answered with a page that is not the relay's; it is left alone for another {}",
+            duration_words(wait.max(Duration::from_secs(1)))
+        ),
     )
     .with_hint(RELAY_HINT)
 }
@@ -541,7 +549,7 @@ fn relay_refused(
 )]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicI64, AtomicUsize};
 
     use axum::Router;
     use axum::routing::get;
@@ -750,6 +758,60 @@ mod tests {
             5,
             "the silent answer was asked twice"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_answer_of_the_relays_own_makes_the_next_edge_page_a_first_one() {
+        const PAGE: &str = "<html>not the relay's</html>";
+        let edge = |minutes: i64| (StatusCode::BAD_GATEWAY, PAGE, Some(minutes));
+        // Each answer in turn, and the stop it starts.
+        let answers = [
+            edge(5),
+            edge(10),
+            (StatusCode::OK, PAGE, None),
+            edge(15),
+            (StatusCode::OK, r#""found""#, None),
+            edge(5),
+            edge(10),
+            (StatusCode::NOT_FOUND, r#"{"error": "not_found"}"#, None),
+            edge(5),
+        ];
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        let app = Router::new().fallback(move || {
+            let (status, body, _) = answers[count.fetch_add(1, Ordering::SeqCst)];
+            async move { (status, body) }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = tempfile_dir("bowerbird-relay-edge");
+        let caches = Caches::new(dir.clone());
+        let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
+        let now = Arc::new(AtomicI64::new(1_800_000_000));
+        let time = Arc::clone(&now);
+        let clock: crate::Clock = Arc::new(move || time.load(Ordering::SeqCst));
+        let http = HttpClient::new().unwrap();
+        let address = Arc::new(
+            RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install()).unwrap(),
+        );
+        let client = MetadataClient::relayed(cache, Arc::clone(&address));
+
+        for (n, (status, body, stop)) in answers.into_iter().enumerate() {
+            let path = format!("/film/tmdb/{n}");
+            let ask = || client.get_read(&path, &[], |body| serde_json::from_slice::<String>(body));
+            let _ = ask().await;
+            assert_eq!(asked.load(Ordering::SeqCst), n + 1, "{n}: asked");
+            let seconds = stop.map(|minutes| minutes * 60);
+            let wait = seconds.map(|seconds| Duration::from_secs(seconds.unsigned_abs()));
+            assert_eq!(address.behind_an_edge(), wait, "{n}: after {status} {body}");
+            if let Some(seconds) = seconds {
+                assert!(ask().await.is_err(), "{n}: refused while stopped");
+                assert_eq!(asked.load(Ordering::SeqCst), n + 1, "{n}: with no call");
+                now.fetch_add(seconds, Ordering::SeqCst);
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

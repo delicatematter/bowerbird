@@ -1306,11 +1306,9 @@ async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
     assert!(too_old(&warnings).is_empty(), "{warnings}");
 }
 
-const DAY: i64 = 24 * 60 * 60;
-
 /// A 403 page, or a 5xx with no body, from in front of the relay.
 #[tokio::test]
-async fn an_edge_page_holds_the_address_for_a_day_and_the_own_key_answers() {
+async fn an_edge_page_holds_the_address_and_the_own_key_answers() {
     let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     for edge in [BLOCKED, DOWN] {
@@ -1340,15 +1338,15 @@ async fn an_edge_page_holds_the_address_for_a_day_and_the_own_key_answers() {
         assert!(too_old(&warnings).is_empty(), "{edge:?}: {warnings}");
 
         relay.answer();
-        clock.fetch_add(DAY - 1, Ordering::SeqCst);
+        clock.fetch_add(299, Ordering::SeqCst);
         call(&app, "metadata_lookup", unknown_film(2))
             .await
             .expect_err("TMDB has no such film");
-        assert_eq!(relay.seen().len(), 1, "{edge:?}: held for the day");
+        assert_eq!(relay.seen().len(), 1, "{edge:?}: held for five minutes");
         clock.fetch_add(1, Ordering::SeqCst);
         let looked = ok(&app, "metadata_lookup", FILM()).await;
         assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
-        assert_eq!(relay.seen().len(), 2, "{edge:?}: asked after the day");
+        assert_eq!(relay.seen().len(), 2, "{edge:?}: asked after them");
         let keys = tmdb_keys.lock().expect("keys").clone();
         assert_eq!(
             keys,
@@ -1371,7 +1369,6 @@ async fn an_edge_page_with_no_own_key_is_the_one_metadata_warning_and_is_never_s
         let refused = call(&app, "metadata_lookup", FILM())
             .await
             .expect_err("no source answers");
-        assert!(refused.contains("left alone for a day"), "{refused}");
         assert!(!refused.contains("Blocked"), "{refused}");
     }
     assert_eq!(relay.seen().len(), 1, "asked once");
@@ -1383,6 +1380,38 @@ async fn an_edge_page_with_no_own_key_is_the_one_metadata_warning_and_is_never_s
     assert!(message.contains(host), "{message}");
     assert!(!message.contains("Blocked"), "{message}");
     assert!(too_old(&warnings).is_empty(), "{warnings}");
+}
+
+/// The stop is in memory: a start asks at once, and its first edge page is a first one.
+#[tokio::test]
+async fn a_restart_ends_the_stop_after_an_edge_page() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.behind(BLOCKED);
+    let clock = clock();
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
+    let refused = async |app: &crate::App| {
+        call(app, "metadata_lookup", FILM())
+            .await
+            .expect_err("no source answers")
+    };
+    refused(&app).await;
+    clock.fetch_add(300, Ordering::SeqCst);
+    refused(&app).await;
+    assert_eq!(relay.seen().len(), 2, "stopped for ten minutes now");
+    drop(app);
+
+    let app = app_at(dir.path(), &tmdb, &tvdb, &clock).await;
+    refused(&app).await;
+    assert_eq!(relay.seen().len(), 3, "asked at start");
+    clock.fetch_add(299, Ordering::SeqCst);
+    refused(&app).await;
+    assert_eq!(relay.seen().len(), 3, "stopped");
+    clock.fetch_add(1, Ordering::SeqCst);
+    refused(&app).await;
+    assert_eq!(relay.seen().len(), 4, "for five minutes");
 }
 
 pub(crate) async fn retry_after_of(app: &crate::App, name: &str, input: Value) -> Option<Duration> {

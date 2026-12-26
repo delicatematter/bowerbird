@@ -165,19 +165,19 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Because:** neither TMDB nor TheTVDB answers an error with that one field alone. A refusal costs the relay no upstream call, and its config can change, so a refused path is asked again each time.
 **Revisit if:** an upstream answers a lone `error` field.
 
-### An edge's page stops calls for a day; a busy relay pauses one kind of call
+### An edge's page stops calls for 5 to 60 minutes; a busy relay pauses one kind of call
 **Chose:** what a relay address answers decides how long it is left alone.
 
 | Answer | Then |
 | --- | --- |
-| 403 or 5xx with a body that is not JSON, or none | It came from an edge in front of the relay. The address, `/about` included, is not asked for a day. The page is never shown. |
+| 403 or 5xx with a body that is not JSON, or none | It came from an edge in front of the relay. The address, `/about` included, is not asked for 5 minutes. Each further page in a row adds 5 minutes, up to 60. An answer from the relay itself starts the count again, and so does a restart. The page is never shown. |
 | 503 with Retry-After | Only searches, or only lookups, wait, at most 5 minutes. |
 | Any other 5xx | The address pauses, as any source does. |
 
 Query parameters go to the relay sorted by name, because its edge caches by the literal URL.
-**Over:** a Warning kind of its own; pausing the whole address for every 503.
-**Because:** an edge that blocked one call blocks the next, and the relay cannot speak through it. The relay budgets searches apart, so lookups can go on.
-**Revisit if:** an edge answers JSON, or a relay restarting behind its own proxy (a bare 502) costs installs a day of metadata.
+**Over:** a Warning kind of its own; pausing the whole address for every 503; a stop of a day after one page.
+**Because:** an edge that blocked one call blocks the next, and the relay cannot speak through it. A relay that restarts behind its own proxy also gives such a page (a bare 502). That is over in minutes, so the first stop is short. The relay budgets searches apart, so lookups can go on.
+**Revisit if:** an edge answers JSON, or one call an hour is too many for an edge that keeps blocking.
 
 ### Every relay call names the version and a random install id
 **Chose:** `bowerbird-version` and `bowerbird-install` headers go on every call to a relay, `/about` included, and never on a direct call. The id is 16 random bytes in hex, made at the first start and kept in `install_id` in the state folder. Settings > Metadata shows it.
